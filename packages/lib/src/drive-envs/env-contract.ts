@@ -444,6 +444,11 @@ export interface AssistantDefaultRecoveryMetadata {
 }
 
 /** What a tool's error adds when the conversation's own environment is unavailable. */
-export type UnavailableEnvironmentDetails = Partial<AssistantDefaultRecoveryMetadata> & {
+export interface UnavailableEnvironmentDetails {
+  reason?: string;
+  /** Only with `ASSISTANT_DEFAULT_UNAVAILABLE`: what the person can press in the chat. */
+  recovery?: AssistantEnvironmentRecovery;
   reachableEnvironments?: readonly ReachableEnvironment[];
-};
+  /** The machine that is unavailable, where it may be named. */
+  environment?: { id: string; label: string };
+}

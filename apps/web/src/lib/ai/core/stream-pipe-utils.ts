@@ -12,6 +12,11 @@ export interface PipeOptions {
    */
   suppressError?: boolean;
   /**
+   * Whether to drop an inner `abort` chunk. True when the retry shell itself gave up on a call:
+   * the message carries on, and an `abort` would tell the client and the SDK the user stopped it.
+   */
+  suppressAbort?: () => boolean;
+  /**
    * Invoked the first time a non-framing CONTENT chunk is forwarded. Fires even if the
    * stream later throws, so the retry shell can refuse a from-scratch retry once content
    * is already on the wire (the append-only stream cannot retract it).
@@ -104,6 +109,7 @@ export async function pipeUIMessageStreamStrippingStart(
       }
       if (chunk.type === 'finish' && options.suppressFinish) continue;
       if (chunk.type === 'error' && options.suppressError) continue;
+      if (chunk.type === 'abort' && options.suppressAbort?.()) continue;
       writer.write(chunk);
     } catch {
       // Client disconnected - continue processing to ensure onFinish fires

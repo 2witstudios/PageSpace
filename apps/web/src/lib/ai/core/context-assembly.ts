@@ -34,7 +34,8 @@ import {
 import { WRITE_TOOLS } from '@/lib/ai/core/tool-filtering';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { withCacheBreakpoints } from '@/lib/ai/core/prompt-assembly';
-import { forceReplyStep, type ReplyStep } from '@/lib/ai/core/final-reply';
+import { closingNote, forceReplyStep, stepBudgetNote, withTrailingNote, type ReplyStep } from '@/lib/ai/core/final-reply';
+import type { StoppedEarlyReason } from '@/lib/ai/shared/turn-error';
 import { trimModelMessagesToBudget } from '@/lib/ai/core/context-overflow-trim';
 import { withoutEmptyAssistantMessages } from '@/lib/ai/core/empty-assistant-messages';
 
@@ -292,7 +293,10 @@ export function cacheBoundaryFor(
  *      the budget the retry shell computed, oldest steps first (CHAT-7)
  *   3. withCacheBreakpoints — re-mark A) the last message and B) the stable
  *      boundary, so mid-loop tool results stay cacheable
- *   4. forceReplyStep (when given the finish tool's name) — force a text-only
+ *   4. withTrailingNote — near the step cap, how many steps are left; on the closing
+ *      call of a turn cut short, why it stopped (#3317). After the breakpoints, so a
+ *      note that changes every step is never part of the cached prefix
+ *   5. forceReplyStep (when given the finish tool's name) — force a text-only
  *      step after a silent finish call
  *
  * Capping and cutting run FIRST so the breakpoint lands on the bytes actually sent.
@@ -317,18 +321,34 @@ export function agentLoopPrepareStep(
      * (AgentCallOptions): every step's messages are cut to this many tokens.
      */
     contextBudgetTokens?: number;
+    /** The loop's step cap: enables the remaining-steps note as it comes near. */
+    maxSteps?: number;
+    /** Set by the retry shell on the closing call of a turn cut short (AgentCallOptions). */
+    stoppedEarly?: StoppedEarlyReason;
   } = {},
-): (options: { messages: ModelMessage[]; steps?: ReadonlyArray<ReplyStep> }) => {
+): (options: {
+  messages: ModelMessage[];
+  steps?: ReadonlyArray<ReplyStep>;
+  model?: string | { modelId: string };
+}) => {
   messages: ModelMessage[];
   toolChoice?: 'none';
 } {
-  const { finishToolName, toolChoice, contextBudgetTokens } = replyOptions;
+  const { finishToolName, toolChoice, contextBudgetTokens, maxSteps, stoppedEarly } = replyOptions;
   const cut = (messages: ModelMessage[]) =>
     contextBudgetTokens === undefined ? messages : trimModelMessagesToBudget(messages, contextBudgetTokens);
   const boundary = cacheBoundaryFor(stableBoundaryIndex, { contextBudgetTokens });
-  return ({ messages, steps }) => ({
-    messages: withCacheBreakpoints(cut(capStepToolPayloads(messages)), boundary),
-    // 3. forceReplyStep — after a finish call with no text, the next step may only
+  const noteFor = (stepsTaken: number): string | undefined => {
+    if (stoppedEarly) return closingNote(stoppedEarly);
+    return maxSteps === undefined || toolChoice === 'none' ? undefined : stepBudgetNote(stepsTaken, maxSteps);
+  };
+  const withNote = (messages: ModelMessage[], stepsTaken: number, model?: string | { modelId: string }) => {
+    const note = noteFor(stepsTaken);
+    return note === undefined ? messages : withTrailingNote(messages, note, typeof model === 'string' ? model : model?.modelId);
+  };
+  return ({ messages, steps, model }) => ({
+    messages: withNote(withCacheBreakpoints(cut(capStepToolPayloads(messages)), boundary), steps?.length ?? 0, model),
+    // 5. forceReplyStep — after a finish call with no text, the next step may only
     //    answer in text, so the turn never ends without a reply (see final-reply.ts)
     ...(finishToolName && steps ? forceReplyStep(steps, finishToolName) : {}),
     ...(toolChoice ? { toolChoice } : {}),

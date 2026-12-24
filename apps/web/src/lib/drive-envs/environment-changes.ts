@@ -69,9 +69,10 @@ async function switchTarget(context: ToolExecutionContext, environmentId: string
 
 const SWITCH_UNAVAILABLE = 'Your assistant cannot use that environment now.';
 const SWITCH_REFUSALS: Record<Extract<MoveConversationToEnvironmentResult, { ok: false }>['reason'], string> = {
-  environment_unavailable: SWITCH_UNAVAILABLE,
-  session_limit_reached: 'You are at your active-session limit. End a session first.',
-  move_failed: 'The conversation could not be moved. Try again.',
+  environment_unavailable: `${SWITCH_UNAVAILABLE} Nothing was moved.`,
+  session_limit_reached: 'You are at your active-session limit. End a session first. Nothing was moved.',
+  move_failed: 'The conversation could not be moved, and stays where it was. Try again.',
+  left_workspace: 'The move failed part way: this chat has left its previous workspace. Its next command starts in the default environment, or try the move again.',
 };
 
 const HANDLERS: Record<EnvironmentChangeToolName, EnvironmentChangeHandler> = {
@@ -142,7 +143,7 @@ const HANDLERS: Record<EnvironmentChangeToolName, EnvironmentChangeHandler> = {
         : { ok: false, reason: 'environment_unavailable' };
       if (!target || !moved.ok) {
         const reason = moved.ok ? 'environment_unavailable' : moved.reason;
-        return { outcome: 'refused', reason, message: `${SWITCH_REFUSALS[reason]} Nothing was moved.` };
+        return { outcome: 'refused', reason, message: SWITCH_REFUSALS[reason] };
       }
       const { label, substrate, driveId } = target.env;
       return {

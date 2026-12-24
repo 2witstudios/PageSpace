@@ -35,7 +35,7 @@ interface Harness {
   fileWrites: Array<{ path: string; content: string }>;
   binaryWrites: Array<{ path: string; content: Uint8Array }>;
   originalFetches: string[];
-  binaryReads: Array<{ path: string; maxBytes: number }>;
+  binaryReads: Array<{ path: string; maxBytes?: number }>;
   createdFiles: Array<{ parentId: string; title: string; path: string; content: Uint8Array }>;
   sandboxCopies: Array<{ fromPath: string; toPath: string }>;
 }

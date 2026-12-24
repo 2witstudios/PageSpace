@@ -2214,9 +2214,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               stopWhen: [finishWithReply(FINISH_TOOL_NAME), ...pauseToolNames.map((name) => hasToolCall(name)), stepCountIs(opts?.maxSteps ?? AGENT_MAX_STEPS)],
               // abortSignal from the abort registry — only fires on explicit user stop, never on client disconnect
               // creditAbortController fires when mid-stream credit check determines balance is exhausted
-              abortSignal: creditAbortController
+              abortSignal: opts?.abortSignal ?? (creditAbortController
                 ? AbortSignal.any([abortSignal, creditAbortController.signal])
-                : abortSignal,
+                : abortSignal),
               onStepFinish: onStepFinishForCredits
                 ? async ({ usage }) => { onStepFinishForCredits(usage); }
                 : undefined,
@@ -2224,7 +2224,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               // Unparseable execute_tool arguments become
               // readable execute_tool results instead of redacted tool errors (see execute-tool-envelope.ts).
               experimental_repairToolCall: repairDeferredToolCall,
-              maxRetries: 20, // Increase from default 2 to 20 for better handling of rate limits
+              maxRetries: opts?.maxRetries ?? 20, // Increase from default 2 to 20 for better handling of rate limits
               onError: createStreamErrorHandler(loggers.ai, 'AI Chat API: Stream step error', {
                 userId: maskIdentifier(userId!),
                 pageId: chatId,
@@ -2234,6 +2234,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
                 provider: resolvedProvider ?? currentProvider,
               }),
               onAbort: () => {
+                // The shell gave up on a stalled closing call: the turn goes on to its marker.
+                if (!abortSignal.aborted && !creditAbortController?.signal.aborted) return;
                 loggers.ai.info('AI Chat API: Stream aborted by user', {
                   userId: maskIdentifier(userId!),
                   pageId: chatId,
@@ -2248,7 +2250,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
               // (the summary is always at position 0; its first tail neighbour at
               // position 1 remains stable as new messages are appended to the END of
               // the accumulating array). See agentLoopPrepareStep.
-              prepareStep: agentLoopPrepareStep(stableBoundaryIndex, { finishToolName: FINISH_TOOL_NAME, ...opts }),
+              prepareStep: agentLoopPrepareStep(stableBoundaryIndex, { finishToolName: FINISH_TOOL_NAME, maxSteps: AGENT_MAX_STEPS, ...opts }),
             })
           },
           });

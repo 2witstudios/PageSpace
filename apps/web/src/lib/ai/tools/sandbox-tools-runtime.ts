@@ -1,4 +1,4 @@
-import { getDriveEnvStore } from '@/lib/drive-envs/drive-envs-runtime';
+import { gateLocalEnvBind, getDriveEnvStore } from '@/lib/drive-envs/drive-envs-runtime';
 import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
 import { SWITCH_ENVIRONMENT_HINT, listSwitchableEnvironments, readAssistantEnvironmentDefault, resolveEligibleAssistantDefault } from '@/lib/drive-envs/assistant-environment-default';
 /**
@@ -28,7 +28,7 @@ import { eq } from '@pagespace/db/operators';
 import { db } from '@pagespace/db/db';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
-import { defaultBuildEnv, localRefusalToToolDenial, type SandboxRunDeps } from '@pagespace/lib/services/sandbox/tool-runners';
+import { DENIAL_MESSAGES, defaultBuildEnv, localRefusalToToolDenial, type SandboxRunDeps } from '@pagespace/lib/services/sandbox/tool-runners';
 import { environmentMatchesWorkspaceDrive, resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 import {
@@ -59,7 +59,7 @@ import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-
 import { isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import { computeTierForDrive, isFreeHomeComputeEnabled, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { isHomeEnvOfDrive, resolveHomeEnvId, type HomeEnvRef } from '@pagespace/lib/services/drive-envs/home-env';
-import { createSandboxTools, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
+import { createSandboxTools, environmentRefusal, type EnvironmentRefusal, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
 import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel, type SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
 import type { SandboxActorContext, SandboxEnvironmentTarget } from '@pagespace/lib/services/sandbox/tool-runners';
@@ -791,11 +791,10 @@ export const productionListReachableEnvironments: ListReachableEnvironments = as
 /**
  * The conversation's OWN sandbox as a resolved target (leaf C).
  *
- * Exported because the tools that are NOT addressed — the git/gh toolkit and
- * `copy_content`, which are deliberately fixed to the conversation's own
- * sandbox — share `buildRealSandboxRunDeps`, and `acquireSandbox` refuses
- * without a target. They say so explicitly here rather than relying on a
- * fallback: the whole point of leaf C is that no layer has one.
+ * Exported because callers that are NOT addressed share
+ * `buildRealSandboxRunDeps`, and `acquireSandbox` refuses without a target.
+ * They say so explicitly here rather than relying on a fallback: the whole
+ * point of leaf C is that no layer has one.
  */
 export function ownSandboxTarget(ctx: { conversationId: string; driveId?: string; sessionEnvironment?: SessionEnvironment }): SandboxEnvironmentTarget {
   return { id: ctx.conversationId, kind: 'conversation', label: ownSandboxLabel(ctx), driveId: ctx.driveId ?? null };
@@ -813,10 +812,12 @@ function ownSandboxLabel(ctx: { sessionEnvironment?: SessionEnvironment }): stri
  * applied is not said, and `list_environments` already answers it.
  */
 export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = async (input) => {
-  const resolved = await resolveTarget(input);
   const { ctx, actor, environmentId } = input;
-  if (resolved.ok || actor.userId !== ctx.userId || environmentId !== ctx.conversationId ||
-    !conversationMayReachPersistentEnvironments(ctx.conversationKind ?? 'page')) return resolved;
+  const target = await resolveTarget(input);
+  if (actor.userId !== ctx.userId || environmentId !== ctx.conversationId ||
+    !conversationMayReachPersistentEnvironments(ctx.conversationKind ?? 'page')) return target;
+  const resolved = target.ok ? (await refuseUnavailableComputer(ctx, actor, target.target)) ?? target : target;
+  if (resolved.ok) return resolved;
   // Best effort: a failed listing must not replace the refusal it decorates.
   const reachableEnvironments = await listSwitchableEnvironments(actor, ctx).catch(() => []);
   return {
@@ -825,6 +826,26 @@ export const productionResolveEnvironmentTarget: ResolveEnvironmentTarget = asyn
     reachableEnvironments,
   };
 };
+
+/**
+ * Reach is not readiness: a computer the conversation is bound to stays in reach
+ * while it is offline or paused, and the call would only fail later, in the
+ * runner, where nothing knows of other environments. Refuse it here instead, in
+ * the runner's own reason and words. Any other refusal is left to its own gate.
+ */
+async function refuseUnavailableComputer(
+  ctx: SandboxActorContext,
+  actor: AccessActor,
+  target: SandboxEnvironmentTarget,
+): Promise<EnvironmentRefusal | null> {
+  const envId = ctx.boundEnvironmentId;
+  if (!envId || target.substrate !== 'local') return null;
+  const gate = await gateLocalEnvBind({ requester: actor, envId });
+  let reason = gate.ok ? null : localRefusalToToolDenial(gate.refusal);
+  // Paused is asked at signing, not at bind.
+  if (gate.ok && (await (await getDriveEnvStore()).findLocalByEnvId(envId))?.pausedAt) reason = 'local_server_denied';
+  return reason && { ok: false, error: DENIAL_MESSAGES[reason], unavailable: { reason, environment: { id: target.id, label: target.label } } };
+}
 
 const resolveTarget: ResolveEnvironmentTarget = async ({ ctx, actor, environmentId }) => {
   if (actor.userId !== ctx.userId) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
@@ -891,14 +912,7 @@ export async function resolveOwnSandboxContext(
   actor: AccessActor,
 ): ReturnType<ResolveSandboxContext> {
   const resolved = await productionResolveEnvironmentTarget({ ctx, actor, environmentId: ctx.conversationId });
-  if (!resolved.ok) return {
-    error: resolved.error,
-    ...(resolved.reason && {
-      reason: resolved.reason,
-      recovery: { kind: 'conversation', conversationId: ctx.conversationId },
-    }),
-    ...(resolved.reachableEnvironments && { reachableEnvironments: resolved.reachableEnvironments }),
-  };
+  if (!resolved.ok) return environmentRefusal(resolved, ctx.conversationId);
   const { driveId, ownerId, tenantId, tier, homeEnvId } = resolved.payer;
   return { ...ctx, driveId, ownerId, tenantId, tier, homeEnvId, environment: resolved.target };
 }

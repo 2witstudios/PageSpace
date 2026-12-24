@@ -28,6 +28,9 @@ import { ASSISTANT_DEFAULT_UNAVAILABLE, type AssistantEnvironmentRecovery, type 
  * tool again. Anything ephemeral (a command's stdout) the agent redirects to a
  * file first, which is a thing it can already do.
  *
+ * Each FILE side runs on the conversation's own machine unless it names another
+ * with `environmentId`, resolved and refused exactly as `bash`'s is (#3319).
+ *
  * Everything is injected so the whole surface is unit-testable with no DB, no
  * network and no sandbox.
  */
@@ -47,6 +50,7 @@ import { isRawTextPage, describeContentModeMismatch } from '../core/page-seriali
 import { looksLikeHtmlDocument } from '@/lib/editor/line-breaks';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { PageType } from '@pagespace/lib/utils/enums';
+import { environmentIdSchema } from '@pagespace/lib/services/sandbox/environment-directory';
 import { toModelOutputForCopyContent } from './copy-content-model-output';
 import { resolveOrThrowPageId } from './page-context-defaults';
 import type { ToolExecutionContext } from '../core/types';
@@ -86,8 +90,27 @@ export interface CopyPageRecord {
   fileSize?: number | null;
 }
 
-/** A binary-arm failure: a sentence for the agent. */
-type DepFailure = { success: false; error: string; reason?: string; recovery?: AssistantEnvironmentRecovery };
+/** The machine a sandbox step resolved to, as the SERVER names it. Absent when none was resolved. */
+type AtEnvironment = { environment?: { id: string; label: string } };
+
+/** A sandbox step's failure: a sentence for the agent, and what it needs to recover. */
+type DepFailure = AtEnvironment & {
+  success: false;
+  error: string;
+  reason?: string;
+  recovery?: AssistantEnvironmentRecovery;
+  reachableEnvironments?: readonly ReachableEnvironment[];
+  retryAfter?: number;
+  /** `local_approval_required` only: what `request_env_approval` takes. */
+  challengeId?: string;
+  envId?: string;
+};
+
+/** What every sandbox step is told: who asks, and which machine (omitted = the conversation's own). */
+interface SandboxStep {
+  environmentId?: string;
+  context: ToolExecutionContext;
+}
 
 export interface CopyContentDeps {
   /** Page reads/writes — all injected, so the factory imports no DB. */
@@ -102,15 +125,13 @@ export interface CopyContentDeps {
   }) => Promise<void>;
 
   /** Sandbox file IO. `readFile` MUST be the verbatim copy read, not readFile's. */
-  readSandboxFile: (args: {
+  readSandboxFile: (args: SandboxStep & {
     path: string;
-    context: ToolExecutionContext;
-  }) => Promise<{ success: true; content: string; bytes: number } | DepFailure>;
-  writeSandboxFile: (args: {
+  }) => Promise<({ success: true; content: string; bytes: number } & AtEnvironment) | DepFailure>;
+  writeSandboxFile: (args: SandboxStep & {
     path: string;
     content: string;
-    context: ToolExecutionContext;
-  }) => Promise<{ success: true; bytesWritten: number } | DepFailure>;
+  }) => Promise<({ success: true; bytesWritten: number } & AtEnvironment) | DepFailure>;
 
   /**
    * The ORIGINAL bytes of an uploaded FILE page, from storage. Called only
@@ -126,26 +147,23 @@ export interface CopyContentDeps {
     context: ToolExecutionContext;
   }) => Promise<{ success: true; bytes: Uint8Array; release: () => void } | DepFailure>;
   /** Raw-byte sandbox write (temp file + rename), under the binary cap. */
-  writeSandboxBinaryFile: (args: {
+  writeSandboxBinaryFile: (args: SandboxStep & {
     path: string;
     content: Uint8Array;
     deadlineAt: number;
-    context: ToolExecutionContext;
-  }) => Promise<{ success: true; bytesWritten: number } | DepFailure>;
-  /** Raw-byte sandbox read, refused above `maxBytes` (and the binary cap); `release` as above. */
-  readSandboxBinaryFile: (args: {
+  }) => Promise<({ success: true; bytesWritten: number } & AtEnvironment) | DepFailure>;
+  /** Raw-byte sandbox read, refused above the binary cap (and `maxBytes`, when given); `release` as above. */
+  readSandboxBinaryFile: (args: SandboxStep & {
     path: string;
-    maxBytes: number;
+    maxBytes?: number;
     deadlineAt: number;
-    context: ToolExecutionContext;
-  }) => Promise<{ success: true; content: Uint8Array; release: () => void } | DepFailure>;
-  /** One sandbox file to another, inside the sandbox — no bytes through the server. */
-  copySandboxFile: (args: {
+  }) => Promise<({ success: true; content: Uint8Array; release: () => void } & AtEnvironment) | DepFailure>;
+  /** One sandbox file to another on the SAME machine — no bytes through the server. */
+  copySandboxFile: (args: SandboxStep & {
     fromPath: string;
     toPath: string;
     deadlineAt: number;
-    context: ToolExecutionContext;
-  }) => Promise<{ success: true; bytesWritten: number } | DepFailure>;
+  }) => Promise<({ success: true; bytesWritten: number } & AtEnvironment) | DepFailure>;
   /**
    * The per-file limit of the plan that pays for `driveId`'s storage, in bytes,
    * or null when it cannot be resolved (then nothing is filed).
@@ -193,6 +211,9 @@ const DESTINATION_KIND = z.enum(['page', 'file', 'new_file_page']);
 /** Longest title a filed page may take. */
 export const MAX_NEW_FILE_TITLE_LENGTH = 255;
 
+const ENVIRONMENT_ID_HELP =
+  "Omit to use this conversation's current machine. For another machine, copy the opaque id from list_environments.";
+
 export const copyFromSchema = z
   .object({
     kind: SIDE_KIND.describe('"page" to copy from a workspace page, "file" from a sandbox file.'),
@@ -201,6 +222,7 @@ export const copyFromSchema = z
       .optional()
       .describe('kind=page: the source page. Omit to use the page currently in view.'),
     path: z.string().min(1).max(MAX_COPY_PATH_LENGTH).optional().describe('kind=file: the sandbox path.'),
+    environmentId: environmentIdSchema.optional().describe(`kind=file: the machine the file is on. ${ENVIRONMENT_ID_HELP}`),
     lineStart: z
       .number()
       .int()
@@ -223,6 +245,9 @@ export const copyToSchema = z
       .optional()
       .describe('kind=page: the destination page. Omit to use the page currently in view.'),
     path: z.string().min(1).max(MAX_COPY_PATH_LENGTH).optional().describe('kind=file: the sandbox path. Overwrites.'),
+    environmentId: environmentIdSchema
+      .optional()
+      .describe(`kind=file: the machine to write to. ${ENVIRONMENT_ID_HELP} kind=new_file_page: the same as from.environmentId.`),
     parentId: z
       .string()
       .min(1)
@@ -280,6 +305,12 @@ export const copyContentInputSchema = z
         ['from', 'lineStart'],
         'Line ranges apply to pages, not files. Copy the whole file, or narrow it in the sandbox first.'
       );
+    } else {
+      require(
+        value.from.environmentId === undefined,
+        ['from', 'environmentId'],
+        'from.environmentId applies to file sources only; a page is not on a machine.'
+      );
     }
     if (value.from.lineStart !== undefined && value.from.lineEnd !== undefined) {
       require(
@@ -316,6 +347,11 @@ export const copyContentInputSchema = z
           `to.${field} does not apply to a new_file_page destination; it always creates a new page from the whole file.`
         );
       }
+      require(
+        !value.to.environmentId || !value.from.environmentId || value.to.environmentId === value.from.environmentId,
+        ['to', 'environmentId'],
+        'The file is on one machine: from.environmentId and to.environmentId must match. Give only from.environmentId.'
+      );
     } else if (value.to.kind === 'file') {
       require(!!value.to.path, ['to', 'path'], 'to.path is required when to.kind is "file".');
       // Every page-only field, not just `mode`. Accepting a field and then
@@ -330,6 +366,11 @@ export const copyContentInputSchema = z
       }
     } else {
       require(!!value.to.mode, ['to', 'mode'], 'to.mode is required when to.kind is "page".');
+      require(
+        value.to.environmentId === undefined,
+        ['to', 'environmentId'],
+        'to.environmentId applies to file destinations only; a page is not on a machine.'
+      );
       if (value.to.mode === 'replaceLines') {
         require(value.to.startLine !== undefined, ['to', 'startLine'], 'mode "replaceLines" needs startLine.');
         if (value.to.startLine !== undefined && value.to.endLine !== undefined) {
@@ -360,7 +401,7 @@ export const copyContentInputSchema = z
 type CopyFrom = z.infer<typeof copyFromSchema>;
 type CopyTo = z.infer<typeof copyToSchema>;
 
-interface ResolvedSource {
+interface ResolvedSource extends AtEnvironment {
   bytes: string;
   /** How the source is described back to the caller and in activity metadata. */
   label: string;
@@ -375,7 +416,7 @@ interface ResolvedSource {
  * A real file's bytes, moved as-is. Never line-projected, never decoded, never
  * written into a page — the type keeps it out of `writeToPage`.
  */
-interface BinarySource {
+interface BinarySource extends AtEnvironment {
   binary: Uint8Array;
   label: string;
   /** Frees the bytes' reservation in the in-flight copy budget. */
@@ -399,16 +440,26 @@ function refuse(error: string, message: string, extra: Record<string, unknown> =
   return { success: false, error, message, ...extra };
 }
 
-function refuseSandbox(error: string, failure: DepFailure & { reachableEnvironments?: readonly ReachableEnvironment[] }): Refusal {
-  // The conversation's own machine is unavailable: say where it could move, as bash does.
+/** Where a step ran, for its result: a wrong target must read as a wrong target. */
+function at({ environment }: AtEnvironment): AtEnvironment {
+  return environment ? { environment } : {};
+}
+
+function refuseSandbox(error: string, failure: DepFailure): Refusal {
+  // The conversation's own machine is unavailable: say why and where it could move, as bash does.
   if (failure.reachableEnvironments) {
     const { reason, recovery, reachableEnvironments } = failure;
-    return refuse(recovery ? failure.error : error, failure.error, { ...(recovery && { reason, recovery }), reachableEnvironments });
+    return refuse(recovery ? failure.error : error, failure.error, { ...(reason && { reason }), ...(recovery && { recovery }), reachableEnvironments, ...at(failure) });
   }
   if (failure.reason === ASSISTANT_DEFAULT_UNAVAILABLE && failure.recovery) {
     return refuse(failure.error, failure.error, { reason: failure.reason, recovery: failure.recovery });
   }
-  return refuse(error, failure.error);
+  return refuse(error, failure.error, {
+    ...(failure.retryAfter ? { retryAfter: failure.retryAfter } : {}),
+    // A person's computer is waiting for its owner: the ids are how the agent asks them.
+    ...(failure.challengeId ? { reason: failure.reason, challengeId: failure.challengeId, envId: failure.envId } : {}),
+    ...at(failure),
+  });
 }
 
 /**
@@ -527,9 +578,9 @@ export function createCopyContentTools(deps: CopyContentDeps) {
   ): Promise<ResolvedSource | BinarySource | Refusal> {
     if (from.kind === 'file') {
       if (!(await deps.isSandboxEnabledForContext(context))) return sandboxOff('reach', 'copy from a page instead');
-      const read = await deps.readSandboxFile({ path: from.path as string, context });
+      const read = await deps.readSandboxFile({ path: from.path as string, environmentId: from.environmentId, context });
       if (!read.success) return refuseSandbox('Could not read the source file', read);
-      return { bytes: read.content, label: `file:${from.path}`, shape: 'raw' };
+      return { bytes: read.content, label: `file:${from.path}`, shape: 'raw', ...at(read) };
     }
 
     const pageId = resolveOrThrowPageId(from.pageId, context);
@@ -772,6 +823,7 @@ export function createCopyContentTools(deps: CopyContentDeps) {
       mode: to.mode,
       ...(anchorLine !== null ? { anchorLine } : {}),
       sourceLabel: source.label,
+      ...at(source),
       bytesCopied: Buffer.byteLength(source.bytes, 'utf8'),
       // From the edit result, never recomputed — five copies of this
       // arithmetic disagreeing is what #2463 was.
@@ -797,6 +849,7 @@ export function createCopyContentTools(deps: CopyContentDeps) {
     const written = await deps.writeSandboxFile({
       path: to.path as string,
       content: source.bytes,
+      environmentId: to.environmentId,
       context,
     });
     if (!written.success) return refuseSandbox('Could not write the destination file', written);
@@ -805,12 +858,17 @@ export function createCopyContentTools(deps: CopyContentDeps) {
       path: to.path,
       sourceLabel: source.label,
       bytesCopied: written.bytesWritten,
+      ...at(written),
       message: `Copied ${source.label} to ${to.path} without re-transcribing it.`,
     };
   }
 
-  /** A sandbox file to another sandbox file: one copy inside the sandbox. */
-  async function copyWithinSandbox(
+  /**
+   * A sandbox file to another sandbox file. On one machine that is one copy
+   * inside it; between two, the bytes pass through the server, under the same
+   * cap, budget and deadline as every other real file.
+   */
+  async function copyFileToFile(
     from: CopyFrom,
     to: CopyTo,
     deadlineAt: number,
@@ -818,7 +876,20 @@ export function createCopyContentTools(deps: CopyContentDeps) {
   ): Promise<CopyResult> {
     if (!(await deps.isSandboxEnabledForContext(context))) return sandboxOff('reach', 'copy between pages instead');
     const label = `file:${from.path}`;
-    const copied = await deps.copySandboxFile({ fromPath: from.path as string, toPath: to.path as string, deadlineAt, context });
+    // The conversation's own id is the omitted default, spelled out.
+    if ((from.environmentId ?? context.conversationId) !== (to.environmentId ?? context.conversationId)) {
+      const read = await deps.readSandboxBinaryFile({ path: from.path as string, environmentId: from.environmentId, deadlineAt, context });
+      if (!read.success) return refuseSandbox('Could not read the source file', read);
+      const source: BinarySource = { binary: read.content, label, release: read.release, ...at(read) };
+      return writeBinaryToFile(to, source, deadlineAt, context);
+    }
+    const copied = await deps.copySandboxFile({
+      fromPath: from.path as string,
+      toPath: to.path as string,
+      environmentId: from.environmentId,
+      deadlineAt,
+      context,
+    });
     if (!copied.success) {
       return copied.reason === 'empty_source' ? emptySource(label) : refuseSandbox('Could not copy the file', copied);
     }
@@ -827,26 +898,41 @@ export function createCopyContentTools(deps: CopyContentDeps) {
       path: to.path,
       sourceLabel: label,
       bytesCopied: copied.bytesWritten,
+      ...at(copied),
       message: `Copied ${label} to ${to.path} byte-for-byte inside the sandbox (${copied.bytesWritten} bytes).`,
     };
   }
 
+  /** Writes the held bytes onward, and frees their budget either way. */
   async function writeBinaryToFile(
     to: CopyTo,
     source: BinarySource,
     deadlineAt: number,
     context: ToolExecutionContext
   ): Promise<CopyResult> {
-    if (now() >= deadlineAt) return timedOut();
-    const written = await deps.writeSandboxBinaryFile({ path: to.path as string, content: source.binary, deadlineAt, context });
-    if (!written.success) return refuseSandbox('Could not write the destination file', written);
-    return {
-      success: true,
-      path: to.path,
-      sourceLabel: source.label,
-      bytesCopied: written.bytesWritten,
-      message: `Copied ${source.label} to ${to.path} byte-for-byte (${written.bytesWritten} bytes). It is the real file: open it with the sandbox's tools.`,
-    };
+    try {
+      if (source.binary.byteLength === 0) return emptySource(source.label);
+      if (now() >= deadlineAt) return timedOut();
+      const written = await deps.writeSandboxBinaryFile({
+        path: to.path as string,
+        content: source.binary,
+        environmentId: to.environmentId,
+        deadlineAt,
+        context,
+      });
+      if (!written.success) return refuseSandbox('Could not write the destination file', written);
+      return {
+        success: true,
+        path: to.path,
+        sourceLabel: source.label,
+        bytesCopied: written.bytesWritten,
+        ...(source.environment ? { sourceEnvironment: source.environment } : {}),
+        ...at(written),
+        message: `Copied ${source.label} to ${to.path} byte-for-byte (${written.bytesWritten} bytes). It is the real file: open it with the sandbox's tools.`,
+      };
+    } finally {
+      source.release();
+    }
   }
 
   /** A sandbox file filed into the drive as a new FILE page. */
@@ -875,20 +961,27 @@ export function createCopyContentTools(deps: CopyContentDeps) {
     }
 
     const path = from.path as string;
-    const read = await deps.readSandboxBinaryFile({ path, maxBytes, deadlineAt, context });
+    const read = await deps.readSandboxBinaryFile({
+      path,
+      maxBytes,
+      environmentId: from.environmentId ?? to.environmentId,
+      deadlineAt,
+      context,
+    });
     if (!read.success) {
       if (read.reason !== 'content_too_large') return refuseSandbox('Could not read the source file', read);
       return refuse(
         'Could not read the source file',
         `${read.error} A file in this drive can be at most ${maxBytes} bytes on its plan, and one copy moves at most the sandbox's binary copy limit. Nothing was filed.`,
-        { limit: maxBytes }
+        { limit: maxBytes, ...at(read) }
       );
     }
     // The bytes are held from here until they are stored: free their budget either way.
     try {
       if (read.content.byteLength === 0) return emptySource(`file:${path}`);
       if (now() >= deadlineAt) return timedOut();
-      return await fileReadBytes(parent, to.title as string, path, read.content, deadlineAt, context);
+      const filed = await fileReadBytes(parent, to.title as string, path, read.content, deadlineAt, context);
+      return { ...filed, ...at(read) };
     } finally {
       read.release();
     }
@@ -928,6 +1021,7 @@ export function createCopyContentTools(deps: CopyContentDeps) {
         'The bytes move server-side, so this costs no output tokens and is byte-exact. ' +
         'Use it instead of pasting content into replace_lines, insert_content or writeFile. ' +
         'An uploaded FILE page (PDF, image, archive, …) copied to a sandbox file arrives as the REAL FILE — its original bytes, not its extracted text — so you can work on it with tools (pdfimages, tesseract, python). ' +
+        "A file side is on this conversation's current machine unless it names another with environmentId, copied EXACTLY from list_environments; the result says which machine it used. " +
         'To put a sandbox file into the drive as a real file, use to.kind "new_file_page" with a parentId and a title (include the extension). ' +
         'It never converts between formats. To copy text into a new page, call create_page first (it takes no content), then copy into it.',
       inputSchema: copyContentInputSchema,
@@ -956,21 +1050,13 @@ export function createCopyContentTools(deps: CopyContentDeps) {
 
         // Real files: raw bytes, never decoded, never line-edited.
         if (to.kind === 'new_file_page') return fileIntoDrive(from, to, deadlineAt, context);
-        if (from.kind === 'file' && to.kind === 'file') return copyWithinSandbox(from, to, deadlineAt, context);
+        if (from.kind === 'file' && to.kind === 'file') return copyFileToFile(from, to, deadlineAt, context);
 
         // Source first, destination second, write last. Nothing is written
         // until BOTH sides have been authorized.
         const source = await resolveSource(from, to, deadlineAt, context);
         if ('success' in source) return source;
-        if ('binary' in source) {
-          // Held from the fetch until written onward: free their budget either way.
-          try {
-            if (source.binary.byteLength === 0) return emptySource(source.label);
-            return await writeBinaryToFile(to, source, deadlineAt, context);
-          } finally {
-            source.release();
-          }
-        }
+        if ('binary' in source) return writeBinaryToFile(to, source, deadlineAt, context);
 
         // Named for the field it is reported as, and so it does not read as a
         // sibling of `source.bytes` — which is the copied TEXT, not a count.

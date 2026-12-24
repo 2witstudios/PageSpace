@@ -245,7 +245,7 @@ export const MessageRenderer: React.FC<MessageRendererProps> = React.memo(({
           } else if (isTurnErrorPart(group)) {
             return (
               <div key={`${message.id}-turn-error-${index}`} className="mr-2 sm:mr-8">
-                <TurnErrorNotice data={group.data} />
+                <TurnErrorNotice data={group.data} messageId={message.id} />
               </div>
             );
           }

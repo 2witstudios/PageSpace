@@ -14,11 +14,11 @@ vi.hoisted(() => {
   vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
   vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
 });
-// The person's computer is connected.
+const bridge = vi.hoisted(() => ({ connected: true }));
 vi.mock('@/lib/websocket/ws-env-connections', async (real) => ({
   ...(await real<typeof import('@/lib/websocket/ws-env-connections')>()),
-  readEnvLiveConnection: () => 'connected',
-  getAuthorizedEnvConnection: () => ({}),
+  readEnvLiveConnection: () => (bridge.connected ? 'connected' : null),
+  getAuthorizedEnvConnection: () => (bridge.connected ? {} : undefined),
 }));
 
 import { createId } from '@paralleldrive/cuid2';
@@ -39,6 +39,7 @@ import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import {
   ensureHomeEnvForOwner, findSessionForConversation, findWorkspaceOfConversation, moveConversationToEnvironment, spawnSession, claimConversationInSession,
 } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import * as nodeRuntime from '@/lib/agent-workspaces/workspace-node-runtime';
 import { listShells, spawnShell } from '@/lib/agent-workspaces/workspace-shells-runtime';
 import { filterAssistantTools } from '@/lib/ai/chat-pipeline/assistant-surface';
 import { applyAskUserResultsToPageMessage, findServerAnsweredToolCall } from '@/lib/ai/core/ask-user-resume';
@@ -159,7 +160,10 @@ beforeEach(async () => {
   await pause(laptop, false);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  bridge.connected = true;
+});
 
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -210,6 +214,47 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
       const bash = await call(buildSandboxTools(), 'bash', { command: 'pwd' }, contextOf('imago', conversationId));
       expect(bash).toMatchObject({ success: false, error: expect.stringContaining('switch_environment') });
       expectList(bash.reachableEnvironments);
+    } finally {
+      await db.update(driveEnvs).set({ visibleToGlobalAssistant: true }).where(eq(driveEnvs.id, laptop.id));
+    }
+  });
+
+  it.each([
+    ['offline', 'local_not_connected', async () => { bridge.connected = false; }],
+    ['paused', 'local_server_denied', async () => { await pause(laptop, true); }],
+  ])('given it is bound to a computer that is %s, every tool should say so and list the others', async (_label, reason, breakIt) => {
+    const conversationId = await conversation('imago');
+    await bind(laptop, [conversationId]);
+    await breakIt();
+    const context = contextOf('imago', conversationId);
+    for (const [tools, name, input] of [
+      [buildSandboxTools(), 'bash', { command: 'pwd' }],
+      [buildGitSandboxTools(), 'git_status', {}],
+      [copyContentTools, 'copy_content', { from: { kind: 'file', path: 'a.txt' }, to: { kind: 'file', path: 'b.txt' } }],
+    ] as const) {
+      const refused = await call(tools, name, input, context);
+      expect(refused, name).toMatchObject({ success: false, reason, environment: { label: 'laptop' } });
+      expect(JSON.stringify(refused)).toContain('switch_environment');
+      expect(refused).not.toHaveProperty('recovery');
+      expectList(refused.reachableEnvironments);
+    }
+    // Naming that computer outright is a different question, and keeps its own answer.
+    expect(await call(buildSandboxTools(), 'bash', { command: 'pwd', environmentId: laptop.id }, context)).not.toHaveProperty('reachableEnvironments');
+  });
+
+  it('given it is bound to an environment out of reach, a worker and a shell should list the others', async () => {
+    const conversationId = await conversation('imago');
+    await bind(laptop, [conversationId]);
+    await db.update(driveEnvs).set({ visibleToGlobalAssistant: false }).where(eq(driveEnvs.id, laptop.id));
+    try {
+      const deps = buildSessionToolsDeps();
+      const worker = await deps.createWorkerSession({
+        actor: person.actor, callerConversationId: conversationId, conversationId: createId(), agentPageId: null, name: 'Worker', workspace: undefined, allowedDriveIds: [],
+      });
+      expect(worker).toMatchObject({ ok: false, reason: 'not_permitted', detail: expect.stringContaining('switch_environment') });
+      expectList('reachableEnvironments' in worker ? worker.reachableEnvironments : null);
+      const shell = await deps.ensureOwnSessionSandbox({ conversationId, actor: person.actor, agentPageId: null });
+      expectList('reachableEnvironments' in shell ? shell.reachableEnvironments : null);
     } finally {
       await db.update(driveEnvs).set({ visibleToGlobalAssistant: true }).where(eq(driveEnvs.id, laptop.id));
     }
@@ -400,5 +445,56 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
     } finally {
       await db.update(driveEnvs).set({ visibleToGlobalAssistant: true }).where(eq(driveEnvs.id, laptop.id));
     }
+  });
+
+  it('given the join committed but its answer was lost, should keep the conversation and its new session', async () => {
+    const conversationId = await conversation('imago');
+    const oldWorkspace = await bind(laptop, [conversationId]);
+    const write = nodeRuntime.applyWorkspaceMembershipWrite;
+    vi.spyOn(nodeRuntime, 'applyWorkspaceMembershipWrite').mockImplementation(async (input) => {
+      const result = await write(input);
+      if (input.workspaceId !== oldWorkspace) throw new Error('connection lost');
+      return result;
+    });
+    const moved = await moveConversationToEnvironment({ conversationId, actor: person.actor, environmentId: staging.id, origin: {} });
+    expect(moved).toMatchObject({ ok: true, moved: true });
+    expect(await findSessionForConversation(conversationId)).toMatchObject({ envId: staging.id, endedAt: null });
+  });
+
+  it('given a concurrent call bound it elsewhere in the gap, should still reach the target', async () => {
+    const conversationId = await conversation('imago');
+    const oldWorkspace = await bind(laptop, [conversationId]);
+    const other = await bind(laptop, []);
+    let raced = false;
+    const write = nodeRuntime.applyWorkspaceMembershipWrite;
+    vi.spyOn(nodeRuntime, 'applyWorkspaceMembershipWrite').mockImplementation(async (input) => {
+      const result = await write(input);
+      if (!raced && input.workspaceId === oldWorkspace) {
+        raced = true;
+        expect(await claimConversationInSession({ conversationId, actor: person.actor, workspaceId: other })).toBe('claimed');
+      }
+      return result;
+    });
+    expect(await moveConversationToEnvironment({ conversationId, actor: person.actor, environmentId: staging.id, origin: {} })).toMatchObject({ ok: true, moved: true });
+    expect(raced).toBe(true);
+    expect(await envOf(conversationId)).toBe(staging.id);
+  });
+
+  it('given it cannot be put back either, should say it left its workspace and still end the new session', async () => {
+    const conversationId = await conversation('imago');
+    const oldWorkspace = await bind(laptop, [conversationId]);
+    const proposal = await propose('imago', conversationId, staging.id);
+    const write = nodeRuntime.applyWorkspaceMembershipWrite;
+    let left = false;
+    vi.spyOn(nodeRuntime, 'applyWorkspaceMembershipWrite').mockImplementation(async (input) => {
+      if (left) throw new Error('write failed');
+      left = true;
+      return write(input);
+    });
+    const { outcome } = await (await click(proposal, allow(staging))).json();
+    expect(outcome).toMatchObject({ outcome: 'refused', reason: 'left_workspace', message: expect.stringContaining('has left its previous workspace') });
+    expect(outcome.message).not.toContain('Nothing was moved');
+    const live = await db.select().from(agentWorkspaces).where(eq(agentWorkspaces.ownerId, person.userId));
+    expect(live.filter((row) => row.endedAt === null).map((row) => row.id)).toEqual([oldWorkspace]);
   });
 });

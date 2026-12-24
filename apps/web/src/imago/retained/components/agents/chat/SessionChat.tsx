@@ -20,12 +20,13 @@
  * view, two state hooks, per the "one chat surface" rule.
  */
 import type { PresentationGrid } from '@pagespace/lib/client-safe';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import type { FileUIPart } from 'ai';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChatInput } from '@/imago/retained/components/ai/chat/input';
 import { UndoAiChangesDialog } from '@/imago/retained/components/ai/shared/chat';
+import { ContinueTurnProvider } from '@/imago/retained/components/messages/ContinueTurnContext';
 import { AskUserAnswerProvider } from '@/imago/retained/components/ai/shared/chat/ask-user/AskUserAnswerContext';
 import { ChatErrorBanner } from '@/imago/retained/components/ai/shared/chat/ChatErrorBanner';
 import { ChatMessagesArea } from '@/imago/retained/components/ai/shared/chat/ChatMessagesArea';
@@ -221,6 +222,19 @@ export function SessionChatView({
     }
   }, [input, chat, attachments, getFilesForSend, removeFile, restoreFiles, setInput, sendPausedBySpend]);
 
+  // A turn cut short at the step cap is continued by the next message (#3317): only the thread's
+  // last reply, only while nothing runs, and under the same spend gate as a typed send.
+  const lastMessage = chat.messages.at(-1);
+  const continuableId =
+    lastMessage?.role === 'assistant' && !isReadOnly && !sendPausedBySpend && !chat.displayIsStreaming && chat.remoteStreams.length === 0
+      ? lastMessage.id
+      : null;
+  const { handleSend } = chat;
+  const continueTurn = useMemo(
+    () => (continuableId === null ? null : { messageId: continuableId, onContinue: () => void handleSend('Continue') }),
+    [continuableId, handleSend],
+  );
+
   const handleSideQuestion = useCallback(() => {
     const question = parseSideQuestionInput(input) ?? '';
     if (!question) return;
@@ -307,6 +321,7 @@ export function SessionChatView({
     // Submit stay disabled instead of letting a viewer attempt a 403'd resume.
     <SpendSurfaceProvider conversationId={spendScope ? conversationId : null} driveId={spendScope?.driveId ?? null} isGlobal={spendScope?.isGlobal ?? false} isResolving={isResolvingSpend}>
     <AskUserAnswerProvider value={isReadOnly ? null : chat.askUserAnswering}>
+    <ContinueTurnProvider value={continueTurn}>
     <div
       data-testid="session-chat"
       className="@container flex h-full min-w-0 min-h-0 flex-col bg-background"
@@ -391,6 +406,7 @@ export function SessionChatView({
         />
       )}
     </div>
+    </ContinueTurnProvider>
     </AskUserAnswerProvider>
     </SpendSurfaceProvider>
   );

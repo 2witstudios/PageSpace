@@ -1462,7 +1462,9 @@ async function ensureConversationSession(
 export type MoveConversationToEnvironmentResult =
   /** `moved: false`: it already ran there, so nothing was written. */
   | { ok: true; workspaceId: string; moved: boolean }
-  | { ok: false; reason: 'environment_unavailable' | 'session_limit_reached' | 'move_failed' };
+  | { ok: false; reason: 'environment_unavailable' | 'session_limit_reached' | 'move_failed' }
+  /** It left its workspace, and could not be put back there. */
+  | { ok: false; reason: 'left_workspace' };
 
 /** How often a move takes the conversation out of a workspace a concurrent call put it in. */
 const MOVE_ATTEMPTS = 3;
@@ -1528,7 +1530,11 @@ export async function moveConversationToEnvironment(input: {
   const holder = await findWorkspaceOfConversation(conversationId);
   if (holder === workspaceId) return { ok: true, workspaceId, moved: true };
   // Straight to the write, not through a claim: a claim asks whether the old environment is in reach, which is why it is being left.
-  const putBack = holder === null && before !== null ? await admitConversationNode({ conversationId, workspaceId: before.id, actor }) : null;
+  // A failure to put it back is reported, never thrown: the new session still has to be ended.
+  const putBack = holder === null && before !== null
+    ? await admitConversationNode({ conversationId, workspaceId: before.id, actor }).catch((error: unknown) => (error instanceof Error ? error.message : String(error)))
+    : null;
+  const restored = holder === (before?.id ?? null) || putBack === 'admitted' || putBack === 'already_a_member';
   loggers.api.warn('A conversation could not be moved to another environment', {
     conversationId, environmentId, putBack, error: failure instanceof Error ? failure.message : failure === null ? null : String(failure),
   });
@@ -1537,7 +1543,7 @@ export async function moveConversationToEnvironment(input: {
       workspaceId, error: error instanceof Error ? error.message : String(error),
     });
   });
-  return { ok: false, reason: 'move_failed' };
+  return { ok: false, reason: restored ? 'move_failed' : 'left_workspace' };
 }
 
 export interface SessionConversationEntry {

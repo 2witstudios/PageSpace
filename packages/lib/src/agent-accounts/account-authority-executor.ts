@@ -76,6 +76,7 @@ import type { AccessActor } from '../permissions/access-actor';
 import { signGrant } from './sign-grant';
 import { settleFirstPut } from './settle-first-put';
 import { renderApprovalBody } from './render-approval-body';
+import { renderApprovalMail } from './render-approval-mail';
 import { renderApprovalSubject } from './render-approval-subject';
 import { createSavedSessions, isSavedSessionRow, type SavedSessions } from './saved-session-authority';
 import { decideSessionPolicyEdit, sessionPolicyOf, sessionPolicySetterOf, storedSessionPolicy, type SessionPolicy, type SessionPolicyEditVerdict } from './password/session-policy';
@@ -1049,7 +1050,12 @@ export function createAccountAuthority(input: AccountAuthorityDeps): AccountAuth
         ttlMs: GRANT_TTL_MS,
         hash: deps.hash,
       });
-      const requestSubject = (subject: ApprovalSubject): ApprovalSubject => ({ ...subject, account: row?.name, body: renderApprovalBody({ body: request.body, headers: request.headers }) });
+      const requestSubject = (subject: ApprovalSubject): ApprovalSubject => ({
+        ...subject,
+        account: row?.name,
+        body: renderApprovalBody({ body: request.body, headers: request.headers }),
+        mail: renderApprovalMail({ method: request.method, origin: subject.origin, path: subject.path, headers: request.headers, body: request.body }),
+      });
       if (!verdict.ok) return verdict.reason === 'approval_required' ? { ...verdict, subject: requestSubject(verdict.subject) } : verdict;
 
       if (verdict.approvalToConsume !== null) {

@@ -59,12 +59,16 @@ export async function POST(request: Request) {
 
   const assistantConversationId = body.assistantConversationId;
   const authorizeAssistantRequest = assistantConversationId ? async () => {
-    const [{ findSessionForConversation }, { canAssistantUseLocalEnvironment }] = await Promise.all([
+    const [{ findSessionRecord }, { canAssistantUseLocalEnvironment }] = await Promise.all([
       import('@/lib/agent-workspaces/agent-workspaces-runtime'),
       import('@/lib/drive-envs/assistant-environment-policy'),
     ]);
-    const workspace = await findSessionForConversation(assistantConversationId);
-    return workspace?.id === body.workspaceId && workspace.envId === body.envId &&
+    // The shell's OWN workspace, not the conversation's: an assistant may open
+    // a shell on an environment its conversation is not bound to (#3318). It
+    // must be this person's active workspace on this computer, and whether
+    // THIS conversation may use the computer is asked fresh right after.
+    const workspace = await findSessionRecord(body.workspaceId);
+    return workspace !== null && workspace.endedAt === null && workspace.envId === body.envId && workspace.ownerId === actor.userId &&
       await canAssistantUseLocalEnvironment(actor, assistantConversationId, body.envId);
   } : undefined;
 

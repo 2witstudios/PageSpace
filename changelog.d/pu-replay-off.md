@@ -1,0 +1,1 @@
+- **Session replay in the browser is switched off for now.** Nothing is recorded, whatever you chose for analytics.
