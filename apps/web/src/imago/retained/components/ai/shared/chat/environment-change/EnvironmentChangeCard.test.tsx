@@ -109,7 +109,7 @@ describe('moving this chat to another environment', () => {
     window.history.replaceState({}, '', address);
     useAgentSurfaceStore.setState({ selectedSessionId: 'w-old', selectedConversationId: 'other', selectedAgentId: null });
     useAgentWorkspaceStore.setState({
-      workspaces: { 'w-old': { nodes: [{ target: { kind: 'chat', id: conversationId } }], targets: [{ kind: 'chat', id: conversationId, agentPageId: 'imago-page' }] } },
+      workspaces: { 'w-old': { nodes: [{ nodeType: 'pane', target: { kind: 'chat', id: conversationId } }], targets: [{ kind: 'chat', id: conversationId, agentPageId: 'imago-page' }] } },
     } as never);
   };
   const allow = async () => {

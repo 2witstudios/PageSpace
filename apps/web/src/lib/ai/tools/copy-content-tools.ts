@@ -87,7 +87,7 @@ export interface CopyPageRecord {
 }
 
 /** A binary-arm failure: a sentence for the agent. */
-type DepFailure = { success: false; error: string; reason?: string; recovery?: AssistantEnvironmentRecovery; reachableEnvironments?: readonly ReachableEnvironment[] };
+type DepFailure = { success: false; error: string; reason?: string; recovery?: AssistantEnvironmentRecovery };
 
 export interface CopyContentDeps {
   /** Page reads/writes — all injected, so the factory imports no DB. */
@@ -399,12 +399,16 @@ function refuse(error: string, message: string, extra: Record<string, unknown> =
   return { success: false, error, message, ...extra };
 }
 
-function refuseSandbox(error: string, failure: DepFailure): Refusal {
-  const reachable = failure.reachableEnvironments && { reachableEnvironments: failure.reachableEnvironments };
-  if (failure.reason === ASSISTANT_DEFAULT_UNAVAILABLE && failure.recovery) {
-    return refuse(failure.error, failure.error, { reason: failure.reason, recovery: failure.recovery, ...reachable });
+function refuseSandbox(error: string, failure: DepFailure & { reachableEnvironments?: readonly ReachableEnvironment[] }): Refusal {
+  // The conversation's own machine is unavailable: say where it could move, as bash does.
+  if (failure.reachableEnvironments) {
+    const { reason, recovery, reachableEnvironments } = failure;
+    return refuse(recovery ? failure.error : error, failure.error, { ...(recovery && { reason, recovery }), reachableEnvironments });
   }
-  return refuse(error, failure.error, reachable);
+  if (failure.reason === ASSISTANT_DEFAULT_UNAVAILABLE && failure.recovery) {
+    return refuse(failure.error, failure.error, { reason: failure.reason, recovery: failure.recovery });
+  }
+  return refuse(error, failure.error);
 }
 
 /**

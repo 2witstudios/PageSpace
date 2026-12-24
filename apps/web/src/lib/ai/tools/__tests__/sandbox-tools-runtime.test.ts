@@ -1075,9 +1075,9 @@ describe('productionResolveEnvironmentTarget — resolving the mandatory id (lea
     const resolve = () => productionResolveEnvironmentTarget({ ctx: bound, actor: U1, environmentId: bound.conversationId });
     expect(await resolve()).toMatchObject({ ok: true });
     mockExcludedDrives.mockResolvedValueOnce(new Set(['drive-1']));
-    expect(await resolve()).toEqual({ ok: false, error: ENV_UNREACHABLE_MESSAGE });
+    expect(await resolve()).toEqual({ ok: false, error: ENV_UNREACHABLE_MESSAGE, reachableEnvironments: [] });
     mockFindEnvById.mockResolvedValueOnce({ id: ENV_ID, driveId: 'drive-1', substrate: 'local', visibleToGlobalAssistant: false });
-    expect(await resolve()).toEqual({ ok: false, error: ENV_UNREACHABLE_MESSAGE });
+    expect(await resolve()).toEqual({ ok: false, error: ENV_UNREACHABLE_MESSAGE, reachableEnvironments: [] });
     expect(await resolve()).toMatchObject({ ok: true });
   });
 
@@ -1595,7 +1595,7 @@ describe('LOCAL_ENVS_ENABLED gates local machines only, at RESOLUTION too', () =
     mockFindEnvById.mockResolvedValue({ id: CLOUD_ID, name: 'cloud', driveId: 'drive-1', substrate: 'sprite' });
     const bound = { ...ctx, driveId: 'different-drive', boundEnvironmentId: CLOUD_ID };
     expect(await productionResolveEnvironmentTarget({ actor: U1, ctx: bound, environmentId: bound.conversationId })).toEqual({
-      ok: false, error: ENV_UNREACHABLE_MESSAGE,
+      ok: false, error: ENV_UNREACHABLE_MESSAGE, reachableEnvironments: [],
     });
   });
 

@@ -1,6 +1,7 @@
 import { parseAgentSelection } from '@/lib/agents/agent-selection';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { nodeShowing } from '@/imago/retained/stores/agent-workspace/workspace-tree-view';
 
 /**
  * A chat moved to another workspace leaves the pane grid it was open in. If the
@@ -18,7 +19,7 @@ export function followConversationFromConsole(conversationId: string): ((workspa
   const { selectedSessionId, selectConversation } = useAgentSurfaceStore.getState();
   if (selectedSessionId === null || !consoleShows(selectedSessionId)) return null;
   const tree = useAgentWorkspaceStore.getState().workspaces[selectedSessionId];
-  if (!tree?.nodes.some((node) => node.target?.kind === 'chat' && node.target.id === conversationId)) return null;
+  if (!tree || nodeShowing(tree.nodes, 'chat', conversationId) === undefined) return null;
   const agentId = tree.targets.find((target) => target.kind === 'chat' && target.id === conversationId)?.agentPageId ?? null;
   return (workspaceId) => {
     // Gone elsewhere while the answer was on its way: stay there.

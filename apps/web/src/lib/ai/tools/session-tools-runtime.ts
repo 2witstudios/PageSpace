@@ -36,10 +36,10 @@ import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/li
 import { authorizeGridSource } from '../chat-pipeline/presentation-host';
 import { filterToolsForPresentation, hasGridSource } from '../core/presentation-policy';
 import { resolveAssistantWorkspaceAccess } from '@/lib/drive-envs/assistant-environment-policy';
-import { SWITCH_ENVIRONMENT_HINT, listSwitchableEnvironments } from '@/lib/drive-envs/assistant-environment-default';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { authorizeAssistantWorkspace } from '@/lib/ai/core/assistant-workspace-access';
+import { SWITCH_ENVIRONMENT_HINT, listSwitchableEnvironments } from '@/lib/drive-envs/assistant-environment-default';
 import { conversationRanOnManagedKey } from '@/lib/ai/core/model-key-source';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
