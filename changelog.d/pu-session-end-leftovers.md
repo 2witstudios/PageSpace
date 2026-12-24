@@ -1,0 +1,1 @@
+- **The sign-in page starts fresh.** Opening the sign-in page without a session now resets the app first. Your open tabs are kept for when you sign in again.

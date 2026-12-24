@@ -1,9 +1,9 @@
 # Imago Liquid Metal — design
 
-- **Status:** Implemented in `apps/imago/src/ui/metal` (the confirmed prototype, ported)
+- **Status:** Implemented in `apps/web/src/imago/ui/metal` (the confirmed prototype, ported)
 - **Date:** 2026-10-18
 - **Prototype:** `prototypes/imago-liquid-metal/index.html` (one file, WebGL2, no dependencies)
-- **Related:** ADR 0007 (Imago app, token-locked design system), `apps/imago/src/app/globals.css` (tokens), `apps/imago/src/ui/chat/use-agent-chat` (`AgentTurnStatus`)
+- **Related:** ADR 0007 (Imago app, token-locked design system), `apps/web/src/app/(imago)/globals.css` (tokens), `apps/web/src/imago/ui/chat/use-agent-chat` (`AgentTurnStatus`)
 
 ## 1. What we are making
 
@@ -180,12 +180,12 @@ The sizes it is drawn at are tokens:
 
 (The prototype draws a 200px hero, a 30px avatar and a 22px glyph.) A glyph cannot carry choreography, so it carries only mood: swell and speed. Below 24px every orb, Imago's too, is drawn 1.35 times larger in its canvas, to weigh the same as the icons beside it.
 
-## 4. Architecture in `apps/imago` (as built)
+## 4. Architecture in `apps/web/src/imago` (as built)
 
 One engine, many views. Browsers cap live WebGL contexts at about 16 and destroy the oldest when a page goes over, so a context per orb would fail in a long session.
 
 ```
-apps/imago/src/ui/metal/
+apps/web/src/imago/ui/metal/
   metal-mood.ts           pure: MOODS, moodFor(), detailFor() size classes           (unit-tested)
   metal-springs.ts        pure: makeSprings(), stepSprings(), kick(), orbBalls()    (unit-tested)
   metal-shader.ts         the confirmed GLSL, verbatim from the prototype

@@ -409,7 +409,7 @@ describe('GET /api/auth/magic-link/verify', () => {
 
       expect(response.status).toBe(302);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(loggers.auth.error).toHaveBeenCalledWith(
         'Failed to mark email as verified',
         new Error('DB error'),
@@ -456,7 +456,7 @@ describe('GET /api/auth/magic-link/verify', () => {
       const response = await GET(createVerifyRequest('valid-token'));
       const location = response.headers.get('Location')!;
 
-      expect(location).toContain('/dashboard/provisioned-drive-id');
+      expect(location).toContain('/d/provisioned-drive-id');
       expect(provisionHomeDriveIfNeeded).toHaveBeenCalledWith('test-user-id');
     });
 
@@ -470,7 +470,7 @@ describe('GET /api/auth/magic-link/verify', () => {
       const response = await GET(createVerifyRequest('valid-token'));
       const location = response.headers.get('Location')!;
 
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
     });
 
     it('continues with default dashboard when drive provisioning fails', async () => {
@@ -483,7 +483,7 @@ describe('GET /api/auth/magic-link/verify', () => {
       const response = await GET(createVerifyRequest('valid-token'));
       const location = response.headers.get('Location')!;
 
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).not.toContain('provisioned');
       expect(loggers.auth.error).toHaveBeenCalledWith(
         'Failed to provision Home drive',
@@ -503,7 +503,7 @@ describe('GET /api/auth/magic-link/verify', () => {
       const location = response.headers.get('Location')!;
 
       expect(provisionHomeDriveIfNeeded).toHaveBeenCalledWith('test-user-id');
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).not.toContain('existing-drive');
     });
   });
@@ -514,7 +514,7 @@ describe('GET /api/auth/magic-link/verify', () => {
 
       expect(response.status).toBe(302);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).toContain('auth=success');
     });
 
@@ -615,39 +615,39 @@ describe('GET /api/auth/magic-link/verify', () => {
         { method: 'GET', headers: { 'User-Agent': 'TestBrowser/1.0' } },
       );
 
-    it('redirects to a safe next path inside the /dashboard allowlist', async () => {
-      const response = await GET(requestWithNext('valid-token', '/dashboard/drive_abc'));
+    it('redirects to a safe next path inside the /d allowlist', async () => {
+      const response = await GET(requestWithNext('valid-token', '/d/drive_abc'));
 
       expect(response.status).toBe(302);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive_abc');
+      expect(location).toContain('/d/drive_abc');
       expect(location).toContain('auth=success');
       // Provisioning must run even when `next` is present
       expect(provisionHomeDriveIfNeeded).toHaveBeenCalledWith('test-user-id');
     });
 
-    it('falls back to /dashboard when next is /invite/<token> (invite acceptance no longer travels via next; the inviteToken metadata path consumes invites server-side)', async () => {
+    it('falls back to /d when next is /invite/<token> (invite acceptance no longer travels via next; the inviteToken metadata path consumes invites server-side)', async () => {
       const response = await GET(requestWithNext('valid-token', '/invite/abc123'));
 
       const location = response.headers.get('Location')!;
       expect(location).not.toContain('/invite/abc123');
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).toContain('auth=success');
     });
 
-    it('falls back to /dashboard when next is a protocol-relative URL (//evil.com)', async () => {
+    it('falls back to /d when next is a protocol-relative URL (//evil.com)', async () => {
       const response = await GET(requestWithNext('valid-token', '//evil.com/phish'));
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).not.toContain('evil.com');
     });
 
-    it('falls back to /dashboard when next is outside the allowlist (/admin)', async () => {
+    it('falls back to /d when next is outside the allowlist (/admin)', async () => {
       const response = await GET(requestWithNext('valid-token', '/admin/settings'));
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).not.toContain('/admin');
     });
 
@@ -661,10 +661,10 @@ describe('GET /api/auth/magic-link/verify', () => {
         created: true,
       });
 
-      const response = await GET(requestWithNext('valid-token', '/dashboard/drive_abc'));
+      const response = await GET(requestWithNext('valid-token', '/d/drive_abc'));
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive_abc');
+      expect(location).toContain('/d/drive_abc');
       expect(location).not.toContain('provisioned-drive-id');
       // Provisioning still fires even though `next` wins the redirect
       expect(provisionHomeDriveIfNeeded).toHaveBeenCalledWith('test-user-id');
@@ -697,12 +697,12 @@ describe('GET /api/auth/magic-link/verify', () => {
         expect.objectContaining({ inviteToken: 'ps_invite_abc' }),
       );
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive_invited_42');
+      expect(location).toContain('/d/drive_invited_42');
       expect(location).toContain('invited=1');
       expect(location).toContain('auth=success');
     });
 
-    it('given inviteToken metadata but a race-consumed invite, surfaces ?inviteError=<code> on /dashboard so the UI can toast', async () => {
+    it('given inviteToken metadata but a race-consumed invite, surfaces ?inviteError=<code> on /d so the UI can toast', async () => {
       vi.mocked(verifyMagicLinkToken).mockResolvedValue({
         ok: true,
         data: {
@@ -718,7 +718,7 @@ describe('GET /api/auth/magic-link/verify', () => {
       const response = await GET(inviteRequest('valid-token'));
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).not.toContain('invited=1');
       expect(location).toContain('inviteError=TOKEN_CONSUMED');
     });
@@ -747,11 +747,11 @@ describe('GET /api/auth/magic-link/verify', () => {
         kind: 'drive', invitedDriveId: 'drive_invited_42', invitedPageId: null, connectionId: null, invitedOrgId: null, orgLandingPath: null,
       });
 
-      const url = `http://localhost/api/auth/magic-link/verify?token=valid&next=${encodeURIComponent('/dashboard/some_other_drive')}`;
+      const url = `http://localhost/api/auth/magic-link/verify?token=valid&next=${encodeURIComponent('/d/some_other_drive')}`;
       const response = await GET(new Request(url, { method: 'GET' }));
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive_invited_42');
+      expect(location).toContain('/d/drive_invited_42');
       expect(location).not.toContain('some_other_drive');
     });
 
@@ -772,7 +772,7 @@ describe('GET /api/auth/magic-link/verify', () => {
 
       // Redirect goes to the invited drive
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive_invited_42');
+      expect(location).toContain('/d/drive_invited_42');
       // But provisioning still ran unconditionally
       expect(provisionHomeDriveIfNeeded).toHaveBeenCalledWith('test-user-id');
     });
@@ -793,7 +793,7 @@ describe('GET /api/auth/magic-link/verify', () => {
       const response = await GET(new Request('http://localhost/api/auth/magic-link/verify?token=valid', { method: 'GET' }));
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/drive_invited_42/pages/page_invited_7');
+      expect(location).toContain('/d/drive_invited_42/files/page_invited_7');
       expect(provisionHomeDriveIfNeeded).toHaveBeenCalledWith('test-user-id');
     });
 
@@ -813,11 +813,11 @@ describe('GET /api/auth/magic-link/verify', () => {
       const response = await GET(new Request('http://localhost/api/auth/magic-link/verify?token=valid', { method: 'GET' }));
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard/connections');
+      expect(location).toContain('/account/connections');
       expect(provisionHomeDriveIfNeeded).toHaveBeenCalledWith('test-user-id');
     });
 
-    it('given consumeAnyInviteIfPresent throws (DB blip), still completes login and lands on /dashboard (session is already committed)', async () => {
+    it('given consumeAnyInviteIfPresent throws (DB blip), still completes login and lands on /d (session is already committed)', async () => {
       vi.mocked(verifyMagicLinkToken).mockResolvedValue({
         ok: true,
         data: {
@@ -832,7 +832,7 @@ describe('GET /api/auth/magic-link/verify', () => {
 
       expect(response.status).toBe(302);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).toContain('auth=success');
       expect(loggers.auth.error).toHaveBeenCalledWith(
         'Invite consume threw during magic link verify',
@@ -852,19 +852,19 @@ describe('GET /api/auth/magic-link/verify', () => {
       expect(response.status).toBe(302);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/passkey-setup');
-      expect(location).toContain(`next=${encodeURIComponent('/dashboard')}`);
+      expect(location).toContain(`next=${encodeURIComponent('/d')}`);
       expect(location).toContain('auth=success');
       expect(userHasPasskey).toHaveBeenCalledWith('test-user-id');
     });
 
-    it('on-prem + already has a passkey: lands on /dashboard, no enrollment detour', async () => {
+    it('on-prem + already has a passkey: lands on /d, no enrollment detour', async () => {
       vi.mocked(isOnPrem).mockReturnValue(true);
       vi.mocked(userHasPasskey).mockResolvedValue(true);
 
       const response = await GET(createVerifyRequest('valid-token'));
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).not.toContain('/auth/passkey-setup');
     });
 
@@ -875,7 +875,7 @@ describe('GET /api/auth/magic-link/verify', () => {
       const response = await GET(createVerifyRequest('valid-token'));
 
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/dashboard');
+      expect(location).toContain('/d');
       expect(location).not.toContain('/auth/passkey-setup');
       expect(userHasPasskey).not.toHaveBeenCalled();
     });

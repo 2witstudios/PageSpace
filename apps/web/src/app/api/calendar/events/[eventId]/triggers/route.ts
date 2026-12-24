@@ -14,6 +14,10 @@ import {
 } from '@/lib/workflows/calendar-trigger-helpers';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { runErrorText } from '@/lib/workflows/run-error-text';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 
 const SESSION_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const SESSION_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -122,7 +126,7 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
     trigger: {
       ...row,
       lastFiredAt: latestRun?.endedAt ?? null,
-      lastFireError: latestRun?.error ?? null,
+      lastFireError: latestRun ? runErrorText(latestRun.status, latestRun.error) : null,
       lastRunStatus: latestRun?.status ?? null,
     },
   });
@@ -191,8 +195,11 @@ export async function PUT(request: Request, context: { params: Promise<{ eventId
       recurrenceExceptions: event.recurrenceExceptions ?? [],
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to save trigger';
-    return NextResponse.json({ error: message }, { status: 400 });
+    if (!(err instanceof AgentTriggerInputError)) {
+      loggers.api.error('Failed to upsert calendar trigger', { eventId, ...errorLogFields(err) });
+      return NextResponse.json({ error: 'Failed to save trigger' }, { status: 500 });
+    }
+    return NextResponse.json({ error: err.message }, { status: 400 });
   }
 
   auditRequest(request, {

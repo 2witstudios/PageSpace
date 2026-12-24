@@ -42,6 +42,7 @@ const AUDIT_EXEMPT_ROUTES = new Map<string, string>([
   // --- Public/unauthenticated endpoints (no user context to audit) ---
   ['health', 'Infrastructure health probe, no auth or user data'],
   ['version', 'ADR 0001 D2 public handshake endpoint, no auth or user data, constant response'],
+  ['prefetch-document', 'Where next.config rewrites a document request to /imago that carries a router-prefetch header: a constant empty 404 that takes no input, reads no data and decides nothing about access. Middleware has already applied the Imago and sign-in gates to the original path, so there is no refusal here to record. next.config also sends it requests for public build files that no longer exist'],
   ['compiled-css', 'Static CSS compilation, no user context'],
   ['stripe/return', 'Public same-origin checkout handoff. It serves a fixed destination without accessing user data or changing billing state.'],
   ['contact', 'Public contact form, no authenticated user'],

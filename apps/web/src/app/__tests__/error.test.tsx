@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import ErrorPage from '../error';
+import ErrorPage from '../(classic)/error';
 
 const { mockCaptureException } = vi.hoisted(() => ({ mockCaptureException: vi.fn() }));
 vi.mock('@sentry/nextjs', () => ({ captureException: mockCaptureException }));

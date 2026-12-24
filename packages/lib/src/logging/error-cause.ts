@@ -24,19 +24,14 @@ const PARAMS_MARKER = '\nparams: ';
 const STACK_FRAME = '\n    at ';
 
 /**
- * Drop the bound values from a Drizzle query error's text (review P3-4). DrizzleQueryError's message
- * is `Failed query: <sql>\nparams: <values>`, and a value may be a secret or span lines, so
- * everything from the params marker to the first stack frame (or the end) is replaced: the SQL
- * shape stays, the values never reach a log line. Text without the marker is returned unchanged.
+ * Drop the bound values from a Drizzle query error's message (review P3-4), which is
+ * `Failed query: <sql>\nparams: <values>`. A value may be a secret, span lines, or itself look like
+ * a stack frame, so everything after the params marker goes: the SQL shape stays, the values never
+ * reach a log line. Text without the marker is returned unchanged.
  */
-export function redactQueryParams(text: string): string;
-export function redactQueryParams(text: string | undefined): string | undefined;
-export function redactQueryParams(text: string | undefined): string | undefined {
-  if (text === undefined) return undefined;
+export function redactQueryParams(text: string): string {
   const at = text.indexOf(PARAMS_MARKER);
-  if (at < 0) return text;
-  const frame = text.indexOf(STACK_FRAME, at);
-  return `${text.slice(0, at)}${PARAMS_MARKER}[redacted]${frame < 0 ? '' : text.slice(frame)}`;
+  return at < 0 ? text : `${text.slice(0, at)}${PARAMS_MARKER}[redacted]`;
 }
 
 /**
@@ -56,12 +51,23 @@ export function loggableMessage(error: Error): string {
   return isValueEchoingCode((error as { code?: unknown }).code) ? VALUE_ECHO_WITHHELD : redactQueryParams(error.message);
 }
 
-/** An error's stack as it may be logged: its message line(s) replaced as {@link loggableMessage} says. */
+/**
+ * An error's stack as it may be logged: its message replaced as {@link loggableMessage} says. The
+ * message is found by its own text, not by the first frame, because a value in it can look like one.
+ * A stack that doesn't hold the message (it was changed later) keeps its frames only when no value
+ * can be among them.
+ */
 export function loggableStack(error: Error): string | undefined {
-  if (error.stack === undefined) return undefined;
-  if (!isValueEchoingCode((error as { code?: unknown }).code)) return redactQueryParams(error.stack);
-  const frame = error.stack.indexOf(STACK_FRAME);
-  return `${error.name}: ${VALUE_ECHO_WITHHELD}${frame < 0 ? '' : error.stack.slice(frame)}`;
+  const { stack, message } = error;
+  if (stack === undefined) return undefined;
+  const at = message === '' ? -1 : stack.indexOf(message);
+  const rest = at < 0 ? null : stack.slice(at + message.length);
+  if (rest !== null && (rest === '' || rest.startsWith(STACK_FRAME))) {
+    return `${stack.slice(0, at)}${loggableMessage(error)}${redactQueryParams(rest)}`;
+  }
+  return isValueEchoingCode((error as { code?: unknown }).code)
+    ? `${error.name}: ${VALUE_ECHO_WITHHELD}`
+    : redactQueryParams(stack);
 }
 
 /** The causes under `error`, outermost first (the error itself excluded); [] when there are none. */
@@ -92,10 +98,11 @@ export function formatCauseChain(chain: readonly ErrorCauseLink[]): string {
  * The metadata a catch logs for `error` at any level (warn and debug take no Error argument):
  * the message under the `error` key every caller already used, plus the cause chain when there is
  * one, messages PII-scrubbed as the logger scrubs an Error's own, stripped of bound query params, and
- * withheld for a value-echoing SQLSTATE class 22.
+ * withheld for a value-echoing SQLSTATE class 22. An error without a message is logged by its name.
  */
 export function errorLogFields(error: unknown): { error: string; cause?: ErrorCauseLink[] } {
   const message = error instanceof Error ? loggableMessage(error) : redactQueryParams(String(error));
-  const cause = errorCauseChain(error).map((link) => ({ ...link, message: scrubPII(link.message) ?? '[scrub_failed]' }));
-  return { error: scrubPII(message) ?? '[scrub_failed]', ...(cause.length > 0 ? { cause } : {}) };
+  const cause = errorCauseChain(error).map((link) => ({ ...link, message: scrubPII(link.message) ?? link.name }));
+  const name = error instanceof Error ? error.name : 'NonError';
+  return { error: scrubPII(message) ?? name, ...(cause.length > 0 ? { cause } : {}) };
 }

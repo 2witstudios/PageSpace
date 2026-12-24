@@ -9,6 +9,7 @@ import { automationRunOwner } from '@pagespace/lib/permissions/automation-owners
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
 import { getNextRunDate } from '@/lib/workflows/cron-utils';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { audit } from '@pagespace/lib/audit/audit-log';
 
 const STUCK_RUN_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
@@ -157,8 +158,8 @@ export async function POST(req: Request) {
         } else {
           totalAttempted++;
           const workflow = batch[j];
-          const errorMsg = settled.reason instanceof Error ? settled.reason.message : String(settled.reason);
-          loggers.api.error(`Workflow cron: Failed for workflow ${workflow.id}`, { error: errorMsg });
+          const errorMsg = errorLogFields(settled.reason).error;
+          loggers.api.error(`Workflow cron: Failed for workflow ${workflow.id}`, errorLogFields(settled.reason));
           errors.push(`${workflow.name}: ${errorMsg}`);
           // Best-effort schedule advance after a fire-or-advance crash —
           // if this also fails we just log; the next sweep will catch any
@@ -166,8 +167,7 @@ export async function POST(req: Request) {
           try {
             await advanceNextRunAt(workflow);
           } catch (advanceErr) {
-            const advanceErrorMsg = advanceErr instanceof Error ? advanceErr.message : String(advanceErr);
-            loggers.api.error(`Workflow cron: Failed to advance nextRunAt for ${workflow.id}`, { error: advanceErrorMsg });
+            loggers.api.error(`Workflow cron: Failed to advance nextRunAt for ${workflow.id}`, errorLogFields(advanceErr));
           }
         }
       }

@@ -18,17 +18,17 @@ const agentMessage = (over: Partial<StoredNotification> = {}): StoredNotificatio
 
 describe('AGENT_MESSAGE in the web notification surfaces (SLP-2.1)', () => {
   it('given a page agent message, the bell, toast and desktop notification open the agent conversation at the message', () => {
-    expect(resolveDestination(agentMessage())).toBe('/dashboard/drive-1/agent-1?conversationId=conv-1&messageId=msg-1');
+    expect(resolveDestination(agentMessage())).toBe('/p/agent-1?conversationId=conv-1&messageId=msg-1');
   });
 
-  it('given a Global Assistant message (no agent page), opens the dashboard assistant on that conversation', () => {
+  it('given a Global Assistant message (no agent page), opens that conversation', () => {
     expect(resolveDestination(agentMessage({ pageId: null, driveId: null, metadata: { agentPageId: null, conversationId: 'conv-9', messageId: 'msg-9', agentName: 'Global Assistant' } })))
-      .toBe('/dashboard?c=conv-9&messageId=msg-9');
+      .toBe('/c/conv-9');
   });
 
   it('given a push tap, opens the same place as the bell', () => {
     expect(resolvePushDestination({ type: 'AGENT_MESSAGE', notificationId: 'n1', pageId: 'agent-1', driveId: 'drive-1', agentPageId: 'agent-1', conversationId: 'conv-1', messageId: 'msg-1' }))
-      .toBe('/dashboard/drive-1/agent-1?conversationId=conv-1&messageId=msg-1');
+      .toBe('/p/agent-1?conversationId=conv-1&messageId=msg-1');
   });
 
   it('is a high-signal toast: it pops up on "All" and on "Mentions & DMs", never on "Off"', () => {

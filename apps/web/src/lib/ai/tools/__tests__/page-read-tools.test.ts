@@ -3,6 +3,12 @@ import { assert } from '@/test/riteway';
 
 // Mock database and dependencies
 // Org sign-in policy (SEC-2/3) admits every actor here; tests that exercise a refusal override it.
+// Which tasks and sub-tasks a list shows is covered against a real Postgres in lib/tasks/__tests__/task-reader-permissions
+vi.mock('@/lib/tasks/subtask-counts', () => ({ getSubTaskCountsByPageId: async () => new Map() }));
+vi.mock('../actor-permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../actor-permissions')>()),
+  viewableByActor: () => async (pageIds: string[]) => new Set(pageIds),
+}));
 vi.mock('@pagespace/lib/permissions/actor-authentication', () => ({
   checkActorResourceAuthentication: vi.fn(async () => ({ allowed: true })),
   checkActorDriveAuthentication: vi.fn(async () => ({ allowed: true })),
@@ -2450,7 +2456,6 @@ describe('page-read-tools', () => {
         })) as unknown as typeof mockDb.insert;
 
         // db.select().from().innerJoin().where().orderBy() for tasks (title joined from pages)
-        // db.select().from().innerJoin().where().groupBy() for sub-task count aggregates
         mockDb.select = vi.fn(() => ({
           from: vi.fn().mockReturnThis(),
           innerJoin: vi.fn().mockReturnThis(),

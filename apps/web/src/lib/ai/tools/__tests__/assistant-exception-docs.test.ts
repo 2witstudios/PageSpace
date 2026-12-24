@@ -32,7 +32,7 @@ describe('"Your assistant" in an exception names both assistants', () => {
     expect(posture).toMatch(phrase('A conversation that names no assistant — a drive chat, an API thread with no page — is named by no exception'));
   });
 
-  it('the customer page tells the person the exception covers Imago and the Classic assistant', () => {
-    expect(customerPage).toMatch(phrase('your assistant — Imago or the Classic assistant — or one agent page'));
+  it('the customer page tells the person the exception covers Imago and the Global Assistant', () => {
+    expect(customerPage).toMatch(phrase('your assistant — Imago or the Global Assistant — or one agent page'));
   });
 });

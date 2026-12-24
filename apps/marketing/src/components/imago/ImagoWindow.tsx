@@ -1,39 +1,41 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import {
   ArrowRight,
   AtSign,
+  AudioLines,
   BatteryFull,
   Bell,
   Bold,
   Bot,
   Calendar,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleCheckBig,
   Code,
   Ellipsis,
+  Eye,
   File,
   FileCode,
   FileImage,
-  FilePenLine,
   FileSpreadsheet,
   FileText,
-  FilePlus,
   Files,
   Folder,
   Hash,
   History,
+  House,
   Italic,
+  Link,
   List,
   ListOrdered,
   ListTodo,
   MessagesSquare,
+  Mic,
+  PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
-  Paperclip,
-  Phone,
   Plus,
   Quote,
   Search,
@@ -43,7 +45,9 @@ import {
   SquarePen,
   SquareTerminal,
   Strikethrough,
+  Table,
   Wifi,
+  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -58,7 +62,7 @@ import "./imago-window.css";
 
 export type ImagoPageType = "doc" | "tasks" | "sheet" | "channel" | "folder" | "agent" | "canvas" | "code" | "file";
 
-/** Page-type icons as apps/imago's page-type-icon.ts draws them. */
+/** Page-type icons as Imago's page-type-icon.ts draws them. */
 const PAGE_ICONS: Record<ImagoPageType, LucideIcon> = {
   doc: FileText,
   tasks: ListTodo,
@@ -76,9 +80,9 @@ export function ImagoPageIcon({ type, size = 14 }: { type: ImagoPageType; size?:
   return <Icon size={size} style={{ color: `var(--imw-type-${type})` }} />;
 }
 
-/** Imago's orb, the assistant's face. */
-export function ImagoOrb({ size }: { size: number }) {
-  return <span className="imw-orb" style={{ width: size, height: size }} />;
+/** Imago's orb, the assistant's face: the app's own engine, captured by scripts/capture-orb.spec.ts. */
+function ImagoOrb() {
+  return <span className="imw-orb" />;
 }
 
 function Control({ icon: Icon, size = 15, className = "", off = false }: { icon: LucideIcon; size?: number; className?: string; off?: boolean }) {
@@ -87,6 +91,10 @@ function Control({ icon: Icon, size = 15, className = "", off = false }: { icon:
       <Icon size={size} />
     </span>
   );
+}
+
+function DriveMenu({ drive }: { drive: string }) {
+  return <span className="imw-drive-menu"><span className="imw-truncate">{drive}</span><ChevronDown size={12} /></span>;
 }
 
 function Frame({ label, className = "", children }: { label: string; className?: string; children: ReactNode }) {
@@ -102,29 +110,36 @@ function Frame({ label, className = "", children }: { label: string; className?:
 function Tile({ icon: Icon, large = false, active = false, count }: { icon: LucideIcon; large?: boolean; active?: boolean; count?: ReactNode }) {
   return (
     <span className={`imw-tile${large ? " imw-tile-lg" : ""}`} data-active={active || undefined}>
-      <Icon size={large ? 19 : 17} />
+      <Icon size={large ? 20 : 18} />
       {count}
     </span>
   );
 }
 
+/** The rail, in the order of ui/frame/rail: the drive, Search, the four sections, the tools, and the foot. */
 function Rail({ drive, user, unread, tasksCount }: { drive: string; user: string; unread?: number; tasksCount?: number }) {
   return (
     <div className="imw-rail">
-      <span className="imw-drive">{drive}</span>
+      <span className="imw-drive">{drive[0]}</span>
       <Tile icon={Search} />
-      <span className="imw-tile imw-tile-lg"><ImagoOrb size={23} /></span>
-      <Tile icon={Files} large active />
-      <Tile icon={MessagesSquare} large count={unread ? <span className="imw-count">{unread}</span> : null} />
-      <Tile icon={ListTodo} large count={tasksCount ? <span className="imw-count" data-demo-part="tasks-count">{tasksCount}</span> : null} />
+      <div className="imw-tiles">
+        <Tile icon={House} large />
+        <Tile icon={Files} large active />
+        <Tile icon={MessagesSquare} large count={unread ? <span className="imw-count">{unread}</span> : null} />
+        <Tile icon={ListTodo} large count={tasksCount ? <span className="imw-count" data-demo-part="tasks-count">{tasksCount}</span> : null} />
+      </div>
       <span className="imw-rule" />
-      <Tile icon={Calendar} />
-      <Tile icon={SquareTerminal} />
+      <div className="imw-tiles">
+        <Tile icon={Calendar} />
+        <Tile icon={SquareTerminal} />
+      </div>
       <span className="imw-grow" />
-      <Tile icon={Ellipsis} />
-      <Tile icon={Bell} />
-      <Tile icon={Settings} />
-      <span className="imw-avatar">{user}</span>
+      <div className="imw-tiles">
+        <Tile icon={Ellipsis} />
+        <Tile icon={Bell} />
+        <Tile icon={Settings} />
+        <span className="imw-avatar">{user}</span>
+      </div>
     </div>
   );
 }
@@ -142,11 +157,11 @@ function TabBar({ tabs }: { tabs: ImagoTab[] }) {
     <div className="imw-tabs">
       <Control icon={ChevronLeft} />
       <Control icon={ChevronRight} off />
-      {tabs.map((tab, i) => (
-        <span className={`imw-tab${i > 1 && !tab.active ? " imw-tab-extra" : ""}`} data-active={tab.active || undefined} key={tab.title}>
+      {tabs.map((tab) => (
+        <span className="imw-tab" data-active={tab.active || undefined} key={tab.title}>
           <ImagoPageIcon type={tab.type} />
-          <span className="imw-truncate">{tab.title}</span>
-          {tab.active ? <X size={11} /> : null}
+          <span className="imw-tab-title imw-truncate">{tab.title}</span>
+          <span className="imw-tab-close"><X size={10} /></span>
         </span>
       ))}
       <Control icon={Plus} size={14} />
@@ -165,24 +180,26 @@ export interface ImagoTreeRow {
 
 function ImagoTreeRows({ rows }: { rows: ImagoTreeRow[] }) {
   return rows.map((row) => (
-    <span className="imw-row" data-active={row.active || undefined} key={row.title} style={{ paddingLeft: 14 + (row.depth ?? 0) * 16 }}>
-      {row.open === undefined ? null : (
-        <ChevronRight className="imw-chevron" size={12} style={{ transform: row.open ? "rotate(90deg)" : undefined }} />
-      )}
-      <ImagoPageIcon type={row.type} size={15} />
+    <span className="imw-row" data-active={row.active || undefined} key={row.title} style={{ paddingLeft: 6 + (row.depth ?? 0) * 16 }}>
+      <span className="imw-chevron">
+        {row.open === undefined ? null : <ChevronRight size={12} style={{ transform: row.open ? "rotate(90deg)" : undefined }} />}
+      </span>
+      <ImagoPageIcon type={row.type} size={16} />
       <span className="imw-truncate">{row.title}</span>
     </span>
   ));
 }
 
-/** The Pages list: its head, its filter, and the tree. */
-export function ImagoPagesList({ rows }: { rows: ImagoTreeRow[] }) {
+/** The Pages list: its head, with the drive it shows, its filter, and the tree. */
+export function ImagoPagesList({ drive, rows }: { drive: string; rows: ImagoTreeRow[] }) {
   return (
     <>
       <div className="imw-head">
-        <span className="imw-grow">Pages</span>
-        <Control icon={Plus} />
-        <Control icon={PanelLeftClose} />
+        <span className="imw-list-title">Pages</span>
+        <DriveMenu drive={drive} />
+        <span className="imw-grow" />
+        <Control icon={Plus} size={16} />
+        <Control icon={PanelLeftClose} size={16} />
       </div>
       <div className="imw-pane-body">
         <span className="imw-filter"><Search size={14} />Search pages</span>
@@ -195,67 +212,69 @@ export function ImagoPagesList({ rows }: { rows: ImagoTreeRow[] }) {
 
 // ─── The open page ───────────────────────────────────────────────────────────
 
-export interface ImagoFace {
-  initials: string;
-  color: string;
-}
-
-/** The page head: where the page sits, who is on it, Share, its menu, and close. */
-export function ImagoPageHead({ path, faces = [], leading, actions }: { path: string[]; faces?: ImagoFace[]; leading?: ReactNode; actions?: ReactNode }) {
+/** The page head: where the page sits, Share, its menu, and close. */
+export function ImagoPageHead({ path, leading, actions }: { path: string[]; leading?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="imw-head">
       {leading}
       {path.slice(0, -1).map((crumb) => (
-        <span className="imw-crumb" key={crumb}>{crumb} ›</span>
+        <Fragment key={crumb}>
+          <span className="imw-crumb imw-truncate">{crumb}</span>
+          <span className="imw-crumb">›</span>
+        </Fragment>
       ))}
       <span className="imw-crumb-here imw-truncate">{path[path.length - 1]}</span>
       <span className="imw-grow" />
-      {faces.length > 0 ? (
-        <span className="imw-faces">
-          {faces.map((f) => (
-            <span className="imw-avatar" key={f.initials} style={{ background: f.color }}>{f.initials}</span>
-          ))}
-        </span>
-      ) : null}
       {actions}
-      <span className="imw-share"><Share2 size={13} />Share</span>
+      <span className="imw-share"><Share2 size={16} />Share</span>
       <Control icon={Ellipsis} />
       <span className="imw-head-rule" />
-      <Control icon={X} size={13} />
+      <Control icon={X} size={12} />
     </div>
   );
 }
 
 /** The flat formatting strip under a document's head. */
 export function ImagoDocTools() {
+  const tools = (icons: LucideIcon[]) => icons.map((Icon, i) => <span className="imw-tool" key={i}><Icon size={16} /></span>);
   return (
     <div className="imw-tools">
-      <span className="imw-tool-select">Paragraph<ChevronDown size={12} /></span>
+      <span className="imw-tool-select">Paragraph<ChevronDown size={16} /></span>
       <span className="imw-tool-rule" />
-      {[Bold, Italic, Strikethrough, Code].map((Icon, i) => (
-        <span className="imw-tool" key={i}><Icon size={15} /></span>
-      ))}
+      {tools([Bold, Italic, Strikethrough, Code, Link])}
       <span className="imw-tool-rule" />
-      {[List, ListOrdered, Quote].map((Icon, i) => (
-        <span className="imw-tool" key={i}><Icon size={15} /></span>
-      ))}
+      {tools([List, ListOrdered, Quote])}
+      <span className="imw-tool-extra">
+        <span className="imw-tool-rule" />
+        {tools([Table])}
+      </span>
+      <span className="imw-tool-fonts">
+        <span className="imw-tool-rule" />
+        <span className="imw-tool-select">Default<ChevronDown size={16} /></span>
+        <span className="imw-tool-select">Default<ChevronDown size={16} /></span>
+      </span>
+      <span className="imw-saved">Saved</span>
     </div>
   );
 }
 
 // ─── The chat ────────────────────────────────────────────────────────────────
 
-const CALL_ICONS = {
-  "Read Page": FileText,
-  "Edit Document": FilePenLine,
-  "Create Page": FilePlus,
-  "Create Task": ListTodo,
-  "Update Task": ListTodo,
-  "Edit Sheet": FileSpreadsheet,
-} satisfies Record<string, LucideIcon>;
+/**
+ * How the app words each call (CompactToolCallRenderer, TaskRenderer): its icon,
+ * its title, and the result after the check. Reads and creates fold into one
+ * "Ran N commands" row when they run back to back; edits and tasks never do.
+ */
+const CALLS = {
+  read: { icon: Eye, folds: "Read", title: (page: string) => `Read: "${page}"`, result: (page: string) => page },
+  create: { icon: Plus, folds: "Create", title: (page: string) => `Create: "${page}"`, result: () => "Successfully created" },
+  replace: { icon: SquarePen, folds: null, title: (page: string) => `Replace: "${page}"`, result: () => "Successfully replaced" },
+  createTask: { icon: ListTodo, folds: null, title: (task: string) => `Created task: "${task}"`, result: () => "Done" },
+  updateTask: { icon: ListTodo, folds: null, title: (task: string) => `Updated task: "${task}"`, result: () => "Done" },
+} satisfies Record<string, { icon: LucideIcon; folds: string | null; title: (target: string) => string; result: (target: string) => string }>;
 
 export interface ImagoToolCall {
-  tool: keyof typeof CALL_ICONS;
+  tool: keyof typeof CALLS;
   target: string;
 }
 
@@ -265,6 +284,43 @@ export interface ImagoTurn {
   reply: ReactNode;
 }
 
+interface CallRow {
+  title: string;
+  icon?: LucideIcon;
+  result?: string;
+  /** An edit's row: a step larger and quieter than the rest, as the app sets it. */
+  edit?: boolean;
+}
+
+/** The rows a turn's calls take, with back-to-back reads and creates folded into one. */
+export function callRows(calls: ImagoToolCall[]): CallRow[] {
+  const rows: CallRow[] = [];
+  let run: ImagoToolCall[] = [];
+  const flush = () => {
+    if (run.length > 1) {
+      const counts = new Map<string, number>();
+      for (const { tool } of run) counts.set(CALLS[tool].folds ?? tool, (counts.get(CALLS[tool].folds ?? tool) ?? 0) + 1);
+      rows.push({ title: `Ran ${run.length} commands (${[...counts].map(([name, n]) => `${name} ×${n}`).join(", ")})` });
+    } else if (run.length === 1) rows.push(row(run[0]));
+    run = [];
+  };
+  const row = ({ tool, target }: ImagoToolCall): CallRow => ({
+    title: CALLS[tool].title(target),
+    icon: CALLS[tool].icon,
+    result: CALLS[tool].result(target),
+    edit: tool === "replace",
+  });
+  for (const call of calls) {
+    if (CALLS[call.tool].folds !== null) run.push(call);
+    else {
+      flush();
+      rows.push(row(call));
+    }
+  }
+  flush();
+  return rows;
+}
+
 function Turn({ turn, live }: { turn: ImagoTurn; live: boolean }) {
   const part = (name: string) => (live ? { "data-demo-part": name } : {});
   return (
@@ -272,17 +328,15 @@ function Turn({ turn, live }: { turn: ImagoTurn; live: boolean }) {
       <span className="imw-said" {...part("prompt")}>{turn.said}</span>
       {turn.calls ? (
         <div className="imw-run">
-          {turn.calls.map((call) => {
-            const Icon = CALL_ICONS[call.tool];
-            return (
-              <span className="imw-call" key={`${call.tool} ${call.target}`} {...part("tool")}>
-                <ChevronRight size={11} />
-                <Icon size={13} />
-                <span className="imw-truncate">{call.tool}: {call.target}</span>
-                <Check className="imw-check" size={13} {...part("check")} />
-              </span>
-            );
-          })}
+          {callRows(turn.calls).map(({ title, icon: Icon, result, edit }) => (
+            <span className="imw-call" data-edit={edit || undefined} key={title} {...part("tool")}>
+              <ChevronRight size={12} />
+              {Icon ? <Icon size={12} /> : null}
+              <span className="imw-call-title imw-truncate">{title}</span>
+              <CircleCheckBig className="imw-check" size={12} {...part("check")} />
+              {result ? <span className="imw-call-result imw-truncate">{result}</span> : null}
+            </span>
+          ))}
         </div>
       ) : null}
       <div {...part("reply")}>{turn.reply}</div>
@@ -290,39 +344,44 @@ function Turn({ turn, live }: { turn: ImagoTurn; live: boolean }) {
   );
 }
 
-function Chat({ turns, placeholder, live = false }: { turns: ImagoTurn[]; placeholder: string; live?: boolean }) {
+function Chat({ drive, turns, placeholder, live = false }: { drive?: string; turns: ImagoTurn[]; placeholder: string; live?: boolean }) {
   return (
     <div className="imw-chat">
       <div className="imw-head">
-        <Control icon={ChevronLeft} className="imw-back" size={20} />
-        <span className="imw-picker"><ImagoOrb size={20} />Imago<ChevronDown size={12} /></span>
+        <Control icon={PanelLeft} className="imw-sidebar" size={20} />
+        {drive ? <DriveMenu drive={drive} /> : null}
+        <span className="imw-picker"><ImagoOrb />Imago<ChevronDown size={12} /></span>
         <span className="imw-grow" />
         <Control icon={History} />
         <Control icon={SquarePen} />
-        <Control icon={PanelRightClose} className="imw-collapse" />
+        <Control icon={Ellipsis} />
+        <Control icon={PanelRightClose} className="imw-collapse" size={16} />
       </div>
       <ImagoConversation turns={turns} placeholder={placeholder} live={live} />
     </div>
   );
 }
 
-/** A thread and its composer, resting at the newest message. */
+/** A thread and its composer: read from the top, or resting at the newest message once it is full. */
 export function ImagoConversation({ turns, placeholder, live = false }: { turns: ImagoTurn[]; placeholder: string; live?: boolean }) {
   return (
     <>
       <div className="imw-thread">
-        {turns.map((turn, i) => (
-          <Turn turn={turn} live={live && i === turns.length - 1} key={turn.said} />
-        ))}
+        <div className="imw-turns">
+          {turns.map((turn, i) => (
+            <Turn turn={turn} live={live && i === turns.length - 1} key={turn.said} />
+          ))}
+        </div>
       </div>
       <div className="imw-composer">
-        <span>{placeholder}</span>
+        <span className="imw-placeholder">{placeholder}</span>
         <span className="imw-composer-row">
-          <Control icon={Paperclip} />
-          <Control icon={AtSign} />
-          <Control icon={Phone} />
+          <Control icon={AtSign} size={16} />
+          <Control icon={AudioLines} size={16} />
+          <Control icon={Wrench} size={16} off />
           <span className="imw-grow" />
-          <span className="imw-send"><ArrowRight size={15} /></span>
+          <Control icon={Mic} size={16} className="imw-mic" />
+          <span className="imw-send"><ArrowRight size={16} /></span>
         </span>
       </div>
     </>
@@ -339,17 +398,17 @@ export function ImagoChat({ label, turns, placeholder }: { label: string; turns:
 }
 
 /** Imago on a phone, one screen at a time: the chat, under the status bar. */
-export function ImagoPhone({ label, turns, placeholder }: { label: string; turns: ImagoTurn[]; placeholder: string }) {
+export function ImagoPhone({ label, drive, turns, placeholder }: { label: string; drive: string; turns: ImagoTurn[]; placeholder: string }) {
   return (
     <Frame label={label} className="imw-phone">
       <div className="imw-status">
         <span>9:41</span>
         <span className="imw-grow" />
-        <Signal size={13} />
-        <Wifi size={13} />
-        <BatteryFull size={16} />
+        <Signal size={18} />
+        <Wifi size={18} />
+        <BatteryFull size={24} />
       </div>
-      <Chat turns={turns} placeholder={placeholder} />
+      <Chat drive={drive} turns={turns} placeholder={placeholder} />
     </Frame>
   );
 }
@@ -357,6 +416,7 @@ export function ImagoPhone({ label, turns, placeholder }: { label: string; turns
 export interface ImagoWindowProps {
   /** What the picture shows, for people who cannot see it. */
   label: string;
+  /** The drive's name; the rail shows its initial. */
   drive: string;
   user: string;
   unread?: number;
@@ -365,7 +425,8 @@ export interface ImagoWindowProps {
   /** The page tree, shown where the window is wide enough to dock it. */
   tree?: ImagoTreeRow[];
   path: string[];
-  faces?: ImagoFace[];
+  /** When the open document was last edited, over its title. */
+  edited: string;
   /** The open document's blocks. */
   children: ReactNode;
   turns: ImagoTurn[];
@@ -375,20 +436,23 @@ export interface ImagoWindowProps {
   className?: string;
 }
 
-export function ImagoWindow({ label, drive, user, unread, tasksCount, tabs, tree, path, faces, children, turns, placeholder, live, className }: ImagoWindowProps) {
+export function ImagoWindow({ label, drive, user, unread, tasksCount, tabs, tree, path, edited, children, turns, placeholder, live, className }: ImagoWindowProps) {
   return (
     <Frame label={label} className={className}>
       <Rail drive={drive} user={user} unread={unread} tasksCount={tasksCount} />
       <div className="imw-stage">
         <TabBar tabs={tabs} />
         <div className="imw-columns">
-          {tree ? <div className="imw-pane"><ImagoPagesList rows={tree} /></div> : null}
+          {tree ? <div className="imw-pane"><ImagoPagesList drive={drive} rows={tree} /></div> : null}
           <div className="imw-page">
-            <ImagoPageHead path={path} faces={faces} leading={tree ? null : <Control icon={PanelLeftOpen} />} />
+            <ImagoPageHead path={path} leading={tree ? null : <Control icon={PanelLeftOpen} size={16} className="imw-leading" />} />
             <ImagoDocTools />
-            <div className="imw-doc">{children}</div>
+            <div className="imw-doc">
+              <div className="imw-edited">{edited}</div>
+              {children}
+            </div>
           </div>
-          <Chat turns={turns} placeholder={placeholder} live={live} />
+          <Chat drive={drive} turns={turns} placeholder={placeholder} live={live} />
         </div>
       </div>
     </Frame>

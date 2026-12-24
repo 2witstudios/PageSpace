@@ -50,6 +50,8 @@ vi.mock('@/lib/auth', () => ({
   checkMCPPageScope: vi.fn(async () => null),
   canPrincipalViewPage: vi.fn(async () => true),
   canPrincipalEditPage: vi.fn(async () => true),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: true }]))),
 }));
 vi.mock('@/lib/websocket', () => ({
   broadcastTaskEvent: vi.fn(),
@@ -67,6 +69,7 @@ vi.mock('@/lib/ai/tools/actor-permissions', () => ({
   canActorAccessDrive: vi.fn(async () => true),
   canActorManageDrive: vi.fn(async () => true),
   getActorAccessiblePagesInDrive: vi.fn(async () => []),
+  viewableByActor: () => async (pageIds: string[]) => new Set(pageIds),
 }));
 
 /** The custom vocabulary a root list's owner might define. */

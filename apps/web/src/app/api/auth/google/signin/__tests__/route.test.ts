@@ -164,7 +164,7 @@ describe('/api/auth/google/signin', () => {
 
       it('accepts valid optional fields', async () => {
         const request = createPostRequest({
-          returnUrl: '/settings',
+          returnUrl: '/account',
           platform: 'desktop',
           deviceId: 'device-123',
           deviceName: 'My Mac',
@@ -325,7 +325,7 @@ describe('/api/auth/google/signin', () => {
       });
 
       it('includes signed state parameter', async () => {
-        const request = createPostRequest({ returnUrl: '/settings', platform: 'desktop', deviceId: 'dev-1' });
+        const request = createPostRequest({ returnUrl: '/account', platform: 'desktop', deviceId: 'dev-1' });
         const response = await POST(request);
         const body = await response.json();
 
@@ -338,7 +338,7 @@ describe('/api/auth/google/signin', () => {
         const decoded = JSON.parse(Buffer.from(stateParam!, 'base64').toString('utf-8'));
         expect(typeof decoded.data).toBe('object');
         expect(typeof decoded.sig).toBe('string');
-        expect(decoded.data.returnUrl).toBe('/settings');
+        expect(decoded.data.returnUrl).toBe('/account');
         expect(decoded.data.platform).toBe('desktop');
         expect(decoded.data.deviceId).toBe('dev-1');
       });
@@ -388,7 +388,7 @@ describe('/api/auth/google/signin', () => {
         expect(decoded.data.inviteToken).toBeUndefined();
       });
 
-      it('defaults returnUrl to /dashboard and platform to web', async () => {
+      it('defaults returnUrl to /d and platform to web', async () => {
         const request = createPostRequest({});
         const response = await POST(request);
         const body = await response.json();
@@ -396,7 +396,7 @@ describe('/api/auth/google/signin', () => {
         const url = new URL(body.url);
         const stateParam = url.searchParams.get('state');
         const decoded = JSON.parse(Buffer.from(stateParam!, 'base64').toString('utf-8'));
-        expect(decoded.data.returnUrl).toBe('/dashboard');
+        expect(decoded.data.returnUrl).toBe('/d');
         expect(decoded.data.platform).toBe('web');
       });
     });

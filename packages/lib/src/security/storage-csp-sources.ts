@@ -7,8 +7,10 @@ export function storageCspSources(endpoint: string | undefined, bucket: string):
   try {
     const { protocol, host } = new URL(endpoint);
     if (!['http:', 'https:'].includes(protocol) || !/^[A-Za-z0-9.-]+(?::\d+)?$/.test(host)) return [];
-    if (!/^[A-Za-z0-9.-]+$/.test(bucket)) return [];
-    return [`${protocol}//${host}`, `${protocol}//${bucket}.${host}`];
+    const origin = `${protocol}//${host}`;
+    // A bucket that cannot be a host name (`page_files`) has no subdomain: the SDK addresses it
+    // path-style, on the endpoint's own origin.
+    return /^[A-Za-z0-9.-]+$/.test(bucket) ? [origin, `${protocol}//${bucket}.${host}`] : [origin];
   } catch {
     return [];
   }

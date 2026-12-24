@@ -13,10 +13,10 @@
  *      credential, so CI always reads the snapshot; the orchestrator refreshes it).
  *   2. Extract every requirement ID.
  *   3. Walk `packages/`, `apps/`, `scripts/`, and `infrastructure/` for every `test-results/*.json`
- *      file (plus the root-extracted `playwright-results.json`) and collect every test's own
- *      title, describe titles, and whether it `passed` — Vitest's and Playwright's own JSON
- *      reporters, uploaded as CI artifacts by ci.yml's jobs. Only ci.yml's runs reach this gate;
- *      suites only security.yml runs never do (see `securityOnlyWarnings`).
+ *      file (the e2e job leaves one per shard) and collect every test's own title, describe
+ *      titles, and whether it `passed` — Vitest's and Playwright's own JSON reporters, uploaded
+ *      as CI artifacts by ci.yml's jobs. Only ci.yml's runs reach this gate; suites only
+ *      security.yml runs never do (see `securityOnlyWarnings`).
  *   4. Print a table ID → files, and exit non-zero listing every ID that no PASSING test names
  *      (see `hitsFromTestOutcomes` for how describe-level IDs count, and `failsModifierFiles`
  *      for why `.fails` is banned in contributing files).
@@ -69,14 +69,6 @@ export const DEFAULT_SNAPSHOT = 'docs/specs/organizations-wallets.md';
 export const DEFAULT_ALLOWLIST = 'scripts/spec-coverage-allowlist.txt';
 /** Roots walked for `test-results/*.json` — every place a JSON test reporter can write in this repo. */
 export const RESULT_SCAN_ROOTS = ['packages', 'apps', 'scripts', 'infrastructure'];
-/**
- * Result files read from the repo ROOT, where CI's `actions/download-artifact` extracts them. An
- * artifact uploaded from a single file path (the e2e job's
- * `apps/e2e/test-results/playwright-results.json`) is rooted at that file's own directory, so it
- * extracts as `./playwright-results.json` — not under any `test-results/` dir the walk above sees.
- */
-const ROOT_RESULT_FILES = ['playwright-results.json'];
-
 /** One requirement ID as it appears in the Spec, e.g. "MON-2". */
 export const REQUIREMENT_ID_PATTERN = /\b(ORG|DRV|SEAT|WAL|MON|SPEND|POL|SEC|AUD|UI|X)-\d+\b/g;
 
@@ -336,7 +328,7 @@ function toRepoRelative(root: string, file: string): string {
   return path.isAbsolute(file) ? path.relative(root, file) : file;
 }
 
-/** Every `test-results/*.json` file under the result-scan roots, plus any root-level CI artifact file, repo-relative, sorted. */
+/** Every `test-results/*.json` file under the result-scan roots, repo-relative, sorted. */
 export function findResultFiles(root: string, roots: readonly string[] = RESULT_SCAN_ROOTS): string[] {
   const found: string[] = [];
   const walk = (dir: string): void => {
@@ -355,9 +347,6 @@ export function findResultFiles(root: string, roots: readonly string[] = RESULT_
     }
   };
   for (const r of roots) walk(path.join(root, r));
-  for (const name of ROOT_RESULT_FILES) {
-    if (fs.statSync(path.join(root, name), { throwIfNoEntry: false })?.isFile()) found.push(name);
-  }
   return found.sort();
 }
 

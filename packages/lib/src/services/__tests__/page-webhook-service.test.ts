@@ -186,6 +186,6 @@ describe('markWebhookFired', () => {
     mockUpdate.mockImplementationOnce(() => {
       throw new Error('db down');
     });
-    await expect(markWebhookFired('wh-1', 'boom')).resolves.toBeUndefined();
+    await expect(markWebhookFired('wh-1', 'rate_limited')).resolves.toBeUndefined();
   });
 });

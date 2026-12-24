@@ -22,6 +22,8 @@
 // merely contain /dashboard/, and this module reads no config to know the
 // app's own host.
 
+import { PAGE_LINK_SOURCE } from '../links/page-address';
+
 // The value grammar is shared by the tag matcher and the attribute
 // tokenizer so both always accept the same syntax.
 const ATTR_VALUE_SRC = `"[^"<]*"|'[^'<]*'|[^\\s"'<>=\`]+`;
@@ -63,24 +65,28 @@ const parseAttrs = (attrs: string): AttrToken[] => {
   return tokens;
 };
 
+// Anything under /dashboard/, or a page at one of its later addresses. The latter must be a whole
+// page address: a published site can have pages of its own under /d/.
+const PAGE_LINK_RE = new RegExp(PAGE_LINK_SOURCE);
+const isInAppHref = (href: string): boolean => href.startsWith('/dashboard/') || PAGE_LINK_RE.test(href);
+
 // The mention attributes carried over onto the neutralized span.
 const MENTION_ATTR_NAMES = new Set(['data-mention-type', 'data-page-id']);
 
 /**
  * Replace anchors that still point into the app (`href` starting with the
- * relative `/dashboard/` path) with inert `<span>`s, preserving inner HTML
+ * relative `/dashboard/` path, or a page's later address) with inert `<span>`s, preserving inner HTML
  * and any `data-mention-type`/`data-page-id` attributes. All other anchors —
  * published `https://` URLs, same-page fragments, non-dashboard paths — and
  * any malformed/unclosed anchor markup are left byte-identical. Idempotent.
  */
 export function neutralizeDashboardLinks(html: string): string {
-  if (!html.includes('/dashboard/')) return html;
   return html.replace(ANCHOR_RE, (anchor, attrs: string, inner: string) => {
     const tokens = parseAttrs(attrs);
     // Browsers strip whitespace padding from URL attributes, so trim before
     // classifying; like the HTML tokenizer, the first href wins.
     const href = tokens.find((token) => token.name === 'href')?.value.trim();
-    if (href === undefined || !href.startsWith('/dashboard/')) return anchor;
+    if (href === undefined || !isInAppHref(href)) return anchor;
     const kept = tokens
       .filter((token) => MENTION_ATTR_NAMES.has(token.name))
       .map((token) => `${token.name}="${token.value.replace(/"/g, '&quot;')}"`);

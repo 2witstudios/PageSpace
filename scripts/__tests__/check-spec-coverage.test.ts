@@ -525,16 +525,23 @@ describe('coverage gate: end to end over a temp repo', () => {
     ]);
   });
 
-  it('reads the Playwright file where CI download-artifact extracts it: the repo root, since a single-file artifact is rooted at the file\'s own directory', () => {
+  it('reads every shard\'s Playwright file, so an ID that only the last shard proves still counts', () => {
     const root = makeRepo();
-    fs.renameSync(path.join(root, 'apps/e2e/test-results/playwright-results.json'), path.join(root, 'playwright-results.json'));
-    fs.rmdirSync(path.join(root, 'apps/e2e/test-results'));
-    expect(findResultFiles(root)).toEqual(['packages/lib/test-results/vitest-results.json', 'playwright-results.json']);
-    const loaded = loadTestOutcomes(root);
-    expect(loaded.sawPlaywright).toBe(true);
-    const warnings: string[] = [];
-    run(root, parseArgs(['--offline']), (line) => warnings.push(line));
-    expect(warnings.some((line) => line.includes('no Playwright JSON results found'))).toBe(false);
+    const results = path.join(root, 'apps/e2e/test-results');
+    const shard = (n: number) => path.join(results, `playwright-results-${n}.json`);
+    fs.renameSync(path.join(results, 'playwright-results.json'), shard(2));
+    fs.writeFileSync(shard(1), JSON.stringify({ config: {}, suites: [] }));
+    expect(findResultFiles(root).filter((file) => file.startsWith('apps/e2e/'))).toEqual([
+      'apps/e2e/test-results/playwright-results-1.json',
+      'apps/e2e/test-results/playwright-results-2.json',
+    ]);
+    const verdict = () => {
+      const lines: string[] = [];
+      return { exit: run(root, parseArgs(['--offline']), (line) => lines.push(line)), text: lines.join('\n') };
+    };
+    expect(verdict().exit).toBe(0);
+    fs.rmSync(shard(2));
+    expect(verdict()).toMatchObject({ exit: 1, text: expect.stringContaining('FAIL: no passing test names these IDs: X-6') });
   });
 
   it('loadTestOutcomes parses both reporter shapes and reports which sources were seen', () => {

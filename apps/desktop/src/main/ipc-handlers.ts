@@ -1,5 +1,5 @@
 import * as os from 'node:os';
-import { app, ipcMain, shell } from 'electron';
+import { app, ipcMain, session, shell } from 'electron';
 import { store } from './store';
 import { getAppOrigin, getStartUrl } from './app-url';
 import { mainWindow, setCachedSession } from './state';
@@ -9,7 +9,7 @@ import { getWSClient } from './ws-client';
 import { logger } from './logger';
 import { getErrorMessage } from './error-utils';
 import { clearAuthSession, type StoredAuthSession } from './auth-storage';
-import { clearCookiesKeepingUiChoice, commitAuthSession, restoreSessionCookie } from './session-cookie';
+import { commitAuthSession, restoreSessionCookie } from './session-cookie';
 import { getMachineIdentifier, getOrLoadSession, withAuthSessionMutation } from './auth-session';
 import { getPowerState } from './power-monitor';
 import { triggerMCPStatusBroadcast } from './mcp-status';
@@ -96,8 +96,8 @@ export function registerIPCHandlers(): void {
       console.warn('[IPC] Blocked auth:get-session-token from untrusted sender');
       return null;
     }
-    const session = await getOrLoadSession();
-    return isTrustedSender(event) ? session?.sessionToken ?? null : null;
+    const stored = await getOrLoadSession();
+    return isTrustedSender(event) ? stored?.sessionToken ?? null : null;
   });
 
   ipcMain.handle('auth:get-session', async (event) => {
@@ -105,8 +105,8 @@ export function registerIPCHandlers(): void {
       console.warn('[IPC] Blocked auth:get-session from untrusted sender');
       return null;
     }
-    const session = await getOrLoadSession();
-    return isTrustedSender(event) ? session : null;
+    const stored = await getOrLoadSession();
+    return isTrustedSender(event) ? stored : null;
   });
 
   // Begin a desktop-initiated auth flow (security finding L9). Records a
@@ -145,7 +145,7 @@ export function registerIPCHandlers(): void {
         await whileBridges(async () => {
           await clearAuthSession();
           setCachedSession(null);
-          await clearCookiesKeepingUiChoice();
+          await session.defaultSession.clearStorageData({ storages: ['cookies'] });
         });
 
         if (mainWindow && !mainWindow.isDestroyed()) {

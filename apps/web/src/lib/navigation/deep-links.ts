@@ -17,14 +17,14 @@ const CLAIMED_HOST = 'pagespace.ai';
 
 /**
  * Invite tokens are a single opaque path segment — see
- * `apps/web/src/app/invite/[token]/page.tsx`, whose params are `{ token }`.
+ * `apps/web/src/app/(classic)/invite/[token]/page.tsx`, whose params are `{ token }`.
  * A token with a slash in it is not a token we issued.
  */
 const INVITE_PATH = /^\/invite\/([^/]+)\/?$/;
 
 /**
  * A magic link requested from the app — see
- * `apps/web/src/app/auth/magic-link/[token]/page.tsx`. Same shape as an
+ * `apps/web/src/app/(classic)/auth/magic-link/[token]/page.tsx`. Same shape as an
  * invite: one opaque segment. The page also reads `?next=`, so that one query
  * param is carried through (the server re-validates it against its allowlist).
  */

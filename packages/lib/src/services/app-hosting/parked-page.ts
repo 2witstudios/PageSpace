@@ -79,7 +79,7 @@ interface PageCopy {
 /**
  * This page is served FROM the published app's own subdomain (e.g.
  * `myapp.pagespace.site`), never from the main web app's origin — a relative
- * `/dashboard/<id>` link would resolve against that subdomain and 404. The link
+ * `/d/<id>` link would resolve against that subdomain and 404. The link
  * therefore has to be absolute, built from the same `WEB_APP_URL` every other
  * cross-origin link in this codebase uses (see `apps/web/src/lib/share-url.ts`).
  * No trailing slash assumed: `WEB_APP_URL` is documented and validated
@@ -89,7 +89,7 @@ function manageHrefFor(driveId: string | undefined, envId: string | undefined): 
   if (!driveId) return undefined;
   const appUrl = (process.env.WEB_APP_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/+$/, '');
   if (!appUrl) return undefined;
-  const base = `${appUrl}/dashboard/${encodeURIComponent(driveId)}`;
+  const base = `${appUrl}/d/${encodeURIComponent(driveId)}`;
   // `?env=<envId>` deep-links at the app's own environment rather than the
   // drive root — the app pane lives on the environment row in the sidebar, not
   // a separate dashboard. Degrades gracefully to the drive root today if the

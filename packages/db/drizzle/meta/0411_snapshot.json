@@ -1,5 +1,5 @@
 {
-  "id": "b52d6657-87d3-4a49-97ed-f691ddfdc785",
+  "id": "79773c13-75df-4d5d-a4e6-93fc66a3dd53",
   "prevId": "f7020cd8-374c-46cc-8789-c811d4443d93",
   "version": "7",
   "dialect": "postgresql",
@@ -2253,12 +2253,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "orbColor": {
-          "name": "orbColor",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "siteMode": {
           "name": "siteMode",
@@ -26872,6 +26866,10 @@
         "agent_workspaces_env_no_sprite_check": {
           "name": "agent_workspaces_env_no_sprite_check",
           "value": "\"agent_workspaces\".\"envId\" IS NULL OR (\"agent_workspaces\".\"sandboxId\" IS NULL AND \"agent_workspaces\".\"spriteKey\" IS NULL AND \"agent_workspaces\".\"spriteInstanceId\" IS NULL)"
+        },
+        "agent_workspaces_drive_id_not_null_check": {
+          "name": "agent_workspaces_drive_id_not_null_check",
+          "value": "\"agent_workspaces\".\"driveId\" IS NOT NULL"
         }
       },
       "isRLSEnabled": false

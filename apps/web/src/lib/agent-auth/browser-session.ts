@@ -101,5 +101,5 @@ export async function startAgentBrowserSession(input: AgentBrowserSessionInput):
 
 /** Where the browser goes next: a validated `next`, else the dashboard. */
 export function agentRedirectUrl(next: string | undefined): string {
-  return next && isSafeNextPath({ path: next, allowedPrefixes: SIGNIN_NEXT_ALLOWED_PREFIXES }) ? next : '/dashboard';
+  return next && isSafeNextPath({ path: next, allowedPrefixes: SIGNIN_NEXT_ALLOWED_PREFIXES }) ? next : '/d';
 }

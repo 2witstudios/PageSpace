@@ -95,7 +95,8 @@ export async function GET(
     return NextResponse.json({
       pageId,
       systemPrompt: page.systemPrompt || '',
-      enabledTools: page.enabledTools as string[] || [],
+      // null = every tool; [] = none.
+      enabledTools: page.enabledTools as string[] | null,
       availableTools,
       aiProvider: page.aiProvider || '',
       aiModel: page.aiModel || '',
@@ -426,7 +427,7 @@ export async function PATCH(
       success: true,
       message: 'Agent configuration updated successfully',
       systemPrompt: responsePage.systemPrompt || '',
-      enabledTools: responsePage.enabledTools as string[] || [],
+      enabledTools: responsePage.enabledTools as string[] | null,
       aiProvider: responsePage.aiProvider || '',
       aiModel: responsePage.aiModel || '',
       includeDrivePrompt: responsePage.includeDrivePrompt ?? false,

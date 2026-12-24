@@ -108,34 +108,33 @@ function copyStaticAssets(outputPath: string): void {
   }
 }
 
-// Where apps/imago runs when nothing in front of this server routes /imago to it
-// (Docker Compose): web then serves /imago on its own origin by proxying it, so
-// sessions, links and the /dashboard redirect stay on one origin (IMX-2.4). Read at
-// `next build`, which bakes rewrites into the routes manifest. Unset in the published
-// image: cloud's edge routes /imago, and tenants serve no Imago (DEC-X3).
-const imagoProxyOrigin = ((): string | undefined => {
-  const value = process.env.IMAGO_PROXY_ORIGIN;
-  if (!value) return undefined;
-  try {
-    const url = new URL(value);
-    if (url.protocol === "http:" || url.protocol === "https:") return url.origin;
-  } catch {
-    // reported below
-  }
-  throw new Error(`IMAGO_PROXY_ORIGIN is not an http(s) URL: "${value}"`);
-})();
+// Next renders any request carrying next-router-prefetch: 1 in prefetch mode, and for a
+// document (non-RSC) request to an Imago page that render throws on the server (a 500).
+// Middleware and headers() never see the flight headers, so such a request is rewritten to
+// a 404 route instead. Rewrites run after middleware, so the gates still apply. The
+// router's own prefetches send RSC: 1. `:path*` covers the bare address. The names are Imago's
+// home and IMAGO_FIXED_ROUTES, as in middleware's matcher (imago/middleware.test.ts checks both).
+const IMAGO_PREFETCH_DOCUMENT_REWRITE = {
+  source: "/(d|account|c|dm|notifications|orgs|p)/:path*",
+  has: [{ type: "header" as const, key: "next-router-prefetch", value: "1" }],
+  missing: [{ type: "header" as const, key: "rsc", value: "1" }],
+  destination: "/api/prefetch-document",
+};
+
+// A second server from this checkout (CI's e2e runs a dev server beside the production one) needs
+// a build directory of its own; everything else uses Next's default.
+const distDir = process.env.NEXT_DIST_DIR || ".next";
 
 // Set by `next dev --turbopack` before this file is evaluated.
 if (process.env.TURBOPACK) {
-  copyStaticAssets(path.join(__dirname, ".next"));
+  copyStaticAssets(path.join(__dirname, distDir));
 }
 
 // Named export so tests can assert on rewrites()/redirects() without going
 // through withSentryConfig's wrapping.
 export const nextConfig: NextConfig = {
   output: "standalone",
-  // Inlined, so the middleware steps aside for /imago in exactly the builds that proxy it.
-  ...(imagoProxyOrigin && { env: { IMAGO_PROXY_ORIGIN: imagoProxyOrigin } }),
+  distDir,
   outputFileTracingRoot: path.join(__dirname, "../.."),
   outputFileTracingIncludes: {
     "/api/canvas/*/preview": ["./src/styles/scrollbars.css"],
@@ -223,7 +222,7 @@ export const nextConfig: NextConfig = {
         ...config.resolve.alias,
         '@clickhouse/client': false,
       };
-      const outputPath = config.output.path ?? path.join(__dirname, ".next");
+      const outputPath = config.output.path ?? path.join(__dirname, distDir);
 
       config.plugins.push(new CopyPlugin({ patterns: staticAssetCopies(outputPath) }));
 
@@ -231,23 +230,13 @@ export const nextConfig: NextConfig = {
 
     return config;
   },
-  async redirects() {
-    return [
-      { source: '/dashboard/inbox/channel/:pageId', destination: '/dashboard/channels/:pageId', permanent: false },
-      { source: '/dashboard/inbox/dm/:conversationId', destination: '/dashboard/dms/:conversationId', permanent: false },
-      { source: '/dashboard/messages/:conversationId', destination: '/dashboard/dms/:conversationId', permanent: false },
-      { source: '/dashboard/inbox/new', destination: '/dashboard/dms/new', permanent: false },
-      { source: '/dashboard/inbox', destination: '/dashboard/dms', permanent: false },
-      { source: '/dashboard/:driveId/inbox', destination: '/dashboard/:driveId/channels', permanent: false },
-    ];
-  },
   async rewrites() {
     // beforeFiles: /.well-known/* must be rewritten BEFORE Next's filesystem +
     // prerender check, otherwise the prerendered 404 for that namespace (Next
     // treats it as static because public/.well-known/ exists) wins and the
     // afterFiles rewrite never fires. See RFC 8414 discovery — pagespace-cli.
     return {
-      beforeFiles: [...WELL_KNOWN_REWRITES],
+      beforeFiles: [...WELL_KNOWN_REWRITES, IMAGO_PREFETCH_DOCUMENT_REWRITE],
       // ROLLING-DEPLOY COMPAT, one release only (agent_sessions →
       // agent_workspaces, epic Phase 5). Fly rolls web instance by instance, so
       // a browser holding a pre-rename bundle keeps calling the old paths for
@@ -257,12 +246,9 @@ export const nextConfig: NextConfig = {
       // its `/api/:path*` matcher covers both spellings identically, so auth is
       // unchanged. The contract PR deletes this block.
       afterFiles: [
-        ...(imagoProxyOrigin
-          ? [
-              { source: "/imago", destination: `${imagoProxyOrigin}/imago` },
-              { source: "/imago/:path*", destination: `${imagoProxyOrigin}/imago/:path*` },
-            ]
-          : []),
+        // A build file that is gone: a tab left open across a deploy asks for the old
+        // build's. Without this, classic's catch-all renders its whole 404 page for each.
+        { source: "/_next/static/:path*", destination: "/api/prefetch-document" },
         // The BARE old path. It read `/api/agent-workspaces` →
         // `/api/agent-workspaces`, a rewrite to itself and a no-op — a sed
         // casualty from the rename, since the source is the one spelling here

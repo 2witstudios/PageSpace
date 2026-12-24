@@ -5,33 +5,6 @@ import { getOrLoadSession, withAuthSessionMutation } from './auth-session';
 import { saveAuthSession, type StoredAuthSession } from './auth-storage';
 import { setCachedSession } from './state';
 
-/** Remembers that this person chose Classic (apps/web/src/lib/imago/dashboard-redirect.ts). */
-export const UI_CHOICE_COOKIE_NAME = 'ps_ui';
-
-/**
- * Empty the cookie jar when a login ends, except for the Classic choice: it is a
- * preference, not a credential, and a browser keeps it across sign-out too.
- * Clearing always happens; failing to keep the choice only means Imago opens.
- */
-export async function clearCookiesKeepingUiChoice(): Promise<void> {
-  const { cookies } = session.defaultSession;
-  const url = getAppOrigin();
-  let kept: Electron.Cookie | undefined;
-  try {
-    [kept] = await cookies.get({ url, name: UI_CHOICE_COOKIE_NAME });
-  } catch (error) {
-    logger.warn('[Auth] Failed to read the UI choice cookie', { error });
-  }
-  await session.defaultSession.clearStorageData({ storages: ['cookies'] });
-  if (!kept) return;
-  const { name, value, path, secure, httpOnly, sameSite, expirationDate } = kept;
-  try {
-    await cookies.set({ url, name, value, path, secure, httpOnly, sameSite, expirationDate });
-  } catch (error) {
-    logger.warn('[Auth] Failed to restore the UI choice cookie', { error });
-  }
-}
-
 /** apps/web's session cookie name (apps/web/src/lib/auth/cookie-config.ts). */
 export const SESSION_COOKIE_NAME = 'session';
 

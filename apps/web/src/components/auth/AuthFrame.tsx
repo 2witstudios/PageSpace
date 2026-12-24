@@ -1,59 +1,55 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { MotionConfig } from 'motion/react';
+import { AuthFrameFooter } from './AuthFrameFooter';
 import { BrandMark } from './BrandMark';
 
 interface AuthFrameProps {
   children: ReactNode;
-  /** Display name of the signed-in viewer; renders the "Signed in as" avatar on the brand panel. */
+  /** Display name of the signed-in viewer; renders the "Signed in as" avatar in the card's corner. */
   signedInAs?: string;
 }
 
 /**
- * The v3 signed-out frame: a blue brand panel (logo, name, what PageSpace is) beside a rounded
- * sheet holding one centred card column. On phones the panel becomes a header band above the
- * sheet. It follows the app theme like every other page.
+ * The v3 signed-out frame, "Quiet card" (IMX-1.13): one centred card, headed by the PageSpace mark
+ * and name, on a single page surface with a soft blue glow at the top, and the site links under it.
+ * It follows the app theme like every other page.
  * Pages render this through AuthLayout, never directly.
  */
 export function AuthFrame({ children, signedInAs }: AuthFrameProps) {
   const initial = signedInAs?.trim().charAt(0).toUpperCase();
   return (
-    <div
-      data-auth-frame=""
-      className="flex h-dvh flex-col overflow-hidden bg-[oklch(0.35_0.08_235)] text-foreground lg:flex-row dark:bg-[oklch(0.26_0.05_235)]"
-    >
+    // The entrance animations inside are motion's, which globals.css's reduced-motion rule can't reach.
+    <MotionConfig reducedMotion="user">
       <div
-        data-testid="auth-frame-brand"
-        className="flex shrink-0 items-center justify-between gap-6 px-5 pb-3.5 pt-[calc(0.875rem+var(--safe-area-top))] text-white lg:w-[36%] lg:max-w-[520px] lg:flex-col lg:items-start lg:p-10"
+        data-auth-frame=""
+        className="flex h-dvh flex-col overflow-y-auto bg-background bg-[radial-gradient(900px_420px_at_50%_-10%,var(--auth-glow),transparent_70%)] px-4 pb-[calc(1.125rem+var(--safe-area-bottom))] pt-[calc(1.5rem+var(--safe-area-top))] text-foreground"
       >
-        <div className="flex items-center gap-3">
-          <BrandMark className="size-8 rounded-lg lg:size-9" />
-          <span aria-hidden="true" className="text-base font-semibold tracking-[-0.01em] lg:text-lg">
-            PageSpace
-          </span>
-        </div>
-        <p className="hidden max-w-[340px] text-[26px] font-semibold leading-[1.25] tracking-[-0.02em] text-balance lg:mt-auto lg:block">
-          Documents, channels and AI agents in one workspace.
-        </p>
-        {initial && (
-          <span
-            role="img"
-            aria-label={`Signed in as ${signedInAs}`}
-            title={`Signed in as ${signedInAs}`}
-            className="grid size-8 place-items-center rounded-full bg-white/15 text-xs font-semibold"
-          >
-            {initial}
-          </span>
-        )}
-      </div>
-      <div
-        data-testid="auth-frame-sheet"
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-t-[22px] bg-background px-6 pb-[calc(2.5rem+var(--safe-area-bottom))] pt-10 lg:my-2 lg:rounded-tr-none lg:rounded-l-[22px]"
-      >
-        <div data-testid="auth-frame-card" className="m-auto w-full max-w-[400px] wrap-anywhere">
+        <div
+          data-testid="auth-frame-card"
+          className="m-auto w-full max-w-[420px] shrink-0 rounded-2xl border border-border bg-auth-card px-5 pb-6 pt-7 shadow-[0_24px_60px_-28px_rgb(10_30_60/0.35)] wrap-anywhere sm:px-[30px] sm:pb-[26px] sm:pt-[34px]"
+        >
+          <div data-testid="auth-frame-brand" className="relative mb-[22px] flex items-center justify-center gap-[9px]">
+            <BrandMark className="size-7 rounded-[7px]" />
+            <span aria-hidden="true" className="text-[15px] font-semibold tracking-[-0.01em]">
+              PageSpace
+            </span>
+            {initial && (
+              <span
+                role="img"
+                aria-label={`Signed in as ${signedInAs}`}
+                title={`Signed in as ${signedInAs}`}
+                className="absolute right-0 grid size-7 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+              >
+                {initial}
+              </span>
+            )}
+          </div>
           {children}
         </div>
+        <AuthFrameFooter />
       </div>
-    </div>
+    </MotionConfig>
   );
 }

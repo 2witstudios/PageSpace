@@ -15,6 +15,7 @@ import { automationSpend } from '@pagespace/lib/billing/spend-target';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 
 const logger = loggers.api.child({ module: 'webhook-trigger-executor' });
@@ -154,11 +155,11 @@ export async function executeWebhookTrigger(
     return result;
   } catch (error) {
     const durationMs = Date.now() - startTime;
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = errorLogFields(error).error;
 
     logger.error('Webhook trigger execution failed', {
       triggerId: trigger.id,
-      error: errorMessage,
+      ...errorLogFields(error),
       durationMs,
     });
 

@@ -8,8 +8,7 @@
  *
  * Both inventories are derived, not hand-listed: the workspaces from
  * `packages/*` and `apps/*` on disk, the Dockerfiles from `apps/* /Dockerfile*`.
- * A new workspace (apps/imago was the first app added after this guard) or a
- * new Dockerfile is therefore covered the moment it exists.
+ * A new or removed workspace, or a new Dockerfile, is therefore covered the moment it exists.
  * `packages/lib` is the reference: wherever it is copied, every other
  * workspace must be copied in the same form (plain, or `--from=<stage>` in a
  * runner stage that re-installs), the same number of times.
@@ -43,7 +42,7 @@ function manifestCopyLines(dockerfile: string, workspace: string): string[] {
 describe('Dockerfile workspace manifest COPY blocks', () => {
   it('derives a non-trivial inventory (guards the test against an empty walk)', () => {
     expect(WORKSPACES).toEqual(
-      expect.arrayContaining(['packages/db', 'packages/lib', 'packages/editor', 'apps/web', 'apps/imago']),
+      expect.arrayContaining(['packages/db', 'packages/lib', 'packages/editor', 'apps/web', 'apps/realtime']),
     );
     expect(DOCKERFILES.length).toBeGreaterThanOrEqual(8);
   });

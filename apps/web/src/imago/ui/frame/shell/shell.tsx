@@ -1,0 +1,427 @@
+'use client';
+
+import { usePathname, useRouter, useSearchParams } from '@/imago/routing/navigation';
+import { Fragment, useLayoutEffect, useState, type ReactNode } from 'react';
+import useSWR, { SWRConfig } from 'swr';
+import { useUiState } from '../../store/store';
+import type { UiState } from '../../store/state';
+import { ChatHistory } from '../../chat/chat-history/chat-history';
+import { ChatPane } from '../../chat/chat-pane/chat-pane';
+import { FilesPane } from '../../files/files-pane/files-pane';
+import { MessagesPane } from '../../messages/messages-pane/messages-pane';
+import { renderNewMessageLink } from '../../messages/messages-pane/messages-pane.render';
+import { CommandPalette } from '../../palette/palette/palette';
+import { NewTaskListAction, TasksPane } from '../../tasks/tasks-pane/tasks-pane';
+import { ToolPane } from '../tool-pane/tool-pane';
+import { askLabelFor } from '../controls/ask-label';
+import { AvatarMenu } from '../avatar-menu/avatar-menu';
+import { BrandChip } from '../brand-chip/brand-chip';
+import { trackOpenPages } from '../access-revoked/open-pages';
+import { useAccessRevoked } from '../access-revoked/use-access-revoked';
+import { DRIVES, driveStatus, drivesFrom, type DriveSummary } from '../drives/drives';
+import { useLiveDrives } from '../drives/use-live-drives';
+import { ScopeSwitch } from '../drives/scope-switch';
+import { addressWithSearch, hasScope, scopeDriveOf, withDmScope } from '../drives/section-scope';
+import { HomeDriveProvider } from '../drives/home-drive-context';
+import { DRIVE_NOT_FOUND, renderNotFound } from '../not-found/not-found.render';
+import { renderPaneHeader } from '../pane/pane-header';
+import { ListPane } from '../list-pane/list-pane';
+import { SidebarControlsProvider } from '../list-pane/sidebar-controls';
+import { AskPill, ClosePage, CloseImago, CloseSidebar, CollapseImago, ShowSidebar } from '../controls/controls';
+import { EmptyMiddle } from '../empty-middle/empty-middle';
+import { PageHead } from '../../files/page-head/page-head';
+import { ConversationHead } from '../../messages/dm-head/conversation-head';
+import { AppBanner } from '../banners/app-banner';
+import { PhoneInviteFailedBanner } from '../banners/invite-failed-banner';
+import { SwitchNotice } from '../switch-notice/switch-notice';
+import { useNativeLinks } from '../native-links/use-native-links';
+import { TabBar } from '../tabs/tab-bar';
+import { useSidebarHotkey } from '../hotkeys/use-sidebar-hotkey';
+import { useHotkeyPreferences } from '@/imago/retained/hooks/useHotkeyPreferences';
+import { sectionPath } from '../tabs/tabs-model';
+import type { Columns } from '../stage/columns';
+import { AccountNavPane, DriveSettingsNavPane } from '../../settings/settings-nav/settings-nav-pane';
+import { Rail } from '../rail/rail';
+import { PhoneAsk, PhonePageAsk } from '../phone/phone-ask';
+import { PhoneChatBack } from '../phone/phone-chat-back';
+import { PhoneDocHead } from '../phone/phone-doc-head';
+import { useKeyboardFrame } from '../viewport/use-keyboard-frame';
+import { OpenSidebar, PhoneCountsProvider, PhoneDrawer } from '../phone/phone-drawer';
+import { drawerStageFor } from '../phone/phone-drawer-model';
+import { phoneDocBodyClass } from '../phone/phone-doc-class';
+import type { PaneVariant } from '../list-pane/list-pane-class';
+import { useViewportTier } from '../viewport/use-viewport-tier';
+import { ResizeHandle } from '../pane-resize/resize-handle';
+import { usePaneSizes } from '../pane-resize/use-pane-sizes';
+import { useRowWidth } from '../pane-resize/use-row-width';
+import { driveHomeHref, railDrive, railHref, tabDriveKey } from '../rail/rail-items';
+import {
+  consoleStage,
+  isConsole,
+  isHideableSection,
+  isListSection,
+  type ListPane as ListPaneSlot,
+  stageFor,
+  stageTitle,
+  toolOf,
+  type Stage,
+} from '../stage/stage';
+import { columnClass } from './shell-class';
+import { layoutFor } from './workspace-layout';
+import { useWorkspaceFocus } from './use-workspace-focus';
+import { useClosePageNavigation } from './use-close-page-navigation';
+import { dispatch, transactions } from '../../store/transactions';
+import { renderShell } from './shell.render';
+import { useHydrated } from './use-hydrated';
+import { useDesktopFrame } from './desktop-frame';
+import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
+import { OrgReauthenticationPrompt } from '@/imago/retained/components/auth/OrgReauthenticationPrompt';
+import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBanner';
+import { parseAgentSelection } from '@/lib/agents/agent-selection';
+import { SessionToolbar } from '../../tools/agents/session-toolbar';
+import { AgentOrbColorSync } from '../../metal/agent-orb/use-agent-orb-color';
+import { TimezoneSync } from '@/imago/ui/frame/timezone-sync/timezone-sync';
+
+export type ShellProps = {
+  /** The route's page: it renders only the object's content. */
+  readonly children: ReactNode;
+  /** The viewer's Home drive, where the rail links from the driveless stages. */
+  readonly homeDriveId: string | null;
+  /** The viewer's drives as the server listed them for this page load; SWR revalidates them. */
+  readonly initialDrives: readonly DriveSummary[];
+};
+
+const selectCollapsed = (state: UiState) => state.resources.collapsedSections;
+const selectPaneSheetOpen = (state: UiState) => state.resources.paneSheetOpen;
+const selectImagoCollapsed = (state: UiState) => state.resources.imagoCollapsed;
+const selectImagoClosed = (state: UiState) => state.resources.imagoClosed;
+
+const selectPhoneDrawerOpen = (state: UiState) => state.resources.phoneDrawerOpen;
+
+const homeHref = (homeDriveId: string | null): string | null =>
+  homeDriveId === null ? null : `/${encodeURIComponent(homeDriveId)}`;
+
+/** A section's rows: channels and DMs in Messages, the drive's task lists in Tasks. */
+const rowsFor = (stage: Stage, homeDriveId: string | null): ReactNode => {
+  const scopeDriveId = scopeDriveOf(stage);
+  if (stage.section === 'messages') {
+    return (
+      <MessagesPane
+        driveId={scopeDriveId}
+        selectedPageId={stage.object?.kind === 'page' ? stage.object.pageId : null}
+        selectedConversationId={stage.object?.kind === 'conversation' ? stage.object.conversationId : null}
+      />
+    );
+  }
+  const anchorDriveId = scopeDriveId ?? homeDriveId ?? stage.driveId;
+  if (stage.section === 'tasks' && anchorDriveId !== null) {
+    return (
+      <TasksPane
+        driveId={anchorDriveId}
+        sidebarDriveId={scopeDriveId}
+        selectedPageId={stage.object?.kind === 'page' ? stage.object.pageId : null}
+        selectedViewId={stage.object?.kind === 'taskView' ? stage.object.viewId : null}
+      />
+    );
+  }
+  return null;
+};
+
+/** A section's head control, ahead of Close sidebar: a new list in Tasks, a new message in Messages. */
+const headActionsFor = (stage: Stage, homeDriveId: string | null): ReactNode => {
+  const sidebarDriveId = scopeDriveOf(stage);
+  const createDriveId = sidebarDriveId ?? homeDriveId;
+  if (stage.section === 'messages') return renderNewMessageLink(withDmScope('/dm/new', sidebarDriveId));
+  if (stage.section === 'tasks' && createDriveId !== null) {
+    return <NewTaskListAction driveId={createDriveId} sidebarDriveId={sidebarDriveId} />;
+  }
+  return null;
+};
+
+/** What a phone screen's head adds around a pane's own: Open sidebar first, Ask last. */
+type PhoneHead = {
+  readonly leading?: ReactNode;
+  readonly trailing?: ReactNode;
+  /** Void action, in the drawer: a chat or New chat was picked from Chat history. */
+  readonly onChatPick?: () => void;
+};
+
+/**
+ * The left pane: the chat's history, a section's list or tree, or the settings and account
+ * navs. Files draws its own pane, since its head carries New page beside Close sidebar. The
+ * phone drawer draws the same panes in its `drawer` variant; a phone screen hands its head's
+ * Open sidebar and Ask in.
+ */
+const listFor = (stage: Stage, list: ListPaneSlot | 'drawer', homeDriveId: string | null, head: PhoneHead = {}): ReactNode => {
+  if (list === 'closed') return null;
+  const variant: PaneVariant = list;
+  const scopeDriveId = scopeDriveOf(stage);
+  const scope = hasScope(stage.section) ? <ScopeSwitch stage={stage} driveId={scopeDriveId} /> : null;
+  if (stage.section === 'chat') return <ChatHistory scope={scope} drawer={variant === 'drawer'} onPick={head.onChatPick} />;
+  const tool = toolOf(stage);
+  if (tool !== null) {
+    return stage.driveId === null ? null : (
+      <ToolPane
+        tool={tool}
+        stage={stage}
+        driveId={stage.driveId}
+        variant={variant}
+        leading={head.leading}
+        trailing={head.trailing}
+        close={<CloseSidebar section={tool} />}
+      />
+    );
+  }
+  // The navs are never a drawer section: Drive settings sits behind the drawer's footer.
+  if (stage.section === 'settings') {
+    return stage.driveId === null || variant === 'drawer' ? null : (
+      <DriveSettingsNavPane driveId={stage.driveId} variant={variant} leading={head.leading} trailing={head.trailing} />
+    );
+  }
+  if (stage.section === 'account') return variant === 'drawer' ? null : <AccountNavPane variant={variant} leading={head.leading} trailing={head.trailing} />;
+  if (!isListSection(stage.section)) return null;
+  if (stage.section === 'files') {
+    return (
+      <FilesPane
+        driveId={scopeDriveId}
+        createDriveId={scopeDriveId ?? homeDriveId}
+        scope={scope}
+        selectedPageId={stage.object?.kind === 'page' ? stage.object.pageId : null}
+        variant={variant}
+        title={stageTitle(stage)}
+        leading={head.leading}
+        trailing={head.trailing}
+      />
+    );
+  }
+  return (
+    <ListPane
+      section={stage.section}
+      variant={variant}
+      title={stageTitle(stage)}
+      actions={headActionsFor(stage, homeDriveId)}
+      scope={scope}
+      leading={head.leading}
+      trailing={head.trailing}
+    >
+      {rowsFor(stage, homeDriveId)}
+    </ListPane>
+  );
+};
+
+/** Show sidebar, in whichever head comes first while the pane is closed. */
+const opener = (stage: Stage, columns: Columns, at: Columns['showSidebarIn']): ReactNode =>
+  columns.showSidebarIn === at && isHideableSection(stage.section) ? <ShowSidebar section={stage.section} /> : null;
+
+/**
+ * The one persistent frame, mounted once by the (shell) layout. Routes are
+ * addresses: the shell reads the URL, derives the stage and moves its panes,
+ * and the route's output fills only the object slot. The hamburger sits in
+ * the leading slot of the object's header.
+ */
+export function Shell({ initialDrives, ...props }: ShellProps) {
+  return (
+    <SWRConfig value={{ fallback: { [DRIVES]: initialDrives }, use: [trackOpenPages] }}>
+      <HomeDriveProvider value={props.homeDriveId}><ShellFrame {...props} /></HomeDriveProvider>
+    </SWRConfig>
+  );
+}
+
+function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>) {
+  const pathname = usePathname() ?? '/';
+  const router = useRouter();
+  // The native app: new-tab links route in place or open in the in-app browser, never Safari.
+  useNativeLinks();
+  const collapsedSections = useUiState(selectCollapsed);
+  const imagoCollapsed = useUiState(selectImagoCollapsed);
+  const imagoClosed = useUiState(selectImagoClosed);
+  const { data } = useSWR<unknown>(DRIVES);
+  useLiveDrives();
+  const drives = drivesFrom(data, homeDriveId);
+  // The Console's open session rides the query string; with none open, Imago holds its middle.
+  const search = useSearchParams()?.toString() ?? '';
+  const { closePage, opensImago: pageClosed } = useClosePageNavigation(pathname, search);
+  const address = addressWithSearch(pathname, search);
+  const parsedStage = stageFor(address);
+  // A DM's optional sidebar drive lives outside the route's drive access gate.
+  const sidebarDriveId = scopeDriveOf(parsedStage);
+  const unlistedDmScope = parsedStage.driveId === null && sidebarDriveId !== null
+    && driveStatus(drives, sidebarDriveId) !== 'listed';
+  const routeStage = unlistedDmScope ? { ...parsedStage, scopeDriveId: null } : parsedStage;
+  const stage = consoleStage(routeStage, parseAgentSelection(search).sessionId !== null);
+  // The Console's session bar reads the drives its pane lists: every drive when Console is switched to All drives.
+  const consoleAllDrives = scopeDriveOf(stage) === null;
+  const tier = useViewportTier();
+  const phone = tier === 'phone';
+  const paneSheetOpen = useUiState(selectPaneSheetOpen);
+  const phoneDrawerOpen = useUiState(selectPhoneDrawerOpen);
+  const [previousAddress, setPreviousAddress] = useState(address);
+  const [askedAt, setAskedAt] = useState<string | null>(null);
+  // A stale route-local choice should stay closed if Back returns to this address.
+  if (previousAddress !== address) {
+    setPreviousAddress(address);
+    setAskedAt(null);
+  }
+  useLayoutEffect(() => {
+    dispatch(transactions.closePaneSheet, undefined);
+  }, [address, routeStage.scopeDriveId, tier]);
+  const missing = driveStatus(drives, stage.driveId) === 'missing';
+  useAccessRevoked(stage, homeDriveId);
+  const { sizes, setSize } = usePaneSizes();
+  const row = useRowWidth();
+  const workspace = layoutFor(stage, {
+    collapsedSections,
+    imagoCollapsed,
+    imagoClosed: !pageClosed && imagoClosed,
+    paneSheetOpen,
+    phoneDrawerOpen,
+    phoneAsking: askedAt === address,
+    sizes,
+  }, { tier, rowWidth: row.width }, missing);
+  const { list: layout, columns, docked } = workspace;
+  // Bindings chosen on /account/hotkeys, for the palette's, the tab bar's and this frame's keys.
+  useHotkeyPreferences();
+  // ⌘B does what the head's Close sidebar / Show sidebar would; on a phone it opens or shuts the drawer.
+  useSidebarHotkey(() => {
+    if (phone) return dispatch(phoneDrawerOpen ? transactions.closePhoneDrawer : transactions.openPhoneDrawer, undefined);
+    if (!isHideableSection(stage.section)) return;
+    if (columns.pane) dispatch(transactions.collapseSection, stage.section);
+    else if (columns.showSidebarIn !== null) dispatch(transactions.expandSection, stage.section);
+  });
+  const focus = useWorkspaceFocus(workspace);
+  const drive = drives?.find((entry) => entry.id === stage.driveId);
+  const title = missing ? 'Not found' : stageTitle(stage);
+  const hydrated = useHydrated();
+  const desktopFrame = useDesktopFrame();
+  // The frame ends at the on-screen keyboard on every tier, so the composer and every screen's foot stay above it.
+  const keyboardFrame = useKeyboardFrame();
+  // A phone has no columns: every screen's head opens the drawer, and Ask (Imago) ends the head
+  // on every screen that is not a chat. On a list or a tool, Ask opens the drive's chat.
+  const phoneDrive = railDrive(stage, homeDriveId);
+  const phoneChatHref = railHref(driveHomeHref(phoneDrive), stage, 'chat');
+  const phoneAsk = phoneChatHref === null ? null : <PhoneAsk href={phoneChatHref} />;
+  const phoneLeading = <OpenSidebar />;
+  const objectLeading = phone ? phoneLeading : opener(stage, columns, 'page');
+  const pageTrailing = (
+    <span className="flex flex-none items-center gap-1">
+      {!phone && columns.askPill ? <AskPill label={askLabelFor(stage)} /> : null}
+      {phone && stage.object?.kind !== 'conversation' ? phoneAsk : null}
+      {columns.closePage ? <ClosePage href={sectionPath(stage, homeDriveId)} navigate={closePage} /> : null}
+    </span>
+  );
+  const pageObject = !missing && stage.object?.kind === 'page' ? stage.object : null;
+  const phoneDocument = phone && pageObject !== null;
+  const objectColumn = (
+    <section className={columnClass} aria-label={title}>
+      {phoneDocument ? (
+        <PhoneDocHead
+          stage={stage}
+          pageId={pageObject.pageId}
+          driveKey={tabDriveKey(stage)}
+          leading={phoneLeading}
+          ask={<PhonePageAsk pageId={pageObject.pageId} onPress={() => setAskedAt(address)} />}
+        />
+      ) : pageObject !== null ? (
+        <PageHead pageId={pageObject.pageId} leading={objectLeading} trailing={pageTrailing} />
+      ) : !missing && stage.object?.kind === 'conversation' ? (
+        <ConversationHead conversationId={stage.object.conversationId} leading={objectLeading} trailing={pageTrailing} />
+      ) : !missing && isConsole(stage) ? (
+        // The open session's bar is the Console's head; it closes the session, not the route.
+        <SessionToolbar
+          driveId={consoleAllDrives ? undefined : stage.driveId ?? undefined}
+          leading={objectLeading}
+          trailing={phone ? phoneAsk : columns.askPill ? <AskPill label={askLabelFor(stage)} /> : null}
+        />
+      ) : (
+        renderPaneHeader({ title, leading: objectLeading, actions: missing ? !phone && columns.askPill && <AskPill /> : pageTrailing })
+      )}
+      <div
+        className={phoneDocument ? `${phoneDocBodyClass} overflow-y-auto` : 'min-h-0 flex-1 overflow-y-auto phone:phone-safe-bottom'}
+        data-phone-doc-body={phoneDocument ? '' : undefined}
+      >
+        {missing ? renderNotFound({ ...DRIVE_NOT_FOUND, homeHref: homeHref(homeDriveId) }) : (
+          children
+        )}
+      </div>
+    </section>
+  );
+  const chatLeading = phone && stage.section === 'chat'
+    ? <>{phoneLeading}<ScopeSwitch stage={stage} driveId={scopeDriveOf(stage)} /></>
+    : phone ? phoneLeading : opener(stage, columns, 'imago');
+  const chatColumn = (
+    <ChatPane
+      stage={stage}
+      placement={phone ? undefined : columns.imago}
+      driveName={drive?.name}
+      homeDriveId={homeDriveId}
+      leading={phone ? (
+        <>{chatLeading}{workspace.phoneAsking && pageObject !== null
+          ? <PhoneChatBack pageId={pageObject.pageId} onBack={() => setAskedAt(null)} />
+          : null}</>
+      ) : chatLeading}
+      trailing={phone ? null : columns.collapseImago ? <CollapseImago /> : columns.closeImago ? <CloseImago /> : null}
+    />
+  );
+  const onScopeChat = stage.section === 'chat' && stage.object === null && stage.driveId === phoneDrive;
+  const onChatPick = () => {
+    dispatch(transactions.closePhoneDrawer, undefined);
+    if (!onScopeChat && phoneChatHref !== null) router.push(phoneChatHref);
+  };
+  const drawer = phone ? (
+    <PhoneDrawer
+      stage={stage}
+      driveId={phoneDrive}
+      drive={drives?.find((entry) => entry.id === scopeDriveOf(stage))}
+      list={(section) => listFor(drawerStageFor(stage, section, phoneDrive), 'drawer', homeDriveId, { onChatPick })}
+    />
+  ) : null;
+  const frame = renderShell({
+    stage,
+    workspace,
+    missing,
+    tier,
+    ...focus,
+    columnsRowRef: row.ref,
+    drawer,
+    leftHandle: docked.left === null ? null : (
+      <ResizeHandle column="left" {...docked.left} edge={workspace.slots.list.right} onResize={(width) => setSize('left', width)} />
+    ),
+    imagoHandle: docked.imago === null ? null : (
+      <ResizeHandle column="imago" {...docked.imago} edge={workspace.slots.chat.left} onResize={(width) => setSize('imago', width)} />
+    ),
+    onDismissImago: () => dispatch(transactions.collapseImago, undefined),
+    onDismissPane: () => {
+      if (isHideableSection(stage.section)) dispatch(transactions.collapseSection, stage.section);
+    },
+    hydrated,
+    desktopFrame,
+    keyboardFrame,
+    rail: (
+      <Rail
+        stage={routeStage}
+        layout={layout}
+        homeDriveId={homeDriveId}
+        brand={
+          <BrandChip currentId={scopeDriveOf(stage)} drives={drives} />
+        }
+        footer={<AvatarMenu active={stage.section === 'account'} />}
+      />
+    ),
+    banner: <>{phone ? <PhoneInviteFailedBanner /> : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /></RetainedSurface></>,
+    tabBar: <TabBar stage={stage} driveKey={tabDriveKey(stage)} homeHref={phoneChatHref} />,
+    list: missing || stage.list === 'closed' ? null : (
+      <Fragment key={`${scopeDriveOf(stage) ?? 'all'}:${stage.section}`}>
+        {listFor(stage, stage.list, homeDriveId, phone ? { leading: phoneLeading, trailing: phoneAsk } : undefined)}
+      </Fragment>
+    ),
+    object: objectColumn,
+    chat: chatColumn,
+    empty: <EmptyMiddle driveId={scopeDriveOf(stage)} leading={opener(stage, columns, 'empty')} />,
+    palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
+  });
+  return <>
+    <SidebarControlsProvider><PhoneCountsProvider>{frame}</PhoneCountsProvider></SidebarControlsProvider>
+    {phone ? null : <TimezoneSync />}
+    <AgentOrbColorSync />
+  </>;
+}

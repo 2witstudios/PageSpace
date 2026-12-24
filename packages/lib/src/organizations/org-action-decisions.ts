@@ -47,8 +47,8 @@ export function toolModelDecision(policies: OrgPolicies | null, run: { provider?
 }
 
 const UNRESOLVED_MODEL_REFUSED = "This organization only lets AI models it allows read its content, and this run's model could not be determined.";
-const PROVIDER_REFUSED = "This organization doesn't allow that AI provider. Choose a model from an allowed provider.";
-const MODEL_REFUSED = "This organization doesn't allow that AI model. Choose one of the models it allows.";
+export const PROVIDER_REFUSED = "This organization doesn't allow that AI provider. Choose a model from an allowed provider.";
+export const MODEL_REFUSED = "This organization doesn't allow that AI model. Choose one of the models it allows.";
 
 /**
  * POL-8 at save time: may an agent page in this org's drives store this provider/model? Only what the save SETS is
@@ -111,9 +111,11 @@ export function drivesAllowingModel(
 const switchDecision =(policies: OrgPolicies | null, key: Extract<OrgPolicyKey, 'agentsAutonomous' | 'crossDriveAgents' | 'cloudSandbox' | 'persistentEnvironments' | 'publishedApps'>, message: string): PolicyDecision =>
   policies === null || policies[key] ? { ok: true } : refuse(key, message);
 
+export const AGENTS_AUTONOMOUS_REFUSED = "This organization doesn't let agents run on their own. An agent runs here only when a person asks it.";
+
 /** POL-9: may agents run without a person present (mentions, triggers, workflows) in this org's drives? */
 export const agentsAutonomousDecision = (policies: OrgPolicies | null): PolicyDecision =>
-  switchDecision(policies, 'agentsAutonomous', "This organization doesn't let agents run on their own. An agent runs here only when a person asks it.");
+  switchDecision(policies, 'agentsAutonomous', AGENTS_AUTONOMOUS_REFUSED);
 
 /** POL-9: may an agent that lives in another drive be added to this org's drives? */
 export const crossDriveAgentsDecision = (policies: OrgPolicies | null): PolicyDecision =>

@@ -65,6 +65,7 @@ import {
   removeCalendarTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 
 const USER_ID = 'user_creator';
 const OUTSIDER_ID = 'user_outsider';
@@ -174,6 +175,15 @@ describe('GET /api/calendar/events/[eventId]/triggers', () => {
     expect(body.trigger.lastFiredAt).toBeTruthy();
   });
 
+  it('says in a sentence that the last run failed, and keeps a refusal the dialog reads', async () => {
+    const shown = async (status: string, error: string) => {
+      setupSelectChainForGet([{ id: 'trg-1' }], [{ status, startedAt: new Date(), endedAt: new Date(), error }]);
+      return (await (await GET(mkRequest('GET'), ctx())).json()).trigger.lastFireError;
+    };
+    expect(await shown('error', 'Failed query: select "title" from "pages" params: Salaries 2027')).toBe("This run didn't finish because something went wrong.");
+    expect(await shown('cancelled', 'AI credit gate denied: source_refused (drive_wallet_empty)')).toBe('AI credit gate denied: source_refused (drive_wallet_empty)');
+  });
+
   it('returns 403 when an outsider asks (not creator, not admin)', async () => {
     (authenticateRequestWithOptions as Mock).mockResolvedValue(mockAuth(OUTSIDER_ID));
     const res = await GET(mkRequest('GET'), ctx());
@@ -262,10 +272,26 @@ describe('PUT /api/calendar/events/[eventId]/triggers', () => {
   });
 
   it('returns 400 with the helper message when validation throws', async () => {
-    (upsertCalendarTriggerWorkflow as Mock).mockRejectedValueOnce(new Error('Agent must be in the same drive as the event'));
+    (upsertCalendarTriggerWorkflow as Mock).mockRejectedValueOnce(new AgentTriggerInputError('Agent must be in the same drive as the event'));
     const res = await PUT(mkRequest('PUT', { agentPageId: 'agent-1', prompt: 'p' }), ctx());
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/same drive/);
+  });
+
+  it('answers any other failure with 500 and none of its text', async () => {
+    (upsertCalendarTriggerWorkflow as Mock).mockRejectedValueOnce(new Error('connect ECONNREFUSED db.internal:5432'));
+    const res = await PUT(mkRequest('PUT', { agentPageId: 'agent-1', prompt: 'p' }), ctx());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to save trigger' });
+  });
+
+  it('answers a failed query with 500 and none of its text', async () => {
+    (upsertCalendarTriggerWorkflow as Mock).mockRejectedValueOnce(
+      Object.assign(new Error('Failed query: insert\nparams: bound-secret'), { cause: { code: '23505' } }),
+    );
+    const res = await PUT(mkRequest('PUT', { agentPageId: 'agent-1', prompt: 'p' }), ctx());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to save trigger' });
   });
 });
 

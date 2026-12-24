@@ -48,10 +48,17 @@ vi.mock('@pagespace/lib/billing/credit-consume', () => ({
 }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
-  loggers: { api: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) } },
+  loggers: { api: { child: vi.fn(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() })) } },
 }));
 
 import { executePageWebhookTrigger } from '../page-webhook-trigger-executor';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+
+/** Everything these modules logged. Taken at import: beforeEach clears the calls, not the loggers. */
+const childLoggers = vi.mocked(loggers.api.child).mock.results.map((made) => made.value as Record<'warn' | 'error', ReturnType<typeof vi.fn>>);
+const logged = () => JSON.stringify(childLoggers.flatMap(({ warn, error }) => [...warn.mock.calls, ...error.mock.calls]));
+/** As drizzle words a failed query: the values it bound follow the marker. */
+const failedQuery = () => new Error('Failed query: update "t" set "x" = $1\nparams: bound-secret');
 
 const TRIGGER = { id: 't1', workflowId: 'wf1', pageWebhookId: 'pw1' } as never;
 const ENVELOPE = { content: 'ship it', meta: { sha: 'abc' } };
@@ -188,6 +195,14 @@ describe('executePageWebhookTrigger', () => {
     const result = await executePageWebhookTrigger(TRIGGER, ENVELOPE);
     expect(result.success).toBe(false);
     expect(mockReleaseHold).toHaveBeenCalledWith('hold-1');
+  });
+
+  it('keeps the values of a failed query out of the log and the result', async () => {
+    mockExecuteWorkflow.mockRejectedValue(failedQuery());
+    const result = await executePageWebhookTrigger(TRIGGER, ENVELOPE);
+    expect(result.error).toContain('Failed query: update');
+    expect(logged()).toContain('Page webhook trigger execution failed');
+    expect(logged() + JSON.stringify(result)).not.toContain('bound-secret');
   });
 
   it('skips + does NOT execute when the webhook page is now in a different drive than the workflow', async () => {

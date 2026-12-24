@@ -177,7 +177,7 @@ describe('Portal API', () => {
 
       expect(mockStripeBillingPortalSessionsCreate).toHaveBeenCalledWith({
         customer: 'cus_123',
-        return_url: 'https://app.example.com/settings/billing',
+        return_url: 'https://app.example.com/account/billing',
         configuration: 'bpc_personal_test',
       });
     });

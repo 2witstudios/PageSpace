@@ -30,6 +30,7 @@ import { emitConversationLifecycle } from '@/lib/repositories/conversation-rev';
 // the Agents-surface listing imports too — see that file's header for the
 // drift between the two that this listing was on the wrong side of.
 import {
+  recencyAt,
   recencyExpr,
   sortKeyExpr,
   newestFirst,
@@ -232,7 +233,7 @@ export const globalConversationRepository = {
    * @deprecated Use listConversationsPaginated for better performance
    */
   async listConversations(userId: string): Promise<ConversationSummary[]> {
-    return db
+    const rows = await db
       .select({
         id: conversations.id,
         title: conversations.title,
@@ -250,6 +251,7 @@ export const globalConversationRepository = {
         hasMessages,
       ))
       .orderBy(...newestFirst());
+    return rows.map((row) => ({ ...row, lastMessageAt: recencyAt(row.lastMessageAt) }));
   },
 
   /**
@@ -312,7 +314,10 @@ export const globalConversationRepository = {
     const rows = hasMore ? results.slice(0, maxLimit) : results;
     // `sortKeyValue` is this query's own ordering key, not part of the wire
     // shape — it exists to be frozen into the next cursor and is dropped here.
-    const conversationsToReturn = rows.map(({ sortKeyValue: _sortKey, ...row }) => row);
+    const conversationsToReturn = rows.map(({ sortKeyValue: _sortKey, ...row }) => ({
+      ...row,
+      lastMessageAt: recencyAt(row.lastMessageAt),
+    }));
 
     const lastRow = rows.length > 0 ? rows[rows.length - 1] : null;
     const nextCursor = hasMore && lastRow

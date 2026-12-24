@@ -341,7 +341,8 @@ describe('GET /api/pages/[pageId]/agent-config', () => {
       const body = await response.json();
 
       expect(body.systemPrompt).toBe('');
-      expect(body.enabledTools).toEqual([]);
+      // null is "no limit"; [] is "no tools".
+      expect(body.enabledTools).toBeNull();
       expect(body.aiProvider).toBe('');
       expect(body.aiModel).toBe('');
       expect(body.includeDrivePrompt).toBe(false);

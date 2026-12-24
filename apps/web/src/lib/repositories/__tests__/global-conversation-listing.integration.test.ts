@@ -381,4 +381,39 @@ describe('globalConversationRepository.listConversationsPaginated — real Postg
     expect(new Set(seen).size).toBe(seen.length);
     expect([...seen].sort()).toEqual([...expected].sort());
   });
+
+  it('lists the newest message\'s time when it is later than the stored one, page after page', async () => {
+    if (!dbAvailable) return;
+
+    // Every row's newest message is later than its column, and the two orders are
+    // opposite: a listing that ranks or shows the column gets both wrong.
+    const owner = await factories.createUser();
+    const expected: { id: string; at: string }[] = [];
+    for (let i = 0; i < 5; i++) {
+      const at = new Date(`2026-08-1${i}T10:00:00Z`);
+      const id = await seedConversation({
+        userId: owner.id,
+        type: 'global',
+        title: `conv-${i}`,
+        lastMessageAt: new Date(`2026-07-1${9 - i}T10:00:00Z`),
+        createdAt: new Date('2026-07-01T10:00:00Z'),
+      });
+      await seedMessage(id, at);
+      expected.unshift({ id, at: at.toISOString() });
+    }
+    const shown = (rows: { id: string; lastMessageAt: Date | string | null }[]) =>
+      rows.map((c) => ({ id: c.id, at: c.lastMessageAt && new Date(c.lastMessageAt).toISOString() }));
+
+    expect(shown(await globalConversationRepository.listConversations(owner.id))).toEqual(expected);
+
+    const seen: ReturnType<typeof shown> = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 10; page++) {
+      const result = await globalConversationRepository.listConversationsPaginated(owner.id, { limit: 2, cursor });
+      seen.push(...shown(result.conversations));
+      if (!result.pagination.hasMore || !result.pagination.nextCursor) break;
+      cursor = result.pagination.nextCursor;
+    }
+    expect(seen).toEqual(expected);
+  });
 });

@@ -45,9 +45,8 @@ import { driveEnvs } from './drive-envs';
  * ambiguous. (Shell names do carry a uniqueness constraint, for unambiguous
  * tab titles only — see `agent_workspace_shells`.)
  *
- * `driveId` is NULLABLE: null means a global-assistant session, which lives
- * outside any drive — access and billing fall back to `ownerId` (the user is
- * their own isolation boundary, same rule as `resolveSandboxActorContext`).
+ * Every session has a drive. A global-assistant session lives in its owner's
+ * Home drive, which cannot be shared, so access and billing stay with the owner.
  * There is deliberately NO `agentPageId` here: a session hosts conversations
  * with MANY agents, so the agent association lives on each conversation
  * (`conversations.contextId`), never on the session.
@@ -68,10 +67,12 @@ export const agentWorkspaces = pgTable('agent_workspaces', {
   id: text('id').primaryKey().$defaultFn(() => createId()),
 
   /**
-   * The drive this workspace belongs to, or NULL for a global-assistant
-   * session (user-scoped, no drive). Cascades: deleting a drive takes its
-   * sessions with it, and the reclaim trigger rescues each Sprite pointer on
-   * the way out.
+   * The drive this workspace belongs to. A global-assistant session lives in
+   * its owner's Home drive. The column is still nullable, but no row may be:
+   * `agent_workspaces_drive_id_not_null_check` below refuses a null, and
+   * `NOT NULL` follows once production is confirmed clean (IMX-5.1). Cascades:
+   * deleting a drive takes its sessions with it, and the reclaim trigger
+   * rescues each Sprite pointer on the way out.
    */
   driveId: text('driveId').references(() => drives.id, { onDelete: 'cascade' }),
 
@@ -257,10 +258,11 @@ export const agentWorkspaces = pgTable('agent_workspaces', {
    * local env is one person's own computer: [D-6] made binding structurally
    * owner-only (`decideBind`'s `bind_policy`, `drive_env_local.ownerId`, no
    * actor role anywhere in the input), so the ownership check already exists,
-   * is load-bearing, and is proven by the M1 exit gate. A driveless session
-   * bound to a local env is exactly right: `decideAgentSessionAccess` keeps it
-   * private to its owner (`global_assistant_not_owner`), which is the SAME
-   * person the bind gate already restricted it to. Relaxing this removed a
+   * is load-bearing, and is proven by the M1 exit gate. A global-assistant
+   * session bound to a local env is private to its owner, which is the SAME
+   * person the bind gate already restricted it to. (Such a session had no drive
+   * when this was dropped; it lives in Home now, and `driveIdNotNullCheck` below
+   * refuses a null for every session, env-bound or not.) Relaxing this removed a
    * redundant scoping check rather than introducing a new ownership one
    * ([D-4]).
    *
@@ -272,6 +274,15 @@ export const agentWorkspaces = pgTable('agent_workspaces', {
    * a local env and that a Sprite env is still refused a driveless session.
    */
 
+  /**
+   * Every session has a drive (ADR 0007 §6, ADR 0013 §5; IMX-5.0). Ships NOT
+   * VALID, in the migration that first moves existing null rows into their
+   * owner's Home drive: every INSERT and UPDATE is checked from then on.
+   * IMX-5.1 validates it and makes the column NOT NULL, in a later release,
+   * once production reports zero nulls
+   * (`docs/2.0-architecture/agent-sessions.md`, "Every session has a drive").
+   */
+  driveIdNotNullCheck: check('agent_workspaces_drive_id_not_null_check', sql`${table.driveId} IS NOT NULL`),
 }));
 
 /**

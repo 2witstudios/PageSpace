@@ -8,10 +8,13 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { desc } from '@pagespace/db/operators';
 import { upsertCalendarTriggerWorkflowInTx, validateCalendarAgentTrigger } from '@/lib/workflows/calendar-trigger-helpers';
+import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, checkMCPCreateScope, isPrincipalDriveMember, getPrincipalDriveIds, canPrincipalViewPage, isScopedMCPAuth } from '@/lib/auth';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
+import { hideEventLinks } from '@/lib/calendar/hide-event-links';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { pushEventToGoogle } from '@/lib/integrations/google-calendar/push-service';
 import { parseDatetimeInTimezone } from '@/lib/ai/core/timestamp-utils';
@@ -358,8 +361,9 @@ export async function GET(request: Request) {
 
       // Annotate events with agent trigger presence
       const triggeredIds = await getTriggeredEventIds(events.map(e => e.id));
+      const shownEvents = await hideEventLinks(events, viewableByPrincipal(auth));
       const annotatedEvents = expandRecurringEvents(
-        events.map(e => ({ ...e, hasAgentTrigger: triggeredIds.has(e.id) })),
+        shownEvents.map(e => ({ ...e, hasAgentTrigger: triggeredIds.has(e.id) })),
         params.startDate,
         params.endDate,
       );
@@ -496,8 +500,13 @@ export async function GET(request: Request) {
 
     // Annotate events with agent trigger presence
     const triggeredIds = await getTriggeredEventIds(visibleEvents.map(e => e.id));
+    const shownEvents = await hideEventLinks(
+      visibleEvents,
+      viewableByPrincipal(auth),
+      await getPrincipalDriveIds(auth, { includeUnlisted: true }),
+    );
     const annotatedEvents = expandRecurringEvents(
-      visibleEvents.map(e => ({ ...e, hasAgentTrigger: triggeredIds.has(e.id) })),
+      shownEvents.map(e => ({ ...e, hasAgentTrigger: triggeredIds.has(e.id) })),
       params.startDate,
       params.endDate,
     );
@@ -604,8 +613,8 @@ export async function POST(request: Request) {
         });
         agentPageId = validated.agentPageId;
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Invalid agent trigger';
-        return NextResponse.json({ error: message }, { status: 400 });
+        if (!(err instanceof AgentTriggerInputError)) throw err;
+        return NextResponse.json({ error: err.message }, { status: 400 });
       }
 
       const canViewAgent = await canPrincipalViewPage(auth, agentPageId);
@@ -753,7 +762,9 @@ export async function POST(request: Request) {
 
     auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'event', resourceId: event.id, details: { driveId: data.driveId } });
 
-    return NextResponse.json(completeEvent, { status: 201 });
+    const [shownEvent] = completeEvent ? await hideEventLinks([completeEvent], viewableByPrincipal(auth)) : [];
+
+    return NextResponse.json(shownEvent, { status: 201 });
   } catch (error) {
     loggers.api.error('Error creating calendar event:', error as Error);
     return NextResponse.json(

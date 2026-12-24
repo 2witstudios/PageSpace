@@ -215,11 +215,11 @@
     <!-- Navigation Bar -->
     <nav>
       <ul>
-        <li><a href="/dashboard">🏠 Home</a></li>
-        <li><a href="/dashboard/inbox">💬 Messages</a></li>
-        <li><a href="/dashboard/connections">🔗 Connections</a></li>
-        <li><a href="/settings">⚙️ Settings</a></li>
-        <li><a href="/settings/account">👤 Account</a></li>
+        <li><a href="/d">🏠 Home</a></li>
+        <li><a href="/dm">💬 Messages</a></li>
+        <li><a href="/account/connections">🔗 Connections</a></li>
+        <li><a href="/account">⚙️ Settings</a></li>
+        <li><a href="/account/profile">👤 Account</a></li>
       </ul>
     </nav>
 
@@ -228,31 +228,31 @@
 
     <!-- Card Grid -->
     <div class="card-grid">
-      <a href="/dashboard" class="card">
+      <a href="/d" class="card">
         <div class="icon">📊</div>
         <h2>Overview</h2>
         <p>View your main dashboard and recent activity</p>
       </a>
 
-      <a href="/dashboard/YOUR_DRIVE_ID/YOUR_PAGE_ID" class="card">
+      <a href="/d/YOUR_DRIVE_ID/files/YOUR_PAGE_ID" class="card">
         <div class="icon">📄</div>
         <h2>Documents</h2>
         <p>Access your documents and files</p>
       </a>
 
-      <a href="/dashboard/inbox" class="card">
+      <a href="/dm" class="card">
         <div class="icon">💬</div>
         <h2>Messages</h2>
         <p>Check your conversations and chats</p>
       </a>
 
-      <button data-href="/settings/ai" class="card">
+      <button data-href="/account/ai" class="card">
         <div class="icon">🤖</div>
         <h2>AI Settings</h2>
         <p>Configure AI assistants and models</p>
       </button>
 
-      <button data-navigate="/dashboard/storage" class="card">
+      <button data-navigate="/account/storage" class="card">
         <div class="icon">💾</div>
         <h2>Storage</h2>
         <p>Manage your files and storage space</p>
@@ -267,9 +267,9 @@
 
     <!-- Action Buttons -->
     <div class="button-group">
-      <button data-href="/dashboard">Dashboard</button>
-      <a href="/settings" class="btn">Settings</a>
-      <button data-href="/settings/account">My Account</button>
+      <button data-href="/d">Dashboard</button>
+      <a href="/account" class="btn">Settings</a>
+      <button data-href="/account/profile">My Account</button>
       <a href="https://docs.example.com" target="_blank" class="btn">Documentation ↗</a>
     </div>
   </div>

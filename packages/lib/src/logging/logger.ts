@@ -237,7 +237,7 @@ class Logger {
     if (error) {
       // The cause chain rides on the entry AND on the stack: the stack is the field every sink
       // (the database writer's errorStack included) already persists.
-      const cause = errorCauseChain(error).map((link) => ({ ...link, message: scrubPII(link.message) ?? '[scrub_failed]' }));
+      const cause = errorCauseChain(error).map((link) => ({ ...link, message: scrubPII(link.message) ?? link.name }));
       // Bound query params never reach a sink (review P3-4): a DrizzleQueryError's message — and the
       // stack, which repeats it — carry them verbatim.
       // A SQLSTATE class 22 error quotes the offending value, so its message is withheld (review
@@ -246,7 +246,7 @@ class Logger {
       const stack = cause.length > 0 ? `${ownStack ?? `${error.name}: ${loggableMessage(error)}`}\n${formatCauseChain(cause)}` : ownStack;
       entry.error = {
         name: error.name,
-        message: scrubPII(loggableMessage(error)) ?? '[scrub_failed]',
+        message: scrubPII(loggableMessage(error)) ?? error.name,
         stack: scrubPII(stack),
         ...(cause.length > 0 ? { cause } : {}),
       };

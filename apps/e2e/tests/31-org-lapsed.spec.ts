@@ -23,8 +23,10 @@ import {
   seedOrgDrive,
   seedOrgInvitation,
   type OrgBilling,
+  visit,
   type SeededOrg,
 } from '../fixtures/org.fixture';
+import { imagoOrgPath, imagoPath } from '../fixtures/imago.fixture';
 
 /**
  * SEAT-9 in the browser: a lapsed org keeps its drives readable, refuses what adds access or
@@ -107,29 +109,29 @@ async function proveRoleNotices({ browser, baseURL }: StoryContext) {
     const w = await seedLapsedNorthwind('never_paid');
 
     const owner = await openAs(browser, w.jono, baseURL!);
-    await owner.goto(`/orgs/${w.org.orgId}/settings`);
+    await visit(owner, imagoOrgPath(w.org.orgId, 'settings'));
     await expect(reactivateBanner(owner, w.org)).toBeVisible();
     await expect(reactivateBanner(owner, w.org).getByRole('button', { name: 'Reactivate' })).toBeVisible();
     await captureOrgEvidence(owner, 'org-settings-lapsed-owner');
-    await owner.goto(`/dashboard/${w.productId}`);
+    await visit(owner, imagoPath(w.productId, 'files'));
     await expect(reactivateBanner(owner, w.org)).toBeVisible();
 
     const admin = await openAs(browser, w.priya, baseURL!);
-    await admin.goto(`/orgs/${w.org.orgId}/settings/members`);
+    await visit(admin, imagoOrgPath(w.org.orgId, 'settings/members'));
     await expect(reactivateBanner(admin, w.org)).toBeVisible();
-    await admin.goto(`/orgs/${w.org.orgId}/settings/drives`);
+    await visit(admin, imagoOrgPath(w.org.orgId, 'settings/drives'));
     await expect(reactivateBanner(admin, w.org)).toBeVisible();
-    await admin.goto(`/dashboard/${w.productId}`);
+    await visit(admin, imagoPath(w.productId, 'files'));
     await expect(reactivateBanner(admin, w.org)).toBeVisible();
 
     // The Member: read-only notice, no reactivate and no billing detail, and the drive still opens.
     const member = await openAs(browser, w.marcus, baseURL!);
-    await member.goto(`/dashboard/${w.productId}`);
+    await visit(member, imagoPath(w.productId, 'files'));
     await expect(readOnlyNotice(member, w.org)).toBeVisible();
     await expect(readOnlyNotice(member, w.org)).toContainText('You can open and read every drive you could before.');
     await expect(member.getByRole('button', { name: 'Reactivate' })).toHaveCount(0);
     await expect(reactivateBanner(member, w.org)).toHaveCount(0);
-    await expect(member.locator('aside').getByRole('button', { name: 'Product' })).toBeVisible();
+    await expect(member.getByRole('button', { name: 'Switch drive: Product', exact: true })).toBeVisible();
     const read = await member.request.get(`/api/drives/${w.productId}`);
     expect(read.status()).toBe(200);
 }
@@ -138,7 +140,7 @@ async function proveRefusedControls({ browser, baseURL, request }: StoryContext)
     const w = await seedLapsedNorthwind('canceled');
     const admin = await openAs(browser, w.priya, baseURL!);
 
-    await admin.goto(`/orgs/${w.org.orgId}/settings/members`);
+    await visit(admin, imagoOrgPath(w.org.orgId, 'settings/members'));
     await expect(reactivateBanner(admin, w.org)).toBeVisible();
     await expect(admin.getByRole('button', { name: 'Invite people' })).toBeDisabled();
     await expect(admin.getByText(/Inviting is paused while unpaid\./)).toBeVisible();
@@ -150,13 +152,13 @@ async function proveRefusedControls({ browser, baseURL, request }: StoryContext)
     expect(body.code).toBe('org_lapsed');
     expect(body.error).toMatch(/subscription has lapsed/);
 
-    await admin.goto(`/orgs/${w.org.orgId}/settings/drives`);
+    await visit(admin, imagoOrgPath(w.org.orgId, 'settings/drives'));
     await expect(admin.getByRole('button', { name: 'New drive' })).toBeDisabled();
     await expect(admin.getByRole('button', { name: 'Move a drive in' })).toBeDisabled();
     await expect(admin.getByText(/creating org drives are paused while unpaid/)).toBeVisible();
 
     // Opening the Private drive further is paused on its Organization card; making it less open is not offered.
-    await admin.goto(`/dashboard/${w.financeId}/settings/general`);
+    await visit(admin, imagoPath(w.financeId, 'settings/general'));
     const card = admin.getByTestId('org-drive-card');
     await expect(card).toBeVisible();
     const visibility = card.getByRole('radiogroup', { name: 'Visibility' });
@@ -172,14 +174,14 @@ async function proveSecurityRestrictions({ browser, baseURL }: StoryContext) {
     const admin = await openAs(browser, w.priya, baseURL!);
 
     // D-OW-33: billing never blocks security. Revoke is offered and goes through.
-    await admin.goto(`/orgs/${w.org.orgId}/settings/members`);
+    await visit(admin, imagoOrgPath(w.org.orgId, 'settings/members'));
     const invitation = admin.locator('div').filter({ hasText: w.invitee }).filter({ has: admin.getByRole('button', { name: 'Revoke' }) }).last();
     await expect(invitation.getByRole('button', { name: 'Resend' })).toBeDisabled();
     await invitation.getByRole('button', { name: 'Revoke' }).click();
     await expect(admin.getByText(w.invitee)).toHaveCount(0);
 
     // Making a drive LESS open is allowed while lapsed.
-    await admin.goto(`/dashboard/${w.designId}/settings/general`);
+    await visit(admin, imagoPath(w.designId, 'settings/general'));
     const visibility = admin.getByTestId('org-drive-card').getByRole('radiogroup', { name: 'Visibility' });
     await expect(visibility.getByRole('radio', { name: /^Open/ })).toHaveAttribute('aria-checked', 'true');
     await visibility.getByRole('radio', { name: /^Restricted/ }).click();
@@ -192,7 +194,7 @@ async function proveSecurityRestrictions({ browser, baseURL }: StoryContext) {
     // Nothing deleted: every drive and every org member is still there, and the Member still reads Product.
     expect(await footprint(w.org.orgId)).toEqual(before);
     const member = await openAs(browser, w.marcus, baseURL!);
-    await member.goto(`/dashboard/${w.productId}`);
+    await visit(member, imagoPath(w.productId, 'files'));
     await expect(readOnlyNotice(member, w.org)).toBeVisible();
     expect((await member.request.get(`/api/drives/${w.productId}`)).status()).toBe(200);
 }
@@ -278,18 +280,18 @@ async function proveEverySurfaceAndReactivation({ browser, baseURL, request }: S
   for (const user of [w.jono, w.priya]) {
     const page = await openAs(browser, user, baseURL!);
     for (const screen of orgScreens.filter((screen) => user === w.jono || screen !== '/danger')) {
-      await page.goto(`/orgs/${w.org.orgId}/settings${screen}`);
+      await visit(page, imagoOrgPath(w.org.orgId, `settings${screen}`));
       await expect(reactivateBanner(page, w.org)).toBeVisible();
       await expect(reactivateBanner(page, w.org).getByRole('button', { name: 'Reactivate' })).toBeVisible();
     }
-    for (const route of [`/dashboard/${w.productId}`, `/dashboard/${w.productId}/settings/general`, `/dashboard/${w.productId}/settings/wallet`]) {
-      await page.goto(route);
+    for (const route of [imagoPath(w.productId, 'files'), imagoPath(w.productId, 'settings/general'), imagoPath(w.productId, 'settings/wallet')]) {
+      await visit(page, route);
       await expect(reactivateBanner(page, w.org)).toBeVisible();
     }
   }
   const member = await openAs(browser, w.marcus, baseURL!);
   for (const driveId of [w.productId, restrictedId, w.financeId]) {
-    await member.goto(`/dashboard/${driveId}`);
+    await visit(member, imagoPath(driveId, 'files'));
     await expect(readOnlyNotice(member, w.org)).toBeVisible();
     await expect(member.getByRole('button', { name: 'Reactivate' })).toHaveCount(0);
     expect((await member.request.get(`/api/drives/${driveId}`)).status()).toBe(200);
@@ -303,10 +305,10 @@ async function proveEverySurfaceAndReactivation({ browser, baseURL, request }: S
   // Verified current funding restores capability; the notice disappears on the actual surfaces.
   await factories.createOrgSubscription(w.org.orgId);
   const owner = await openAs(browser, w.jono, baseURL!);
-  await owner.goto(`/orgs/${w.org.orgId}/settings/members`);
+  await visit(owner, imagoOrgPath(w.org.orgId, 'settings/members'));
   await expect(owner.getByRole('button', { name: 'Invite people' })).toBeEnabled();
   await expect(reactivateBanner(owner, w.org)).toHaveCount(0);
-  await member.goto(`/dashboard/${w.productId}`);
+  await visit(member, imagoPath(w.productId, 'files'));
   await expect(readOnlyNotice(member, w.org)).toHaveCount(0);
   expect((await member.request.get(`/api/drives/${w.productId}`)).status()).toBe(200);
   expect(await footprint(w.org.orgId)).toEqual(before);
