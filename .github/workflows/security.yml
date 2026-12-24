@@ -2,7 +2,7 @@ name: Security Tests
 
 on:
   push:
-    branches: [master, develop, pu/flash-sandbox]
+    branches: [master, develop]
     paths:
       - 'packages/lib/src/security/**'
       - 'packages/lib/src/services/sandbox/**'
@@ -94,7 +94,7 @@ on:
     # capacity rather than merely being inert.
     # `pu/local-env-ga` IS such a branch: the Local Environments GA waves are
     # PRs targeting it, and they touch the sandbox and drizzle paths below.
-    branches: [master, pu/flash-sandbox, pu/local-env-ga]
+    branches: [master, pu/local-env-ga]
     paths:
       - 'packages/lib/src/security/**'
       - 'packages/lib/src/services/sandbox/**'
@@ -181,13 +181,13 @@ on:
     # Run at 6:00 UTC every day
     - cron: '0 6 * * *'
 
-# A newer push to the same PR makes the older run irrelevant, so cancel it.
-# Only pull_request runs share a group (keyed on the PR number). Every push,
-# schedule and manual run gets its own group (run_id), so a master run is never
-# cancelled or replaced by a later one.
+# A newer push to the same PR or branch makes the older run irrelevant, so cancel
+# it. Schedule and manual runs get their own group (run_id) and are never cancelled.
+# Secret Scanning reads only its own push's commits, so a cancelled master run's
+# commits are next scanned by the daily run, which reads the full history.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('push-{0}', github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   security-tests:
