@@ -173,6 +173,8 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
 
   // Floating editor state
   const [editingCell, setEditingCell] = useState<GridSelection | null>(null);
+  // What the cell held when its edit began: someone else may change the cell meanwhile.
+  const [editingFrom, setEditingFrom] = useState('');
   const [editingValue, setEditingValue] = useState('');
   const [initialKey, setInitialKey] = useState<string | undefined>(undefined);
 
@@ -395,9 +397,7 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
     isDirty: !!documentState?.isDirty,
   });
   // A cell being typed in is not in the page yet, so nothing else knows it would be lost.
-  useTypedTextWarning(
-    editingCell !== null && !isReadOnly && formulaValue !== (sheet.cells[encodeCellAddress(editingCell.row, editingCell.column)] ?? '')
-  );
+  useTypedTextWarning(editingCell !== null && !isReadOnly && formulaValue !== editingFrom);
   // instanceId distinguishes this mount from any other simultaneous mount of
   // the SAME page (main center panel vs. an agent-session pane) — without it,
   // both compute the identical `sheet-${page.id}` key and collide in
@@ -521,6 +521,7 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
       revealCell(row, column);
 
       setEditingCell({ row, column });
+      setEditingFrom(currentValue);
       setEditingValue(initialValue);
       setInitialKey(key && key.length === 1 ? key : undefined);
 

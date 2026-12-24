@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
+import { useDriveStore } from '@/hooks/useDrive';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
 import { AI_PROVIDERS } from '@/lib/ai/core/ai-providers-config';
@@ -101,6 +102,8 @@ function PoliciesBody({ orgId, orgName, role, lapsed }: OrgSettingsContext) {
       const result = (await patchOrgPolicies(orgId, patch as Record<string, unknown>)) as PatchResult;
       toast.success(policyChangeSummary({ suspended: result.suspended ?? {}, restored: result.restored ?? {}, blocked: result.blocked ?? {} }));
       void mutate((k) => isOrgKey(orgId, k));
+      // Each drive in the list says whether it can publish.
+      if (patch.publishWeb !== undefined) void useDriveStore.getState().refreshDrives();
     } catch (error) {
       const body = error instanceof ApiRequestError ? (error.body as { policy?: string; drives?: { id: string; name: string }[] } | undefined) : undefined;
       if (orgErrorCode(error) === 'org_policy' && body?.policy === 'openDriveRoleFloor' && body.drives) setFloorDrives(body.drives);

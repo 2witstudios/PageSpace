@@ -10,11 +10,12 @@ export const CLICK_WAIT_MS = 350;
 
 /**
  * What belongs to the field being typed in: another field or its label, an editor or a terminal,
- * which keep their own input, and a list that picks for the field.
+ * which keep their own input, a list that picks for the field, the formatting dock, and what an
+ * editor draws outside itself for the text in it (`data-keeps-typing`: its selection and "/" menus).
  */
-const PART_OF_TYPING = `${EDITABLE}, label, .ProseMirror, .monaco-editor, .xterm, [role="listbox"], [role="option"]`;
-/** A composer or the formatting dock: tapping its own space or buttons is not leaving it. */
-const FOOT = '[data-phone-toolbar], [data-clears-home-indicator], [data-keyboard-foot]';
+const PART_OF_TYPING = `${EDITABLE}, label, .ProseMirror, .monaco-editor, .xterm, [role="listbox"], [role="option"], [data-phone-toolbar], [data-keeps-typing]`;
+/** A composer: tapping its own space or buttons is not leaving it. */
+const FOOT = '[data-clears-home-indicator], [data-keyboard-foot]';
 
 const isPartOfTyping = (target: Element, field: Element): boolean =>
   target.closest(PART_OF_TYPING) !== null || field.closest(FOOT)?.contains(target) === true;
@@ -30,6 +31,8 @@ type Tap = { readonly field: HTMLElement; readonly target: Element; readonly x: 
 export const followTapsOutside = (): (() => void) => {
   let tap: Tap | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The press comes before its touch, and a prevented one sends no mouse press after it. */
+  let isPressPrevented = false;
 
   const forget = () => {
     clearTimeout(timer);
@@ -46,7 +49,7 @@ export const followTapsOutside = (): (() => void) => {
     forget();
     const { activeElement } = document;
     const [touch] = event.touches;
-    if (event.touches.length !== 1 || touch === undefined || !(event.target instanceof Element)) return;
+    if (isPressPrevented || event.touches.length !== 1 || touch === undefined || !(event.target instanceof Element)) return;
     if (!(activeElement instanceof HTMLElement) || !activeElement.matches(EDITABLE) || isPartOfTyping(event.target, activeElement)) return;
     tap = { field: activeElement, target: event.target, x: touch.clientX, y: touch.clientY, at: event.timeStamp };
   };
@@ -57,8 +60,11 @@ export const followTapsOutside = (): (() => void) => {
     if (moved > TAP_MOVE_MAX || event.timeStamp - tap.at > TAP_MS_MAX) return forget();
     timer = setTimeout(close, CLICK_WAIT_MS);
   };
-  // After every handler of the page: the last to hear it, on the window.
-  const onPress = (event: Event) => {
+  // Both after every handler of the page: the window is the last to hear them.
+  const onPointerDown = (event: Event) => {
+    isPressPrevented = event.defaultPrevented;
+  };
+  const onMouseDown = (event: Event) => {
     if (event.defaultPrevented) forget();
   };
   // On the way down, since a handler may stop it; the timer lets them all run first.
@@ -72,16 +78,16 @@ export const followTapsOutside = (): (() => void) => {
   document.addEventListener('touchstart', onTouchStart, passive);
   document.addEventListener('touchend', onTouchEnd, passive);
   document.addEventListener('touchcancel', forget, passive);
-  window.addEventListener('pointerdown', onPress);
-  window.addEventListener('mousedown', onPress);
+  window.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('mousedown', onMouseDown);
   window.addEventListener('click', onClick, true);
   return () => {
     forget();
     document.removeEventListener('touchstart', onTouchStart, true);
     document.removeEventListener('touchend', onTouchEnd, true);
     document.removeEventListener('touchcancel', forget, true);
-    window.removeEventListener('pointerdown', onPress);
-    window.removeEventListener('mousedown', onPress);
+    window.removeEventListener('pointerdown', onPointerDown);
+    window.removeEventListener('mousedown', onMouseDown);
     window.removeEventListener('click', onClick, true);
   };
 };

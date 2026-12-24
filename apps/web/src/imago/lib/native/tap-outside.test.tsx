@@ -15,10 +15,11 @@ const touch = (type: string, target: Element, x: number) => {
 };
 /** What WebKit sends for a tap; a click only where something listens for one. */
 const tap = (target: Element, { clicks = true, moved = 0 } = {}) => {
+  const isPressed = target.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
   touch('touchstart', target, 0);
   touch('touchend', target, moved);
   if (!clicks) return;
-  for (const type of ['mousedown', 'click']) target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+  for (const type of isPressed ? ['mousedown', 'click'] : ['click']) target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
 };
 const isTyping = (id = 'field') => document.activeElement === at(id);
 
@@ -29,6 +30,7 @@ beforeEach(() => {
     <main id="space"><p id="text">text</p><button id="button">Go</button><a id="link" href="#x">Link</a></main>
     <label id="label" for="field">Name</label><input id="field"><input id="other">
     <div id="options" role="listbox"><div id="option" role="option">Ada</div></div>
+    <div data-phone-toolbar="editing"><span id="dock"></span></div>
     <div data-keyboard-foot=""><span id="foot">+</span><textarea id="composer"></textarea></div>`;
 });
 afterEach(() => {
@@ -76,9 +78,18 @@ describe('a tap outside the field being typed in, in the iOS app', () => {
     expect(isTyping()).toBe(true);
   });
 
-  it('keeps it for a control that prevents its press to keep the field', () => {
-    at('button').addEventListener('mousedown', (event) => event.preventDefault());
+  it.each(['mousedown', 'pointerdown'])('keeps it for a control that prevents its %s to keep the field', (press) => {
+    at('button').addEventListener(press, (event) => event.preventDefault());
     tap(at('button'));
+    vi.advanceTimersByTime(CLICK_WAIT_MS);
+    expect(isTyping()).toBe(true);
+    tap(at('text'), { clicks: false });
+    vi.advanceTimersByTime(CLICK_WAIT_MS);
+    expect(isTyping()).toBe(false);
+  });
+
+  it('keeps it for a gap in the formatting dock, which gets no click', () => {
+    tap(at('dock'), { clicks: false });
     vi.advanceTimersByTime(CLICK_WAIT_MS);
     expect(isTyping()).toBe(true);
   });

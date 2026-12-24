@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, renderHook } from '@testing-library/react';
+import { runPersonChange } from '@/lib/auth/session-end';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { useTypedTextWarning, useUnsavedPagesWarning } from './use-unsaved-warning';
 
@@ -38,6 +39,13 @@ describe('useUnsavedPagesWarning', () => {
     type();
     expect(asksBeforeClosing()).toBe(false);
   });
+});
+
+it('does not hold up the reload for someone else who signed in', () => {
+  renderHook(() => useTypedTextWarning(true));
+  expect(asksBeforeClosing()).toBe(true);
+  runPersonChange();
+  expect(asksBeforeClosing()).toBe(false);
 });
 
 it('useTypedTextWarning asks while something is typed, and no longer once it is not', () => {
