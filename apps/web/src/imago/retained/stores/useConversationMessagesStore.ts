@@ -31,6 +31,7 @@ export { MAX_QUEUED_SENDS };
 export type { QueuedSendsByConversationId };
 import type { MessageEditPayload } from '@/lib/ai/streams/applyMessageEdit';
 import { noteComposedHere } from '@/imago/retained/stores/conversationMessages/composedHere';
+import { onPersonChange } from '@/lib/auth/session-end';
 import { revertAskUserAnswer, type AskUserAnswerPayload, type AskUserAnswerRevertPayload } from '@/imago/retained/lib/ai/streams/applyAskUserAnswer';
 
 export type { ConversationCacheEntry, ConversationMessagesById };
@@ -343,3 +344,5 @@ export const useConversationMessagesStore = create<ConversationMessagesState>((s
     }));
   },
 }));
+
+onPersonChange(() => useConversationMessagesStore.setState({ queuedSendsByConversationId: {} }));

@@ -151,4 +151,10 @@ describe('toErrorCause', () => {
   it('given any 413 (an upstream proxy with no JSON body), should still classify it as too large', () => {
     expect(toErrorCause(413, undefined).code).toBe('body_too_large');
   });
+
+  it('given a queued message refused because someone else is signed in, should say so', () => {
+    const cause = toErrorCause(409, { error: 'queued_by_another_account' });
+    expect(cause).toMatchObject({ code: 'queued_by_another_account', retryable: false });
+    expect(cause.message).toMatch(/someone else is signed in/);
+  });
 });

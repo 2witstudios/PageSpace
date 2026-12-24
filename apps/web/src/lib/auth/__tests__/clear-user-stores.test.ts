@@ -134,3 +134,28 @@ describe('removeKeysWithPrefixes', () => {
     expect(localStorage.getItem('pagespace.orgSetup.u_a.org_1')).toBe('{}');
   });
 });
+
+describe('queued messages on a change of person', () => {
+  const entry = (id: string, queuedBy?: string) => ({ id, role: 'user', parts: [], ...(queuedBy && { metadata: { queuedBy } }) });
+  const store = (key: string, value: unknown) => localStorage.setItem(`pagespace:queued-sends:${key}`, typeof value === 'string' ? value : JSON.stringify(value));
+  const stored = (key: string) => localStorage.getItem(`pagespace:queued-sends:${key}`);
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(LAST_USER_KEY, 'user-a');
+    store('both', [entry('1', 'user-a'), entry('2', 'user-b'), entry('3'), null, 'x']);
+    store('theirs', [entry('4', 'user-a')]);
+    store('broken', '{');
+  });
+
+  test('given someone new, should keep only what they queued themselves', () => {
+    clearStoresIfUserChanged('user-b');
+    expect(JSON.parse(stored('both')!)).toEqual([entry('2', 'user-b')]);
+    expect([stored('theirs'), stored('broken')]).toEqual([null, null]);
+  });
+
+  test('given the same person, should leave them alone', () => {
+    clearStoresIfUserChanged('user-a');
+    expect(JSON.parse(stored('both')!)).toHaveLength(5);
+  });
+});

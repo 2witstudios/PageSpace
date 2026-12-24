@@ -8,6 +8,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<AIErrorCause['code'], string> = {
   spend_source_refused: 'The credit source for this request cannot cover it. Choose another source to continue.',
   rate_limit: 'The AI service is busy right now. Please try again in a few seconds.',
   body_too_large: 'This message is too large to send. Remove some attachments and try again.',
+  queued_by_another_account: "This message wasn't sent: someone else is signed in now. Reload the page to see who.",
   unknown: 'Something went wrong. Please try again.',
 };
 
@@ -19,6 +20,7 @@ export const RETRYABLE_BY_CODE: Record<AIErrorCause['code'], boolean> = {
   spend_source_refused: false,
   rate_limit: true,
   body_too_large: false,
+  queued_by_another_account: false,
   unknown: false,
 };
 
@@ -27,6 +29,7 @@ const KNOWN_CODES = new Set<AIErrorCause['code']>([
   'too_many_in_flight',
   'daily_cap_exceeded',
   'spend_source_refused',
+  'queued_by_another_account',
 ]);
 
 const stringField = (body: unknown, key: string): string | undefined => {
