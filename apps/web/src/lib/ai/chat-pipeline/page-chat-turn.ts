@@ -2116,6 +2116,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // agent page) and the placeholder's page scope.
     const started = await startChatGeneration({
       userMessageId: userMessage?.id,
+      answeredMessageId: answeredMessage?.id,
       conversationId: conversationId!,
       channelId: chatId!,
       messageId: serverAssistantMessageId!,

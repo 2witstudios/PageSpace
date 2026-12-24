@@ -1262,6 +1262,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // lives in that one module rather than in two copies.
     const generation = await startChatGeneration({
       userMessageId: userMessage?.id,
+      answeredMessageId: answeredMessage?.id,
       conversationId,
       channelId,
       messageId: serverAssistantMessageId,

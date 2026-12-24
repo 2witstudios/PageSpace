@@ -40,8 +40,10 @@ export type ChatGenerationScope =
   | { kind: 'global'; userId: string };
 
 export interface StartChatGenerationArgs {
-  /** The new user message this generation answers. Absent for a Retry or an ask_user answer. */
+  /** The user message this request sent. Absent for a Retry or an ask_user answer. */
   userMessageId?: string;
+  /** The user message this generation answers, new or retried. Recorded with the stream. */
+  answeredMessageId?: string;
   conversationId: string;
   /** The realtime channel the takeover and lifecycle name (page id, or the user's global channel). */
   channelId: string;
@@ -99,6 +101,7 @@ export async function startChatGeneration(
         channelId: args.channelId,
         conversationId: args.conversationId,
         userId: args.userId,
+        answeredMessageId: args.answeredMessageId,
         displayName: args.displayName,
         ...(args.accountType !== undefined ? { accountType: args.accountType } : {}),
         browserSessionId: args.browserSessionId,

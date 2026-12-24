@@ -6,14 +6,15 @@
  * message sent from two browser tabs could get two replies and two charges.
  *
  * Real: the session, Postgres, both chat routes, the lock, the takeover, `streamText`. Replaced:
- * only the language model, which counts its calls and can be held open to keep a reply running.
+ * only the language model, which counts its calls, can be held open to keep a reply running, and can
+ * fail as a provider does.
  *
  * Requires DATABASE_URL → a migrated Postgres. Fails loudly without one.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 
-const model = vi.hoisted(() => ({ calls: 0, held: null as Promise<void> | null }));
+const model = vi.hoisted(() => ({ calls: 0, held: null as Promise<void> | null, fails: false }));
 
 vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/ai/core/provider-factory')>();
@@ -24,6 +25,7 @@ vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
       model: new Mock({
         doStream: async () => {
           model.calls += 1;
+          if (model.fails) throw new Error('The provider is down.');
           const held = model.held;
           return {
             stream: new ReadableStream({
@@ -99,6 +101,7 @@ beforeEach(async () => {
   await vi.waitFor(async () => expect(await openHolds()).toEqual([]), { timeout: 10_000 });
   model.calls = 0;
   model.held = null;
+  model.fails = false;
 });
 
 afterAll(async () => {
@@ -241,11 +244,10 @@ describe.each<[Surface]>([['page'], ['global']])('the same message sent twice in
       const replyId = createId();
       const startedAt = new Date(Date.now() - 599_000);
       await db.insert(messages).values({ id: replyId, conversationId, role: 'assistant', content: '', status, createdAt: startedAt });
-      if (status === 'streaming') {
-        await db.insert(aiStreamSessions).values({
-          messageId: replyId, channelId: surface === 'page' ? pageId : `user:${userId}:global`, conversationId, userId, startedAt, lastHeartbeatAt: startedAt,
-        });
-      }
+      await db.insert(aiStreamSessions).values({
+        messageId: replyId, channelId: surface === 'page' ? pageId : `user:${userId}:global`, conversationId, userId,
+        answeredMessageId: message.id, status: status === 'streaming' ? 'streaming' : 'aborted', startedAt, lastHeartbeatAt: startedAt,
+      });
     }
 
     const reply = await admittedReply(await post(surface, conversationId, userMessageTurnRequest(message)));
@@ -254,6 +256,61 @@ describe.each<[Surface]>([['page'], ['global']])('the same message sent twice in
       expect((await replies(conversationId)).find((row) => row.id === reply)).toMatchObject({ status: 'complete' });
     }, { timeout: 20_000 });
     expect(model.calls).toBe(1);
+  });
+
+  it('should be answered when the provider failed the first try', async () => {
+    const conversationId = createId();
+    const turn = userMessageTurnRequest(userMessage());
+    model.fails = true;
+    const failed = await admittedReply(await post(surface, conversationId, turn));
+    // The turn stores its own failure, and stores it as `complete`.
+    expect((await finished(conversationId)).map((row) => row.id)).toEqual([failed]);
+    await vi.waitFor(async () => expect(await openHolds()).toEqual([]), { timeout: 10_000 });
+    model.fails = false;
+    model.calls = 0;
+
+    const reply = await admittedReply(await post(surface, conversationId, turn));
+
+    expect(reply).not.toBe(failed);
+    await vi.waitFor(async () => {
+      expect((await replies(conversationId)).find((row) => row.id === reply)).toMatchObject({
+        status: 'complete', content: expect.stringContaining('Only once.'),
+      });
+    }, { timeout: 20_000 });
+    expect(model.calls).toBe(1);
+  });
+
+  it('should not take the reply to another message for its own', async () => {
+    // Two tabs: the second message is saved while the first turn is still being set up, so the
+    // first reply is stored after both.
+    const { conversationId, message: one } = await storedMessage(surface);
+    const two = userMessage();
+    await db.insert(messages).values({
+      id: two.id, conversationId, userId, role: 'user', content: 'Hello?', createdAt: new Date(Date.now() - 300_000),
+    });
+    const replyToOne = await admittedReply(await post(surface, conversationId, userMessageTurnRequest(one)));
+    await finished(conversationId);
+
+    const replyToTwo = await admittedReply(await post(surface, conversationId, userMessageTurnRequest(two)));
+    await finished(conversationId, 2);
+
+    expect(replyToTwo).not.toBe(replyToOne);
+    expect(await admittedReply(await post(surface, conversationId, userMessageTurnRequest(one)))).toBe(replyToOne);
+    expect(await admittedReply(await post(surface, conversationId, userMessageTurnRequest(two)))).toBe(replyToTwo);
+    expect(model.calls).toBe(2);
+  });
+
+  it('should answer a repeated /help directly, never with a stream to follow', async () => {
+    const conversationId = createId();
+    const turn = userMessageTurnRequest({
+      id: createId(), role: 'user', parts: [{ type: 'text', text: '/[help](builtin:help:command)' }],
+    });
+    for (let sent = 1; sent <= 2; sent += 1) {
+      const response = await post(surface, conversationId, turn);
+      expect((await readAdmissionEnvelope(response)).kind).toBe('inline');
+      expect(await response.text()).toContain('text-delta');
+    }
+    expect(model.calls).toBe(0);
   });
 
   it('should still be answered afresh by Retry', async () => {
@@ -266,6 +323,9 @@ describe.each<[Surface]>([['page'], ['global']])('the same message sent twice in
 
     expect(second).not.toBe(first);
     expect((await finished(conversationId)).map((row) => row.id)).toEqual([second]);
+    expect(model.calls).toBe(2);
+    // The reply Retry wrote is now the message's reply.
+    expect(await admittedReply(await post(surface, conversationId, userMessageTurnRequest(message)))).toBe(second);
     expect(model.calls).toBe(2);
   });
 });

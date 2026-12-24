@@ -9,12 +9,16 @@
  * together: the first to take the lock starts the reply, the second finds it. That lock is best
  * effort (start-generation-exclusive.ts), and so is this for sends that close together.
  *
+ * A reply is matched by the message its stream recorded that it answers. A lone `/help` has no
+ * stream, so a repeat of it is answered again: that reply is written from code and costs nothing.
+ *
  * A Retry names its turn `regenerate` and never comes through here.
  */
 
 import { createUIMessageStream, createUIMessageStreamResponse } from 'ai';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { readMessageText } from '@/lib/ai/core/message-utils';
 import { isProvablyDead } from '@/lib/ai/core/stream-liveness';
 import {
   ADMISSION_ENVELOPE_CONTENT_TYPE,
@@ -23,6 +27,11 @@ import {
   type StreamAdmissionEnvelope,
 } from '@/lib/ai/core/detached-stream-mode';
 
+const hasToolCalls = (stored: unknown): boolean => {
+  const calls: unknown = typeof stored === 'string' ? JSON.parse(stored) : stored;
+  return Array.isArray(calls) && calls.length > 0;
+};
+
 export interface StandingReply {
   messageId: string;
   startedAt: Date;
@@ -30,7 +39,7 @@ export interface StandingReply {
 
 /**
  * The reply a message already has: finished, stopped part way, or still running. Null when it has
- * none worth keeping: it was never answered, its turn failed before writing anything, or the server
+ * none worth keeping: it was never answered, its turn ended without text or a tool call, or the server
  * writing the reply died. A failed read answers null too: a send is never refused because of it.
  */
 export async function findStandingReply(args: {
@@ -43,9 +52,9 @@ export async function findStandingReply(args: {
     const replies = await messageRepository.repliesTo({ conversationId, userMessageId });
     const now = Date.now();
     const standing = replies.find((reply) => {
-      if (reply.status === 'complete') return true;
-      if (reply.status === 'interrupted') return !reply.isEmpty;
-      return reply.stream !== null && !isProvablyDead({ messageId: reply.id, ...reply.stream }, now);
+      if (reply.status === 'streaming') return !isProvablyDead({ messageId: reply.id, ...reply }, now);
+      // Not the status: a turn whose provider failed is stored `complete`, holding only its error.
+      return readMessageText(reply.content).trim() !== '' || hasToolCalls(reply.toolCalls);
     });
     return standing ? { messageId: standing.id, startedAt: standing.createdAt } : null;
   } catch (error) {
