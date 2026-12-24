@@ -23,8 +23,9 @@ export const USER_SPECIFIC_STORAGE_KEYS = [
 export const ORG_SETUP_STORAGE_PREFIX = 'pagespace.orgSetup.';
 /** Queued messages are keyed by their conversation and name their writer, so a switch drops them entry by entry. */
 export const QUEUED_SENDS_STORAGE_PREFIX = 'pagespace:queued-sends:';
-/** Unsent text is keyed by where it was written, not by who wrote it. */
+/** Unsent text: `draft:<userId>:<where it was written>`. Entries from before the id was added are nobody's; the account has them. */
 export const DRAFT_STORAGE_PREFIX = 'draft:';
+export const draftStoragePrefixOf = (userId: string): string => `${DRAFT_STORAGE_PREFIX}${userId}:`;
 export const USER_SPECIFIC_STORAGE_PREFIXES = [ORG_SETUP_STORAGE_PREFIX, 'imago:tabs:', DRAFT_STORAGE_PREFIX] as const;
 
 /**

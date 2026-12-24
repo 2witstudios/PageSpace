@@ -13,7 +13,11 @@ import { getUiState } from '@/imago/ui/store/store';
 import { dispatch as change, transactions } from '@/imago/ui/store/transactions';
 import '@/imago/ui/frame/tabs/use-open-tabs';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useDirtyStore } from '@/stores/useDirtyStore';
+import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
+import { LAST_USER_KEY } from '@/lib/auth/clear-user-stores';
 
+const sent = () => api.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PUT' || init?.method === 'DELETE');
 const signIn = (id: string) => useAuthStore.getState().setUser({ id, name: id, email: null });
 
 beforeEach(() => {
@@ -35,12 +39,12 @@ describe('what one person had not sent yet', () => {
   });
 
   it('should all still be there for the same person after an expired session', async () => {
-    localStorage.setItem('draft:compose:channel:c1', 'from Ada');
+    localStorage.setItem('draft:ada:compose:channel:c1', 'from Ada');
     conversationState.setActiveAgentId('a1');
     change(transactions.setChatDraft, 'from Ada');
     useAuthStore.getState().endSession();
     signIn('ada');
-    expect(localStorage.getItem('draft:compose:channel:c1')).toBe('from Ada');
+    expect(localStorage.getItem('draft:ada:compose:channel:c1')).toBe('from Ada');
     expect(conversationState.getActiveAgentId()).toBe('a1');
     expect(getUiState().resources.chatDraft).toBe('from Ada');
   });
@@ -54,7 +58,68 @@ describe('what one person had not sent yet', () => {
     expect(result.current.draft).toBe('');
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     vi.useRealTimers();
-    expect(api.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PUT')).toEqual([]);
+    expect(sent()).toEqual([]);
+  });
+
+  it('should stay in the field alone once another tab has signed someone else in', async () => {
+    vi.useFakeTimers();
+    const { result, unmount } = renderHook(() => useDraft('compose:channel:open'));
+    act(() => result.current.setDraft('from Ada'));
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(sent()).toEqual([]);
+
+    act(() => result.current.setDraft('more from Ada'));
+    act(() => result.current.setDraft(''));
+    act(() => result.current.setDraft('and more'));
+    unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    vi.useRealTimers();
+    expect(sent()).toEqual([]);
+    expect(localStorage.getItem('draft:ada:compose:channel:open')).toBe('from Ada');
+    expect(localStorage.getItem('draft:ben:compose:channel:open')).toBeNull();
+  });
+
+  it('should be kept for the person the session names, when they typed before it did', async () => {
+    vi.useFakeTimers();
+    useAuthStore.setState({ user: null });
+    const { result } = renderHook(() => useDraft('compose:channel:early'));
+    act(() => result.current.setDraft('typed early'));
+    act(() => signIn('ada'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    vi.useRealTimers();
+    expect(result.current.draft).toBe('typed early');
+    expect(localStorage.getItem('draft:ada:compose:channel:early')).toBe('typed early');
+    expect(sent().map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ key: 'compose:channel:early', content: 'typed early' }]);
+  });
+
+  it("should go from a tab that notices late without taking the new person's along", () => {
+    // Another tab: Ben signed in there, wrote something and chose an agent.
+    localStorage.setItem(LAST_USER_KEY, 'ben');
+    localStorage.setItem('draft:ada:compose:channel:c1', 'from Ada');
+    localStorage.setItem('draft:ben:compose:channel:c1', 'from Ben');
+    conversationState.setActiveAgentId('bens-agent');
+    conversationState.setActiveConversationId('bens-chat');
+    signIn('ben');
+    expect(localStorage.getItem('draft:ada:compose:channel:c1')).toBeNull();
+    expect(localStorage.getItem('draft:ben:compose:channel:c1')).toBe('from Ben');
+    expect(conversationState.getActiveAgentId()).toBe('bens-agent');
+    expect(conversationState.getActiveConversationId()).toBe('bens-chat');
+  });
+
+  it('should not leave an edited document waiting to be saved', () => {
+    vi.useFakeTimers();
+    const save = vi.fn();
+    const documents = useDocumentManagerStore.getState();
+    documents.upsertDocument('p1', 'stored', 'html', 1);
+    documents.updateDocument('p1', { content: 'from Ada', isDirty: true, saveTimeout: setTimeout(save, 1000) });
+    useDirtyStore.getState().setDirty('p1', true);
+    signIn('ben');
+    vi.advanceTimersByTime(5000);
+    vi.useRealTimers();
+    expect(save).not.toHaveBeenCalled();
+    expect(useDocumentManagerStore.getState().documents.size).toBe(0);
+    expect(useDirtyStore.getState().hasDirtyDocuments()).toBe(false);
   });
 
   it('should not leave the chosen agent and conversation in the cookies for the next person', () => {

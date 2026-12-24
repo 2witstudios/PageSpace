@@ -3,7 +3,7 @@
  * keeps a person's data registers its reset here, and nothing else has to know the list.
  */
 import { conversationState } from '@/lib/ai/core/conversation-state';
-import { clearStoresIfUserChanged, removeKeysWithPrefixes } from './clear-user-stores';
+import { clearStoresIfUserChanged, lastStoredUserId, removeKeysWithPrefixes } from './clear-user-stores';
 
 /** Persisted lists that name things. Removed by key too: a store this page never loaded has no reset to run. */
 const LIST_KEYS = ['drive-storage', 'favorites-storage', 'pagespace:sidebar:selectedAgentData'] as const;
@@ -97,11 +97,17 @@ export function rememberPerson(userId: string | null): void {
   storeShownUser(shownUserId);
 }
 
-export function runPersonChange(): void {
+/**
+ * `knownElsewhere`: another browser tab saw this person sign in first and emptied the cookies then. What the cookies hold
+ * by now is the new person's own choice.
+ */
+export function runPersonChange(knownElsewhere = false): void {
   turn += 1;
   // Here and not in the stores that keep them: a page that never loads those stores must forget them too.
-  conversationState.setActiveAgentId(null);
-  conversationState.setActiveConversationId(null);
+  if (!knownElsewhere) {
+    conversationState.setActiveAgentId(null);
+    conversationState.setActiveConversationId(null);
+  }
   runAll(personResets);
 }
 
@@ -114,6 +120,7 @@ export function noticePerson(userId: string, restoredUserId: string | null): voi
   // On the server this module is shared by every request.
   if (typeof window === 'undefined') return;
   const shown = shownUserId ?? readShownUser() ?? restoredUserId;
+  const knownElsewhere = lastStoredUserId() === userId;
   let changed: boolean;
   try {
     changed = clearStoresIfUserChanged(userId, undefined, shown);
@@ -123,7 +130,7 @@ export function noticePerson(userId: string, restoredUserId: string | null): voi
   }
   shownUserId = userId;
   storeShownUser(null);
-  if (changed) runPersonChange();
+  if (changed) runPersonChange(knownElsewhere);
 }
 
 /** Signing out closes the open tabs too; an expired session keeps them for whoever comes back. */

@@ -1,5 +1,5 @@
 import { queuedByOf } from '@/lib/ai/shared/queued-by';
-import { computeKeysToClear, computePrefixesToClear, ORG_SETUP_STORAGE_PREFIX, QUEUED_SENDS_STORAGE_PREFIX } from './clear-user-stores-core';
+import { computeKeysToClear, computePrefixesToClear, draftStoragePrefixOf, ORG_SETUP_STORAGE_PREFIX, QUEUED_SENDS_STORAGE_PREFIX } from './clear-user-stores-core';
 
 export const LAST_USER_KEY = 'ps-last-user-id';
 
@@ -14,13 +14,13 @@ export function lastStoredUserId(): string | null {
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & Partial<Pick<Storage, 'key' | 'length'>>;
 
-/** Remove every key starting with one of `prefixes`, but not `kept`. Storage that cannot list its keys is left alone. */
-export function removeKeysWithPrefixes(storage: KeyValueStorage, prefixes: readonly string[], kept?: string): void {
+/** Remove every key starting with one of `prefixes`, but not with one of `kept`. Storage that cannot list its keys is left alone. */
+export function removeKeysWithPrefixes(storage: KeyValueStorage, prefixes: readonly string[], kept: readonly string[] = []): void {
   if (prefixes.length === 0 || typeof storage.key !== 'function' || typeof storage.length !== 'number') return;
   const doomed: string[] = [];
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);
-    if (key && prefixes.some((prefix) => key.startsWith(prefix)) && !(kept && key.startsWith(kept))) doomed.push(key);
+    if (key && prefixes.some((prefix) => key.startsWith(prefix)) && !kept.some((prefix) => key.startsWith(prefix))) doomed.push(key);
   }
   for (const key of doomed) storage.removeItem(key);
 }
@@ -65,8 +65,8 @@ export function clearStoresIfUserChanged(
   for (const key of computeKeysToClear(lastUserId, newUserId)) {
     target.removeItem(key);
   }
-  // Another browser tab may have saved a setup plan for the new person already, under their own id.
-  removeKeysWithPrefixes(target, computePrefixesToClear(lastUserId, newUserId), `${ORG_SETUP_STORAGE_PREFIX}${newUserId}.`);
+  // Another browser tab may have saved a setup plan or unsent text for the new person already, under their own id.
+  removeKeysWithPrefixes(target, computePrefixesToClear(lastUserId, newUserId), [`${ORG_SETUP_STORAGE_PREFIX}${newUserId}.`, draftStoragePrefixOf(newUserId)]);
   const changed = Boolean(lastUserId) && lastUserId !== newUserId;
   if (changed) keepOnlyQueuedSendsOf(target, newUserId);
 

@@ -12,6 +12,7 @@ vi.mock('@/lib/draft/draft.io', async (importOriginal) => ({
 }));
 
 const { useDraft } = await import('./useDraft');
+const { useAuthStore } = await import('@/stores/useAuthStore');
 
 const answer = async (key: string, value: string | null) => {
   await act(async () => server.pending.get(key)?.(value));
@@ -20,6 +21,7 @@ const answer = async (key: string, value: string | null) => {
 beforeEach(() => {
   localStorage.clear();
   server.pending.clear();
+  useAuthStore.getState().setUser({ id: 'ada', name: 'Ada', email: null });
 });
 
 describe('useDraft', () => {

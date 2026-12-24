@@ -3,6 +3,7 @@ import { getHomeDrive, listAccessibleDrives } from '@pagespace/lib/services/driv
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { NativeBootstrap } from '@/imago/lib/native/native-bootstrap';
+import { ReloadForNewPerson } from '@/imago/lib/auth/reload-for-new-person';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
 import type { DriveSummary } from '@/imago/ui/frame/drives/drives';
 import { RetainedProvider } from '@/imago/retained-adapters/retained-provider';
@@ -30,6 +31,7 @@ export default async function ShellLayout({ children }: Readonly<{ children: Rea
   const initialDrives: DriveSummary[] = drives.map(({ id, name, kind, avatarUrl, color, orgId }) => ({ id, name, kind, avatarUrl, color, orgId }));
   return (
     <ImagoSWRProvider>
+      <ReloadForNewPerson viewerId={viewer.userId} />
       <RealtimeProvider>
         {/* The native app's push and app badge (classic's layouts). The root layout opens tapped links. */}
         <NativeBootstrap accountId={viewer.userId}>
