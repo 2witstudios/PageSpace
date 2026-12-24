@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { StartFailure } from '@/imago/retained-adapters/retained-chat';
 import { Button } from '@/components/ui/button';
 import { renderIcon } from '../../components/icon/icon.render';
 import {
@@ -13,8 +14,8 @@ export type HelloRenderProps = {
   readonly onStarter: (text: string) => void;
   /** Void action: skip the first conversation. */
   readonly onLookAround: () => void;
-  /** The last send did not start: the request is back in the composer. */
-  readonly failed: boolean;
+  /** A send that did not start, its request back in the composer; or a choice of credits that was not kept, with nothing sent. */
+  readonly failed: StartFailure | null;
   /** Void action: send the restored request again. */
   readonly onRetry: () => void;
   /** Imago's orb over the headline, where there is no showcase. */
@@ -31,7 +32,10 @@ export function renderHello(props: HelloRenderProps): ReactNode {
         {props.orb}
         <h2 id="hello-headline" className={helloHeadlineClass}>{props.headline}</h2>
         <p className={helloLineClass}>{props.line}</p>
-        {props.failed ? (
+        {props.failed === 'source' ? (
+          <p role="alert" className={helloFailedClass}><strong>I couldn’t set which credits to use.</strong> Nothing was sent. Choose again before you send.</p>
+        ) : null}
+        {props.failed === 'send' ? (
           <div role="alert" className={helloFailedClass}>
             <p className="m-0"><strong>I couldn’t start on that.</strong> Your request is still here, and nothing was made.</p>
             <div className="mt-3 flex gap-2">

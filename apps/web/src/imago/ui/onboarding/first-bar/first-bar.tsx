@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { useRenderedMessages } from '@/imago/retained/hooks/useRenderedMessages';
 import { Button } from '@/components/ui/button';
 import { AgentOrb } from '../../metal/agent-orb/agent-orb';
 import type { UiState } from '../../store/state';
-import { useUiState } from '../../store/store';
+import { getUiState, useUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 import { progressOf } from '../first-conversation/first-conversation';
 import { useFirstConversation } from '../first-conversation/use-first-conversation';
@@ -19,6 +19,7 @@ const actionsClass = 'ml-auto flex flex-none items-center gap-2';
 /** What the bar puts in the composer once the tour is over; the person sends it, or writes their own. */
 export const KEEP_GOING = 'What should I know about building agents here?';
 
+const selectEmpty = (state: UiState) => state.resources.chatDraft === '';
 const selectToured = (state: UiState) => state.resources.toured;
 
 /**
@@ -32,7 +33,13 @@ export function FirstBar({ conversationId, agentId, onShown }: {
   /** The first conversation is on screen, its composer with it. */
   readonly onShown?: () => void;
 }): ReactNode {
-  const { state, finish } = useFirstConversation();
+  const { state, finish: end } = useFirstConversation();
+  const composerEmpty = useUiState(selectEmpty);
+  // It stays the open conversation once it is no longer anyone's first: a newer chat must not take its place.
+  const finish = useCallback(() => {
+    if (conversationId !== null && getUiState().resources.chatConversationId !== conversationId) dispatch(transactions.openConversation, conversationId);
+    end();
+  }, [conversationId, end]);
   const toured = useUiState(selectToured);
   const rendered = useRenderedMessages(agentId ?? '', conversationId);
   const shown = state.status === 'open' && conversationId !== null && state.conversationId === conversationId;
@@ -66,7 +73,7 @@ export function FirstBar({ conversationId, agentId, onShown }: {
         <span className={nameClass}>{agent.title}</span>
       </span>
       <span className={actionsClass}>
-      {toured ? (
+      {toured && composerEmpty ? (
         <Button size="sm" variant="outline" onClick={() => dispatch(transactions.setChatDraft, KEEP_GOING)}>Keep going</Button>
       ) : null}
       <Button

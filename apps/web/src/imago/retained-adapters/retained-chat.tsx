@@ -49,12 +49,14 @@ function HomeWelcome({ imago, agentId, starters, onSelect }: { imago: boolean; a
   </div>;
 }
 
+/** What could not be done: a send, whose words are back in the composer, or only setting which credits pay. */
+export type StartFailure = 'send' | 'source';
+
 /** What a new person's Hello screen is given to draw around: this chat's composer, and what became of the last send. */
 export type FirstRunSlots = {
   readonly composer: React.ReactNode;
   readonly writing: boolean;
-  /** The last send could not start; its words are back in the composer. */
-  readonly failed: boolean;
+  readonly failed: StartFailure | null;
   readonly onRetry: () => void;
   readonly onDraft: (text: string) => void;
 };
@@ -125,7 +127,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
   const creating = useRef(false);
   // A conversation made for a first run that then failed to start: the next try uses it, not another.
   const unstarted = useRef<{ readonly agentId: string; readonly id: string } | null>(null);
-  const [creationError, setCreationError] = useState(false);
+  const [failure, setFailure] = useState<StartFailure | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [firstSend, setFirstSend] = useState<{
     id: string; conversationId: string; text: string; files: FileUIPart[]; attachmentIds: string[];
@@ -154,7 +156,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     if (creating.current || !agentId || !page || permissions?.canEdit !== true) throw new Error('This conversation cannot be started right now.');
     creating.current = true;
     setPreparing(true);
-    setCreationError(false);
+    setFailure(null);
     try {
       // The server validates the selected source before writing it on the new row. No message is sent here.
       const id = await createConversation(client, agentId, walletId);
@@ -163,7 +165,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       if (selectionChanged()) throw new Error('The selected chat changed. Choose the source again.');
       adoptConversation(begun ?? id);
     } catch (error) {
-      setCreationError(true);
+      setFailure('source');
       throw error;
     } finally {
       creating.current = false;
@@ -179,11 +181,14 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     if (page.driveId && firstSendPreviewResolved === false) return;
     creating.current = true;
     setPreparing(true);
-    setCreationError(false);
+    setFailure(null);
     const attachmentIds = attachments.filter(item => !item.processing && item.dataUrl).map(item => item.id);
     setInput('');
     try {
-      const id = unstarted.current?.agentId === agentId ? unstarted.current.id : await createConversation(client, agentId);
+      // Only the next try of the same first run may use it: any other send is a conversation of its own.
+      const kept = firstRun && unstarted.current?.agentId === agentId ? unstarted.current.id : null;
+      unstarted.current = null;
+      const id = kept ?? await createConversation(client, agentId);
       if (imago) carryDraftMcpChoice(id);
       if (firstRun) {
         unstarted.current = { agentId, id };
@@ -204,7 +209,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       adoptConversation(id);
     } catch {
       restoreDraft(text);
-      setCreationError(true);
+      setFailure('send');
     } finally {
       creating.current = false;
       setPreparing(false);
@@ -223,14 +228,14 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       placeholder={firstRun ? HELLO_PLACEHOLDER : placeholder ?? `Message ${name}...`} inputLabel={`Message ${name}`} hasVision={hasVisionCapability(visionModel)}
       attachments={attachments} onAddFiles={addFiles} onRemoveFile={removeFile} driveId={page.driveId} crossDrive commandDriveId={page.driveId} {...mcpComposer} /></div>;
     if (firstRun) return <RetainedSurface><div className="@container flex h-full min-w-0 min-h-0 flex-col">{firstRun.render({
-      composer, writing: input !== '', failed: creationError, onRetry: () => void prepareFirstSend(), onDraft: setInput,
+      composer, writing: input !== '', failed: failure, onRetry: () => void prepareFirstSend(), onDraft: setInput,
     })}</div></RetainedSurface>;
     return <RetainedSurface><div className="@container flex h-full min-w-0 min-h-0 flex-col">
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden flex flex-col">{home
         ? <HomeWelcome imago={imago} agentId={selectedAgentId} starters={starters} onSelect={text => { if (!onStarter?.(text)) setInput(text); }} />
         : <ChatMessagesArea messages={[]} isLoading={false} isStreaming={false} />}</div>
       {home && <OnboardingGate />}
-      {creationError && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>Could not open this chat. Try sending again.</p>}
+      {failure !== null && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>Could not open this chat. Try sending again.</p>}
       {composer}
     </div></RetainedSurface>;
   }

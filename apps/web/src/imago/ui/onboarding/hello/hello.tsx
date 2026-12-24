@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
+import type { StartFailure } from '@/imago/retained-adapters/retained-chat';
 import { useDriveAgents } from '../../chat/use-chat-data/use-chat-data';
 import { ME, profileFrom } from '../../frame/avatar-menu/profile';
 import { ImagoOrb } from '../../metal/imago-orb/imago-orb';
@@ -21,7 +22,7 @@ export type HelloProps = {
   /** The person has begun to write, so the showcase holds still. */
   readonly writing: boolean;
   readonly composer: ReactNode;
-  readonly failed: boolean;
+  readonly failed: StartFailure | null;
   readonly onRetry: () => void;
   readonly onDraft: (text: string) => void;
   readonly onLookAround: () => void;

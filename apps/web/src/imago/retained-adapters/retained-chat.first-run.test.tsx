@@ -16,14 +16,14 @@ import type { SessionChatProps } from '@/imago/retained/components/agents/chat/S
 import type { ChatInputProps } from '@/imago/retained/components/ai/chat/input/ChatInput';
 import { ChatAttachmentsProvider } from './chat-attachments';
 
-const boundary = vi.hoisted(() => ({ session: null as SessionChatProps | null }));
+const boundary = vi.hoisted(() => ({ session: null as SessionChatProps | null, chooseSource: undefined as ((walletId: string) => Promise<void>) | undefined }));
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: null }),
   useDriveSpend: () => ({ spend: { driveId: 'd1', options: [] } }),
 }));
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
 vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({ SpendStrip: () => null }));
+vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({ SpendStrip: (props: { onChooseDraftSource?: (walletId: string) => Promise<void> }) => { boundary.chooseSource = props.onChooseDraftSource; return null; } }));
 vi.mock('@/imago/retained/components/ai/chat/input', () => ({
   ChatInput: (props: ChatInputProps) => <><textarea placeholder={props.placeholder} value={props.value} readOnly /><button type="button" onClick={props.onSend}>Send</button></>,
 }));
@@ -31,17 +31,17 @@ vi.mock('@/imago/retained/components/agents/chat/SessionChat', () => ({ default:
 vi.mock('@/imago/retained/components/agents/chat/AssistantSessionChat', () => ({ default: () => null }));
 const { RetainedChat } = await import('./retained-chat');
 
-beforeEach(() => { setUiState(createInitialState()); boundary.session = null; });
+beforeEach(() => { setUiState(createInitialState()); boundary.session = null; boundary.chooseSource = undefined; });
 afterEach(unmountAll);
 
 const settle = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); }); };
 const REQUEST = 'I need you to price jobs';
 
 function Host() {
-  const { start, finish } = useFirstConversation();
+  const { state, start, finish } = useFirstConversation();
   const conversationId = useUiState((state) => state.resources.chatConversationId);
   return (
-    <RetainedChat agentId="p-imago" name="Imago" home conversationId={conversationId} resolving={false} firstRun={{
+    <RetainedChat agentId="p-imago" name="Imago" home conversationId={conversationId} resolving={false} firstRun={state.status === 'done' ? undefined : {
       begin: start,
       render: (slots) => <Hello {...slots} invitation={null} driveId="d1" driveName="Home" onLookAround={finish} />,
     }} />
@@ -124,4 +124,33 @@ it('finishes the first run when they would rather look around', async () => {
   const { container } = await show((request) => { bodies.push(request.body); return Response.json({ ok: true }); });
   await press(container, 'Look around first');
   expect(bodies).toEqual([{ action: 'finish' }]);
+});
+
+it('after a failed start and looking around, every new chat is a conversation of its own', async () => {
+  const { container, web } = await show((request) =>
+    ((request.body as { action: string }).action === 'start' ? new Response('no', { status: 500 }) : Response.json({ ok: true })));
+  await send(container);
+  await press(container, 'Look around');
+  await press(container, 'Send');
+  const first = boundary.session?.conversationId;
+  act(() => { dispatch(transactions.startNewChat, undefined); });
+  await settle();
+  act(() => { dispatch(transactions.setChatDraft, 'A different subject'); });
+  await press(container, 'Send');
+  expect([first, boundary.session?.conversationId]).toEqual(['new-2', 'new-3']);
+  expect(web.count('POST /api/ai/page-agents/p-imago/conversations')).toBe(3);
+});
+
+it('a choice of credits that fails sends nothing, and offers nothing that would', async () => {
+  const { container } = await show(() => new Response('no', { status: 500 }));
+  act(() => { dispatch(transactions.setChatDraft, 'half written'); });
+  await settle();
+  let refused = false;
+  await act(async () => { await boundary.chooseSource?.('wallet-B').catch(() => { refused = true; }); });
+  await settle();
+  expect(refused).toBe(true);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain('Nothing was sent.');
+  expect([...container.querySelectorAll('button')].some((button) => button.textContent === 'Try again')).toBe(false);
+  expect(getUiState().resources.chatDraft).toBe('half written');
+  expect(boundary.session).toBeNull();
 });

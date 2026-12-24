@@ -87,15 +87,16 @@ describe('FirstBar', () => {
     });
     click(button(container, 'Keep going'));
     assert({ given: 'the tour followed to its end, then Keep going', should: 'put the next question in the composer', actual: getUiState().resources.chatDraft, expected: KEEP_GOING });
+    assert({ given: 'something in the composer', should: 'not offer to write over it', actual: buttons(container), expected: ['Show me again', 'I’m done here'] });
   });
 
   test('the last lesson', async () => {
     const { container, web } = await show([made, words, words]);
     assert({
       given: 'all three habits taught',
-      should: 'finish the first run by itself, once, and go',
-      actual: [web.count('POST /api/onboarding'), container.innerHTML],
-      expected: [1, ''],
+      should: 'finish the first run by itself, once, and go, leaving this the open conversation',
+      actual: [web.count('POST /api/onboarding'), container.innerHTML, getUiState().resources.chatConversationId],
+      expected: [1, '', 'c1'],
     });
   });
 });
