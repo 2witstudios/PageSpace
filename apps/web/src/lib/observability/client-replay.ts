@@ -5,6 +5,7 @@
  * the app does not record or analyse usage (Guidelines 5.1.2(i), 2.5.14).
  */
 import { shouldFireAnalytics } from '@pagespace/lib/consent';
+import { trimReport } from '@pagespace/lib/observability/trim-addresses';
 import type * as Sentry from '@sentry/nextjs';
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
 import { getDeploymentMode } from '@/lib/deployment-mode';
@@ -55,6 +56,8 @@ export const REPLAY_PRIVACY = {
   maskAttributes: MASKED_ATTRIBUTES,
   block: [NOT_A_PAGE_LINK],
   beforeAddRecordingEvent: hideBreadcrumbText,
+  // `forSending` compresses, after it has shortened the addresses.
+  useCompression: false,
 } satisfies ReplayOptions;
 
 const SESSION_SAMPLE_RATE = 0.1;
@@ -72,7 +75,7 @@ export type ReplayGate = {
   /** Starts or stops recording to match the choice as it is now. */
   readonly sync: () => void;
   /** Runs `send` if a recording may leave the browser at this moment, and drops the recording if not. */
-  readonly send: (send: () => SendResult) => SendResult;
+  readonly send: (send: (stillAllowed: () => boolean) => SendResult) => SendResult;
 };
 
 /**
@@ -117,7 +120,7 @@ export function createReplayGate<T extends Replay>({ allowed, create, sample = M
     }
   };
 
-  const send = (run: () => SendResult): SendResult => {
+  const send: ReplayGate['send'] = (run) => {
     if (on && !allowed()) ending = true;
     if (!on || ending) {
       setTimeout(sync, 0);
@@ -128,7 +131,7 @@ export function createReplayGate<T extends Replay>({ allowed, create, sample = M
       sending -= 1;
       setTimeout(sync, 0);
     };
-    const result = Promise.resolve(run());
+    const result = Promise.resolve(run(() => !ending && allowed()));
     void result.then(sent, sent);
     return result;
   };
@@ -140,18 +143,78 @@ const REPLAY_ITEMS: ReadonlySet<string> = new Set(['replay_event', 'replay_recor
 
 type Envelope = Parameters<ReturnType<MakeTransport>['send']>[0];
 
+async function compress(text: string): Promise<Uint8Array> {
+  const { readable, writable } = new CompressionStream('deflate');
+  const writer = writable.getWriter();
+  const written = writer.write(new TextEncoder().encode(text)).then(() => writer.close());
+  const [bytes] = await Promise.all([new Response(readable).arrayBuffer(), written]);
+  return new Uint8Array(bytes);
+}
+
+/** What a page's elements may show of themselves in a recording: how they look and where they lead, never what they say. */
+const KEPT_ATTRIBUTES: ReadonlySet<string> = new Set([
+  'class', 'style', '_cssText', 'type', 'role', 'rel', 'href', 'src', 'dir', 'lang', 'media', 'charset', 'width', 'height',
+  'data-state', 'data-side', 'data-align', 'data-orientation', 'data-slot', 'data-theme', 'data-variant', 'data-size',
+]);
+/** Switches and sizes say nothing about content, whatever the attribute. */
+const PLAIN_ATTRIBUTE = /^(?:true|false|-?\d{0,6}(?:\.\d+)?(?:px|%)?)$/;
+
+/** A style is text, or for a change to one, a value (or a value and its priority) per property. */
+function withoutPictures(style: unknown): unknown {
+  if (typeof style === 'string') return style.replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, 'none');
+  if (Array.isArray(style)) return style.map(withoutPictures);
+  if (!isRecord(style)) return style;
+  return Object.fromEntries(Object.entries(style).map(([property, value]) => [property, withoutPictures(value)]));
+}
+
+function maskAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(attributes).map(([name, value]) => {
+    if (name === 'style') return [name, withoutPictures(value)];
+    if (typeof value !== 'string' || KEPT_ATTRIBUTES.has(name) || name.startsWith('rr_') || PLAIN_ATTRIBUTE.test(value)) return [name, value];
+    return [name, '***'];
+  }));
+}
+
+/** Hides, by default, every attribute not listed above. Sentry itself can only hide attributes it is given by name. */
+function maskRecording(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(maskRecording);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([name, item]) =>
+    [name, name === 'attributes' && isRecord(item) && !Array.isArray(item) ? maskAttributes(item) : maskRecording(item)]));
+}
+
+/** A recording: one line of headers, then the events as JSON, here with their addresses shortened. */
+async function trimRecording(recording: unknown): Promise<string | Uint8Array> {
+  // Only an uncompressed recording can be read. Anything else must not go out as it is.
+  if (typeof recording !== 'string') throw new Error('Unreadable recording');
+  const end = recording.indexOf('\n') + 1;
+  const headers = recording.slice(0, end);
+  const events = JSON.stringify(trimReport(maskRecording(JSON.parse(recording.slice(end)))));
+  if (typeof CompressionStream === 'undefined') return headers + events;
+  const [head, body] = [new TextEncoder().encode(headers), await compress(events)];
+  const whole = new Uint8Array(head.length + body.length);
+  whole.set(head);
+  whole.set(body, head.length);
+  return whole;
+}
+
 /**
- * Sentry's own list of what happened, which `hideBreadcrumbText` does not see, can come along when a
- * recording ends at Sentry's own limits.
+ * A recording ready to leave: attributes hidden, addresses shortened. Sentry's own list of what happened,
+ * which `hideBreadcrumbText` does not see, can come along when a recording ends at Sentry's limits; it is left out.
  */
-const withoutBreadcrumbs = (envelope: Envelope): Envelope => {
-  const [headers, items] = envelope as [unknown, [{ type?: string }, unknown][]];
-  return [headers, items.map(([header, payload]) => {
+async function forSending(envelope: Envelope): Promise<Envelope> {
+  const [headers, items] = envelope as [{ trace?: unknown }, [{ type?: string }, unknown][]];
+  const ready = items.map(async ([header, payload]) => {
+    if (header.type === 'replay_recording') {
+      const recording = await trimRecording(payload);
+      return [{ ...header, length: new Blob([recording as BlobPart]).size }, recording];
+    }
     if (header.type !== 'replay_event' || !isRecord(payload)) return [header, payload];
     const { breadcrumbs: _breadcrumbs, ...rest } = payload;
-    return [header, rest];
-  })] as unknown as Envelope;
-};
+    return [header, trimReport(rest)];
+  });
+  return [{ ...headers, ...(headers.trace === undefined ? {} : { trace: trimReport(headers.trace) }) }, await Promise.all(ready)] as unknown as Envelope;
+}
 
 /** Sentry's own transport, except that a recording goes through the gate. */
 export const withReplayGate = (makeTransport: MakeTransport, throughGate: ReplayGate['send']): MakeTransport =>
@@ -161,7 +224,10 @@ export const withReplayGate = (makeTransport: MakeTransport, throughGate: Replay
       ...transport,
       send: (envelope) =>
         envelope[1].some(([header]) => REPLAY_ITEMS.has(header.type ?? ''))
-          ? throughGate(() => transport.send(withoutBreadcrumbs(envelope)))
+          ? throughGate(async (stillAllowed) => {
+            const ready = await forSending(envelope);
+            return stillAllowed() ? transport.send(ready) : {};
+          })
           : transport.send(envelope),
     };
   };

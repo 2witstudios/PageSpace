@@ -33,6 +33,11 @@ describe('redactUrlQueryParams', () => {
 });
 
 describe('sanitizeEndpoint', () => {
+  it('shortens the path the way error reports do', () => {
+    expect(sanitizeEndpoint('/api/share/abc123/accept')).toBe('/api/share/[hidden]/accept');
+    expect(sanitizeEndpoint('/api/pages/xyz')).toBe('/api/pages/xyz');
+  });
+
   it('normalizes double slashes', () => {
     expect(sanitizeEndpoint('//api//pages//')).toBe('/api/pages/');
   });

@@ -10,6 +10,7 @@
 
 import { z } from 'zod/v4';
 import { trackActivity, trackFeature, trackError } from '@pagespace/lib/monitoring/activity-tracker';
+import { trimAddress } from '@pagespace/lib/observability/trim-addresses';
 import { checkDistributedRateLimit, DISTRIBUTED_RATE_LIMITS } from '@pagespace/lib/security/distributed-rate-limit';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { getClientIP } from '@/lib/auth/auth-helpers';
@@ -115,6 +116,7 @@ export async function POST(request: Request) {
     // out of enrichedData prevents them from entering the hashed metadata JSONB.
     const enrichedData = {
       ...data,
+      ...(data.path === undefined ? {} : { path: trimAddress(data.path) }),
       timestamp: new Date().toISOString(),
     };
 

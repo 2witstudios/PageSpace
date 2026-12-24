@@ -181,6 +181,7 @@
     "./memory/memory-pages": "./dist/memory/memory-pages.js",
     "./observability/operator-alert": "./dist/observability/operator-alert.js",
     "./observability/sentry-env": "./dist/observability/sentry-env.js",
+    "./observability/trim-addresses": "./dist/observability/trim-addresses.js",
     "./observability/clickhouse-buffer": "./dist/observability/clickhouse-buffer.js",
     "./observability/clickhouse-client": "./dist/observability/clickhouse-client.js",
     "./observability/clickhouse-env": "./dist/observability/clickhouse-env.js",
@@ -1300,6 +1301,9 @@
       ],
       "observability/sentry-env": [
         "./dist/observability/sentry-env.d.ts"
+      ],
+      "observability/trim-addresses": [
+        "./dist/observability/trim-addresses.d.ts"
       ],
       "services/page-content-store": [
         "./dist/services/page-content-store.d.ts"
