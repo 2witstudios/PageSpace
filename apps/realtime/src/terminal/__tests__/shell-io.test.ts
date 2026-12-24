@@ -1249,3 +1249,69 @@ describe('a LOCAL-environment session on this bridge is its machine owner\'s alo
     });
   });
 });
+
+describe('a connected computer where the assistant waits for approval', () => {
+  const REFUSED = 'not_assistant_opened';
+  function opened(openedBy: TerminalSession['openedBy'], sandboxId = 'local-env:env-laptop') {
+    const written: string[] = [];
+    const session = makeSession({ sandboxId, openedBy, command: { write: (data: string) => written.push(data) } as unknown as TerminalSession['command'] });
+    appendScrollback(session, 'private\r\n');
+    return { session, written };
+  }
+  const io = (session: TerminalSession): ShellIoDeps => ({ ...deps({ 'k:sh': session }), reauthorizeViewer: async () => true });
+  const only = { userId: 'owner', assistantOpenedOnly: true };
+
+  it.each(['owner', 'assistant', undefined] as const)('given a live terminal opened by %s, should neither type into it nor return its output', async (openedBy) => {
+    const { session, written } = opened(openedBy);
+    const sent = await handleShellSendRequest(io(session), sendBody(only));
+    const read = await handleShellReadRequest(io(session), readBody(only));
+    assert({
+      given: 'a terminal no assistant opened with approval',
+      should: 'refuse both and leave the terminal untouched',
+      actual: { sent: sent.body, written, read: read.body.shells?.[0] },
+      expected: {
+        sent: { success: true, live: true, delivered: false, reason: REFUSED }, written: [],
+        read: { shellId: 'sh', live: true, hasOutput: true, viewers: 0, output: '', reason: REFUSED },
+      },
+    });
+  });
+
+  it.each(['none', 'assistant_approved'] as const)('given one that is %s, should read and write as usual', async (openedBy) => {
+    const { session, written } = opened(openedBy);
+    const sent = await handleShellSendRequest(io(session), sendBody(only));
+    const read = await handleShellReadRequest(io(session), readBody(only));
+    assert({
+      given: 'a terminal an assistant opened with approval, or one still waiting for it',
+      should: 'deliver and return',
+      actual: { delivered: sent.body.delivered, written, output: read.body.shells?.[0]?.output },
+      expected: { delivered: true, written: ['ls\n'], output: 'private' },
+    });
+  });
+
+  it('given a start that lost to the owner opening it, should refuse although it reports a start', async () => {
+    const { session, written } = opened('owner');
+    let asked: unknown;
+    const racing: ShellIoDeps = { ...deps({}), startSession: async (address) => { asked = address.requireApproval; return session; } };
+    const sent = await handleShellSendRequest(racing, sendBody({ ...only, start: true }));
+    assert({
+      given: 'a start handed the terminal the owner just opened',
+      should: 'type nothing, having asked for approval on the start',
+      actual: { reason: sent.body.reason, written, asked },
+      expected: { reason: REFUSED, written: [], asked: true },
+    });
+  });
+
+  it('given a cloud terminal, or no such restriction, should change nothing', async () => {
+    const cloud = opened(undefined, 'sbx-1');
+    const local = opened('owner');
+    assert({
+      given: 'a cloud terminal with the restriction, and a local one without it',
+      should: 'deliver to both',
+      actual: [
+        (await handleShellSendRequest(io(cloud.session), sendBody(only))).body.delivered,
+        (await handleShellSendRequest(io(local.session), sendBody({ userId: 'owner' }))).body.delivered,
+      ],
+      expected: [true, true],
+    });
+  });
+});

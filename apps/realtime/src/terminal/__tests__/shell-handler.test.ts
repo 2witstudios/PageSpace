@@ -3902,6 +3902,34 @@ describe('ensureShellSession — a LOCAL environment terminal (M2)', () => {
     expect(sessionMap.getByKey('shell:shl-local')).toBeUndefined();
   });
 
+  it('should record who opened a local terminal when it opens, and again with its final output', async () => {
+    const cases = [
+      { byAssistant: undefined, approved: true, before: 'owner', after: 'owner' },
+      { byAssistant: true, approved: false, before: 'none', after: 'assistant' },
+      { byAssistant: true, approved: true, before: 'none', after: 'assistant_approved' },
+    ];
+    for (const { byAssistant, approved, before, after } of cases) {
+      const map = createTerminalSessionMap();
+      const persistOpened = vi.fn().mockResolvedValue(undefined);
+      const persistColdTail = vi.fn().mockResolvedValue(undefined);
+      let captured: Parameters<NonNullable<Parameters<typeof ensureShellSession>[0]['openLocalShell']>>[0] | undefined;
+      const openLocalShell = vi.fn((args) => { captured = args; return makeShell(); });
+      await ensureShellSession(
+        { sessionMap: map, openShell, openLocalShell, checkAuth: vi.fn() as unknown as ShellCheckAuthFn, persistSpriteExecId, persistOpened, persistColdTail },
+        { access: makeLocalAuth(), target: { shellId: 'shl-local' }, actor: credentialActor('user1', null), byAssistant, requireApproval: byAssistant, cols: 80, rows: 24, abandoned: () => false } as unknown as Parameters<typeof ensureShellSession>[1],
+      );
+      const session = map.getByKey('shell:shl-local');
+      expect(session?.openedBy).toBe(before);
+      expect(persistOpened).not.toHaveBeenCalled();
+      expect(captured?.requireApproval).toBe(byAssistant);
+      captured?.onOpened?.({ approved });
+      expect(session?.openedBy).toBe(after);
+      expect(persistOpened).toHaveBeenCalledWith({ shellId: 'shell-row-1', openedBy: after, openedAt: expect.any(Date) });
+      captured?.onExit(0);
+      expect(persistColdTail).toHaveBeenCalledWith(expect.objectContaining({ shellId: 'shell-row-1', openedBy: after }));
+    }
+  });
+
   it('given no local opener configured, should fail to open rather than fall back to a Sprite', async () => {
     const access = makeLocalAuth();
     const result = await ensureShellSession(

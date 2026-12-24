@@ -80,7 +80,7 @@ import {
 import { isDriveWithinCredentialScope } from '@pagespace/lib/agent-workspaces/credential-scope';
 import { isConversationVisibleToViewer } from '@pagespace/lib/agent-workspaces/redact-conversation-listing';
 import { MAX_SESSION_NAME_LENGTH, type SandboxStatus } from '@pagespace/lib/agent-workspaces/session-contract';
-import type { ShellDTO } from '@pagespace/lib/agent-workspaces/shells-contract';
+import { terminalOpenToAssistants, type ShellDTO } from '@pagespace/lib/agent-workspaces/shells-contract';
 import type { PaneTargetKind } from '@pagespace/lib/agent-workspaces/workspace-node';
 import { MAX_SIBLINGS } from '@pagespace/lib/agent-workspaces/workspace-node-validate';
 import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
@@ -115,6 +115,10 @@ const LOCAL_SHELL_ASKS_FIRST = (shellId: string) => ({
   success: false as const,
   error: `Shell "${shellId}" runs on a computer that asks its owner before each command, so you cannot use a terminal there from this conversation. Use bash with its environmentId instead. Do not retry.`,
 });
+
+/** On a computer where this assistant's commands wait for approval, a terminal it did not open that way is not its to use. */
+export const TERMINAL_OPENED_BY_OWNER =
+  'This terminal was not opened by an assistant with its owner\'s approval, so you cannot read it or type into it. Open your own with spawn_shell. Do not retry.';
 
 /** Why no shell was opened on an environment that did resolve. The shell-verb twins of the first two name a shellId; here there is none yet. */
 const ENVIRONMENT_SHELL_DENIED = {
@@ -377,7 +381,11 @@ export interface SessionWorkspaceListing {
 type ShellSummary = Pick<ShellDTO, 'shellId' | 'name' | 'createdAt'>;
 
 /** One shell the shell verbs will accept, and WHERE it runs: an id `spawn_shell` and `bash` take, plus its label. */
-export type ShellListingEntry = ShellSummary & { environment: SandboxResultEnvironment };
+export type ShellListingEntry = ShellSummary & {
+  environment: SandboxResultEnvironment;
+  /** Set, with the reason, on a shell the read and send verbs will refuse. */
+  unavailable?: string;
+};
 
 /** The caller's own workspace on a named environment, with the shells in it. */
 export interface EnvironmentShells {
@@ -567,11 +575,10 @@ export interface SessionToolsDeps {
    */
   /** `levelDenied`: the computer's access level (Files only) allows no terminal — the owner included. */
   /**
-   * `assistantConversationId`: set for a shell OUTSIDE that conversation's own workspace. A terminal is
-   * approved only when it opens, so typing into one the owner opened by hand would skip the click `bash`
-   * waits for (#3318). `asksFirst`: refused for that reason.
+   * `asksFirst`: on this computer the conversation's commands wait for the owner's approval. A terminal is
+   * approved only when it opens, so the caller must hold the assistant to one opened that way.
    */
-  gateLocalShell: (actor: AccessActor, workspaceId: string, assistantConversationId?: string) => Promise<{ allowed: boolean; levelDenied?: boolean; asksFirst?: boolean }>;
+  gateLocalShell: (actor: AccessActor, workspaceId: string, conversationId?: string) => Promise<{ allowed: boolean; levelDenied?: boolean; asksFirst?: boolean }>;
   /**
    * The END-SESSION decision (`decideAgentSessionEndAccess`): the worker's owner
    * always, otherwise drive owner/admin AND the code-execution capability.
@@ -838,6 +845,8 @@ export interface SessionToolsDeps {
     shellId: string;
     workspaceId: string;
     name: string;
+    /** Who opened its terminal on a connected computer; see `terminalOpenToAssistants`. */
+    openedBy?: string | null;
     cold?: { tail: string; at: Date; hasOutput: boolean };
   } | null>;
   /**
@@ -860,8 +869,9 @@ export interface SessionToolsDeps {
       actor: AccessActor;
       cold?: { tail: string; at: Date; hasOutput: boolean };
       assistantConversationId?: string;
+      assistantOpenedOnly?: boolean;
     }) => Promise<ShellReadOutcome>;
-    send: (input: { shellId: string; keystrokes: string; actor: AccessActor; assistantConversationId?: string }) => Promise<ShellSendOutcome>;
+    send: (input: { shellId: string; keystrokes: string; actor: AccessActor; assistantConversationId?: string; assistantOpenedOnly?: boolean }) => Promise<ShellSendOutcome>;
   };
   /**
    * The caller's workspace's LAYOUT, as `list_panes` reports it (issue #2208) —
@@ -1445,8 +1455,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     if (!(await deps.checkWorkspaceAccess(actor, workspaceId)).allowed) return 'denied';
     if (!(await deps.authorizeAssistantWorkspace?.(actor, context.conversationId, workspaceId, true) ?? true)) return 'denied';
     const local = await deps.gateLocalShell(actor, workspaceId, isCallerWorkspace ? undefined : context.conversationId);
-    if (local.allowed) return 'ok';
-    if (local.asksFirst === true) return 'local_asks_first';
+    if (local.allowed) return local.asksFirst === true ? 'local_asks_first' : 'ok';
     return local.levelDenied === true ? 'local_level_denied' : 'local_owner_only';
   };
 
@@ -1481,6 +1490,8 @@ export function createSessionTools(deps: SessionToolsDeps): {
         shell: NonNullable<Awaited<ReturnType<SessionToolsDeps['findShell']>>>;
         /** Set when the shell runs on a named environment, outside the conversation's own workspace. */
         environment?: SandboxEnvironmentTarget;
+        /** The bridge must hold the live terminal to `terminalOpenToAssistants` too: the row can trail it. */
+        assistantOpenedOnly?: true;
       }
     | { ok: false; error: { success: false; error: string } }
   > => {
@@ -1520,14 +1531,33 @@ export function createSessionTools(deps: SessionToolsDeps): {
     const access = await deps.checkWorkspaceAccess(actor, workspace.workspaceId);
     if (!access.allowed) return { ok: false, error: notYourShell(shellId) };
     // A shell on someone's own computer is theirs alone, whatever the drive lets members do.
-    const localShell = await deps.gateLocalShell(actor, workspace.workspaceId);
+    const localShell = await deps.gateLocalShell(actor, workspace.workspaceId, conversationId);
     if (!localShell.allowed) return { ok: false, error: localShell.levelDenied === true ? LOCAL_SHELL_LEVEL_DENIED(shellId) : LOCAL_SHELL_OWNER_ONLY(shellId) };
     if (!(await deps.authorizeAssistantWorkspace?.(actor, conversationId, workspace.workspaceId, true) ?? true)) {
       return { ok: false, error: notYourShell(shellId) };
     }
     // A shell elsewhere was settled above; what is left is one that never existed.
     if (!shell) return { ok: false, error: notYourShell(shellId) };
-    return { ok: true, actor, shell, assistantConversationId: workspace.assistantConversationId };
+    if (localShell.asksFirst === true && !terminalOpenToAssistants(shell.openedBy)) {
+      return { ok: false, error: { success: false, error: `Shell "${shellId}": ${TERMINAL_OPENED_BY_OWNER}` } };
+    }
+    return {
+      ok: true, actor, shell, assistantConversationId: workspace.assistantConversationId,
+      ...(localShell.asksFirst === true && { assistantOpenedOnly: true as const }),
+    };
+  };
+
+  /** Start a just-spawned shell where that asks the owner, and say how it went. */
+  const openAskedTerminal = async (context: ToolExecutionContext | undefined, shellId: string): Promise<string> => {
+    const opened = await openOwnShell(context, shellId);
+    if (!opened.ok) return opened.error.error;
+    const read = await deps.shellIo.read({
+      shellId, lines: 0, actor: opened.actor, assistantOpenedOnly: opened.assistantOpenedOnly,
+      ...(opened.assistantConversationId && { assistantConversationId: opened.assistantConversationId }),
+    });
+    if (!read.ok) return read.error;
+    if (!read.live) return read.note ?? 'The terminal could not be started yet. read_shell or send_shell will try again.';
+    return 'This computer asks its owner before a terminal opens, and has been asked. Nothing you type runs until they approve it.';
   };
 
   return {
@@ -2134,6 +2164,12 @@ export function createSessionTools(deps: SessionToolsDeps): {
             reason: spawned.reason,
           });
         }
+        // The owner's pane connects as soon as it shows, and would open this
+        // terminal as theirs. Where opening needs approval, ask for it now.
+        const local = await deps.gateLocalShell(actor, spawned.shell.workspaceId, conversationId);
+        const asked = local.allowed && local.asksFirst === true
+          ? await openAskedTerminal(context, spawned.shell.shellId)
+          : null;
         if (environment && !environment.isCallerWorkspace) {
           return named({
             success: true,
@@ -2150,7 +2186,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           // screen — see {@link ToolPaneState}.
           paneNodeId: spawned.panes.nodeId,
           paneCount: spawned.panes.paneCount,
-          ...(spawned.panes.paneCount >= CROWDED_PANE_COUNT
+          ...(asked !== null ? { note: asked } : spawned.panes.paneCount >= CROWDED_PANE_COUNT
             ? {
                 note: `This workspace is now showing ${spawned.panes.paneCount} panes. Close the ones you are done with (kill_shell closes a shell's pane with it; close_pane closes any other).`,
               }
@@ -2170,6 +2206,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         const sent = await deps.shellIo.send({
           shellId, keystrokes, actor: opened.actor,
           ...(opened.assistantConversationId && { assistantConversationId: opened.assistantConversationId }),
+          ...(opened.assistantOpenedOnly && { assistantOpenedOnly: true }),
         });
         if (!sent.ok) return { success: false, error: sent.error };
         return {
@@ -2199,6 +2236,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           actor: opened.actor,
           cold: opened.shell.cold,
           ...(opened.assistantConversationId && { assistantConversationId: opened.assistantConversationId }),
+          ...(opened.assistantOpenedOnly && { assistantOpenedOnly: true }),
         });
         if (!read.ok) return { success: false, error: read.error };
         return {

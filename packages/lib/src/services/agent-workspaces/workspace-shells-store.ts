@@ -24,6 +24,7 @@
 
 import { isUniqueViolation } from '../subdomain-allocation';
 import type { DbExecutor } from './workspace-lock';
+import type { TerminalOpener } from '../../agent-workspaces/shells-contract';
 
 /** One `agent_workspace_shells` row. `id` IS the shellId — the wire address. */
 export interface SessionShellRecord {
@@ -41,6 +42,8 @@ export interface SessionShellRecord {
   coldTail: string | null;
   coldTailAt: Date | null;
   coldTailHasOutput: boolean;
+  /** Who opened the terminal on a connected computer; NULL reads as the owner. See the schema. */
+  openedBy: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -94,7 +97,13 @@ export interface SessionShellStore {
    * ENDED, and bumping the column that feeds liveness fallbacks would make a
    * just-died shell read as active at exactly the wrong moment.
    */
-  recordColdTail(input: { id: string; tail: string; hasOutput: boolean; endedAt: Date }): Promise<void>;
+  recordColdTail(input: { id: string; tail: string; hasOutput: boolean; endedAt: Date; openedBy?: TerminalOpener }): Promise<void>;
+  /**
+   * A terminal opened on a connected computer: record who opened it, and drop
+   * the previous terminal's tail in the same write, which may have been somebody
+   * else's. Ordered against `recordColdTail` by `coldTailAt`, whichever lands first.
+   */
+  recordOpened(input: { id: string; openedBy: TerminalOpener; openedAt: Date }): Promise<void>;
   /** Drop the row by id. Nothing to strand: the session owns the VM, so a removed shell leaves no Sprite pointer behind. */
   remove(id: string): Promise<void>;
 }
@@ -152,6 +161,7 @@ export async function createDbSessionShellStore(
           coldTail: null,
           coldTailAt: null,
           coldTailHasOutput: false,
+          openedBy: 'none' satisfies TerminalOpener,
           createdAt: input.now,
           updatedAt: input.now,
         })
@@ -166,14 +176,26 @@ export async function createDbSessionShellStore(
         .where(eq(agentWorkspaceShells.id, id));
     },
 
-    async recordColdTail({ id, tail, hasOutput, endedAt }) {
+    async recordColdTail({ id, tail, hasOutput, endedAt, openedBy }) {
       await db
         .update(agentWorkspaceShells)
-        .set({ coldTail: tail, coldTailAt: endedAt, coldTailHasOutput: hasOutput })
+        .set({ coldTail: tail, coldTailAt: endedAt, coldTailHasOutput: hasOutput, ...(openedBy !== undefined && { openedBy }) })
         .where(
           and(
             eq(agentWorkspaceShells.id, id),
             or(isNull(agentWorkspaceShells.coldTailAt), lt(agentWorkspaceShells.coldTailAt, endedAt)),
+          ),
+        );
+    },
+
+    async recordOpened({ id, openedBy, openedAt }) {
+      await db
+        .update(agentWorkspaceShells)
+        .set({ openedBy, coldTail: null, coldTailAt: openedAt, coldTailHasOutput: false })
+        .where(
+          and(
+            eq(agentWorkspaceShells.id, id),
+            or(isNull(agentWorkspaceShells.coldTailAt), lt(agentWorkspaceShells.coldTailAt, openedAt)),
           ),
         );
     },

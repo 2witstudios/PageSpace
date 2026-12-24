@@ -1,4 +1,5 @@
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import type { TerminalOpener } from '@pagespace/lib/agent-workspaces/shells-contract';
 import type { PtyShell } from './sprites-shell';
 import type { TaskHoldController } from '@pagespace/lib/services/sandbox/sandbox-client/sprite-tasks';
 import type { ComputeCharge } from '@pagespace/lib/billing/compute-charge';
@@ -70,6 +71,12 @@ export type TerminalSession = {
    * driver/write-lock).
    */
   viewers: Map<string, TerminalViewer>;
+  /**
+   * Who opened this terminal; LOCAL sessions only. An assistant's stays `none`
+   * until the machine has opened it, when it becomes `assistant` or, with the
+   * owner's approval, `assistant_approved`.
+   */
+  openedBy?: TerminalOpener;
   /** A LOCAL terminal waiting for its owner's approval (M2); absent/null otherwise. */
   pendingApproval?: ShellApproval | null;
   /** When the PTY last produced output — half of the hold's activity signal. */

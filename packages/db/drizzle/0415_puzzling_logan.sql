@@ -1,0 +1,1 @@
+ALTER TABLE "agent_workspace_shells" ADD COLUMN "openedBy" text;

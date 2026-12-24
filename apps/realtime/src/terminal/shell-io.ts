@@ -48,6 +48,8 @@ import {
   type ShellSendResult,
   shellClosePayloadSchema,
   type ShellCloseResult,
+  NOT_ASSISTANT_OPENED,
+  terminalOpenToAssistants,
 } from '@pagespace/lib/agent-workspaces/shells-contract';
 import { parseLocalEnvSandboxId } from '@pagespace/lib/services/sandbox/sandbox-host';
 import { resumeBillingClock } from './shell-handler';
@@ -110,7 +112,7 @@ export interface ShellIoDeps {
    * shell stays reserved until a human opens it" rather than failing.
    */
   startSession?: (
-    address: { shellId: string; actor: AccessActor; assistantConversationId?: string },
+    address: { shellId: string; actor: AccessActor; assistantConversationId?: string; requireApproval?: boolean },
     abandoned: () => boolean,
   ) => Promise<TerminalSession | ShellStartRefusal | undefined>;
   /**
@@ -186,6 +188,7 @@ async function resolveOrStartSession(
   abandoned: () => boolean,
   authentication: unknown,
   assistantConversationId?: string,
+  requireApproval?: boolean,
 ): Promise<{ session: TerminalSession | undefined; started: boolean; reason?: string }> {
   const live = deps.sessionMap.getByKey(deps.sessionKeyFor(shellId));
   if (live !== undefined) return { session: live, started: false };
@@ -195,7 +198,7 @@ async function resolveOrStartSession(
   // begins at the first agent IO, not at the first human to open the pane.
   if (!startPlan.start) return { session: undefined, started: false };
 
-  const outcome = await deps.startSession?.({ shellId, actor: signedCallerActor(startPlan.userId, authentication), ...(assistantConversationId && { assistantConversationId }) }, abandoned);
+  const outcome = await deps.startSession?.({ shellId, actor: signedCallerActor(startPlan.userId, authentication), ...(assistantConversationId && { assistantConversationId }), ...(requireApproval && { requireApproval }) }, abandoned);
   if (outcome === undefined) return { session: undefined, started: false };
   if ('reason' in outcome) return { session: undefined, started: false, reason: outcome.reason };
   return { session: outcome, started: true };
@@ -261,6 +264,15 @@ async function mayUseLocalSession(
   return reauthorizeSafely(deps, input.shellId, input.userId, input.authentication);
 }
 
+/**
+ * On a computer where the assistant's commands wait for the owner's approval,
+ * the web tier asks for this. Asked of the session itself, `started` or not: a
+ * start can lose a race and be handed the terminal the owner just opened.
+ */
+function withheldFromAssistant(session: TerminalSession, assistantOpenedOnly: boolean | undefined): boolean {
+  return assistantOpenedOnly === true && parseLocalEnvSandboxId(session.sandboxId) !== null && !terminalOpenToAssistants(session.openedBy);
+}
+
 export async function handleShellSendRequest(
   deps: ShellIoDeps,
   body: string,
@@ -286,7 +298,7 @@ export async function handleShellSendRequest(
   const startPlan = planSessionStart(payload, { addressable: true, hasStarter: deps.startSession !== undefined });
   if (!startPlan.ok) return { status: 400, body: { success: false, error: startPlan.error } };
 
-  const { session, started, reason } = await resolveOrStartSession(deps, payload.shellId, startPlan, abandoned, payload.authentication, payload.assistantConversationId);
+  const { session, started, reason } = await resolveOrStartSession(deps, payload.shellId, startPlan, abandoned, payload.authentication, payload.assistantConversationId, payload.assistantOpenedOnly);
   // Nothing running, and nothing we could start: say so. Swallowing the
   // keystrokes with a 200 would let the caller believe a command it never ran
   // is running. This also covers the caller having ABANDONED the request
@@ -298,6 +310,9 @@ export async function handleShellSendRequest(
   }
   if (!(await mayUseLocalSession(deps, session, { shellId: payload.shellId, userId: payload.userId, authentication: payload.authentication, started }))) {
     return { status: 200, body: { success: true, live: true, delivered: false, reason: 'local_owner_only' } };
+  }
+  if (withheldFromAssistant(session, payload.assistantOpenedOnly)) {
+    return { status: 200, body: { success: true, live: true, delivered: false, reason: NOT_ASSISTANT_OPENED } };
   }
 
   // WAL-2: the person on whose behalf this input is typed runs the compute it starts. When that is
@@ -482,13 +497,16 @@ export async function handleShellReadRequest(
     // no other way to get one going, and answering "never started" to a caller
     // that just asked to read it is the dead end this removes. Only ever
     // reached for a single-id read.
-    const { session, started, reason } = await resolveOrStartSession(deps, shellId, startPlan, abandoned, payload.authentication, payload.assistantConversationId);
+    const { session, started, reason } = await resolveOrStartSession(deps, shellId, startPlan, abandoned, payload.authentication, payload.assistantConversationId, payload.assistantOpenedOnly);
     if (!session) {
       return { shellId, live: false, hasOutput: false, viewers: 0, output: '', ...(reason ? { reason } : {}) };
     }
     // Liveness is the workspace's to know; a local terminal's OUTPUT is its machine owner's alone.
     if (!(await mayUseLocalSession(deps, session, { shellId, userId: payload.userId, authentication: payload.authentication, started }))) {
       return { shellId, live: true, hasOutput: session.hasOutput === true, viewers: session.viewers.size, output: '', reason: 'local_owner_only' };
+    }
+    if (withheldFromAssistant(session, payload.assistantOpenedOnly)) {
+      return { shellId, live: true, hasOutput: session.hasOutput === true, viewers: session.viewers.size, output: '', reason: NOT_ASSISTANT_OPENED };
     }
     // A deliberate single-shell read is USE, exactly like a delivered send
     // (see `armIdleReap`) — an agent polling `read_shell` on a long build is

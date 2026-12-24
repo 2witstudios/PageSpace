@@ -29,7 +29,7 @@ function sse() {
   };
 }
 
-function setup(openResponse: Response, options: { inputResponse?: () => Promise<Response>; webUrl?: string | undefined; failOpen?: Error } = {}) {
+function setup(openResponse: Response, options: { inputResponse?: () => Promise<Response>; webUrl?: string | undefined; failOpen?: Error; args?: Partial<OpenLocalPtyShellArgs> } = {}) {
   const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
   let releaseInput: (() => void) | null = null;
   const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -61,6 +61,7 @@ function setup(openResponse: Response, options: { inputResponse?: () => Promise<
     onOutput: (data) => void output.push(data),
     onExit: (code) => void exits.push(code),
     onApproval: (approval) => void approvals.push(approval),
+    ...options.args,
   };
   const logs: string[] = [];
   const shell = createLocalPtyShellOpener({ webUrl: 'webUrl' in options ? options.webUrl : 'https://web.test', fetchFn, signHeaders: () => ({ 'x-broadcast-signature': 't=1,v1=x' }), log: (message) => void logs.push(message) })(args);
@@ -351,5 +352,27 @@ describe('localLaunch / localPtyEndMessage', () => {
     expect(takeInputChunk('abcdef', 4)).toEqual({ chunk: Buffer.from('abcd'), rest: 'ef' });
     // '€' is three bytes: a cut at 4 would land inside the second one, so it backs off to 3.
     expect(takeInputChunk('€€', 4)).toEqual({ chunk: Buffer.from('€'), rest: '€' });
+  });
+});
+
+describe('a terminal that must be approved', () => {
+  const run = async (event: Record<string, unknown>) => {
+    const stream = sse();
+    const opened: unknown[] = [];
+    const t = setup(stream.response, { args: { requireApproval: true, onOpened: (info) => void opened.push(info) } });
+    t.shell.write('rm x\n');
+    stream.send({ type: 'opened', sessionId: 'pty_1', ...event });
+    await flush();
+    return { paths: t.calls.map((call) => call.path), opened, exits: t.exits };
+  };
+
+  it('given it opened without the owner being asked, should hang it up and send none of the held keystrokes', async () => {
+    for (const event of [{ approved: false }, {}]) {
+      expect(await run(event)).toEqual({ paths: [LOCAL_PTY_ROUTES.open, LOCAL_PTY_ROUTES.kill], opened: [], exits: [1] });
+    }
+  });
+
+  it('given the owner approved it, should report that and send them', async () => {
+    expect(await run({ approved: true })).toEqual({ paths: [LOCAL_PTY_ROUTES.open, LOCAL_PTY_ROUTES.input], opened: [{ approved: true }], exits: [] });
   });
 });
