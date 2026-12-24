@@ -19,7 +19,7 @@ import type { FormatOpInput, RegionInput, RuleInput } from '@/imago/retained-ada
 import { AgentConfigRenderer, type AgentConfigData } from './AgentConfigRenderer';
 import { ModelListRenderer, type ModelListProvider } from '@/components/ai/shared/chat/tool-calls/ModelListRenderer';
 import { WebFetchRenderer } from './WebFetchRenderer';
-import { HttpRequestRenderer, type HttpRequestToolOutput } from './HttpRequestRenderer';
+import { AccountApprovalCard, BrowserLoginRenderer, HttpRequestRenderer, SshCommandRenderer, type BrowserLoginToolOutput, type HttpRequestToolOutput, type SshCommandToolOutput } from '@/components/ai/shared/chat/tool-calls/HttpRequestRenderer';
 import { TaskStatusRenderer } from '@/components/ai/shared/chat/tool-calls/TaskStatusRenderer';
 import { CalendarEventRenderer, type CalendarEventData } from './calendar/CalendarEventRenderer';
 import { CalendarEventListRenderer } from './calendar/CalendarEventListRenderer';
@@ -275,6 +275,41 @@ function renderPageEditDiff(parsedOutput: Record<string, unknown>, changeSummary
   return null;
 }
 
+/**
+ * A script that used the agent's accounts (ADR 0012) — in a `bash` run or a saved
+ * `tool__` — may have hit requests that wait for a person: the same card
+ * http_request shows, one per distinct request, after the run's own content.
+ */
+function withAccountApprovals(content: React.ReactNode, parsedOutput: Record<string, unknown> | null | undefined): React.ReactNode {
+  const accounts = parsedOutput?.accounts as { approvalsRequired?: NonNullable<HttpRequestToolOutput['approval']>[] } | undefined;
+  const approvals = Array.isArray(accounts?.approvalsRequired) ? accounts.approvalsRequired : [];
+  if (approvals.length === 0) return content;
+  return (
+    <>
+      {content}
+      {approvals.map((approval) => (
+        <AccountApprovalCard key={`${approval.accountId}:${approval.requestDigest}`} approval={approval} />
+      ))}
+    </>
+  );
+}
+
+/** A saved tool's result as text: output on success; error, stderr, stdout and the fix on failure. */
+function savedToolContent(out: Record<string, unknown>): string {
+  const text = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+  const lines: string[] = [];
+  if (typeof out.tool === 'string') lines.push(out.tool);
+  if (out.success === true) {
+    if (out.output !== undefined && out.output !== '') lines.push(text(out.output));
+  } else if (typeof out.error === 'string') {
+    lines.push(out.error);
+  }
+  for (const key of ['stderr', 'stdout', 'fix'] as const) {
+    if (typeof out[key] === 'string' && out[key] !== '') lines.push(`${key}:\n${out[key] as string}`);
+  }
+  return lines.join('\n\n');
+}
+
 export const toolRenderers: Record<string, ToolRenderer> = {
   // === DRIVE TOOLS ===
   list_drives: ({ parsedOutput }) => {
@@ -467,9 +502,10 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     const copied = parsedOutput.success !== false && parsedOutput.inserted !== false;
     const diffCard = copied ? renderPageEditDiff(parsedOutput, parsedOutput.message) : null;
     if (diffCard) return diffCard;
+    // A sandbox file filed into the drive (to.kind "new_file_page") CREATED a page, and says so.
     return (
       <ActionResultRenderer
-        actionType="update"
+        actionType={parsedOutput.created === true ? 'create' : 'update'}
         success={copied}
         title={(parsedOutput.title as string | undefined) ?? (parsedOutput.path as string | undefined)}
         pageId={parsedOutput.pageId as string | undefined}
@@ -949,6 +985,8 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   http_request: ({ parsedInput, parsedOutput }) => (
     <HttpRequestRenderer method={parsedInput?.method as string | undefined} url={parsedInput?.url as string | undefined} output={parsedOutput as HttpRequestToolOutput} />
   ),
+  ssh_exec: ({ parsedInput, parsedOutput }) => <SshCommandRenderer command={parsedInput?.command as string | undefined} output={parsedOutput as SshCommandToolOutput} />,
+  browser_login: ({ parsedInput, parsedOutput }) => <BrowserLoginRenderer origin={parsedInput?.origin as string | undefined} output={parsedOutput as BrowserLoginToolOutput} />,
   web_fetch: ({ parsedInput, parsedOutput }) => {
     if (parsedOutput.success === false) return null;
     const url = (parsedOutput.url as string | undefined) ?? (parsedInput?.url as string | undefined);
@@ -1243,6 +1281,55 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     );
   },
 
+  // === SAVED (CALLABLE) TOOLS ===
+  // Success only when the result says so: a rejected call is an `{ error }` envelope with no `success`.
+  create_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="create"
+      success={parsedOutput.success === true}
+      title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  update_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="update"
+      success={parsedOutput.success === true}
+      title={typeof parsedOutput.callAs === 'string' ? parsedOutput.callAs : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  delete_tool: ({ parsedOutput }) => (
+    <ActionResultRenderer
+      actionType="delete"
+      success={parsedOutput.success === true}
+      title={typeof parsedOutput.name === 'string' ? `tool__${parsedOutput.name}` : undefined}
+      message={parsedOutput.message as string | undefined}
+      errorMessage={parsedOutput.error as string | undefined}
+    />
+  ),
+
+  list_tools: ({ parsedOutput }) => {
+    const tools = parsedOutput.tools;
+    if (!Array.isArray(tools) || tools.length === 0) return null;
+    return (
+      <PageTreeRenderer
+        tree={(tools as Array<{ toolId: string; callAs: string; version: number }>).map((t) => ({
+          path: t.callAs,
+          title: `${t.callAs} v${t.version}`,
+          type: 'CODE',
+          pageId: t.toolId,
+          children: [],
+        }))}
+        title="Saved tools"
+      />
+    );
+  },
+
   // load_skill returns the instruction body as a plain string (`output`;
   // `parsedOutput` is {}). Render a collapsed "Loaded skill" acknowledgement
   // like pi's [skill] row rather than dumping the full instruction pack —
@@ -1439,7 +1526,7 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     );
   },
 
-  bash: ({ parsedInput, output }) => {
+  bash: ({ parsedInput, parsedOutput, output }) => {
     const command = parsedInput?.command as string | undefined;
     const stdout = typeof output === 'string' ? output : null;
     if (!command && !stdout) return null;
@@ -1448,7 +1535,46 @@ export const toolRenderers: Record<string, ToolRenderer> = {
     const content = [command ? `$ ${command}` : null, stdout ? preview : null]
       .filter(Boolean)
       .join('\n');
-    return <RichContentRenderer title="Bash" content={content} />;
+    return withAccountApprovals(<RichContentRenderer title="Bash" content={content} />, parsedOutput);
+  },
+
+  /**
+   * The environment DIRECTORY. Worth a rich renderer rather than raw JSON
+   * because this is the one place a person can see WHICH of their machines the
+   * assistant can currently reach — and, by its absence, which they have not
+   * switched on. The label is what a person recognises; the id is shown because
+   * it is what the next call will name, so a wrong one is legible here too.
+   */
+  list_environments: ({ parsedOutput }) => {
+    const environments = parsedOutput?.environments;
+    if (!Array.isArray(environments)) return null;
+    const rows = environments
+      .map((entry) => {
+        const row = entry as { id?: unknown; label?: unknown; substrate?: unknown; kind?: unknown };
+        if (typeof row.label !== 'string' || typeof row.id !== 'string') return null;
+        // User language, never the code token. The epic's naming rule is
+        // explicit: the user noun is "environment", `sprite` is an internal
+        // substrate value, and "machine" is reserved for Fly Machines — so a
+        // cloud env must never render as "staging (sprite)".
+        const where =
+          row.kind === 'conversation'
+            ? 'this conversation'
+            : row.substrate === 'local'
+              ? 'your computer'
+              : row.substrate === 'sprite'
+                ? 'cloud'
+                : '';
+        return `${row.label}${where ? ` (${where})` : ''}\n  ${row.id}`;
+      })
+      .filter((row): row is string => row !== null);
+    if (rows.length === 0) return null;
+    const notice = typeof parsedOutput?.notice === 'string' ? parsedOutput.notice : null;
+    return (
+      <RichContentRenderer
+        title={`Environments (${rows.length})`}
+        content={[rows.join('\n'), notice].filter(Boolean).join('\n\n')}
+      />
+    );
   },
 
   find: ({ parsedInput, output }) => {
@@ -1513,6 +1639,12 @@ export function renderToolContent(ctx: {
   }
 
   if (!parsedOutput) return null;
+
+  // A saved tool (`tool__<name>`): what the script printed, or why it failed and how to fix it,
+  // then any approval cards its account requests are waiting on.
+  if (toolName.startsWith('tool__') && typeof parsedOutput.success === 'boolean') {
+    return withAccountApprovals(<RichContentRenderer title={toolName} content={savedToolContent(parsedOutput)} />, parsedOutput);
+  }
 
   // Generic success/failure for any tool exposing a boolean `success`.
   if (typeof parsedOutput.success === 'boolean') {

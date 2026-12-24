@@ -7,7 +7,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
-import { sanitizeHtmlAllowlist } from '@/imago/retained/components/ai/shared/chat/tool-calls/content-utils';
+import { sanitizeHtmlAllowlist } from '@/components/ai/shared/chat/tool-calls/content-utils';
 import type {
   ConflictResolutionChoice,
   DocumentConflict,
