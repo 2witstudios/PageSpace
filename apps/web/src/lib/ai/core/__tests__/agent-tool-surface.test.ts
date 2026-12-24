@@ -95,6 +95,27 @@ describe('describeAgentToolSurface', () => {
     expect(formatAgentToolSurfaceNotes(surface).join(' ')).toContain('does not offer them');
   });
 
+  describe('given a saved tool (tool__<name>) in the list', () => {
+    const surfaceOf = (enabledTools: string[], sandboxEnabled: boolean) =>
+      describeAgentToolSurface({ enabledTools, sandboxEnabled, toolExposureMode: 'upfront', registeredToolNames: [...REGISTERED, 'writeFile'] });
+
+    it('should grant it when the sandbox is on and bash and writeFile are granted too', () => {
+      const surface = surfaceOf(['tool__quote', 'bash', 'writeFile'], true);
+      expect(surface.granted).toEqual(['tool__quote', 'bash', 'writeFile']);
+      expect(surface.blocked).toEqual([]);
+    });
+
+    it('should name the missing runners rather than call it unregistered', () => {
+      const surface = surfaceOf(['tool__quote', 'bash'], true);
+      expect(blockedByGate(surface, 'missing_runner')).toEqual(['tool__quote']);
+      expect(formatAgentToolSurfaceNotes(surface).join(' ')).toContain('"writeFile"');
+    });
+
+    it('should name the sandbox switch when that is off', () => {
+      expect(blockedByGate(surfaceOf(['tool__quote', 'bash', 'writeFile'], false), 'sandbox_disabled')).toEqual(['tool__quote', 'bash', 'writeFile']);
+    });
+  });
+
   it('given search exposure, should mark non-core granted tools deferred rather than lost', () => {
     const surface = describeAgentToolSurface({
       enabledTools: ['read_page', 'trash_page', 'bash'],

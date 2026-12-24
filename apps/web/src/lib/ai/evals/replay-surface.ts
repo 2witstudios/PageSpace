@@ -19,6 +19,10 @@
  * real implementations: they are pure over the registry. load_skill resolves
  * built-in skill bodies for real (pure); user commands go to the executor.
  *
+ * `surface: 'imago'` is the owner's own Imago: the Global Assistant's surface with
+ * Imago's persona, the composer toggles and the payer's sandbox tier applied as
+ * `selectAssistantTools` applies them, and the no-location block naming Home.
+ *
  * What is NOT reproduced, because it lives in the database at turn time:
  * personalization, agent memory, page tree, drive prompt, active plan, the
  * user command catalog, location and environment prompts. The harness reports
@@ -35,8 +39,11 @@ import { buildPageSpaceTools } from '../core/ai-tools';
 import { filterToolsForPresentation } from '../core/presentation-policy';
 import {
   filterToolsForAgentAllowlist,
+  filterToolsForImageGen,
   filterToolsForReadOnly,
   filterToolsForSandboxEnablement,
+  filterToolsForSandboxTier,
+  filterToolsForWebSearch,
 } from '../core/tool-filtering';
 import { applyToolExposureMode, ALWAYS_UPFRONT_TOOLS } from '../tools/tool-exposure';
 import { buildBuiltinSkillCatalog, listEligibleSkills } from '../core/skill-catalog';
@@ -47,6 +54,9 @@ import {
 } from '../core/prompt-assembly';
 import { buildNonCoreToolNamesPrompt } from '../core/system-prompt';
 import { CORE_TOOL_NAMES } from '../core/stub-tools';
+import { buildLocationTurnPrompt } from '../core/location-prompt';
+import { buildAgentMemorySection } from '../core/agent-memory';
+import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import { buildTimestampSystemPrompt } from '../core/timestamp-utils';
 import { finishModelRequest, prepareHistoryForModel } from '../core/context-assembly';
 import { resolveProviderModel } from '../core/ai-providers-config';
@@ -61,13 +71,14 @@ export type ReplayToolExposureMode = 'upfront' | 'search';
 
 /** The agent as configured when the turn ran. */
 export interface ReplayAgentConfig {
-  surface: 'page' | 'global';
+  surface: 'page' | 'global' | 'imago';
   title: string;
   /** The owner's own prompt (a blank slate when set). null = PageSpace's default persona. */
   systemPrompt: string | null;
   /** The stored allowlist. null = unconfigured (every registered tool). */
   enabledTools: string[] | null;
   toolExposureMode: ReplayToolExposureMode;
+  /** On 'imago', whether the payer may run code (false = a Free account). */
   sandboxEnabled: boolean;
   /** The composer's web-search toggle for this turn. */
   webSearchEnabled: boolean;
@@ -81,6 +92,8 @@ export interface ReplayAgentConfig {
    * replays: those leave skill pickup to the agent, as production does today.
    */
   preloadSkills?: string[];
+  /** Imago only: the turn is in the person's first conversation, before onboarding is finished. */
+  firstConversation?: boolean;
 }
 
 export interface HermeticCall {
@@ -120,6 +133,8 @@ export interface ReplaySurface {
 }
 
 const REPLAY_USER_ID = 'replay-user';
+/** Home, as the 'imago' surface names it. */
+const REPLAY_HOME_DRIVE_ID = 'drive_home';
 const REPLAY_ACTOR = { kind: 'user', userId: REPLAY_USER_ID } as unknown as AccessActor;
 
 /**
@@ -195,9 +210,16 @@ export async function renderReplaySurface(input: ReplaySurfaceInput): Promise<Re
   let allowedToolNames: string[];
   let system: string;
 
-  if (agent.surface === 'global') {
-    allowedToolNames = Object.keys(base);
-    const exposure = applyToolExposureMode(base, 'search', ALWAYS_UPFRONT_TOOLS, listEligibleSkills(allowedToolNames));
+  if (agent.surface !== 'page') {
+    const isImago = agent.surface === 'imago';
+    const assistantTools = isImago
+      ? filterToolsForImageGen(
+          filterToolsForWebSearch(filterToolsForSandboxTier(base, agent.sandboxEnabled), agent.webSearchEnabled),
+          false,
+        )
+      : base;
+    allowedToolNames = Object.keys(assistantTools);
+    const exposure = applyToolExposureMode(assistantTools as ToolSet, 'search', ALWAYS_UPFRONT_TOOLS, listEligibleSkills(allowedToolNames));
     tools = exposure.tools;
     system = buildAgentSystemPrompt({
       surface: 'global',
@@ -208,14 +230,15 @@ export async function renderReplaySurface(input: ReplaySurfaceInput): Promise<Re
       skillCatalog: buildBuiltinSkillCatalog(allowedToolNames),
       activePlan: '',
       pageTree: '',
-      conversationType: 'global',
-      conversationContextId: null,
+      conversationType: isImago ? 'page' : 'global',
+      conversationContextId: isImago ? 'agent_imago' : null,
       includeAskUser: true,
       drivePromptSection: '',
       agentAwareness: '',
       nonCoreToolNames: buildNonCoreToolNamesPrompt(
         allowedToolNames.filter((name) => !CORE_TOOL_NAMES.has(name) && !ALWAYS_UPFRONT_TOOLS.has(name)),
       ),
+      ...(isImago && { persona: getBuiltinAgent('imago').systemPrompt, agentMemory: buildAgentMemorySection('') }),
     });
   } else {
     const { web_search: webSearch, generate_image: _imageGen, ...withoutToggles } = base as Record<string, Tool>;
@@ -242,6 +265,13 @@ export async function renderReplaySurface(input: ReplaySurfaceInput): Promise<Re
     });
   }
 
+  // Imported here, not above: this file is copied into refs older than the prompt.
+  const firstConversationPrompt = agent.surface === 'imago' && agent.firstConversation
+    ? (await import('../core/first-conversation-prompt')).buildFirstConversationPrompt({
+        homeDriveId: REPLAY_HOME_DRIVE_ID,
+        availableTools: allowedToolNames,
+      })
+    : undefined;
   tools = {
     ...tools,
     // finish has no side effects; its real execute is what the loop sees.
@@ -257,6 +287,8 @@ export async function renderReplaySurface(input: ReplaySurfaceInput): Promise<Re
     modelMessages,
     buildVolatileTurnContext({
       timestampPrompt: buildTimestampSystemPrompt(input.timezone, input.now),
+      ...(agent.surface === 'imago' && { locationPrompt: buildLocationTurnPrompt({ homeDriveId: REPLAY_HOME_DRIVE_ID }) }),
+      firstConversationPrompt,
       mentionPrompt: '',
       commandPrompt,
       experience: { history: input.history, availableTools: allowedToolNames },
