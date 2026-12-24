@@ -289,4 +289,13 @@ describe('useConversationMessagesStore queue actions', () => {
     expect(useConversationMessagesStore.getState().queuedSendsByConversationId.c1.map((m) => m.id))
       .toEqual(['kept-1', 'kept-2']);
   });
+
+  it('requeueQueuedSend after a shift puts the message back first', () => {
+    const { enqueueQueuedSend, shiftQueuedSend, requeueQueuedSend } = useConversationMessagesStore.getState();
+    enqueueQueuedSend('c1', msg('q1'));
+    enqueueQueuedSend('c1', msg('q2'));
+    const head = shiftQueuedSend('c1');
+    requeueQueuedSend('c1', head!);
+    expect(useConversationMessagesStore.getState().queuedSendsByConversationId.c1.map((m) => m.id)).toEqual(['q1', 'q2']);
+  });
 });
