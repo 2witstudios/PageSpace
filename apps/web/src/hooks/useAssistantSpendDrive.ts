@@ -1,8 +1,11 @@
 'use client';
 
+import { useEffect } from 'react';
 import useSWR from 'swr';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
+import { useSocketStore } from '@/stores/useSocketStore';
+import { SPEND_PREFERENCES_EVENT } from './useConversationSpend';
 
 const LOCATION_PATH = '/api/ai/global/location';
 
@@ -22,13 +25,34 @@ const fetcher = async (url: string): Promise<{ driveId: string | null }> => {
   return response.json();
 };
 
+export interface AssistantSpendDrive {
+  driveId: string | null;
+  /** The drive is not known, or no longer certain: no source should be named or spent until it is. */
+  isResolving: boolean;
+  /** Set only when the read failed: asks again. */
+  retry?: () => void;
+}
+
 /**
  * The drive a message to the global assistant spends in from here, as the server resolves it for the message itself:
- * a channel counts as its drive, and a drive the assistant is kept out of as none. While `isResolving`, no source is
- * known yet, so none should be named or spent.
+ * a channel counts as its drive, and a drive the assistant is kept out of as none.
  */
-export function useAssistantSpendDrive(contextRef: ContextRef | null): { driveId: string | null; isResolving: boolean } {
+export function useAssistantSpendDrive(contextRef: ContextRef | null): AssistantSpendDrive {
   const key = assistantLocationKey(contextRef);
-  const { data } = useSWR(key, fetcher);
-  return { driveId: data?.driveId ?? null, isResolving: key !== null && data === undefined };
+  const { data, error, isValidating, mutate } = useSWR(key, fetcher, { revalidateOnFocus: false });
+  const socket = useSocketStore((state) => state.socket);
+
+  // The person let the assistant into a drive, or kept it out, in any of their windows.
+  useEffect(() => {
+    if (!socket || !key) return;
+    const reread = () => void mutate();
+    socket.on(SPEND_PREFERENCES_EVENT, reread);
+    return () => { socket.off(SPEND_PREFERENCES_EVENT, reread); };
+  }, [socket, key, mutate]);
+
+  if (key === null) return { driveId: null, isResolving: false };
+  if (error && !isValidating) return { driveId: null, isResolving: true, retry: () => void mutate() };
+  // SWR keeps the last answer while it reads again; it must not authorize a message meanwhile.
+  if (error || isValidating || !data) return { driveId: null, isResolving: true };
+  return { driveId: data.driveId, isResolving: false };
 }

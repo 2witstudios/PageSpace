@@ -72,9 +72,10 @@ import { ensureTestDb } from '@/test/ensure-test-db';
 import { userMessageTurnRequest } from '@/lib/ai/shared/chat-turn-request';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { assistantLocationKey } from '@/hooks/useAssistantSpendDrive';
-import { conversationSpendKey } from '@/hooks/useConversationSpend';
+import { conversationSpendKey, driveSpendKey } from '@/hooks/useConversationSpend';
 import { GET as getLocation } from '../location/route';
 import { GET as getSource } from '@/app/api/wallets/conversations/[conversationId]/route';
+import { GET as getDriveSource } from '@/app/api/wallets/drives/[driveId]/route';
 import { POST as postMessage } from '../[id]/messages/route';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -154,7 +155,12 @@ const chat = async (chosenWalletId: string | null = null) => (await db.insert(co
 async function shown(conversationId: string, place: ContextRef): Promise<string | null> {
   const locationKey = assistantLocationKey(place);
   const drive = locationKey ? (await (await getLocation(request(locationKey))).json()).driveId : null;
-  const response = await getSource(request(conversationSpendKey(conversationId, drive, true)!), { params: Promise.resolve({ conversationId }) });
+  let response = await getSource(request(conversationSpendKey(conversationId, drive, true)!), { params: Promise.resolve({ conversationId }) });
+  if (response.status === 404) {
+    // A new chat is stored with its first message. Until then the composer shows what the drive would pay for.
+    if (!drive) return ada.walletId;
+    response = await getDriveSource(request(driveSpendKey(drive)!), { params: Promise.resolve({ driveId: drive }) });
+  }
   expect(response.status).toBe(200);
   const { resolved } = await response.json();
   if (resolved.kind !== 'spend') return null;
@@ -199,6 +205,17 @@ describe('the source a global assistant composer names, against the one a messag
     const conversationId = await chat();
     expect(await shown(conversationId, place())).toBe(ada.walletId);
     expect(await reserved(conversationId, place())).toEqual([ada.walletId]);
+  });
+
+  it.each([
+    ['at a page', (): ContextRef => ({ routeType: 'page', pageId, driveId }), true, () => driveWalletId],
+    ['in a channel', (): ContextRef => ({ routeType: 'channel', pageId: channelId }), true, () => driveWalletId],
+    ['in a drive they keep the assistant out of', (): ContextRef => ({ routeType: 'drive', driveId }), false, () => ada.walletId],
+  ])('should be the same for a new chat that is not stored yet, %s', async (_label, place, enabled, pays) => {
+    await db.insert(imagoDriveAccess).values({ userId: ada.id, driveId, enabled });
+    const conversationId = createId();
+    expect(await shown(conversationId, place())).toBe(pays());
+    expect(await reserved(conversationId, place())).toEqual([pays()]);
   });
 
   it('should be the one they picked for the chat, in a channel too', async () => {

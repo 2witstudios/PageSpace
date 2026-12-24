@@ -98,9 +98,9 @@ export interface SessionChatViewProps {
   /**
    * Where this conversation spends (Spec SPEND-2): the drive its turns resolve and whether it is
    * a global conversation, which names that drive on the spend preview. Omitted: no strip.
-   * `isResolving`: the drive is not known yet, so no source is named and sending waits.
+   * `isResolving`: the drive is not known yet, so no source is named and sending waits. `retry`: that read failed.
    */
-  spendScope?: { driveId: string | null; isGlobal: boolean; isResolving?: boolean };
+  spendScope?: { driveId: string | null; isGlobal: boolean; isResolving?: boolean; retry?: () => void };
   context: 'page' | 'console';
   isReadOnly?: boolean;
 }
@@ -125,9 +125,8 @@ export function SessionChatView({
   // wallet — submission is paused, and the strip above the composer says why (with a retry
   // on failure). SWR dedupes this read with the strip's.
   const isResolvingSpend = spendScope?.isResolving ?? false;
-  const spendConversationId = spendScope && !isResolvingSpend ? conversationId : null;
   const spendPreview = useConversationSpend(
-    spendConversationId,
+    spendScope && !isResolvingSpend ? conversationId : null,
     { driveId: spendScope?.driveId ?? null, isGlobal: spendScope?.isGlobal ?? false },
   );
   const sendPausedBySpend = isResolvingSpend || (Boolean(spendScope?.driveId) && spendPreview.spend === null);
@@ -177,7 +176,7 @@ export function SessionChatView({
     // outside a chat surface entirely — so AskUserQuestionCard's options and
     // Submit stay disabled instead of letting a viewer attempt a 403'd resume.
     // SpendSurfaceProvider: every spend control inside acts on THIS conversation (SPEND-3).
-    <SpendSurfaceProvider conversationId={spendConversationId} driveId={spendScope?.driveId ?? null} isGlobal={spendScope?.isGlobal ?? false}>
+    <SpendSurfaceProvider conversationId={spendScope ? conversationId : null} driveId={spendScope?.driveId ?? null} isGlobal={spendScope?.isGlobal ?? false} isResolving={isResolvingSpend}>
     <AskUserAnswerProvider value={isReadOnly ? null : chat.askUserAnswering}>
     <div
       data-testid="session-chat"
@@ -252,6 +251,7 @@ export function SessionChatView({
             driveId={spendScope.driveId}
             isGlobal={spendScope.isGlobal}
             isResolving={isResolvingSpend}
+            retry={spendScope.retry}
             hasMessages={chat.messages.length > 0}
             sendPausedBySpend={sendPausedBySpend}
           />

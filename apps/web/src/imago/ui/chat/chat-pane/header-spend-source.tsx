@@ -23,7 +23,8 @@ export function HeaderSpendSource({ agentId, conversationId }: { agentId: string
   const fallback = selection ? { conversationId: selection.conversationId, driveId: selection.driveId, isGlobal: selection.agentId === null } : agent ? { conversationId, driveId: agent.driveId, isGlobal: false } : null;
   const [pinned, setPinned] = useState<SpendContext | null>(null);
   const [open, setOpen] = useState(false);
-  const target = pinned ?? active ?? fallback;
+  const settled = active?.isResolving ? null : active ?? fallback;
+  const target = pinned ?? settled;
   const { spend: conversation, isMissingDraft, canChoose, choose } = useConversationSpend(target?.conversationId ?? null, { driveId: target?.driveId ?? null, isGlobal: target?.isGlobal ?? false });
   const preview = !target?.conversationId || (isMissingDraft && !conversation);
   const { spend: drive } = useDriveSpend(preview ? target?.driveId ?? null : null);

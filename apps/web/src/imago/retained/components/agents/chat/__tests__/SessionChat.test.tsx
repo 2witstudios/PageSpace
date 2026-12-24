@@ -102,7 +102,7 @@ const assistantChatState = vi.hoisted(() => ({
 }));
 
 // The drive the server counts for a message sent from here.
-const spendDrive = vi.hoisted(() => ({ current: { driveId: null as string | null, isResolving: false } }));
+const spendDrive = vi.hoisted(() => ({ current: { driveId: null, isResolving: false } as import('@/hooks/useAssistantSpendDrive').AssistantSpendDrive }));
 vi.mock('@/hooks/useAssistantSpendDrive', () => ({ useAssistantSpendDrive: () => spendDrive.current }));
 vi.mock('../useAssistantSessionChat', () => ({
   useAssistantSessionChat: vi.fn(() => assistantChatState.current),
@@ -201,7 +201,7 @@ function spendFailed() {
   spendHook.current = { ...spendHook.current, spend: null, isPending: false, error: new Error('503') };
 }
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
-  useConversationSpend: () => spendHook.current,
+  useConversationSpend: (conversationId: string | null) => (conversationId ? spendHook.current : { ...spendHook.current, spend: null, isPending: false, error: null }),
 }));
 vi.mock('@/imago/retained/components/ai/voice/realtime', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -598,8 +598,8 @@ it('registers the agent conversation and its own drive for source, refusal and f
 });
 
 describe('AssistantSessionChat, on who pays', () => {
-  const send = (isResolving: boolean) => {
-    spendDrive.current = { driveId: null, isResolving };
+  const send = (isResolving: boolean, retry?: () => void) => {
+    spendDrive.current = { driveId: null, isResolving, retry };
     const handleSend = vi.fn(async () => true);
     assistantChatState.current = baseChatState({ handleSend });
     const { container } = render(<AssistantSessionChat presentationGrid={{ workspaceId: 'sess-1', nodeId: 'source-pane' }} conversationId="conv-1" driveId={null} context="page" />);
@@ -612,6 +612,15 @@ describe('AssistantSessionChat, on who pays', () => {
   it('should name no source and hold the message while the drive it would count is not known', () => {
     const { handleSend, surface } = send(true);
     expect(surface).toBeNull();
+    expect(handleSend).not.toHaveBeenCalled();
+  });
+
+  it('should say so and offer another try when the drive could not be read', () => {
+    const retry = vi.fn();
+    const { handleSend } = send(true, retry);
+    expect(screen.getByTestId('composer-spend-strip-error')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('composer-spend-retry'));
+    expect(retry).toHaveBeenCalledOnce();
     expect(handleSend).not.toHaveBeenCalled();
   });
 

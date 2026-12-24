@@ -16,10 +16,10 @@ import { SpendSourceOptionsPanel } from './SpendSourcePopover';
  * Renders nothing with one source, or once the conversation has messages.
  * It reads and writes exactly the conversation it is given (its surface's), never the header's.
  */
-export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolving = false, hasMessages, sendPausedBySpend = false, persistentBelowLg = false, className }: SpendContext & {
+export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolving = false, retry, hasMessages, sendPausedBySpend = false, persistentBelowLg = false, className }: SpendContext & {
   hasMessages: boolean;
-  /** The drive this spends in is not known yet: nothing is read or named until it is. */
-  isResolving?: boolean;
+  /** The drive's read failed: asks again. While `isResolving`, nothing is read or named. */
+  retry?: () => void;
   sendPausedBySpend?: boolean;
   /**
    * Keep the strip after the first message below lg. For a surface that covers the header chip
@@ -37,7 +37,7 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolv
   // must see. Pending names what is being resolved; a failed preview offers the retry.
   if (!spend) {
     if (!driveId && !isResolving) return null; // single-source context: nothing to disclose
-    if (error) {
+    if (error || retry) {
       return (
         <div
           data-testid="composer-spend-strip-error"
@@ -48,7 +48,7 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolv
               ? 'Who pays could not be checked — sending is paused until the source is shown.'
               : 'Who pays could not be checked.'}
           </span>
-          <button type="button" data-testid="composer-spend-retry" onClick={() => void refresh()} className="shrink-0 font-medium text-primary hover:underline">
+          <button type="button" data-testid="composer-spend-retry" onClick={retry ?? (() => void refresh())} className="shrink-0 font-medium text-primary hover:underline">
             Retry check
           </button>
         </div>

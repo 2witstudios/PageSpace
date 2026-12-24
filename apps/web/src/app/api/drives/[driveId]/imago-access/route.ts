@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { getImagoDriveAccess, setImagoDriveAccess } from '@pagespace/lib/agents/imago-drive-access';
+import { emitSpendPreferencesChanged } from '@pagespace/lib/realtime/org-wallet-events';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
@@ -79,6 +80,8 @@ export async function PUT(
       resourceId: driveId,
       details: { imagoAccess: enabled },
     });
+    // The assistant spends as in this drive only while it may work here: their open composers ask again who pays.
+    await emitSpendPreferencesChanged({ userId });
 
     return NextResponse.json(result.access);
   } catch (error) {

@@ -38,6 +38,15 @@ it('withholds an invalidated conversation source instead of substituting a drive
   expect(screen.queryByTestId('spend-source-chip')).toBeNull();
 });
 
+it('names nothing for the focused chat while its drive is not known, not even the place\'s own source', () => {
+  useSpendContextStore.getState().register('focused', { conversationId: 'c-assistant', driveId: null, isGlobal: true, isResolving: true });
+  render(<HeaderSpendSource agentId="agent-route" conversationId="c-route" />);
+  expect(api.read).toHaveBeenLastCalledWith(null, { driveId: null, isGlobal: false });
+  expect(screen.queryByTestId('spend-source-chip')).toBeNull();
+  act(() => { useSpendContextStore.getState().register('focused', { conversationId: 'c-assistant', driveId: 'd-one', isGlobal: true }); });
+  expect(screen.getByTestId('spend-source-chip')).toBeTruthy();
+});
+
 it('says nothing in the head about a single healthy source', () => {
   api.single = true;
   useSpendContextStore.getState().register('focused', { conversationId: 'c-other', driveId: 'd-other', isGlobal: false });

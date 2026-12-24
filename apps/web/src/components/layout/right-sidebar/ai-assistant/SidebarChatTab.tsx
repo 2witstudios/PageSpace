@@ -57,7 +57,7 @@ import { ChatErrorBanner } from '@/components/ai/shared/chat/ChatErrorBanner';
 import { selectMessagesAreaMode } from '@/lib/ai/streams/selectMessagesAreaMode';
 import { canResumeRecovery } from '@/lib/ai/streams/canResumeRecovery';
 import { commandDriveIdFor } from '@/lib/commands/command-scope';
-import { useAssistantSpendDrive } from '@/hooks/useAssistantSpendDrive';
+import { useAssistantSpendDrive, type AssistantSpendDrive } from '@/hooks/useAssistantSpendDrive';
 import { ComposerSpendStrip } from '@/components/wallets/ComposerSpendStrip';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
 
@@ -538,7 +538,7 @@ const SidebarChatTab: React.FC = () => {
   );
   // Who pays is named for the drive a message sent from here would count, which only the server knows.
   const assistantDrive = useAssistantSpendDrive(selectedAgent ? null : buildFreshContextRef());
-  const spendDrive = selectedAgent ? { driveId: selectedAgent.driveId, isResolving: false } : assistantDrive;
+  const spendDrive: AssistantSpendDrive = selectedAgent ? { driveId: selectedAgent.driveId, isResolving: false } : assistantDrive;
 
   // ============================================
   // Effects: Global Mode Sync to Context
@@ -926,7 +926,7 @@ const SidebarChatTab: React.FC = () => {
   }
 
   return (
-    <SpendSurfaceProvider conversationId={spendDrive.isResolving ? null : currentConversationId ?? null} driveId={spendDrive.driveId} isGlobal={!selectedAgent}>
+    <SpendSurfaceProvider conversationId={currentConversationId ?? null} driveId={spendDrive.driveId} isGlobal={!selectedAgent} isResolving={spendDrive.isResolving}>
     <AskUserAnswerProvider value={askUserAnswering}>
     <div data-testid="sidebar-chat-tab" className="flex flex-col h-full">
       {/* Header */}
@@ -1042,6 +1042,7 @@ const SidebarChatTab: React.FC = () => {
             conversationId={currentConversationId}
             driveId={spendDrive.driveId}
             isResolving={spendDrive.isResolving}
+            retry={spendDrive.retry}
             isGlobal={!selectedAgent}
             hasMessages={renderedMessages.length > 0}
             // Below lg this sidebar is a modal sheet over the header chip: keep the strip.
