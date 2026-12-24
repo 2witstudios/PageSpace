@@ -265,12 +265,22 @@ describe.each([
   it.each([
     ['the iOS app', () => inShell('ios')],
     ['a web browser', () => {}],
-    ['the desktop app', () => vi.stubGlobal('electron', { isDesktop: true })],
   ])('given %s, keeps the Apple button and shows no hint', async (_name, enterShell) => {
     enterShell();
     render(<SignInPage />);
 
     expect(await screen.findByRole('button', { name: 'Continue with Apple' })).toBeInTheDocument();
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+  });
+
+  it('given the desktop app, hides the Apple button and shows no hint', async () => {
+    // The desktop shell can't complete the Apple web return, so the button is hidden
+    // (and the Android email-link hint, which is Android-only, does not appear).
+    vi.stubGlobal('electron', { isDesktop: true });
+    render(<SignInPage />);
+
+    expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue with Apple' })).not.toBeInTheDocument();
     expect(screen.queryByText(HINT)).not.toBeInTheDocument();
   });
 });
