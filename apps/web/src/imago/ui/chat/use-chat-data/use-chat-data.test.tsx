@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, StrictMode } from 'react';
+import { act, StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
@@ -158,6 +158,40 @@ describe('useAgentConversations()', () => {
       should: 'load the next page only when asked, once per conversation',
       actual: [before, ids(seen.list?.conversations)?.slice(-2), seen.list?.hasMore],
       expected: [[CONVERSATIONS_PAGE_SIZE, true, 0], [`c${CONVERSATIONS_PAGE_SIZE - 1}`, 'c-last'], false],
+    });
+  });
+
+  test('an agent opened again', async () => {
+    const seen: Seen = {};
+    let show: (agentId: string) => void = () => undefined;
+    const Switcher = () => {
+      const [agentId, setAgentId] = useState('p-imago');
+      show = setAgentId;
+      return <Probe seen={seen} agentId={agentId} />;
+    };
+    let written = false;
+    mount(
+      {
+        [conversationsAt(0)]: () => Response.json(conversationsPage(written ? [agentConversation('c-new')] : [])),
+        [`GET ${chatPaths.conversations('p-other', 0)}`]: () => Response.json(conversationsPage([agentConversation('c-other')])),
+      },
+      <Switcher />,
+    );
+    const shows = (expected: readonly string[]) => settle(() => {
+      if (JSON.stringify(ids(seen.list?.conversations)) !== JSON.stringify(expected)) throw new Error('not shown yet');
+    });
+    await shows([]);
+    written = true;
+    act(() => show('p-other'));
+    await shows(['c-other']);
+    act(() => show('p-imago'));
+    await shows(['c-new']);
+
+    assert({
+      given: 'an agent left and opened again right after its first conversation was started',
+      should: 'list that conversation, not the empty list read a moment earlier',
+      actual: ids(seen.list?.conversations),
+      expected: ['c-new'],
     });
   });
 

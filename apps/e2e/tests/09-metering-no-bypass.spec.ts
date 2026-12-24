@@ -94,7 +94,7 @@ test.describe('metering cannot be bypassed (enforcement ON, 0 credits)', () => {
     const res = await mcpPost(request, '/api/v1/chat/completions', mcp, {
       messages: [{ role: 'user', content: 'hello' }],
       pageId,
-      model: 'e2e/stub-model',
+      model: `ps-agent://${pageId}`,
     });
 
     expect(res.status()).toBe(402);

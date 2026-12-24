@@ -60,6 +60,9 @@ export const useAgentConversations = (agentId: string | null) => {
         ? null
         : (['imago:agent-conversations', agentId, page] as const),
     ([, id, page]) => fetchConversationsPage(client, id, page),
+    // A list opened again is always read again (requests in flight are still shared): SWR's two
+    // seconds of reuse would answer "no conversations" for an agent the viewer has just written to.
+    { dedupingInterval: 0 },
   );
   const conversations: readonly AgentConversation[] | undefined =
     data === undefined ? undefined : uniqueById(data.flatMap((page) => page.conversations));

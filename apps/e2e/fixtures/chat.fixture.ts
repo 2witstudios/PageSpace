@@ -121,7 +121,8 @@ export async function gotoChatPage(page: Page, driveId: string, pageId: string, 
   await page.goto(agentPagePath(driveId, pageId, conversationId));
   await hydrated(page);
   const chat = page.locator('[data-slot="object"]');
-  await expect(chat.getByTestId('chat-textarea')).toBeEditable({ timeout: 30_000 });
+  // Shown, not editable: someone who can only view the agent gets a composer they can't type in.
+  await expect(chat.getByTestId('chat-textarea')).toBeVisible({ timeout: 30_000 });
   return chat;
 }
 
