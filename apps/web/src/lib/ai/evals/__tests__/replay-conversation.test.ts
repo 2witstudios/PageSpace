@@ -70,9 +70,16 @@ describe('withRealSandbox', () => {
   it('should write, read and edit real files, and leave other tools to the fixtures', () => {
     const { execute } = open();
     expect(execute({ toolName: 'writeFile', input: { path: '/workspace/a/q.txt', content: 'one two' } })).toMatchObject({ success: true, bytesWritten: 7 });
-    expect(execute({ toolName: 'editFile', input: { path: 'a/q.txt', oldString: 'two', newString: 'three' } })).toMatchObject({ success: true });
-    expect(execute({ toolName: 'readFile', input: { path: 'a/q.txt' } })).toMatchObject({ content: 'one three' });
+    expect(execute({ toolName: 'editFile', input: { path: 'a/q.txt', oldString: 'one two', newString: '1' } })).toMatchObject({ success: true });
+    expect(execute({ toolName: 'readFile', input: { path: 'a/q.txt' } })).toMatchObject({ content: '1' });
     expect(execute({ toolName: 'create_page', input: {} })).toEqual({ fixture: 'create_page' });
+  });
+
+  it('given a file that does not exist, should say so', () => {
+    const { execute } = open();
+    for (const toolName of ['readFile', 'editFile']) {
+      expect(execute({ toolName, input: { path: 'nope.txt', oldString: 'a', newString: 'b' } })).toMatchObject({ success: false, error: 'File not found: nope.txt' });
+    }
   });
 
   it('should refuse a path outside its directory', () => {
