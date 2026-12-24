@@ -2,7 +2,6 @@ import type { Viewport } from "next";
 import { Geist, Geist_Mono, Newsreader } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import { GoogleOneTap } from "@/components/GoogleOneTap";
 import { SearchDialog } from "@/components/SearchDialog";
 import { siteMetadata } from "@/lib/metadata";
 import { JsonLd, organizationSchema, websiteSchema } from "@/lib/schema";
@@ -62,7 +61,6 @@ export default function RootLayout({
         >
           {children}
           <SearchDialog />
-          <GoogleOneTap />
         </ThemeProvider>
       </body>
     </html>
