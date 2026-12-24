@@ -31,6 +31,8 @@ const answer = async (key: string, value: string | null) => {
 };
 
 beforeEach(() => {
+  // What the test before left waiting for Ada goes out now, not into this one.
+  useAuthStore.getState().setUser({ id: 'ada', name: 'Ada', email: null });
   localStorage.clear();
   server.pending.clear();
   vi.clearAllMocks();
@@ -132,5 +134,81 @@ describe('useDraft, when the session expires and the same person comes back', ()
     forgetSession();
     signIn('ada');
     expect(deleteDraft).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useDraft, left behind before the session has named anyone', () => {
+  beforeEach(() => {
+    forgetSession();
+    localStorage.clear();
+  });
+
+  it('reaches their account from a conversation they moved off', async () => {
+    const { result, rerender } = renderHook(({ key }) => useDraft(key), { initialProps: { key: 'ai:c1' }, ...pageOf('ada') });
+    act(() => result.current.setDraft('half a thought'));
+    rerender({ key: 'ai:c2' });
+    await afterTheDebounce();
+    signIn('ada');
+    await afterTheDebounce();
+    expect(vi.mocked(saveDraft).mock.calls).toEqual([['ai:c1', 'half a thought']]);
+  });
+
+  it('reaches it after a reload too', async () => {
+    // As a page that was reloaded leaves it: stored here, not in their account.
+    localStorage.setItem('draft:ada:ai:c1', 'half a thought');
+    localStorage.setItem('draft:ada:unsent:ai:c1', '1');
+    renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    signIn('ada');
+    await afterTheDebounce();
+    expect(vi.mocked(saveDraft).mock.calls).toEqual([['ai:c1', 'half a thought']]);
+    expect(localStorage.getItem('draft:ada:unsent:ai:c1')).toBeNull();
+  });
+});
+
+describe('useDraft, emptied before the session has named anyone', () => {
+  beforeEach(() => {
+    forgetSession();
+    localStorage.clear();
+  });
+
+  it('leaves a newer draft in their account alone, and shows it', async () => {
+    const { result } = renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    act(() => result.current.setDraft('no'));
+    act(() => result.current.setDraft(''));
+    signIn('ada');
+    await answer('ai:c1', 'from another device');
+    expect(deleteDraft).not.toHaveBeenCalled();
+    expect(result.current.draft).toBe('from another device');
+  });
+
+  it('deletes the draft it emptied when the account still holds that one', async () => {
+    localStorage.setItem('draft:ada:ai:c1', 'sent now');
+    const { result } = renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    act(() => result.current.clearDraft());
+    signIn('ada');
+    await answer('ai:c1', 'sent now');
+    expect(deleteDraft).toHaveBeenCalledTimes(1);
+    expect(result.current.draft).toBe('');
+  });
+
+  it('does the same after they left the chat', async () => {
+    localStorage.setItem('draft:ada:ai:c1', 'sent now');
+    const { result, unmount } = renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    act(() => result.current.clearDraft());
+    unmount();
+    signIn('ada');
+    await answer('ai:c1', 'sent now');
+    expect(deleteDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what they type while their account is being read', async () => {
+    const { result } = renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    act(() => result.current.setDraft('no'));
+    act(() => result.current.setDraft(''));
+    signIn('ada');
+    act(() => result.current.setDraft('yes'));
+    await answer('ai:c1', 'from another device');
+    expect(result.current.draft).toBe('yes');
+    expect(deleteDraft).not.toHaveBeenCalled();
   });
 });

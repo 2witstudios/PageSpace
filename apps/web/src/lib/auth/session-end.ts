@@ -12,10 +12,16 @@ const TAB_PREFIXES = ['imago:tabs:'] as const;
 
 const sessionResets = new Set<() => void>();
 const personResets = new Set<() => void>();
+const pagePersonResets = new Set<() => void>();
+const namedListeners = new Set<() => void>();
 /** Goes up whenever the session ends or its person changes. */
 let turn = 0;
 /** Who this page last showed. Kept when the session ends, to tell the same person coming back from another. */
 let shownUserId: string | null = null;
+/** Whose things this page holds in memory: whoever it was loaded for, then whoever the session named. Null until either is known. */
+let heldForUserId: string | null = null;
+/** Whom the session itself named on this page. Null until it has, and once it ends. */
+let namedUserId: string | null = null;
 /** The same, for the page this browser tab loads next: signing in is a page load away. */
 const SHOWN_USER_KEY = 'ps-shown-user-id';
 
@@ -50,6 +56,24 @@ export function onPersonChange(reset: () => void): () => void {
   return () => void personResets.delete(reset);
 }
 
+/**
+ * As `onPersonChange`, for what only ever lives in this page's memory. Not run for someone the page was loaded for: what
+ * is there then is what they typed before the session named them, even when somebody else used this browser last.
+ */
+export function onPagePersonChange(reset: () => void): () => void {
+  pagePersonResets.add(reset);
+  return () => void pagePersonResets.delete(reset);
+}
+
+/** Whom the session has named on this page. The auth store can hold somebody else before that, restored from storage. */
+export const namedPersonId = (): string | null => namedUserId;
+
+/** Runs each time the session names someone, the same person included. It comes before the auth store holds them. */
+export function onPersonNamed(listener: () => void): () => void {
+  namedListeners.add(listener);
+  return () => void namedListeners.delete(listener);
+}
+
 /** One reset that throws must not stop the others, or the sign-out that called them. */
 const runAll = (resets: ReadonlySet<() => void>) => {
   for (const reset of resets) {
@@ -78,6 +102,7 @@ export function runSessionEnd(restoredUserId: string | null): void {
   removeFromStorage(LIST_KEYS);
   // On the server this module is shared by every request.
   if (typeof window === 'undefined') return;
+  namedUserId = null;
   shownUserId ??= readShownUser() ?? restoredUserId;
   if (!shownUserId) return;
   try {
@@ -101,10 +126,20 @@ export function rememberPerson(userId: string | null): void {
 }
 
 /**
+ * For a page the server rendered for one person: what is typed in it is theirs, whoever the auth store still holds. Once
+ * the session has named someone there is nothing left to remember.
+ */
+export function rememberPageViewer(viewerId: string, restoredUserId: string | null): void {
+  if (typeof window === 'undefined' || namedUserId) return;
+  heldForUserId ??= viewerId;
+  rememberPerson(restoredUserId ?? viewerId);
+}
+
+/**
  * `knownElsewhere`: another browser tab saw this person sign in first and emptied the cookies then. What the cookies hold
  * by now is the new person's own choice.
  */
-export function runPersonChange(knownElsewhere = false): void {
+export function runPersonChange(knownElsewhere = false, pageIsTheirs = false): void {
   turn += 1;
   // Here and not in the stores that keep them: a page that never loads those stores must forget them too.
   if (!knownElsewhere) {
@@ -112,6 +147,7 @@ export function runPersonChange(knownElsewhere = false): void {
     conversationState.setActiveConversationId(null);
   }
   runAll(personResets);
+  if (!pageIsTheirs) runAll(pagePersonResets);
 }
 
 /**
@@ -122,7 +158,8 @@ export function runPersonChange(knownElsewhere = false): void {
 export function noticePerson(userId: string, restoredUserId: string | null): void {
   // On the server this module is shared by every request.
   if (typeof window === 'undefined') return;
-  const shown = shownUserId ?? readShownUser() ?? restoredUserId;
+  const heldFor = heldForUserId;
+  const shown = heldFor !== null && heldFor !== userId ? heldFor : (shownUserId ?? readShownUser() ?? restoredUserId);
   const knownElsewhere = lastStoredUserId() === userId;
   let changed: boolean;
   try {
@@ -132,8 +169,11 @@ export function noticePerson(userId: string, restoredUserId: string | null): voi
     changed = shown !== null && shown !== userId;
   }
   shownUserId = userId;
+  heldForUserId = userId;
+  namedUserId = userId;
   storeShownUser(null);
-  if (changed) runPersonChange(knownElsewhere);
+  if (changed) runPersonChange(knownElsewhere, heldFor === userId);
+  runAll(namedListeners);
 }
 
 /** Signing out closes the open tabs too; an expired session keeps them for whoever comes back. */

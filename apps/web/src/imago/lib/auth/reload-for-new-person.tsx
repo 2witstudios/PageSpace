@@ -1,10 +1,34 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { onPersonChange, rememberPerson } from '@/lib/auth/session-end';
+import { namedPersonId, onPersonNamed, rememberPageViewer } from '@/lib/auth/session-end';
 import { useAuthStore } from '@/stores/useAuthStore';
 
 const reloadPage = () => window.location.reload();
+
+const RELOADED_KEY = 'ps-reloaded-for';
+
+/**
+ * Whether to load the page for `named`, asked once per pair in a row: the server can keep rendering it for `loadedFor`,
+ * as it knows people by their cookie and the desktop app asks with its own token.
+ */
+const mayReload = (loadedFor: string, named: string): boolean => {
+  const pair = `${loadedFor}>${named}`;
+  try {
+    if (window.sessionStorage.getItem(RELOADED_KEY) === pair) return false;
+    window.sessionStorage.setItem(RELOADED_KEY, pair);
+  } catch {
+    // Storage can be blocked. The wrong person's page is worse than one more load.
+  }
+  return true;
+};
+const forgetReload = (): void => {
+  try {
+    window.sessionStorage.removeItem(RELOADED_KEY);
+  } catch {
+    // Nothing was kept then.
+  }
+};
 
 const PageViewer = createContext<string | null>(null);
 
@@ -26,14 +50,20 @@ export function ReloadForNewPerson({ viewerId, reload = reloadPage, children }: 
 }) {
   // The first one: a refresh of the layout can name the new person while the page still holds what the first one typed.
   const [loadedFor] = useState(viewerId);
-  // When nothing here remembers anyone, whoever the session names first is still compared with whom the page is for.
-  useEffect(() => rememberPerson(useAuthStore.getState().user?.id ?? loadedFor), [loadedFor]);
-  useEffect(() => onPersonChange(() => {
-    // The stores are told first, then the person is written: ask who it is once that is done.
-    queueMicrotask(() => {
-      const personId = useAuthStore.getState().user?.id;
-      if (personId && personId !== loadedFor) reload();
-    });
-  }), [loadedFor, reload]);
+  useEffect(() => {
+    rememberPageViewer(loadedFor, useAuthStore.getState().user?.id ?? null);
+    // Compared with whom the page is for, not with whom the browser remembers: that can be the new person already.
+    const compare = () => {
+      // The stores are told first, then the person is written: load the page once that is done.
+      queueMicrotask(() => {
+        const named = namedPersonId();
+        if (!named) return;
+        if (named === loadedFor) forgetReload();
+        else if (mayReload(loadedFor, named)) reload();
+      });
+    };
+    compare();
+    return onPersonNamed(compare);
+  }, [loadedFor, reload]);
   return <PageViewer.Provider value={loadedFor}>{children}</PageViewer.Provider>;
 }

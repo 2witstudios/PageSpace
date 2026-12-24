@@ -11,6 +11,7 @@ import { conversationMessagesActions } from '@/imago/retained/hooks/conversation
 import { isThenable } from '@/lib/ai/streams/isThenable';
 import { queuedByOf, withQueuedBy } from '@/lib/ai/shared/queued-by';
 import { currentPersonId, mayKeepFor, useCurrentPersonId } from '@/lib/auth/current-person';
+import { usePageViewerId } from '@/imago/lib/auth/reload-for-new-person';
 import { useAuthStore } from '@/stores/useAuthStore';
 import type { ChatSessionStatus } from './useChatSession';
 
@@ -136,8 +137,13 @@ export function useQueuedSends({
   /** Double-ESC: clear the queue AND suppress the drain the pending abort's terminal event would fire. */
   cancelPendingDrain: () => void;
 } {
-  const personId = useAuthStore((state) => state.user?.id ?? null);
-  const senderId = useCurrentPersonId();
+  // On a page loaded for one person the auth store can still hold another until the session has been asked.
+  const viewerId = usePageViewerId();
+  const isViewer = useCallback((id: string | null) => viewerId === null || id === viewerId, [viewerId]);
+  const shownId = useAuthStore((state) => state.user?.id ?? null);
+  const signedInId = useCurrentPersonId();
+  const personId = isViewer(shownId) ? shownId : null;
+  const senderId = isViewer(signedInId) ? signedInId : null;
   const queuedSends = useConversationMessagesStore(
     useShallow((state) => {
       const queue = conversationId && personId ? state.queuedSendsByConversationId[conversationId] : undefined;
@@ -187,7 +193,7 @@ export function useQueuedSends({
 
     // 5. Only what the signed-in person wrote.
     const person = currentPersonId();
-    if (!person) return;
+    if (!person || !isViewer(person)) return;
     const queue = conversationMessagesActions.getQueuedSends(endedConversationId);
     const own = queue.filter((message) => queuedByOf(message) === person);
     if (own.length < queue.length) conversationMessagesActions.setQueuedSends(endedConversationId, own);
@@ -221,7 +227,7 @@ export function useQueuedSends({
       // Same, for a synchronous throw; nothing to rethrow.
       onRejected();
     }
-  }, []);
+  }, [isViewer]);
 
   // THE trigger — and only this. No timer anywhere in this file.
   useEffect(() => {
@@ -276,13 +282,13 @@ export function useQueuedSends({
       if (!conversationId) return false;
       const trimmed = text.trim();
       const person = currentPersonId();
-      if (!trimmed || !person) return false;
+      if (!trimmed || !person || !isViewer(person)) return false;
       return conversationMessagesActions.enqueueQueuedSend(
         conversationId,
         withQueuedBy(buildUserMessage({ id: createId(), text: trimmed }) as UIMessage, person),
       );
     },
-    [conversationId],
+    [conversationId, isViewer],
   );
 
   const remove = useCallback(

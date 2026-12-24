@@ -16,6 +16,23 @@ export const removeLocal = (userId: string, key: string): void => {
   localStorage.removeItem(localKey(userId, key));
 };
 
+/** Text stored here that has not gone out to the owner's account, so a page loaded later still sends it. */
+const unsentKey = (key: string) => `unsent:${key}`;
+export const isUnsent = (userId: string, key: string): boolean => readLocal(userId, unsentKey(key)) !== '';
+export const markUnsent = (userId: string, key: string): void => writeLocal(userId, unsentKey(key), '1');
+export const markSent = (userId: string, key: string): void => removeLocal(userId, unsentKey(key));
+
+/** What this browser keeps: the text, noted as unsent, or nothing at all. */
+export const storeUnsent = (userId: string, key: string, text: string): void => {
+  if (text) {
+    writeLocal(userId, key, text);
+    markUnsent(userId, key);
+  } else {
+    removeLocal(userId, key);
+    markSent(userId, key);
+  }
+};
+
 export const fetchDraft = (key: string): Promise<string | null> =>
   fetchWithAuth(`/api/drafts?key=${encodeURIComponent(key)}`)
     .then((r) => r.json())

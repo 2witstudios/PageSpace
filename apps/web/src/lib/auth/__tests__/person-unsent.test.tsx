@@ -83,6 +83,7 @@ describe('what one person had not sent yet', () => {
   it('should be kept for the person the session names, when they typed before it did', async () => {
     vi.useFakeTimers();
     useAuthStore.setState({ user: null });
+    api.fetchWithAuth.mockClear();
     const { result } = renderHook(() => useDraft('compose:channel:early'));
     act(() => result.current.setDraft('typed early'));
     act(() => signIn('ada'));
