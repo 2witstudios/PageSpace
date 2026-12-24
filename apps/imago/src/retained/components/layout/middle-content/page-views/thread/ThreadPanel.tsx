@@ -24,6 +24,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
+import { AgentOrb } from '@/ui/metal/agent-orb/agent-orb';
 import { Bell, BellOff, Check, X } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/retained/components/ui/avatar';
 import { Button } from '@/retained/components/ui/button';
@@ -78,6 +79,7 @@ export interface ThreadReply {
   reactions?: Reaction[];
   aiSenderName?: string | null;
   aiSenderType?: string | null;
+  aiAgentPageId?: string | null;
   /** Set once the reply has been edited; drives the "(edited)" marker. */
   editedAt?: string | null;
   /** Universal Commands execution feedback on agent replies (UX spec §7) —
@@ -144,6 +146,7 @@ interface RawReply {
   aiMeta?: {
     senderName: string;
     senderType?: string;
+    agentPageId?: string;
     commandExecution?: ThreadCommandExecution[] | ThreadCommandExecution;
   } | null;
   editedAt?: string | Date | null;
@@ -199,6 +202,7 @@ const normalizeReply = (raw: RawReply): ThreadReply => ({
   reactions: raw.reactions ?? [],
   aiSenderName: raw.aiMeta?.senderName ?? null,
   aiSenderType: raw.aiMeta?.senderType ?? null,
+  aiAgentPageId: raw.aiMeta?.agentPageId ?? null,
   editedAt: raw.editedAt ? new Date(raw.editedAt).toISOString() : null,
   commandExecution: raw.aiMeta?.commandExecution
     ? (normalizeCommandExecutionList(raw.aiMeta.commandExecution) as ThreadCommandExecution[])
@@ -805,10 +809,14 @@ export function ThreadPanel({
                 className="group/msg relative flex items-start gap-3"
                 data-testid="thread-reply"
               >
-                <Avatar className="h-8 w-8 shrink-0">
-                  {author.image && <AvatarImage src={author.image} />}
-                  <AvatarFallback>{initial}</AvatarFallback>
-                </Avatar>
+                {reply.aiSenderType === 'agent' && reply.aiAgentPageId ? (
+                  <AgentOrb agentId={reply.aiAgentPageId} size="glyph" className="h-8 w-8 shrink-0" />
+                ) : (
+                  <Avatar className="h-8 w-8 shrink-0">
+                    {author.image && <AvatarImage src={author.image} />}
+                    <AvatarFallback>{initial}</AvatarFallback>
+                  </Avatar>
+                )}
                 <div className={cn("min-w-0 flex-1", "[@media(hover:none)]:pr-28 touch:pr-28")}>
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-semibold">{author.name}</span>

@@ -114,6 +114,7 @@ export const SearchResultsRenderer: React.FC<SearchResultsRendererProps> = memo(
               <div className="flex items-center gap-2">
                 <PageTypeIcon
                   type={(result.type || 'DOCUMENT') as PageType}
+                  pageId={result.pageId}
                   className="h-4 w-4 text-muted-foreground shrink-0"
                 />
                 <span className="text-sm font-medium truncate flex-1">

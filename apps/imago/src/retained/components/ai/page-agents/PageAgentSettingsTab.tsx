@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useImperativeHandle, forwardRef, useCallback, useMemo, useRef, useId } from 'react';
+import { AgentAppearanceSection } from '@/ui/settings/agent-appearance/agent-appearance-section';
 import { Button } from '@/retained/components/ui/button';
 import { Badge } from '@/retained/components/ui/badge';
 import { Textarea } from '@/retained/components/ui/textarea';
@@ -640,6 +641,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
 
             {activeCategory === 'behavior' && (
               <>
+        {/* The agent's orb and its color (Imago maintained edit). */}
+        <AgentAppearanceSection agentId={pageId} />
         {/* API Model ID */}
         <ApiModelIdCard pageId={pageId} />
 

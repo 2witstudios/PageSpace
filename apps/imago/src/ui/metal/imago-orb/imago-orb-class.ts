@@ -1,11 +1,12 @@
+import type { AgentOrbColor } from '@pagespace/lib/agents/orb-color';
 import { cn } from '../../cn';
 
 /**
  * Where Imago's orb is drawn (docs/imago/liquid-metal-engine.md "Where Imago appears"): the
- * empty chat's hero, a post's author, the rail's Chat tile, the chat head's tile, a picker row, and the
- * glyph it takes in lists, tabs and the Ask buttons.
+ * empty chat's hero, a post's author, the rail's Chat tile, the chat head's tile, a picker row, the
+ * glyph it takes in lists, tabs and the Ask buttons, and an agent's face among people's.
  */
-export type OrbSize = 'hero' | 'avatar' | 'rail' | 'tile' | 'row' | 'glyph';
+export type OrbSize = 'hero' | 'avatar' | 'rail' | 'tile' | 'row' | 'glyph' | 'face';
 
 const sizes: Readonly<Record<OrbSize, string>> = {
   hero: 'size-orb-hero',
@@ -16,10 +17,15 @@ const sizes: Readonly<Record<OrbSize, string>> = {
   /** Overhangs its slot: laid out as a 30px agent tile, drawn larger. */
   row: 'size-orb-row -m-orb-row-overhang',
   glyph: 'size-orb-glyph',
+  /** An agent's avatar: overhangs the round face it is clipped to, so the ball fills it. */
+  face: 'size-orb-face',
 };
 
 /** What the orb sits on, when that is not the page: the engine lights it for that surface. */
 export type OrbSurface = 'dark';
+
+/** What the metal is: Imago's silver, an agent's colour, or an agent's colour still loading. */
+export type OrbTint = AgentOrbColor | 'silver' | 'pending';
 
 export const orbSizes = Object.keys(sizes) as readonly OrbSize[];
 

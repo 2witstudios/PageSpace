@@ -3,7 +3,9 @@
 import { isAssistantDefaultUnavailable } from '@pagespace/lib/drive-envs/env-contract';
 
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
-import { Bot, Boxes, Laptop, Plus, SquareTerminal, Zap } from 'lucide-react';
+import { Boxes, Laptop, Plus, SquareTerminal, Zap } from 'lucide-react';
+import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
+import { AgentOrb } from '@/ui/metal/agent-orb/agent-orb';
 import { toast } from 'sonner';
 import { useImagoAgents } from '@/ui/chat/use-chat-data/use-chat-data';
 import { imagoPageIdOf } from '@/ui/chat/chat-agents/chat-agents';
@@ -917,7 +919,7 @@ function SpawnSessionPalette({
                 disabled={spawning}
                 onSelect={() => onPickTarget({ kind: 'assistant', agentPageId: null, label: 'Global Assistant' })}
               >
-                <Bot className="size-3.5" aria-hidden="true" />
+                <ImagoOrb size="glyph" className="size-4" />
                 <span className="truncate">Global Assistant</span>
               </CommandItem>
               {agents.map((agent) => (
@@ -927,7 +929,7 @@ function SpawnSessionPalette({
                   disabled={spawning}
                   onSelect={() => onPickTarget({ kind: 'agent', agentPageId: agent.id, label: agent.title ?? 'Agent' })}
                 >
-                  <Bot className="size-3.5" aria-hidden="true" />
+                  <AgentOrb agentId={agent.id} size="glyph" className="size-4" />
                   <span className="truncate">{agent.title ?? 'Agent'}</span>
                 </CommandItem>
               ))}

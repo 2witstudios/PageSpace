@@ -18,7 +18,8 @@ import { RetainedSurface } from './retained-provider';
 import { useImagoPageId } from '@/ui/chat/use-chat-data/use-chat-data';
 import { carryDraftMcpChoice, useDesktopMcp } from '@/lib/native/desktop/desktop-mcp';
 import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
-import { ImagoThread } from '@/ui/metal/imago-thread';
+import { AgentOrb } from '@/ui/metal/agent-orb/agent-orb';
+import { AgentThread } from '@/ui/metal/imago-thread';
 import { useImagoPhase } from './imago-phase';
 import { useApiClient } from '@/api/swr-provider';
 import { createConversation } from '@/ui/chat/chat-api/chat-api';
@@ -34,11 +35,11 @@ import { ChatColumnProvider, useChatColumnClass } from '@/retained/components/ai
 import { cn } from '@/retained/lib/utils';
 
 /** Classic's Home line and suggestions for a new, empty conversation; picking one fills the composer. */
-function HomeWelcome({ imago, onSelect }: { imago: boolean; onSelect: (text: string) => void }) {
+function HomeWelcome({ imago, agentId, onSelect }: { imago: boolean; agentId: string | null; onSelect: (text: string) => void }) {
   const { line } = useHomeSignals();
   const column = useChatColumnClass();
   const welcome = <>
-    {imago && <ImagoOrb size="hero" live label="Imago" />}
+    {imago ? <ImagoOrb size="hero" live label="Imago" /> : agentId !== null && <AgentOrb agentId={agentId} size="hero" live />}
     <HomeLine line={line} />
     <HomeSuggestions suggestions={line.suggestions} onSelect={onSelect} />
   </>;
@@ -70,8 +71,8 @@ type RetainedChatProps = {
 );
 
 /**
- * One chat host for Imago and any agent page. In Imago's own chat its orb stands in for the
- * spinner, and the chat is marked so the orb listens while the viewer types to it.
+ * One chat host for Imago and any agent page. The agent's orb stands in for the spinner, and
+ * Imago's own chat is marked so the orb listens while the viewer types to it.
  */
 export function RetainedChat(props: RetainedChatProps) {
   // The agent and conversation actually shown: a shared selection overrides the props, as in the host.
@@ -81,11 +82,11 @@ export function RetainedChat(props: RetainedChatProps) {
   const imagoPageId = useImagoPageId();
   const imago = imagoPageId !== null && shownAgentId === imagoPageId;
   useImagoPhase(imago ? (selection?.conversationId ?? props.conversationId) : null);
-  return <ImagoThread value={imago}>
+  return <AgentThread value={shownAgentId}>
     <ChatColumnProvider value={props.column ?? ''}>
       <div className="contents" {...(imago ? { 'data-imago-chat': '' } : {})}><RetainedChatHost {...props} imago={imago} /></div>
     </ChatColumnProvider>
-  </ImagoThread>;
+  </AgentThread>;
 }
 
 function RetainedChatHost({ agentId, name, conversationId, resolving, placeholder, aboveComposer, ownsCreditsAlert, home, isolated, onConversationCreated, imago, column = '' }: RetainedChatProps & { imago: boolean }) {
@@ -178,7 +179,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
   if (!page || (resolving && !selection && !shownId)) return renderLoadingState('Opening chat…');
   if (!shownId) return <RetainedSurface><div className="@container flex h-full min-w-0 min-h-0 flex-col">
     <div className="min-h-0 min-w-0 flex-1 overflow-hidden flex flex-col">{home
-      ? <HomeWelcome imago={imago} onSelect={setInput} />
+      ? <HomeWelcome imago={imago} agentId={selectedAgentId} onSelect={setInput} />
       : <ChatMessagesArea messages={[]} isLoading={false} isStreaming={false} />}</div>
     {home && <OnboardingGate />}
     {creationError && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>Could not open this chat. Try sending again.</p>}

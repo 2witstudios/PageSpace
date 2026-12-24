@@ -14,7 +14,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
-import { Bot, Loader2, Search, TerminalSquare } from 'lucide-react';
+import { Loader2, Search, TerminalSquare } from 'lucide-react';
+import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
+import { AgentOrb } from '@/ui/metal/agent-orb/agent-orb';
 import useSWR from 'swr';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { isPaneablePageType } from '@pagespace/lib/content/page-types.config';
@@ -190,7 +192,7 @@ export default function PanePicker({
             onClick={() => onPickAgent(null)}
             data-testid="pick-global-assistant"
           >
-            <Bot className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <ImagoOrb size="glyph" className="size-4 shrink-0" />
             Global Assistant
           </Button>
         )}
@@ -239,7 +241,7 @@ export default function PanePicker({
               onClick={() => onPickAgent(agent.id)}
               data-testid={`pick-agent-${agent.id}`}
             >
-              <Bot className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <AgentOrb agentId={agent.id} size="glyph" className="size-4 shrink-0" />
               <span className="truncate">{agent.title}</span>
               {agent.driveName && (
                 <span className="ml-auto shrink-0 truncate text-xs text-muted-foreground">{agent.driveName}</span>
@@ -505,6 +507,7 @@ function PagesSection({
           >
             <PageTypeIcon
               type={page.data?.pageType ?? PageType.DOCUMENT}
+              pageId={page.id}
               className="size-3.5 shrink-0 text-muted-foreground"
             />
             <span className="truncate">{page.label}</span>

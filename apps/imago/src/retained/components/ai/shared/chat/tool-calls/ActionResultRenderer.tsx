@@ -157,6 +157,7 @@ export const ActionResultRenderer: React.FC<ActionResultRendererProps> = memo(fu
                   {pageType && (
                     <PageTypeIcon
                       type={pageType as PageType}
+                      pageId={pageId}
                       className="h-4 w-4 text-muted-foreground shrink-0"
                     />
                   )}

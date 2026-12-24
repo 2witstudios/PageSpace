@@ -20,6 +20,7 @@ import { MessageDropZone } from './MessageDropZone';
 import { MessageReactions, type Reaction } from '@/retained/components/shared/MessageReactions';
 import { MessageHoverToolbar } from '@/retained/components/shared/MessageHoverToolbar';
 import { Alert, AlertDescription } from '@/retained/components/ui/alert';
+import { AgentOrb } from '@/ui/metal/agent-orb/agent-orb';
 import { Lock, Check, X, MessageSquareText, Webhook } from 'lucide-react';
 import { PageWebhooksDialog } from '@/retained/components/shared/PageWebhooksDialog';
 import { MessageAttachments } from '@/retained/components/shared/MessageAttachments';
@@ -706,10 +707,14 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       : m.user?.name?.[0];
     return (
       <div className="flex items-start gap-3">
-        <Avatar className="shrink-0">
-          {!isAi && <AvatarImage src={m.user?.image || ''} />}
-          <AvatarFallback>{avatarFallback}</AvatarFallback>
-        </Avatar>
+        {m.aiMeta?.senderType === 'agent' && m.aiMeta.agentPageId ? (
+          <AgentOrb agentId={m.aiMeta.agentPageId} size="glyph" className="size-8 shrink-0" />
+        ) : (
+          <Avatar className="shrink-0">
+            {!isAi && <AvatarImage src={m.user?.image || ''} />}
+            <AvatarFallback>{avatarFallback}</AvatarFallback>
+          </Avatar>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-sm">{displayName}</span>
@@ -863,7 +868,10 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
                             currentFindMsgId === m.id && 'find-highlight-current',
                           )}
                         >
-                            {isFirst ? (
+                            {isFirst && m.aiMeta?.senderType === 'agent' && m.aiMeta.agentPageId ? (
+                              // An agent posts as its orb (Imago maintained edit).
+                              <AgentOrb agentId={m.aiMeta.agentPageId} size="glyph" className="size-8 shrink-0" />
+                            ) : isFirst ? (
                               <Avatar className="shrink-0">
                                   {!isAi && <AvatarImage src={m.user?.image || ''} />}
                                   <AvatarFallback>{avatarFallback}</AvatarFallback>

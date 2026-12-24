@@ -279,7 +279,7 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
           ) : (
             <span className="size-5 shrink-0" aria-hidden="true" />
           )}
-          <PageTypeIcon type={page.type as PageType} className="size-4 shrink-0" />
+          <PageTypeIcon type={page.type as PageType} pageId={page.id} className="size-4 shrink-0" />
           <span className="truncate">{page.title}</span>
         </div>
         {checkboxCell(page, 'canView', 'View', false)}

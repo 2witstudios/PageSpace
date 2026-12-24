@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ImagoOrb } from '../../metal/imago-orb/imago-orb';
+import { AgentOrb } from '../../metal/agent-orb/agent-orb';
 import { Fragment, type DragEvent, type ReactNode } from 'react';
 import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
 import type { RowBehaviour } from './use-page-rows';
@@ -59,8 +59,6 @@ export type BrowserRow = {
   readonly href: string;
   /** Drawn but not yet a page the server lists: no link. */
   readonly pending: boolean;
-  /** Imago's own page: its orb in place of the type icon. */
-  readonly imago?: true;
   /** A folder the dragged pages would drop into. */
   readonly dropTarget: boolean;
   /** The row's keys and its drag and drop (usePageRows). */
@@ -114,7 +112,7 @@ const COLUMNS: readonly { readonly key: SortKey; readonly label: string; readonl
 const iconOf = (pageType: PageTypeValue): { readonly icon: IconName; readonly hue: string } => pageTypeIcons[pageType];
 
 const pageIcon = (row: BrowserRow, size: number): ReactNode => {
-  if (row.imago) return <ImagoOrb size={size > 30 ? 'row' : 'glyph'} />;
+  if (row.pageType === 'AI_CHAT' && !row.pending) return <AgentOrb agentId={row.id} size={size > 30 ? 'row' : 'glyph'} />;
   const { icon, hue } = iconOf(row.pageType);
   return <Icon name={icon} size={size} className={`${hue} shrink-0`} />;
 };

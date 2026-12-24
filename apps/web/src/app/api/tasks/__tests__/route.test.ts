@@ -185,6 +185,7 @@ const createPageFixture = (overrides: Partial<{
   createdBy: null,
   enabledSkills: null,
   pinnedSkills: [],
+  orbColor: null,
 });
 
 const createTaskListFixture = (overrides: Partial<{

@@ -28,11 +28,13 @@ export const budgetFor = ({ coarse }: { readonly coarse: boolean }): MetalBudget
 export type Pace = 'active' | 'idle' | 'stopped';
 
 /** Thinking and speaking carry the agent's state, so they never slow down. */
+export const isBusy = (mood: MetalMood): boolean => mood === 'thinking' || mood === 'speaking';
+
 export const paceFor = (
   budget: MetalBudget,
   { now, lastInput, mood }: { readonly now: number; readonly lastInput: number; readonly mood: MetalMood },
 ): Pace => {
-  if (mood === 'thinking' || mood === 'speaking') return 'active';
+  if (isBusy(mood)) return 'active';
   const quiet = now - lastInput;
   return quiet < budget.idleAfter ? 'active' : quiet < budget.stopAfter ? 'idle' : 'stopped';
 };

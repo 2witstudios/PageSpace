@@ -83,7 +83,7 @@ describe('initialsOf', () => {
 });
 
 describe('AssigneeAvatars', () => {
-  test('draws people with initials and agents as named squares, capped at three', () => {
+  test('draws people with initials and agents as their named orbs, capped at three', () => {
     const container = mount(
       createElement(AssigneeAvatars, {
         task: {
@@ -97,12 +97,12 @@ describe('AssigneeAvatars', () => {
       }),
     );
     const shown = [...container.querySelectorAll('[title]')].map((node) => node.getAttribute('title'));
-    const agentSquares = container.querySelectorAll('.rounded-md').length;
+    const agentOrbs = [...container.querySelectorAll('[data-imago-orb]')].map((node) => node.parentElement?.getAttribute('title'));
     assert({
       given: 'four assignees on a card',
-      should: 'show the first three, with the agent drawn as a square',
-      actual: { shown, agentSquares },
-      expected: { shown: ['Dana Whitfield', 'Launch Agent', 'Sam Okafor'], agentSquares: 1 },
+      should: 'show the first three, with the agent drawn as its orb',
+      actual: { shown, agentOrbs },
+      expected: { shown: ['Dana Whitfield', 'Launch Agent', 'Sam Okafor'], agentOrbs: ['Launch Agent'] },
     });
   });
 });

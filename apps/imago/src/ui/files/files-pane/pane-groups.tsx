@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useSidebarControl } from '../../frame/list-pane/sidebar-controls';
 import type { PageTypeValue } from '@pagespace/lib/utils/enums';
-import { renderPageIcon } from '../../metal/page-icon';
+import { agentIdOf, renderPageIcon } from '../../metal/page-icon';
 import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
 import { cn } from '../../cn';
 import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
@@ -48,8 +48,6 @@ export type PaneRowProps = {
   readonly current: boolean;
   /** The age beside a recent (now, 1h); none for a favorite. */
   readonly meta?: string;
-  /** Imago's own page: its orb in place of the type icon. */
-  readonly imago?: boolean;
   /** A phone row: 44px tall. */
   readonly roomy?: boolean;
 };
@@ -58,14 +56,14 @@ export type PaneRowProps = {
  * A favorite or recent: its link opens the page, and its ⋯ (or a right-click, long-press,
  * Shift+F10, the menu key) the page head's full action set (IMX-6.3).
  */
-export function PaneRow({ driveId, pageId, href, title, type, current, meta, imago = false, roomy = false }: PaneRowProps) {
+export function PaneRow({ driveId, pageId, href, title, type, current, meta, roomy = false }: PaneRowProps) {
   const look = pageTypeIcons[type];
   const name = type === 'CHANNEL' ? `#${title}` : title;
   return (
     <ObjectMenuRow className={paneRowClass(current, roomy)}>
       <Link href={href} prefetch={true} className={paneRowLinkClass} aria-current={current ? 'page' : undefined}>
         <span className={look.hue} aria-hidden="true">
-          {renderPageIcon({ icon: look.icon, size: 15, imago })}
+          {renderPageIcon({ icon: look.icon, size: 15, agentId: agentIdOf({ id: pageId, type }) })}
         </span>
         <span className="min-w-0 flex-1 truncate">{name}</span>
         {meta === undefined ? null : <span className="text-xs text-ink-faint">{meta}</span>}

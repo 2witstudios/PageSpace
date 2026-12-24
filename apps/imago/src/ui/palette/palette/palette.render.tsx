@@ -1,7 +1,7 @@
 import type { KeyboardEvent, ReactNode, Ref } from 'react';
 import { Search } from 'lucide-react';
 import { Icon } from '../../components/icon/icon';
-import { ImagoOrb } from '../../metal/imago-orb/imago-orb';
+import { AgentOrb } from '../../metal/agent-orb/agent-orb';
 import type { IconName } from '../../components/icon/icon-names';
 import { matchParts } from '../palette-match/palette-match';
 import type { PaletteUser } from '../palette-search/palette-search';
@@ -36,7 +36,7 @@ export type PaletteRow = {
   readonly title: string;
   readonly icon: IconName;
   /** Imago's own page: its orb in place of the type icon. */
-  readonly imago?: true;
+  readonly agentId?: string | undefined;
   /** The drive's name, shown while searching every drive; null otherwise or when it is not listed. */
   readonly driveName: string | null;
 };
@@ -199,7 +199,7 @@ export function renderPalette(props: PaletteRenderProps): ReactNode {
               {rows.map((row, index) => (
                 <div key={row.id} {...optionProps(index)}>
                   <span className={paletteTileClass(index === highlighted)}>
-                    {row.imago ? <ImagoOrb size="glyph" /> : <Icon name={row.icon} />}
+                    {row.agentId === undefined ? <Icon name={row.icon} /> : <AgentOrb agentId={row.agentId} size="glyph" />}
                   </span>
                   <span className={paletteTextClass}>
                     <span className={paletteTitleClass}>{renderTitle(row.title, query)}</span>

@@ -20,12 +20,17 @@ export const phaseOf = (
   return pending.has(conversationId) ? 'thinking' : null;
 };
 
-/** Reports the turn in Imago's shown conversation to the shell, for its orb; null when not Imago's. */
-export function useImagoPhase(conversationId: string | null): void {
+/** Where the turn in a conversation is; null while none is under way. */
+export function useChatPhase(conversationId: string | null): StreamingPhase | null {
   const pending = useEditingStore(state => state.pendingSends);
   const own = usePendingStreamsStore(state => [...state.streams.values()].filter(stream => stream.isOwn)
     .map(stream => stream.conversationId).sort().join(','));
-  const phase = phaseOf(conversationId, pending, own === '' ? [] : own.split(','));
+  return phaseOf(conversationId, pending, own === '' ? [] : own.split(','));
+}
+
+/** Reports the turn in Imago's shown conversation to the shell, for its orb; null when not Imago's. */
+export function useImagoPhase(conversationId: string | null): void {
+  const phase = useChatPhase(conversationId);
   // Only Imago's chat writes the phase, so another agent's chat mounting never clears it.
   const active = conversationId !== null;
   useEffect(() => {

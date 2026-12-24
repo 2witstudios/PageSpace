@@ -9,6 +9,8 @@ import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 
+import { AgentOrb } from '@/ui/metal/agent-orb/agent-orb';
+import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
 import { fetchWithAuth, post, ApiRequestError } from '@/retained/lib/auth/auth-fetch';
 import { useAgentSurfaceStore } from '@/retained/stores/agents/useAgentSurfaceStore';
 import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
@@ -268,6 +270,8 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
                 {claimingId === row.conversationId && (
                   <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden="true" />
                 )}
+                {/* Who the conversation is with, as its orb (Imago maintained edit). */}
+                {row.agentPageId === null ? <ImagoOrb size="glyph" className="size-4 shrink-0" /> : <AgentOrb agentId={row.agentPageId} size="glyph" className="size-4 shrink-0" />}
                 <span className="truncate">{rowLabel(row)}</span>
               </span>
               <span className="shrink-0 text-xs text-muted-foreground">

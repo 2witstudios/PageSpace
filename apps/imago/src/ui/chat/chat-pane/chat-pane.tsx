@@ -13,6 +13,7 @@ import { focusComposerAtEnd } from './focus-composer';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useRetainedChatSelection } from '@/retained-adapters/session-selection';
 import { RetainedChat } from '@/retained-adapters/retained-chat';
+import { useChatPhase } from '@/retained-adapters/imago-phase';
 import { ApiError } from '@/api/errors';
 import { useUiState } from '@/ui/store/store';
 import type { UiState } from '@/ui/store/state';
@@ -122,6 +123,7 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
   const { tree } = usePageTree(stage.driveId ?? undefined);
   const folderTitle = (pageId: string) => findNodeAndParent(tree, pageId)?.node.title;
   const resolving = !chatNew && chosen === null && conversations === undefined && conversationsError === undefined;
+  const agentPhase = useChatPhase(retainedSelection?.conversationId ?? conversationId);
   const context = chatContextFor(stage, { drive: driveName, object: objectNameOf(stage, trail) });
   const headerAgent = retainedSelection ? {
     id: retainedSelection.agentId ?? 'retained-global-assistant',
@@ -164,6 +166,7 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
     picker: (
       <AgentPicker
         agentName={headerAgent?.title ?? agentName}
+        phase={agentPhase}
         imago={headerAgent === null || retainedSelection?.agentId === null}
         agents={agentMenu({ builtins: agents, driveAgents, driveName, selected: retainedSelection?.agentId === null ? null : headerAgent, folderTitle })}
         selectAgent={(value) => {

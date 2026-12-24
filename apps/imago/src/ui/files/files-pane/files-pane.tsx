@@ -1,6 +1,5 @@
 'use client';
 
-import { useImagoPageId } from '../../chat/use-chat-data/use-chat-data';
 import { useEffect, type ReactNode } from 'react';
 import { ListPane } from '../../frame/list-pane/list-pane';
 import { useSidebarControl } from '../../frame/list-pane/sidebar-controls';
@@ -60,7 +59,6 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
   const favorites = useFavorites(driveId);
   const recents = useRecents(driveId, 3);
   const driveName = (id: string): string | undefined => driveNames?.get(id);
-  const imagoPageId = useImagoPageId();
   const now = new Date();
   const canCreate = drives.find((drive) => drive.id === createDriveId)?.canCreatePages === true;
   const actions = renderNewPageButton({ create: (anchor) => useUIStore.getState().openQuickCreate(null, anchor), disabled: !canCreate });
@@ -79,7 +77,7 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
       {favorites.length === 0 ? null : (
         <PaneGroup label="Favorites" stateKey={`${controlsKey}:Favorites`}>
           {favorites.map((page) => (
-            <PaneRow key={page.id} driveId={page.driveId} pageId={page.id} href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)} title={page.title} type={page.type} current={page.id === selectedPageId} imago={page.id === imagoPageId} meta={driveName(page.driveId)} roomy={roomy} />
+            <PaneRow key={page.id} driveId={page.driveId} pageId={page.id} href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)} title={page.title} type={page.type} current={page.id === selectedPageId} meta={driveName(page.driveId)} roomy={roomy} />
           ))}
         </PaneGroup>
       )}
@@ -94,7 +92,6 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
               title={page.title}
               type={page.type}
               current={page.id === selectedPageId}
-              imago={page.id === imagoPageId}
               meta={[driveName(page.driveId), ageLabel(page.viewedAt, now)].filter(Boolean).join(' · ')}
               roomy={roomy}
             />

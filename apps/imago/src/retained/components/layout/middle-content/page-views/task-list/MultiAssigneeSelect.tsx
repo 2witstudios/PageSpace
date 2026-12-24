@@ -19,7 +19,8 @@ import {
   CommandSeparator,
 } from '@/retained/components/ui/command';
 import { Button } from '@/retained/components/ui/button';
-import { User, Check, Bot } from 'lucide-react';
+import { User, Check } from 'lucide-react';
+import { AgentOrb } from '@/ui/metal/agent-orb/agent-orb';
 import { cn } from '@/retained/lib/utils';
 import type { TaskAssigneeData } from './task-list-types';
 import { AgentBadge } from '@/retained/components/shared/AgentBadge';
@@ -133,8 +134,8 @@ export function MultiAssigneeSelect({
                   </Avatar>
                 ))}
                 {agentAssignees.slice(0, 3 - userAssignees.length).map(agent => (
-                  <div key={agent.id} className="h-5 w-5 rounded-md bg-primary/10 flex items-center justify-center border-2 border-background">
-                    <Bot className="h-3 w-3 text-primary" />
+                  <div key={agent.id} className="h-5 w-5 rounded-full bg-muted flex items-center justify-center overflow-hidden border-2 border-background">
+                    <AgentOrb agentId={agent.id} size="face" />
                   </div>
                 ))}
               </div>
@@ -217,9 +218,7 @@ export function MultiAssigneeSelect({
                         value={`agent-${agent.name}`}
                         onSelect={() => handleToggle(agent)}
                       >
-                        <div className="mr-2 h-5 w-5 rounded-md bg-primary/10 flex items-center justify-center">
-                          <Bot className="h-3 w-3 text-primary" />
-                        </div>
+                        <AgentOrb agentId={agent.id} size="glyph" className="mr-2 h-5 w-5" />
                         <span className="truncate">{agent.name}</span>
                         {isSelected && <Check className="ml-auto h-4 w-4" />}
                       </CommandItem>

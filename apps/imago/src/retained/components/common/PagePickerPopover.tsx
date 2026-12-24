@@ -129,7 +129,7 @@ export function PagePickerPopover({
             )}
           >
             <span className="flex min-w-0 items-center gap-2">
-              {pageType && <PageTypeIcon type={pageType} className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+              {pageType && <PageTypeIcon type={pageType} pageId={value ?? undefined} className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
               {value ? (
                 <SelectedPageLabel pageId={value} />
               ) : (
@@ -164,6 +164,7 @@ export function PagePickerPopover({
                       ) : (
                         <PageTypeIcon
                           type={page.data?.pageType ?? PageType.DOCUMENT}
+                          pageId={page.id}
                           className="mr-2 h-3.5 w-3.5 text-muted-foreground shrink-0"
                         />
                       )}

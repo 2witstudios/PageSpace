@@ -13,7 +13,7 @@ import { useHotkeyStore } from '@/retained/stores/useHotkeyStore';
 
 /** What the palette asked the server for its search; Imago's id, read for its orb, is not part of it. */
 const searches = (web: ReturnType<typeof fakeWeb>): string[] =>
-  web.requests.map((request) => request.url).filter((url) => url !== '/api/user/builtin-agents');
+  web.requests.map((request) => request.url).filter((url) => url !== '/api/user/builtin-agents' && url !== '/api/ai/page-agents/orb-colors');
 
 const router = vi.hoisted(() => ({ pushed: [] as string[] }));
 vi.mock('next/navigation', () => ({

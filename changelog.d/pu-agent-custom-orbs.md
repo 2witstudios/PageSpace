@@ -1,0 +1,2 @@
+- **Every agent has its own orb.** In Imago, your agents now appear as the same liquid-metal orb as Imago instead of a robot or chat icon: in the sidebar, conversations, tabs, search, pickers, task assignees and channel posts.
+  - **Pick its color.** Open an agent's settings and choose a color under **Appearance**. Until you do, each agent keeps an automatic color of its own. Silver is only ever Imago.

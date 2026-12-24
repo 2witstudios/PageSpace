@@ -195,6 +195,7 @@
   --spacing-orb-row: 44px;
   --spacing-orb-row-overhang: 7px;
   --spacing-orb-glyph: 16px;
+  --spacing-orb-face: 150%;
   --spacing-agent-picker: 340px;
   --spacing-spend-strip: 28px;
   /* Imago on the ground centres its thread and composer (C-Files-Doc asd-wide). */

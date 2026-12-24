@@ -5,7 +5,7 @@ import { assert } from 'riteway/vitest';
 import { click, mount, press, unmountAll } from '../../test-support/dom';
 import { agentMenu } from '../chat-agents/chat-agents';
 import { AgentPicker, type AgentPickerProps } from './agent-picker';
-import { agentTileClass, pickerRowClass, pickerTriggerClass } from './agent-picker-class';
+import { pickerRowClass, pickerTriggerClass } from './agent-picker-class';
 import { imagoOrbClass } from '../../metal/imago-orb/imago-orb-class';
 
 afterEach(unmountAll);
@@ -72,7 +72,7 @@ describe('AgentPicker', () => {
     const dialog = container.querySelector('[role="dialog"]');
     assert({
       given: 'the trigger pressed',
-      should: 'open a "Choose agent" dialog headed "Talk to", Imago first and Active, then "Agents in Studio" with model · folder',
+      should: 'open a "Choose agent" dialog headed "Talk to", every agent with its orb, Imago first and Active, then "Agents in Studio" with model · folder',
       actual: [
         details(container)?.open,
         dialog?.getAttribute('aria-label'),
@@ -84,7 +84,7 @@ describe('AgentPicker', () => {
           row.getAttribute('aria-checked'),
           row.lastElementChild?.textContent === 'Active',
           row.className,
-          row.firstElementChild?.className,
+          row.firstElementChild?.getAttribute('data-imago-orb'),
         ]),
         [...container.querySelectorAll('[role="radiogroup"] > div > div:not([role])')].map((label) => label.textContent),
       ],
@@ -94,8 +94,8 @@ describe('AgentPicker', () => {
         'Talk to',
         'Agent',
         [
-          ['Imago', 'Global · your chosen model', 'true', true, pickerRowClass(true, false), imagoOrbClass('row', true)],
-          ['Launch Agent', 'claude-sonnet-5-5 · Launch', 'false', false, pickerRowClass(false, false), agentTileClass(false, 'row')],
+          ['Imago', 'Global · your chosen model', 'true', true, pickerRowClass(true, false), 'row'],
+          ['Launch Agent', 'claude-sonnet-5-5 · Launch', 'false', false, pickerRowClass(false, false), 'row'],
         ],
         ['Agents in Studio'],
       ],

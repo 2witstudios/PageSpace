@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { AgentOrb } from '@/ui/metal/agent-orb/agent-orb';
+import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
 import { ChevronDown, Loader2 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -121,6 +123,7 @@ export function AISelector({
             )}
             aria-current={!selectedAgent ? 'true' : undefined}
           >
+            <ImagoOrb size="glyph" className="size-4 shrink-0" />
             <span className="font-medium">Global Assistant</span>
             {!selectedAgent && (
               <span className="ml-auto text-xs text-muted-foreground">Active</span>
@@ -156,6 +159,7 @@ export function AISelector({
                       )}
                       aria-current={isSelected ? 'true' : undefined}
                     >
+                      <AgentOrb agentId={agent.id} size="glyph" className="size-4 shrink-0" />
                       <span className="truncate">{agent.title || 'Unnamed Agent'}</span>
                       {agent.driveName && (
                         <span className="shrink-0 truncate text-xs text-muted-foreground">{agent.driveName}</span>
@@ -192,7 +196,8 @@ export function AISelector({
                           )}
                           aria-current={isSelected ? 'true' : undefined}
                         >
-                          <span className="truncate">{agent.title || 'Unnamed Agent'}</span>
+                          <AgentOrb agentId={agent.id} size="glyph" className="size-4 shrink-0" />
+                      <span className="truncate">{agent.title || 'Unnamed Agent'}</span>
                           {isSelected && (
                             <span className="ml-auto text-xs text-muted-foreground">Active</span>
                           )}

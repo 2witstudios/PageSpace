@@ -46,6 +46,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createId } from '@paralleldrive/cuid2';
+import { AgentOrb } from '@/ui/metal/agent-orb/agent-orb';
+import { ImagoOrb } from '@/ui/metal/imago-orb/imago-orb';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
@@ -1886,6 +1888,8 @@ function ChatPane({
         isActive={isActive}
         identity={
           <div className="flex min-w-0 flex-1 items-center gap-0.5">
+            {/* Who this pane talks to, as its orb (Imago maintained edit). */}
+            {agentPageId === null ? <ImagoOrb size="glyph" className="size-4 shrink-0" /> : <AgentOrb agentId={agentPageId} size="glyph" className="size-4 shrink-0" />}
             {isHostIdentity ? (
               // The host pane cannot leave its agent — the page IS that agent —
               // so a selector here would offer a switch that does not exist.

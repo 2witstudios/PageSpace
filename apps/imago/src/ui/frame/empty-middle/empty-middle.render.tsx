@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ImagoOrb } from '../../metal/imago-orb/imago-orb';
-import { renderPageIcon } from '../../metal/page-icon';
+import { agentIdOf, renderPageIcon } from '../../metal/page-icon';
 import type { ReactNode } from 'react';
 import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
 import type { PageTypeValue } from '@pagespace/lib/utils/enums';
@@ -23,8 +23,6 @@ export type EmptyRecent = {
   readonly type: PageTypeValue;
   readonly href: string;
   readonly age: string;
-  /** Imago's own page: its orb in place of the type icon. */
-  readonly imago?: boolean;
 };
 
 export type EmptyMiddleRenderProps = {
@@ -57,7 +55,7 @@ export function renderEmptyMiddle({ leading, recents, onAskImago }: EmptyMiddleR
               {recents.map((recent) => (
                 <Link key={recent.id} href={recent.href} prefetch={true} className={emptyRowClass}>
                   <span className={pageTypeIcons[recent.type].hue} aria-hidden="true">
-                    {renderPageIcon({ icon: pageTypeIcons[recent.type].icon, size: 15, imago: recent.imago })}
+                    {renderPageIcon({ icon: pageTypeIcons[recent.type].icon, size: 15, agentId: agentIdOf(recent) })}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-left">
                     {recent.type === 'CHANNEL' ? `#${recent.title}` : recent.title}
