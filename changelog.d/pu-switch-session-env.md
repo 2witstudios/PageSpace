@@ -1,0 +1,1 @@
+- When the environment a chat runs in is unavailable, your assistant can now propose moving the chat to another one you can use. You see a card naming it, and nothing moves unless you press Allow. Only that chat moves: your default environment, your other chats, and the files and shells on the old machine stay as they are.

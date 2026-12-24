@@ -11,7 +11,9 @@ import {
 import { Button } from '@/components/ui/button';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { driveEnvsKey } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
+import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
 import { useAskUserAnswerContext } from '../ask-user/AskUserAnswerContext';
+import { followConversationFromConsole } from './follow-moved-conversation';
 
 /**
  * An environment change the assistant proposed, for the person to allow or deny.
@@ -62,10 +64,15 @@ export function EnvironmentChangeCard({ part, tool }: EnvironmentChangeCardProps
   const path = `/api/ai/environment-changes/${encodeURIComponent(toolCallId ?? '')}`;
 
   const finish = useCallback(
-    (outcome: EnvironmentChangeOutcome) => {
+    (outcome: EnvironmentChangeOutcome, follow: ((workspaceId: string) => void) | null) => {
       if (!toolCallId) return;
       if (outcome.outcome === 'allowed') void mutate(driveEnvsKey(outcome.environment.driveId));
+      // Resume first: following the chat to its new workspace unmounts this card.
       answering?.submitAnswers(toolCallId, outcome, tool);
+      if (outcome.outcome === 'allowed' && outcome.workspaceId) {
+        void mutate(isAgentWorkspacesKey);
+        follow?.(outcome.workspaceId);
+      }
     },
     [answering, toolCallId, tool],
   );
@@ -95,11 +102,13 @@ export function EnvironmentChangeCard({ part, tool }: EnvironmentChangeCardProps
 
   const click = async (decision: EnvironmentChangeClick['decision']) => {
     if (!conversationId || busy !== null) return;
-    if (decision === 'allow' && load.kind !== 'open') return;
+    const shown = load.kind === 'open' ? load.view : null;
+    if (decision === 'allow' && (!shown || shown.driveId === null)) return;
     const body: EnvironmentChangeClick =
-      decision === 'allow' && load.kind === 'open'
-        ? { decision, conversationId, shown: { name: load.view.name, driveId: load.view.driveId } }
+      decision === 'allow' && shown && shown.driveId !== null
+        ? { decision, conversationId, shown: { name: shown.name, driveId: shown.driveId, ...(shown.environmentId && { environmentId: shown.environmentId }) } }
         : { decision: 'deny', conversationId };
+    const follow = followConversationFromConsole(conversationId);
     setBusy(decision);
     setFailure(null);
     try {
@@ -107,7 +116,7 @@ export function EnvironmentChangeCard({ part, tool }: EnvironmentChangeCardProps
       const answer = await readBody(response);
       const outcome = response.ok ? outcomeOf(answer.outcome) : null;
       if (outcome) {
-        finish(outcome);
+        finish(outcome, follow);
         return;
       }
       setFailure(answer.error ?? 'Your answer could not be saved. Try again.');

@@ -1,4 +1,4 @@
-import { ASSISTANT_DEFAULT_UNAVAILABLE, type AssistantEnvironmentRecovery } from '@pagespace/lib/drive-envs/env-contract';
+import { ASSISTANT_DEFAULT_UNAVAILABLE, type AssistantEnvironmentRecovery, type ReachableEnvironment } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * `copy_content` — move bytes the agent ALREADY has, without re-emitting them.
  *
@@ -99,6 +99,7 @@ type DepFailure = AtEnvironment & {
   error: string;
   reason?: string;
   recovery?: AssistantEnvironmentRecovery;
+  reachableEnvironments?: readonly ReachableEnvironment[];
   retryAfter?: number;
   /** `local_approval_required` only: what `request_env_approval` takes. */
   challengeId?: string;
@@ -445,6 +446,11 @@ function at({ environment }: AtEnvironment): AtEnvironment {
 }
 
 function refuseSandbox(error: string, failure: DepFailure): Refusal {
+  // The conversation's own machine is unavailable: say why and where it could move, as bash does.
+  if (failure.reachableEnvironments) {
+    const { reason, recovery, reachableEnvironments } = failure;
+    return refuse(recovery ? failure.error : error, failure.error, { ...(reason && { reason }), ...(recovery && { recovery }), reachableEnvironments, ...at(failure) });
+  }
   if (failure.reason === ASSISTANT_DEFAULT_UNAVAILABLE && failure.recovery) {
     return refuse(failure.error, failure.error, { reason: failure.reason, recovery: failure.recovery });
   }

@@ -4,8 +4,9 @@ import { drives } from '@pagespace/db/schema/core';
 import { globalAssistantConfig } from '@pagespace/db/schema/integrations';
 import { environmentsDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
+import type { ReachableEnvironment } from '@pagespace/lib/drive-envs/env-contract';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
-import { resolveAssistantEnvironment } from './assistant-environment-policy';
+import { listGlobalAssistantEnvironments, resolveAssistantEnvironment } from './assistant-environment-policy';
 import { gateLocalEnvBind, getDriveEnvStore } from './drive-envs-runtime';
 
 export async function readAssistantEnvironmentDefault(userId: string): Promise<string | null> {
@@ -44,3 +45,21 @@ export async function resolveEligibleAssistantDefault(
   }
   return env;
 }
+
+/**
+ * The environments a conversation could be moved to right now: the ones its
+ * assistant can reach, less any a session could not be placed in (paused, a
+ * trashed drive, an org that turned environments off). What the assistant is
+ * told when the conversation's own is unavailable.
+ */
+export async function listSwitchableEnvironments(
+  actor: AccessActor,
+  origin: Parameters<typeof resolveAssistantEnvironment>[2] = {},
+): Promise<ReachableEnvironment[]> {
+  const reachable = await listGlobalAssistantEnvironments(actor, origin);
+  const eligible = await Promise.all(reachable.map((env) => resolveEligibleAssistantDefault(actor, env.id, origin)));
+  return eligible.flatMap((env) => (env ? [{ id: env.id, label: env.label, substrate: env.substrate }] : []));
+}
+
+/** The next step for the assistant, said only when there is somewhere to go. */
+export const SWITCH_ENVIRONMENT_HINT = ' You can also propose moving this conversation to one of reachableEnvironments with switch_environment.';
