@@ -271,7 +271,7 @@ export function DocumentView({ driveId, page }: DocumentViewProps): ReactNode {
   }, [editor, saver, page.id]);
 
   // Someone else signed in: what is waiting is not theirs, and a save now would go out as them.
-  useEffect(() => onPagePersonChange(() => saver.adopt(saver.contentRevision())), [saver]);
+  useEffect(() => onPagePersonChange(saver.end), [saver]);
 
   // Leaving the tab saves too; closing it with text the server lacks asks first.
   useEffect(() => {

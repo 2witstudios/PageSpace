@@ -30,7 +30,8 @@ export const useDraft = (contextKey: string) => {
   // an edit is stale and must not put sent text back.
   const editsRef = useRef(0);
   // While an edit has not gone out to the owner's account: what the field held before the first such edit.
-  const unsentRef = useRef<{ before: string } | null>(null);
+  // `stored`: it is from an earlier page. The account can hold newer text by now, so that is asked first.
+  const unsentRef = useRef<{ before: string; stored?: true } | null>(null);
   const keyRef = useRef(contextKey);
   // Whose text the field holds. Null until someone is known; it stays when the session expires.
   const ownerRef = useRef<string | null>(null);
@@ -77,12 +78,13 @@ export const useDraft = (contextKey: string) => {
     } else {
       const left = takeLeftDraft(person, contextKey);
       const text = left?.text ?? readLocal(person, contextKey);
-      unsentRef.current = left ?? (text && isUnsent(person, contextKey) ? { before: '' } : null);
+      unsentRef.current = left ?? (text && isUnsent(person, contextKey) ? { before: '', stored: true } : null);
       editsRef.current = unsentRef.current ? 1 : 0;
       show(text);
     }
     return () => {
-      if (!unsentRef.current) return;
+      // What came from storage is still there, for the next page.
+      if (!unsentRef.current || unsentRef.current.stored) return;
       clearTimeout(debounceRef.current);
       leaveDraft({ owner: person, key: contextKey, text: valueRef.current, before: unsentRef.current.before });
     };
@@ -93,16 +95,18 @@ export const useDraft = (contextKey: string) => {
   useEffect(() => {
     if (!contextKey || !person || !signedIn) return;
     const unsent = unsentRef.current;
-    if (unsent && shouldPersist(valueRef.current)) return keep(contextKey);
+    if (unsent && !unsent.stored && shouldPersist(valueRef.current)) return keep(contextKey);
     if (!unsent && editsRef.current > 0) return;
     const editsBefore = editsRef.current;
     let current = true;
     fetchDraft(contextKey).then((server) => {
       if (!current || editsRef.current !== editsBefore) return;
+      if (unsent?.stored && !server) return keep(contextKey);
       unsentRef.current = null;
+      if (unsent?.stored) markSent(person, contextKey);
       if (!server) return;
       // Emptied before they were named: only the text it held goes from the account.
-      if (unsent && server === unsent.before) {
+      if (unsent && !unsent.stored && server === unsent.before) {
         if (currentPersonId() === person) void deleteDraft(contextKey);
         return;
       }
@@ -115,7 +119,7 @@ export const useDraft = (contextKey: string) => {
 
   const edit = useCallback((v: string) => {
     editsRef.current += 1;
-    unsentRef.current ??= { before: valueRef.current };
+    unsentRef.current = { before: unsentRef.current?.before ?? valueRef.current };
     show(v);
     keep(contextKey);
   }, [contextKey, keep, show]);

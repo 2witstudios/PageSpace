@@ -68,6 +68,8 @@ export type DocumentSaver = {
   readonly keepMine: (contentRevision: number) => Promise<FlushOutcome>;
   /** The editor now shows the stored copy at `contentRevision`: what was waiting is dropped. */
   readonly adopt: (contentRevision: number, contentMode?: 'html' | 'markdown') => void;
+  /** The viewer is someone else now: drops what is waiting, whatever a save still out answers, and sends nothing more. */
+  readonly end: () => void;
   readonly contentMode: () => 'html' | 'markdown';
   readonly isEditing: () => boolean;
   /** The content revision the next save is made against. */
@@ -114,11 +116,13 @@ export const createDocumentSaver = ({
   let timer: TimerId | undefined;
   let inFlight: Promise<FlushOutcome> | null = null;
   let status: SaveStatus = { kind: 'saved' };
+  let ended = false;
 
   const isEditing = () =>
-    pending !== null || inFlight !== null || status.kind === 'saving' || status.kind === 'conflict';
+    !ended && (pending !== null || inFlight !== null || status.kind === 'saving' || status.kind === 'conflict');
 
   const setStatus = (next: SaveStatus): void => {
+    if (ended) return;
     const same =
       next.kind === status.kind && (next.kind !== 'failed' || (status.kind === 'failed' && status.message === next.message));
     status = next;
@@ -164,7 +168,9 @@ export const createDocumentSaver = ({
       }
       return 'saved';
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409 && (await claimOwnSave())) return sendNow(patch);
+      if (ended) return 'failed';
+      if (error instanceof ApiError && error.status === 409 && (await claimOwnSave())) return ended ? 'failed' : sendNow(patch);
+      if (ended) return 'failed';
       if (patch.content !== undefined && mayHaveBeenStored(error)) unconfirmed = patch.content;
       // Whatever came in while this was out is newer than what was sent.
       pending = merge(patch, pending);
@@ -180,6 +186,7 @@ export const createDocumentSaver = ({
     stopTimer();
     // Wait out the save already out; whoever wakes first sends the latest.
     while (inFlight !== null) await inFlight;
+    if (ended) return 'saved';
     if (status.kind === 'conflict' || status.kind === 'read-only') return status.kind;
     if (pending === null) return status.kind === 'failed' ? 'failed' : 'saved';
     const patch = pending;
@@ -203,12 +210,14 @@ export const createDocumentSaver = ({
 
   return {
     edit: (content) => {
+      if (ended) return;
       pending = merge(pending, { content });
       if (held()) return;
       if (status.kind !== 'saving') setStatus({ kind: 'unsaved' });
       later();
     },
     restore: (patch, kept, mode) => {
+      if (ended) return;
       if (mode !== undefined) contentMode = mode;
       contentRevision = kept;
       pending = merge(patch, pending);
@@ -216,6 +225,7 @@ export const createDocumentSaver = ({
       later();
     },
     rename: (title) => {
+      if (ended) return flush();
       pending = merge(pending, { title });
       if (!held() && status.kind !== 'saving') setStatus({ kind: 'unsaved' });
       return flush();
@@ -234,6 +244,14 @@ export const createDocumentSaver = ({
       unconfirmed = undefined;
       pending = null;
       setStatus({ kind: 'saved' });
+    },
+    end: () => {
+      stopTimer();
+      unconfirmed = undefined;
+      pending = null;
+      setStatus({ kind: 'saved' });
+      ended = true;
+      onState({ status, editing: false });
     },
     isEditing,
     contentRevision: () => contentRevision,

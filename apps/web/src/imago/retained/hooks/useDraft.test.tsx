@@ -159,9 +159,24 @@ describe('useDraft, left behind before the session has named anyone', () => {
     localStorage.setItem('draft:ada:unsent:ai:c1', '1');
     renderHook(() => useDraft('ai:c1'), pageOf('ada'));
     signIn('ada');
+    await answer('ai:c1', null);
     await afterTheDebounce();
     expect(vi.mocked(saveDraft).mock.calls).toEqual([['ai:c1', 'half a thought']]);
     expect(localStorage.getItem('draft:ada:unsent:ai:c1')).toBeNull();
+  });
+
+  it('does not replace a newer draft in their account after a reload', async () => {
+    localStorage.setItem('draft:ada:ai:c1', 'half a thought');
+    localStorage.setItem('draft:ada:unsent:ai:c1', '1');
+    const { result } = renderHook(() => useDraft('ai:c1'), pageOf('ada'));
+    signIn('ada');
+    await answer('ai:c1', 'newer, from the phone');
+    await afterTheDebounce();
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(result.current.draft).toBe('half a thought');
+    act(() => result.current.setDraft('half a thought, and more'));
+    await afterTheDebounce();
+    expect(vi.mocked(saveDraft).mock.calls).toEqual([['ai:c1', 'half a thought, and more']]);
   });
 });
 

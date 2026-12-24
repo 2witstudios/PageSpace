@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { onPersonChange } from '@/lib/auth/session-end';
+import { onPagePersonChange } from '@/lib/auth/session-end';
 import { useDirtyStore } from './useDirtyStore';
 import type { DocumentConflict } from '@/lib/documents/conflict-resolution';
 
@@ -199,7 +199,7 @@ export const useDocumentManagerStore = create<DocumentManagerState>((set, get) =
 }));
 
 // Someone else signed in: unsaved text is not theirs, and a save that is still waiting would go out as them.
-onPersonChange(() => {
+onPagePersonChange(() => {
   const { documents, clearAllDocuments } = useDocumentManagerStore.getState();
   for (const { saveTimeout } of documents.values()) clearTimeout(saveTimeout);
   clearAllDocuments();

@@ -356,7 +356,9 @@ export const useDocument = (pageId: string) => {
   const saveWithDebounce = useCallback(
     (content: string, delay = 1000) => {
       const document = useDocumentManagerStore.getState().documents.get(pageId);
-      if (document?.saveTimeout) {
+      // Without a stored document there is no revision to save against, and the text may be missing the rest of the page.
+      if (!document) return;
+      if (document.saveTimeout) {
         clearTimeout(document.saveTimeout);
       }
 
@@ -367,7 +369,7 @@ export const useDocument = (pageId: string) => {
         // pending save that no longer exists. Only on this path — the normal
         // one overwrites it below, and a second write per keystroke would
         // re-render every subscriber for nothing.
-        if (document?.saveTimeout) {
+        if (document.saveTimeout) {
           useDocumentManagerStore.getState().updateDocument(pageId, { saveTimeout: undefined });
         }
         return;

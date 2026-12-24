@@ -96,6 +96,17 @@ describe('a page, once the session has named its person', () => {
   });
 });
 
+describe('open documents, once the session has named the person', () => {
+  it.each([['ben', 1], ['cy', 0]])('should stay on a page loaded for ben when it names %s: %i left', async (named, left) => {
+    const page = await loadPage('ben', 'ada');
+    const { useDocumentManagerStore } = await import('@/stores/useDocumentManagerStore');
+    useDocumentManagerStore.getState().upsertDocument('p1', 'stored', 'html', 1);
+    page.show();
+    await page.name(named);
+    expect(useDocumentManagerStore.getState().documents.size).toBe(left);
+  });
+});
+
 describe('a draft on a page loaded for Ben, where Ada used the browser last', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });

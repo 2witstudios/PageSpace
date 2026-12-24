@@ -492,3 +492,33 @@ describe('a save that was stored but never answered', () => {
     });
   });
 });
+
+describe('end(), when the viewer is someone else now', () => {
+  test('a save that fails afterwards leaves nothing to send, and nothing to ask about', async () => {
+    let fail: (error: Error) => void = () => {};
+    const { saver, sent, states, clock } = setup(() => new Promise((_resolve, reject) => { fail = reject; }));
+    saver.edit('<p>Theirs</p>');
+    clock.tick();
+    await flushPromises();
+    saver.end();
+    expect([saver.isEditing(), saver.unsaved()]).toEqual([false, null]);
+    expect(states.at(-1)).toEqual({ status: { kind: 'saved' }, editing: false });
+    fail(new TypeError('offline'));
+    await flushPromises();
+    expect(saver.unsaved()).toBeNull();
+    await saver.flush();
+    expect(sent.length).toBe(1);
+    expect(states.at(-1)).toEqual({ status: { kind: 'saved' }, editing: false });
+  });
+
+  test('what was waiting or comes later is not sent', async () => {
+    const { saver, sent, clock } = setup();
+    saver.edit('<p>Theirs</p>');
+    saver.end();
+    saver.edit('<p>More</p>');
+    clock.tick();
+    await saver.rename('Title');
+    expect(sent).toEqual([]);
+    expect([saver.isEditing(), saver.unsaved()]).toEqual([false, null]);
+  });
+});
