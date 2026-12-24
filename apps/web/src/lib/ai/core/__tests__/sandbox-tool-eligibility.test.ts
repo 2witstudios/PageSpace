@@ -130,4 +130,14 @@ describe("a free payer's Home env", () => {
     mockIsCodeExecutionEnabled.mockReturnValue(false);
     expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe(false);
   });
+
+  it('given the operator switch off, an unbound assistant is offered no compute tools', async () => {
+    mockFindSessionForConversation.mockResolvedValue(null);
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
+    try {
+      expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

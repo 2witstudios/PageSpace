@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { computeSandboxEligibilityByDrive, membershipRowsOf, resolveEditableDriveIds } from '../sandbox-eligibility-by-drive';
 import type { DriveRelationship } from '@pagespace/lib/permissions/drive-relationship';
 
@@ -275,5 +275,15 @@ describe("a free owner's HOME drive", () => {
     expect(eligibility('free')).toBe('home');
     expect(eligibility('pro')).toBe(true);
     expect(eligibility('free', false)).toBe(false);
+  });
+
+  it('given the operator switch off, should offer nothing on Free and leave Pro as it is', () => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
+    try {
+      expect(eligibility('free')).toBe(false);
+      expect(eligibility('pro')).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

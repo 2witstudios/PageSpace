@@ -798,6 +798,13 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(await canRun(other.id)).toBe(false);
     expect(await canRun(null)).toBe(false);
 
+    // The operator switch withdraws Home at the same gates, and restores it.
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
+    expect(await canRun(home.envId)).toBe(false);
+    expect(await gate(first)).not.toBe('allowed');
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    expect(await gate(first)).toBe('allowed');
+
     // Someone else's Home, and this Home named against another drive.
     const stranger = await factories.createUser({ subscriptionTier: 'free' });
     const strangerHome = await ensureHomeEnvForOwner(stranger.id);

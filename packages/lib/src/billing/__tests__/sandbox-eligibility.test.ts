@@ -116,6 +116,28 @@ describe('isSandboxAvailable — the gate', () => {
   });
 });
 
+describe('FREE_HOME_COMPUTE_ENABLED, the operator switch for Free Home', () => {
+  const freeHome = () => isSandboxAvailable('free', { homeEnv: true });
+
+  it.each([undefined, '', ' ', 'true', 'TRUE'])('given %j, should leave Free Home on', (value) => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    expect(freeHome()).toBe(true);
+  });
+
+  it.each(['false', 'FALSE', '0', 'off', 'flase'])('given %j, should refuse Free Home', (value) => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
+    expect(freeHome()).toBe(false);
+  });
+
+  it('given the switch off, should not touch paid plans or billing-disabled installations', () => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
+    expect(isSandboxAvailable('pro')).toBe(true);
+    expect(isSandboxAvailable('business', { homeEnv: true })).toBe(true);
+    vi.stubEnv('DEPLOYMENT_MODE', 'tenant');
+    expect(freeHome()).toBe(true);
+  });
+});
+
 describe('resolveSandboxPayerTier', () => {
   it("WAL-9 (partial) an org drive's session runs on the org's tier, never the lead's or the owner's own plan", async () => {
     const getUserSubscriptionTier = vi.fn(async (): Promise<SubscriptionTier> => 'free');

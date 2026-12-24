@@ -20,6 +20,7 @@
 import { canRunCodeForSession } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { resolveUserAssistantIdentity } from './user-assistant-identity';
+import { isFreeHomeComputeEnabled } from '@pagespace/lib/billing/sandbox-eligibility';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 import type { SandboxToolEligibility } from './tool-filtering';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
@@ -67,8 +68,8 @@ export async function resolveSandboxToolEligibilityForConversation(
     const driveId = session ? session.driveId : assistant.kind === 'imago' ? assistant.homeDriveId : null;
     const excluded = driveId && (await imagoExcludedDriveIds(actor.userId, [driveId])).has(driveId);
     if (!excluded && await canRunCodeForSession({ actor, driveId, ownerId: session?.ownerId ?? actor.userId })) return true;
-    // Nothing is bound yet: the first sandbox call creates or opens the person's own Home env, which every plan includes.
-    if (!excluded && !session && isCodeExecutionEnabled()) return 'home';
+    // Nothing is bound yet: the first sandbox call creates or opens the person's own Home env, which every plan includes unless the operator turned Free's off.
+    if (!excluded && !session && isCodeExecutionEnabled() && isFreeHomeComputeEnabled()) return 'home';
   }
   const environments = await listGlobalAssistantEnvironments(actor, { conversationId });
   if (environments.length === 0) return false;

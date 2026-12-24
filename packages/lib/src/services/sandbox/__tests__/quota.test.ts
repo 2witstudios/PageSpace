@@ -518,6 +518,16 @@ describe("a free payer's Home env", () => {
     expect(acquireCodeExecutionSlot({ userId: 'u1', tier: 'free', homeEnv: true })).toBe(false);
   });
 
+  it('given the operator switch off, should take no slot and fail the preflight in Home', async () => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
+    try {
+      expect(acquireCodeExecutionSlot({ userId: 'u1', tier: 'free', homeEnv: true })).toBe(false);
+      expect(await checkCodeExecutionQuota({ userId: 'u1', tier: 'free', homeEnv: true, deps: makeDeps() })).toEqual({ allowed: false, reason: 'tier_ineligible' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('passes the quota preflight only in Home', async () => {
     expect(await checkCodeExecutionQuota({ userId: 'u1', tier: 'free', homeEnv: true, deps: makeDeps() })).toEqual({ allowed: true });
     expect(await checkCodeExecutionQuota({ userId: 'u1', tier: 'free', deps: makeDeps() })).toEqual({ allowed: false, reason: 'tier_ineligible' });

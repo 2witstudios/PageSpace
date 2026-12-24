@@ -41,7 +41,7 @@ export function computeSandboxEligibilityByDrive(
       const mayRun = actor.codeExecutionEnabled && (isDriveLead(actor.userId, drive) || actor.editableDriveIds.has(drive.id));
       if (!mayRun) return [drive.id, false];
       const tier = computeTierForDrive(drive, tierByOwnerId.get(drive.ownerId) ?? 'free', drive.orgId !== null && lapsedOrgIds.has(drive.orgId));
-      return [drive.id, isSandboxAvailable(tier) || (isHomeDrive(drive) && 'home')];
+      return [drive.id, isSandboxAvailable(tier) || (isSandboxAvailable(tier, { homeEnv: isHomeDrive(drive) }) && 'home')];
     }),
   );
 }

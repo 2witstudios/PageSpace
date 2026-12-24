@@ -48,18 +48,32 @@ export function resolveEffectiveSandboxTier(tier: SubscriptionTier): Subscriptio
 }
 
 /**
+ * Operator switch for the Free plan's Home compute, ON by default. Set
+ * `FREE_HOME_COMPUTE_ENABLED=false` on web AND realtime to refuse Free payers everywhere, as
+ * before Home was included; paid plans and billing-disabled installations are unaffected.
+ *
+ * Unset or blank is on. Any value but 'true' is off, so a mistyped "off" still stops spend.
+ * Read from `process.env` directly because realtime's lean env cannot use `getValidatedEnv()`.
+ */
+export function isFreeHomeComputeEnabled(): boolean {
+  const value = process.env.FREE_HOME_COMPUTE_ENABLED?.trim().toLowerCase();
+  return !value || value === 'true';
+}
+
+/**
  * The GATE: may a payer holding this stored tier have cloud machines here?
  *
  * Paid plans may use any machine. A Free payer may use one: their own Home env. `homeEnv`
  * says the run is in it, and a caller may only pass true off the env's row
  * (`services/drive-envs/home-env.ts`), never off a request. Omitted is false, so a call
- * site that has not been told about Home refuses Free as before.
+ * site that has not been told about Home refuses Free as before. The operator can withdraw
+ * it (§ {@link isFreeHomeComputeEnabled}).
  *
  * On billing-disabled installations capability follows the deployment, so the stored
  * personal tier is normalized away first (§ {@link resolveEffectiveSandboxTier}).
  */
 export function isSandboxAvailable(tier: SubscriptionTier, { homeEnv = false }: { homeEnv?: boolean } = {}): boolean {
-  return homeEnv || isSandboxTierEligible(resolveEffectiveSandboxTier(tier));
+  return isSandboxTierEligible(resolveEffectiveSandboxTier(tier)) || (homeEnv && isFreeHomeComputeEnabled());
 }
 
 /** What a `tier_ineligible` refusal says, everywhere it is said. */

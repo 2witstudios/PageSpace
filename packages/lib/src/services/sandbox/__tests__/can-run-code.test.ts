@@ -428,6 +428,16 @@ describe("the Free plan's one machine: the payer's Home env", () => {
     expect(await run(HOME, { getUserDrivePermissions: async () => null })).toEqual({ ok: false, reason: 'no_drive_access' });
   });
 
+  it('given the operator switch off, should deny Free in Home and leave Pro running', async () => {
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'false');
+    try {
+      expect(await run(HOME)).toEqual({ ok: false, reason: 'tier_ineligible' });
+      expect(await run(HOME, { getUserSubscriptionTier: async () => 'pro' })).toEqual({ ok: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('should fail closed when the env row cannot be read', async () => {
     expect(await run(HOME, { isHomeEnv: async () => { throw new Error('db down'); } })).toEqual({ ok: false, reason: 'error' });
   });
