@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "bun run styles:retained && next dev --turbopack --hostname 0.0.0.0",
     "dev:webpack": "bun run styles:retained && next dev --hostname 0.0.0.0",
-    "build": "bun run styles:retained && next build",
+    "build": "bun run styles:retained && node scripts/patch-next-tracer.mjs && next build",
     "start": "NODE_OPTIONS='--max-old-space-size=1024' next start",
     "lint": "next lint",
     "typecheck": "NODE_OPTIONS='--max-old-space-size=8192' tsc --noEmit",
