@@ -102,7 +102,6 @@ import { conversationRepository } from '@/lib/repositories/conversation-reposito
 import {
   getSessionShellStore,
   killShellById,
-  listShells,
   listShellsBulk,
   spawnShell,
 } from '@/lib/agent-workspaces/workspace-shells-runtime';
@@ -115,10 +114,12 @@ import {
   type SessionWorkspaceListing,
   type SessionToolsDeps,
   type TranscriptEntry,
+  TERMINAL_OPENED_BY_OWNER,
 } from './session-tools';
 import { createShellIo, realtimeShellIoTransport } from './shell-io';
 import { productionResolveEnvironmentTarget, productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
 import { toolActor } from './tool-actor';
+import { terminalOpenToAssistants } from '@pagespace/lib/agent-workspaces/shells-contract';
 import type { ToolExecutionContext } from '../core/types';
 import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel } from '@pagespace/lib/services/sandbox/environment-directory';
@@ -403,7 +404,7 @@ async function listWorkspaceWorkers({
       )
       .orderBy(desc(conversations.createdAt))
       .limit(MAX_SESSION_CONVERSATIONS),
-    listShells(workspaceId),
+    getSessionShellStore().then((shellStore) => shellStore.list(workspaceId)),
   ]);
 
   // An env-bound session reads its sandbox off the ENV's row (its own Sprite
@@ -416,6 +417,8 @@ async function listWorkspaceWorkers({
   // their environment's address, named as the directory names it.
   const ownFacts = row?.envId && shells.length > 0 ? await findSessionEnvironmentFacts(row.envId) : null;
   const environment = { id: callerConversationId, label: ownFacts ? sessionEnvironmentLabel(ownFacts) : OWN_SANDBOX_LABEL };
+
+  const asksFirst = env?.substrate === 'local' && shells.length > 0 && (await assistantIsAskedFirst(callerUserId, callerConversationId, env.id));
 
   return {
     sandbox: row ? deriveSandboxStatus(row, env) : 'none',
@@ -436,10 +439,11 @@ async function listWorkspaceWorkers({
       isCaller: worker.conversationId === callerConversationId,
     })),
     shells: shells.map((shell) => ({
-      shellId: shell.shellId,
+      shellId: shell.id,
       name: shell.name,
-      createdAt: shell.createdAt,
+      createdAt: shell.createdAt.toISOString(),
       environment,
+      ...(asksFirst && !terminalOpenToAssistants(shell.openedBy) && { unavailable: TERMINAL_OPENED_BY_OWNER }),
     })),
   };
 }
@@ -1241,12 +1245,12 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     // — drive membership can be revoked out from under a permanent binding.
     authorizeAssistantWorkspace,
     checkWorkspaceAccess: (actor, workspaceId) => checkSessionAccess(actor, workspaceId),
-    gateLocalShell: async (actor, workspaceId, assistantConversationId) => {
+    gateLocalShell: async (actor, workspaceId, conversationId) => {
       const workspace = await findSessionRecord(workspaceId);
       if (!workspace?.envId) return { allowed: true };
       const access = await localEnvShellAccess({ envId: workspace.envId, requester: actor });
       if (!access.allowed) return { allowed: false, levelDenied: access.refusal === 'level_denied' };
-      if (assistantConversationId && (await assistantIsAskedFirst(actor, assistantConversationId, workspace.envId))) return { allowed: false, asksFirst: true };
+      if (conversationId && (await assistantIsAskedFirst(actor.userId, conversationId, workspace.envId))) return { allowed: true, asksFirst: true };
       return { allowed: true };
     },
     // The END variant, through the SAME wrapper the verbs route uses — which is
@@ -1640,6 +1644,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         shellId: row.id,
         workspaceId: row.workspaceId,
         name: row.name,
+        openedBy: row.openedBy,
         ...(row.coldTail !== null || row.coldTailHasOutput
           ? {
               cold: {

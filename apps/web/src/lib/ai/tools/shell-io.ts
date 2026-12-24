@@ -22,7 +22,7 @@
  */
 
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
-import { SHELL_BRIDGE_ROUTES } from '@pagespace/lib/agent-workspaces/shells-contract';
+import { NOT_ASSISTANT_OPENED, SHELL_BRIDGE_ROUTES } from '@pagespace/lib/agent-workspaces/shells-contract';
 import type {
   ShellReadPayload,
   ShellReadResult,
@@ -32,7 +32,7 @@ import type {
 import { annotateToolOutput } from '@pagespace/lib/services/sandbox/injection-seam';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { scrollbackLines, tailOfLines } from '@pagespace/lib/services/agent-workspaces/shell-scrollback';
-import type { ShellReadOutcome, ShellSendOutcome } from './session-tools';
+import { TERMINAL_OPENED_BY_OWNER, type ShellReadOutcome, type ShellSendOutcome } from './session-tools';
 import { derivedCredentialEvidence, type AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 /** How long the realtime service gets to answer — a map lookup, not a Sprite call. */
@@ -90,6 +90,8 @@ const UNREACHABLE_READ =
 
 const LOCAL_OWNER_ONLY_READ = (shellId: string) =>
   `Shell "${shellId}" runs on its owner's own computer: only they can read it. Do not retry.`;
+
+const NOT_ASSISTANT_OPENED_ERROR = (shellId: string) => `Shell "${shellId}": ${TERMINAL_OPENED_BY_OWNER}`;
 
 const UNREACHABLE_SEND =
   'Could not reach the terminal service, so this input was NOT delivered. Nothing was typed into the shell.';
@@ -166,11 +168,12 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
     actor: AccessActor;
     cold?: { tail: string; at: Date; hasOutput: boolean };
     assistantConversationId?: string;
+    assistantOpenedOnly?: boolean;
   }) => Promise<ShellReadOutcome>;
-  send: (input: { shellId: string; keystrokes: string; actor: AccessActor; assistantConversationId?: string }) => Promise<ShellSendOutcome>;
+  send: (input: { shellId: string; keystrokes: string; actor: AccessActor; assistantConversationId?: string; assistantOpenedOnly?: boolean }) => Promise<ShellSendOutcome>;
 } {
   return {
-    read: async ({ shellId, lines, actor, cold, assistantConversationId }) => {
+    read: async ({ shellId, lines, actor, cold, assistantConversationId, assistantOpenedOnly }) => {
       const response = await transport.read({
         shellIds: [shellId],
         limit: lines,
@@ -179,6 +182,7 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
         userId: actor.userId,
         authentication: derivedCredentialEvidence(actor),
         ...(assistantConversationId && { assistantConversationId }),
+        ...(assistantOpenedOnly && { assistantOpenedOnly }),
         // Reading a shell that has never run STARTS it (issue #2206) — but only
         // when there is no cold tail to serve instead (issue #2205): a cold
         // record means this shell already ran and ended, and a fresh empty PTY
@@ -197,6 +201,7 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
       if (!answer.live) return planColdShellReadAnswer({ lines, cold, reason: answer.reason });
       // Live, but its output is not this reader's to see: say so, never as an empty scrollback.
       if (answer.reason === 'local_owner_only') return { ok: false, error: LOCAL_OWNER_ONLY_READ(shellId) };
+      if (answer.reason === NOT_ASSISTANT_OPENED) return { ok: false, error: NOT_ASSISTANT_OPENED_ERROR(shellId) };
 
       return {
         ok: true,
@@ -219,7 +224,7 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
       };
     },
 
-    send: async ({ shellId, keystrokes, actor, assistantConversationId }) => {
+    send: async ({ shellId, keystrokes, actor, assistantConversationId, assistantOpenedOnly }) => {
       const answer = await transport.send({
         shellId,
         // Control characters are NOT stripped: to a PTY they are keys, and
@@ -232,9 +237,11 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
         // The sender's ceremony evidence: realtime asks the drive's org sign-in policy of it (SEC-2/3).
         authentication: derivedCredentialEvidence(actor),
         ...(assistantConversationId && { assistantConversationId }),
+        ...(assistantOpenedOnly && { assistantOpenedOnly }),
       });
 
       if (!answer?.success) return { ok: false, error: UNREACHABLE_SEND };
+      if (answer.reason === NOT_ASSISTANT_OPENED) return { ok: false, error: NOT_ASSISTANT_OPENED_ERROR(shellId) };
       if (!answer.live || !answer.delivered) {
         return { ok: false, error: UNSTARTABLE_SEND(shellId, answer.reason) };
       }

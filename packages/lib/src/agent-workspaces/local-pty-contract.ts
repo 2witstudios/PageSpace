@@ -79,7 +79,8 @@ export const localPtyKillRequestSchema = z.object({
 export const localPtyEventSchema = z.discriminatedUnion('type', [
   /** The owner must approve this terminal; it opens (or ends) when they answer. */
   z.object({ type: z.literal('pending'), challengeId: z.string().min(1), expiresAt: z.number().int() }),
-  z.object({ type: z.literal('opened'), sessionId: z.string().min(1) }),
+  /** `approved`: the owner was asked about this terminal and allowed it. Absent: not known to be. */
+  z.object({ type: z.literal('opened'), sessionId: z.string().min(1), approved: z.boolean().optional() }),
   z.object({ type: z.literal('data'), dataB64: z.string() }),
   /** `code` is the shell's exit status; `null` when the terminal ended for another reason (`reason` says which). */
   z.object({ type: z.literal('exit'), code: z.number().int().nullable(), reason: z.string() }),

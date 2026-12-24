@@ -1,0 +1,1 @@
+- **Tightened terminal access on connected computers.** Where a computer asks you before running commands, your assistant works in terminals it opened with your approval.

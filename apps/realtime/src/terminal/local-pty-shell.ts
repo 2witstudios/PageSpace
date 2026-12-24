@@ -31,6 +31,8 @@ export type OpenLocalPtyShellArgs = {
   workspaceId: string;
   shellId: string;
   assistantConversationId?: string;
+  /** Hang the terminal up unless its owner approved it: an assistant opened it where its commands wait for that. */
+  requireApproval?: boolean;
   /** Who this terminal is for — re-gated by the web instance before anything is signed. */
   actor: { userId: string; authentication: VerifiedAuthentication | null };
   cols: number;
@@ -42,6 +44,8 @@ export type OpenLocalPtyShellArgs = {
   onExit(exitCode: number): void;
   /** The machine is waiting for its owner to approve this terminal (`null`: no longer). */
   onApproval?(approval: ShellApproval | null): void;
+  /** The machine opened the terminal. Called before any held keystroke is sent. */
+  onOpened?(info: { approved: boolean }): void;
 };
 
 export type OpenLocalShellFn = (args: OpenLocalPtyShellArgs) => PtyShell;
@@ -96,6 +100,8 @@ export function localPtyEndMessage(reason: LocalPtyEndReason | string): string |
       return 'This computer\'s enrollment was revoked.';
     case 'declined':
       return 'The terminal was not approved.';
+    case 'approval_required':
+      return 'This terminal opened without its owner being asked, so it was closed.';
     case 'approval_expired':
       return 'The terminal was not approved in time.';
     case 'approval_unavailable':
@@ -195,7 +201,15 @@ export function createLocalPtyShellOpener(deps: LocalPtyClientDeps): OpenLocalSh
           return;
         case 'opened':
           sessionId = event.sessionId;
+          if (args.requireApproval === true && event.approved !== true) {
+            // Nothing held was sent yet, and nothing will be.
+            void post(LOCAL_PTY_ROUTES.kill, { envId: args.envId, sessionId, signal: 'SIGHUP' }, AbortSignal.timeout(CONTROL_TIMEOUT_MS)).catch(() => undefined);
+            finish(1, 'approval_required');
+            abort.abort();
+            return;
+          }
           args.onApproval?.(null);
+          args.onOpened?.({ approved: event.approved === true });
           if (pendingSize !== null) {
             const size = pendingSize;
             pendingSize = null;
