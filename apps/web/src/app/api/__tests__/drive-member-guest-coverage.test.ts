@@ -45,6 +45,10 @@ type Entry = { reads: number; decision: Decision; reason: string };
 
 const LEDGER = new Map<string, Entry>([
   // ── packages/lib/src ────────────────────────────────────────────────────
+  ['packages/lib/src/onboarding/drive-invitation.ts', {
+    reads: 1, decision: 'excludes',
+    reason: "getDriveInvitation says who added a new person to a drive, to greet them there. A GUEST was shared a page, not added to the drive, so the row answers null (isGuestRole) and the inviter's name is not given.",
+  }],
   ['packages/lib/src/permissions/led-drives-sharing.ts', {
     reads: 1, decision: 'excludes',
     reason: "listLedDrivesWithSharing (for parkUserSites) asks whether an org drive has members other than the suspended owner, to decide whether its sites are the owner's alone to lose. A GUEST row is not a member (role <> 'GUEST', alongside the acceptedAt gate), so a drive whose only other row is a guest is still parked.",
