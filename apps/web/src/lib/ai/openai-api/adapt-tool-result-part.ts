@@ -1,3 +1,5 @@
+import { withoutStoredDiff } from '@/lib/ai/core/sandbox-file-output';
+
 type ToolOutputPart = {
   toolCallId: string;
   output: unknown;
@@ -44,7 +46,8 @@ export const adaptToolResultPart = (
       delta: {
         role: 'tool',
         tool_call_id: part.toolCallId,
-        tool_result: serializeOutput(part.output),
+        // Without the line diff: a client that keeps its own history sends this back as model input.
+        tool_result: serializeOutput(withoutStoredDiff(part.output)),
       },
       finish_reason: null,
     },

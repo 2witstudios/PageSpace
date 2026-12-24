@@ -41,6 +41,8 @@ import { truncateToBytes, selectLineWindow, LINE_ELISION_MARKER } from './output
 import { resolveSandboxPath, SANDBOX_ROOT } from './sandbox-paths';
 import { classifySandboxFile, formatFileSize, imageLimitRefusal, type ModelImageMediaType, type TextEncoding } from './file-content';
 import { applyEdit } from './edit-file';
+import { computeFileDiff, countFileChanges, type CompactLineDiff, type LineChangeCounts } from '../../utils/compact-line-diff';
+import { holdsSecrets } from './secret-file';
 import { buildSandboxEnv } from './sandbox-env';
 import {
   shouldCheckpoint,
@@ -67,6 +69,24 @@ import { ORG_COMPUTE_REFUSAL_MESSAGES, isOrgComputeRefusal, type ComputeCharge, 
 
 /** Largest file body a single `writeFile` may submit, in bytes. */
 export const MAX_WRITE_BYTES = 1024 * 1024;
+
+/** The longest a write waits to read what it replaces (for the card's diff) before going ahead without it. */
+export const OVERWRITE_READ_TIMEOUT_MS = 1_000;
+
+/** Exit codes the helper scripts below answer with. */
+const EXIT_IS_DIRECTORY = 21;
+const EXIT_NOT_FOUND = 44;
+const EXIT_EMPTY = 45;
+const EXIT_TOO_LARGE = 46;
+
+/**
+ * Shell: print the size of the file named by positional arg `ref` ("$1"), on
+ * GNU (`stat -c %s`) and BSD/macOS (`stat -f %z`) alike. `-L` follows a symlink
+ * to the file it names, which is what a read returns.
+ */
+function sizeProbe(ref: string): string {
+  return `{ stat -L -c %s -- "${ref}" 2>/dev/null || stat -L -f %z -- "${ref}"; }`;
+}
 
 /** Everything the runners need about the actor + AI attribution for a turn. */
 /**
@@ -651,8 +671,18 @@ export type BashToolResult =
   | { success: true; stdout: string; stderr: string; exitCode: number; truncated: boolean; accounts?: RelayRunSummary }
   | SandboxToolFailure;
 
+/** What a write or edit changed, for the person's card. */
+interface FileChange {
+  /** Whether the file is new. Absent when what was there before is not known. */
+  created?: boolean;
+  /** What changed in a text file that was already there. Never shown to the model. */
+  diff?: CompactLineDiff;
+  /** In place of `diff` when the file holds secrets: how much changed, none of what it said. */
+  changes?: LineChangeCounts;
+}
+
 export type WriteFileToolResult =
-  | { success: true; path: string; bytesWritten: number }
+  | ({ success: true; path: string; bytesWritten: number } & FileChange)
   | SandboxToolFailure;
 
 /**
@@ -714,7 +744,7 @@ export type ReadFileForCopyResult =
   | { success: false; error: string; reason: SandboxToolDenialReason };
 
 export type EditFileToolResult =
-  | { success: true; path: string; replacements: number }
+  | ({ success: true; path: string; replacements: number } & Pick<FileChange, 'diff' | 'changes'>)
   | { success: false; error: string; reason: SandboxToolDenialReason };
 
 export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
@@ -1571,14 +1601,57 @@ async function runRelayedBash({
   };
 }
 
+/** Shell: print file "$1" as base64, unless it is missing or over "$2" bytes. A folder it may not look into is an error, not a missing file. */
+const READ_SMALL_FILE =
+  `d=$(dirname -- "$1"); [ ! -d "$d" ] || [ -x "$d" ] || exit 1; [ -e "$1" ] || exit ${EXIT_NOT_FOUND}; [ -f "$1" ] || exit 1; ` +
+  `size=$(${sizeProbe('$1')}) || exit 1; [ "$size" -le "$2" ] || exit ${EXIT_TOO_LARGE}; base64 < "$1"`;
+
+/** What a person's card may keep of a change: the diff, or for a file that holds secrets only its counts. */
+function describeChange(path: string, before: string, after: string): Pick<FileChange, 'diff' | 'changes'> {
+  return holdsSecrets(path, before, after) ? { changes: countFileChanges(before, after) } : { diff: computeFileDiff(before, after) };
+}
+
+/**
+ * What a write is about to replace, so its card can show the change. It must
+ * be read before the write, so it is bounded: OVERWRITE_READ_TIMEOUT_MS in all,
+ * and never more than MAX_WRITE_BYTES in memory, whatever the file's size. Any
+ * failure only leaves the card without a diff. Never asked of a connected
+ * computer, where a read is a request of its own that its owner may be prompted
+ * to approve.
+ */
+async function describeOverwrite(sandbox: ExecutableSandbox, resolved: string, content: string): Promise<FileChange> {
+  // Only a local environment's handle says it cannot stream.
+  if (sandbox.capabilities?.stream === false) return {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const read = runCopyHelper(sandbox, READ_SMALL_FILE, [resolved, String(MAX_WRITE_BYTES)], OVERWRITE_READ_TIMEOUT_MS, MAX_WRITE_BYTES * 2);
+    const tooSlow = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), OVERWRITE_READ_TIMEOUT_MS); });
+    const previous = await Promise.race([read, tooSlow]);
+    if (previous === null) return {};
+    if (previous.exitCode === EXIT_NOT_FOUND) return { created: true };
+    if (previous.exitCode === EXIT_TOO_LARGE) return { created: false };
+    if (previous.exitCode !== 0) return {};
+    const file = classifySandboxFile(Buffer.from(previous.stdout, 'base64'));
+    if (file.kind !== 'text') return { created: false };
+    return { created: false, ...describeChange(resolved, file.text, content) };
+  } catch {
+    return {};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function writeSandboxFile({
   path,
   content,
+  forCard = false,
   ctx,
   deps,
 }: {
   path: string;
   content: string;
+  /** The result is drawn as a card: also describe what the write changed. */
+  forCard?: boolean;
   ctx: SandboxActorContext;
   deps: SandboxRunDeps;
 }): Promise<WriteFileToolResult> {
@@ -1597,11 +1670,12 @@ export async function writeSandboxFile({
   const bytes = Buffer.byteLength(content, 'utf8');
   if (bytes > MAX_WRITE_BYTES) return fail('content_too_large');
 
-  return withMachineBilling<{ path: string; bytesWritten: number }>(ctx, deps, async () => {
+  return withMachineBilling<Omit<Extract<WriteFileToolResult, { success: true }>, 'success'>>(ctx, deps, async () => {
   const session = await openSession(ctx, deps);
   if (!session.ok) return fail(session.reason);
 
   try {
+    const change = forCard ? await describeOverwrite(session.sandbox, resolved, content) : {};
     const startedAt = deps.now();
     try {
       await session.sandbox.writeFiles([{ path: resolved, content }]);
@@ -1621,7 +1695,7 @@ export async function writeSandboxFile({
       exitCode: 0,
       durationMs,
     });
-    return { success: true, path, bytesWritten: bytes };
+    return { success: true, path, bytesWritten: bytes, ...change };
   } finally {
     session.release();
   }
@@ -2038,20 +2112,6 @@ export const BINARY_COPY_SENTINEL = '__PAGESPACE_COPY_END__';
 /** Ceiling on the small helper commands (stat, rename, cleanup) around a transfer. */
 const BINARY_COPY_HELPER_TIMEOUT_MS = 30_000;
 
-/** Helper exit codes with a meaning of their own. */
-const EXIT_NOT_FOUND = 44;
-const EXIT_EMPTY = 45;
-const EXIT_IS_DIRECTORY = 21;
-
-/**
- * Shell: print the size of the file named by positional arg `ref` ("$1"), on
- * GNU (`stat -c %s`) and BSD/macOS (`stat -f %z`) alike. `-L` follows a symlink
- * to the file it names, which is what a read returns.
- */
-function sizeProbe(ref: string): string {
-  return `{ stat -L -c %s -- "${ref}" 2>/dev/null || stat -L -f %z -- "${ref}"; }`;
-}
-
 /** Pure: a probe's printed size, or null when the output is not one. */
 function parseProbedSize(stdout: string): number | null {
   const text = stdout.trim();
@@ -2114,6 +2174,7 @@ async function runCopyHelper(
   script: string,
   args: string[],
   timeoutMs: number,
+  maxBytes = 4096,
 ): Promise<SandboxRunResult> {
   const result = await sandbox.runCommand({
     cmd: 'sh',
@@ -2121,7 +2182,7 @@ async function runCopyHelper(
     // file name full of shell metacharacters cannot escape into the command.
     args: ['-c', `( ${script} ); echo "${BINARY_COPY_SENTINEL} $?"`, 'sh', ...args],
     timeoutMs,
-    maxBytes: 4096,
+    maxBytes,
     stdoutSentinel: BINARY_COPY_SENTINEL,
   });
   const reported = findSentinel(result.stdout, BINARY_COPY_SENTINEL);
@@ -2534,7 +2595,7 @@ export async function editSandboxFile({
     return fail('path_escape');
   }
 
-  return withMachineBilling<{ path: string; replacements: number }>(ctx, deps, async () => {
+  return withMachineBilling<Omit<Extract<EditFileToolResult, { success: true }>, 'success'>>(ctx, deps, async () => {
   const session = await openSession(ctx, deps);
   if (!session.ok) return fail(session.reason);
 
@@ -2554,7 +2615,8 @@ export async function editSandboxFile({
       return fail('not_found');
     }
 
-    const edit = applyEdit({ content: buffer.toString('utf8'), oldString, newString, replaceAll });
+    const original = buffer.toString('utf8');
+    const edit = applyEdit({ content: original, oldString, newString, replaceAll });
     if (!edit.ok) {
       const durationMs = deps.now().getTime() - startedAt.getTime();
       await safeAudit(deps, ctx, { code: `editFile ${path}`, exitCode: 1, durationMs, anomaly: 'nonzero_exit' });
@@ -2577,7 +2639,7 @@ export async function editSandboxFile({
       exitCode: 0,
       durationMs,
     });
-    return { success: true, path, replacements: edit.replacements };
+    return { success: true, path, replacements: edit.replacements, ...describeChange(resolved, original, edit.content) };
   } finally {
     session.release();
   }

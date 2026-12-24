@@ -10,7 +10,7 @@ import '@/imago/retained/test/setup';
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { toolRenderers, type ToolRenderContext } from '@/imago/retained/components/ai/shared/chat/tool-calls/registry';
-import { computeCompactLineDiff } from '@/lib/editor/compact-line-diff';
+import { computeCompactLineDiff } from '@pagespace/lib/utils/compact-line-diff';
 import { stripLineNumbers } from '@/components/ai/shared/chat/tool-calls/content-utils';
 
 vi.mock('@/imago/retained/hooks/usePageNavigation', () => ({

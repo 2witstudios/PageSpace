@@ -32,6 +32,10 @@ import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
 import { EnvironmentChangeCard } from '../environment-change/EnvironmentChangeCard';
 import { AskUserQuestionCard } from '../ask-user/AskUserQuestionCard';
 import { renderToolContent } from './registry';
+import { computeFileDiff, isLineChangeCounts } from '@pagespace/lib/utils/compact-line-diff';
+import { compactDiffStats, isCompactLineDiff } from './RichDiffRenderer';
+import { reportedFailure } from './tool-failure';
+import { formatToolName } from '@/lib/ai/tools/tool-labels';
 import { dispatchToolCall, resolveIntegrationToolLabel } from './tool-call-dispatch';
 
 export interface ToolPart {
@@ -56,6 +60,8 @@ const countPages = (items: TreeItem[]): number => {
     return count + 1 + (item.children ? countPages(item.children) : 0);
   }, 0);
 };
+
+const changeSummary = (added: number, removed: number): string => (added === 0 && removed === 0 ? 'No change' : `+${added} −${removed}`);
 
 // Helper for safe JSON parsing
 const safeJsonParse = (value: unknown): Record<string, unknown> | null => {
@@ -112,7 +118,10 @@ export const TOOL_NAME_MAP: Record<string, string> = {
   'restore_page': 'Restore',
   'restore_drive': 'Restore Drive',
   'move_page': 'Move',
-  'list_trash': 'List Trash'
+  'list_trash': 'List Trash',
+  'readFile': 'Read File',
+  'writeFile': 'Write File',
+  'editFile': 'Edit File'
 };
 
 /**
@@ -146,12 +155,15 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
       case 'list_pages':
         return <FolderOpen className={iconClass} />;
       case 'read_page':
+      case 'readFile':
         return <Eye className={iconClass} />;
       case 'send_channel_message':
         return <MessageSquare className={iconClass} />;
       case 'replace_lines':
       case 'insert_content':
       case 'copy_content':
+      case 'writeFile':
+      case 'editFile':
         return <Edit className={iconClass} />;
       case 'create_page':
         return <Plus className={iconClass} />;
@@ -178,7 +190,7 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
     switch (state) {
       case 'output-available':
       case 'done':
-        return error ? <AlertCircle className={`${iconClass} text-red-500`} /> : <CheckCircle className={`${iconClass} text-green-500`} />;
+        return error || reportedFailure(parsedOutput) ? <AlertCircle className={`${iconClass} text-red-500`} /> : <CheckCircle className={`${iconClass} text-green-500`} />;
       case 'input-available':
       case 'streaming':
         return <Loader2 className={`${iconClass} text-primary animate-spin`} />;
@@ -187,14 +199,14 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
       default:
         return <Clock className={`${iconClass} text-gray-400`} />;
     }
-  }, [state, error]);
+  }, [state, error, parsedOutput]);
 
   // Memoize formatted tool name
   const formattedToolName = useMemo(() => {
     return (
       resolveIntegrationToolLabel(toolName) ||
       TOOL_NAME_MAP[toolName] ||
-      toolName.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
+      formatToolName(toolName)
     );
   }, [toolName]);
 
@@ -251,6 +263,9 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
     if (params.repo && typeof params.repo === 'string') {
       return `${formattedToolName}: ${params.repo}`;
     }
+    for (const subject of [params.path, params.command, params.url]) {
+      if (typeof subject === 'string' && subject !== '') return `${formattedToolName}: ${subject}`;
+    }
 
     return formattedToolName;
   }, [parsedInput, formattedToolName, toolName]);
@@ -263,6 +278,9 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
       if (!parsedOutput) return 'Done';
 
       const result = parsedOutput as Record<string, unknown>;
+
+      const failure = reportedFailure(result);
+      if (failure) return failure;
 
       if (toolName === 'ask_agent' && result.response) {
         const text = String(result.response);
@@ -292,6 +310,17 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
         if (preview) {
           return preview.length > 30 ? preview.substring(0, 27) + '...' : preview;
         }
+      }
+
+      if (isLineChangeCounts(result.changes)) return changeSummary(result.changes.added, result.changes.removed);
+
+      if (isCompactLineDiff(result.diff)) {
+        const { additions, deletions } = compactDiffStats(result.diff);
+        return changeSummary(additions, deletions);
+      }
+
+      if (toolName === 'writeFile' && result.created === true && typeof parsedInput?.content === 'string') {
+        return `+${computeFileDiff('', parsedInput.content).addedCount}`;
       }
 
       if (result.message) {
