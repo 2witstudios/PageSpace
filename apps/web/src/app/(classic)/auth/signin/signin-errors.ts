@@ -16,6 +16,10 @@ export function signinErrorNotice(error: string): SigninNotice {
       return { tone: 'danger', text: 'Google sign-in failed. Please try again.' };
     case 'rate_limit':
       return { tone: 'danger', text: 'Too many login attempts. Please try again later.' };
+    case 'login_retry':
+      return { tone: 'danger', text: 'Your sign-in could not be completed. Please start again from this page.' };
+    case 'apple_login_retry':
+      return { tone: 'danger', text: 'Apple sign-in couldn\u2019t be completed. Please try again, or use Google or an email link to the same address.' };
     case 'invalid_request':
       return { tone: 'danger', text: 'Invalid request. Please try again.' };
     case 'magic_link_expired':

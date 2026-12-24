@@ -173,6 +173,15 @@ const mockExistingUser = {
   provider: 'google',
 };
 
+// A web sign-in completes only in the browser it started in: the state's nonce
+// must match the browser's per-provider nonce cookie. These callback tests
+// exercise the completed web flow, so the request carries the matching Google
+// nonce cookie (plain name: NODE_ENV is not 'production' under test) and the
+// state carries the same nonce (added by default in createSignedState).
+const TEST_LOGIN_NONCE = 'test-login-nonce-value';
+const nonceCookieHeader = (nonce: string = TEST_LOGIN_NONCE) =>
+  `oauth_login_nonce_google=${encodeURIComponent(JSON.stringify([{ n: nonce, t: Date.now() }]))}`;
+
 const createCallbackRequest = (params: Record<string, string>) => {
   const url = new URL('http://localhost/api/auth/google/callback');
   Object.entries(params).forEach(([key, value]) => {
@@ -180,11 +189,14 @@ const createCallbackRequest = (params: Record<string, string>) => {
   });
   return new Request(url.toString(), {
     method: 'GET',
+    headers: { Cookie: nonceCookieHeader() },
   });
 };
 
 const createSignedState = (data: Record<string, unknown>) => {
-  const withTimestamp = { timestamp: Date.now(), ...data };
+  // Default the browser-binding nonce so web-platform states match the cookie
+  // above; an explicit `nonce` in `data` still wins.
+  const withTimestamp = { timestamp: Date.now(), nonce: TEST_LOGIN_NONCE, ...data };
   const stateData = {
     data: withTimestamp,
     sig: 'valid-signature',

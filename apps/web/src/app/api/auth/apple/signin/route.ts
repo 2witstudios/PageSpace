@@ -8,6 +8,7 @@ import { createSignedState } from '@pagespace/lib/integrations/oauth/oauth-state
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { INVITE_TOKEN_MAX_LENGTH } from '@/lib/auth/oauth-state';
 import { DESKTOP_SHELLS } from '@/lib/auth/desktop-shell';
+import { createLoginNonce, appendLoginNonceCookie, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
 
 // Length bounds must match verifyOAuthState's oauthStateDataSchema — otherwise
 // the server can mint a signed state it will later reject at the callback,
@@ -85,17 +86,24 @@ export async function POST(req: Request) {
       );
     }
 
+    // Only browser sign-ins set a web session, so only they carry the
+    // browser-binding nonce. Desktop/iOS hand off via a one-time exchange code
+    // and get neither the nonce in the state nor the cookie.
+    const platformValue = platform || 'web';
+    const loginNonce = usesWebSessionNonce(platformValue) ? createLoginNonce() : null;
+
     // Sign state with HMAC-SHA256 + auto-attached timestamp via the shared
     // helper (matches Google signin); verifyOAuthState requires timestamp to
     // accept the state at the callback.
     const stateParam = createSignedState(
       {
         returnUrl: returnUrl || '/d',
-        platform: platform || 'web',
+        platform: platformValue,
         ...(shell && { shell }),
         ...(deviceId && { deviceId }),
         ...(deviceName && { deviceName }),
         ...(inviteToken && { inviteToken }),
+        ...(loginNonce && { nonce: loginNonce }),
       },
       process.env.OAUTH_STATE_SECRET!
     );
@@ -113,7 +121,13 @@ export async function POST(req: Request) {
 
     const oauthUrl = `https://appleid.apple.com/auth/authorize?${params.toString()}`;
 
-    return Response.json({ url: oauthUrl });
+    // Apple's callback is a cross-site form_post (POST), so the nonce cookie
+    // needs SameSite=None (with Secure, https only) to be sent back.
+    const headers = new Headers();
+    if (loginNonce) {
+      appendLoginNonceCookie(headers, req, 'apple', loginNonce);
+    }
+    return Response.json({ url: oauthUrl }, { headers });
 
   } catch (error) {
     loggers.auth.error('Apple OAuth signin error', error as Error);
@@ -122,58 +136,11 @@ export async function POST(req: Request) {
 }
 
 export async function GET(req: Request) {
-  try {
-    // Validate required OAuth environment variables
-    if (
-      !process.env.APPLE_SERVICE_ID ||
-      !process.env.APPLE_REDIRECT_URI ||
-      !process.env.OAUTH_STATE_SECRET
-    ) {
-      loggers.auth.error('Missing required Apple OAuth environment variables for GET', {
-        hasServiceId: !!process.env.APPLE_SERVICE_ID,
-        hasRedirectUri: !!process.env.APPLE_REDIRECT_URI,
-        hasStateSecret: !!process.env.OAUTH_STATE_SECRET,
-      });
-      const baseUrl = process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
-      return Response.redirect(new URL('/auth/signin?error=oauth_config', baseUrl).toString());
-    }
-
-    // Rate limiting by IP address
-    const clientIP = getClientIP(req);
-
-    const ipRateLimit = await checkDistributedRateLimit(
-      `oauth:signin:ip:${clientIP}`,
-      DISTRIBUTED_RATE_LIMITS.LOGIN
-    );
-    if (!ipRateLimit.allowed) {
-      const baseUrl = process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
-      return Response.redirect(new URL('/auth/signin?error=rate_limit', baseUrl).toString());
-    }
-
-    // SECURITY: Create signed state parameter to prevent CSRF attacks.
-    // Auto-attaches timestamp required by verifyOAuthState at the callback.
-    const stateParam = createSignedState(
-      { returnUrl: '/d', platform: 'web' },
-      process.env.OAUTH_STATE_SECRET!
-    );
-
-    // Generate OAuth URL for direct link access
-    const params = new URLSearchParams({
-      client_id: process.env.APPLE_SERVICE_ID!,
-      redirect_uri: process.env.APPLE_REDIRECT_URI!,
-      response_type: 'code id_token',
-      scope: 'name email',
-      response_mode: 'form_post',
-      state: stateParam,
-    });
-
-    const oauthUrl = `https://appleid.apple.com/auth/authorize?${params.toString()}`;
-
-    return Response.redirect(oauthUrl);
-
-  } catch (error) {
-    loggers.auth.error('Apple OAuth signin GET error', error as Error);
-    const baseUrl = process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
-    return Response.redirect(new URL('/auth/signin?error=oauth_error', baseUrl).toString());
-  }
+  // Web OAuth sign-in is initiated by the POST handler, which sets the
+  // browser-binding nonce cookie the callback needs to confirm the sign-in
+  // finishes in the browser that started it. A bare GET can't carry that, and
+  // nothing in the app links here, so send the browser to the sign-in page to
+  // start the flow there.
+  const baseUrl = process.env.WEB_APP_URL || process.env.NEXTAUTH_URL || new URL(req.url).origin;
+  return Response.redirect(new URL('/auth/signin', baseUrl).toString());
 }

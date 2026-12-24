@@ -55,6 +55,10 @@ migrations, then recreate the processor, web, realtime and cron.
   new `docker-compose.tenant.yml`. Where a release has a step between migrating
   and starting web, upgrade by hand.
 
+## 2026-12 — Web Google/Apple sign-in: keep sign-in and redirect on one host
+
+- The address people sign in on (`WEB_APP_URL`) and the Google/Apple OAuth redirect address (`GOOGLE_OAUTH_REDIRECT_URI`, `APPLE_REDIRECT_URI`) must be on the same host, or a web Google/Apple sign-in can't complete.
+
 ## 2026-12 — PageSpace opens at `/d`, and `IMAGO_ENABLED` does nothing (IMX-4.1, IMX-4.2)
 
 PageSpace's pages move from `/imago/…` to the root: home is `/d`, a drive is `/d/<drive>`, and

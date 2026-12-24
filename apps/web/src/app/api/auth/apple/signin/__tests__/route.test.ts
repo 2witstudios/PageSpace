@@ -46,10 +46,13 @@ import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-r
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
-const createPostRequest = (body: Record<string, unknown> = {}) =>
+const createPostRequest = (
+  body: Record<string, unknown> = {},
+  additionalHeaders: Record<string, string> = {},
+) =>
   new Request('http://localhost/api/auth/apple/signin', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...additionalHeaders },
     body: JSON.stringify(body),
   });
 
@@ -423,6 +426,48 @@ describe('POST /api/auth/apple/signin', () => {
       expect(vi.mocked(loggers.auth.error).mock.calls[0][1]).toBeInstanceOf(Error);
     });
   });
+
+  describe('browser-binding nonce', () => {
+    it('sets the Apple login-nonce cookie and embeds a matching nonce in the state', async () => {
+      const response = await POST(createPostRequest({ returnUrl: '/d', platform: 'web' }));
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+
+      const nonceCookie = response.headers
+        .getSetCookie()
+        .find((c) => c.startsWith('oauth_login_nonce_apple='));
+      expect(nonceCookie).toBeDefined();
+      expect(nonceCookie).toContain('HttpOnly');
+
+      const eq = nonceCookie!.indexOf('=');
+      const semi = nonceCookie!.indexOf(';');
+      const ring = JSON.parse(
+        decodeURIComponent(nonceCookie!.slice(eq + 1, semi)),
+      ) as Array<{ n: string }>;
+
+      const stateParam = new URL(body.url).searchParams.get('state')!;
+      const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
+      expect(decoded.data.nonce).toBe(ring[0].n);
+    });
+
+    it('sets no nonce cookie and embeds no nonce for an iOS sign-in', async () => {
+      // iOS hands off via an exchange code and sets no web session, so it
+      // carries no nonce.
+      const response = await POST(
+        createPostRequest({ returnUrl: '/d', platform: 'ios', deviceId: 'i1', deviceName: 'iPhone' }),
+      );
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(
+        response.headers.getSetCookie().some((c) => c.startsWith('oauth_login_nonce_apple=')),
+      ).toBe(false);
+      const stateParam = new URL(body.url).searchParams.get('state')!;
+      const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
+      expect(decoded.data.nonce).toBeUndefined();
+    });
+  });
 });
 
 describe('GET /api/auth/apple/signin', () => {
@@ -437,160 +482,30 @@ describe('GET /api/auth/apple/signin', () => {
       OAUTH_STATE_SECRET: 'test-secret-key-for-hmac',
       WEB_APP_URL: 'https://example.com',
     };
-    vi.mocked(getClientIP).mockReturnValue('127.0.0.1');
-    vi.mocked(checkDistributedRateLimit).mockResolvedValue({
-      allowed: true,
-      attemptsRemaining: 4,
-      retryAfter: undefined,
-    });
   });
 
   afterEach(() => {
     process.env = originalEnv;
   });
 
-  describe('environment validation', () => {
-    it('redirects to signin with error when APPLE_SERVICE_ID is missing', async () => {
-      delete process.env.APPLE_SERVICE_ID;
-
-      const response = await GET(createGetRequest());
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('/auth/signin?error=oauth_config');
-    });
-
-    it('redirects to signin with error when APPLE_REDIRECT_URI is missing', async () => {
-      delete process.env.APPLE_REDIRECT_URI;
-
-      const response = await GET(createGetRequest());
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('/auth/signin?error=oauth_config');
-    });
-
-    it('redirects to signin with error when OAUTH_STATE_SECRET is missing', async () => {
-      delete process.env.OAUTH_STATE_SECRET;
-
-      const response = await GET(createGetRequest());
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('/auth/signin?error=oauth_config');
-    });
-
-    it('uses NEXTAUTH_URL as fallback base URL when WEB_APP_URL is not set', async () => {
-      delete process.env.APPLE_SERVICE_ID;
-      delete process.env.WEB_APP_URL;
-      process.env.NEXTAUTH_URL = 'https://next.example.com';
-
-      const response = await GET(createGetRequest());
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('https://next.example.com');
-    });
-
-    it('uses localhost fallback when no base URL env vars are set', async () => {
-      delete process.env.APPLE_SERVICE_ID;
-      delete process.env.WEB_APP_URL;
-      delete process.env.NEXTAUTH_URL;
-
-      const response = await GET(createGetRequest());
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('http://localhost:3000');
-    });
+  // The GET handler no longer initiates OAuth (a bare GET can't set the
+  // browser-binding nonce cookie the POST flow needs); it redirects to the
+  // sign-in page so the flow starts there.
+  it('redirects to the sign-in page', async () => {
+    const response = await GET(createGetRequest());
+    expect([302, 307]).toContain(response.status);
+    expect(response.headers.get('Location')).toBe('https://example.com/auth/signin');
   });
 
-  describe('rate limiting', () => {
-    it('redirects to signin with rate_limit error when rate limited', async () => {
-      vi.mocked(checkDistributedRateLimit).mockResolvedValue({
-        allowed: false,
-        attemptsRemaining: 0,
-        retryAfter: 900,
-      });
-
-      const response = await GET(createGetRequest());
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('/auth/signin?error=rate_limit');
-    });
+  it('does not call out to the OAuth provider', async () => {
+    const response = await GET(createGetRequest());
+    expect(response.headers.get('Location')).not.toContain('appleid.apple.com');
   });
 
-  describe('OAuth redirect', () => {
-    it('redirects to Apple OAuth URL', async () => {
-      const response = await GET(createGetRequest());
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('https://appleid.apple.com/auth/authorize');
-    });
-
-    it('includes signed state parameter with defaults', async () => {
-      const response = await GET(createGetRequest());
-      const location = response.headers.get('Location')!;
-      const url = new URL(location);
-
-      const stateParam = url.searchParams.get('state')!;
-      const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
-
-      expect(decoded.data.returnUrl).toBe('/d');
-      expect(decoded.data.platform).toBe('web');
-      expect(typeof decoded.data.timestamp).toBe('number');
-      expect(typeof decoded.sig).toBe('string');
-      expect(decoded.sig.length).toBeGreaterThan(0);
-    });
-
-    it('includes all required OAuth parameters', async () => {
-      const response = await GET(createGetRequest());
-      const location = response.headers.get('Location')!;
-      const url = new URL(location);
-
-      expect(url.searchParams.get('client_id')).toBe('com.example.app');
-      expect(url.searchParams.get('redirect_uri')).toBe('https://example.com/api/auth/apple/callback');
-      expect(url.searchParams.get('response_type')).toBe('code id_token');
-      expect(url.searchParams.get('scope')).toBe('name email');
-      expect(url.searchParams.get('response_mode')).toBe('form_post');
-    });
-  });
-
-  describe('error handling', () => {
-    it('redirects to signin with oauth_error on unexpected error', async () => {
-      vi.mocked(checkDistributedRateLimit).mockRejectedValueOnce(new Error('Unexpected'));
-
-      const response = await GET(createGetRequest());
-
-      expect(response.status).toBe(302);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('/auth/signin?error=oauth_error');
-      expect(loggers.auth.error).toHaveBeenCalledWith(
-        'Apple OAuth signin GET error',
-        new Error('Unexpected')
-      );
-    });
-
-    it('uses NEXTAUTH_URL fallback in error handler', async () => {
-      delete process.env.WEB_APP_URL;
-      process.env.NEXTAUTH_URL = 'https://next.example.com';
-      vi.mocked(checkDistributedRateLimit).mockRejectedValueOnce(new Error('Fail'));
-
-      const response = await GET(createGetRequest());
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('https://next.example.com');
-    });
-
-    it('uses localhost fallback in error handler when no env vars set', async () => {
-      delete process.env.WEB_APP_URL;
-      delete process.env.NEXTAUTH_URL;
-      vi.mocked(checkDistributedRateLimit).mockRejectedValueOnce(new Error('Fail'));
-
-      const response = await GET(createGetRequest());
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('http://localhost:3000');
-    });
+  it('falls back to the request origin when no base URL env vars are set', async () => {
+    delete process.env.WEB_APP_URL;
+    delete process.env.NEXTAUTH_URL;
+    const response = await GET(createGetRequest());
+    expect(response.headers.get('Location')).toBe('http://localhost/auth/signin');
   });
 });

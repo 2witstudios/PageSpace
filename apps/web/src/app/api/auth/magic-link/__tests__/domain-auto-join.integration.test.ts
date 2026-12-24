@@ -219,12 +219,18 @@ async function signUp(email: string) {
 /** Sign up with Google through the real callback route: a signed state, Google answering with a verified address. */
 async function signUpWithGoogle(email: string) {
   google.payload = { sub: `google-${createId()}`, email, email_verified: true, name: 'New Person' };
-  const data = { returnUrl: '/dashboard', platform: 'web' as const, timestamp: Date.now() };
+  // A web sign-in completes only in the browser it started in: the state's nonce
+  // must match the browser's Google nonce cookie. Carry both (the nonce is part
+  // of the signed data, so the real HMAC covers it; the cookie uses the plain
+  // name since NODE_ENV is not 'production' under test).
+  const nonce = `login-nonce-${createId()}`;
+  const data = { returnUrl: '/dashboard', platform: 'web' as const, nonce, timestamp: Date.now() };
   const sig = createHmac('sha256', process.env.OAUTH_STATE_SECRET ?? '').update(JSON.stringify(data)).digest('hex');
   const state = Buffer.from(JSON.stringify({ data, sig })).toString('base64');
+  const nonceCookie = `oauth_login_nonce_google=${encodeURIComponent(JSON.stringify([{ n: nonce, t: Date.now() }]))}`;
   const ip = `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
   const res = await googleCallback(new Request(`http://localhost/api/auth/google/callback?code=auth-code-${createId()}&state=${encodeURIComponent(state)}`, {
-    headers: { 'x-forwarded-for': ip },
+    headers: { 'x-forwarded-for': ip, cookie: nonceCookie },
   }));
   expect(res.headers.get('location') ?? '').not.toContain('error=');
   const [user] = await db.select({ id: users.id }).from(users).where(userEmailMatch(email));

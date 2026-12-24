@@ -169,14 +169,27 @@ import {
 } from '@/lib/auth/native-invite-acceptance';
 
 // Helper to create signed state
+// Default browser-binding nonce shared by the signed state and the request's
+// nonce cookie, so the web-session branch's nonce check passes by default. A
+// test can override the state's nonce or omit the cookie to exercise a mismatch.
+const TEST_LOGIN_NONCE = 'test-login-nonce-value';
+
 function createSignedState(
   data: Record<string, unknown>,
   secret: string = 'test-oauth-state-secret'
 ): string {
-  const withTimestamp = { timestamp: Date.now(), ...data };
+  const withNonce = 'nonce' in data ? data : { nonce: TEST_LOGIN_NONCE, ...data };
+  const withTimestamp = { timestamp: Date.now(), ...withNonce };
   const payload = JSON.stringify(withTimestamp);
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
   return Buffer.from(JSON.stringify({ data: withTimestamp, sig })).toString('base64');
+}
+
+// Cookie header carrying the login-nonce ring the web-session branch checks.
+// NODE_ENV is not 'production' under test, so the cookie uses its plain name.
+function nonceCookieHeader(nonce: string = TEST_LOGIN_NONCE): string {
+  const ring = JSON.stringify([{ n: nonce, t: Date.now() }]);
+  return `oauth_login_nonce_apple=${encodeURIComponent(ring)}`;
 }
 
 // Helper to create form data POST request
@@ -187,6 +200,7 @@ function createCallbackRequest(fields: Record<string, string> = {}): Request {
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
       'User-Agent': 'TestBrowser/1.0',
+      Cookie: nonceCookieHeader(),
     },
     body: formBody,
   });
@@ -1099,6 +1113,121 @@ describe('POST /api/auth/apple/callback', () => {
       const [webHeaders, webToken] = vi.mocked(appendSessionCookie).mock.calls[0];
       expect(webHeaders).toBeInstanceOf(Headers);
       expect(webToken).toBe('ps_sess_mock_token');
+    });
+  });
+
+  describe('web sign-in completes in the browser it started in', () => {
+    // A form_post callback with NO nonce cookie.
+    const postWithoutNonceCookie = (fields: Record<string, string>) =>
+      new Request('http://localhost/api/auth/apple/callback', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'TestBrowser/1.0',
+        },
+        body: new URLSearchParams(fields).toString(),
+      });
+
+    it('does not set a web session and redirects to apple_login_retry when no nonce cookie is present', async () => {
+      const response = await POST(
+        postWithoutNonceCookie({
+          id_token: 'valid-token',
+          state: createSignedState({ returnUrl: '/d', platform: 'web' }),
+        }),
+      );
+
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      expect(response.status).toBe(307);
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=apple_login_retry');
+    });
+
+    it('does not set a web session when the state nonce does not match the cookie', async () => {
+      const request = createCallbackRequest({
+        id_token: 'valid-token',
+        state: createSignedState({ returnUrl: '/d', platform: 'web', nonce: 'a-different-nonce' }),
+      });
+      const response = await POST(request);
+
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=apple_login_retry');
+    });
+
+    // The check runs first; only then does the account work run. For a sign-in
+    // that didn't start in this browser, none of that work happens.
+    const expectNoSigninWork = async (platform: string) => {
+      const { revokeSessionsForLogin } = await import('@/lib/auth');
+      const response = await POST(
+        postWithoutNonceCookie({
+          id_token: 'valid-token',
+          state: createSignedState({ returnUrl: '/d', platform }),
+        }),
+      );
+
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=apple_login_retry');
+      expect(authRepository.createUser).not.toHaveBeenCalled();
+      expect(authRepository.updateUser).not.toHaveBeenCalled();
+      expect(revokeSessionsForLogin).not.toHaveBeenCalled();
+      expect(consumeAnyInviteIfPresent).not.toHaveBeenCalled();
+      expect(consumeAllInvitesForEmail).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      // It records the refusal like the other rejections, and never a success.
+      expect(auditRequest).toHaveBeenCalledWith(
+        expect.any(Request),
+        expect.objectContaining({
+          eventType: 'auth.login.failure',
+          details: expect.objectContaining({ reason: 'login_retry', provider: 'apple' }),
+        }),
+      );
+      expect(auditRequest).not.toHaveBeenCalledWith(
+        expect.any(Request),
+        expect.objectContaining({ eventType: 'auth.login.success' }),
+      );
+    };
+
+    it('checks first, before the account work, for a web sign-in', () => expectNoSigninWork('web'));
+
+    it('checks first, before the account work, for an android sign-in', () => expectNoSigninWork('android'));
+
+    it('carries the return path and invite onto the retry page', async () => {
+      const response = await POST(
+        postWithoutNonceCookie({
+          id_token: 'valid-token',
+          state: createSignedState({ returnUrl: '/s/tok-1', platform: 'web', inviteToken: 'ps_invite_abc123def456' }),
+        }),
+      );
+      const location = response.headers.get('Location')!;
+      expect(location).toContain('/auth/signin?error=apple_login_retry');
+      expect(location).toContain('next=%2Fs%2Ftok-1');
+      expect(location).toContain('invite=ps_invite_abc123def456');
+    });
+  });
+
+  describe('desktop-shell guard', () => {
+    const ELECTRON_UA =
+      'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) PageSpace/1.0.23 Chrome/130.0.0.0 Electron/33.3.1 Safari/537.36';
+
+    it('serves the open-in-browser page and sets no session when the callback is hit inside the desktop shell', async () => {
+      const request = new Request('http://localhost/api/auth/apple/callback', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': ELECTRON_UA,
+          Cookie: nonceCookieHeader(),
+        },
+        body: new URLSearchParams({
+          id_token: 'valid-token',
+          state: createSignedState({ returnUrl: '/d', platform: 'web' }),
+        }).toString(),
+      });
+
+      const response = await POST(request);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toContain('text/html');
+      const body = await response.text();
+      expect(body).toContain('Open PageSpace in your browser');
+      expect(appendSessionCookie).not.toHaveBeenCalled();
     });
   });
 

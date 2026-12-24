@@ -192,15 +192,29 @@ import {
   consumeAllInvitesForEmail,
 } from '@/lib/auth/native-invite-acceptance';
 
-// Helper to create signed state
+// Default browser-binding nonce shared by the signed state and the request's
+// nonce cookie, so the web-session branch's nonce check passes by default. A
+// test can override the state's nonce or omit the cookie to exercise a mismatch.
+const TEST_LOGIN_NONCE = 'test-login-nonce-value';
+
+// Helper to create signed state. Carries the default login nonce unless the
+// caller supplies its own `nonce` (or `nonce: undefined` to omit it).
 function createSignedState(
   data: Record<string, unknown>,
   secret: string = 'test-oauth-state-secret'
 ): string {
-  const withTimestamp = { timestamp: Date.now(), ...data };
+  const withNonce = 'nonce' in data ? data : { nonce: TEST_LOGIN_NONCE, ...data };
+  const withTimestamp = { timestamp: Date.now(), ...withNonce };
   const payload = JSON.stringify(withTimestamp);
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
   return Buffer.from(JSON.stringify({ data: withTimestamp, sig })).toString('base64');
+}
+
+// Cookie header carrying the login-nonce ring the web-session branch checks.
+// NODE_ENV is not 'production' under test, so the cookie uses its plain name.
+function nonceCookieHeader(nonce: string = TEST_LOGIN_NONCE): string {
+  const ring = JSON.stringify([{ n: nonce, t: Date.now() }]);
+  return `oauth_login_nonce_google=${encodeURIComponent(ring)}`;
 }
 
 const mockNewUser = {
@@ -244,6 +258,7 @@ const createCallbackRequest = (
     method: 'GET',
     headers: {
       'User-Agent': 'TestBrowser/1.0',
+      Cookie: nonceCookieHeader(),
     },
   });
 };
@@ -350,6 +365,10 @@ describe('GET /api/auth/google/callback', () => {
     process.env.NEXTAUTH_URL = originalEnv.NEXTAUTH_URL;
     process.env.WEB_APP_URL = originalEnv.WEB_APP_URL;
     process.env.OAUTH_STATE_SECRET = originalEnv.OAUTH_STATE_SECRET;
+    // A stubbed NODE_ENV (e.g. 'production' in the baseUrl-safety test) must not
+    // leak into later tests: it flips the login-nonce cookie name to the
+    // __Host- form, so the plain-named test cookie would no longer be found.
+    vi.unstubAllEnvs();
   });
 
   describe('sign-in completes in the system browser', () => {
@@ -884,6 +903,116 @@ describe('GET /api/auth/google/callback', () => {
       const [webHeaders, webToken] = vi.mocked(appendSessionCookie).mock.calls[0];
       expect(webHeaders).toBeInstanceOf(Headers);
       expect(webToken).toBe('ps_sess_mock_session_token');
+    });
+  });
+
+  describe('web sign-in completes in the browser it started in', () => {
+    // A callback request with NO nonce cookie (the browser that finishes the
+    // flow is not the one that started it, or the cookie expired).
+    const requestWithoutNonceCookie = (state: string) => {
+      const url = new URL('http://localhost/api/auth/google/callback');
+      url.searchParams.set('code', 'valid-code');
+      url.searchParams.set('state', state);
+      return new Request(url.toString(), {
+        method: 'GET',
+        headers: { 'User-Agent': 'TestBrowser/1.0' },
+      });
+    };
+
+    it('does not set a web session and redirects to login_retry when no nonce cookie is present', async () => {
+      const response = await GET(
+        requestWithoutNonceCookie(createSignedState({ returnUrl: '/d', platform: 'web' })),
+      );
+
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      expect(response.status).toBe(307);
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=login_retry');
+    });
+
+    it('does not set a web session when the state nonce does not match the cookie', async () => {
+      // Cookie carries TEST_LOGIN_NONCE (via createCallbackRequest); state a different one.
+      const request = createCallbackRequest({
+        code: 'valid-code',
+        state: createSignedState({ returnUrl: '/d', platform: 'web', nonce: 'a-different-nonce' }),
+      });
+      const response = await GET(request);
+
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=login_retry');
+    });
+
+    it('does not require a nonce for the desktop branch (it sets no web session)', async () => {
+      const response = await GET(
+        requestWithoutNonceCookie(
+          createSignedState({ returnUrl: '/d', platform: 'desktop', deviceId: 'd1', deviceName: 'Mac' }),
+        ),
+      );
+
+      // Desktop mints a handoff bridge + exchange code; it never sets a web session.
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      expect(body).toContain('pagespace://auth-exchange');
+    });
+
+    it('does not require a nonce for the iOS branch — it still hands off via the app link', async () => {
+      const response = await GET(
+        requestWithoutNonceCookie(
+          createSignedState({ returnUrl: '/d', platform: 'ios', deviceId: 'i1', deviceName: 'iPhone' }),
+        ),
+      );
+
+      // iOS sets no web session (so the nonce is irrelevant) but still completes
+      // its own flow: the response hands the app its exchange code via the deep link.
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      const location = response.headers.get('Location')!;
+      expect(location).toContain('pagespace://auth-exchange');
+    });
+
+    // The check runs first; only then does the account work run. For a sign-in
+    // that didn't start in this browser, none of that work happens.
+    const expectNoSigninWork = async (platform: string) => {
+      const { revokeSessionsForLogin } = await import('@/lib/auth');
+      const response = await GET(
+        requestWithoutNonceCookie(createSignedState({ returnUrl: '/d', platform })),
+      );
+
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=login_retry');
+      expect(authRepository.createUser).not.toHaveBeenCalled();
+      expect(authRepository.updateUser).not.toHaveBeenCalled();
+      expect(revokeSessionsForLogin).not.toHaveBeenCalled();
+      expect(consumeAnyInviteIfPresent).not.toHaveBeenCalled();
+      expect(consumeAllInvitesForEmail).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      // It records the refusal like the other rejections, and never a success.
+      expect(auditRequest).toHaveBeenCalledWith(
+        expect.any(Request),
+        expect.objectContaining({
+          eventType: 'auth.login.failure',
+          details: expect.objectContaining({ reason: 'login_retry', provider: 'google' }),
+        }),
+      );
+      expect(auditRequest).not.toHaveBeenCalledWith(
+        expect.any(Request),
+        expect.objectContaining({ eventType: 'auth.login.success' }),
+      );
+    };
+
+    it('checks first, before the account work, for a web sign-in', () => expectNoSigninWork('web'));
+
+    it('checks first, before the account work, for an android sign-in', () => expectNoSigninWork('android'));
+
+    it('carries the return path and invite onto the retry page', async () => {
+      const response = await GET(
+        requestWithoutNonceCookie(
+          createSignedState({ returnUrl: '/s/tok-1', platform: 'web', inviteToken: 'ps_invite_abc123def456' }),
+        ),
+      );
+      const location = response.headers.get('Location')!;
+      expect(location).toContain('/auth/signin?error=login_retry');
+      expect(location).toContain('next=%2Fs%2Ftok-1');
+      expect(location).toContain('invite=ps_invite_abc123def456');
     });
   });
 

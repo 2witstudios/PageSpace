@@ -20,7 +20,7 @@ import { desktopDeepLink } from '@/lib/auth/desktop-shell';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { verifyOAuthState } from '@/lib/auth/oauth-state';
-import { appendSessionCookie, createDeviceTokenHandoffCookie } from '@/lib/auth/cookie-config';
+import { appendWebSessionIfNonceValid, hasValidLoginNonce, usesWebSessionNonce } from '@/lib/auth/oauth-login-nonce';
 import { isDesktopShellRequest, openInBrowserResponse } from '@/lib/auth/browser-only-signin';
 import { resolveGoogleAvatarImage } from '@/lib/auth/google-avatar';
 import { consumePKCEVerifier } from '@pagespace/lib/auth/pkce';
@@ -40,6 +40,24 @@ const client = new OAuth2Client(
   process.env.GOOGLE_OAUTH_CLIENT_SECRET,
   process.env.GOOGLE_OAUTH_REDIRECT_URI
 );
+
+/**
+ * The sign-in page a web sign-in that didn't finish in its own browser lands on,
+ * carrying the return path and invite from the state so the retry resumes the
+ * same flow. returnUrl is re-validated here (states can be old or hand-made).
+ */
+function signinRetryUrl(
+  baseUrl: string,
+  state: { returnUrl?: string; inviteToken?: string },
+): URL {
+  const url = new URL('/auth/signin', baseUrl);
+  url.searchParams.set('error', 'login_retry');
+  if (state.returnUrl && isSafeReturnUrl(state.returnUrl)) {
+    url.searchParams.set('next', state.returnUrl);
+  }
+  if (state.inviteToken) url.searchParams.set('invite', state.inviteToken);
+  return url;
+}
 
 export async function GET(req: Request) {
   try {
@@ -95,6 +113,24 @@ export async function GET(req: Request) {
     const platform = verifiedState.platform || 'web';
     const deviceId = verifiedState.deviceId;
     const deviceName = verifiedState.deviceName;
+
+    // A web sign-in sets a session only when it finishes in the browser it
+    // started in (the state's nonce matches the browser's cookie). Check that
+    // here, before the account work, so a sign-in that won't finish does none of
+    // it. Desktop/iOS carry no nonce and are exempt; everything else (web,
+    // android) reaches the web-session branch below and is checked.
+    if (
+      usesWebSessionNonce(platform) &&
+      !hasValidLoginNonce({ req, provider: 'google', stateNonce: verifiedState.nonce })
+    ) {
+      loggers.auth.warn('Web sign-in did not finish in the browser it started in', { provider: 'google' });
+      auditRequest(req, {
+        eventType: 'auth.login.failure',
+        riskScore: 0.1,
+        details: { reason: 'login_retry', provider: 'google' },
+      });
+      return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState));
+    }
 
     const clientIP = getClientIP(req);
 
@@ -523,9 +559,21 @@ export async function GET(req: Request) {
     redirectUrl.searchParams.set('auth', 'success');
 
     const headers = new Headers();
-    appendSessionCookie(headers, sessionToken);
-    if (webDeviceTokenValue) {
-      headers.append('Set-Cookie', createDeviceTokenHandoffCookie(webDeviceTokenValue));
+    // The one place this branch sets a session, gated on the browser-binding
+    // nonce. A missing/expired cookie sends them back to the sign-in page to
+    // start again (the early check handles this for most cases; this is the
+    // final gate).
+    const bound = appendWebSessionIfNonceValid({
+      req,
+      headers,
+      provider: 'google',
+      sessionToken,
+      webDeviceToken: webDeviceTokenValue,
+      stateNonce: verifiedState.nonce,
+    });
+    if (!bound) {
+      loggers.auth.warn('Web sign-in did not finish in the browser it started in', { provider: 'google' });
+      return NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState));
     }
 
     return NextResponse.redirect(redirectUrl, { headers });
