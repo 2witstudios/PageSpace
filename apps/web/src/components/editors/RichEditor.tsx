@@ -60,7 +60,8 @@ const RichEditor = ({ value, onChange, onEditorChange, readOnly = false, isPagin
     extensions: clientExtensions({ readOnly, isPaginated }),
     content: value,
     editable: !readOnly,
-    autofocus: readOnly ? false : undefined,
+    // Only an explicit false stops TipTap taking the focus from wherever the viewer is typing.
+    autofocus: false,
     onUpdate: ({ editor }) => {
       if (!readOnly) {
         const serialized = serializeEditorContent(editor, isMarkdownMode);

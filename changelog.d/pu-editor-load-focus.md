@@ -1,0 +1,1 @@
+- **A document no longer takes the keyboard when it finishes loading.** If you start typing to Imago, or move with the keyboard, while a document is still opening, your cursor now stays where it is. Click in the document to start editing.
