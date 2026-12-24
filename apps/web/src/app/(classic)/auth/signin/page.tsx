@@ -18,6 +18,7 @@ import {
 } from "@/components/auth";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useAuthCSRF } from "@/hooks/useAuthCSRF";
+import { useCapacitor } from "@/hooks/useCapacitor";
 import { useOAuthSignIn } from "@/hooks/useOAuthSignIn";
 import { isOnPrem } from "@/lib/deployment-mode";
 import { resolveSigninNext } from "@/lib/auth/resolve-signin-next";
@@ -30,7 +31,7 @@ import { cn } from "@/lib/utils";
 import { AuthLegalNotice } from "@/components/auth/AuthLegalNotice";
 import { InAppBrowserNotice } from "@/components/auth/InAppBrowserNotice";
 import { AuthStatusPill } from "@/components/auth/AuthStatusPill";
-import { V3_BODY, V3_HEADING, V3_LINK, V3_TEXT_BUTTON } from "@/components/auth/auth-v3-styles";
+import { V3_BODY, V3_FINE_PRINT_BASE, V3_HEADING, V3_LINK, V3_TEXT_BUTTON } from "@/components/auth/auth-v3-styles";
 import { AgentAuthLink } from "@/components/agent-auth/AgentAuthLink";
 import { useSigninRecovery } from "./useSigninRecovery";
 import { signinErrorNotice, signinPillNotice } from "./signin-errors";
@@ -65,6 +66,7 @@ function SignInForm() {
   const [showMagicLink, setShowMagicLink] = useState(false);
   const [linkSent, setLinkSent] = useState(false);
   const inAppInfo = useInAppBrowserNotice();
+  const { isAndroid } = useCapacitor();
   const reopenBanner = useConsentStore((s) => s.reopenBanner);
   const searchParams = useSearchParams();
   const { csrfToken, refreshToken } = useAuthCSRF();
@@ -326,6 +328,15 @@ function SignInForm() {
             )}
             {agentLink}
           </div>
+        )}
+        {/* The Android app has no Apple button (see OAuthButtons). Magic links find the account
+            by email whatever provider created it, so they are the way in for someone who signed
+            up with Apple. The app registers no https intent-filter yet (apps/android/README.md),
+            so the link signs in the browser, not the app; the copy must keep saying so. */}
+        {isAndroid && !checkEmailOnly && (
+          <p className={imago ? cn(V3_FINE_PRINT_BASE, "mt-3") : "mt-2 text-center text-xs text-muted-foreground"}>
+            Signed up with Apple? An email link to the same address signs you in to your account in your browser.
+          </p>
         )}
       </motion.div>
 

@@ -228,3 +228,49 @@ describe('sign-in page — classic frame (Imago off) is unchanged', () => {
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
   });
 });
+
+describe.each([
+  ['v3', 'true', 'Email me a sign-in link'],
+  ['classic', undefined, 'Or use a magic link'],
+])('sign-in page: Apple users in the Android app (%s)', (_frame, flag, emailLinkButton) => {
+  const HINT = /Signed up with Apple\? An email link to the same address signs you in to your account in your browser\./;
+
+  const inShell = (platform: string) => {
+    mockIsCapacitorApp.mockReturnValue(true);
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => platform });
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', flag);
+    mockOnPrem.mockReturnValue(false);
+    mockIsCapacitorApp.mockReturnValue(false);
+    mockInAppSpy.mockReturnValue({ isInApp: false, appName: undefined });
+    setParams('');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('given the Android app, replaces the Apple button with the email-link hint', async () => {
+    inShell('android');
+    render(<SignInPage />);
+
+    expect(await screen.findByText(HINT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: emailLinkButton })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue with Apple' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the iOS app', () => inShell('ios')],
+    ['a web browser', () => {}],
+    ['the desktop app', () => vi.stubGlobal('electron', { isDesktop: true })],
+  ])('given %s, keeps the Apple button and shows no hint', async (_name, enterShell) => {
+    enterShell();
+    render(<SignInPage />);
+
+    expect(await screen.findByRole('button', { name: 'Continue with Apple' })).toBeInTheDocument();
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+  });
+});
