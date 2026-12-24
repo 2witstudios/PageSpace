@@ -16,9 +16,18 @@
  * loses its media keeps losing it and earlier bytes stay cache-stable.
  */
 import type { ModelMessage, ToolResultPart } from 'ai';
+import { SANDBOX_IMAGE_TOOL_NAMES } from './sandbox-file-output';
 
 /** How many of the newest media-bearing tool results keep their media. */
 export const KEEP_RECENT_MEDIA_RESULTS = 3;
+
+/**
+ * An image read from a sandbox is sent for this many of the newest tool steps,
+ * then dropped even when it is the only one: a working agent looks at a
+ * screenshot, acts, and can read the file again, while image input is billed on
+ * every step it stays in.
+ */
+export const KEEP_SANDBOX_IMAGE_STEPS = 3;
 
 /**
  * Most base64 media characters kept across those results (~12 MB of bytes, one
@@ -54,18 +63,24 @@ export function budgetToolResultMedia(
   { keepRecent = KEEP_RECENT_MEDIA_RESULTS, maxChars = MAX_HISTORY_MEDIA_CHARS } = {},
 ): ModelMessage[] {
   const found: MediaResult[] = [];
+  const dropped = new Set<string>();
+  const toolMessages = messages.flatMap((message, idx) => (message.role === 'tool' ? [idx] : []));
+  const oldestSandboxStep = toolMessages.at(-KEEP_SANDBOX_IMAGE_STEPS) ?? 0;
   messages.forEach((message, messageIdx) => {
     if (message.role !== 'tool' || !Array.isArray(message.content)) return;
     message.content.forEach((part, partIdx) => {
       if (!isToolResult(part) || part.output.type !== 'content') return;
       const media = part.output.value.filter(isMediaItem);
       if (media.length === 0) return;
+      if (messageIdx < oldestSandboxStep && SANDBOX_IMAGE_TOOL_NAMES.has(part.toolName)) {
+        dropped.add(`${messageIdx}:${partIdx}`);
+        return;
+      }
       found.push({ messageIdx, partIdx, chars: media.reduce((sum, item) => sum + mediaChars(item), 0) });
     });
   });
 
   // Newest first: keep while under both limits; the newest is always kept.
-  const dropped = new Set<string>();
   let kept = 0;
   let keptChars = 0;
   for (const result of [...found].reverse()) {

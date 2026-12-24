@@ -255,6 +255,10 @@ export function registerServerExecuteTool(executeTool: Tool): void {
   serverExecuteTools.add(executeTool);
 }
 
+export function isServerExecuteTool(executeTool: Tool): boolean {
+  return serverExecuteTools.has(executeTool);
+}
+
 /** First native parse error message, e.g. "Expected ',' or '}' after property value in JSON at position 52". */
 function jsonParseMessage(text: string): string {
   try {

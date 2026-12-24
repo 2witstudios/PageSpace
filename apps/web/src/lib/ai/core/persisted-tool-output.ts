@@ -7,6 +7,7 @@
  */
 import type { UIMessage } from 'ai';
 import { capToolOutput } from '@pagespace/lib/ai/tool-output-cap';
+import { withoutStoredSandboxImage } from './sandbox-file-output';
 
 /**
  * Most serialized characters one tool output may occupy in a stored message
@@ -22,8 +23,15 @@ import { capToolOutput } from '@pagespace/lib/ai/tool-output-cap';
 export const PERSISTED_TOOL_OUTPUT_MAX_CHARS = 256 * 1024;
 
 /**
- * The message with every tool part's `output` capped to
- * PERSISTED_TOOL_OUTPUT_MAX_CHARS. Returns the message itself when nothing was
+ * One tool output as it is stored: within PERSISTED_TOOL_OUTPUT_MAX_CHARS, and
+ * without the bytes of an image read from a sandbox (the file is still there to
+ * read again). Every writer of stored tool results uses this.
+ */
+export const toStoredToolOutput = (output: unknown): unknown =>
+  capToolOutput(withoutStoredSandboxImage(output), PERSISTED_TOOL_OUTPUT_MAX_CHARS);
+
+/**
+ * The message with every tool part's `output` as `toStoredToolOutput` keeps it. Returns the message itself when nothing was
  * over budget. Every terminal write of an assistant message goes through this
  * (via buildAssistantPersistencePayload, or directly), so the parts a live
  * client receives in the emit match what a history read returns.
@@ -33,7 +41,7 @@ export function capToolPartOutputs<T extends UIMessage>(message: T): T {
   let changed = false;
   const parts = message.parts.map((part) => {
     if (!part.type.startsWith('tool-') || !('output' in part)) return part;
-    const capped = capToolOutput(part.output, PERSISTED_TOOL_OUTPUT_MAX_CHARS);
+    const capped = toStoredToolOutput(part.output);
     if (capped === part.output) return part;
     changed = true;
     return { ...part, output: capped };

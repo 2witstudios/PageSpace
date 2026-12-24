@@ -337,3 +337,19 @@ describe('visualToolResultScreenParts — visual_parts_delivered', () => {
     expect(visualToolResultScreenParts([asMessage(bad)]).undecodable).toBe(true);
   });
 });
+
+describe('visualToolResultScreenParts — images read from a sandbox', () => {
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFElEQVR4nGM8ISfHAAZMEIqBgQEAEy4BCM4gtFgAAAAASUVORK5CYII=';
+  const message = (type: string, output: unknown) =>
+    [{ id: 'm', role: 'assistant', parts: [{ type, toolCallId: 'c', state: 'output-available', input: {}, output }] }] as never;
+
+  it('given a client-supplied sandbox image or approved image read, should screen its bytes', () => {
+    const image = { success: true, type: 'sandbox_image', mediaType: 'image/png', imageBase64: PNG };
+    const approved = { challengeId: 'c', outcome: 'allowed', read: { found: true, contentB64: PNG, truncated: false } };
+    for (const messages of [message('tool-readFile', image), message('tool-execute_tool', image), message('tool-request_env_approval', approved)]) {
+      const { parts, undecodable } = visualToolResultScreenParts(messages);
+      expect(undecodable).toBe(false);
+      expect(parts.map((p) => p.url)).toEqual([`data:application/octet-stream;base64,${PNG}`]);
+    }
+  });
+});

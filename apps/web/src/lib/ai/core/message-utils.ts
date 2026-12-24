@@ -16,9 +16,8 @@ import {
 } from '@/lib/upload/chat-attachment-storage';
 import { findBlockedUploads } from '@pagespace/lib/content-safety/upload-gate';
 import { findBlockedHashes } from '@pagespace/lib/content-safety/blocklist';
-import { capToolOutput } from '@pagespace/lib/ai/tool-output-cap';
 import { VOICE_UNHEARD_MESSAGE_SOURCE } from '@/lib/ai/realtime/message-source';
-import { PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '@/lib/ai/core/persisted-tool-output';
+import { toStoredToolOutput } from '@/lib/ai/core/persisted-tool-output';
 
 /** Parse a `data:<mediaType>;base64,<data>` URL into its raw bytes and media type. */
 function decodeDataUrl(dataUrl: string): { buffer: Buffer; mediaType: string } | null {
@@ -274,7 +273,7 @@ export function extractToolResults(message: UIMessage): ToolResult[] {
         toolCallId: toolPart.toolCallId,
         toolName: toolPart.toolName || toolPart.type.replace('tool-', ''),
         output: 'output' in toolPart
-          ? capToolOutput(toolPart.output, PERSISTED_TOOL_OUTPUT_MAX_CHARS)
+          ? toStoredToolOutput(toolPart.output)
           : undefined,
         state,
       };
