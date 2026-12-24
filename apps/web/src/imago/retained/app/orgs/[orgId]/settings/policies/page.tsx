@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
+import { useEditingSession } from '@/stores/useEditingSession';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
 import { AI_PROVIDERS } from '@/lib/ai/core/ai-providers-config';
@@ -75,6 +76,8 @@ function PoliciesBody({ orgId, orgName, role, lapsed }: OrgSettingsContext) {
   const [saving, setSaving] = useState<string | null>(null);
   const [floorDrives, setFloorDrives] = useState<{ id: string; name: string }[] | null>(null);
   const [allowance, setAllowance] = useState('');
+  const [allowanceFocused, setAllowanceFocused] = useState(false);
+  useEditingSession('org-seat-allowance', allowanceFocused, 'form');
   const [pickModels, setPickModels] = useState(false);
 
   useEffect(() => {
@@ -242,8 +245,8 @@ function PoliciesBody({ orgId, orgName, role, lapsed }: OrgSettingsContext) {
               inputMode="numeric"
               className="h-8 w-28"
               value={allowance}
-              onFocus={() => useEditingStore.getState().startEditing('org-seat-allowance', 'form')}
-              onBlur={() => useEditingStore.getState().endEditing('org-seat-allowance')}
+              onFocus={() => setAllowanceFocused(true)}
+              onBlur={() => setAllowanceFocused(false)}
               onChange={(e) => setAllowance(e.target.value)}
             />
             <span className="whitespace-nowrap text-xs text-muted-foreground">credits a month</span>

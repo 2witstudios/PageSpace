@@ -22,6 +22,21 @@ export const isRichContentEmpty = (html: string | null): boolean => {
   return (new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').trim().length === 0;
 };
 
+/** How long one save may hold refreshes back. It can outlive its editor, and a request that never settles has no owner to end it. */
+const SAVE_HOLDS_REFRESHES_MS = 60_000;
+
+/** Holds refreshes back while a save is out. The text itself never depends on this: the editor, or the kept text, has it. */
+const holdRefreshesForSave = (pageId: string): (() => void) => {
+  const id = `page-save-${createId()}`;
+  const release = () => {
+    clearTimeout(limit);
+    useEditingStore.getState().endEditing(id);
+  };
+  const limit = setTimeout(release, SAVE_HOLDS_REFRESHES_MS);
+  useEditingStore.getState().startEditing(id, 'document', { pageId });
+  return release;
+};
+
 export const isDirty = (pending: string | null): boolean => pending !== null;
 
 export const usePageContent = ({
@@ -45,7 +60,6 @@ export const usePageContent = ({
   const storedRef = useRef<{ pageId: string | null; content: string | null }>({ pageId, content: initialContent ?? null });
   const writerGuard = useWriterGuard();
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [sessionId] = useState(() => createId());
 
   const performSave = useCallback(
     async (contentToSave: string) => {
@@ -56,7 +70,7 @@ export const usePageContent = ({
       }
       const dropKeptText = keptTextBefore(pageId);
       setIsSaving(true);
-      useEditingStore.getState().startEditing(sessionId, 'document', { pageId });
+      const releaseRefreshes = holdRefreshesForSave(pageId);
       try {
         const response = await fetchWithAuth(`/api/pages/${pageId}`, {
           method: 'PATCH',
@@ -75,10 +89,10 @@ export const usePageContent = ({
         // silent — next edit will retry
       } finally {
         setIsSaving(false);
-        useEditingStore.getState().endEditing(sessionId);
+        releaseRefreshes();
       }
     },
-    [pageId, sessionId]
+    [pageId]
   );
 
   useEffect(() => {
@@ -144,7 +158,7 @@ export const usePageContent = ({
           return;
         }
         const dropKeptText = keptTextBefore(pageId);
-        useEditingStore.getState().startEditing(sessionId, 'document', { pageId });
+        const releaseRefreshes = holdRefreshesForSave(pageId);
         fetchWithAuth(`/api/pages/${pageId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -154,12 +168,10 @@ export const usePageContent = ({
             if (response.ok) dropKeptText(pending);
           })
           .catch(() => {})
-          .finally(() => {
-            useEditingStore.getState().endEditing(sessionId);
-          });
+          .finally(releaseRefreshes);
       }
     };
-  }, [pageId, enabled, sessionId]);
+  }, [pageId, enabled]);
 
   const save = useCallback(
     (html: string) => {

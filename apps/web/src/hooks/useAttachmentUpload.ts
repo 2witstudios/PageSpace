@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { createId } from '@paralleldrive/cuid2';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useEditingSession } from '@/stores/useEditingSession';
 import { uploadAttachment } from '@/lib/upload/attachment-client';
 import { MAX_MESSAGE_ATTACHMENTS } from '@pagespace/lib/services/attachment-upload-core';
 
@@ -47,6 +47,8 @@ export function useAttachmentUpload({
   attachmentsRef.current = attachments;
   const [isUploading, setIsUploading] = useState(false);
   const isUploadingRef = useRef(false);
+  // Held by this composer, not by the request: closing it lets refreshes go on even if the upload never settles.
+  useEditingSession(`attachment-upload-${useId()}`, isUploading, 'form', { componentName: 'useAttachmentUpload' });
   const onUploadedRef = useRef(onUploaded);
   onUploadedRef.current = onUploaded;
 
@@ -69,12 +71,8 @@ export function useAttachmentUpload({
         );
       }
 
-      const sessionId = `attachment-upload-${createId()}`;
-      const { startEditing, endEditing } = useEditingStore.getState();
-
       isUploadingRef.current = true;
       setIsUploading(true);
-      startEditing(sessionId, 'form', { componentName: 'useAttachmentUpload' });
 
       try {
         const succeeded: FileAttachment[] = [];
@@ -108,7 +106,6 @@ export function useAttachmentUpload({
       } finally {
         isUploadingRef.current = false;
         setIsUploading(false);
-        endEditing(sessionId);
       }
     },
     [uploadUrl]
