@@ -19,4 +19,4 @@ export const MACHINE_FUNDING_MESSAGES: Readonly<Record<MachineFundingRefusal, st
 });
 
 export const isMachineFundingRefusal = (reason: string | undefined): reason is MachineFundingRefusal =>
-  reason !== undefined && Object.hasOwn(MACHINE_FUNDING_MESSAGES, reason);
+  reason !== undefined && Object.keys(MACHINE_FUNDING_MESSAGES).includes(reason);
