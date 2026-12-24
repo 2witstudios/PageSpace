@@ -8,7 +8,7 @@ import { mount, press, unmountAll } from '../../test-support/dom';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { useDocumentStore } from '@/stores/useDocumentStore';
 import { useFindStore } from '@/stores/useFindStore';
-import { getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
+import { pressFind } from '../../test-support/press-find';
 import { DocumentTitle, FormattingStrip, editedAtOf, editedLabel } from './document-page';
 import { FindStrip, useFindShortcut } from './find-in-page';
 
@@ -201,14 +201,11 @@ describe('find in page (IMC-9.10)', () => {
 
   test('Cmd+F on the document opens the find strip, and a second Cmd+F refocuses it', () => {
     mount(<ShortcutProbe />);
-    // The default binding is Cmd+F on a Mac and Ctrl+F elsewhere; match whichever this platform resolves.
-    const modifier = getEffectiveBinding('editing.find').startsWith('Ctrl+') ? { ctrlKey: true } : { metaKey: true };
-    const event = new KeyboardEvent('keydown', { key: 'f', ...modifier, bubbles: true, cancelable: true });
-    document.dispatchEvent(event);
+    const swallowed = pressFind();
     assert({
       given: 'a document with find closed',
       should: 'open find and cancel the browser find on Cmd+F',
-      actual: [useFindStore.getState().isOpen, event.defaultPrevented],
+      actual: [useFindStore.getState().isOpen, swallowed],
       expected: [true, true],
     });
   });
@@ -248,13 +245,6 @@ describe('find shortcut edge cases and updatedAt parsing (IMC-9.10)', () => {
     useFindShortcut(PAGE_ID);
     return null;
   };
-  const pressFind = () => {
-    const modifier = getEffectiveBinding('editing.find').startsWith('Ctrl+') ? { ctrlKey: true } : { metaKey: true };
-    const event = new KeyboardEvent('keydown', { key: 'f', ...modifier, bubbles: true, cancelable: true });
-    document.dispatchEvent(event);
-    return event;
-  };
-
   beforeEach(() => useFindStore.getState().reset());
 
   test('ignores keys that are not the find binding', () => {
@@ -272,9 +262,9 @@ describe('find shortcut edge cases and updatedAt parsing (IMC-9.10)', () => {
     monaco.append(input);
     document.body.append(monaco);
     input.focus();
-    const event = pressFind();
+    const swallowed = pressFind();
     monaco.remove();
-    assert({ given: 'focus inside Monaco', should: 'not open find', actual: [useFindStore.getState().isOpen, event.defaultPrevented], expected: [false, false] });
+    assert({ given: 'focus inside Monaco', should: 'not open find', actual: [useFindStore.getState().isOpen, swallowed], expected: [false, false] });
   });
 
   test('a second press while open focuses and selects the find field', () => {
@@ -293,8 +283,8 @@ describe('find shortcut edge cases and updatedAt parsing (IMC-9.10)', () => {
   test('a second press while open with no field on screen does nothing harmful', () => {
     mount(<ShortcutProbe />);
     useFindStore.setState({ isOpen: true });
-    const event = pressFind();
-    assert({ given: 'find open without a field', should: 'still cancel the browser find', actual: event.defaultPrevented, expected: true });
+    const swallowed = pressFind();
+    assert({ given: 'find open without a field', should: 'still cancel the browser find', actual: swallowed, expected: true });
   });
 
   test('editedAtOf accepts a Date, and rejects other types and invalid dates', () => {

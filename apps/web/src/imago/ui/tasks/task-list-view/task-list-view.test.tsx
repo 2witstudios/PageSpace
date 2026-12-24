@@ -134,6 +134,29 @@ describe('TaskListView', () => {
     });
   });
 
+  test('⌘F again selects what was typed in the filter', async () => {
+    const { container } = await open();
+    const field = () => container.querySelector<HTMLInputElement>('input[type="search"]');
+    pressFind();
+    await settle(() => {
+      if (document.activeElement !== field()) throw new Error('not focused');
+    });
+    const typed = field();
+    if (typed === null) throw new Error('no filter');
+    typeInto(typed, 'venue');
+    typed.setSelectionRange(5, 5);
+    pressFind();
+    await settle(() => {
+      if (typed.selectionStart === typed.selectionEnd) throw new Error('not selected');
+    });
+    assert({
+      given: '“venue” typed in the filter, then the find key again',
+      should: 'select it, ready to be replaced',
+      actual: [typed.value, typed.selectionStart, typed.selectionEnd],
+      expected: ['venue', 0, 5],
+    });
+  });
+
   test('⌘F where there is no list to filter', async () => {
     const web = fakeWeb({ ...routes(), [L1]: () => Response.json({ error: 'no' }, { status: 404 }) });
     const container = mount(
