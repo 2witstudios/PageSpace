@@ -22,26 +22,27 @@ export function parseDesktopExchange(search: string): { readonly code: string | 
 
 export function buildDesktopExchangeDeepLink(
   exchangeCode: string,
-  state?: string | null,
   shell: unknown = currentDesktopShell(),
 ): string {
   const deepLinkUrl = new URL(desktopDeepLink(shell, 'auth-exchange'));
   deepLinkUrl.searchParams.set('code', exchangeCode);
   deepLinkUrl.searchParams.set('provider', 'magic-link');
-  // Bind the exchange to the desktop instance's auth flow (finding L9): the
-  // main process requires this state to match the one it generated, which
-  // closes the session-fixation window for the magic-link producer.
-  if (state) deepLinkUrl.searchParams.set('state', state);
   return deepLinkUrl.toString();
 }
 
 /**
- * The deep link that finishes the exchange, bound to a flow this desktop instance starts
- * when the page is open inside the app itself (finding L9). In a browser, or an older
- * desktop build, beginExchange is absent and the link carries no state: the main process
- * then falls back to its flow-in-progress gate (auth-exchange-state.ts).
+ * The deep link that hands the one-time exchange code to the desktop app. The
+ * link carries the exchange code alone.
  */
-export async function desktopExchangeDeepLink(code: string): Promise<string> {
-  const state = await window.electron?.auth?.beginExchange?.().catch(() => null);
-  return buildDesktopExchangeDeepLink(code, state);
+export function desktopExchangeDeepLink(code: string): string {
+  return buildDesktopExchangeDeepLink(code);
+}
+
+/**
+ * Whether this page should hand the exchange code to the desktop app. The
+ * hand-off is meaningful only in the system browser; when the page is open in
+ * the desktop app's own window there is nothing to hand off.
+ */
+export function mayFinishDesktopExchange(insideDesktopShell: boolean): boolean {
+  return !insideDesktopShell;
 }

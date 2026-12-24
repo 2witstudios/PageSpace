@@ -21,6 +21,7 @@ import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive
 import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
 import { verifyOAuthState } from '@/lib/auth/oauth-state';
 import { appendSessionCookie, createDeviceTokenHandoffCookie } from '@/lib/auth/cookie-config';
+import { isDesktopShellRequest, openInBrowserResponse } from '@/lib/auth/browser-only-signin';
 import { resolveGoogleAvatarImage } from '@/lib/auth/google-avatar';
 import { consumePKCEVerifier } from '@pagespace/lib/auth/pkce';
 import { authRepository } from '@/lib/repositories/auth-repository';
@@ -42,6 +43,11 @@ const client = new OAuth2Client(
 
 export async function GET(req: Request) {
   try {
+    // Desktop sign-in completes in the system browser.
+    if (isDesktopShellRequest(req)) {
+      return openInBrowserResponse();
+    }
+
     const { searchParams } = new URL(req.url);
     const code = searchParams.get('code');
     const state = searchParams.get('state');

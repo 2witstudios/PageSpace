@@ -15,7 +15,7 @@ const location = { pathname: '/auth/desktop-exchange', search: '', href: '', ori
 
 beforeEach(() => {
   vi.clearAllMocks();
-  deepLink.mockResolvedValue('pagespace://auth-exchange?code=abc');
+  deepLink.mockReturnValue('pagespace://auth-exchange?code=abc');
   location.href = 'http://localhost/auth/desktop-exchange';
   vi.stubGlobal('location', location);
   vi.spyOn(window.history, 'replaceState').mockImplementation(replaceState);
@@ -23,6 +23,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  Reflect.deleteProperty(window, 'electron');
 });
 
 describe('the desktop-exchange page', () => {
@@ -43,6 +44,17 @@ describe('the desktop-exchange page', () => {
     await screen.findByRole('link', { name: 'Continue in this browser' });
     expect(deepLink).not.toHaveBeenCalled();
     expect(screen.queryByText('You’re signed in')).toBeNull();
+    expect(screen.getByText('Nothing to finish here')).toBeTruthy();
+  });
+
+  it('finishes nothing when the page is open inside the desktop app', async () => {
+    Object.defineProperty(window, 'electron', { configurable: true, value: { isDesktop: true } });
+    location.search = '?code=abc&next=%2Fimago%2Fd1';
+    render(<DesktopExchangePage />);
+    await screen.findByRole('link', { name: 'Continue in this browser' });
+    expect(deepLink).not.toHaveBeenCalled();
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(location.href).toBe('http://localhost/auth/desktop-exchange');
     expect(screen.getByText('Nothing to finish here')).toBeTruthy();
   });
 });

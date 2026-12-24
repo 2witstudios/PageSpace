@@ -143,6 +143,20 @@ describe('MagicLinkRedeem', () => {
     expect(mockStoreSession).not.toHaveBeenCalled();
   });
 
+  it('shows the notice state in the desktop app', async () => {
+    mockIsCapacitorApp.mockReturnValue(false);
+    fetchSpy.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'open_in_browser' }), { status: 403 }),
+    );
+
+    render(<MagicLinkRedeem token="ps_magic_abc" />);
+
+    await waitFor(() => expect(screen.getByText(/open this link in your browser/i)).toBeInTheDocument());
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockStoreSession).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Go to PageSpace' }).getAttribute('href')).toBe('/');
+  });
+
   it('on a rejected token, shows the reason and sends the user to sign-in with the same code', async () => {
     mockIsCapacitorApp.mockReturnValue(true);
     fetchSpy.mockResolvedValue(

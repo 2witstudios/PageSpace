@@ -23,6 +23,7 @@ import { trackAuthEvent } from '@pagespace/lib/monitoring/activity-tracker';
 import { getClientIP, revokeSessionsForLogin } from '@/lib/auth';
 import { isSafeNextPath, SIGNIN_NEXT_ALLOWED_PREFIXES } from '@/lib/auth/auth-helpers';
 import { appendSessionCookie } from '@/lib/auth/cookie-config';
+import { isDesktopShellRequest, openInBrowserResponse, OPEN_IN_BROWSER_CODE } from '@/lib/auth/browser-only-signin';
 import { resolveAppUrl } from '@pagespace/lib/services/email-service';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { authRepository } from '@/lib/repositories/auth-repository';
@@ -37,9 +38,9 @@ import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
 /**
  * Magic-link redemption has one core and two doors.
  *
- * - `GET ?token=` is the emailed link for a browser (and the desktop app):
- *   it sets the session cookie and redirects. A desktop-bound link
- *   additionally carries an exchange code for the Electron handoff.
+ * - `GET ?token=` is the emailed link, opened in the system browser: it sets
+ *   the session cookie and redirects. A desktop-bound link additionally
+ *   carries an exchange code for the Electron handoff.
  * - `POST { token }` is called by the in-app page a universal link opens
  *   (`/auth/magic-link/[token]`). It sets the same cookie and answers JSON,
  *   and — only to the device the link was minted for — hands back bearer
@@ -60,12 +61,9 @@ import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
  * binding time would sign the phone out whenever its own link was opened in a
  * browser — the common case, not the edge case.
  *
- * Desktop is the deliberate exception, unchanged from before this door
- * existed: its handoff has always ridden the emailed GET, so any browser that
- * opens a desktop-bound link rotates that desktop's token. That is a
- * pre-existing wart (the Electron app recovers because it also holds a cookie
- * session), and narrowing it is a separate change from this one — it would
- * alter desktop sign-in, which this PR does not touch.
+ * The desktop handoff rides the emailed GET, opened in the system browser, so
+ * any browser that opens a desktop-bound link rotates that desktop's token;
+ * the Electron app recovers because it also holds a cookie session.
  */
 
 /** Verification failures, as the codes the doors report to the client. */
@@ -91,7 +89,7 @@ const redeemBodySchema = z.object({
 
 /** Which door is redeeming — it decides which handoffs are even possible. */
 type Door =
-  /** The emailed link, opened in a browser (or by the desktop shell). */
+  /** The emailed link, opened in the system browser. */
   | { kind: 'browser' }
   /** The in-app page, presenting the device id it holds. */
   | { kind: 'in-app'; presentedDeviceId: string | undefined };
@@ -128,6 +126,11 @@ type RedeemResult =
 
 export async function GET(req: Request) {
   try {
+    // Desktop sign-in completes in the system browser.
+    if (isDesktopShellRequest(req)) {
+      return openInBrowserResponse();
+    }
+
     const clientIP = getClientIP(req);
     const { searchParams } = new URL(req.url);
     const token = searchParams.get('token');
@@ -208,6 +211,11 @@ export async function GET(req: Request) {
  */
 export async function POST(req: Request) {
   try {
+    // Desktop sign-in completes in the system browser.
+    if (isDesktopShellRequest(req)) {
+      return Response.json({ error: OPEN_IN_BROWSER_CODE }, { status: 403 });
+    }
+
     const clientIP = getClientIP(req);
 
     let body: unknown;
