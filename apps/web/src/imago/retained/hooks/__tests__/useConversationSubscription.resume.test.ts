@@ -61,6 +61,7 @@ const CHATS = [
 ] as const;
 
 describe.each(CHATS)('coming back to a chat with %s', (_name, channelId, useChat) => {
+  let chat: { unmount: () => void };
   beforeEach(async () => {
     vi.useFakeTimers();
     Object.assign(server, { rev: 1, messages: [text('m1')], live: [] });
@@ -77,7 +78,7 @@ describe.each(CHATS)('coming back to a chat with %s', (_name, channelId, useChat
     useEditingStore.getState().clearAllSessions();
     const socket = { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: true } as unknown as Socket;
     useSocketStore.setState({ socket, connectionStatus: 'connected' });
-    renderHook(() => useChat());
+    chat = renderHook(() => useChat());
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(entry().messages.map(({ id }) => id)).toEqual(['m1']);
     fetchWithAuth.mockClear();
@@ -176,11 +177,94 @@ describe.each(CHATS)('coming back to a chat with %s', (_name, channelId, useChat
     expect(calls('/revs')).toBe(1);
   });
 
+  it.each([['a minute', 60_000], ['a second', 1000]])('still catches up when they leave again during the wait, for %s', async (_time, away) => {
+    Object.assign(server, { rev: 2, messages: [text('m1'), text('m2', 'assistant')] });
+    await comeBackAfter(6000);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    await comeBackAfter(away);
+    // A full wait of its own, not what was left of the first.
+    await act(async () => { await vi.advanceTimersByTimeAsync(RESUME_SETTLE_MS - 50); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    await settle();
+    expect(entry().messages.map(({ id }) => id)).toEqual(['m1', 'm2']);
+    expect([calls('/revs'), calls('/messages')]).toEqual([1, 1]);
+  });
+
+  it('asks nothing when the chat closes during the wait', async () => {
+    server.rev = 2;
+    await comeBackAfter(6000);
+    chat.unmount();
+    await settle();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
   it('leaves it to the reconnect when the connection is still down', async () => {
     server.rev = 2;
     await connection('disconnected');
     await comeBackAfter(6000);
     await settle();
     expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+});
+
+describe('coming back with the assistant open', () => {
+  const revs: Record<string, number> = {};
+  const live: { messageId: string; conversationId: string }[] = [];
+  const loadsOf = (id: string) => fetchWithAuth.mock.calls.filter(([url]) => String(url).includes(`/${id}/messages`)).length;
+  const open = (id: string) => renderHook(
+    ({ conversationId }) => useConversationSubscription(conversationId, { channelId: GLOBAL_CHANNEL, agentPageId: null }),
+    { initialProps: { conversationId: id } },
+  );
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.assign(revs, { [CONV]: 1, 'conv-2': 1 });
+    live.length = 0;
+    fetchWithAuth.mockReset().mockImplementation(async (url: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const id = url.includes('conv-2') ? 'conv-2' : CONV;
+      const body = url.includes('/revs') ? { revs: { ...revs } }
+        : url.includes('/active-streams') ? { streams: live.map((stream) => ({ ...stream, parts: [], triggeredBy: { userId: 'u1', displayName: 'Ada' } })) }
+          : { messages: [text(`${id}-m${revs[id]}`)], rev: revs[id], pagination: { hasMore: false, nextCursor: null } };
+      return { ok: true, status: 200, json: async () => structuredClone(body) };
+    });
+    resetConversationWatches();
+    resetStreamSessionRegistry();
+    useConversationMessagesStore.setState({ byConversationId: {} });
+    useEditingStore.getState().clearAllSessions();
+    const socket = { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: true } as unknown as Socket;
+    useSocketStore.setState({ socket, connectionStatus: 'connected' });
+  });
+  afterEach(() => {
+    resetStreamSessionRegistry();
+    vi.useRealTimers();
+  });
+
+  it('loads only the chat that is behind, not the one with a reply arriving', async () => {
+    open(CONV);
+    open('conv-2');
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    await openReply(GLOBAL_CHANNEL);
+    live.push({ messageId: 'live-1', conversationId: CONV });
+    Object.assign(revs, { [CONV]: 2, 'conv-2': 2 });
+    fetchWithAuth.mockClear();
+    await comeBackAfter(6000);
+    await settle();
+    expect([loadsOf(CONV), loadsOf('conv-2')]).toEqual([0, 1]);
+  });
+
+  it('catches up the chat switched to during the wait, not the one left', async () => {
+    const chat = open(CONV);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    await comeBackAfter(6000);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    chat.rerender({ conversationId: 'conv-2' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    revs[CONV] = 2;
+    revs['conv-2'] = 2;
+    fetchWithAuth.mockClear();
+    await settle();
+    expect(loadsOf(CONV)).toBe(0);
+    expect(useConversationMessagesStore.getState().getEntry('conv-2').messages.map(({ id }) => id)).toEqual(['conv-2-m2']);
   });
 });

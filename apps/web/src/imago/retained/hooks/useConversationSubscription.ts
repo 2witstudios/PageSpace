@@ -319,18 +319,13 @@ export function useConversationSubscription(
   // ── Resume: back from the background on a connection that never dropped ────
   // A dropped one reconnects, and everything above runs again. This covers the rest: a phone can
   // sleep through events, or lose a reply's stream, while its socket still looks connected.
-  const subscribedIdRef = useRef<string | null>(null);
-  useEffect(() => {
-    subscribedIdRef.current = conversationId ?? null;
-    return () => { subscribedIdRef.current = null; };
-  }, [conversationId]);
   const mayResume = () =>
-    canResumeRecovery(subscribedIdRef.current, useEditingStore.getState().isAnyEditing());
+    canResumeRecovery(conversationId ?? null, useEditingStore.getState().isAnyEditing());
   useAppStateRecovery({
     enabled: mayResume,
+    settleTime: RESUME_SETTLE_MS,
     onResume: async () => {
-      const resumedAt = Date.now();
-      await new Promise((resolve) => setTimeout(resolve, RESUME_SETTLE_MS));
+      const resumedAt = Date.now() - RESUME_SETTLE_MS;
       if (!mayResume()) return;
       if (useSocketStore.getState().connectionStatus !== 'connected') return;
       if (reconnectedAtRef.current > resumedAt - RECENT_RECONNECT_MS) return;
