@@ -360,3 +360,8 @@ describe('POST /app on the Free plan', () => {
     expect(createPublishedApp).not.toHaveBeenCalled();
   });
 });
+
+it('POST /app on the Free plan with the Home switch unset does not consult the plan', async () => {
+  await POST(postReq(), envParams);
+  expect(resolveDriveEnvPayer).not.toHaveBeenCalled();
+});

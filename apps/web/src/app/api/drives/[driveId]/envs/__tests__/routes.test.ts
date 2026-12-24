@@ -291,6 +291,7 @@ describe('POST /envs — who may CREATE one', () => {
     } as never);
     const response = await createEnv(jsonReq({ name: 'staging' }), params);
     expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: 'Environments are not available on this plan' });
   });
 });
 
@@ -822,6 +823,13 @@ describe('POST /envs/[envId]/rebuild — the only sprite-replacing verb', () => 
     const response = await rebuildEnvRoute(rebuildReq(), envParams);
     expect(response.status).toBe(402);
     expect(await response.json()).toEqual({ error: 'lapsed', code: 'org_lapsed' });
+  });
+
+  it('given an account out of credits, should answer 402 no_credits', async () => {
+    vi.mocked(rebuildEnv).mockResolvedValue({ ok: false, reason: 'start_refused', detail: 'no_credits' } as never);
+    const response = await rebuildEnvRoute(rebuildReq(), envParams);
+    expect(response.status).toBe(402);
+    expect(await response.json()).toMatchObject({ code: 'no_credits' });
   });
 
   it('given the teardown failed, should answer 503 and say so', async () => {
