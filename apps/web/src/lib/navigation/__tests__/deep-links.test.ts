@@ -1,7 +1,8 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { resolveDeepLink } from '../deep-links';
+import { appIDs, claims as opensApp } from './aasa';
 
 describe('resolveDeepLink', () => {
   it('routes a claimed invite link to the in-app invite route', () => {
@@ -173,27 +174,7 @@ describe('links to the app\'s own screens', () => {
   );
 });
 
-type Component = { readonly '/'?: string; readonly '#'?: string; readonly '?'?: Record<string, string>; readonly exclude?: boolean };
-
-/** Apple's matching: components in order, the first that matches decides. `*` is any run, `?*` at least one character. */
-const claims = (components: readonly Component[], link: string): boolean => {
-  const url = new URL(link, 'https://pagespace.ai');
-  const matches = (pattern: string, value: string) =>
-    new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\?/g, '.').replace(/\*/g, '.*')}$`).test(value);
-  const hit = components.find((component) =>
-    matches(component['/'] ?? '*', url.pathname) &&
-    matches(component['#'] ?? '*', url.hash.slice(1)) &&
-    Object.entries(component['?'] ?? {}).every(([name, pattern]) => matches(pattern, url.searchParams.get(name) ?? '')));
-  return hit !== undefined && hit.exclude !== true;
-};
-
 describe('the apple-app-site-association file', () => {
-  const file = path.resolve(__dirname, '../../../../../marketing/public/.well-known/apple-app-site-association');
-  const aasa = JSON.parse(readFileSync(file, 'utf8')) as {
-    applinks: { details: { appIDs: string[]; components: Component[] }[] };
-  };
-  const [{ appIDs, components }] = aasa.applinks.details;
-
   it('names the iOS app', () => {
     expect(appIDs).toEqual(['M96WTV3CKX.ai.pagespace.ios']);
   });
@@ -203,7 +184,7 @@ describe('the apple-app-site-association file', () => {
     '/account/connections?tab=pending',
     '/notifications', '/dm/c1', '/c/c1', '/p/p1', '/orgs/o1/settings',
   ])('claims %s, and the resolver opens it in the app', (link) => {
-    expect(claims(components, link)).toBe(true);
+    expect(opensApp(link)).toBe(true);
     expect(resolveDeepLink(`https://pagespace.ai${link}`)?.kind).toMatch(/^(route|screen)$/);
   });
 
@@ -221,7 +202,7 @@ describe('the apple-app-site-association file', () => {
     // Desktop and CLI sign-in.
     '/auth/desktop-exchange', '/auth/passkey-external', '/auth/agent', '/api/auth/desktop/exchange', '/api/oauth/authorize',
   ])('leaves %s to the browser', (link) => {
-    expect(claims(components, link)).toBe(false);
+    expect(opensApp(link)).toBe(false);
   });
 
   /** Every address an app serves, a parameter written as `x`. */
@@ -238,7 +219,7 @@ describe('the apple-app-site-association file', () => {
   it('claims exactly these pages: add a new page here only if a link to it should open the app', () => {
     const pages = [...routesIn(web, 'page.tsx'), ...routesIn(marketing, 'page.tsx')];
     expect(pages.length).toBeGreaterThan(100);
-    const claimed = [...new Set(pages.filter((link) => claims(components, link)))].sort();
+    const claimed = [...new Set(pages.filter((link) => opensApp(link)))].sort();
     expect(claimed.filter((link) => resolveDeepLink(`https://pagespace.ai${link}`)?.kind === 'external')).toEqual([]);
     expect(claimed).toEqual([
       '/account',
@@ -334,6 +315,6 @@ describe('the apple-app-site-association file', () => {
   it('claims no route handler', () => {
     const handlers = [...routesIn(web, 'route.ts'), ...routesIn(marketing, 'route.ts')];
     expect(handlers.length).toBeGreaterThan(100);
-    expect(handlers.filter((link) => claims(components, link))).toEqual([]);
+    expect(handlers.filter((link) => opensApp(link))).toEqual([]);
   });
 });

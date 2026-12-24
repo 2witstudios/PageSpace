@@ -1,6 +1,7 @@
 import { redirect } from '@/imago/routing/redirect';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { keepSignInMarker } from '@/imago/lib/auth/sign-in-marker';
 import { homeSectionPath, type HomeSection, type SearchParams } from './home-section-path';
 
 /**
@@ -11,5 +12,6 @@ import { homeSectionPath, type HomeSection, type SearchParams } from './home-sec
 export async function redirectToHomeSection(section: HomeSection, searchParams: Promise<SearchParams>): Promise<never> {
   const viewer = await getViewer();
   const home = await getHomeDrive(viewer.userId);
-  redirect(home ? homeSectionPath(home.id, section, await searchParams) : '/');
+  const query = await searchParams;
+  redirect(home ? homeSectionPath(home.id, section, query) : keepSignInMarker('/', query));
 }
