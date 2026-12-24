@@ -88,6 +88,9 @@ const willMakeAgent = (page: Page, driveId: string, prompt: string) =>
   page.request.post(`${MOCK}/__next-tool`, { data: { name: 'create_page', arguments: { driveId, title: 'Quotes', type: 'AI_CHAT' }, prompt } });
 
 const send = async (page: Page, text: string) => {
+  // A message sent while a reply is still ending is queued, which is another spec's subject.
+  await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toHaveCount(0, { timeout: TURN_MS });
+  await expect(page.locator('[data-testid="chat-message"][aria-busy="true"]')).toHaveCount(0, { timeout: TURN_MS });
   await composer(page).fill(text);
   await composer(page).press('Enter');
   await expect(said(page, 'user').last()).toContainText(text, { timeout: TURN_MS });

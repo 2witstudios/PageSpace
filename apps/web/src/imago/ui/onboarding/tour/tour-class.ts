@@ -17,5 +17,6 @@ export const tourBodyClass = 'm-0 text-base leading-normal text-ink-muted';
 export const tourPlacesClass = 'm-0 grid grid-cols-3 gap-x-4 gap-y-1 text-sm';
 export const tourPlaceClass = 'm-0 font-semibold';
 export const tourPlaceWhatClass = 'col-span-2 m-0 text-ink-muted';
-export const tourNavClass = 'mt-2 flex phone:mb-4 items-center gap-3';
+/** The sheet's own foot is the home indicator's inset, so its buttons bring their own room. */
+export const tourNavClass = (phone: boolean): string => `mt-2 flex items-center gap-3${phone ? ' mb-4' : ''}`;
 export const tourCountClass = 'flex-1 text-sm text-ink-muted';

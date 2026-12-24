@@ -72,7 +72,7 @@ export function renderTour(props: TourRenderProps): ReactNode {
             ))}
           </dl>
         )}
-        <div className={tourNavClass}>
+        <div className={tourNavClass(phone)}>
           <button type="button" className={buttonClass('primary')} onClick={props.onNext}>{last ? 'Got it' : 'Next'}</button>
           <span className={tourCountClass}>{props.at} of {props.of}</span>
           {last ? null : <button type="button" className={buttonClass('ghost')} onClick={props.onSkip}>Skip</button>}
