@@ -198,6 +198,10 @@ export interface EnvironmentRefusal {
   reachableEnvironments?: readonly ReachableEnvironment[];
 }
 
+/** The reason stays `local_server_denied`; its general words blame a setting, and a pause is not one. */
+export const PAUSED_COMPUTER_MESSAGE =
+  "This computer is paused, so nothing runs on it. Retrying will not help: its owner has to resume it on the environment's settings page.";
+
 /** What a tool returns for a refused environment: one shape for every tool that asks the resolver. */
 export function environmentRefusal(
   { error, reason, unavailable, reachableEnvironments }: EnvironmentRefusal,

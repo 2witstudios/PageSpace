@@ -50,7 +50,7 @@ import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { copyContentTools } from '@/lib/ai/tools/copy-content-tools-runtime';
 import { buildGitSandboxTools } from '@/lib/ai/tools/sandbox-git-tools-runtime';
 import { buildSandboxTools, productionResolveEnvironmentTarget, resolveSandboxActorContext } from '@/lib/ai/tools/sandbox-tools-runtime';
-import { buildSessionToolsDeps, resolveCallerSessionForWorker } from '@/lib/ai/tools/session-tools-runtime';
+import { buildSessionTools, buildSessionToolsDeps, resolveCallerSessionForWorker } from '@/lib/ai/tools/session-tools-runtime';
 import { readAssistantEnvironmentDefault, writeAssistantEnvironmentDefault } from '@/lib/drive-envs/assistant-environment-default';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { messageRepository } from '@/lib/repositories/message-repository';
@@ -220,11 +220,11 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
   });
 
   it.each([
-    ['offline', 'local_not_connected', async () => { bridge.connected = false; }],
-    ['paused', 'local_server_denied', async () => { await pause(laptop, true); }],
-  ])('given it is bound to a computer that is %s, every tool should say so and list the others', async (_label, reason, breakIt) => {
+    ['offline', 'local_not_connected', /no connected machine/, async () => { bridge.connected = false; }],
+    ['paused', 'local_server_denied', /computer is paused.*owner has to resume it/, async () => { await pause(laptop, true); }],
+  ])('given it is bound to a computer that is %s, every tool should say so and list the others', async (_label, reason, says, breakIt) => {
     const conversationId = await conversation('imago');
-    await bind(laptop, [conversationId]);
+    const workspaceId = await bind(laptop, [conversationId]);
     await breakIt();
     const context = contextOf('imago', conversationId);
     for (const [tools, name, input] of [
@@ -235,9 +235,19 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
       const refused = await call(tools, name, input, context);
       expect(refused, name).toMatchObject({ success: false, reason, environment: { label: 'laptop' } });
       expect(JSON.stringify(refused)).toContain('switch_environment');
+      expect(JSON.stringify(refused), name).toMatch(says);
       expect(refused).not.toHaveProperty('recovery');
       expectList(refused.reachableEnvironments);
     }
+    const shells = async () => (await listShells(workspaceId)).length;
+    const before = await shells();
+    const shell = await call(buildSessionTools(), 'spawn_shell', {}, context);
+    expect(shell).toMatchObject({ success: false, error: expect.stringContaining('switch_environment') });
+    expect(shell.error).toMatch(says);
+    expectList(shell.reachableEnvironments);
+    // Naming that computer opens no dead shell either.
+    expect(await call(buildSessionTools(), 'spawn_shell', { environmentId: laptop.id }, context)).toMatchObject({ success: false });
+    expect(await shells()).toBe(before);
     // Naming that computer outright is a different question, and keeps its own answer.
     expect(await call(buildSandboxTools(), 'bash', { command: 'pwd', environmentId: laptop.id }, context)).not.toHaveProperty('reachableEnvironments');
   });

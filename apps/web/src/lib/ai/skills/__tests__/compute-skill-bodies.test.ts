@@ -152,11 +152,49 @@ describe('sandbox-environment', () => {
     expect(body()).toMatch(/DONE_\$\?/);
   });
 
-  it('has a triage ladder in the right order', () => {
+  it('has a triage ladder in the right order: what else is in reach comes before retrying here', () => {
     const ladder = body().slice(body().indexOf('## Triage ladder'));
-    const order = ['`bash`', '`readFile`', '`spawn_shell`', '`list_environments`', '`spawn_session`'].map((t) => ladder.indexOf(t));
+    const order = ['`list_environments`', '`bash`', '`readFile`', '`spawn_shell`', '`spawn_session`'].map((t) => ladder.indexOf(t));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('on an unavailable environment: use another one by id, or propose the move, never retry in a loop', () => {
+    const row = body().split('\n').find((line) => line.startsWith('| `assistant_default_unavailable`'));
+    expect(row).toMatch(/reachableEnvironments|list_environments/);
+    for (const fact of ['`reachableEnvironments`', '`environmentId`', 'switch_environment({']) expect(body()).toContain(fact);
+    expect(body()).toMatch(/files and running shells[^.]*stay/i);
+  });
+
+  it('does not promise that every listed machine works, or a tool the agent may not hold', () => {
+    expect(body()).toMatch(/`list_environments`[^\n]*paused or offline/);
+    expect(body()).toMatch(/`create_environment`, if you have the tool/);
+    expect(body()).toMatch(/if you have the tool: `switch_environment\(/);
+  });
+
+  it('teaches environmentId on every tool that takes it, checked against the schemas', () => {
+    for (const tool of ['bash', 'readFile', 'writeFile', 'editFile', 'spawn_shell', 'git_clone', 'gh_pr_create', 'gh_pr_checkout']) {
+      expect(toolParameterNames(tool), tool).toContain('environmentId');
+    }
+    expect(toolParameterNames('gh_search')).not.toContain('environmentId');
+    expect(toolParameterNames('send_shell')).not.toContain('environmentId');
+    expect(body()).toMatch(/spawn_shell\(\{[^)]*environmentId/);
+    expect(body()).toMatch(/copy_content\(\{ from: \{ kind: "file"[^)]*environmentId/);
+    expect(body()).toMatch(/gh_\*[^.]*need no sandbox/);
+  });
+
+  it('proposes a new environment only when asked for one', () => {
+    expect(body()).toMatch(/asks for[^.]*`create_environment`/);
+  });
+
+  it('reads an image with readFile, and never works around a refused binary', () => {
+    expect(body()).toMatch(/`readFile`[^.]*(PNG|image)/);
+    expect(body()).toMatch(/other binary/i);
+  });
+
+  it('does not promise the assistant an empty machine: its new chats start in an environment that keeps files', () => {
+    expect(body()).not.toMatch(/new conversation[^.]*usually gets a fresh sandbox/i);
+    expect(body()).toMatch(/default environment/i);
   });
 
   it('tells limits apart', () => {

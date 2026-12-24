@@ -1,0 +1,2 @@
+- When its own machine is unavailable, your assistant now knows to look for another environment first, instead of retrying or giving up. It also checks what it can use before it proposes a plan.
+- Asking for a terminal on a computer you have paused is now refused, and the assistant is told the computer is paused. Before, a terminal opened that never answered.

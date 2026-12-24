@@ -118,6 +118,7 @@ import {
 } from './session-tools';
 import { createShellIo, realtimeShellIoTransport } from './shell-io';
 import { productionResolveEnvironmentTarget, productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
+import { PAUSED_COMPUTER_MESSAGE } from './sandbox-tools';
 import { toolActor } from './tool-actor';
 import { terminalOpenToAssistants } from '@pagespace/lib/agent-workspaces/shells-contract';
 import type { ToolExecutionContext } from '../core/types';
@@ -1156,6 +1157,15 @@ function provisionFailureMessage(failure: Extract<Awaited<ReturnType<typeof prov
   return local ? DENIAL_MESSAGES[local] : `Could not provision ${place} (${failure.detail ?? failure.reason}).`;
 }
 
+/**
+ * Is the workspace on a computer its owner paused? Provisioning lets that
+ * through, because a pause is only asked at signing, so a shell would open and
+ * never answer.
+ */
+async function isOnPausedComputer(row: { envId: string | null }): Promise<boolean> {
+  return row.envId !== null && Boolean((await (await getDriveEnvStore()).findLocalByEnvId(row.envId))?.pausedAt);
+}
+
 function isOwnActiveWorkspace(row: { ownerId: string; endedAt: Date | null }, userId: string): boolean {
   return row.endedAt === null && row.ownerId === userId;
 }
@@ -1179,6 +1189,7 @@ const ensureEnvironmentWorkspace: SessionToolsDeps['ensureEnvironmentWorkspace']
     row = ensured.session;
   }
   if (!row) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
+  if (await isOnPausedComputer(row)) return { ok: false, error: PAUSED_COMPUTER_MESSAGE, reason: 'local_server_denied' };
   const provisioned = await provisionSessionSandbox(row, actor);
   if (!provisioned.ok) return { ok: false, error: provisionFailureMessage(provisioned, 'this environment') };
   return { ok: true, workspaceId: row.id, isCallerWorkspace };
@@ -1605,6 +1616,10 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
       if (await resolveUserAssistantIdentity(actor, conversationId) && !(await resolveAssistantWorkspaceAccess(actor, row)).ok) {
         const { hint, ...reachable } = await whereElse(actor, conversationId);
         return { ok: false, error: `This assistant can no longer use the bound environment. Check its drive access and machine visibility.${hint}`, ...reachable };
+      }
+      if (await isOnPausedComputer(row)) {
+        const { hint, ...reachable } = await whereElse(actor, conversationId);
+        return { ok: false, error: PAUSED_COMPUTER_MESSAGE + hint, ...reachable };
       }
       const provisioned = await provisionSessionSandbox(row, actor);
       if (!provisioned.ok) {

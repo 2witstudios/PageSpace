@@ -11,7 +11,9 @@ export const TOOL_CALLING_SKILL_BODY = `# Tool calling
 - **Direct** tools are in your tool list. **Deferred** tools (listed under NON-CORE TOOLS) run through \`execute_tool\`: \`{ "tool_name": "create_task", "parameters": { "pageId": "…", "title": "…" } }\`. Fields go inside "parameters", never beside "tool_name".
 - Before the first call, batch-load schemas, \`tool_search("select:create_task,update_task")\`, and copy parameter names verbatim. A keyword (\`tool_search("calendar")\`) finds tools you can't name. Call \`tool_search\` and \`load_skill\` directly, never through execute_tool.
 - Never send \`{}\` to a tool with required fields. Unknown optional keys are dropped silently: an invented filter returns unfiltered results.
-- Ids come from tool results. Look them up (\`list_drives\`, \`list_pages\`, \`list_sessions\`, \`list_accounts\`) instead of asking the user.
+- Look ids up (\`list_drives\`, \`list_pages\`, \`list_sessions\`, \`list_accounts\`) instead of asking the user.
+
+Before proposing a plan, check you have the tools and machine it needs.
 
 ## When a call fails
 
@@ -20,11 +22,11 @@ export const TOOL_CALLING_SKILL_BODY = `# Tool calling
 | Invalid parameters | Fix only the key it names, resend. |
 | Unknown tool | Use the suggested name. |
 | Not permitted for this agent | Stop; tell the user which tool to enable. |
-| Plan, quota or session limit | Temporary: retry later or route around. |
+| Plan, quota or session limit | Temporary: retry later. |
 | Timeout | Split it or run it in the background and poll. |
 | approval required | Ask the user to approve, then repeat the identical call. |
 
-After two identical failures, change approach: re-read the schema, try another tool or a smaller step.
+After two identical failures, change approach: another tool or a smaller step.
 
 ## Before "I can't"
 
