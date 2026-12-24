@@ -1,0 +1,4 @@
+- **An agent's turn no longer ends in silence when it is cut short.** When an agent uses up the steps it has for one reply, or stops on a tool call that never came back, it now closes with a short summary of what is done and what comes next.
+  - **You can pick it up again.** The reply is marked "Stopped at step limit" or "Stopped before finishing", with a **Continue** button on the latest one.
+  - **Long turns get their closing reply too.** Turns that had run for almost five minutes used to skip it.
+  - **Agents see the limit coming.** Over the last 20 steps an agent is told how many it has left, so it can wrap up in time.

@@ -20,18 +20,3 @@ export function optFlag(flag: string, cond: boolean | undefined): string[] {
 export function csvFlag(flag: string, list: readonly string[] | undefined): string[] {
   return list && list.length > 0 ? [flag, list.join(',')] : [];
 }
-
-/** `--json field1,field2` built from a field list. */
-export function buildGhJsonFlag(fields: readonly string[]): string[] {
-  return ['--json', fields.join(',')];
-}
-
-/**
- * A `gh api` `-f key=value` (or `-F key=value` for raw/typed) pair. The value is
- * kept a SINGLE argv element even if it contains `=` or a newline — this is the
- * injection containment for the `gh api -f` seam, where a split value could
- * smuggle extra fields into the request.
- */
-export function buildApiKvArgs(flag: '-f' | '-F', key: string, value: string | number): string[] {
-  return [flag, `${key}=${value}`];
-}

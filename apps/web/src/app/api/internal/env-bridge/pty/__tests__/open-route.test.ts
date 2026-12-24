@@ -18,10 +18,10 @@ vi.mock('@/lib/drive-envs/drive-envs-runtime', () => ({ gateLocalEnvTerminal: (.
 const registry = { open: vi.fn(), abandon: vi.fn() };
 vi.mock('@/lib/env-bridge/pty-channels', () => ({ getPtyChannelRegistry: async () => registry }));
 
-const { findSessionForConversation, canAssistantUseLocalEnvironment } = vi.hoisted(() => ({
-  findSessionForConversation: vi.fn(), canAssistantUseLocalEnvironment: vi.fn(),
+const { findSessionRecord, canAssistantUseLocalEnvironment } = vi.hoisted(() => ({
+  findSessionRecord: vi.fn(), canAssistantUseLocalEnvironment: vi.fn(),
 }));
-vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({ findSessionForConversation }));
+vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({ findSessionRecord }));
 vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ canAssistantUseLocalEnvironment }));
 
 process.env.REALTIME_BROADCAST_SECRET = 'x'.repeat(48);
@@ -84,8 +84,8 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
     expect(registry.open).not.toHaveBeenCalled();
   });
 
-  it('carries a headless assistant conversation into the frozen terminal grant and rechecks its actual binding', async () => {
-    findSessionForConversation.mockResolvedValue({ id: BODY.workspaceId, envId: BODY.envId });
+  it('carries a headless assistant conversation into the frozen terminal grant and rechecks the workspace it runs in', async () => {
+    findSessionRecord.mockResolvedValue({ id: BODY.workspaceId, envId: BODY.envId, ownerId: BODY.actor.userId, endedAt: null });
     canAssistantUseLocalEnvironment.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     registry.open.mockImplementationOnce(async ({ listener, authorizeAssistantRequest }: {
       listener: PtyChannelListener; authorizeAssistantRequest: () => Promise<boolean>;
@@ -103,6 +103,28 @@ describe('POST /api/internal/env-bridge/pty/open', () => {
       authorizeAssistantRequest: expect.any(Function),
     }));
     expect(canAssistantUseLocalEnvironment).toHaveBeenCalledWith(expect.objectContaining({ userId: BODY.actor.userId }), 'assistant-thread', BODY.envId);
+  });
+
+  // #3318: a shell on a named environment lives in the person's workspace THERE, not in the asking conversation's own.
+  it.each([
+    ['the person\'s own active workspace on that computer', {}, true],
+    ['another person\'s workspace', { ownerId: 'someone-else' }, false],
+    ['a workspace on another environment', { envId: 'env_2' }, false],
+    ['an ended workspace', { endedAt: new Date() }, false],
+    ['no workspace', null, false],
+  ])('given an assistant opening in %s, should authorize it: %#', async (_name, over, allowed) => {
+    findSessionRecord.mockResolvedValue(over && { id: BODY.workspaceId, envId: BODY.envId, ownerId: BODY.actor.userId, endedAt: null, ...over });
+    canAssistantUseLocalEnvironment.mockResolvedValue(true);
+    let authorized: boolean | undefined;
+    registry.open.mockImplementationOnce(async ({ listener, authorizeAssistantRequest }: {
+      listener: PtyChannelListener; authorizeAssistantRequest: () => Promise<boolean>;
+    }) => {
+      authorized = await authorizeAssistantRequest();
+      listener.onExit(null, 'denied');
+    });
+    await readEvents(await post({ ...BODY, assistantConversationId: 'assistant-thread' }));
+    expect(authorized).toBe(allowed);
+    expect(findSessionRecord).toHaveBeenCalledWith(BODY.workspaceId);
   });
 
   it('given an allowed open, should stream opened → data → exit under the grant principal (session, shell) and close', async () => {

@@ -54,13 +54,13 @@ async function sandboxFacts(ctx: SandboxActorContext, facts: AccountRelayFacts):
 
 /**
  * A waiting request goes back to the script, which may print it, and into the chat, which may be
- * shared. The body is in neither yet, so it stays out.
+ * shared. The body, and the email read from it, is in neither yet, so it stays out.
  */
 function withoutBody(result: HttpRequestToolResult): HttpRequestToolResult {
   if (!('approval' in result)) return result;
   const { subject } = result.approval;
   if (subject.body === undefined) return result;
-  return { ...result, approval: { ...result.approval, subject: { ...subject, body: { kind: 'from_script', type: subject.body.type } } } };
+  return { ...result, approval: { ...result.approval, subject: { ...subject, mail: undefined, body: { kind: 'from_script', type: subject.body.type } } } };
 }
 
 export function createAccountRelayResolver(facts: AccountRelayFacts): ResolveAccountRelay {

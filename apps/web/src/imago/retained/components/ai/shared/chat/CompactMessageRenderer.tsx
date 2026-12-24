@@ -237,7 +237,7 @@ export const CompactMessageRenderer: React.FC<CompactMessageRendererProps> = Rea
           } else if (isTurnErrorPart(group)) {
             return (
               <div key={`${message.id}-turn-error-${index}`}>
-                <TurnErrorNotice data={group.data} />
+                <TurnErrorNotice data={group.data} messageId={message.id} />
               </div>
             );
           }

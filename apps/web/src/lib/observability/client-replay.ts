@@ -67,9 +67,12 @@ type MakeTransport = typeof Sentry.makeFetchTransport;
 type SendResult = ReturnType<ReturnType<MakeTransport>['send']>;
 type Replay = Pick<ReturnType<typeof Sentry.replayIntegration>, 'start' | 'startBuffering' | 'stop'>;
 
+/** Off for everyone until what a recording holds is settled. The consent rule below stays for when it returns. */
+const RECORDING_ON: boolean = false;
+
 /** Read from the cookie each time, so a choice made in another tab counts here too. */
 export const mayRecordReplay = (): boolean =>
-  !isCapacitorApp() && shouldFireAnalytics(getConsentStateFromCookie(), getDeploymentMode());
+  RECORDING_ON && !isCapacitorApp() && shouldFireAnalytics(getConsentStateFromCookie(), getDeploymentMode());
 
 export type ReplayGate = {
   /** Starts or stops recording to match the choice as it is now. */
