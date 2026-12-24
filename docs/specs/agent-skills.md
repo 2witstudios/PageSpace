@@ -101,7 +101,11 @@ catalog, resolved through `load_skill`'s own checks.
 - **At most 40 skills per call.** An agent with more is not routed at all, and
   the log says so.
 - **No call** on-prem, on a turn that runs on the person's own model key, or when
-  any org they belong to restricts models or providers (`skill-router/access.ts`).
+  any org whose content they can reach restricts models or providers: orgs they
+  belong to, and orgs of drives they own, joined or were shared a page from
+  (`skill-router/access.ts`).
+- **A skill's description is read by the model**, so a drive member who writes
+  one can sway the choice, within the reader's permitted skills and two per turn.
 - **Judging it live.** `skill router: decided` logs the choice, every score,
   latency, tokens and cost. `skill router: turn finished` logs what was
   injected, how long the turn waited, the cost, and which skills the model then

@@ -2034,7 +2034,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     ));
     turnTimer.mark('history_converted');
     const turnSkills = startTurnSkills({
-      actor: turnActor,
+      userId,
       ownModelKey: turnKeySource === 'user_key',
       contentDriveIds: [page.driveId, ...memberContextDriveIds],
       surface: imagoContext ? 'imago' : 'page',

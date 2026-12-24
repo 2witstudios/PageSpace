@@ -126,7 +126,7 @@ export async function askDecider(
 }
 
 /** The skills whose score clears the threshold, best first, at most MAX_SELECTED. */
-export function selectSkills(candidates: readonly SkillCandidate[], decision: Decision): SkillCandidate[] {
+export function selectSkills<T extends SkillCandidate>(candidates: readonly T[], decision: Decision): T[] {
   if (!decision.calibrated) return [];
   const score = (candidate: SkillCandidate) => decision.scores[candidate.commandId] ?? 0;
   return candidates

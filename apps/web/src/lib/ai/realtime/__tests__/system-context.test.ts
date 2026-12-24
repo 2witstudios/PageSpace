@@ -272,13 +272,13 @@ describe('buildVoiceSystemContext — reaching the tools it is holding', () => {
     for (const skill of BUILTIN_SKILLS) expect(prompt, skill.trigger).not.toContain(skill.description);
   });
 
-  it('keeps the compact catalog and never routes, whoever has the skill router on', async () => {
+  it('sends the compact catalog and makes no model request of its own: voice never uses the skill router', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     try {
       const { deps: d } = deps({ buildTools: () => buildPageSpaceTools() });
       const { allowedToolNames } = buildRealtimeToolExposure(buildPageSpaceTools());
-      for (const bound of [undefined, agent()]) {
+      for (const bound of [undefined, agent({ sandboxEnabled: true })]) {
         const { instructions } = await buildVoiceCallContext(d, { userId: 'u1', agent: bound });
         expect(instructions).toContain(buildBuiltinSkillCatalog(allowedToolNames, { compact: true }));
       }

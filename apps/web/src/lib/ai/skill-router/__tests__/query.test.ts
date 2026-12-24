@@ -10,10 +10,7 @@ const msg = (role: 'user' | 'assistant', text: string, id = Math.random().toStri
 
 describe('buildRouterQuery', () => {
   it('returns the last user message on its own when there is no history', () => {
-    expect(buildRouterQuery([msg('user', 'build me a landing page')])).toEqual({
-      current: 'build me a landing page',
-      text: 'build me a landing page',
-    });
+    expect(buildRouterQuery([msg('user', 'build me a landing page')])).toBe('build me a landing page');
   });
 
   it('prepends up to three prior turns, oldest first, labelled by role', () => {
@@ -24,8 +21,7 @@ describe('buildRouterQuery', () => {
       msg('assistant', 'four'),
       msg('user', 'make it dark'),
     ]);
-    expect(query?.current).toBe('make it dark');
-    expect(query?.text).toBe('assistant: two\nuser: three\nassistant: four\nuser: make it dark');
+    expect(query).toBe('assistant: two\nuser: three\nassistant: four\nuser: make it dark');
   });
 
   it('returns null when the conversation has no user text to route on', () => {
@@ -43,14 +39,14 @@ describe('buildRouterQuery', () => {
         { type: 'text', text: 'what is in this picture' },
       ],
     };
-    expect(buildRouterQuery([user, msg('assistant', 'a cat')])?.current).toBe('what is in this picture');
+    expect(buildRouterQuery([user, msg('assistant', 'a cat')])).toBe('what is in this picture');
   });
 
   it('keeps the whole budget for the current message and clips history first', () => {
     const long = 'x'.repeat(ROUTER_QUERY_CHAR_BUDGET * 2);
     const query = buildRouterQuery([msg('user', 'earlier'), msg('user', long)]);
-    expect(query?.text.length).toBeLessThanOrEqual(ROUTER_QUERY_CHAR_BUDGET);
-    expect(query?.text.startsWith('xxx')).toBe(true);
+    expect(query?.length).toBeLessThanOrEqual(ROUTER_QUERY_CHAR_BUDGET);
+    expect(query?.startsWith('xxx')).toBe(true);
   });
 
   it('clips each prior turn so one long reply cannot crowd out the rest', () => {
@@ -59,8 +55,8 @@ describe('buildRouterQuery', () => {
       msg('assistant', 'y'.repeat(10_000)),
       msg('user', 'now do it'),
     ]);
-    expect(query?.text).toContain('user: short question');
-    expect(query?.text.endsWith('user: now do it')).toBe(true);
-    expect(query!.text.length).toBeLessThanOrEqual(ROUTER_QUERY_CHAR_BUDGET);
+    expect(query).toContain('user: short question');
+    expect(query?.endsWith('user: now do it')).toBe(true);
+    expect(query!.length).toBeLessThanOrEqual(ROUTER_QUERY_CHAR_BUDGET);
   });
 });

@@ -977,7 +977,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     const userCommandCatalog = toolSelection.userCommandCatalog;
     const availableToolNames = Object.keys(filteredAllTools);
     const turnSkills = startTurnSkills({
-      actor: driver,
+      userId,
       ownModelKey: assistantKeySource === 'user_key',
       contentDriveIds: [locationContext?.currentDrive?.id],
       surface: 'global',

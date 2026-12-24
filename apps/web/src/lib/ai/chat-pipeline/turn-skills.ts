@@ -14,6 +14,7 @@
 
 import type { ModelMessage, UIMessage } from 'ai';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import type { PermittedSkill } from '@pagespace/lib/commands/skill-access';
 import type { UserCommandCatalog } from '@/lib/commands/command-catalog-loader';
 import { buildSkillLoadResult, type CommandExecutionPlan } from '@/lib/ai/core/command-processor';
 import {
@@ -22,8 +23,8 @@ import {
   type VolatileTurnContextInput,
 } from '@/lib/ai/core/prompt-assembly';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
-import { resolveSkill } from '@/lib/ai/tools/skill-tools';
-import { decideRouterAccess, type RouterAccessInput } from '@/lib/ai/skill-router/access';
+import { planPermittedSkill } from '@/lib/ai/tools/skill-tools';
+import { isRouterOn, routerBlockedReason, type RouterAccessInput } from '@/lib/ai/skill-router/access';
 import { buildRouterQuery } from '@/lib/ai/skill-router/query';
 import {
   askDecider,
@@ -31,7 +32,6 @@ import {
   MAX_QUESTIONS,
   selectSkills,
   type Decision,
-  type SkillCandidate,
 } from '@/lib/ai/skill-router/decider';
 
 export const ROUTER_DEADLINE_MS = 250;
@@ -66,10 +66,10 @@ export interface TurnSkillsInput extends RouterAccessInput {
 
 interface Route {
   readonly status: 'off' | 'not-allowed' | 'nothing-to-ask' | 'too-many-skills' | 'selected' | 'none' | 'uncalibrated' | 'timeout' | 'error';
-  readonly selected: readonly SkillCandidate[];
+  readonly selected: readonly PermittedSkill[];
   readonly decision?: Decision;
   readonly candidateCount?: number;
-  /** Why not, for 'not-allowed' and 'error'. */
+  /** Why not, for 'not-allowed' and 'error'; which step was slow, for 'timeout'. */
   readonly reason?: string;
 }
 
@@ -111,9 +111,14 @@ function skillsInHistory(history: readonly UIMessage[]): string[] {
   );
 }
 
-async function decide(input: TurnSkillsInput, signal: AbortSignal): Promise<Route> {
-  const access = await decideRouterAccess(input);
-  if (!access.on) return { status: access.flagged ? 'not-allowed' : 'off', selected: [], reason: access.reason };
+type Step = 'flag' | 'access' | 'model';
+
+async function decide(input: TurnSkillsInput, signal: AbortSignal, reached: (step: Step) => void): Promise<Route> {
+  reached('flag');
+  if (!(await isRouterOn(input.userId))) return { status: 'off', selected: [] };
+  reached('access');
+  const blocked = await routerBlockedReason(input);
+  if (blocked) return { status: 'not-allowed', selected: [], reason: blocked };
 
   const already = new Set([
     ...skillsInHistory(input.history),
@@ -129,8 +134,9 @@ async function decide(input: TurnSkillsInput, signal: AbortSignal): Promise<Rout
   if (candidateCount > MAX_QUESTIONS) return { status: 'too-many-skills', selected: [], candidateCount };
   // The deadline may have passed during the access reads: don't pay for an answer nobody waits for.
   signal.throwIfAborted();
+  reached('model');
 
-  const decision = await askDecider({ query: query.text, candidates }, { signal });
+  const decision = await askDecider({ query, candidates }, { signal });
   const selected = selectSkills(candidates, decision);
   const status = !decision.calibrated ? 'uncalibrated' : selected.length > 0 ? 'selected' : 'none';
   return { status, selected, decision, candidateCount };
@@ -141,15 +147,19 @@ export function startTurnSkills(input: TurnSkillsInput): TurnSkills {
   const { surface, conversationId } = input;
   const started = performance.now();
   const controller = new AbortController();
+  let step: Step = 'flag';
   let route: Route | undefined;
   let injected: readonly string[] = [];
   let waitedMs = 0;
 
-  const routing = withinDeadline(decide(input, controller.signal), (error): Route =>
-    error === undefined
-      ? { status: 'timeout', selected: [] }
-      : { status: 'error', selected: [], reason: errorKind(error) },
-  ).then((settled) => {
+  const deciding = decide(input, controller.signal, (reached) => {
+    step = reached;
+  });
+  const routing = withinDeadline(deciding, (error): Route => {
+    if (error !== undefined) return { status: 'error', selected: [], reason: errorKind(error) };
+    // An unread flag is off: most people this could be never had it on.
+    return step === 'flag' ? { status: 'off', selected: [] } : { status: 'timeout', selected: [], reason: step };
+  }).then((settled) => {
     controller.abort();
     route = settled;
     if (settled.status === 'off') return settled;
@@ -175,7 +185,7 @@ export function startTurnSkills(input: TurnSkillsInput): TurnSkills {
         (async () => {
           const { selected } = await routing;
           const plans = await Promise.all(
-            selected.map(async (skill) => ({ skill, plan: await resolveSkill(skill.name, toolContext as ToolExecutionContext) })),
+            selected.map(async (skill) => ({ skill, plan: await planPermittedSkill(skill, toolContext as ToolExecutionContext) })),
           );
           return plans.flatMap(({ skill, plan }) =>
             plan?.kind === 'inject' ? [{ id: skill.commandId, body: buildSkillLoadResult(plan.injection) }] : [],

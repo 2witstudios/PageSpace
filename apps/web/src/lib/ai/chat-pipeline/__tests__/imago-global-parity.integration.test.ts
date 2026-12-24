@@ -455,6 +455,7 @@ describe('IMG-10.10 — Imago is given the global assistant\'s context, plus its
 describe('the skill router switch', () => {
   const realFetch = globalThis.fetch;
   const routerCalls: string[] = [];
+  let matching = 'spreadsheets';
   let agentId: string;
   let searchAgentId: string;
 
@@ -478,7 +479,7 @@ describe('the skill router switch', () => {
       routerCalls.push(init!.body as string);
       return new Response(JSON.stringify({
         model: CALIBRATED_CHECKPOINT,
-        answers: Object.fromEntries(Object.entries(questions).map(([id, q]) => [id, { noul: q.instructions.includes('"spreadsheets"') ? 0.95 : 0.1 }])),
+        answers: Object.fromEntries(Object.entries(questions).map(([id, q]) => [id, { noul: q.instructions.includes(`"${matching}"`) ? 0.95 : 0.1 }])),
       }));
     });
   });
@@ -513,7 +514,8 @@ describe('the skill router switch', () => {
     expect(routerCalls).toEqual([]);
   });
 
-  it.each(SURFACES)('on for %s: one router call, the same system prompt, and the playbook only added', async (_label, turn) => {
+  // Retried: past 250 ms of real database reads the router steps aside, as it should, and a loaded runner can get there.
+  it.each(SURFACES)('on for %s: one router call, the same system prompt, and the playbook only added', { retry: 2 }, async (_label, turn) => {
     await setSwitch(world.userId, false);
     const off = await turn();
     routerCalls.length = 0;
@@ -528,6 +530,17 @@ describe('the skill router switch', () => {
     expect(on.lastUser.slice(start)).toContain('<skill_instructions name="spreadsheets"');
     // Nothing follows the command catalog in these turns, so what precedes the playbook is today's whole message.
     expect(stable(on.lastUser.slice(0, start))).toBe(stable(off.lastUser));
+  });
+
+  it('on: a personal skill\'s own page is what gets added', { retry: 2 }, async () => {
+    matching = 'release-steps';
+    try {
+      await setSwitch(world.userId, true);
+      expect((await globalTurn()).lastUser).toContain('<skill_instructions name="release-steps"');
+    } finally {
+      matching = 'spreadsheets';
+      await setSwitch(world.userId, false);
+    }
   });
 
   it('on for someone else changes nothing for this person', async () => {

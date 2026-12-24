@@ -2,18 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ModelMessage, UIMessage } from 'ai';
 import type { PermittedSkill } from '@pagespace/lib/commands/skill-access';
 
-const { info, resolveSkill, decideRouterAccess } = vi.hoisted(() => ({ info: vi.fn(), resolveSkill: vi.fn(), decideRouterAccess: vi.fn() }));
+const { info, planPermittedSkill, isRouterOn, routerBlockedReason } = vi.hoisted(() => ({ info: vi.fn(), planPermittedSkill: vi.fn(), isRouterOn: vi.fn(), routerBlockedReason: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => {
   const logger = { info, warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: () => ({ info: vi.fn() }) };
   return { loggers: { ai: logger, api: logger } };
 });
-vi.mock('@/lib/ai/tools/skill-tools', () => ({ resolveSkill }));
-vi.mock('@/lib/ai/skill-router/access', () => ({ decideRouterAccess }));
+vi.mock('@/lib/ai/tools/skill-tools', () => ({ planPermittedSkill }));
+vi.mock('@/lib/ai/skill-router/access', () => ({ isRouterOn, routerBlockedReason }));
 
-import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { appendTurnContextToLastUserMessage, buildVolatileTurnContext } from '@/lib/ai/core/prompt-assembly';
 import { startTurnSkills, ROUTER_DEADLINE_MS, type TurnSkills, type TurnSkillsInput } from '../turn-skills';
-import type { RouterAccess } from '@/lib/ai/skill-router/access';
 import { CALIBRATED_CHECKPOINT, MAX_QUESTIONS } from '@/lib/ai/skill-router/decider';
 
 const SECRET = 'MESSAGE-TEXT-THAT-MUST-NOT-BE-LOGGED';
@@ -24,11 +22,10 @@ const permitted = (name: string, over: Partial<PermittedSkill> = {}): PermittedS
 });
 const SKILLS = [permitted('spreadsheets'), permitted('plan', { scope: 'user', commandId: 'cmd1' }), permitted('pinned', { pinned: true })];
 const input = (over: Partial<TurnSkillsInput> = {}): TurnSkillsInput => ({
-  actor: { userId: 'u1' } as AccessActor, ownModelKey: false, contentDriveIds: ['d1'],
+  userId: 'u1', ownModelKey: false, contentDriveIds: ['d1'],
   surface: 'page', conversationId: 'conv1', history: [user(SECRET)], allowedToolNames: ['load_skill'],
   catalog: { catalogPrompt: CATALOG, permittedSkills: SKILLS }, commandPlans: [], ...over,
 });
-const access = (value: RouterAccess) => decideRouterAccess.mockResolvedValue(value);
 
 const FRAGMENTS = { timestampPrompt: 'TIME', locationPrompt: 'PLACE', environmentPrompt: '', mentionPrompt: 'MENTION', commandPrompt: 'CHIP' };
 const MESSAGES = [{ role: 'user', content: 'hello' }] as ModelMessage[];
@@ -55,9 +52,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock.mockReset().mockImplementation(yesToAll));
   vi.stubEnv('OPENROUTER_DEFAULT_API_KEY', 'key');
   info.mockReset();
-  decideRouterAccess.mockReset();
-  access({ on: true });
-  resolveSkill.mockReset().mockImplementation(async (name: string) => ({
+  isRouterOn.mockReset().mockResolvedValue(true);
+  routerBlockedReason.mockReset().mockResolvedValue(null);
+  planPermittedSkill.mockReset().mockImplementation(async ({ name }: PermittedSkill) => ({
     kind: 'inject',
     injection: { commandId: `builtin:${name}`, trigger: name, label: name, scope: 'builtin', description: 'd', entryPage: null, children: [], dynamicContent: `BODY of ${name}` },
   }));
@@ -70,14 +67,28 @@ afterEach(() => {
 
 describe('switched off', () => {
   it('sends exactly today\'s message, calls nothing and logs nothing', async () => {
-    access({ on: false, flagged: false, reason: 'flag-off' });
+    isRouterOn.mockResolvedValue(false);
     const skills = startTurnSkills(input());
     expect(await sent(skills)).toEqual(todays());
     skills.finished('a1', [{ toolCalls: [{ toolName: 'load_skill', input: { name: 'plan' } }] }]);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(resolveSkill).not.toHaveBeenCalled();
+    expect(planPermittedSkill).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
-    expect(decideRouterAccess).toHaveBeenCalledTimes(1);
+    expect(isRouterOn).toHaveBeenCalledTimes(1);
+    expect(routerBlockedReason).not.toHaveBeenCalled();
+  });
+
+  it('treats a flag not read in time as off: today\'s message, no log, and no call afterwards', async () => {
+    vi.useFakeTimers();
+    isRouterOn.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(true), ROUTER_DEADLINE_MS + 100)));
+    const skills = startTurnSkills(input());
+    const message = sent(skills);
+    await vi.advanceTimersByTimeAsync(ROUTER_DEADLINE_MS);
+    expect(await message).toEqual(todays());
+    await vi.advanceTimersByTimeAsync(1_000);
+    skills.finished('a1', []);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
   });
 });
 
@@ -98,7 +109,7 @@ describe('a named person\'s turn that is not routed is still exactly today\'s', 
   });
 
   it('a turn whose text may not go to the model: no call, and the reason is logged', async () => {
-    access({ on: false, flagged: true, reason: 'org-model-policy' });
+    routerBlockedReason.mockResolvedValue('org-model-policy');
     expect(await sent(startTurnSkills(input()))).toEqual(todays());
     expect(fetchMock).not.toHaveBeenCalled();
     expect(logged('decided')).toMatchObject({ status: 'not-allowed', reason: 'org-model-policy' });
@@ -124,17 +135,25 @@ describe('a named person\'s turn that is not routed is still exactly today\'s', 
     await vi.advanceTimersByTimeAsync(ROUTER_DEADLINE_MS);
     expect(await message).toEqual(todays());
     expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
-    expect(logged('decided')).toMatchObject({ status: 'timeout' });
+    expect(logged('decided')).toMatchObject({ status: 'timeout', reason: 'model' });
   });
 
   it('the access check is slow: gives up at the deadline and never makes the call afterwards', async () => {
     vi.useFakeTimers();
-    decideRouterAccess.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ on: true }), ROUTER_DEADLINE_MS + 100)));
+    routerBlockedReason.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(null), ROUTER_DEADLINE_MS + 100)));
     const message = sent(startTurnSkills(input()));
     await vi.advanceTimersByTimeAsync(ROUTER_DEADLINE_MS);
     expect(await message).toEqual(todays());
+    expect(logged('decided')).toMatchObject({ status: 'timeout', reason: 'access' });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('the access check fails: no call, and the kind of failure is logged', async () => {
+    routerBlockedReason.mockRejectedValue(new TypeError(SECRET));
+    expect(await sent(startTurnSkills(input()))).toEqual(todays());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(logged('decided')).toMatchObject({ status: 'error', reason: 'TypeError' });
   });
 
   it.each([
@@ -143,7 +162,7 @@ describe('a named person\'s turn that is not routed is still exactly today\'s', 
     ['is one the person can no longer read', async () => null],
   ])('the chosen playbook %s', async (_label, resolve) => {
     vi.useFakeTimers();
-    resolveSkill.mockImplementation(resolve as never);
+    planPermittedSkill.mockImplementation(resolve as never);
     const skills = startTurnSkills(input());
     const message = sent(skills);
     await vi.advanceTimersByTimeAsync(ROUTER_DEADLINE_MS);
@@ -158,7 +177,8 @@ describe('switched on', () => {
     const toolContext = { userId: 'u1' };
     const message = text(await sent(startTurnSkills(input()), toolContext));
     expect(askedAbout()).toEqual(['spreadsheets', 'plan']);
-    expect(resolveSkill).toHaveBeenCalledWith('spreadsheets', toolContext);
+    // The very skills that were scored, not whatever a name finds later.
+    expect(planPermittedSkill.mock.calls).toEqual([[SKILLS[1], toolContext], [SKILLS[0], toolContext]]);
     expect(message).toContain('BODY of spreadsheets');
     expect(message).toContain('BODY of plan');
   });

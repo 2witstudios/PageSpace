@@ -71,43 +71,16 @@ async function skillAccessFor(
   };
 }
 
-interface FoundSkill {
-  readonly skill: PermittedSkill;
-  /** The drive in view, once membership is verified. */
-  readonly driveId: string | null;
-}
-
-/** The skill by that name this context may use, or null. */
-async function findSkill(name: string, ctx: ToolExecutionContext): Promise<FoundSkill | null> {
-  // Drive context is the caller's knowledge, but membership is not:
-  // re-verify before scoping the command list (same contract as the
-  // chip resolver — loadAvailableCommands requires a verified id).
-  const requestedDriveId = ctx.locationContext?.currentDrive?.id ?? null;
-  const driveId =
-    requestedDriveId &&
-    !(await driveDeniedForActor(ctx, requestedDriveId)) &&
-    (await isUserDriveMember(toolActor(ctx), requestedDriveId))
-      ? requestedDriveId
-      : null;
-
-  // The one rule every skill surface asks (skill-access): the actor's
-  // reach, the agent's tools (requiredTools) and its owner's selection.
-  const access = await skillAccessFor(ctx);
-  const permitted = await loadPermittedSkills({
-    actor: toolActor(ctx),
-    driveId,
-    availableTools: access.availableTools,
-    settings: access.settings,
-  });
-  const skill = findPermittedSkill(permitted, name);
-  return skill ? { skill, driveId } : null;
-}
-
-/** Its instructions, or null when this actor may not read them. */
-async function planSkill({ skill, driveId }: FoundSkill, ctx: ToolExecutionContext): Promise<CommandExecutionPlan | null> {
-  // Load-by-name answers to the same rule as discovery: an agent
-  // never receives a skill it was not given, however it learned the
-  // name.
+/**
+ * The instructions of a skill loadPermittedSkills returned for this turn, or
+ * null when this actor may not read them. Shared by load_skill and the skill
+ * router, so both answer to the same checks.
+ */
+export async function planPermittedSkill(
+  skill: PermittedSkill,
+  ctx: ToolExecutionContext,
+  driveId: string | null = null
+): Promise<CommandExecutionPlan | null> {
   if (skill.scope === 'builtin') return resolveBuiltinInjection(skill.name, toolActor(ctx), { driveId });
 
   // A personal command's entry page can sit in a drive the user keeps
@@ -118,12 +91,6 @@ async function planSkill({ skill, driveId }: FoundSkill, ctx: ToolExecutionConte
   // POL-8: the command's pages reach this run's model only when their org allows it.
   const [judged] = (await commandsForModel([plan], ctx)).plans;
   return judged;
-}
-
-/** What load_skill would load, for the skill router: the same checks, no tool result. */
-export async function resolveSkill(name: string, ctx: ToolExecutionContext): Promise<CommandExecutionPlan | null> {
-  const found = await findSkill(name, ctx);
-  return found && planSkill(found, ctx);
 }
 
 export const skillTools = {
@@ -139,22 +106,46 @@ export const skillTools = {
     }),
     execute: async ({ name }, { experimental_context: context }) => {
       const ctx = context as ToolExecutionContext | undefined;
+      const userId = ctx?.userId;
       // Soft-degrade (never throw): a load must not be able to fail the turn.
-      if (!ctx?.userId) return `Loading "${name}" failed: no authenticated user in this context.`;
+      if (!userId) return `Loading "${name}" failed: no authenticated user in this context.`;
 
       // Shape-validate the hostile name before any lookup.
       if (!COMMAND_TRIGGER_PATTERN.test(name)) return unavailable(name);
 
       try {
-        const found = await findSkill(name, ctx);
-        if (!found) return unavailable(name);
+        // Drive context is the caller's knowledge, but membership is not:
+        // re-verify before scoping the command list (same contract as the
+        // chip resolver — loadAvailableCommands requires a verified id).
+        const requestedDriveId = ctx?.locationContext?.currentDrive?.id ?? null;
+        const driveId =
+          requestedDriveId &&
+          !(ctx && await driveDeniedForActor(ctx, requestedDriveId)) &&
+          (await isUserDriveMember(toolActor(ctx!), requestedDriveId))
+            ? requestedDriveId
+            : null;
+
+        // The one rule every skill surface asks (skill-access): the actor's
+        // reach, the agent's tools (requiredTools) and its owner's selection.
+        const access = await skillAccessFor(ctx!);
+        const permitted = await loadPermittedSkills({
+          actor: toolActor(ctx!),
+          driveId,
+          availableTools: access.availableTools,
+          settings: access.settings,
+        });
+        const winner = findPermittedSkill(permitted, name);
+        if (!winner) return unavailable(name);
 
         // Invocation telemetry: load counts per skill drive future catalog
         // ordering/degradation decisions (least-loaded lose descriptions
         // first) and justify each pack's existence.
-        skillLogger.info('load_skill invoked', { skill: name, scope: found.skill.scope });
+        skillLogger.info('load_skill invoked', { skill: name, scope: winner.scope });
 
-        const plan = await planSkill(found, ctx);
+        // Load-by-name answers to the same rule as discovery: an agent
+        // never receives a skill it was not given, however it learned the
+        // name.
+        const plan = await planPermittedSkill(winner, ctx!, driveId);
         return plan ? planToResult(plan, name) : unavailable(name);
       } catch (error) {
         skillLogger.error('load_skill failed; returning soft error', error as Error, {
