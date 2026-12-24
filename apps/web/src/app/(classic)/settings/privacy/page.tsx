@@ -100,7 +100,7 @@ export default function PrivacySettingsPage() {
             <div className="space-y-0.5">
               <Label htmlFor="consent-analytics">Analytics</Label>
               <p className="text-sm text-muted-foreground">
-                Helps us understand product usage so we can improve PageSpace.
+                How you use PageSpace, linked to your account. Includes session replay: some visits, and visits with an error, are recorded with text hidden and media blocked.
               </p>
             </div>
             <Switch id="consent-analytics" checked={analytics} onCheckedChange={setAnalytics} />

@@ -90,7 +90,7 @@ export default function PrivacySettingsPage() {
           </SettingsRow>
           <SettingsRow
             label="Analytics"
-            hint="Anonymous usage that tells us which features help and which get in the way."
+            hint="How you use PageSpace, linked to your account. Includes session replay: some visits, and visits with an error, are recorded with text hidden and media blocked."
           >
             <Switch
               checked={analytics}
