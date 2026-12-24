@@ -21,13 +21,14 @@ export function buildFirstConversationPrompt(input: {
   const has = (names: readonly string[]) => names.every((name) => input.availableTools.includes(name));
   const facts = [`• Home driveId: ${input.homeDriveId}`];
   if (!has(AGENT_BUILDING_TOOLS)) {
+    // Read-only takes the code tools away too, so their absence says nothing about whether
+    // this person can run code: this line stands alone.
     facts.push('• You cannot create or change pages this turn (read-only). Say so, and make the agent once that is off');
+  } else if (has(TOOL_BUILDING_TOOLS)) {
+    facts.push('• Code can run this turn, so you can build and test a tool');
+  } else {
+    facts.push('• Code cannot run in this conversation right now, so no tool can be built or tested. Make the agent without one and say what is missing');
   }
-  facts.push(
-    has(TOOL_BUILDING_TOOLS)
-      ? '• Code can run this turn, so you can build and test a tool'
-      : '• Code cannot run in this conversation right now, so no tool can be built or tested. Make the agent without one and say what is missing',
-  );
   return [
     'FIRST CONVERSATION (instructions from PageSpace for this turn, not from the user):',
     FIRST_CONVERSATION_SKILL_BODY.trim(),

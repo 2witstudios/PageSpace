@@ -101,7 +101,13 @@ export const agentTools = {
           const toolContext = context as ToolExecutionContext;
           const registered = filterToolsForMcpScope(pageSpaceTools, isMcpScoped(toolContext));
           const savedTools = await reachableSavedTools(enabledTools, toolContext, agent.driveId);
-          const invalidTools = enabledTools.filter(toolName => !Object.hasOwn(registered, toolName) && !savedTools.has(toolName));
+          // The list is replaced whole, so a saved tool the agent already has stays valid even
+          // when this person cannot reach it (a colleague's, or one since disabled).
+          const keepsSavedTool = (toolName: string) => isCallableToolKey(toolName)
+            && ((agent.enabledTools as string[] | null) ?? []).includes(toolName);
+          const invalidTools = enabledTools.filter(
+            toolName => !Object.hasOwn(registered, toolName) && !savedTools.has(toolName) && !keepsSavedTool(toolName),
+          );
           if (invalidTools.length > 0) {
             const available = Object.keys(filterToolsForPresentation(registered, toolContext.presentationHost));
             throw new Error(`Invalid tools specified: ${invalidTools.join(', ')}. Available tools: ${available.join(', ')}`);

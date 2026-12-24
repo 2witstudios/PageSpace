@@ -100,6 +100,24 @@ const Harness = forwardRef<PageAgentSettingsTabRef, {
 );
 Harness.displayName = 'Harness';
 
+describe('PageAgentSettingsTab saved tools', () => {
+  it('given an agent holding a saved tool, should show it ticked and keep it on Select All', async () => {
+    const user = userEvent.setup();
+    const { patch } = await import('@/lib/auth/auth-fetch');
+    (patch as ReturnType<typeof vi.fn>).mockResolvedValue({});
+    const { container } = render(<Harness onDirtyChange={vi.fn()} initial={{
+      ...initialConfig, enabledTools: ['tool__quote_job'], availableTools: [{ name: 'read_sheet', description: 'Read a sheet' }],
+    }} />);
+    await user.click(screen.getByRole('button', { name: /^tools/i }));
+    expect(screen.getByRole('checkbox', { name: /tool__quote_job/ }).getAttribute('aria-checked')).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'Select All' }));
+    fireEvent.submit(container.querySelector('form')!);
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect((patch as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({ enabledTools: ['read_sheet', 'tool__quote_job'] });
+  });
+});
+
 describe('PageAgentSettingsTab dirty tracking', () => {
   it('shows the effective pair when the stored override is incomplete', async () => {
     const user = userEvent.setup();

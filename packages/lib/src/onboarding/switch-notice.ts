@@ -17,7 +17,7 @@ export async function shouldShowSwitchNotice(userId: string): Promise<boolean> {
     where: eq(users.id, userId),
     columns: { onboardingCompletedAt: true, switchNoticeDismissedAt: true },
   });
-  // An unresolvable user is shown nothing, as with hasCompletedOnboarding.
+  // An unresolvable user is shown nothing, as with getOnboardingState.
   if (!row) return false;
   return row.onboardingCompletedAt !== null && row.switchNoticeDismissedAt === null;
 }
