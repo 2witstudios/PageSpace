@@ -46,7 +46,7 @@ interface CustomDomain {
    * `getActiveDomainRecords` in apps/web/src/lib/canvas/custom-domain-mirror.ts.
    */
   platformOwned: boolean;
-  /** Canvas page overriding this domain's root ('/'); null = use the drive-wide home page. */
+  /** Canvas page overriding this domain's root ('/'); null = use the drive's site front page. */
   publishLandingPageId: string | null;
   /** Canvas page overriding this domain's 404.html; null = use the drive-wide 404 page. */
   publishNotFoundPageId: string | null;

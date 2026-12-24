@@ -116,6 +116,9 @@ export interface Drive {
   // drive-wide canEdit rule, custom-role bounded). Optional: zustand-persisted
   // Drive objects predate this field; the UI fails closed when absent (#2627).
   canCreatePages?: boolean;
+  // Server-computed: whether the drive can have a published site (withCanPublish). Optional:
+  // zustand-persisted Drive objects predate this field.
+  canPublish?: boolean;
 }
 
 // Inbox types for unified DM/Channel inbox

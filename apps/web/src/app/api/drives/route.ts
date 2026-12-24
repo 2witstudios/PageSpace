@@ -20,6 +20,7 @@ import { getActorInfo, logDriveActivity } from '@pagespace/lib/monitoring/activi
 import { safeParseBody } from '@/lib/validation/parse-body';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { withCanPublish } from '@/lib/canvas/can-publish';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp', 'oauth'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -161,7 +162,8 @@ export async function GET(req: Request) {
       drives: drives.map((d) => ({ id: d.id, name: d.name, slug: d.slug })),
     });
 
-    return jsonResponse(drives);
+    // Only the app offers publishing settings; keys and connected apps get the list as it was.
+    return jsonResponse(auth.tokenType === 'session' ? await withCanPublish(drives) : drives);
   } catch (error) {
     loggers.api.error('Error fetching drives:', error as Error);
     return NextResponse.json({ error: 'Failed to fetch drives' }, { status: 500 });

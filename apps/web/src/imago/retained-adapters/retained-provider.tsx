@@ -18,6 +18,7 @@ import { useParams } from '@/imago/routing/navigation';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { DesktopMcpSync } from '@/imago/lib/native/desktop/desktop-mcp';
 import { DesktopNotifications } from '@/imago/lib/native/desktop/desktop-notifications';
+import { useUnsavedPagesWarning } from '@/imago/ui/frame/unsaved-warning/use-unsaved-warning';
 import { NotificationToasts } from '@/imago/ui/frame/notification-toasts/notification-toasts';
 import { useAppleTransactionObserver } from '@/imago/retained/hooks/useAppleTransactionObserver';
 
@@ -28,6 +29,7 @@ export function RetainedProvider({ children, homeDriveId }: { children: ReactNod
   // iOS In-App Purchase: deliver renewals, Ask to Buy approvals, interrupted purchases and
   // refunds to the server while the viewer is in Imago (classic mounts the same in Layout).
   useAppleTransactionObserver(isAuthenticated);
+  useUnsavedPagesWarning();
   const params = useParams<{ driveId?: string }>();
   useEffect(() => {
     if (!userId || authLoading) return;

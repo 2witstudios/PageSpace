@@ -1,0 +1,3 @@
+- **The home page setting now says what it does.** It sets the front page of the drive's published site, so it is called **Site front page**. It is hidden in drives that cannot publish. Opening a drive still opens its chat.
+- **A warning before you lose text.** Closing or reloading the browser tab asks first while a code page, a sheet, a canvas or a task list description has text that is not saved yet.
+- **iPhone and iPad: tap outside a text field to close the keyboard.** A button or link you tap still works on the first tap.
