@@ -318,7 +318,7 @@ describe('POST /api/auth/apple/signin', () => {
     });
 
     it('encodes state with signed HMAC', async () => {
-      const request = createPostRequest({ returnUrl: '/account', platform: 'desktop' });
+      const request = createPostRequest({ returnUrl: '/account', platform: 'web' });
       const response = await POST(request);
       const body = await response.json();
       const url = new URL(body.url);
@@ -330,13 +330,13 @@ describe('POST /api/auth/apple/signin', () => {
       expect(typeof decoded.sig).toBe('string');
       expect(decoded.sig.length).toBeGreaterThan(0);
       expect(decoded.data.returnUrl).toBe('/account');
-      expect(decoded.data.platform).toBe('desktop');
+      expect(decoded.data.platform).toBe('web');
     });
 
     it('includes deviceId and deviceName in state when provided', async () => {
       const request = createPostRequest({
         returnUrl: '/d',
-        platform: 'ios',
+        platform: 'web',
         deviceId: 'dev-123',
         deviceName: 'iPhone',
       });
@@ -450,23 +450,25 @@ describe('POST /api/auth/apple/signin', () => {
       const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
       expect(decoded.data.nonce).toBe(ring[0].n);
     });
+  });
 
-    it('sets no nonce cookie and embeds no nonce for an iOS sign-in', async () => {
-      // iOS hands off via an exchange code and sets no web session, so it
-      // carries no nonce.
-      const response = await POST(
-        createPostRequest({ returnUrl: '/d', platform: 'ios', deviceId: 'i1', deviceName: 'iPhone' }),
-      );
-      const body = await response.json();
+  describe('native-app platforms are refused', () => {
+    it.each(['desktop', 'ios'])(
+      'refuses a %s sign-in with a clear message and mints no Apple URL',
+      async (platform) => {
+        const response = await POST(
+          createPostRequest({ returnUrl: '/d', platform, deviceId: 'd1', deviceName: 'Device' }),
+        );
+        const body = await response.json();
 
-      expect(response.status).toBe(200);
-      expect(
-        response.headers.getSetCookie().some((c) => c.startsWith('oauth_login_nonce_apple=')),
-      ).toBe(false);
-      const stateParam = new URL(body.url).searchParams.get('state')!;
-      const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
-      expect(decoded.data.nonce).toBeUndefined();
-    });
+        expect(response.status).toBe(400);
+        expect(body.error).toBe('Sign in with Apple is not available in this app.');
+        expect(body.url).toBeUndefined();
+        expect(
+          response.headers.getSetCookie().some((c) => c.startsWith('oauth_login_nonce_apple=')),
+        ).toBe(false);
+      },
+    );
   });
 });
 

@@ -30,6 +30,7 @@ vi.mock('@/middleware/security-headers', () => ({
 vi.mock('@/lib/auth/origin-validation', () => ({
   validateOriginForMiddleware: vi.fn(() => ({ valid: true, skipped: true })),
   isOriginValidationBlocking: vi.fn(() => false),
+  isAppleFormPostCallback: vi.fn(() => false),
 }));
 // No session cookie: exactly a third-party webhook caller's position — Stripe,
 // Google, and Zoom are background services with no browser session, calling

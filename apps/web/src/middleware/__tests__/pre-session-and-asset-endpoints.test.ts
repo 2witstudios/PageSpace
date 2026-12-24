@@ -30,6 +30,7 @@ vi.mock('@/middleware/security-headers', () => ({
 vi.mock('@/lib/auth/origin-validation', () => ({
   validateOriginForMiddleware: vi.fn(() => ({ valid: true, skipped: true })),
   isOriginValidationBlocking: vi.fn(() => false),
+  isAppleFormPostCallback: vi.fn(() => false),
 }));
 // No session cookie: exactly the position of an anonymous visitor (Apple sign-in,
 // email-link click-throughs, public asset requests) or a caller authenticating

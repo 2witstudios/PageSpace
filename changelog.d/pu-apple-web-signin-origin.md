@@ -1,0 +1,1 @@
+- Sign in with Apple works on the website again.

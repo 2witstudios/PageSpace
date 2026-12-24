@@ -156,7 +156,7 @@ import { authRepository } from '@/lib/repositories/auth-repository';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { verifyAppleIdToken } from '@pagespace/lib/auth/oauth-utils';
 import { checkDistributedRateLimit, resetDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
-import { getClientIP, isSafeReturnUrl } from '@/lib/auth';
+import { getClientIP, isSafeReturnUrl, createWebDeviceToken } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { validateOrCreateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
@@ -286,7 +286,7 @@ describe('POST /api/auth/apple/callback', () => {
       const request = createCallbackRequest({ error: 'user_cancelled_authorize' });
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=access_denied');
     });
@@ -295,7 +295,7 @@ describe('POST /api/auth/apple/callback', () => {
       const request = createCallbackRequest({ error: 'some_other_error' });
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
     });
@@ -318,7 +318,7 @@ describe('POST /api/auth/apple/callback', () => {
       const request = createCallbackRequest({ error: 'some_error' });
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin');
     });
@@ -330,7 +330,7 @@ describe('POST /api/auth/apple/callback', () => {
       const request = createCallbackRequest({ state });
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
     });
@@ -346,7 +346,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/account');
     });
@@ -364,7 +364,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
     });
@@ -381,7 +381,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
     });
@@ -396,7 +396,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
     });
@@ -408,7 +408,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
     });
@@ -416,7 +416,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('extracts deviceId and deviceName from valid state', async () => {
       const state = createSignedState({
         returnUrl: '/d',
-        platform: 'desktop',
+        platform: 'web',
         deviceId: 'dev-abc',
         deviceName: 'My Mac',
       });
@@ -428,8 +428,8 @@ describe('POST /api/auth/apple/callback', () => {
 
       await POST(request);
 
-      // Desktop platform should use device info from state
-      expect(validateOrCreateDeviceToken).toHaveBeenCalledWith(
+      // A web sign-in uses the device info from state for its web device token
+      expect(createWebDeviceToken).toHaveBeenCalledWith(
         expect.objectContaining({
           authentication: { authenticatedAtMs: expect.any(Number), assurance: 'single_factor' },
           deviceId: 'dev-abc',
@@ -496,7 +496,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=rate_limit');
     });
@@ -517,7 +517,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
     });
@@ -541,7 +541,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
     });
@@ -577,7 +577,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       expect(loggers.auth.warn).toHaveBeenCalledWith(
         'Failed to parse Apple user JSON',
         expect.objectContaining({ parseError: true })
@@ -596,7 +596,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
     });
   });
 
@@ -671,7 +671,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
       // No account was linked, created, or signed in.
@@ -758,7 +758,7 @@ describe('POST /api/auth/apple/callback', () => {
       const response = await POST(request);
 
       // Should fall back to original user
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
     });
   });
 
@@ -810,7 +810,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       expect(loggers.auth.error).toHaveBeenCalledWith(
         'Failed to provision Home drive',
         new Error('DB error'),
@@ -845,7 +845,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
     });
@@ -877,7 +877,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       expect(loggers.auth.warn).toHaveBeenCalledWith(
         'Rate limit reset failed after successful Apple OAuth callback',
         expect.objectContaining({ error: 'Redis error' })
@@ -902,32 +902,8 @@ describe('POST /api/auth/apple/callback', () => {
     });
   });
 
-  describe('desktop platform redirect', () => {
-    it('returns handoff bridge HTML containing deep link with exchange code', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'desktop',
-        deviceId: 'desktop-dev-123',
-        deviceName: 'My Mac',
-      });
-
-      const request = createCallbackRequest({
-        id_token: 'valid-token',
-        state,
-      });
-
-      const response = await POST(request);
-
-      expect(response.status).toBe(200);
-      expect(response.headers.get('Content-Type')).toContain('text/html');
-      const body = await response.text();
-      expect(body).toContain('pagespace://auth-exchange');
-      expect(body).toContain('code=mock-exchange-code');
-      expect(body).toContain('provider=apple');
-      expect(body).toContain('http-equiv="refresh"');
-    });
-
-    it('emits hardened security headers on the handoff bridge response', async () => {
+  describe('desktop platform return is not completed here', () => {
+    it('bounces a desktop return back to the app with an error and does no account work', async () => {
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'desktop',
@@ -938,148 +914,65 @@ describe('POST /api/auth/apple/callback', () => {
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       const response = await POST(request);
 
-      const csp = response.headers.get('Content-Security-Policy') ?? '';
-      expect(csp).toContain("default-src 'none'");
-      expect(csp).toContain("style-src 'unsafe-inline'");
-      expect(csp).toContain("base-uri 'none'");
-      expect(csp).toContain("form-action 'none'");
-      expect(csp).toContain("frame-ancestors 'none'");
-      expect(csp).not.toContain('img-src');
-      expect(response.headers.get('Cache-Control')).toBe('no-store');
-      expect(response.headers.get('X-Frame-Options')).toBe('DENY');
-      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
-      expect(response.headers.get('Referrer-Policy')).toBe('no-referrer');
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+      // No session, no device token, no drive provisioning: refused before any
+      // account work runs.
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      expect(validateOrCreateDeviceToken).not.toHaveBeenCalled();
+      expect(provisionHomeDriveIfNeeded).not.toHaveBeenCalled();
     });
 
-    it('includes isNewUser flag in deep link for new users', async () => {
-      vi.mocked(provisionHomeDriveIfNeeded).mockResolvedValue({
-        driveId: 'new-drive',
-        created: true,
-      });
-
+    it('records the refusal as a login failure', async () => {
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'desktop',
         deviceId: 'desktop-dev-123',
       });
 
-      const request = createCallbackRequest({
-        id_token: 'valid-token',
-        state,
-      });
-
-      const response = await POST(request);
-      const body = await response.text();
-
-      expect(body).toContain('isNewUser=true');
-    });
-
-    it('redirects with error when desktop platform has no deviceId', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'desktop',
-      });
-
-      const request = createCallbackRequest({
-        id_token: 'valid-token',
-        state,
-      });
-
-      const response = await POST(request);
-
-      expect(response.status).toBe(307);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('/auth/signin?error=oauth_error');
-    });
-
-    it('uses user-agent as fallback device name for desktop', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'desktop',
-        deviceId: 'dev-123',
-      });
-
-      const request = createCallbackRequest({
-        id_token: 'valid-token',
-        state,
-      });
-
+      const request = createCallbackRequest({ id_token: 'valid-token', state });
       await POST(request);
 
-      expect(validateOrCreateDeviceToken).toHaveBeenCalledWith(
+      expect(auditRequest).toHaveBeenCalledWith(
+        request,
         expect.objectContaining({
-          authentication: { authenticatedAtMs: expect.any(Number), assurance: 'single_factor' },
-          deviceName: 'TestBrowser/1.0',
+          eventType: 'auth.login.failure',
+          details: expect.objectContaining({ reason: 'apple_oauth_rejected' }),
         })
       );
     });
   });
 
-  describe('iOS platform redirect', () => {
-    it('redirects to deep link with exchange code', async () => {
+  describe('iOS return is not completed here', () => {
+    it('bounces an iOS return back to the app with an error and does no account work', async () => {
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'ios',
         deviceId: 'ios-dev-123',
       });
 
-      const request = createCallbackRequest({
-        id_token: 'valid-token',
-        state,
-      });
-
+      const request = createCallbackRequest({ id_token: 'valid-token', state });
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('pagespace://auth-exchange');
-      expect(location).toContain('provider=apple');
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+      expect(validateOrCreateDeviceToken).not.toHaveBeenCalled();
+      expect(provisionHomeDriveIfNeeded).not.toHaveBeenCalled();
     });
 
-    it('generates deviceId when not provided for iOS', async () => {
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-      });
-
-      const request = createCallbackRequest({
-        id_token: 'valid-token',
-        state,
-      });
-
+    it('records the refusal as a login failure', async () => {
+      const state = createSignedState({ returnUrl: '/d', platform: 'ios', deviceId: 'ios-dev' });
+      const request = createCallbackRequest({ id_token: 'valid-token', state });
       await POST(request);
 
-      // Should use createId() as fallback for deviceId
-      expect(validateOrCreateDeviceToken).toHaveBeenCalledWith(
+      expect(auditRequest).toHaveBeenCalledWith(
+        request,
         expect.objectContaining({
-          authentication: { authenticatedAtMs: expect.any(Number), assurance: 'single_factor' },
-          deviceId: 'mock-cuid',
-          platform: 'ios',
+          eventType: 'auth.login.failure',
+          details: expect.objectContaining({ reason: 'apple_oauth_rejected' }),
         })
       );
-    });
-
-    it('includes isNewUser flag for newly provisioned iOS users', async () => {
-      vi.mocked(provisionHomeDriveIfNeeded).mockResolvedValue({
-        driveId: 'new-drive',
-        created: true,
-      });
-
-      const state = createSignedState({
-        returnUrl: '/d',
-        platform: 'ios',
-        deviceId: 'ios-dev',
-      });
-
-      const request = createCallbackRequest({
-        id_token: 'valid-token',
-        state,
-      });
-
-      const response = await POST(request);
-      const location = response.headers.get('Location')!;
-
-      expect(location).toContain('isNewUser=true');
     });
   });
 
@@ -1093,7 +986,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/d');
       expect(location).toContain('auth=success');
@@ -1137,7 +1030,7 @@ describe('POST /api/auth/apple/callback', () => {
       );
 
       expect(appendSessionCookie).not.toHaveBeenCalled();
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       expect(response.headers.get('Location')).toContain('/auth/signin?error=apple_login_retry');
     });
 
@@ -1272,7 +1165,7 @@ describe('POST /api/auth/apple/callback', () => {
 
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('/auth/signin?error=oauth_error');
       expect(loggers.auth.error).toHaveBeenCalledWith(
@@ -1356,19 +1249,6 @@ describe('POST /api/auth/apple/callback', () => {
       const meta = call?.[1] as Record<string, unknown>;
       expect(meta).not.toHaveProperty('name');
       expect(meta).toHaveProperty('userId');
-    });
-
-    it('masks email in desktop missing-deviceId error log', async () => {
-      const state = createSignedState({ returnUrl: '/d', platform: 'desktop' });
-      const request = createCallbackRequest({ id_token: 'valid-token', state });
-      await POST(request);
-
-      const errCall = vi.mocked(loggers.auth.error).mock.calls.find(
-        call => call[0] === 'Desktop OAuth callback missing deviceId'
-      );
-      expect(errCall).toBeDefined();
-      const meta = errCall?.[1] as { email?: string };
-      expect(meta.email).toBe('te***@example.com');
     });
   });
 
@@ -1493,7 +1373,7 @@ describe('POST /api/auth/apple/callback', () => {
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
       expect(location).toContain('inviteError=EMAIL_MISMATCH');
       expect(location).toContain('auth=success');
@@ -1520,14 +1400,7 @@ describe('POST /api/auth/apple/callback', () => {
       expect(location).toContain('inviteError=TOKEN_CONSUMED');
     });
 
-    it('attaches invitedDriveId to desktop deep link when invite is consumed', async () => {
-      vi.mocked(consumeAnyInviteIfPresent).mockResolvedValueOnce({
-        kind: 'drive',
-        invitedDriveId: 'drive-desktop-apple',
-        invitedPageId: null,
-        connectionId: null, invitedOrgId: null, orgLandingPath: null,
-      });
-
+    it('refuses a desktop return and does not consume the invite', async () => {
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'desktop',
@@ -1538,19 +1411,12 @@ describe('POST /api/auth/apple/callback', () => {
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       const response = await POST(request);
 
-      expect(response.status).toBe(200);
-      const body = await response.text();
-      expect(body).toContain('invitedDriveId=drive-desktop-apple');
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+      expect(consumeAnyInviteIfPresent).not.toHaveBeenCalled();
     });
 
-    it('attaches invitedDriveId to iOS deep link when invite is consumed', async () => {
-      vi.mocked(consumeAnyInviteIfPresent).mockResolvedValueOnce({
-        kind: 'drive',
-        invitedDriveId: 'drive-ios-apple',
-        invitedPageId: null,
-        connectionId: null, invitedOrgId: null, orgLandingPath: null,
-      });
-
+    it('refuses an iOS return and does not consume the invite', async () => {
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'ios',
@@ -1561,10 +1427,9 @@ describe('POST /api/auth/apple/callback', () => {
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       const response = await POST(request);
 
-      expect(response.status).toBe(307);
-      const location = response.headers.get('Location')!;
-      expect(location).toContain('pagespace://auth-exchange');
-      expect(location).toContain('invitedDriveId=drive-ios-apple');
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+      expect(consumeAnyInviteIfPresent).not.toHaveBeenCalled();
     });
   });
 
@@ -1590,7 +1455,7 @@ describe('POST /api/auth/apple/callback', () => {
     it('given Apple posts a code, should capture the refresh token with the verified client and the flow\'s redirect_uri', async () => {
       const response = await POST(webRequest({ code: 'apple-web-code' }));
 
-      expect(response.status).toBe(307);
+      expect(response.status).toBe(303);
       expect(response.headers.get('location')).toContain('auth=success');
       expect(captureAppleRefreshToken).toHaveBeenCalledWith({
         userId: 'new-user-id',
@@ -1627,31 +1492,6 @@ describe('POST /api/auth/apple/callback', () => {
         'Apple refresh token capture threw',
         expect.objectContaining({ userId: 'new-user-id' }),
       );
-    });
-
-    it('given the desktop flow, should also capture the refresh token', async () => {
-      const response = await POST(
-        createCallbackRequest({
-          id_token: 'valid-token',
-          code: 'apple-desktop-code',
-          state: createSignedState({ returnUrl: '/d', platform: 'desktop', deviceId: 'desktop-dev-1' }),
-        }),
-      );
-
-      expect(response.status).toBe(200);
-      expect(captureAppleRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ code: 'apple-desktop-code' }));
-    });
-
-    it('given the iOS web flow, should also capture the refresh token', async () => {
-      await POST(
-        createCallbackRequest({
-          id_token: 'valid-token',
-          code: 'apple-ios-code',
-          state: createSignedState({ returnUrl: '/d', platform: 'ios', deviceId: 'ios-dev-1' }),
-        }),
-      );
-
-      expect(captureAppleRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ code: 'apple-ios-code' }));
     });
 
     it('given no code in the post, should sign in without attempting a capture', async () => {
