@@ -4,6 +4,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from '
 import { assert } from 'riteway/vitest';
 import type { Editor } from '@tiptap/core';
 import { LAST_USER_KEY } from '@/lib/auth/clear-user-stores';
+import { toast } from 'sonner';
+import { dropKeptText } from '@/lib/documents/kept-text';
 import { SOMEONE_ELSE_SIGNED_IN } from '@/lib/documents/conflict-resolution';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
@@ -725,7 +727,8 @@ describe('TaskObject: the description', () => {
     });
   });
 
-  test('closed by its writer after another tab signed someone else in', async () => {
+  /** Ada's text, written over "Hello team" and closed while another tab had signed someone else in; then Ada is back. */
+  const writeAndLeave = async (): Promise<number> => {
     useAuthStore.setState({ user: { id: 'u-1', name: 'Ada', email: null } });
     localStorage.setItem(LAST_USER_KEY, 'u-1');
     const { web, detail } = await openTask();
@@ -745,9 +748,16 @@ describe('TaskObject: the description', () => {
     });
     unmountAll();
     await act(async () => {});
-    const whileAway = web.writes().length;
     localStorage.setItem(LAST_USER_KEY, 'u-1');
+    return web.writes().length;
+  };
+
+  test('closed by its writer after another tab signed someone else in', async () => {
+    const whileAway = await writeAndLeave();
     const again = await openTask();
+    await settle(() => {
+      if (!descriptionOf(again.detail)) throw new Error('not loaded');
+    });
     const shown = descriptionOf(again.detail)?.textContent;
     await settle(() => {
       if (again.web.writes().length === 0) throw new Error('not saved');
@@ -759,6 +769,29 @@ describe('TaskObject: the description', () => {
       actual: { whileAway, shown, saved: (again.web.writes()[0]?.body as { content: string }).content.includes('from Ada') },
       expected: { whileAway: 0, shown: 'Hello team, from Ada', saved: true },
     });
+  });
+
+  test('its text kept, and the page changed since', async () => {
+    const offered = vi.spyOn(toast, 'warning');
+    await writeAndLeave();
+    const again = await openTask(server({ 'GET /api/pages/page-p': () => Response.json({ id: 'page-p', content: '<p>Hello team, from Cleo</p>' }) }));
+    await settle(() => {
+      if (!descriptionOf(again.detail)) throw new Error('not loaded');
+    });
+    const shown = descriptionOf(again.detail)?.textContent;
+    // Longer than the pause before a save.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 800)));
+    unmountAll();
+    await act(async () => {});
+    localStorage.removeItem(LAST_USER_KEY);
+    assert({
+      given: 'text that could not be saved, and someone else’s saved there since',
+      should: 'show the page as it is, save nothing over it, and offer the text',
+      actual: { shown, writes: again.web.writes().length, offered: offered.mock.calls.length },
+      expected: { shown: 'Hello team, from Cleo', writes: 0, offered: 1 },
+    });
+    offered.mockRestore();
+    dropKeptText('page-p');
   });
 
   test('content that fails to load', async () => {

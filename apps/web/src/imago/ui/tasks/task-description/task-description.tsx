@@ -12,7 +12,8 @@ import { collabExtensions } from '@pagespace/editor/collab-schema';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
 import { useWriterGuard } from '@/lib/auth/writer';
-import { keepText, peekKeptText, takeKeptText } from '@/lib/documents/kept-text';
+import { dropKeptText, isWrittenOver, keepText, peekKeptText, takeKeptText } from '@/lib/documents/kept-text';
+import { offerKeptText } from '@/lib/documents/offer-kept-text';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { savePageContent } from '../task-api/task-api';
 import { usePageContent, usePageEditable } from '../use-tasks/use-tasks';
@@ -29,35 +30,42 @@ function DescriptionEditor({ pageId, initial }: DescriptionEditorProps): ReactNo
   const editable = usePageEditable(pageId) === true;
   const [refusal, setRefusal] = useState<string | null>(null);
   const writerGuard = useWriterGuard();
-  // Closed before with text it could not save: that is shown, and saved after all once its writer is back.
-  const [opened] = useState(() => peekKeptText(pageId)?.text ?? initial);
+  // Closed before with text it could not save: that is shown, and saved after all once its writer is back, unless the
+  // page has changed since. Then the page is shown, and the text is offered beside it.
+  const [{ kept, initiallyStored }] = useState(() => ({ kept: peekKeptText(pageId), initiallyStored: initial }));
+  const isRestored = kept !== null && isWrittenOver(kept, initiallyStored);
   const saver = useMemo(
     () =>
       createContentSaver({
         send: async (html) => {
           await savePageContent(client, pageId, html);
+          dropKeptText(pageId);
           await mutate(['imago:page-content', pageId], html, { revalidate: false });
         },
+        initial: initiallyStored,
         writerGuard,
         onResult: (result) => setRefusal(result.ok ? null : result.refusal),
       }),
-    [client, mutate, pageId, writerGuard],
+    [client, mutate, pageId, initiallyStored, writerGuard],
   );
   // Leaving the task saves what was typed since the last pause.
   useEffect(() => {
-    const kept = takeKeptText(pageId);
-    if (kept) saver.save(kept.text, kept.mayWrite);
+    const restored = isRestored ? takeKeptText(pageId) : null;
+    if (restored) saver.save(restored.text, restored.mayWrite);
     return () => {
       void saver.flush().then(() => {
         const unsaved = saver.unsaved();
         if (unsaved) keepText(pageId, unsaved);
       });
     };
-  }, [saver, pageId]);
+  }, [saver, pageId, isRestored]);
+  useEffect(() => {
+    if (kept && !isRestored) offerKeptText(pageId, kept);
+  }, [kept, isRestored, pageId]);
   const editor = useEditor(
     {
       extensions: collabExtensions(),
-      content: opened,
+      content: isRestored ? kept.text : initiallyStored,
       editable: false,
       immediatelyRender: false,
       // The stylesheet TipTap would inject has no CSP nonce; the class carries what it needs.
@@ -97,7 +105,13 @@ function DescriptionEditor({ pageId, initial }: DescriptionEditorProps): ReactNo
 
 /** A task's description: loaded once, then edited in place and saved as typing pauses. */
 export function TaskDescription({ pageId }: { readonly pageId: string }): ReactNode {
-  const { content, error } = usePageContent(pageId);
+  return <OpenedDescription key={pageId} pageId={pageId} />;
+}
+
+function OpenedDescription({ pageId }: { readonly pageId: string }): ReactNode {
+  // Text kept from before is compared with what the page holds now, not with what was read earlier.
+  const [hasKept] = useState(() => peekKeptText(pageId) !== null);
+  const { content, error } = usePageContent(pageId, { isReadAnew: hasKept });
   if (content === undefined) {
     return error === undefined ? (
       <p role="status" className={taskDetailMessageClass}>
@@ -109,5 +123,5 @@ export function TaskDescription({ pageId }: { readonly pageId: string }): ReactN
       </p>
     );
   }
-  return <DescriptionEditor key={pageId} pageId={pageId} initial={content} />;
+  return <DescriptionEditor pageId={pageId} initial={content} />;
 }

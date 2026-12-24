@@ -14,6 +14,8 @@ export type TimerId = ReturnType<typeof setTimeout> | number;
 export type ContentSaverOptions = {
   /** Sends one version of the content; rejects when it was not saved. */
   readonly send: (html: string) => Promise<unknown>;
+  /** What the page held when the editor opened. */
+  readonly initial: string;
   /** Told how every save ended. */
   readonly onResult: (result: SaveResult) => void;
   /** Taken with each edit; asked as it is sent, whether it still goes out as the person who wrote it. */
@@ -40,19 +42,22 @@ const UNREACHABLE = 'Could not save the description';
 
 export const createContentSaver = ({
   send,
+  initial,
   onResult,
   writerGuard = () => () => true,
   delayMs = DESCRIPTION_SAVE_DELAY_MS,
   schedule = (run, ms) => setTimeout(run, ms),
   cancel = (id) => clearTimeout(id),
 }: ContentSaverOptions): ContentSaver => {
-  let pending: KeptText | null = null;
+  let pending: Omit<KeptText, 'base'> | null = null;
+  let stored = initial;
   let timer: TimerId | undefined;
   let inFlight: Promise<void> | null = null;
 
   const send1 = async (html: string): Promise<void> => {
     try {
       await send(html);
+      stored = html;
       onResult({ ok: true });
     } catch (error) {
       onResult({ ok: false, refusal: error instanceof ApiError ? error.message : UNREACHABLE });
@@ -86,6 +91,6 @@ export const createContentSaver = ({
       }, delayMs);
     },
     flush,
-    unsaved: () => pending,
+    unsaved: () => pending && { ...pending, base: stored },
   };
 };

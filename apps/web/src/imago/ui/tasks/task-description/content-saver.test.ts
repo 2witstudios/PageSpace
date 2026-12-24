@@ -31,6 +31,7 @@ const setup = (send: (html: string) => Promise<unknown> = async () => undefined)
   const sent: string[] = [];
   const results: SaveResult[] = [];
   const saver = createContentSaver({
+      initial: 'zero',
     send: async (html) => {
       sent.push(html);
       await send(html);
@@ -129,6 +130,7 @@ describe('createContentSaver()', () => {
     const answers: (() => void)[] = [];
     const results: SaveResult[] = [];
     const saver = createContentSaver({
+      initial: 'zero',
       send: (html) => {
         inFlight += 1;
         mostInFlight = Math.max(mostInFlight, inFlight);
@@ -173,6 +175,7 @@ describe('createContentSaver()', () => {
     const answers: (() => void)[] = [];
     const sent: string[] = [];
     const saver = createContentSaver({
+      initial: 'zero',
       send: (html) => {
         sent.push(html);
         return new Promise<void>((resolve) => answers.push(resolve));
@@ -210,6 +213,7 @@ describe('createContentSaver(), when someone else has signed in', () => {
     const sent: string[] = [];
     const results: SaveResult[] = [];
     const saver = createContentSaver({
+      initial: 'zero',
       send: (html) => { sent.push(html); return new Promise<void>((resolve) => { answer = resolve; }); },
       onResult: (result) => results.push(result),
       writerGuard: () => () => writes,
@@ -221,15 +225,15 @@ describe('createContentSaver(), when someone else has signed in', () => {
     writes = false;
     answer();
     await second;
-    const refused = { sent: [...sent], unsaved: saver.unsaved()?.text, last: results.at(-1) };
+    const refused = { sent: [...sent], unsaved: saver.unsaved(), last: results.at(-1) };
     writes = true;
     void saver.flush();
     await flushPromises();
     assert({
       given: 'its writer gone while it waited, then back',
-      should: 'not be sent, be kept and explained, then be sent',
-      actual: { refused, sent, unsaved: saver.unsaved() },
-      expected: { refused: { sent: ['one'], unsaved: 'two', last: { ok: false, refusal: SOMEONE_ELSE_SIGNED_IN } }, sent: ['one', 'two'], unsaved: null },
+      should: 'not be sent, be kept over what was saved before it and explained, then be sent',
+      actual: { refused: { ...refused, unsaved: refused.unsaved && { text: refused.unsaved.text, base: refused.unsaved.base } }, sent, unsaved: saver.unsaved() },
+      expected: { refused: { sent: ['one'], unsaved: { text: 'two', base: 'one' }, last: { ok: false, refusal: SOMEONE_ELSE_SIGNED_IN } }, sent: ['one', 'two'], unsaved: null },
     });
   });
 });
