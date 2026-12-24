@@ -29,13 +29,14 @@ import { BUILTIN_AGENT_KEYS } from '@pagespace/lib/agents/builtin-agents';
 import { provisionImagoAgentsInTransaction } from '@pagespace/lib/agents/provision-imago-agents';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { createTestDb, runMigrations, truncateAll, closePool, type TestDb } from './setup';
-import { exitCodeFor, parseArgs, runBackfill } from '../backfill-imago-agents';
+import { exitCodeFor, MissingEncryptionKeyError, parseArgs, runBackfill } from '../backfill-imago-agents';
 
 let db: TestDb;
 const pools: Pool[] = [];
 const AGENT_COUNT = BUILTIN_AGENT_KEYS.length;
 
 beforeAll(async () => {
+  process.env.ENCRYPTION_KEY ||= 'test-encryption-key-32-chars-minimum-required-length';
   db = createTestDb();
   await runMigrations(db);
 });
@@ -354,6 +355,37 @@ describe('backfill-imago-agents (Postgres)', () => {
     }
   });
 
+  it.each([['no', ''], ['a too short', 'short']])(
+    'given %s ENCRYPTION_KEY and work to do, should stop with a clear message before writing',
+    async (_case, key) => {
+      await seedUser('bf_u_nokey');
+      const before = await rowCounts();
+      vi.stubEnv('ENCRYPTION_KEY', key);
+      try {
+        const { result: error } = await quietly(() => runBackfill().catch((caught: unknown) => caught));
+
+        expect(error).toBeInstanceOf(MissingEncryptionKeyError);
+        expect(String(error)).toMatch(/ENCRYPTION_KEY does not reach the migrate service.*No account was changed/);
+        expect(await rowCounts()).toEqual(before);
+        // A dry run writes nothing, so it needs no key.
+        const { result: dry } = await quietly(() => runBackfill({ dryRun: true }));
+        expect(dry.scanned).toBe(1);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it('given no ENCRYPTION_KEY and nothing to do, should finish, so a fresh install passes', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', '');
+    try {
+      const { result: summary } = await quietly(() => runBackfill());
+      expect(summary).toMatchObject({ scanned: 0, failed: 0 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('given one user failing, should finish the others, count the failure and exit non-zero', async () => {
     await seedUser('bf_u_ok_1', { home: true });
     await seedUser('bf_u_bad', { home: true });
@@ -372,6 +404,7 @@ describe('backfill-imago-agents (Postgres)', () => {
     expect(Object.keys(await liveAgentsOf('bf_u_ok_1'))).toHaveLength(AGENT_COUNT);
     expect(Object.keys(await liveAgentsOf('bf_u_ok_2'))).toHaveLength(AGENT_COUNT);
     expect(output).toContain('bf_u_bad');
+    expect(output).toContain('1 account(s) did not get their Imago agent');
     expect(exitCodeFor(summary)).toBe(1);
     expect(exitCodeFor({ failed: 0 })).toBe(0);
   });

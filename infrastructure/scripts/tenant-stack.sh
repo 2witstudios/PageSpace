@@ -121,7 +121,7 @@ migrate_database() {
   if [[ $status -ne 0 ]] && grep -qE "$MISSING_HOME_DRIVES" "$output"; then
     echo "Creating the missing Home drives, then migrating again..."
     status=0
-    # Without the key the script exits 0 but writes activity-log entries that cannot be corrected.
+    # Without the key, the script in an older image exits 0 but writes activity-log entries that cannot be corrected.
     # shellcheck disable=SC2016
     run_in_migrate sh -c '[ -n "$ENCRYPTION_KEY" ] || { echo "ENCRYPTION_KEY does not reach the migrate service: update docker-compose.tenant.yml and check .env" >&2; exit 1; }; exec bun scripts/backfill-imago-agents.ts' \
       && run_in_migrate || status=1

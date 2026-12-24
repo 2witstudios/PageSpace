@@ -177,6 +177,11 @@ describe('Root (dev/self-host) docker-compose configuration', () => {
       );
     });
 
+    it('given an upgrade, should give existing accounts their Imago agent last, and fail the service if that fails', () => {
+      const command = String(compose.services.migrate.command);
+      expect(command).toMatch(/db:provision:admin-users &&[^&]*&&\s+bun scripts\/backfill-imago-agents\.ts &&\s+echo/);
+    });
+
     it('given the migrate service, should receive all four per-service login passwords for provisioning', () => {
       const env = getEnv(compose, 'migrate');
       expect(env.ADMIN_APP_PASSWORD).toBeTruthy();

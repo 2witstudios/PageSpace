@@ -89,7 +89,7 @@ services:
       ADMIN_READER_PASSWORD: ${ADMIN_READER_PASSWORD:?ADMIN_APP/PROCESSOR/READER_PASSWORD missing from .env - see infrastructure/UPGRADE.md (Phase 2 admin login users)}
       ADMIN_ERASER_PASSWORD: ${ADMIN_ERASER_PASSWORD:?ADMIN_ERASER_PASSWORD missing from .env - see infrastructure/UPGRADE.md (Phase 2 GDPR eraser login user)}
       BILLING_CUTOVER_OFFLINE: ${BILLING_CUTOVER_OFFLINE:-false}
-      # For backfills run on this image: without it they log people as unknown@system.
+      # For the backfill below, which stops without it: it would log people as unknown@system.
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
     command: >
       sh -c "
@@ -99,6 +99,8 @@ services:
         bun run db:migrate:admin &&
         echo 'Provisioning admin login users...' &&
         bun run db:provision:admin-users &&
+        echo 'Giving existing accounts their Imago agent...' &&
+        bun scripts/backfill-imago-agents.ts &&
         echo 'Migrations complete'
       "
     networks:

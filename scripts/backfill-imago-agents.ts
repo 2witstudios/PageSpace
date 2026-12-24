@@ -43,6 +43,11 @@ import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive
  * message text or SQL parameters, which can carry row values. Any failure
  * makes the exit code 1, after the summary.
  *
+ * Self-host and tenant stacks run this at the end of every `migrate` (both
+ * Compose files), so a failure keeps an upgrade from starting the new version.
+ * It stops before writing anything when there is work to do and ENCRYPTION_KEY
+ * is missing; with nothing to do it needs no key, so a fresh install passes.
+ *
  * Usage:
  *   bun scripts/backfill-imago-agents.ts --dry-run
  *   bun scripts/backfill-imago-agents.ts [--batch-size 100] [--limit N]
@@ -50,6 +55,24 @@ import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive
 
 const DEFAULT_BATCH_SIZE = 100;
 const AGENT_COUNT = BUILTIN_AGENT_KEYS.length;
+
+/** The shortest key the encryption code accepts (`encryption-utils.ts`). */
+const MIN_ENCRYPTION_KEY_LENGTH = 32;
+
+/**
+ * Without the key, provisioning still succeeds but records people as `unknown@system` in the
+ * hash-chained activity log, which cannot be corrected. The control plane keeps this message
+ * (`SAFE_OUTPUT` in tenant-lifecycle.ts), so it must hold nothing from the database.
+ */
+export class MissingEncryptionKeyError extends Error {
+  constructor() {
+    super(
+      'ENCRYPTION_KEY does not reach the migrate service, or is shorter than ' +
+        `${MIN_ENCRYPTION_KEY_LENGTH} characters: check .env, and that the compose file is from this release. ` +
+        'No account was changed.',
+    );
+  }
+}
 
 type MigrationDb = ReturnType<typeof getMigrationDb>;
 
@@ -208,6 +231,9 @@ export async function runBackfill({
       .limit(remaining);
 
     if (batch.length === 0) break;
+    if (!dryRun && (process.env.ENCRYPTION_KEY ?? '').length < MIN_ENCRYPTION_KEY_LENGTH) {
+      throw new MissingEncryptionKeyError();
+    }
     cursor = batch[batch.length - 1].userId;
 
     for (const row of batch) {
@@ -299,7 +325,13 @@ function printSummary(summary: BackfillSummary): void {
       `  still missing a Home drive:    ${summary.remainingMissingHome}`,
       `  still missing an agent:        ${summary.remainingMissingAgents}`,
     );
-    if (summary.failed > 0) lines.push(`  failed user ids: ${summary.failedUserIds.join(', ')}`);
+    if (summary.failed > 0) {
+      lines.push(
+        `  failed user ids: ${summary.failedUserIds.join(', ')}`,
+        `\n${summary.failed} account(s) did not get their Imago agent. The others are done. ` +
+          'Fix the cause and run this again: it only does what is still missing.',
+      );
+    }
   }
   console.log(lines.join('\n'));
 }
@@ -318,7 +350,8 @@ if ((import.meta as ImportMeta & { main?: boolean }).main) {
     .then(() => runBackfill(parseArgs(process.argv.slice(2))))
     .then((summary) => process.exit(exitCodeFor(summary)))
     .catch((error) => {
-      console.error(`Backfill failed: ${describeError(error)}`);
+      const reason = error instanceof MissingEncryptionKeyError ? error.message : describeError(error);
+      console.error(`Backfill failed: ${reason}`);
       process.exit(1);
     });
 }

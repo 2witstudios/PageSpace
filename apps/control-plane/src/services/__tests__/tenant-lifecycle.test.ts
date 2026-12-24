@@ -357,6 +357,16 @@ describe('TenantLifecycle', () => {
       expect(seen).toHaveLength(5)
     })
 
+    test('given the backfill inside migrate cannot run, should say why and recreate nothing', async () => {
+      const reason = 'ENCRYPTION_KEY does not reach the migrate service, or is shorter than 32 characters'
+      const { seen, upgrade } = runUpgrade((action) =>
+        action === MIGRATE ? { stdout: '', stderr: `Migrations applied\nBackfill failed: ${reason}`, exitCode: 1 } : OK
+      )
+
+      await expect(upgrade).rejects.toThrow(reason)
+      expect(seen).toEqual([...READY, MIGRATE])
+    })
+
     test('given 0411 still stops after the backfill, should stop instead of looping', async () => {
       const { seen, upgrade } = runUpgrade((action) => (action === MIGRATE ? STOPPED_ON_0411 : OK))
 

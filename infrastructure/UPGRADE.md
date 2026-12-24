@@ -44,6 +44,10 @@ migrations, then recreate the processor, web, realtime and cron.
 - **If migration `0411` stops on missing Home drives,** the upgrade creates them
   and migrates again by itself; see
   [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).
+- **Every existing account gets its Imago agent,** at the end of the migrations and before web starts.
+  If one account fails, or `ENCRYPTION_KEY` does not reach the script, the upgrade stops there and says why.
+  Running it again is safe; see
+  [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
 - The control plane upgrades only an `active` tenant. Resume a suspended one first.
 - Neither runs the other manual steps below. Do those first, starting with the
   new `docker-compose.tenant.yml`. Where a release has a step between migrating
@@ -58,9 +62,9 @@ new one. There is no migration and nothing to configure.
 
 - **`IMAGO_ENABLED` has no effect any more.** `false` no longer keeps anyone on classic: from this
   release every signed-in page is Imago. Delete it from `.env`; leaving it does no harm.
-- **If you were staying on classic,** give every existing account its Imago agent before you start
-  the new web: step 3 of the section below for your stack (tenant or self-host).
-  `tenant-stack.sh upgrade` and the control plane's upgrade do not run it, so upgrade by hand.
+- **If you were staying on classic,** every existing account needs its Imago agent before the new web
+  starts. This release's `migrate` service does that, for tenant and self-host stacks. Update the
+  compose file first.
 - **To go back,** start the previous image. Its addresses are the old ones, so links copied from
   the new release (`/d/…`) do not open there.
 - **Your own reverse proxy:** nothing to change if it sends every path to web. One that lists web's
@@ -75,11 +79,11 @@ Web itself now serves Imago. The separate `imago` container, its image and port 
 longer exist, and tenants get Imago from the web image they already run.
 
 - **Tenant stack (`docker-compose.tenant.yml`):** every signed-in page is now Imago. Traefik needs
-  no change: its rule already sends every path on the tenant's host to web. Existing accounts need
-  step 3 before web starts, and [the one-command upgrade](#upgrading-a-tenant-stack-with-one-command)
-  does not run it, so follow every step by hand.
+  no change: its rule already sends every path on the tenant's host to web. After step 1 and the new
+  compose file, [the one-command upgrade](#upgrading-a-tenant-stack-with-one-command) does steps 2 to 4,
+  except that it leaves old containers such as `imago` for you to remove.
 
-  Run each command with the tenant's usual `docker compose -f … -p …` options:
+  By hand, run each command with the tenant's usual `docker compose -f … -p …` options:
   1. Set `SENTRY_DSN=<your Sentry DSN>` in the tenant's `.env` if it is missing or blank, also when
      the control plane does the upgrade. Web, realtime and the processor do not start for a tenant without one, and
      every command you run by hand reads it from `.env`. What the control plane itself runs uses
@@ -89,7 +93,8 @@ longer exist, and tenants get Imago from the web image they already run.
      `agent_workspaces drive backfill (0411)`, run step 3,
      then migrate again; see
      [Every agent session has a drive](#2026-12--every-agent-session-has-a-drive-imx-50-migration-0411).
-  3. Before starting web, give every existing account its Imago agent. It is safe to repeat; see
+  3. The migration ends by giving every existing account its Imago agent. To run only that part,
+     which is safe to repeat; see
      [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
      It needs `ENCRYPTION_KEY`, which this release's `migrate` service passes from the tenant's
      `.env`:
@@ -116,9 +121,9 @@ session's owner has no Home drive. The error starts with
 self-host and tenant stacks. If it happens, provision the missing Home drives
 and migrate again.
 
-**`ENCRYPTION_KEY` must reach the script.** Without it, activity-log entries are
-written as `unknown@system` and cannot be corrected, and the script still exits
-0; see [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
+**`ENCRYPTION_KEY` must reach the script.** Without it the script stops before
+changing anything; before this release it wrote activity-log entries as
+`unknown@system`, which cannot be corrected; see [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
 Check that `.env` sets it. On a tenant stack, also update
 `docker-compose.tenant.yml` first: its `migrate` service passes the key only
 from this release.
@@ -143,7 +148,7 @@ They refuse to run the script if `ENCRYPTION_KEY` does not reach it.
 
 The migrations before `0411` are already applied at that point, so the script
 runs against the schema it expects. If you are also upgrading past IMX-2.4
-below, run its step 3 at this point, then migrate again. The query that finds affected
+below, that same script is its step 3. The query that finds affected
 accounts beforehand is in
 [agent-sessions.md](../docs/2.0-architecture/agent-sessions.md) ("Every session
 has a drive").
@@ -153,7 +158,7 @@ has a drive").
 The root `docker-compose.yml` now opens PageSpace in Imago, and old
 `/dashboard` links open the matching Imago screen.
 There are no new migrations, but accounts that last signed in before the Imago
-agents shipped need the agent backfill in step 3.
+agents shipped need the agent backfill in step 3, which `migrate` now runs.
 
 - **Self-host (root `docker-compose.yml`):**
   1. Check that `WEB_APP_URL` in `.env` is the address people open, for example
@@ -161,7 +166,8 @@ agents shipped need the agent backfill in step 3.
      Unset, it uses `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`.
   2. Build the new images (the sign-in look is baked in) and
      migrate: `docker compose build && docker compose run --rm migrate`
-  3. Before starting them, give every existing account its Imago agent:
+  3. The migration ends by giving every existing account its Imago agent, and the new version does
+     not start if that fails. To check that nobody is left, or to run only that part:
 
      ```bash
      docker compose run --rm migrate bun scripts/backfill-imago-agents.ts --dry-run
@@ -936,21 +942,30 @@ backfill was archived). Run once, after deploying the release that provisions
 the agents (its migrations, `0333_user_builtin_agents` and
 `0334_imago_drive_access`, are additive and apply first).
 
+**Self-host and tenant stacks run it for you,** at the end of the `migrate`
+service, so on every upgrade and every `docker compose up`. Once every account
+has its agent it finds nothing to do and changes nothing. If it fails,
+`migrate` fails and Compose does not start the new web: read
+`docker compose logs migrate`, fix the cause and run the same command again. To
+bring web up in the meantime, start it without its dependencies:
+`docker compose up -d --no-deps web`. The rest of this section is for running it
+by hand.
+
 **Where to run it.** On the migrate image or any host with the repository,
 with the production environment's **`DATABASE_URL` and `ENCRYPTION_KEY`**
 both set. `ENCRYPTION_KEY` is not optional: provisioning decrypts each user's
 email and name to record them as the actor of the agents' `create` entries.
-Without the key that decryption fails and is swallowed: the entries are
-written as `unknown@system`, the activity log is hash-chained so those rows
-cannot be corrected afterwards, and a clean exit does not prove the key was
-set.
+Without the key the script stops before changing any account. With a wrong key
+that decryption fails and is swallowed: the entries are written as
+`unknown@system`, and the activity log is hash-chained so those rows cannot be
+corrected afterwards. A clean exit does not prove the key was the right one.
 
 ```bash
 bun scripts/backfill-imago-agents.ts --dry-run          # reports who is missing what, writes nothing
 bun scripts/backfill-imago-agents.ts --batch-size 100   # the real run; --limit N caps the users
 ```
 
-Always do the `--dry-run` first and read its counts (`missing a Home drive`,
+By hand, do the `--dry-run` first and read its counts (`missing a Home drive`,
 `missing at least one agent`, `agent pages missing`). The dry run's `of which
 own no drive` line counts the users who will get the "Getting Started" seed.
 

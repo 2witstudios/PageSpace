@@ -33,8 +33,8 @@ const CHECK_BEFORE_0256 =
 // Keep these commands and checks in step with infrastructure/scripts/tenant-stack.sh.
 const MISSING_HOME_DRIVES = /agent_workspaces drive backfill \(0411\): \d+ agent_workspaces row/
 
-// The remedy from infrastructure/UPGRADE.md. Without the key the script exits 0 but writes
-// activity-log entries that cannot be corrected, so it must not start.
+// The remedy from infrastructure/UPGRADE.md. Without the key, the script in an older image exits 0
+// but writes activity-log entries that cannot be corrected, so it must not start.
 const RUN_HOME_DRIVE_BACKFILL =
   `${RUN_MIGRATE} sh -c '[ -n "$ENCRYPTION_KEY" ] || ` +
   `{ echo "ENCRYPTION_KEY does not reach the migrate service: update docker-compose.tenant.yml and check .env" >&2; exit 1; }; ` +
@@ -49,6 +49,7 @@ const SAFE_OUTPUT = [
   /user \w+: FAILED — .*/g, // the backfill names users by id and errors by class only
   /Follow docs\/[\w-]+\.md and set BILLING_CUTOVER_OFFLINE=true/g,
   /ENCRYPTION_KEY does not reach the migrate service[^\n]*/g,
+  /^Backfill failed: (?!ENCRYPTION_KEY).*$/gm, // the same script's own, by error class only
   /^did not complete: .*$/gm, // the shell executor's own, when the command could not start
 ]
 

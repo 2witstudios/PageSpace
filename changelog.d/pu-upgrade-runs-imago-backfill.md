@@ -1,0 +1,1 @@
+- **Self-hosted and tenant upgrades now give every existing account its Imago agent by themselves.** It happens at the end of the migrations. If it cannot finish, the upgrade stops before the new version starts and says why. Running it again is safe.
