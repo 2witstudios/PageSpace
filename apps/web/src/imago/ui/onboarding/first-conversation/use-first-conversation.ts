@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
+import { onPagePersonChange } from '@/lib/auth/session-end';
 import { ApiError } from '@/imago/api/errors';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
@@ -62,6 +63,15 @@ export function useFirstConversation() {
   return { state, start, finish };
 }
 
+/** Someone else signed in on this page: what was answered about the last person's first run is asked again. Mounted once, by the shell. */
+export function useFirstRunPerPerson(): void {
+  const { mutate } = useSWRConfig();
+  useEffect(
+    () => onPagePersonChange(() => void mutate((key) => typeof key === 'string' && key.startsWith(ONBOARDING), undefined, { revalidate: true })),
+    [mutate],
+  );
+}
+
 /** How the viewer came to be in this drive: undefined while asking, null when nobody added them. */
 export function useInvitation(driveId: string | null): Invitation | null | undefined {
   const { data, error } = useSWR<unknown>(driveId === null ? null : invitationPath(driveId), { revalidateOnFocus: false, shouldRetryOnError: false });
@@ -80,8 +90,9 @@ export const FIRST_RUN_WAIT = 1000;
 /**
  * Whether to hold an empty chat back while `asking`: only so long. Once it has been shown without an
  * answer and the person has begun to write in it, a late answer leaves their screen alone.
+ * `empty`: the chat on screen has no conversation yet.
  */
-export function useFirstRunWait(asking: boolean): boolean {
+export function useFirstRunWait(asking: boolean, empty: boolean): boolean {
   const [over, setOver] = useState(false);
   useEffect(() => {
     setOver(false);
@@ -94,8 +105,8 @@ export function useFirstRunWait(asking: boolean): boolean {
   useEffect(() => {
     if (before.current === draft) return;
     before.current = draft;
-    if (asking && over && draft !== '') dispatch(transactions.passHello, undefined);
-  }, [asking, over, draft]);
+    if (asking && over && draft !== '') dispatch(transactions.passHello, empty);
+  }, [asking, over, draft, empty]);
   return asking && !over;
 }
 

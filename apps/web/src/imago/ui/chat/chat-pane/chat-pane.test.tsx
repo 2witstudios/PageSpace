@@ -345,6 +345,22 @@ describe('the first conversation (ONB-2.2, ONB-2.6)', () => {
       expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
     });
 
+    it('writing before it is known who invited them stays in the empty chat, whatever else is in the history', async () => {
+      show('/d2', [agentConversation('c1')], { ...onboarding({ completed: false, conversationId: null }), 'GET /api/onboarding/invitation?driveId=d2': () => new Promise<Response>(() => {}) });
+      await waitOut();
+      expect(shown().conversationId).toBe(null);
+      act(() => { dispatch(transactions.setChatDraft, 'P'); }); await settle();
+      expect(shown()).toEqual({ hello: false, conversationId: null, starters: 0, resolving: false });
+    });
+
+    it('writing in an earlier conversation meanwhile stays in that one', async () => {
+      const { answer, route } = late();
+      show('/d1', [agentConversation('c1')], route); await waitOut();
+      act(() => { dispatch(transactions.setChatDraft, 'P'); });
+      answer({ completed: false, conversationId: null }); await settle();
+      expect(shown().conversationId).toBe('c1');
+    });
+
     it('a draft that was there before does not count as writing', async () => {
       const { answer, route } = late();
       dispatch(transactions.setChatDraft, 'From before');
