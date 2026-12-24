@@ -1,0 +1,3 @@
+- **Starting a machine needs credits on every plan.** When the account or organization that pays is out of credits, opening a session or waking a sleeping machine says so. Files are kept, and it starts again once there are credits.
+- **The organization's cloud sandbox switch covers open previews.** Switching it off closes open dev-server previews within about two minutes.
+- **Rebuilding an environment says why it can't start.** A plan or organization policy that doesn't allow it is named, and the current machine is left as it is.

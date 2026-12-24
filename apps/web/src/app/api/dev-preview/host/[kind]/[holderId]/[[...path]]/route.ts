@@ -259,6 +259,7 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Resp
     token: resolveSpritesToken(),
     appOrigin: resolveAppOrigin(),
     mayContinue: () => previewMayContinue(wakeSubject),
+    onCut: () => loggers.security.info('dev-preview.access', buildPreviewAccessLog({ userId, holder, method: request.method, path, outcome: 'refused', reason: 'payer-ineligible', status: 403, durationMs: Date.now() - startedAt, transport: 'http' })),
   });
   const wake = target.decision.wake;
   if (outcome.kind === 'response') {

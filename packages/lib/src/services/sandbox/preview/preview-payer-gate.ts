@@ -10,7 +10,7 @@
  * arrive together share one lookup. Each server process keeps its own answers.
  */
 
-import type { CanRunCodeResult } from '../can-run-code';
+import type { CanRunCodeResult, CodeExecutionDenialReason } from '../can-run-code';
 import type { PreviewWakeSubject } from './preview-access';
 
 /** How long an answer is reused, and how often an open connection asks again: the terminal's own re-check interval. */
@@ -46,6 +46,12 @@ export function createPreviewPayerGate({
     return entry.answer;
   };
 }
+
+/** What a preview that this answer closed says. Names the organization's policy where that is the reason. */
+export const closedPreviewMessage = (reason: CodeExecutionDenialReason): string =>
+  reason === 'org_policy'
+    ? "This organization doesn't allow cloud sandboxes, so this preview is closed."
+    : 'Running code is not available here on the current plan, so this preview is closed.';
 
 /** Pure: does this answer end a preview that is already running? A check that could not be made does not. */
 export const endsRunningPreview = (result: CanRunCodeResult): boolean => !result.ok && result.reason !== 'error';
