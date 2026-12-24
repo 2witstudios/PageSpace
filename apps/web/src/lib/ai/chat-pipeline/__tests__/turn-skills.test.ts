@@ -100,6 +100,7 @@ describe('a named person\'s turn that is not routed is still exactly today\'s', 
   it.each<[string, Partial<TurnSkillsInput>, object]>([
     ['more skills than one call may ask about', { catalog: { catalogPrompt: CATALOG, permittedSkills: many } }, { status: 'too-many-skills', candidateCount: MAX_QUESTIONS + 1 }],
     ['an agent without load_skill', { allowedToolNames: ['read_page'] }, { status: 'nothing-to-ask' }],
+    ['a new person\'s first conversation', { firstConversation: true }, { status: 'not-allowed', reason: 'first-conversation' }],
     ['no permitted skills', { catalog: { catalogPrompt: '', permittedSkills: [] } }, { status: 'nothing-to-ask' }],
     ['every skill already loaded or invoked by chip', { history: [loaded, user('again')], commandPlans: chip }, { status: 'nothing-to-ask', candidateCount: 0 }],
   ])('%s: no call, and the reason is logged', async (_label, over, record) => {

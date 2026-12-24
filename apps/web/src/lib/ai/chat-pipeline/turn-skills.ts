@@ -60,6 +60,8 @@ export interface TurnSkillsInput extends RouterAccessInput {
   readonly allowedToolNames: readonly string[];
   /** The turn's command catalog, and the skills the router chooses from: these and nothing else. */
   readonly catalog: Pick<UserCommandCatalog, 'catalogPrompt' | 'permittedSkills'>;
+  /** The turn carries the first-conversation procedure, which a playbook added after it could contradict. */
+  readonly firstConversation?: boolean;
   /** This turn's chip-invoked commands: their instructions are already in it. */
   readonly commandPlans: readonly CommandExecutionPlan[];
 }
@@ -116,6 +118,7 @@ type Step = 'flag' | 'access' | 'model';
 async function decide(input: TurnSkillsInput, signal: AbortSignal, reached: (step: Step) => void): Promise<Route> {
   reached('flag');
   if (!(await isRouterOn(input.userId))) return { status: 'off', selected: [] };
+  if (input.firstConversation) return { status: 'not-allowed', selected: [], reason: 'first-conversation' };
   reached('access');
   const blocked = await routerBlockedReason(input);
   if (blocked) return { status: 'not-allowed', selected: [], reason: blocked };

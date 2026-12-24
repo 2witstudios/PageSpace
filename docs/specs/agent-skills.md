@@ -100,7 +100,8 @@ catalog, resolved through `load_skill`'s own checks.
   fitted on, the turn is sent exactly as it would be without the router.
 - **At most 40 skills per call.** An agent with more is not routed at all, and
   the log says so.
-- **No call** on-prem, on a turn that runs on the person's own model key, or when
+- **No call** on-prem, in a new person's first conversation (its procedure must
+  not be contradicted), on a turn that runs on the person's own model key, or when
   any org whose content they can reach restricts models or providers: orgs they
   belong to, and orgs of drives they own, joined, were shared a page from or see
   calendar events of, and of drives the agent was added to
