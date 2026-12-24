@@ -47,6 +47,7 @@ import { conversationRepository } from '@/lib/repositories/conversation-reposito
 import { refuseVoice, voiceCallAccess, type VoiceAccessRefusal } from '@/lib/ai/realtime/voice-access';
 import { voiceAccessDeps, voiceBindingDeps, voiceSpendDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { resolveVoiceSpend, voiceContextRef } from '@/lib/ai/realtime/voice-spend';
+import { unplacedVoiceRefusal } from '@/lib/ai/realtime/voice-refusal';
 import { voiceLocationContextSchema } from '@pagespace/lib/realtime/voice-bridge-contract';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
@@ -145,16 +146,15 @@ export async function POST(request: Request) {
       ...(contextDriveId === undefined ? {} : { contextDriveId }),
     });
     if (spend.kind === 'refused') {
+      const refusal = unplacedVoiceRefusal(spend.reason, 'This call could not tell which drive pays for it, so it was not started and nothing was charged.');
       loggers.ai.info('Realtime voice call refused: no spend source', { userId, reason: spend.reason });
       return NextResponse.json(
         {
           error: 'Voice call refused',
           code: spend.reason,
-          message: spend.reason === 'voice_conversation_forbidden'
-            ? 'You do not have access to this conversation.'
-            : 'This call could not tell which drive pays for it, so it was not started and nothing was charged.',
+          message: refusal.message,
         },
-        { status: spend.reason === 'voice_conversation_forbidden' ? 403 : 409 }
+        { status: refusal.status }
       );
     }
 
@@ -206,7 +206,7 @@ export async function POST(request: Request) {
 
     // A chat with an agent gets that agent, or no call.
     if (access.agentPageId !== null && binding.assistant?.agentPageId !== access.agentPageId) {
-      return accessRefused(userId, refuseVoice('voice_agent_unavailable'));
+      return accessRefused(userId, refuseVoice('voice_agent_not_loaded'));
     }
 
     // POL-8 for a Global Assistant call (no drive): its replayed history carries no drive, so any org the person is in
@@ -269,7 +269,12 @@ export async function POST(request: Request) {
           upstreamStatus: result.upstreamStatus,
         });
         return NextResponse.json(
-          { error: 'Voice call refused', code: result.code, message: result.message },
+          {
+            error: 'Voice call refused',
+            code: result.code,
+            message: result.message,
+            ...(result.refusal ? { source: result.refusal.source, refusalReason: result.refusal.reason, options: result.refusal.options } : {}),
+          },
           { status: result.upstreamStatus ?? 429 }
         );
       }

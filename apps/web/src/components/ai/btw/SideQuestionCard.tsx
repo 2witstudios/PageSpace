@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { SpendFallbackNotice } from '@/components/messages/SpendFallbackNotice';
+import { ChatErrorBanner } from '@/components/ai/shared/chat/ChatErrorBanner';
 import type { SideQuestionState } from './useSideQuestion';
 
 export function SideQuestionCard({
@@ -31,9 +32,13 @@ export function SideQuestionCard({
           <SpendFallbackNotice data={state.spendFallback} />
         </div>
       )}
-      <div className="mt-2 whitespace-pre-wrap" role="status" aria-live="polite" aria-busy={state.loading}>
-        {state.error ? <span className="text-destructive">{state.error}</span> : state.text || 'Thinking…'}
-      </div>
+      {state.refusal ? (
+        <ChatErrorBanner cause={state.refusal} className="mt-2 mb-0" />
+      ) : (
+        <div className="mt-2 whitespace-pre-wrap" role="status" aria-live="polite" aria-busy={state.loading}>
+          {state.error ? <span className="text-destructive">{state.error}</span> : state.text || 'Thinking…'}
+        </div>
+      )}
     </section>
   );
 }

@@ -7,13 +7,15 @@ import { conversationPageId } from '@pagespace/lib/billing/conversation-session'
 import { authorizePageConversation } from '@/lib/ai/core/authorize-page-conversation';
 import { PAGE_CHAT_REFUSALS, type PageChatRefusal } from '@/lib/ai/core/page-chat-access';
 import type { SeedConversation } from './binding-loader';
+import { AGENT_UNAVAILABLE_REFUSAL } from './voice-refusal';
 
 const REFUSALS = {
   voice_conversation_forbidden: { status: 403, message: 'You do not have access to this conversation.' },
   voice_conversation_deleted: { status: 404, message: 'This conversation was deleted. The call was not started.' },
   no_view_permission: { status: 403, message: PAGE_CHAT_REFUSALS.no_view_permission },
   no_edit_permission: { status: 403, message: PAGE_CHAT_REFUSALS.no_edit_permission },
-  voice_agent_unavailable: { status: 503, message: "This chat's agent could not be loaded. The call was not started and nothing was charged." },
+  voice_agent_unavailable: AGENT_UNAVAILABLE_REFUSAL,
+  voice_agent_not_loaded: { status: 503, message: "This chat's agent could not be loaded. The call was not started and nothing was charged." },
 } as const;
 
 type RefusalCode = keyof typeof REFUSALS;

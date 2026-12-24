@@ -12,6 +12,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { factories } from '@pagespace/db/test/factories';
+import { createPageVersion } from '@pagespace/lib/services/page-version-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { POST } from '../route';
 import { PATCH } from '../[taskId]/route';
@@ -87,9 +88,13 @@ describe('a task saved with a trigger that is refused', () => {
   it('should answer 400 with the reason on update, and change nothing', async () => {
     const task = await (await create({ title: 'Before' })).json();
 
+    vi.mocked(createPageVersion).mockClear();
+
     const response = await update(task.id, { title: 'After', priority: 'high', agentTrigger: trigger(agentElsewhere) });
 
     expect(response.status).toBe(400);
+    // A version's content goes to file storage, which the transaction does not undo.
+    expect(createPageVersion).not.toHaveBeenCalled();
     expect(await response.json()).toEqual({ error: REASON });
     expect(await stored(task.id)).toEqual({ title: 'Before', priority: 'medium' });
     expect(await triggersOf(task.id)).toEqual([]);
@@ -103,6 +108,7 @@ describe('a task saved with a trigger that is refused', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.agentTrigger).toMatchObject({ triggerType: 'completion', isEnabled: true });
+    expect(createPageVersion).toHaveBeenCalled();
     expect(await stored(task.id)).toEqual({ title: 'After', priority: 'high' });
     expect((await triggersOf(task.id)).map((row) => row.id)).toEqual([body.agentTrigger.triggerId]);
   });

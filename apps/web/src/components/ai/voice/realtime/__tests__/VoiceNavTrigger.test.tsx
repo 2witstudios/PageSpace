@@ -173,6 +173,16 @@ describe('VoiceNavTrigger — binding to the assistant in view', () => {
     expect(mockConnect).not.toHaveBeenCalled();
   });
 
+  it('should tell the person when the drive’s rule started the call on another source', async () => {
+    mockConnect.mockResolvedValueOnce({ ok: true, connection: { ...liveConnection, spendFallback: { from: 'drive_wallet', to: 'own_credits' } } });
+    useSidebarAgentStore.setState({ selectedAgent: agent, conversationId: 'created-through-the-api' });
+    renderTrigger();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('voice-nav-trigger'));
+    });
+    await waitFor(() => expect(toastInfo).toHaveBeenCalledWith(expect.stringMatching(/your own credits|your credits/i)));
+  });
+
   it('should carry the composer’s switches, so a call has the tools a message typed now would have', async () => {
     useAssistantSettingsStore.setState({ writeMode: false, webSearchEnabled: true, imageGenEnabled: false });
     useSidebarAgentStore.setState({ selectedAgent: agent, conversationId: 'conv-a' });

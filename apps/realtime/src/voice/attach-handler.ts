@@ -190,7 +190,11 @@ export const handleRealtimeAttachRequest = async (
       });
       return {
         status: 402,
-        body: { success: false, error: `Voice call refused: ${meter.reason}` },
+        body: {
+          success: false,
+          error: `Voice call refused: ${meter.reason}`,
+          ...(meter.refusal ? { refusal: meter.refusal } : {}),
+        },
       };
     }
     const startedMeter = meter.meter;

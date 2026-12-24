@@ -4,7 +4,7 @@
  *
  * Voice is a second transport onto a conversation, so it spends where a typed turn on that
  * conversation spends: a page conversation in its page's drive (the page chat turn spends in
- * `page.driveId`), a drive conversation in its drive, and a Global Assistant conversation in
+ * `page.driveId`), one created through the API in the drive of its agent's page, a drive conversation in its drive, and a Global Assistant conversation in
  * the drive the person is standing in — the server-resolved `contextDriveId`, exactly the
  * drive the global turn spends in — or on their own credits with no drive at all (SPEND-8).
  * The drive always comes from the server: the conversation row the caller may read, the
@@ -17,6 +17,7 @@
  * caller cannot view — it is refused with a named reason, before any call is made.
  */
 
+import { conversationSession } from '@pagespace/lib/billing/conversation-session';
 import type { SeedConversation } from './binding-loader';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import type { VoiceLocationContext } from '@pagespace/lib/realtime/voice-bridge-contract';
@@ -24,7 +25,7 @@ import type { VoiceLocationContext } from '@pagespace/lib/realtime/voice-bridge-
 export type VoiceSpend =
   | { kind: 'personal' }
   | { kind: 'drive'; driveId: string }
-  | { kind: 'refused'; reason: 'voice_spend_unresolved' | 'voice_conversation_forbidden' };
+  | { kind: 'refused'; reason: 'voice_spend_unresolved' | 'voice_conversation_forbidden' | 'voice_agent_unavailable' };
 
 export type VoiceSpendDeps = {
   readonly loadConversation: (conversationId: string) => Promise<SeedConversation | undefined>;
@@ -50,6 +51,7 @@ export type VoiceSpendRequest = {
 
 const PERSONAL: VoiceSpend = { kind: 'personal' };
 const UNRESOLVED: VoiceSpend = { kind: 'refused', reason: 'voice_spend_unresolved' };
+const AGENT_UNAVAILABLE: VoiceSpend = { kind: 'refused', reason: 'voice_agent_unavailable' };
 
 /** The drive of a page, or undefined when it cannot be read. */
 const pageDrive = async (deps: VoiceSpendDeps, pageId: string): Promise<{ type: string; driveId: string } | undefined> => {
@@ -95,11 +97,17 @@ export async function resolveVoiceSpend(deps: VoiceSpendDeps, request: VoiceSpen
   }
 
   if (conversation.type === 'global') return placed(request);
-  if (!conversation.contextId) return UNRESOLVED;
-  if (conversation.type === 'drive') return { kind: 'drive', driveId: conversation.contextId };
 
-  const page = await pageDrive(deps, conversation.contextId);
-  return page ? { kind: 'drive', driveId: page.driveId } : UNRESOLVED;
+  // One created through the API is its owner's, whose access to its agent may have ended since: a message typed there
+  // is refused then, and so is voice.
+  if (conversation.type === 'client') {
+    if (conversation.agentPageId === null) return AGENT_UNAVAILABLE;
+    const mayView = await deps.canViewPage(conversation.agentPageId).catch(() => undefined);
+    if (mayView === undefined) return UNRESOLVED;
+    if (!mayView) return AGENT_UNAVAILABLE;
+  }
+  const session = await conversationSession(conversation, async (pageId) => (await pageDrive(deps, pageId))?.driveId);
+  return session.kind === 'drive' ? session : UNRESOLVED;
 }
 
 /**

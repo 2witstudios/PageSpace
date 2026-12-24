@@ -398,6 +398,16 @@ describe('handleRealtimeAttachRequest — metering and the runtime', () => {
     expect(attach).not.toHaveBeenCalled();
   });
 
+  it('given the source could not pay, should pass on which one and why', async () => {
+    const refusal = { source: 'drive_wallet' as const, reason: 'source_empty' as const, options: [] };
+    const result = await handleRealtimeAttachRequest(
+      deps({ startMeter: vi.fn(async () => ({ ok: false as const, reason: 'source_refused', refusal })) }),
+      JSON.stringify(VALID),
+    );
+
+    expect(result).toMatchObject({ status: 402, body: { success: false, refusal } });
+  });
+
   it('given the user is already on their per-user limit, should 429 without attaching', async () => {
     const registry = new RealtimeCallRegistry(8);
     const attach = vi.fn(async (options: AttachOptions) => fakeSession(options));

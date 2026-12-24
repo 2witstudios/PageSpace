@@ -110,6 +110,36 @@ describe('resolveVoiceSpend — where a voice call spends, decided before it con
   });
 });
 
+describe('resolveVoiceSpend — a conversation created through the API', () => {
+  const client = (over: Partial<SeedConversation> = {}) => vi.fn(async () => row({ type: 'client', contextId: 'drive-it-was-made-for', agentPageId: 'agent1', ...over }));
+  const unavailable = { kind: 'refused', reason: 'voice_agent_unavailable' };
+  const ask = (over: Partial<VoiceSpendDeps>) => resolveVoiceSpend(deps(over), { userId: 'u1', conversationId: 'conv1', agentPageId: 'claimed', contextDriveId: 'claimed-drive' });
+
+  it('spends in the drive of its agent, not the one it was created for nor one the client names', async () => {
+    const loadPage = vi.fn(async (pageId: string) => ({ id: pageId, type: 'AI_CHAT', driveId: 'drive-1' }));
+    expect(await ask({ loadConversation: client(), loadPage })).toEqual({ kind: 'drive', driveId: 'drive-1' });
+    expect(vi.mocked(loadPage).mock.calls).toEqual([['agent1']]);
+  });
+
+  it.each<[string, Partial<VoiceSpendDeps>]>([
+    ['they can no longer open its agent', { canViewPage: vi.fn(async () => false) }],
+    ['it has no agent', { loadConversation: client({ agentPageId: null }) }],
+  ])('is refused, never moved to personal credits, when %s', async (_label, over) => {
+    expect(await ask({ loadConversation: client(), ...over })).toEqual(unavailable);
+  });
+
+  it.each<[string, Partial<VoiceSpendDeps>]>([
+    ['whether they may open its agent cannot be checked', { canViewPage: vi.fn(async () => { throw new Error('db down'); }) }],
+    ['its agent cannot be read', { loadPage: vi.fn(async () => { throw new Error('db down'); }) }],
+  ])('is refused as not placed, not as lost access, when %s', async (_label, over) => {
+    expect(await ask({ loadConversation: client(), ...over })).toEqual({ kind: 'refused', reason: 'voice_spend_unresolved' });
+  });
+
+  it('is refused to anyone who may not read it', async () => {
+    expect(await ask({ loadConversation: client(), canAccess: vi.fn(async () => false) })).toEqual({ kind: 'refused', reason: 'voice_conversation_forbidden' });
+  });
+});
+
 describe('voiceContextRef — the reference the server resolves a voice call\'s context from', () => {
   it('names the page the caller stands on, else their drive, else nothing — a claim the server permission-checks, never a drive it trusts', () => {
     const page = { id: 'p1', title: 'Plan', type: 'DOCUMENT', path: '/d/p1' };

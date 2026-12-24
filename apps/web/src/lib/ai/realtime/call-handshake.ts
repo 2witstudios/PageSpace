@@ -30,6 +30,9 @@
  */
 
 import { readSpendFallbackBody, type SpendFallbackNotice } from '@pagespace/lib/billing/spend-fallback';
+import type { SpendRefusal } from '@pagespace/lib/billing/credit-gate';
+import { readSpendRefusal } from '@pagespace/lib/billing/spend-refusal-copy';
+import { voiceSourceRefusalMessage } from './voice-refusal';
 import {
   CLIENT_SECRETS_URL,
   REALTIME_CALLS_URL,
@@ -79,6 +82,8 @@ export type HandshakeFailure = {
   /** Verbatim upstream error body, when the failure came from OpenAI. */
   readonly upstream?: unknown;
   readonly upstreamStatus?: number;
+  /** For `admission_refused`: the source that could not pay, and why (SPEND-4). */
+  readonly refusal?: SpendRefusal;
 };
 
 export type HandshakeSuccess = {
@@ -207,7 +212,7 @@ type HandoffOutcome =
   /** The tool/transcript/metering plane is unreachable. Degrade, do not fail. */
   | { readonly kind: 'degraded' }
   /** A policy said no: out of credit, or on the concurrency limit. */
-  | { readonly kind: 'refused'; readonly status: number; readonly message: string };
+  | { readonly kind: 'refused'; readonly status: number; readonly message: string; readonly refusal: SpendRefusal | null };
 
 /**
  * Statuses that mean POLICY rather than malfunction.
@@ -292,16 +297,13 @@ const handOff = async (
         userId: input.userId,
         status: response.status,
       });
-      return ADMISSION_REFUSAL_STATUSES.has(response.status)
-        ? {
-            kind: 'refused',
-            status: response.status,
-            message:
-              response.status === 402
-                ? 'You do not have enough credit for a voice call.'
-                : 'Too many voice calls are already running. Try again in a moment.',
-          }
-        : { kind: 'degraded' };
+      if (!ADMISSION_REFUSAL_STATUSES.has(response.status)) return { kind: 'degraded' };
+      const refused: unknown = await response.json().catch(() => undefined);
+      const refusal = readSpendRefusal((refused as { refusal?: unknown } | undefined)?.refusal);
+      const message = response.status !== 402
+        ? 'Too many voice calls are already running. Try again in a moment.'
+        : refusal ? voiceSourceRefusalMessage(refusal) : 'You do not have enough credit for a voice call.';
+      return { kind: 'refused', status: response.status, message, refusal };
     }
     const answer: unknown = await response.json().catch(() => undefined);
     return {
@@ -451,6 +453,7 @@ export const runCallHandshake = async (
       code: 'admission_refused',
       message: outcome.message,
       upstreamStatus: outcome.status,
+      ...(outcome.refusal ? { refusal: outcome.refusal } : {}),
     };
   }
 

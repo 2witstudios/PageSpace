@@ -343,6 +343,16 @@ describe('runCallHandshake — admission', () => {
     expect((hangup?.init.headers as Record<string, string>).Authorization).toBe(`Bearer ${SECRET}`);
   });
 
+  it('given the source could not pay, should name it and say why', async () => {
+    const refusal = { source: 'drive_wallet', reason: 'source_paused', options: ['own_credits'] };
+    const { deps } = harness({ handoff: () => response({ ok: false, status: 402, json: { error: 'source_refused', refusal } }) });
+
+    expect(await run(deps)).toMatchObject({
+      ok: false, code: 'admission_refused', refusal,
+      message: 'The drive wallet is paused. Nothing was charged. Choose another source to continue.',
+    });
+  });
+
   it('given the concurrency cap refuses (429), should FAIL the call and hang up too', async () => {
     const { deps, calls } = harness({
       handoff: () => response({ ok: false, status: 429, json: { error: 'too many' } }),

@@ -36,7 +36,7 @@
  * magnitude tighter, and it is the one that normally fires.
  */
 
-import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
+import { canConsumeAI, type SpendRefusal } from '@pagespace/lib/billing/credit-gate';
 import { PERSONAL_SPEND, resolvedSpend, spendFallbackFromWalletId, type SpendTarget } from '@pagespace/lib/billing/spend-target';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { spendFallbackNotice, type SpendFallbackNotice } from '@pagespace/lib/billing/spend-fallback';
@@ -134,7 +134,8 @@ export type CallMeterStart =
    * windows are pinned to the source it resolved and never fall back again.
    */
   | { readonly ok: true; readonly meter: CallMeter; readonly spendFallback: SpendFallbackNotice | null }
-  | { readonly ok: false; readonly reason: string };
+  /** `refusal` names the source that could not pay (SPEND-4), for the caller to be told. */
+  | { readonly ok: false; readonly reason: string; readonly refusal?: SpendRefusal };
 
 /**
  * Take the opening hold and start supervising the call.
@@ -176,7 +177,7 @@ export const startCallMeter = async (
     maxInFlight: REALTIME_MAX_INFLIGHT,
   });
   if (!opening.allowed) {
-    return { ok: false, reason: opening.reason };
+    return { ok: false, reason: opening.reason, ...(opening.refusal ? { refusal: opening.refusal } : {}) };
   }
 
   let holdId = opening.holdId;

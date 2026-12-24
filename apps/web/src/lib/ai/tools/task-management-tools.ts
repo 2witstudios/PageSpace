@@ -146,6 +146,10 @@ Agent Triggers:
           taskListDriveId = taskListPage?.driveId;
         }
 
+        if (agentTrigger && !taskListDriveId) {
+          return { success: false, error: 'Agent triggers require a drive-based task list' };
+        }
+
         // Validate assigneeAgentId if provided
         if (assigneeAgentId) {
           const agentPage = await db.query.pages.findFirst({
@@ -242,6 +246,21 @@ Agent Triggers:
                 .returning();
             }
 
+            // In the same transaction as the task, so a trigger that is refused saves nothing. Before the title: a
+            // refused edit announces no rename, and the trigger is not checked while the activity chain is locked.
+            if (agentTrigger && taskListDriveId) {
+              await createTaskTriggerWorkflow({
+                database: tx,
+                driveId: taskListDriveId,
+                userId,
+                taskId,
+                taskMetadata: updatedTask.metadata as Record<string, unknown> | null,
+                agentTrigger,
+                dueDate: updatedTask.dueDate,
+                timezone: taskTimezone,
+              });
+            }
+
             // Sync title to the linked page (single source of truth).
             if (trimmedTitle !== undefined && aiContextForTitle) {
               const [linkedPage] = await tx
@@ -329,24 +348,6 @@ Agent Triggers:
               eq(taskLists.status, 'pending')
             ));
           }
-        }
-
-        // Create agent trigger workflow BEFORE firing cascades so the workflow
-        // exists when fireCompletionTrigger looks for it
-        if (agentTrigger) {
-          if (!taskListDriveId) {
-            return { success: false, error: 'Agent triggers require a drive-based task list' };
-          }
-          await createTaskTriggerWorkflow({
-            database: db,
-            driveId: taskListDriveId,
-            userId,
-            taskId,
-            taskMetadata: resultTask.metadata as Record<string, unknown> | null,
-            agentTrigger,
-            dueDate: resultTask.dueDate,
-            timezone: taskTimezone,
-          });
         }
 
         // Task trigger cascades
