@@ -53,6 +53,7 @@ import { phoneDocBodyClass } from '../phone/phone-doc-class';
 import type { PaneVariant } from '../list-pane/list-pane-class';
 import { useViewportTier } from '../viewport/use-viewport-tier';
 import { floatsOver, type ViewportTier } from '../viewport/viewport-tier';
+import { useFreshSlides } from '../pane/use-fresh-slides';
 import { ResizeHandle } from '../pane-resize/resize-handle';
 import { usePaneSizes } from '../pane-resize/use-pane-sizes';
 import { useRowWidth } from '../pane-resize/use-row-width';
@@ -327,6 +328,8 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     else if (columns.showSidebarIn !== null) dispatch(transactions.expandSection, stage.section);
   });
   const focus = useWorkspaceFocus(workspace);
+  // Where each pane sits, not how wide it is: a window being resized starts no slide of its own.
+  useFreshSlides(focus.frameRef, `${tier} ${Object.values(workspace.slots).map((slot) => slot.placement).join(' ')}`);
   const drive = drives?.find((entry) => entry.id === stage.driveId);
   const title = missing ? 'Not found' : stageTitle(stage);
   const desktopFrame = useDesktopFrame();

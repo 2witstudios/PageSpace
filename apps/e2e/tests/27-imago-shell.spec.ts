@@ -548,9 +548,11 @@ test.describe('signed in', () => {
   });
 
   test('on a phone a sidebar tap moves the middle to that list, at its place, and Back undoes it', async ({ page }, testInfo) => {
+    // Names of its own: a retry finds the first try's pages still there.
+    const trip = `trip-${Date.now().toString(36)}`;
     const pages: string[] = [];
-    for (let at = 0; at < 40; at += 1) pages.push((await factories.createPage(homeDriveId, { title: `Phone trip ${String(at).padStart(2, '0')}`, position: 100 + at })).id);
-    const channel = await factories.createPage(homeDriveId, { title: 'phone-trip', type: 'CHANNEL' });
+    for (let at = 0; at < 40; at += 1) pages.push((await factories.createPage(homeDriveId, { title: `Phone ${trip} ${String(at).padStart(2, '0')}`, position: 100 + at })).id);
+    const channel = await factories.createPage(homeDriveId, { title: `channel-${trip}`, type: 'CHANNEL' });
     // Opening a page records the view, and Recent is asked for again.
     const recentHas = (id: string) => page.waitForResponse(async (response) =>
       new URL(response.url()).pathname === '/api/user/recents' && (await response.text().catch(() => '')).includes(id));
@@ -576,7 +578,7 @@ test.describe('signed in', () => {
     await go(/^Messages/);
     await page.waitForURL(pathnameIs(imagoPath(homeDriveId, 'messages')));
     const channelSeen = recentHas(channel.id);
-    await listPane(page).getByRole('link', { name: /phone-trip/ }).first().click();
+    await listPane(page).getByRole('link', { name: new RegExp(`channel-${trip}`) }).first().click();
     await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
     await channelSeen;
     await page.goBack();
@@ -588,7 +590,7 @@ test.describe('signed in', () => {
     await expect(listPane(page)).toHaveAttribute('data-placement', 'screen');
     await expect(listPane(page).getByRole('button', { name: /^Open sidebar/ })).toBeFocused();
     const body = listPane(page).locator('.scrollbar-thin').first();
-    await expect(body.getByText('Phone trip 39').first()).toBeAttached();
+    await expect(body.getByText(`Phone ${trip} 39`).first()).toBeAttached();
     await shot('390 Pages');
     await body.evaluate((node) => { node.scrollTop = 600; });
     await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(600);
@@ -605,7 +607,7 @@ test.describe('signed in', () => {
     const recent = drawer.getByRole('region', { name: 'Recent' });
     await expect(recent.getByRole('listitem')).not.toHaveCount(0);
     await shot('390 sidebar with Recent');
-    await recent.getByRole('link', { name: /phone-trip/ }).first().click();
+    await recent.getByRole('link', { name: new RegExp(`channel-${trip}`) }).first().click();
     await page.waitForURL(pathnameIs(imagoPath(homeDriveId, `messages/${channel.id}`)));
 
     // Chat opens the chat; its history button, a full-size target, opens the list of chats.
@@ -613,7 +615,8 @@ test.describe('signed in', () => {
     await expect(imagoColumn(page)).toHaveAttribute('data-placement', 'screen');
     await opener.click();
     const history = await drawer.getByRole('link', { name: 'Chat history' }).boundingBox();
-    expect(Math.min(history?.width ?? 0, history?.height ?? 0)).toBeGreaterThanOrEqual(44);
+    // To a hundredth: a layout measured in floats says 43.99998 for 44.
+    expect(Math.round(Math.min(history?.width ?? 0, history?.height ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
     await page.keyboard.press('Escape');
     await go(/^Chat history$/);
     await expect(listPane(page).getByRole('region', { name: 'Chat history' })).toBeVisible();
@@ -626,7 +629,7 @@ test.describe('signed in', () => {
     await pageColumn(page).getByRole('button', { name: 'Ask', exact: true }).click();
     await expect(imagoColumn(page)).toHaveAttribute('data-placement', 'overlay');
     await opener.last().click();
-    await drawer.getByRole('link', { name: /Phone trip 00/ }).first().click();
+    await drawer.getByRole('link', { name: new RegExp(`Phone ${trip} 00`) }).first().click();
     await expect(imagoColumn(page)).toHaveAttribute('data-placement', 'hidden');
 
     // The Console's own screen opens its sidebar too.
