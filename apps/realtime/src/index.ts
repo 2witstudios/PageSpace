@@ -25,7 +25,6 @@ import {
   shouldRefreshMeasurement,
   SESSION_STORAGE_MEASUREMENT_THROTTLE_MS,
 } from '@pagespace/lib/services/sandbox/sandbox-storage-measure';
-import { isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import { toSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import {
   decideFullEgressEnablement,
@@ -61,7 +60,7 @@ import {
   type ShellSessionDeps,
   type SocketLike as ShellSocketLike,
 } from './terminal/shell-handler';
-import { buildShellCheckAuth, localShellRefusal } from './terminal/shell-access';
+import { buildShellCheckAuth, localShellRefusal, shellSandboxFailureReason } from './terminal/shell-access';
 import { deriveShellSessionKey } from './terminal/shell-session-key';
 import { handleShellCloseRequest, handleShellReadRequest, handleShellSendRequest } from './terminal/shell-io';
 import { buildAppLogHandlers, type AppLogSocketLike } from './app-logs/app-log-handler';
@@ -353,8 +352,7 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
       now: () => new Date(),
     },
   });
-  // Who pays and why they can't is something a person can act on, so the pane names it.
-  if (!result.ok) return { ok: false, reason: isMachineFundingRefusal(result.detail) ? result.detail : result.denial ?? result.reason };
+  if (!result.ok) return { ok: false, reason: shellSandboxFailureReason(result) };
 
   // Opportunistic measurement for a RESUMED session. The create-arm hook above
   // only ever sees an empty disk; this is the moment a shell-only session — one

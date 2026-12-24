@@ -31,6 +31,7 @@ function status(over: Partial<DevPreviewStatusDTO> = {}): DevPreviewStatusDTO {
     sandbox: 'attached',
     detection: 'watching',
     state: { status: 'live', targetPort: 5173, via: 'relay', message: 'Relaying port 8080 to your dev server on port 5173.' },
+    closedMessage: null,
     slot: { known: false },
     openPath: '/api/agent-workspaces/ws1/preview/open',
     canOpen: true,

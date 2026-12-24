@@ -104,6 +104,8 @@ export interface DevPreviewStatus {
   holder: DevPreviewHolderRef;
   sandbox: DevPreviewSandboxReach;
   state: DevPreviewServiceState;
+  /** Why previews here are closed to everyone right now (the payer's plan or the organization's policy); null when they are not. */
+  closedMessage: string | null;
   slot: DevPreviewSlotReport;
   /**
    * The app-origin route that opens THIS reader's preview — the session's own
@@ -233,7 +235,9 @@ export function buildDevPreviewStatus({ holder, sandbox, liveInstanceId, row, re
   const state: DevPreviewServiceState =
     closedMessage !== null && (described.status === 'live' || described.status === 'starting' || (described.status === 'down' && described.repairable))
       ? { status: 'down', targetPort: described.targetPort, via: described.via, error: null, repairable: false, message: closedMessage }
-      : described;
+      : closedMessage !== null && (described.status === 'stopped' || described.status === 'needs-approval')
+        ? { ...described, message: closedMessage }
+        : described;
 
   let slot: DevPreviewSlotReport = { known: false };
   if (sandbox === 'attached' && listeners !== null) {
@@ -257,6 +261,7 @@ export function buildDevPreviewStatus({ holder, sandbox, liveInstanceId, row, re
     holder,
     sandbox,
     state,
+    closedMessage,
     slot,
     openPath,
     canOpen: state.status === 'live' || state.status === 'starting',

@@ -39,6 +39,7 @@ function status(over: Partial<DevPreviewStatusDTO> = {}): DevPreviewStatusDTO {
     sandbox: 'attached',
     detection: 'watching',
     state: { status: 'none', message: 'No dev server has been detected in this sandbox yet.' },
+    closedMessage: null,
     slot: { known: false },
     openPath: null,
     canOpen: false,
@@ -100,6 +101,14 @@ describe('PortsPane', () => {
     await waitFor(() => expect(mockFetchJSON).toHaveBeenCalledWith(STATUS_PATH));
     await waitFor(() => expect(screen.getByTestId('ports-scan')).toBeDisabled());
     expect(screen.getByTestId('ports-scan')).toHaveAttribute('title', expect.stringContaining('owner'));
+  });
+
+  test('Scan is disabled with the reason while previews here are closed', async () => {
+    const closedMessage = "This organization doesn't allow cloud sandboxes, so this preview is closed.";
+    preview = status({ canManage: true, closedMessage });
+    renderPane();
+    await waitFor(() => expect(screen.getByTestId('ports-scan')).toHaveAttribute('title', closedMessage));
+    expect(screen.getByTestId('ports-scan')).toBeDisabled();
   });
 
   test('a dark deployment says so instead of calling anything', async () => {

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MACHINE_FUNDING_MESSAGES } from '@pagespace/lib/billing/machine-funding';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ACCESS_LEVELS, ACCESS_LEVEL_LABELS } from '@pagespace/lib/env-bridge/access-level';
@@ -624,6 +625,13 @@ describe("POST /api/agent-workspaces — firstThing: 'shell'", () => {
   // free-tier payer legitimately reaches shell-first provisioning — the
   // provisioner's tier denial is an entitlement fact and must respond 403
   // naming the plan gate, not a generic 502 infrastructure failure.
+  it.each(['no_credits', 'org_wallet_paused'] as const)('given a start refused with %s, should answer 402 and name it', async (detail) => {
+    mockProvisionSessionSandbox.mockResolvedValue({ ok: false, reason: 'denied', denial: 'not_authorized', detail });
+    const response = await spawn({ driveId: 'drive-1', firstThing: 'shell' });
+    expect(response.status).toBe(402);
+    expect(await response.json()).toEqual({ error: MACHINE_FUNDING_MESSAGES[detail], code: detail });
+  });
+
   it('given sandbox provisioning is denied for tier ineligibility, ENDS the session and responds 403 naming the plan gate (not 502)', async () => {
     mockProvisionSessionSandbox.mockResolvedValue({
       ok: false,

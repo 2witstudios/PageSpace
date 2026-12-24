@@ -125,7 +125,7 @@ export type PreviewForwardDecision =
          */
         | 'sprite-url-unresolvable';
       /** Suggested HTTP status; the caller's not-found/denied policy may collapse it. */
-      status: 403 | 404 | 409 | 502 | 503;
+      status: 402 | 403 | 404 | 409 | 502 | 503;
       /** Human copy for the response body — never a sprite name, URL or token. */
       message: string;
       /** The gate's own reason, for the audit trail (never the response body). */
@@ -187,13 +187,15 @@ export function decidePreviewForward(input: PreviewForwardInput): PreviewForward
   // forwarding is a wake, and a wake needs the code-execution posture.
   if (input.wakeAuthorization === 'not-consulted') return { kind: 'needs-wake-gate' };
   if (!input.wakeAuthorization.ok) {
+    const { reason } = input.wakeAuthorization;
+    const unfunded = isMachineFundingRefusal(reason);
     return {
       kind: 'refuse',
       reason: 'wake-denied',
-      status: 403,
+      status: unfunded ? 402 : 403,
       // Only someone who may run code here is ever refused for credits, so naming them tells nobody else.
-      message: isMachineFundingRefusal(input.wakeAuthorization.reason) ? MACHINE_FUNDING_MESSAGES[input.wakeAuthorization.reason] : 'This sandbox is asleep, and you are not permitted to wake it.',
-      detail: input.wakeAuthorization.reason,
+      message: unfunded ? MACHINE_FUNDING_MESSAGES[reason] : 'This sandbox is asleep, and you are not permitted to wake it.',
+      detail: reason,
     };
   }
   return { kind: 'forward', wake: true };

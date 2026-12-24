@@ -34,6 +34,7 @@ import type { AgentSessionAccessSubject } from '@pagespace/lib/agent-workspaces/
 import type { ShellDTO } from '@pagespace/lib/agent-workspaces/shells-contract';
 import type { SpriteInstanceLike } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
 import type { SubscriptionTier } from '@pagespace/lib/services/subscription-utils';
+import { isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import { computeChargeTier, type ComputeCharge } from '@pagespace/lib/billing/compute-charge';
 import type { ShellCheckAuthFn } from './shell-handler';
 
@@ -285,6 +286,11 @@ export function buildShellCheckAuth(deps: ShellCheckAuthDeps): ShellCheckAuthFn 
       },
     };
   };
+}
+
+/** Who pays and why they can't is something a person can act on, so a funding refusal is named ahead of the generic denial. */
+export function shellSandboxFailureReason(failure: { reason: string; denial?: string; detail?: string }): string {
+  return isMachineFundingRefusal(failure.detail) ? failure.detail : failure.denial ?? failure.reason;
 }
 
 /** A local-env gate refusal, in the vocabulary `connectFailureMessage` turns into a sentence the person can act on. */

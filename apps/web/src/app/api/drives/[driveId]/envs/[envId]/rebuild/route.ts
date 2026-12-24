@@ -70,7 +70,7 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
       if (result.reason === 'substrate_unsupported') {
         return NextResponse.json({ error: 'Local environments have no machine to rebuild', reason: result.reason }, { status: 409 });
       }
-      if (result.reason === 'start_refused' && isMachineFundingRefusal(result.detail)) {
+      if ((result.reason === 'start_refused' || result.reason === 'provision_failed') && isMachineFundingRefusal(result.detail)) {
         return NextResponse.json({ error: MACHINE_FUNDING_MESSAGES[result.detail], code: result.detail }, { status: 402 });
       }
       if (result.reason === 'start_refused' && result.detail === 'tier_ineligible') {
