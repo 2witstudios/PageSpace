@@ -83,6 +83,43 @@ re-load pointer, the chip-path twin of the elision stub.
 bulk-loaded; the model reads them with `read_page` on demand (already
 elidable).
 
+## Skill router (off by default)
+
+`apps/web/src/lib/ai/chat-pipeline/turn-skills.ts` builds the per-message
+context of a page, Imago or global turn. With the `skill_router` feature flag
+off, which is the default, that context is unchanged and nothing is called.
+
+For a person an admin turned it on for, one request to a decision model
+(TypeSafe Jev 1.14 on OpenRouter, zero data retention, no fallback) asks yes/no
+about each permitted, unpinned skill the conversation doesn't already hold. Up
+to two that score at least 0.85 have their bodies added after the command
+catalog, resolved through `load_skill`'s own checks.
+
+- **It can only add.** Both catalogs above stay in the prompt. After 250 ms, on
+  an error, or if any checkpoint answers other than the one the threshold was
+  fitted on, the turn is sent exactly as it would be without the router.
+- **At most 40 skills per call.** An agent with more is not routed at all, and
+  the log says so.
+- **No call** on-prem, in a new person's first conversation (its procedure must
+  not be contradicted), on a turn that runs on the person's own model key, or when
+  any org whose content they can reach restricts models or providers: orgs they
+  belong to, and orgs of drives they own, joined, were shared a page from or see
+  calendar events of, and of drives the agent was added to
+  (`skill-router/access.ts`).
+- **A skill's description is read by the model**, so a drive member who writes
+  one can sway the choice, within the reader's permitted skills and two per turn.
+- **Judging it live.** `skill router: decided` logs the choice, every score,
+  latency, tokens and cost. `skill router: turn finished` logs what was
+  injected, how long the turn waited, the cost, and which skills the model then
+  loaded itself. Ids and numbers only. PageSpace pays for the call; no one's
+  credits are used.
+- **Not used on voice calls.**
+
+The threshold comes from a 540-turn bake-off on placeholder descriptions, asking
+about ten skills an embedding shortlist chose (87.4% precision, 28.5% recall
+held out). Asking about every skill in one call is unmeasured, for both
+accuracy and latency, so treat the threshold as a starting point. The bake-off code is at commit `3289dc0ce6`.
+
 ## Discard
 
 `load_skill` is in `DEFAULT_ELIDABLE_TOOLS`

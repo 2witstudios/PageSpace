@@ -20,6 +20,7 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
+import { orgPoolRefusal } from '../credit-gate';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -309,6 +310,18 @@ function storageDeps(w: World, now: () => Date, over: Partial<ReconcileSandboxSt
 }
 
 const envWatermark = async (id: string) => (await db.select({ at: driveEnvs.storageLastBilledAt }).from(driveEnvs).where(eq(driveEnvs.id, id)))[0]?.at;
+
+describe('orgPoolRefusal: why an org pool cannot fund starting a machine', () => {
+  it.each([
+    ['funded', { poolCents: FUNDED }, null],
+    ['funded but paused', { poolCents: FUNDED, poolStatus: 'paused' as const }, 'org_wallet_paused'],
+    ['empty', { poolCents: 0 }, 'org_wallet_empty'],
+    ['missing', { poolCents: null }, 'org_wallet_unavailable'],
+  ])('given a pool that is %s, should name why', async (_state, input, expected) => {
+    world = await build(input);
+    expect(await orgPoolRefusal(world.orgId)).toBe(expected);
+  });
+});
 
 describe('environments in an org drive', () => {
   it('WAL-9 (partial) an env-bound session in a funded org drive runs and the ORG POOL pays once; an empty pool refuses before the machine', async () => {

@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { canFundMachine, canPayerRunCode, canRunCode, type CanRunCodeDeps } from '../can-run-code';
+import { canPayerRunCode, canRunCode, machineFundingRefusal, type CanRunCodeDeps } from '../can-run-code';
 import type { DrivePermissionLevel } from '../../../permissions/permissions';
 import type { PermissionLevel } from '../../../permissions/permissions';
 
 const readSpendableCents = vi.hoisted(() => vi.fn());
 vi.mock('../../../billing/credit-balance', () => ({ readSpendableCents }));
-const hasSpendableComputeBalance = vi.hoisted(() => vi.fn());
-vi.mock('../../../billing/compute-gate', () => ({ hasSpendableComputeBalance, resolveComputeChargeTier: async () => 'pro' }));
+const resolveOwnCreditsPayer = vi.hoisted(() => vi.fn(async (input: { userId: string; tier: string }) => ({ payerId: input.userId, tier: input.tier, viaAgentOwner: false })));
+vi.mock('../../../billing/agent-billing-owner', () => ({ resolveOwnCreditsPayer }));
+const orgPoolRefusal = vi.hoisted(() => vi.fn());
+vi.mock('../../../billing/credit-gate', () => ({ orgPoolRefusal }));
+vi.mock('../../../billing/compute-gate', () => ({ resolveComputeChargeTier: async () => 'pro' }));
 
 const ownerPerms: DrivePermissionLevel = {
   hasAccess: true,
@@ -455,49 +458,55 @@ describe("the Free plan's one machine: the payer's Home env", () => {
     const org = { lookupDriveBillingFacts: async () => ({ ownerId: 'lead-1', orgId: 'org-1' }), isOrgLapsed: async () => false };
 
     it.each([
-      ['a Free payer', {}, { kind: 'user', userId: 'payer-1' }],
-      ['a Pro payer', { getUserSubscriptionTier: async () => 'pro' as const }, { kind: 'user', userId: 'payer-1' }],
-      ['an organization', org, { kind: 'org', orgId: 'org-1' }],
-    ])('given %s, should ask whether they can fund the machine, and refuse when they cannot', async (_who, payer, charge) => {
-      const fund = vi.fn(async () => false);
-      expect(await start({ ...payer, canFundMachine: fund })).toEqual({ ok: false, reason: 'no_credits' });
-      expect(fund).toHaveBeenCalledWith(expect.objectContaining(charge));
-      expect(await start({ ...payer, canFundMachine: async () => true })).toEqual({ ok: true });
+      ['a Free payer', {}, { kind: 'user', userId: 'payer-1' }, 'no_credits'],
+      ['a Pro payer', { getUserSubscriptionTier: async () => 'pro' as const }, { kind: 'user', userId: 'payer-1' }, 'no_credits'],
+      ['an organization', org, { kind: 'org', orgId: 'org-1' }, 'org_wallet_paused'],
+    ] as const)('given %s, should ask whether they can fund the machine, and refuse with the reason when they cannot', async (_who, payer, charge, reason) => {
+      const refusal = vi.fn(async () => reason);
+      expect(await start({ ...payer, machineFundingRefusal: refusal })).toEqual({ ok: false, reason });
+      expect(refusal).toHaveBeenCalledWith(expect.objectContaining(charge));
+      expect(await start({ ...payer, machineFundingRefusal: async () => null })).toEqual({ ok: true });
     });
 
     it('given no drive, should ask about the owner of the session', async () => {
-      const fund = vi.fn(async () => true);
-      const deps = makeDeps({ canFundMachine: fund });
+      const refusal = vi.fn(async () => null);
+      const deps = makeDeps({ machineFundingRefusal: refusal });
       expect(await canRunCode({ actor: credentialActor('u1', null), ownerId: 'owner-1', startsMachine: true, deps })).toEqual({ ok: true });
-      expect(fund).toHaveBeenCalledWith({ kind: 'user', userId: 'owner-1' });
+      expect(refusal).toHaveBeenCalledWith({ kind: 'user', userId: 'owner-1' });
     });
 
     // The default floor is 25 cents and a machine holds 2.
     it.each([[0, false], [20, false], [27, false], [28, true], [500, true]])(
       'given %i spendable cents, should answer %j, as the meter would', async (cents, allowed) => {
         readSpendableCents.mockResolvedValue(cents);
-        expect(await canFundMachine({ kind: 'user', userId: 'u1' })).toBe(allowed);
+        expect(await machineFundingRefusal({ kind: 'user', userId: 'u1' })).toBe(allowed ? null : 'no_credits');
         expect(readSpendableCents).toHaveBeenCalledWith('u1', 'pro');
       });
 
+    it("given a claimed agent, should ask its owner's balance at the owner's plan", async () => {
+      resolveOwnCreditsPayer.mockResolvedValueOnce({ payerId: 'owner-1', tier: 'business', viaAgentOwner: true });
+      readSpendableCents.mockResolvedValue(500);
+      expect(await machineFundingRefusal({ kind: 'user', userId: 'agent-1' })).toBeNull();
+      expect(readSpendableCents).toHaveBeenLastCalledWith('owner-1', 'business');
+    });
+
     it("should answer an org charge from the org's pool, not from a person", async () => {
       readSpendableCents.mockClear();
-      hasSpendableComputeBalance.mockResolvedValue(false);
-      const charge = { kind: 'org', orgId: 'org-1', userId: 'u1' } as const;
-      expect(await canFundMachine(charge)).toBe(false);
-      expect(hasSpendableComputeBalance).toHaveBeenCalledWith(charge);
+      orgPoolRefusal.mockResolvedValue('org_wallet_paused');
+      expect(await machineFundingRefusal({ kind: 'org', orgId: 'org-1', userId: 'u1' })).toBe('org_wallet_paused');
+      expect(orgPoolRefusal).toHaveBeenCalledWith('org-1');
       expect(readSpendableCents).not.toHaveBeenCalled();
     });
 
     it('should refuse when the balance cannot be read', async () => {
-      expect(await start({ canFundMachine: undefined })).toEqual({ ok: false, reason: 'no_credits' });
-      expect(await start({ canFundMachine: async () => { throw new Error('db down'); } })).toEqual({ ok: false, reason: 'error' });
+      expect(await start({ machineFundingRefusal: undefined })).toEqual({ ok: false, reason: 'no_credits' });
+      expect(await start({ machineFundingRefusal: async () => { throw new Error('db down'); } })).toEqual({ ok: false, reason: 'error' });
     });
 
     it('should not ask for a call that starts nothing, or for someone refused anyway', async () => {
-      const fund = vi.fn(async () => false);
-      expect(await run(HOME, { canFundMachine: fund })).toEqual({ ok: true });
-      expect(await start({ canFundMachine: fund, getUserDrivePermissions: async () => null })).toEqual({ ok: false, reason: 'no_drive_access' });
+      const fund = vi.fn(async () => 'no_credits' as const);
+      expect(await run(HOME, { machineFundingRefusal: fund })).toEqual({ ok: true });
+      expect(await start({ machineFundingRefusal: fund, getUserDrivePermissions: async () => null })).toEqual({ ok: false, reason: 'no_drive_access' });
       expect(fund).not.toHaveBeenCalled();
     });
   });

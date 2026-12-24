@@ -26,7 +26,6 @@ import {
   stepCountIs,
   hasToolCall,
   createUIMessageStream,
-  type ModelMessage,
   type TextUIPart,
   type ToolSet,
 } from 'ai';
@@ -147,12 +146,11 @@ import {
   FULL_SKILL_ACCESS,
   type AgentSkillSettings,
 } from '@pagespace/lib/commands/skill-access';
+import { startTurnSkills } from './turn-skills';
 import { gateCommandPlansForAgent } from '@/lib/ai/core/agent-skill-gate';
 import { loadPinnedSkillsPrompt } from '@/lib/ai/core/pinned-skills';
 import {
   buildAgentSystemPrompt,
-  buildVolatileTurnContext,
-  appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
@@ -2045,6 +2043,19 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       })
     ));
     turnTimer.mark('history_converted');
+    const turnSkills = startTurnSkills({
+      userId,
+      ownModelKey: turnKeySource === 'user_key',
+      agentPageId: page.id,
+      firstConversation: firstConversationPrompt !== undefined,
+      contentDriveIds: [page.driveId, ...memberContextDriveIds],
+      surface: imagoContext ? 'imago' : 'page',
+      conversationId: conversationId!,
+      history: conversationHistory,
+      allowedToolNames,
+      catalog: userCommandCatalog,
+      commandPlans,
+    });
 
     loggers.ai.debug('AI Chat API: Loaded conversation from database', {
       messageCount: conversationHistory.length,
@@ -2194,24 +2205,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             estimateToolDefinitionTokens(filteredTools as Record<string, unknown>);
           // Prompt size drives provider prefill, the part of TTFT that is not network.
           turnTimer.annotate({ promptOverheadTokens: promptOverheadTokens() });
-          // Volatile per-turn data (timestamp/location/mention/command) is appended to the
-          // last user message so the system prefix stays byte-stable and provider prefix
-          // caches survive. One definition, so the abort-billing prompt estimate prices
-          // exactly what the provider was sent.
-          const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
-            appendTurnContextToLastUserMessage(
-              messages,
-              buildVolatileTurnContext({
-                timestampPrompt: timestampSystemPrompt,
-                locationPrompt,
-                environmentPrompt: envApproval.environmentPrompt,
-                firstConversationPrompt,
-                mentionPrompt: mentionSystemPrompt,
-                commandCatalogPrompt: userCommandCatalog.catalogPrompt,
-                commandPrompt: commandSystemPrompt,
-                experience: { history: conversationHistory, availableTools: allowedToolNames },
-              }),
-            );
           // Server-side, in-request retry: if an attempt drops mid-loop (OpenRouter
           // disconnect) or ends mid-tool without the finish tool, transparently
           // re-drive the loop under one message envelope. The loop lives inside
@@ -2281,6 +2274,14 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             // header parsed above). The session tools' depth cap reads it.
             agentCallDepth: agentDispatchDepth,
           };
+          const toSentMessages = await turnSkills.contextAppender(toolExecutionContext, {
+            timestampPrompt: timestampSystemPrompt,
+            locationPrompt,
+            environmentPrompt: envApproval.environmentPrompt,
+            firstConversationPrompt,
+            mentionPrompt: mentionSystemPrompt,
+            commandPrompt: commandSystemPrompt,
+          });
           const runResult = await runAgentWithRetry({
             writer,
             // Combined with the credit gate's controller (not just the plain abort registry
@@ -2307,13 +2308,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             },
             buildStreamText: (messages, opts) => {
               turnTimer.modelRequest();
-              const messagesWithContext = toSentMessages(messages);
               // Apply cache breakpoints:
               //   A) last message — covers system+tools+history every step after step 1.
               //   B) stableBoundaryIndex — the first tail message after the compaction
               //      summary (index 1 when a summary exists, 0 = disabled otherwise).
               //      This cross-request breakpoint survives until the next recompaction.
-              const cachedMessages = withCacheBreakpoints(messagesWithContext, cacheBoundaryFor(stableBoundaryIndex, opts));
+              const cachedMessages = withCacheBreakpoints(toSentMessages(messages), cacheBoundaryFor(stableBoundaryIndex, opts));
               return streamText({
               model,
               // Stable system prompt — no volatile sections; stays byte-identical
@@ -2372,6 +2372,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           // consumeCredits → one hold settle: no double-charge, but failed/partial
           // attempts ARE billed because the provider charged us for those tokens.
           agentRun = runResult;
+          turnSkills.finished(serverAssistantMessageId, runResult.accumulatedSteps);
 
           // Durable server-side persistence — runs regardless of whether the client
           // is still connected. onFinish is coupled to the response stream and may

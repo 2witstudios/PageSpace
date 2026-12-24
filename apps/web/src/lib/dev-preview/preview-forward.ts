@@ -167,7 +167,7 @@ export async function forwardPreviewRequest({
     : upstreamBody.pipeThrough(boundedStream(limits.maxResponseBodyBytes, touch, () => controller.abort(new Error('response body limit'))));
 
   const stopRecheck = streamed !== null && mayContinue !== undefined
-    ? startPreviewRecheck({ mayContinue, onRefused: () => { onCut?.(); controller.abort(new Error('preview no longer available')); }, everyMs: recheckEveryMs })
+    ? startPreviewRecheck({ mayContinue, onRefused: () => { controller.abort(new Error('preview no longer available')); onCut?.(); }, everyMs: recheckEveryMs })
     : undefined;
   // The idle timer dies with the stream. On a client cancel it fires once
   // more against an already-aborted fetch, which is a harmless no-op

@@ -60,7 +60,7 @@ import {
   type ShellSessionDeps,
   type SocketLike as ShellSocketLike,
 } from './terminal/shell-handler';
-import { buildShellCheckAuth, localShellRefusal } from './terminal/shell-access';
+import { buildShellCheckAuth, localShellRefusal, shellSandboxFailureReason } from './terminal/shell-access';
 import { deriveShellSessionKey } from './terminal/shell-session-key';
 import { handleShellCloseRequest, handleShellReadRequest, handleShellSendRequest } from './terminal/shell-io';
 import { buildAppLogHandlers, type AppLogSocketLike } from './app-logs/app-log-handler';
@@ -352,8 +352,7 @@ async function ensureShellSessionSandbox({ workspaceId, actor }: { workspaceId: 
       now: () => new Date(),
     },
   });
-  // Out of credits is the one refusal the person can fix from here, so the pane names it.
-  if (!result.ok) return { ok: false, reason: result.detail === 'no_credits' ? 'no_credits' : result.denial ?? result.reason };
+  if (!result.ok) return { ok: false, reason: shellSandboxFailureReason(result) };
 
   // Opportunistic measurement for a RESUMED session. The create-arm hook above
   // only ever sees an empty disk; this is the moment a shell-only session — one

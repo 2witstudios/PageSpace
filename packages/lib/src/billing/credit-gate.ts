@@ -23,6 +23,7 @@
  * cap stay the caller's (the consumer); settle and release follow the hold's wallet.
  */
 
+import type { OrgPoolRefusal } from './machine-funding';
 import { db } from '@pagespace/db/db';
 import { creditHolds, creditLedger, type SpendKind } from '@pagespace/db/schema/credits';
 import { wallets, personalRootWalletOf, PERSONAL_ROOT_WALLET_ARBITER } from '@pagespace/db/schema/wallets';
@@ -1079,10 +1080,16 @@ export async function canConsumeOrgPool(
  * reserve floor. In-flight holds are not netted, exactly as the personal read does not net them.
  */
 export async function hasSpendableOrgPool(orgId: string): Promise<boolean> {
-  if (!isBillingEnabled()) return true;
+  return (await orgPoolRefusal(orgId)) === null;
+}
+
+/** {@link hasSpendableOrgPool}, naming why not; null when the pool can fund a wake. */
+export async function orgPoolRefusal(orgId: string): Promise<OrgPoolRefusal | null> {
+  if (!isBillingEnabled()) return null;
   const [pool] = await db.select(SHARED_WALLET_FACTS).from(wallets).where(orgPoolWhere(orgId)).limit(1);
-  if (!pool || orgLegStatus(pool.status, !(await isOrgActive(orgId))) === 'paused') return false;
-  return rootAvailableCents(pool, 0) > RESERVE_FLOOR_CENTS;
+  if (!pool) return 'org_wallet_unavailable';
+  if (orgLegStatus(pool.status, !(await isOrgActive(orgId))) === 'paused') return 'org_wallet_paused';
+  return rootAvailableCents(pool, 0) > RESERVE_FLOOR_CENTS ? null : 'org_wallet_empty';
 }
 
 /**

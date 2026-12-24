@@ -15,7 +15,7 @@ import { resolvePresentationHost } from './presentation-host';
 
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { NextResponse } from 'next/server';
-import { streamText, stepCountIs, hasToolCall, UIMessage, createUIMessageStream, type ModelMessage, type ToolSet } from 'ai';
+import { streamText, stepCountIs, hasToolCall, UIMessage, createUIMessageStream, type ToolSet } from 'ai';
 import type { convertToModelMessages } from 'ai';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply } from '@/lib/ai/core/final-reply';
@@ -101,10 +101,9 @@ import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from '
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { buildBuiltinSkillCatalog } from '@/lib/ai/core/skill-catalog';
+import { startTurnSkills } from './turn-skills';
 import {
   buildAgentSystemPrompt,
-  buildVolatileTurnContext,
-  appendTurnContextToLastUserMessage,
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
@@ -968,6 +967,17 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     const filteredAllTools = toolSelection.allTools;
     const userCommandCatalog = toolSelection.userCommandCatalog;
     const availableToolNames = Object.keys(filteredAllTools);
+    const turnSkills = startTurnSkills({
+      userId,
+      ownModelKey: assistantKeySource === 'user_key',
+      contentDriveIds: [locationContext?.currentDrive?.id],
+      surface: 'global',
+      conversationId,
+      history: conversationHistory,
+      allowedToolNames: availableToolNames,
+      catalog: userCommandCatalog,
+      commandPlans,
+    });
     const skillCatalogPrompt = buildBuiltinSkillCatalog(availableToolNames);
 
     // Active plan pointer. Same volatility class as the skill catalog: it
@@ -1307,23 +1317,6 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         writeTurnPreamble(writer, { messageId: serverAssistantMessageId!, credit, commandPlans });
         // Resolve once outside the per-attempt factory (the factory is synchronous).
         const modelCapabilitiesForTools = await getModelCapabilities(currentModel, currentProvider);
-        // Volatile per-turn data (timestamp/location/mention/command) is appended to the
-        // last user message so the system prefix stays byte-stable and provider prefix
-        // caches survive. One definition, so the abort-billing prompt estimate prices
-        // exactly what the provider was sent.
-        const toSentMessages = (messages: ModelMessage[]): ModelMessage[] =>
-          appendTurnContextToLastUserMessage(
-            messages,
-            buildVolatileTurnContext({
-              timestampPrompt: timestampSystemPrompt,
-              locationPrompt,
-              environmentPrompt: envApproval.environmentPrompt,
-              mentionPrompt: mentionSystemPrompt,
-              commandCatalogPrompt: userCommandCatalog.catalogPrompt,
-              commandPrompt: commandSystemPrompt,
-              experience: { history: conversationHistory, availableTools: availableToolNames },
-            }),
-          );
         // Server-side, in-request retry: transparently re-drive the loop under one
         // message envelope when an attempt drops mid-loop or ends without finishing.
         // The loop lives inside execute(), so onFinish still fires exactly once below.
@@ -1363,6 +1356,13 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           // restricts the forger. 0 for a direct user request.
           agentCallDepth: agentDispatchDepth,
         };
+        const toSentMessages = await turnSkills.contextAppender(toolExecutionContext, {
+          timestampPrompt: timestampSystemPrompt,
+          locationPrompt,
+          environmentPrompt: envApproval.environmentPrompt,
+          mentionPrompt: mentionSystemPrompt,
+          commandPrompt: commandSystemPrompt,
+        });
         const runResult = await runAgentWithRetry({
           writer,
           // The COMPOSED signal: this loop checks `abortSignal.aborted` before
@@ -1385,9 +1385,8 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           },
           buildStreamText: (messages, opts) => {
             turnTimer.modelRequest();
-            const messagesWithContext = toSentMessages(messages);
             // Apply cache breakpoints: A) last message, B) summary/elision boundary.
-            const cachedMessages = withCacheBreakpoints(messagesWithContext, cacheBoundaryFor(stableBoundaryIndex, opts));
+            const cachedMessages = withCacheBreakpoints(toSentMessages(messages), cacheBoundaryFor(stableBoundaryIndex, opts));
             return streamText({
             model,
             // Stable system prompt — volatile sections removed; stays byte-identical
@@ -1439,6 +1438,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
         // Single onFinish → single consumeCredits → one hold settle: no double-charge,
         // but failed/partial attempts ARE billed (the provider charged us for them).
         agentRun = runResult;
+        turnSkills.finished(serverAssistantMessageId, runResult.accumulatedSteps);
 
         // Durable server-side persistence — runs regardless of whether the client is still
         // connected. onFinish is coupled to the response stream and may never fire when the

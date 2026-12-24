@@ -227,12 +227,14 @@ describe('ports', () => {
     ],
   };
   let canManage = true;
+  let closedMessage: string | null = null;
 
   beforeEach(() => {
     canManage = true;
+    closedMessage = null;
     mockCapability.mockReturnValue(true);
     mockFetchJSON.mockReset();
-    mockFetchJSON.mockImplementation(async () => ({ preview: { holder: { kind: 'workspace', id: 'ws1' }, canManage, canOpen: false, openPath: null, state: { status: 'none', message: 'No dev server has been detected in this sandbox yet.' } } }));
+    mockFetchJSON.mockImplementation(async () => ({ preview: { holder: { kind: 'workspace', id: 'ws1' }, canManage, closedMessage, canOpen: false, openPath: null, state: { status: 'none', message: 'No dev server has been detected in this sandbox yet.' } } }));
     mockPost.mockReset();
   });
 
@@ -318,6 +320,14 @@ describe('ports', () => {
     await userEvent.click(screen.getByTestId('ports-retry'));
     await screen.findByTestId('ports-pick-3000');
     expect(mockPost).toHaveBeenCalledTimes(3);
+  });
+
+  it('never probes while previews here are closed, and says why', async () => {
+    closedMessage = "This organization doesn't allow cloud sandboxes, so this preview is closed.";
+    renderPicker();
+    expect(await screen.findByTestId('ports-closed')).toHaveTextContent(closedMessage);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockPost).not.toHaveBeenCalled();
   });
 
   it('never probes for a viewer the SERVER says cannot manage the preview, for a tier that cannot run a sandbox (disabled row, same gate as Shell), on a dark deployment, or without a handler', async () => {

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MACHINE_FUNDING_MESSAGES } from '@pagespace/lib/billing/machine-funding';
 
 const {
   mockAuthenticateRequest,
@@ -204,6 +205,13 @@ describe('POST /api/agent-workspaces/[workspaceId]', () => {
     mockProvisionSessionSandbox.mockResolvedValue({ ok: false, reason: 'denied', denial: 'not_authorized' });
     const response = await post();
     expect(response.status).toBe(403);
+  });
+
+  it.each(['no_credits', 'org_wallet_paused'] as const)('given a start refused with %s, should answer 402 and name it', async (detail) => {
+    mockProvisionSessionSandbox.mockResolvedValue({ ok: false, reason: 'denied', denial: 'not_authorized', detail });
+    const response = await post();
+    expect(response.status).toBe(402);
+    expect(await response.json()).toEqual({ error: MACHINE_FUNDING_MESSAGES[detail], code: detail });
   });
 
   it('given a provisioning failure, should 502 with the reason token', async () => {

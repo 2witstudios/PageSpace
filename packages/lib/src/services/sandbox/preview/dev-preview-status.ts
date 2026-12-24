@@ -104,6 +104,8 @@ export interface DevPreviewStatus {
   holder: DevPreviewHolderRef;
   sandbox: DevPreviewSandboxReach;
   state: DevPreviewServiceState;
+  /** Why previews here are closed to everyone right now (the payer's plan or the organization's policy); null when they are not. */
+  closedMessage: string | null;
   slot: DevPreviewSlotReport;
   /**
    * The app-origin route that opens THIS reader's preview — the session's own
@@ -216,7 +218,7 @@ export interface BuildDevPreviewStatusInput {
   urlRoutable?: boolean;
   detection: DevPreviewDetection;
   openPath: string | null;
-  /** Why a running preview is closed to everyone right now, from the proxy's own payer check; null when it is not. */
+  /** Why previews are closed to everyone here right now, from the proxy's own payer check; null when it is not. */
   closedMessage?: string | null;
 }
 
@@ -231,9 +233,11 @@ export function buildDevPreviewStatus({ holder, sandbox, liveInstanceId, row, re
       : describeServiceState({ liveInstanceId: sandbox === 'attached' ? liveInstanceId : null, row, relay, listeners, listenerSource, urlRoutable });
   // The proxy refuses this preview, so it is not offered as open. No restart repairs that, so none is offered either.
   const state: DevPreviewServiceState =
-    closedMessage !== null && (described.status === 'live' || described.status === 'starting')
+    closedMessage !== null && (described.status === 'live' || described.status === 'starting' || (described.status === 'down' && described.repairable))
       ? { status: 'down', targetPort: described.targetPort, via: described.via, error: null, repairable: false, message: closedMessage }
-      : described;
+      : closedMessage !== null && (described.status === 'stopped' || described.status === 'needs-approval')
+        ? { ...described, message: closedMessage }
+        : described;
 
   let slot: DevPreviewSlotReport = { known: false };
   if (sandbox === 'attached' && listeners !== null) {
@@ -257,12 +261,13 @@ export function buildDevPreviewStatus({ holder, sandbox, liveInstanceId, row, re
     holder,
     sandbox,
     state,
+    closedMessage,
     slot,
     openPath,
     canOpen: state.status === 'live' || state.status === 'starting',
     canStop: actionable && row.stoppedByUserAt === null,
-    canResume: actionable && (row.stoppedByUserAt !== null || (state.status === 'down' && state.repairable)),
-    canApprove: actionable && state.status === 'needs-approval',
+    canResume: closedMessage === null && actionable && (row.stoppedByUserAt !== null || (state.status === 'down' && state.repairable)),
+    canApprove: closedMessage === null && actionable && state.status === 'needs-approval',
     spriteInstanceId: sandbox === 'attached' ? liveInstanceId : null,
     detectedAt: row?.detectedAt ?? null,
     detection,

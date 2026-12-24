@@ -3646,6 +3646,15 @@ describe('connectFailureMessage', () => {
     });
   });
 
+  it('given a paused organization wallet, should say it is paused', () => {
+    assert({
+      given: 'a machine whose organization wallet is paused',
+      should: 'name the wallet, not credits to add',
+      actual: connectFailureMessage({ kind: 'failed', reason: 'denied', message: 'org_wallet_paused' }),
+      expected: ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_paused,
+    });
+  });
+
   it('given an insolvent payer, should name credits', () => {
     assert({
       given: 'a create refused by the billing gate',

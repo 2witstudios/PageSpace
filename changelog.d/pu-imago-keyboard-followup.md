@@ -1,0 +1,1 @@
+- **What you type in sits on the keyboard every time in the iOS app.** The message box could stop too high or too low when something changed while the keyboard was still moving, or after you rotated the phone, and a document's formatting bar could stay behind the keyboard. The message box also no longer shows over the "Open pages" sheet.

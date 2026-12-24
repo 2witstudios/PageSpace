@@ -9,7 +9,7 @@ import { NextResponse } from 'next/server';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import type { DevPreviewHolderRef } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import type { DevPreviewPortsResult } from '@pagespace/lib/services/sandbox/preview/dev-preview-status';
-import { describeProbeFailure } from './action-response';
+import { describeProbeFailure, wakeNotAllowed } from './action-response';
 
 export function respondToDevPreviewPorts({
   request,
@@ -28,7 +28,7 @@ export function respondToDevPreviewPorts({
   if (!result.ok) {
     if (result.reason === 'wake-not-allowed') {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'dev_preview', resourceId, details: { route, action: 'ports', reason: 'wake_not_allowed', detail: result.detail }, riskScore: 0.5 });
-      return NextResponse.json({ error: 'This drive cannot run code right now, so the sandbox cannot be asked which ports are listening.', reason: result.detail }, { status: 403 });
+      return wakeNotAllowed(result.detail, 'This drive cannot run code right now, so the sandbox cannot be asked which ports are listening.');
     }
     if (result.reason === 'sandbox-unavailable') {
       return NextResponse.json({ error: 'This sandbox is not running right now, so there are no ports to list. Open a shell to start it, then Scan again.', reason: result.reason }, { status: 409 });

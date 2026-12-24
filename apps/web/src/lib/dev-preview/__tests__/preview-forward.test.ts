@@ -113,7 +113,10 @@ describe('forwardPreviewRequest', () => {
     });
     let allowed = true;
     let cuts = 0;
-    const outcome = await forwardPreviewRequest({ request: new Request('https://x/hmr'), pathAndQuery: '/hmr', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, mayContinue: async () => allowed, onCut: () => { cuts += 1; }, recheckEveryMs: 20 });
+    let upstreamSignal: AbortSignal | null | undefined;
+    let abortedAtCut: boolean | undefined;
+    const watched: typeof fetchImpl = (url, init) => { upstreamSignal = init?.signal; return fetchImpl(url, init); };
+    const outcome = await forwardPreviewRequest({ request: new Request('https://x/hmr'), pathAndQuery: '/hmr', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl: watched, mayContinue: async () => allowed, onCut: () => { cuts += 1; abortedAtCut = upstreamSignal?.aborted; }, recheckEveryMs: 20 });
     if (outcome.kind !== 'response') throw new Error('expected a response');
     const reader = outcome.response.body!.getReader();
     const until = Date.now() + 100;
@@ -122,6 +125,7 @@ describe('forwardPreviewRequest', () => {
     allowed = false;
     await expect((async () => { while (!(await reader.read()).done); })()).rejects.toThrow();
     expect(cuts).toBe(1);
+    expect(abortedAtCut).toBe(true);
   });
 
   it('stops asking after the reader cancels, once the idle limit passes', async () => {

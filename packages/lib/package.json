@@ -1106,6 +1106,11 @@
       "import": "./dist/billing/compute-gate.js",
       "require": "./dist/billing/compute-gate.js"
     },
+    "./billing/machine-funding": {
+      "types": "./dist/billing/machine-funding.d.ts",
+      "import": "./dist/billing/machine-funding.js",
+      "require": "./dist/billing/machine-funding.js"
+    },
     "./billing/sandbox-eligibility": {
       "types": "./dist/billing/sandbox-eligibility.d.ts",
       "import": "./dist/billing/sandbox-eligibility.js",
@@ -3761,6 +3766,11 @@
       "import": "./dist/permissions/org-derived-content.js",
       "require": "./dist/permissions/org-derived-content.js"
     },
+    "./permissions/reachable-orgs": {
+      "types": "./dist/permissions/reachable-orgs.d.ts",
+      "import": "./dist/permissions/reachable-orgs.js",
+      "require": "./dist/permissions/reachable-orgs.js"
+    },
     "./organizations/authentication-policy-core": {
       "types": "./dist/organizations/authentication-policy-core.d.ts",
       "import": "./dist/organizations/authentication-policy-core.js",
@@ -4798,6 +4808,9 @@
       ],
       "permissions/org-derived-content": [
         "./dist/permissions/org-derived-content.d.ts"
+      ],
+      "permissions/reachable-orgs": [
+        "./dist/permissions/reachable-orgs.d.ts"
       ],
       "organizations/authentication-policy-core": [
         "./dist/organizations/authentication-policy-core.d.ts"

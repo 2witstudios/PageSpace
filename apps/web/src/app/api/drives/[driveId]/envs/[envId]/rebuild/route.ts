@@ -26,7 +26,8 @@ import {
 } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { SANDBOX_NO_CREDITS_MESSAGE, sandboxTierIneligibleMessage } from '@pagespace/lib/billing/sandbox-eligibility';
+import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
+import { sandboxTierIneligibleMessage } from '@pagespace/lib/billing/sandbox-eligibility';
 import { rebuildEnv, resolveEnvInDrive } from '@/lib/drive-envs/drive-envs-runtime';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -69,8 +70,8 @@ export async function POST(request: Request, context: { params: Promise<{ driveI
       if (result.reason === 'substrate_unsupported') {
         return NextResponse.json({ error: 'Local environments have no machine to rebuild', reason: result.reason }, { status: 409 });
       }
-      if (result.reason === 'start_refused' && result.detail === 'no_credits') {
-        return NextResponse.json({ error: SANDBOX_NO_CREDITS_MESSAGE, code: 'no_credits' }, { status: 402 });
+      if ((result.reason === 'start_refused' || result.reason === 'provision_failed') && isMachineFundingRefusal(result.detail)) {
+        return NextResponse.json({ error: MACHINE_FUNDING_MESSAGES[result.detail], code: result.detail }, { status: 402 });
       }
       if (result.reason === 'start_refused' && result.detail === 'tier_ineligible') {
         return NextResponse.json({ error: sandboxTierIneligibleMessage('Rebuilding an environment requires a Pro plan or above'), code: 'tier_ineligible' }, { status: 403 });

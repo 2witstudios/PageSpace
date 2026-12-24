@@ -29,7 +29,7 @@ const promptOf = async (
 import { buildPageSpaceTools } from '../../core/ai-tools';
 import { buildRealtimeToolExposure } from '../tools';
 import { BUILTIN_SKILLS } from '@pagespace/lib/commands/command-core';
-import { listEligibleSkills } from '../../core/skill-catalog';
+import { buildBuiltinSkillCatalog, listEligibleSkills } from '../../core/skill-catalog';
 import { FULL_SKILL_ACCESS } from '@pagespace/lib/commands/skill-access';
 
 const fakeTool = (description = 'A tool.'): Tool =>
@@ -270,6 +270,22 @@ describe('buildVoiceSystemContext — reaching the tools it is holding', () => {
     expect(eligible.length).toBeGreaterThan(0);
     for (const skill of eligible) expect(prompt, skill.name).toContain(skill.name);
     for (const skill of BUILTIN_SKILLS) expect(prompt, skill.trigger).not.toContain(skill.description);
+  });
+
+  it('sends the compact catalog and makes no model request of its own: voice never uses the skill router', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { deps: d } = deps({ buildTools: () => buildPageSpaceTools() });
+      const { allowedToolNames } = buildRealtimeToolExposure(buildPageSpaceTools());
+      for (const bound of [undefined, agent({ sandboxEnabled: true })]) {
+        const { instructions } = await buildVoiceCallContext(d, { userId: 'u1', agent: bound });
+        expect(instructions).toContain(buildBuiltinSkillCatalog(allowedToolNames, { compact: true }));
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('given an agent limited to some skills, should advertise and search only those', async () => {
