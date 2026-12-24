@@ -1,0 +1,1 @@
+- **The "Allow this computer to connect?" window shows every message in full.** On a Mac, each access level now has its whole description below its name, where it used to be cut off with "…".

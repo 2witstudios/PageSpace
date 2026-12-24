@@ -51,6 +51,12 @@ private final class ConsentActions: NSObject {
         for choice in levelChoices where choice !== sender { choice.state = .off }
         sender.state = .on
     }
+
+    /** A click on a level's summary chooses that level, as a click on its name does. */
+    @objc func chooseSummary(_ sender: NSClickGestureRecognizer) {
+        guard let summary = sender.view, levelChoices.indices.contains(summary.tag) else { return }
+        chooseLevel(levelChoices[summary.tag])
+    }
 }
 
 /**
@@ -68,7 +74,8 @@ func confirmConnection() -> Never {
 
     let visibleScreen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
     let windowWidth = min(520, (visibleScreen?.width ?? 600) - 40)
-    let maxWindowHeight = min(620, (visibleScreen?.height ?? 720) - 80)
+    // As tall as the screen allows, so the text scrolls only when it cannot fit.
+    let maxWindowHeight = (visibleScreen?.height ?? 720) - 80
     let padding: CGFloat = 20
     let contentWidth = windowWidth - padding * 2
     let footerHeight: CGFloat = 62
@@ -82,17 +89,24 @@ func confirmConnection() -> Never {
 
     @discardableResult
     func label(_ content: String, font: NSFont = .systemFont(ofSize: NSFont.systemFontSize),
-               color: NSColor = .labelColor, wrapLongValues: Bool = false) -> NSTextField {
+               color: NSColor = .labelColor, indent: CGFloat = 0, wrapLongValues: Bool = false) -> NSTextField {
+        let textWidth = contentWidth - indent
         let text = NSTextField(wrappingLabelWithString: content)
         text.font = font
         text.textColor = color
-        text.preferredMaxLayoutWidth = contentWidth
+        text.preferredMaxLayoutWidth = textWidth
         text.lineBreakMode = wrapLongValues ? .byCharWrapping : .byWordWrapping
-        review.addArrangedSubview(text)
-        let measurementBounds = NSRect(x: 0, y: 0, width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
+        if indent > 0 {
+            let row = NSStackView(views: [text])
+            row.edgeInsets = NSEdgeInsets(top: 0, left: indent, bottom: 0, right: 0)
+            review.addArrangedSubview(row)
+        } else {
+            review.addArrangedSubview(text)
+        }
+        let measurementBounds = NSRect(x: 0, y: 0, width: textWidth, height: CGFloat.greatestFiniteMagnitude)
         let measuredHeight = text.cell?.cellSize(forBounds: measurementBounds).height ?? text.fittingSize.height
         NSLayoutConstraint.activate([
-            text.widthAnchor.constraint(equalToConstant: contentWidth),
+            text.widthAnchor.constraint(equalToConstant: textWidth),
             text.heightAnchor.constraint(greaterThanOrEqualToConstant: ceil(measuredHeight))
         ])
         return text
@@ -111,17 +125,24 @@ func confirmConnection() -> Never {
     label(details.question, font: .boldSystemFont(ofSize: NSFont.systemFontSize))
 
     // The three levels, in rising order, as radio buttons of one group (one shared action); Ask me is selected.
+    // A radio button draws its title on ONE line and cuts the rest, so only the level's name is its title and
+    // the summary is a wrapping label below it: what each level allows is always readable in full.
     let actions = ConsentActions()
     var choices: [NSButton] = []
     for offered in details.levels {
-        let choice = NSButton(radioButtonWithTitle: "\(offered.label) — \(offered.summary)", target: actions,
+        let choice = NSButton(radioButtonWithTitle: offered.label, target: actions,
                               action: #selector(ConsentActions.chooseLevel(_:)))
         choice.state = offered.level == details.defaultLevel ? .on : .off
+        choice.setAccessibilityHelp(offered.summary)
         review.addArrangedSubview(choice)
+        review.setCustomSpacing(2, after: choice)
+        let summary = label(offered.summary, color: .secondaryLabelColor, indent: 22)
+        summary.tag = choices.count
+        summary.addGestureRecognizer(NSClickGestureRecognizer(target: actions, action: #selector(ConsentActions.chooseSummary(_:))))
         choices.append(choice)
     }
     actions.levelChoices = choices
-    review.setCustomSpacing(16, after: choices.last ?? review)
+    review.setCustomSpacing(16, after: review.arrangedSubviews.last ?? review)
 
     label(details.footnote, color: .secondaryLabelColor)
 
@@ -139,10 +160,11 @@ func confirmConnection() -> Never {
     guard let contentView = window.contentView else { exit(1) }
 
     let scroll = NSScrollView(frame: NSRect(x: 0, y: footerHeight, width: windowWidth, height: viewportHeight))
-    scroll.scrollerStyle = .overlay
+    // A scroller that stays visible: text below the fold must never look like the end of the message.
+    scroll.scrollerStyle = .legacy
     scroll.hasVerticalScroller = documentHeight > viewportHeight
     scroll.drawsBackground = false
-    let document = ConsentDocumentView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: documentHeight))
+    let document = ConsentDocumentView(frame: NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: documentHeight))
     review.frame = NSRect(x: padding, y: padding, width: contentWidth, height: reviewHeight)
     document.addSubview(review)
     scroll.documentView = document
