@@ -69,6 +69,8 @@ export type PhoneDrawerRenderProps = {
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   /** Void action, before any press in the drawer: a followed link closes it. */
   readonly onClickCapture?: (event: MouseEvent<HTMLDivElement>) => void;
+  /** Void action, once a press in the drawer has reached what it is on. */
+  readonly onClick?: (event: MouseEvent<HTMLDivElement>) => void;
   readonly panelRef?: Ref<HTMLDivElement>;
 };
 
@@ -187,6 +189,7 @@ export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
         className={phoneDrawerClass}
         onKeyDown={props.onKeyDown}
         onClickCapture={props.onClickCapture}
+        onClick={props.onClick}
       >
         <div className={phoneDrawerSpineClass}>
           <div className={phoneDrawerDriveRowClass}>

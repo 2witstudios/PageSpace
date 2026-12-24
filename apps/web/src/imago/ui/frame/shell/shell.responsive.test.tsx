@@ -1114,7 +1114,7 @@ describe('a tap shows at once, before the route arrives', () => {
       const landing = new Promise<string>((resolve) => { arrive = () => resolve(new URL(href, 'http://imago.test').pathname); });
       startTransition(() => setRoute(landing));
     };
-    return h(Shell, { homeDriveId: 'home-1', initialDrives, children: h('p', { 'data-route': '' }, `route ${navigation.pathname}`) });
+    return h(Shell, { homeDriveId: 'home-1', initialDrives, children: h('div', { 'data-route': '' }, `route ${navigation.pathname}`, h('input')) });
   }
   const slowRouter = { ...linkRouter, push: async (href: string) => { go(href); return true; } } as unknown as NextRouter;
   const start = (from: string) => act(async () => {
@@ -1165,6 +1165,37 @@ describe('a tap shows at once, before the route arrives', () => {
       should: 'show the channel\u2019s screen loading at once, then the route',
       actual: [waiting.slice(1), waiting[0] === '/drive-1/messages/channel-2', slot('object').querySelector('[data-route]')?.textContent],
       expected: [[null, null, 'Loading\u2026'], false, 'route /drive-1/messages/channel-2'],
+    });
+  });
+
+  describe('a press that does not leave the page keeps what is written in it', () => {
+    /** A page with typed text in it, and a row pressed at `width`; what the text is after the press. */
+    const typedAfter = async (width: number, from: string, press: () => Promise<void>) => {
+      setWidth(width);
+      await start(from);
+      const field = container.querySelector<HTMLInputElement>('[data-route] input');
+      if (field === null) throw new Error('no field in the route');
+      field.value = 'half a reply';
+      await press();
+      const pressed = container.querySelector<HTMLInputElement>('[data-route] input')?.value;
+      await act(async () => arrive());
+      return [pressed, container.querySelector<HTMLInputElement>('[data-route] input')?.value];
+    };
+    test.each([800, 1440])('the open page\u2019s own row, with a query in the address, at %i', async (width) => {
+      navigation.search = 'tab=settings';
+      const actual = await typedAfter(width, '/drive-1/messages/channel-1', () => tap(slot('list').querySelector<HTMLElement>('[aria-label="channel-1"]')));
+      assert({ given: 'the open channel\u2019s row tapped while its address has a query', should: 'leave the page mounted through the tap and the landing', actual, expected: ['half a reply', 'half a reply'] });
+    });
+
+    test('a press its row swallowed', async () => {
+      const actual = await typedAfter(1440, '/drive-1/messages/channel-1', async () => {
+        const other = slot('list').querySelector<HTMLElement>('[aria-label="channel-2"]');
+        const swallow = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
+        other?.parentElement?.addEventListener('click', swallow, { capture: true });
+        await tap(other);
+        other?.parentElement?.removeEventListener('click', swallow, { capture: true });
+      });
+      assert({ given: 'another channel\u2019s row swallowing the click that ends a long press', should: 'leave the page mounted', actual, expected: ['half a reply', 'half a reply'] });
     });
   });
 

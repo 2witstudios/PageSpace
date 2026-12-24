@@ -257,8 +257,9 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const [going, setGoing] = useOptimistic<string | null>(null);
   const go = (href: string) => startTransition(() => setGoing(href));
   const address = going ?? current;
-  const arriving = address !== current;
   const [shownPath, shownSearch = ''] = address.split(/\?(.*)/s, 2);
+  // Another query is the same page: it stays mounted, with whatever is being written in it.
+  const arriving = shownPath !== pathname;
   const parsedStage = stageFor(address);
   // A DM's optional sidebar drive lives outside the route's drive access gate.
   const sidebarDriveId = scopeDriveOf(parsedStage);
@@ -439,7 +440,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     // for the effect above, so its click uncovers it here. Lists whose controls are buttons fold
     // Imago themselves: the address alone cannot tell their picks from a redirect.
     // Any other row shows where it goes at once, as a section does.
-    onRowClickCapture: (event) => {
+    onRowClick: (event) => {
       const path = event.target instanceof Element && event.target.closest('[data-slot="list"]') !== null ? followedPath(event) : null;
       if (path === null) return;
       if (workspace.chatOverlay && path.split('?', 1)[0] === pathname) dispatch(transactions.foldImago, undefined);

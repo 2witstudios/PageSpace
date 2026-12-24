@@ -170,9 +170,12 @@ function DrawerPanel({ stage, driveId, drive, list, onFollow, onChatPick, open, 
     // item already in view changes no URL, so the route effect alone would leave it up.
     onClickCapture: (event) => {
       if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) {
-        onFollow?.(followedPath(event));
         close();
       }
+    },
+    // After the row has had its say, so a press it swallowed goes nowhere.
+    onClick: (event) => {
+      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) onFollow?.(followedPath(event));
     },
     onKeyDown: (event) => {
       const element = panel.current;

@@ -7,7 +7,7 @@ import { followedPath } from './followed-path';
 const press = (html: string, init: Partial<MouseEvent> = {}): string | null => {
   const host = document.createElement('div');
   host.innerHTML = html;
-  return followedPath({ target: host.querySelector('b'), button: 0, defaultPrevented: false, ...init } as unknown as MouseEvent);
+  return followedPath({ target: host.querySelector('b'), button: 0, ...init } as unknown as MouseEvent);
 };
 
 describe('followedPath()', () => {
@@ -22,7 +22,7 @@ describe('followedPath()', () => {
 
   test('anything that leaves this screen where it is', () => {
     assert({
-      given: 'no link, a new tab, a download, another site, a screen outside Imago, a \u2318-press and a press already handled',
+      given: 'no link, a new tab, a download, another site, a screen outside Imago and a \u2318-press',
       should: 'answer null',
       actual: [
         press('<b></b>'),
@@ -31,9 +31,8 @@ describe('followedPath()', () => {
         press('<a href="https://example.com/d/d1"><b></b></a>'),
         press('<a href="/dashboard"><b></b></a>'),
         press('<a href="/d/d1"><b></b></a>', { metaKey: true }),
-        press('<a href="/d/d1"><b></b></a>', { defaultPrevented: true }),
       ],
-      expected: [null, null, null, null, null, null, null],
+      expected: [null, null, null, null, null, null],
     });
   });
 });
