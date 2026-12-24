@@ -491,12 +491,6 @@ const SidebarChatTab: React.FC = () => {
   // Detached /btw side question (#2678 contract): independent of the primary
   // chat lifecycle and activeStreamId; no persistence, ephemeral card.
   const sideQuestion = useSideQuestion(currentConversationId ?? '');
-  const handleSideQuestion = useCallback(() => {
-    const question = parseSideQuestionInput(input);
-    if (!question || !currentConversationId) return;
-    setInput('');
-    void sideQuestion.ask(question);
-  }, [input, currentConversationId, sideQuestion]);
 
   // ============================================
   // Effects: Drive Loading
@@ -537,6 +531,12 @@ const SidebarChatTab: React.FC = () => {
     () => buildContextRef(pathname, drives),
     [pathname, drives],
   );
+  const handleSideQuestion = useCallback(() => {
+    const question = parseSideQuestionInput(input);
+    if (!question || !currentConversationId) return;
+    setInput('');
+    void sideQuestion.ask(question, selectedAgent ? undefined : buildFreshContextRef());
+  }, [input, currentConversationId, sideQuestion, selectedAgent, buildFreshContextRef]);
   // Who pays is named for the drive a message sent from here would count, which only the server knows.
   const assistantDrive = useAssistantSpendDrive(selectedAgent ? null : buildFreshContextRef(), useSocketStore((state) => state.socket));
   const spendDrive: AssistantSpendDrive = selectedAgent ? { driveId: selectedAgent.driveId, isResolving: false } : assistantDrive;

@@ -50,6 +50,7 @@ export default function AssistantSessionChat({
       visionModel={currentModel || ''}
       commandDriveId={contextRef.driveId ?? null}
       spendScope={{ ...spendDrive, isGlobal: true }}
+      contextRef={contextRef}
       context={context}
       isReadOnly={isReadOnly}
     />

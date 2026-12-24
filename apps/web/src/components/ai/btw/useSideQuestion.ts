@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { readSpendFallbackHeaders, type SpendFallbackNotice } from '@pagespace/lib/billing/spend-fallback';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useStreamingRegistration } from '@/lib/ai/shared';
+import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 
 /**
  * Extract the question from a `/btw question` composer line, or null when the
@@ -21,7 +22,7 @@ export function parseSideQuestionInput(value: string): string | null {
 export interface SideQuestionRequest {
   requestId: string;
   controller: AbortController;
-  body: { conversationId: string; question: string };
+  body: { conversationId: string; question: string; contextRef?: ContextRef };
 }
 
 export interface SideQuestionState {
@@ -34,8 +35,8 @@ export interface SideQuestionState {
   spendFallback: SpendFallbackNotice | null;
 }
 
-export function createSideQuestionRequest(conversationId: string, question: string): SideQuestionRequest {
-  return { requestId: crypto.randomUUID(), controller: new AbortController(), body: { conversationId, question } };
+export function createSideQuestionRequest(conversationId: string, question: string, contextRef?: ContextRef): SideQuestionRequest {
+  return { requestId: crypto.randomUUID(), controller: new AbortController(), body: { conversationId, question, ...(contextRef && { contextRef }) } };
 }
 
 export function abortSideQuestion(controller: AbortController | null): void {
@@ -84,9 +85,10 @@ export function useSideQuestion(conversationId: string) {
     setState(null);
   }, []);
 
-  const ask = useCallback(async (question: string) => {
+  /** `contextRef`: in a global chat, where the person asks it. As for a typed message, that decides who pays. */
+  const ask = useCallback(async (question: string, contextRef?: ContextRef) => {
     dismiss();
-    const request = createSideQuestionRequest(conversationId, question);
+    const request = createSideQuestionRequest(conversationId, question, contextRef);
     controller.current = request.controller;
     // Every state update below checks that this request is still the active
     // one: ChatInput allows a second /btw while the first is streaming, and a

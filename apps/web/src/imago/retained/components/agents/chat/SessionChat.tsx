@@ -47,6 +47,7 @@ import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpen
 import { SideQuestionCard } from '@/imago/retained/components/ai/btw/SideQuestionCard';
 import type { AgentInfo } from '@/types/agent';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
+import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { ComposerSpendStrip } from '@/imago/retained/components/wallets/ComposerSpendStrip';
 import { SpendStrip } from '@/imago/ui/chat/spend-strip/spend-strip';
 import { useAgentSessionChat, type UseAgentSessionChatReturn } from './useAgentSessionChat';
@@ -131,6 +132,8 @@ export interface SessionChatViewProps {
   commandDriveId: string | null;
   /** `isResolving`: the drive is not known yet, so no source is named and sending waits. `retry`: that read failed. */
   spendScope?: { driveId: string | null; isGlobal: boolean; isResolving?: boolean; retry?: () => void };
+  /** In a global chat, where the person is: a side question spends there, as a typed message does. */
+  contextRef?: ContextRef;
   context: 'page' | 'console';
   isReadOnly?: boolean;
   imagoComposer?: { readonly placeholder: string; readonly aboveComposer?: React.ReactNode; readonly ownsCreditsAlert?: boolean };
@@ -160,6 +163,7 @@ export function SessionChatView({
   visionModel,
   commandDriveId,
   spendScope,
+  contextRef,
   context,
   isReadOnly = false,
   imagoComposer,
@@ -221,8 +225,8 @@ export function SessionChatView({
     const question = parseSideQuestionInput(input) ?? '';
     if (!question) return;
     setInput('');
-    void sideQuestion.ask(question);
-  }, [input, sideQuestion, setInput]);
+    void sideQuestion.ask(question, contextRef);
+  }, [input, sideQuestion, contextRef, setInput]);
 
   // Queue-send (issue #2676): the composer enqueues during a stream; the
   // composer text clears only when the enqueue succeeded (full queue, empty
