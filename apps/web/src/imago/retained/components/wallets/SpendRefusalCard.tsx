@@ -16,6 +16,8 @@ export interface SpendRefusalCardViewProps {
   refusal: AISpendRefusal;
   /** The person's sources in this conversation (labels and remaining amounts). */
   choices: SurfaceChoice[];
+  /** False in someone else's shared conversation: no other source can be stored, so none is offered. */
+  canChoose?: boolean;
   /** For a reached cap on a drive wallet: the viewer's own remaining cap (consumer wallet view). */
   myCap: { dailyRemainingCents: number | null; monthlyRemainingCents: number | null } | null;
   now?: Date;
@@ -28,10 +30,12 @@ export interface SpendRefusalCardViewProps {
  * offers the other sources the gate named. Choosing one changes this conversation's source; the
  * message is never sent by the card — the person sends it again.
  */
-export function SpendRefusalCardView({ refusal, choices, myCap, now = new Date(), onChoose }: SpendRefusalCardViewProps) {
+export function SpendRefusalCardView({ refusal, choices, canChoose = true, myCap, now = new Date(), onChoose }: SpendRefusalCardViewProps) {
   const [pending, setPending] = useState<string | null>(null);
   const refused = refusal.source ? choices.find((c) => c.source === refusal.source) ?? null : null;
-  const offered = refusal.options.flatMap((kind) => choices.filter((c) => c.source === kind && c.walletId !== refused?.walletId));
+  const offered = canChoose
+    ? refusal.options.flatMap((kind) => choices.filter((c) => c.source === kind && c.walletId !== refused?.walletId))
+    : [];
   const copy = spendRefusalCopy({
     reason: refusal.reason,
     source: refused ? { source: refused.source, label: refused.label, orgName: refused.orgName } : null,
@@ -89,7 +93,7 @@ export function SpendRefusalCardView({ refusal, choices, myCap, now = new Date()
  */
 export function SpendRefusalCard({ refusal }: { refusal: AISpendRefusal }) {
   const surface = useSpendSurface();
-  const { spend, choose } = useConversationSpend(surface?.conversationId ?? null, {
+  const { spend, canChoose, choose } = useConversationSpend(surface?.conversationId ?? null, {
     driveId: surface?.driveId ?? null,
     isGlobal: surface?.isGlobal ?? false,
   });
@@ -99,6 +103,7 @@ export function SpendRefusalCard({ refusal }: { refusal: AISpendRefusal }) {
     <SpendRefusalCardView
       refusal={refusal}
       choices={spend?.options ?? []}
+      canChoose={canChoose}
       myCap={wallet?.myCap ?? null}
       onChoose={(walletId) => choose(walletId)}
     />

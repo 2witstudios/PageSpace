@@ -29,7 +29,7 @@ export function SpendStrip({ conversationId = null, driveId = null, isGlobal = f
   /** Materialize a new agent conversation with its source atomically, without sending a turn. */
   readonly onChooseDraftSource?: (walletId: string) => Promise<void>;
 } = {}): ReactNode {
-  const { spend: conversation, error: conversationError, choose, refresh: refreshConversation } = useConversationSpend(conversationId, { driveId, isGlobal });
+  const { spend: conversation, error: conversationError, canChoose, choose, refresh: refreshConversation } = useConversationSpend(conversationId, { driveId, isGlobal });
   const { spend: drive, error: driveError, refresh: refreshDrive } = useDriveSpend(conversationId ? null : driveId);
   const scoped = conversationId !== null || driveId !== null;
   const [open, setOpen] = useState(false);
@@ -39,12 +39,12 @@ export function SpendStrip({ conversationId = null, driveId = null, isGlobal = f
     ? spend?.options.find(option => option.walletId === resolved.walletId) ?? null
     : null;
   const refusedChoice = resolved?.kind === 'refuse' ? spend?.options.find(option => option.source === resolved.source) ?? null : null;
-  const refusedCopy = resolved?.kind === 'refuse' ? spendRefusalCopy({ reason: resolved.reason, source: refusedChoice, hasOptions: resolved.options.length > 0, now: new Date() }) : null;
+  const refusedCopy = resolved?.kind === 'refuse' ? spendRefusalCopy({ reason: resolved.reason, source: refusedChoice, hasOptions: (!conversationId || canChoose) && resolved.options.length > 0, now: new Date() }) : null;
   // A fallback is a problem, not a choice: its note ("X cannot cover this") shows even mid-thread.
   // The same test composerStripModel uses to write the note: applied, and moved off a named source.
   const fallback = resolved?.kind === 'spend' && resolved.fallbackApplied && resolved.fallbackFrom !== null;
   const strip = spend
-    ? composerStripModel({ ...spend, hasMessages: hasMessages && !fallback }) ?? (refusedCopy ? { label: refusedChoice?.label ?? null, detail: refusedCopy.body, tone: 'refused' as const } : null)
+    ? composerStripModel({ ...spend, hasMessages: hasMessages && !fallback, canChoose: !conversationId || canChoose }) ?? (refusedCopy ? { label: refusedChoice?.label ?? null, detail: refusedCopy.body, tone: 'refused' as const } : null)
     : null;
   // JOURNEYS-2: in a drive (multi-source) context an UNRESOLVED source is state the sender
   // must see, not silence — sending pauses (the composer's readiness gate reads the same
@@ -71,7 +71,7 @@ export function SpendStrip({ conversationId = null, driveId = null, isGlobal = f
       <span className="min-w-0 flex-1 truncate">
         {label ? <>{refused ? '' : 'Spending from '}<strong className="font-semibold text-ink">{label}</strong> · </> : null}{detail}
       </span>
-      {(conversationId || onChooseDraftSource) && spend && spend.options.length > 1 ? (
+      {(conversationId ? canChoose : onChooseDraftSource) && spend && spend.options.length > 1 ? (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild><button type="button" className="font-medium text-accent-deep hover:underline">{refused ? 'Choose' : 'Change'}</button></PopoverTrigger>
           <PopoverContent align="end" side="top" className="w-agent-picker max-w-full p-0">

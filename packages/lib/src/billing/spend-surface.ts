@@ -113,15 +113,17 @@ export function composerStripModel(input: {
   options: readonly SurfaceChoice[];
   resolved: SurfaceDecision;
   hasMessages: boolean;
+  /** False in someone else's shared conversation: this person can store no choice, so none is asked for. */
+  canChoose?: boolean;
 }): ComposerStripModel | null {
   if (input.hasMessages || !surfacesShow(input.options)) return null;
-  const { resolved } = input;
+  const { resolved, canChoose = true } = input;
   const choice = choiceFor(resolved, input.options);
   if (resolved.kind === 'refuse' && choice && Object.prototype.hasOwnProperty.call(REFUSED_STRIP_TEXT, resolved.reason)) {
-    return { label: choice.label, detail: `${REFUSED_STRIP_TEXT[resolved.reason]} · choose another source`, tone: 'refused' };
+    return { label: choice.label, detail: `${REFUSED_STRIP_TEXT[resolved.reason]}${canChoose ? ' · choose another source' : ''}`, tone: 'refused' };
   }
   if (resolved.kind !== 'spend' || !choice) {
-    return { label: null, detail: 'Choose what this conversation spends from', tone: 'refused' };
+    return { label: null, detail: canChoose ? 'Choose what this conversation spends from' : 'Your sources cannot pay for this conversation right now', tone: 'refused' };
   }
   // "left", not "left this month": the amount is also bounded by the person's own daily cap.
   const amount = choice.remainingCredits === null

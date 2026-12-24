@@ -130,6 +130,13 @@ describe('composerStripModel: the strip before the first message', () => {
     expect(composerStripModel({ options: [product, own], resolved: refused, hasMessages: false }))
       .toEqual({ label: null, detail: 'Choose what this conversation spends from', tone: 'refused' });
   });
+
+  it('SPEND-3 (partial) a person who can store no choice here is told what is wrong, and not asked to choose', () => {
+    const refuse = (source: SurfaceChoice['source'] | null, reason: string): SurfaceDecision => ({ kind: 'refuse', source, reason, options: [] });
+    const strip = (resolved: SurfaceDecision) => composerStripModel({ options: [product, own], resolved, hasMessages: false, canChoose: false });
+    expect(strip(refuse('drive_wallet', 'source_paused'))).toEqual({ label: 'Product wallet', detail: 'paused', tone: 'refused' });
+    expect(strip(refuse(null, 'no_source_chosen'))).toEqual({ label: null, detail: 'Your sources cannot pay for this conversation right now', tone: 'refused' });
+  });
 });
 
 describe('spendFallbackCopy: the fallback notice', () => {

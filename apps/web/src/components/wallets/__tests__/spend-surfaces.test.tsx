@@ -17,7 +17,7 @@ vi.mock('@/hooks/useConversationSpend', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/hooks/useConversationSpend')>();
   return {
     ...actual,
-    useConversationSpend: () => ({ spend: spendState.spend, isPending: spendState.isPending, error: spendState.error, isLoading: false, refresh: spendState.refresh, choose: spendState.choose }),
+    useConversationSpend: () => ({ spend: spendState.spend, canChoose: spendState.spend?.canChoose !== false, isPending: spendState.isPending, error: spendState.error, isLoading: false, refresh: spendState.refresh, choose: spendState.choose }),
   };
 });
 vi.mock('@/hooks/useDriveWallet', () => ({
@@ -29,6 +29,7 @@ vi.mock('@/components/billing/BuyCreditsButton', () => ({ BuyCreditsButton: () =
 import { SpendSourcePopover } from '../SpendSourcePopover';
 import { SpendRefusalCardView, SpendRefusalCard } from '../SpendRefusalCard';
 import { ComposerSpendStrip } from '../ComposerSpendStrip';
+import { SpendFallbackNotice } from '@/components/messages/SpendFallbackNotice';
 import { SpendSurfaceProvider } from '../SpendSurface';
 import { AiBalanceWidget } from '@/components/billing/AiBalanceWidget';
 import { useSpendContextStore } from '@/stores/useSpendContextStore';
@@ -293,5 +294,37 @@ describe('the refusal card and automation state', () => {
     render(<AutomationSpendLine creatorName="Dana Kim" walletLabel="Product wallet" ownerLeft />);
     expect(screen.getByTestId('automation-owner-left').textContent).toContain('Owner left');
     expect(screen.queryByTestId('automation-spends-as')).toBeNull();
+  });
+});
+
+describe('SPEND-3 (partial) someone else\'s shared conversation: the sender\'s own source, with no choice to store', () => {
+  const inShared = (children: React.ReactNode) => render(
+    <SpendSurfaceProvider conversationId="c1" driveId="d-product" isGlobal={false}>{children}</SpendSurfaceProvider>,
+  );
+  const shared = (resolved: SurfaceDecision): ConversationSpend => ({ ...conversation([product, seat, own], resolved), canChoose: false });
+
+  it('the strip and the notice under a reply name the source without offering a change', () => {
+    spendState.spend = shared(spends(product));
+    inShared(<><ComposerSpendStrip conversationId="c1" driveId="d-product" isGlobal={false} hasMessages={false} /><SpendFallbackNotice data={{ from: 'drive_wallet', to: 'own_credits' }} /></>);
+    expect(screen.getByTestId('composer-spend-strip').textContent).toBe('Spending from Product wallet · 192 credits left');
+    expect(screen.getByText(/^Used your own credits/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('the refusal card says what happened and offers nothing that would be refused', () => {
+    spendState.spend = shared({ kind: 'refuse', source: 'drive_wallet', reason: 'source_empty', options: [] });
+    inShared(<SpendRefusalCard refusal={{ source: 'drive_wallet', reason: 'source_empty', options: ['seat_allowance', 'own_credits'] }} />);
+    expect(screen.getByText(/^Product wallet is empty for/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText(/another source/)).toBeNull();
+  });
+
+  it('the header\'s sources are read only, and say why', () => {
+    useSpendContextStore.getState().register('focused', { conversationId: 'c1', driveId: 'd-product', isGlobal: false });
+    spendState.spend = shared(spends(product));
+    render(<AiBalanceWidget />);
+    fireEvent.click(screen.getByTestId('spend-source-chip'));
+    expect(screen.getByText(/shared conversation spend from your default source/)).toBeTruthy();
+    for (const row of screen.getAllByRole('radio')) expect(row.hasAttribute('disabled')).toBe(true);
   });
 });

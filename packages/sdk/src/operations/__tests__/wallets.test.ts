@@ -145,6 +145,8 @@ describe('wallets.getConversationSource', () => {
 
   it('X-1 (partial) accepts each kind of resolved decision', () => {
     expect(parse(getConversationSpendSource, conversationBody)).toEqual(conversationBody);
+    const shared = { ...conversationBody, chosenWalletId: null, canChoose: false };
+    expect(parse(getConversationSpendSource, shared)).toEqual(shared);
     const refuse = {
       ...conversationBody,
       driveId: null,

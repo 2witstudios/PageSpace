@@ -21,6 +21,8 @@ interface SpendSourcePopoverProps {
   onOpenChange: (open: boolean) => void;
   /** Absent where there is no conversation to switch (inside a drive with none in view): the list is read only. */
   onChoose?: (walletId: string) => Promise<void>;
+  /** Someone else's conversation, shared with this person: read only, and says so. */
+  isShared?: boolean;
 }
 
 /**
@@ -30,7 +32,7 @@ interface SpendSourcePopoverProps {
  * popover). Switching here changes the source of the conversation the chip shows — the
  * surface the person last focused, by its explicit id — and it persists for it.
  */
-export function SpendSourcePopover({ chip, options, selectedWalletId, driveName, open, onOpenChange, onChoose }: SpendSourcePopoverProps) {
+export function SpendSourcePopover({ chip, options, selectedWalletId, driveName, open, onOpenChange, onChoose, isShared = false }: SpendSourcePopoverProps) {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
@@ -59,6 +61,7 @@ export function SpendSourcePopover({ chip, options, selectedWalletId, driveName,
           selectedWalletId={selectedWalletId}
           driveName={driveName}
           onChoose={onChoose}
+          isShared={isShared}
           onDone={() => onOpenChange(false)}
         />
       </PopoverContent>
@@ -72,12 +75,14 @@ export interface SpendSourceOptionsPanelProps {
   driveName: string | null;
   /** Absent: read only — no conversation is in view, and a source is chosen per conversation (SPEND-3). */
   onChoose?: (walletId: string) => Promise<void>;
+  /** Someone else's conversation, shared with this person: read only, and says so. */
+  isShared?: boolean;
   /** Called after a successful switch, or when the person follows the wallets link. */
   onDone: () => void;
 }
 
 /** The popover's body: one row per source the person may pick, with who funds it and what is left. */
-export function SpendSourceOptionsPanel({ options, selectedWalletId, driveName, onChoose, onDone }: SpendSourceOptionsPanelProps) {
+export function SpendSourceOptionsPanel({ options, selectedWalletId, driveName, onChoose, isShared = false, onDone }: SpendSourceOptionsPanelProps) {
   const [pending, setPending] = useState<string | null>(null);
 
   const choose = async (walletId: string) => {
@@ -100,7 +105,9 @@ export function SpendSourceOptionsPanel({ options, selectedWalletId, driveName, 
         <p className="text-xs text-muted-foreground">
           {onChoose
             ? <>Your AI usage{driveName ? ` in ${driveName}` : ''} for this conversation. Applies to chat, agents you talk to here, and pages you ask AI to edit.</>
-            : <>What a new conversation{driveName ? ` in ${driveName}` : ''} spends from. Open a conversation to switch its source.</>}
+            : isShared
+              ? <>Your messages in this shared conversation spend from your default source{driveName ? ` in ${driveName}` : ''}.</>
+              : <>What a new conversation{driveName ? ` in ${driveName}` : ''} spends from. Open a conversation to switch its source.</>}
         </p>
       </div>
       <div role="radiogroup" aria-label="Spending source" className="flex flex-col gap-2 p-3">

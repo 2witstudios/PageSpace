@@ -24,7 +24,7 @@ export function HeaderSpendSource({ agentId, conversationId }: { agentId: string
   const [pinned, setPinned] = useState<SpendContext | null>(null);
   const [open, setOpen] = useState(false);
   const target = pinned ?? active ?? fallback;
-  const { spend: conversation, isMissingDraft, choose } = useConversationSpend(target?.conversationId ?? null, { driveId: target?.driveId ?? null, isGlobal: target?.isGlobal ?? false });
+  const { spend: conversation, isMissingDraft, canChoose, choose } = useConversationSpend(target?.conversationId ?? null, { driveId: target?.driveId ?? null, isGlobal: target?.isGlobal ?? false });
   const preview = !target?.conversationId || (isMissingDraft && !conversation);
   const { spend: drive } = useDriveSpend(preview ? target?.driveId ?? null : null);
   const spend = preview ? drive : conversation;
@@ -36,5 +36,5 @@ export function HeaderSpendSource({ agentId, conversationId }: { agentId: string
   const pinnedStillMounted = pinned === null || entries.some(entry => entry.conversationId === pinned.conversationId) || fallback?.conversationId === pinned.conversationId;
   useEffect(() => { if (!pinnedStillMounted) { setOpen(false); setPinned(null); } }, [pinnedStillMounted]);
   if (!spend || !chip) return null;
-  return <RetainedSurface fill={false}><SpendSourcePopover chip={chip} options={spend.options} selectedWalletId={selected?.walletId ?? null} driveName={spend.options.find(option => option.driveName)?.driveName ?? null} open={open} onOpenChange={next => { setOpen(next); setPinned(next && target?.conversationId ? target as SpendContext : null); }} onChoose={!preview && target?.conversationId ? choose : undefined} /></RetainedSurface>;
+  return <RetainedSurface fill={false}><SpendSourcePopover chip={chip} options={spend.options} selectedWalletId={selected?.walletId ?? null} driveName={spend.options.find(option => option.driveName)?.driveName ?? null} open={open} onOpenChange={next => { setOpen(next); setPinned(next && target?.conversationId ? target as SpendContext : null); }} onChoose={!preview && canChoose && target?.conversationId ? choose : undefined} isShared={!preview && !canChoose} /></RetainedSurface>;
 }

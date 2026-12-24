@@ -52,6 +52,8 @@ import {
 } from '../drive-wallet-service';
 import { encodeAutomationRef } from '../../billing/automation-attribution';
 import { formatCreditCount } from '../../billing/money-model';
+import { canConsumeAI } from '../../billing/credit-gate';
+import { conversationSpend } from '../../billing/spend-target';
 import { credentialActor, automationActor, inDrives } from '../../permissions/access-actor';
 
 const accountActor = (userId: string) => credentialActor(userId, { authenticatedAtMs: Date.now(), assurance: 'user_verified_passkey' });
@@ -555,6 +557,45 @@ describe('drive-wallet service (real Postgres)', () => {
     expect(await getConversationSpend(accountActor(world.ids.marcus), lenasConv.id)).toMatchObject({ ok: false, status: 404 });
     expect(await setConversationSpend(accountActor(world.ids.marcus), lenasConv.id, null, 'session')).toMatchObject({ ok: false, status: 404 });
   });
+  it('SPEND-2 (partial) SPEND-3 (partial) someone a page conversation is shared with reads the source the gate spends for THEM, and nothing of the owner\'s choice', async () => {
+    if (!world) return;
+    const page = await factories.createPage(world.productId, { title: 'Shared agent', type: 'AI_CHAT' });
+    const [conv] = await db.insert(conversations).values({ userId: world.ids.lena, type: 'page', contextId: page.id, isShared: true, updatedAt: new Date() }).returning();
+    const [lenaWallet] = await db.insert(wallets).values({ userId: world.ids.lena }).returning();
+    await db.update(conversations).set({ chosenWalletId: lenaWallet.id }).where(eq(conversations.id, conv.id));
+
+    const read = await getConversationSpend(accountActor(world.ids.marcus), conv.id);
+    expect(read).toMatchObject({ ok: true, driveId: world.productId, chosenWalletId: null, canChoose: false, resolved: { kind: 'spend' } });
+    if (!read.ok || read.resolved.kind !== 'spend') throw new Error('expected a source');
+    expect(JSON.stringify(read)).not.toContain(lenaWallet.id);
+    expect(read.options.map((o) => o.source)).toEqual(['drive_wallet', 'seat_allowance', 'own_credits']);
+
+    const gate = await canConsumeAI(world.ids.marcus, 'free', { spend: conversationSpend(world.productId, conv.id) });
+    expect(gate).toMatchObject({ allowed: true, spendSource: read.resolved.source, walletId: read.resolved.walletId });
+
+    // The owner still reads and holds their own choice; the member cannot store one.
+    expect(await getConversationSpend(accountActor(world.ids.lena), conv.id)).toMatchObject({ ok: true, chosenWalletId: lenaWallet.id, canChoose: true });
+    expect(await setConversationSpend(accountActor(world.ids.marcus), conv.id, null, 'session')).toMatchObject({ ok: false, status: 404 });
+    expect((await db.select().from(conversations).where(eq(conversations.id, conv.id)))[0].chosenWalletId).toBe(lenaWallet.id);
+  });
+
+  it('SPEND-3 (partial) a conversation not shared, deleted, not on a page, or on a page the person cannot open stays 404', async () => {
+    if (!world) return;
+    const page = await factories.createPage(world.productId, { title: 'Agent', type: 'AI_CHAT' });
+    const onPage = { userId: world.ids.lena, type: 'page', contextId: page.id, updatedAt: new Date() };
+    const rows = await db.insert(conversations).values([
+      { ...onPage, isShared: false },
+      { ...onPage, isShared: true, isActive: false },
+      { ...onPage, isShared: true, type: 'global', contextId: null },
+      { ...onPage, isShared: true, type: 'drive', contextId: world.productId },
+    ]).returning();
+    for (const row of rows) {
+      expect(await getConversationSpend(accountActor(world.ids.marcus), row.id), row.type).toMatchObject({ ok: false, status: 404 });
+    }
+    const [shared] = await db.insert(conversations).values({ ...onPage, isShared: true }).returning();
+    expect(await getConversationSpend(accountActor(world.ids.outsider), shared.id)).toMatchObject({ ok: false, status: 404 });
+  });
+
   it('SPEND-7 (partial) SPEND-3 (partial) a page conversation\'s options come from its page\'s drive; a global one offers own credits unless a drive is named, and a drive the person cannot open is refused', async () => {
     if (!world) return;
     const page = await factories.createPage(world.productId, { title: 'Roadmap', type: 'AI_CHAT' });
