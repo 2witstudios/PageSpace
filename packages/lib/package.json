@@ -1891,6 +1891,11 @@
       "import": "./dist/services/agent-workspaces/shell-types.js",
       "require": "./dist/services/agent-workspaces/shell-types.js"
     },
+    "./services/sandbox/compute-usage-reconcile": {
+      "types": "./dist/services/sandbox/compute-usage-reconcile.d.ts",
+      "import": "./dist/services/sandbox/compute-usage-reconcile.js",
+      "require": "./dist/services/sandbox/compute-usage-reconcile.js"
+    },
     "./services/sandbox/sprite-orphan-reconcile": {
       "types": "./dist/services/sandbox/sprite-orphan-reconcile.d.ts",
       "import": "./dist/services/sandbox/sprite-orphan-reconcile.js",
