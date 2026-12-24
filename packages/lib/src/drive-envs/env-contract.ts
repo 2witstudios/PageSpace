@@ -438,11 +438,6 @@ export interface ReachableEnvironment {
   readonly substrate: 'sprite' | 'local';
 }
 
-export interface AssistantDefaultRecoveryMetadata {
-  reason: typeof ASSISTANT_DEFAULT_UNAVAILABLE;
-  recovery: AssistantEnvironmentRecovery;
-}
-
 /** What a tool's error adds when the conversation's own environment is unavailable. */
 export interface UnavailableEnvironmentDetails {
   reason?: string;

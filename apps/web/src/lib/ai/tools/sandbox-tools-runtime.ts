@@ -59,7 +59,7 @@ import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-
 import { isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 import { computeTierForDrive, isFreeHomeComputeEnabled, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { isHomeEnvOfDrive, resolveHomeEnvId, type HomeEnvRef } from '@pagespace/lib/services/drive-envs/home-env';
-import { createSandboxTools, environmentRefusal, type EnvironmentRefusal, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
+import { createSandboxTools, type EnvironmentRefusal, type ListReachableEnvironments, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from './sandbox-tools';
 import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel, type SessionEnvironment } from '@pagespace/lib/services/sandbox/environment-directory';
 import type { SandboxActorContext, SandboxEnvironmentTarget } from '@pagespace/lib/services/sandbox/tool-runners';
@@ -905,17 +905,6 @@ const resolveTarget: ResolveEnvironmentTarget = async ({ ctx, actor, environment
     },
   };
 };
-
-/** Git and copy use the conversation's machine and the same payer as addressed tools. */
-export async function resolveOwnSandboxContext(
-  ctx: SandboxActorContext,
-  actor: AccessActor,
-): ReturnType<ResolveSandboxContext> {
-  const resolved = await productionResolveEnvironmentTarget({ ctx, actor, environmentId: ctx.conversationId });
-  if (!resolved.ok) return environmentRefusal(resolved, ctx.conversationId);
-  const { driveId, ownerId, tenantId, tier, homeEnvId } = resolved.payer;
-  return { ...ctx, driveId, ownerId, tenantId, tier, homeEnvId, environment: resolved.target };
-}
 
 /** Discovery uses the same eligibility rules as an operation. */
 export const productionSandboxDiscoveryGate: SandboxGate = async (ctx, actor) => {

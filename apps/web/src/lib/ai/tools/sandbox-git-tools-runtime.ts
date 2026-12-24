@@ -16,11 +16,15 @@ import type { GitSandboxRunDeps } from '@pagespace/lib/services/sandbox/git-tool
 import {
   buildRealSandboxRunDeps,
   resolveSandboxActorContext,
+  productionResolveEnvironmentTarget,
   productionSandboxGate,
-  resolveOwnSandboxContext,
 } from './sandbox-tools-runtime';
 import { createSandboxGitTools } from './sandbox-git-tools';
-import { toolActor } from './actor-permissions';
+import type { SandboxGate } from './sandbox-tools';
+import { gateSandboxToolCall } from '@pagespace/lib/services/sandbox/tool-gate';
+import { conversationMayReachPersistentEnvironments } from '@pagespace/lib/env-bridge/decide-env-reach';
+import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 function buildGitSandboxRunDeps(actor: AccessActor): GitSandboxRunDeps {
@@ -33,16 +37,41 @@ function buildGitSandboxRunDeps(actor: AccessActor): GitSandboxRunDeps {
   };
 }
 
+/**
+ * May this caller use the API-only GitHub tools here? Every check the sandbox gate makes about the PERSON, the agent,
+ * the drive and its organization, and the drives they keep the assistant out of (which the environment resolver
+ * checks for the other tools). It asks nothing about a machine: not which one, whether it is up, or whether it is busy.
+ */
+export const productionGitHubApiGate: SandboxGate = async (ctx, actor) => {
+  if (actor.userId !== ctx.userId) return { ok: false, reason: 'error', error: 'GitHub access could not be authorized.' };
+  if (ctx.driveId && conversationMayReachPersistentEnvironments(ctx.conversationKind ?? 'page')) {
+    const excluded = await imagoExcludedDriveIds(actor.userId, [ctx.driveId]);
+    if (excluded.has(ctx.driveId)) {
+      return { ok: false, reason: 'no_drive_access', error: 'The person keeps their assistant out of the drive this conversation works in.' };
+    }
+  }
+  const decision = await gateSandboxToolCall({
+    actor,
+    machineless: true,
+    driveId: ctx.driveId,
+    ownerId: ctx.ownerId,
+    tenantId: ctx.tenantId,
+    requestOrigin: ctx.requestOrigin,
+    agentPageId: ctx.agentPageId,
+    tier: ctx.tier,
+  });
+  if (!decision.ok) {
+    loggers.ai.warn('GitHub API tool denied', { reason: decision.reason, conversationId: ctx.conversationId, turnId: ctx.turnId });
+  }
+  return decision;
+};
+
 export function buildGitSandboxTools(): Record<string, Tool> {
   return createSandboxGitTools({
     gitRunDeps: buildGitSandboxRunDeps,
-    // The git toolkit is deliberately NOT addressed: it works on the
-    // conversation's own sandbox, so it says that explicitly rather than
-    // relying on a fallback — `acquireSandbox` has none (leaf C).
-    resolveContext: async (context) => {
-      const ctx = await resolveSandboxActorContext(context);
-      return 'error' in ctx || !context ? ctx : resolveOwnSandboxContext(ctx, toolActor(context));
-    },
+    resolveContext: resolveSandboxActorContext,
+    resolveEnvironment: productionResolveEnvironmentTarget,
     gate: productionSandboxGate,
+    gateApi: productionGitHubApiGate,
   });
 }

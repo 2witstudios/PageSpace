@@ -1,7 +1,7 @@
 import { describe, test } from 'vitest';
 import { assert } from '@/test/riteway';
 import { SANDBOX_GIT_TOOL_ROWS } from '../../tools/registry';
-import type { GitToolRow } from '../../tools/types';
+import type { GitToolRow, MachineToolRow } from '../../tools/types';
 
 // Every row's validator is a new pure precondition wired into both the schema
 // and execute. This exercises BOTH outcomes of each validated row so no
@@ -11,6 +11,12 @@ import type { GitToolRow } from '../../tools/types';
 function rowFor(key: string): GitToolRow {
   const row = SANDBOX_GIT_TOOL_ROWS.find((r) => r.key === key);
   if (!row) throw new Error(`missing row ${key}`);
+  return row;
+}
+
+function machineRowFor(key: string): MachineToolRow {
+  const row = rowFor(key);
+  if (row.exec === 'api') throw new Error(`${key} is API-only`);
   return row;
 }
 
@@ -33,14 +39,14 @@ const VALIDATED: Array<{ key: string; pass: unknown; fail: unknown }> = [
   { key: 'git_config', pass: { key: 'user.name', value: 'Bot' }, fail: { key: '--unset', value: 'x' } },
   { key: 'git_diff', pass: { base: 'origin/main', head: 'HEAD' }, fail: { base: '--output=/tmp/x' } },
   { key: 'gh_pr_create', pass: { title: 't', body: 'b' }, fail: { title: '', body: 'b' } },
-  { key: 'gh_pr_review_comment', pass: { number: 1, body: 'b', path: 'a.ts', commit_id: 'abc' }, fail: { number: 1, body: '' } },
-  { key: 'gh_pr_comment', pass: { number: 1, body: 'b' }, fail: { number: 1, body: '' } },
-  { key: 'gh_pr_edit', pass: { number: 1, title: 't' }, fail: { number: 1 } },
+  { key: 'gh_pr_review_comment', pass: { repo: 'o/r', number: 1, body: 'b', path: 'a.ts', commit_id: 'abc' }, fail: { repo: 'o/r', number: 1, body: '' } },
+  { key: 'gh_pr_comment', pass: { repo: 'o/r', number: 1, body: 'b' }, fail: { repo: 'o/r', number: 1, body: '' } },
+  { key: 'gh_pr_edit', pass: { repo: 'o/r', number: 1, title: 't' }, fail: { repo: 'o/r', number: 1 } },
   { key: 'gh_pr_thread_resolve', pass: { thread_id: 'x' }, fail: { thread_id: '' } },
-  { key: 'gh_workflow_run', pass: { workflow: 'ci.yml', ref: 'main' }, fail: { workflow: '--x', ref: 'main' } },
-  { key: 'gh_issue_create', pass: { title: 't', body: 'b' }, fail: { title: '', body: 'b' } },
-  { key: 'gh_issue_comment', pass: { number: 1, body: 'b' }, fail: { number: 1, body: '' } },
-  { key: 'gh_issue_edit', pass: { number: 1, title: 't' }, fail: { number: 1 } },
+  { key: 'gh_workflow_run', pass: { repo: 'o/r', workflow: 'ci.yml', ref: 'main' }, fail: { repo: 'o/r', workflow: '--x', ref: 'main' } },
+  { key: 'gh_issue_create', pass: { repo: 'o/r', title: 't', body: 'b' }, fail: { repo: 'o/r', title: '', body: 'b' } },
+  { key: 'gh_issue_comment', pass: { repo: 'o/r', number: 1, body: 'b' }, fail: { repo: 'o/r', number: 1, body: '' } },
+  { key: 'gh_issue_edit', pass: { repo: 'o/r', number: 1, title: 't' }, fail: { repo: 'o/r', number: 1 } },
   { key: 'gh_repo_view', pass: { repo: 'o/r' }, fail: { repo: '--help' } },
   { key: 'gh_repo_list', pass: { owner: 'acme' }, fail: { owner: '--limit=9' } },
   { key: 'gh_repo_fork', pass: { repo: 'o/r' }, fail: { repo: '--clone' } },
@@ -64,9 +70,6 @@ describe('row validators — both outcomes', () => {
 describe('row validators — extra branches', () => {
   test('git_show with no ref passes (undefined short-circuit)', () => {
     assert({ given: 'git_show with no ref', should: 'pass validate', actual: rowFor('git_show').validate!({}).ok, expected: true });
-  });
-  test('gh_repo_view with no repo passes (undefined short-circuit)', () => {
-    assert({ given: 'gh_repo_view with no repo', should: 'pass validate', actual: rowFor('gh_repo_view').validate!({}).ok, expected: true });
   });
   test('gh_repo_list with no owner passes (undefined short-circuit)', () => {
     assert({ given: 'gh_repo_list with no owner', should: 'pass validate', actual: rowFor('gh_repo_list').validate!({}).ok, expected: true });
@@ -96,13 +99,13 @@ describe('row validators — extra branches', () => {
     assert({ given: 'gh_repo_fork, no repo', should: 'fail validate', actual: rowFor('gh_repo_fork').validate!({ repo: '' }).ok, expected: false });
   });
   test('gh_workflow_run missing ref fails', () => {
-    assert({ given: 'gh_workflow_run, no ref', should: 'fail validate', actual: rowFor('gh_workflow_run').validate!({ workflow: 'ci.yml', ref: '' }).ok, expected: false });
+    assert({ given: 'gh_workflow_run, no ref', should: 'fail validate', actual: rowFor('gh_workflow_run').validate!({ repo: 'o/r', workflow: 'ci.yml', ref: '' }).ok, expected: false });
   });
   test('gh_workflow_run bad input name fails', () => {
-    assert({ given: 'gh_workflow_run, bad input key', should: 'fail validate', actual: rowFor('gh_workflow_run').validate!({ workflow: 'ci.yml', ref: 'main', inputs: { 'a=b': 'x' } }).ok, expected: false });
+    assert({ given: 'gh_workflow_run, bad input key', should: 'fail validate', actual: rowFor('gh_workflow_run').validate!({ repo: 'o/r', workflow: 'ci.yml', ref: 'main', inputs: { 'a=b': 'x' } }).ok, expected: false });
   });
   test('gh_repo_create missing visibility fails (defense-in-depth)', () => {
-    assert({ given: 'gh_repo_create with a valid name but no visibility', should: 'fail validate rather than fall through to --public', actual: rowFor('gh_repo_create').validate!({ name: 'tool' }).ok, expected: false });
+    assert({ given: 'gh_repo_create with a valid name but no visibility', should: 'fail validate rather than pick one', actual: rowFor('gh_repo_create').validate!({ name: 'tool' }).ok, expected: false });
   });
   test('gh_repo_create invalid name fails before the visibility check', () => {
     assert({ given: 'gh_repo_create with a flag-like name', should: 'fail validate on the name', actual: rowFor('gh_repo_create').validate!({ name: '--x', visibility: 'private' }).ok, expected: false });
@@ -117,16 +120,16 @@ describe('row validators — extra branches', () => {
     assert({ given: 'git_branch list with a flag-like name', should: 'pass validate (name unused in list)', actual: rowFor('git_branch').validate!({ action: 'list', name: '--x' }).ok, expected: true });
   });
   test('gh_pr_review_comment reply (in_reply_to) needs no path/commit_id', () => {
-    assert({ given: 'a reply with only in_reply_to + body', should: 'pass validate', actual: rowFor('gh_pr_review_comment').validate!({ number: 1, body: 'b', in_reply_to: 9 }).ok, expected: true });
+    assert({ given: 'a reply with only in_reply_to + body', should: 'pass validate', actual: rowFor('gh_pr_review_comment').validate!({ repo: 'o/r', number: 1, body: 'b', in_reply_to: 9 }).ok, expected: true });
   });
   test('gh_pr_review_comment non-reply without path fails', () => {
-    assert({ given: 'a non-reply comment with no path', should: 'fail validate — not a valid shape', actual: rowFor('gh_pr_review_comment').validate!({ number: 1, body: 'b' }).ok, expected: false });
+    assert({ given: 'a non-reply comment with no path', should: 'fail validate — not a valid shape', actual: rowFor('gh_pr_review_comment').validate!({ repo: 'o/r', number: 1, body: 'b' }).ok, expected: false });
   });
   test('gh_pr_review_comment non-reply with path but no commit_id fails', () => {
-    assert({ given: 'a file-attached comment missing commit_id', should: 'fail validate', actual: rowFor('gh_pr_review_comment').validate!({ number: 1, body: 'b', path: 'a.ts' }).ok, expected: false });
+    assert({ given: 'a file-attached comment missing commit_id', should: 'fail validate', actual: rowFor('gh_pr_review_comment').validate!({ repo: 'o/r', number: 1, body: 'b', path: 'a.ts' }).ok, expected: false });
   });
   test('gh_pr_review_comment empty body fails before the shape checks', () => {
-    assert({ given: 'an empty body', should: 'fail on the body check', actual: rowFor('gh_pr_review_comment').validate!({ number: 1, body: '', path: 'a.ts', commit_id: 'c' }).ok, expected: false });
+    assert({ given: 'an empty body', should: 'fail on the body check', actual: rowFor('gh_pr_review_comment').validate!({ repo: 'o/r', number: 1, body: '', path: 'a.ts', commit_id: 'c' }).ok, expected: false });
   });
   // git_push: remote and branch are bare argv positionals after `-u origin`, so a
   // flag-shaped value (`--force`, `--mirror`) would be parsed as a push option and
@@ -185,7 +188,7 @@ describe('at-least-one-field validators — each operand', () => {
     { add_reviewers: ['x'] },
   ]) {
     test(`gh_pr_edit passes with only ${Object.keys(field)[0]}`, () => {
-      assert({ given: `only ${Object.keys(field)[0]}`, should: 'pass validate', actual: prEdit.validate!({ number: 1, ...field }).ok, expected: true });
+      assert({ given: `only ${Object.keys(field)[0]}`, should: 'pass validate', actual: prEdit.validate!({ repo: 'o/r', number: 1, ...field }).ok, expected: true });
     });
   }
   const issueEdit = rowFor('gh_issue_edit');
@@ -197,12 +200,12 @@ describe('at-least-one-field validators — each operand', () => {
     { remove_assignees: ['x'] },
   ]) {
     test(`gh_issue_edit passes with only ${Object.keys(field)[0]}`, () => {
-      assert({ given: `only ${Object.keys(field)[0]}`, should: 'pass validate', actual: issueEdit.validate!({ number: 1, ...field }).ok, expected: true });
+      assert({ given: `only ${Object.keys(field)[0]}`, should: 'pass validate', actual: issueEdit.validate!({ repo: 'o/r', number: 1, ...field }).ok, expected: true });
     });
   }
 });
 
-// A representative valid input for every row, so buildArgs is invoked once per
+// A representative valid input for every working-tree row, so buildArgs is invoked once per
 // tool — covers the argv wrappers the sampled call-shape suite doesn't reach.
 const BUILD_INPUTS: Record<string, unknown> = {
   git_clone: { repo_url: 'https://x/r.git', depth: 1 },
@@ -227,44 +230,13 @@ const BUILD_INPUTS: Record<string, unknown> = {
   git_pull: { remote: 'up', branch: 'main', rebase: true },
   git_push: { branch: 'f', force: true, set_upstream: false },
   gh_pr_create: { title: 't', body: 'b', base: 'main', head: 'f', draft: true, labels: ['x'] },
-  gh_pr_list: { state: 'merged', limit: 5 },
-  gh_pr_view: { number: 1 },
-  gh_pr_diff: { number: 1 },
-  gh_pr_checks: { number: 1 },
-  gh_pr_merge: { number: 1, strategy: 'squash' },
   gh_pr_checkout: { number: 1 },
-  gh_pr_review: { number: 1, action: 'approve', body: 'ok' },
-  gh_pr_review_comment: { number: 1, body: 'b', path: 'a', line: 1, side: 'RIGHT', commit_id: 'c', start_line: 1, start_side: 'RIGHT', in_reply_to: 2, subject_type: 'file' },
-  gh_pr_comment: { number: 1, body: 'b' },
-  gh_pr_edit: { number: 1, title: 't', body: 'b', base: 'main', add_labels: ['x'], remove_labels: ['y'], add_reviewers: ['z'] },
-  gh_pr_update_branch: { number: 1 },
-  gh_pr_thread_list: { owner: 'o', repo: 'r', number: 1 },
-  gh_pr_thread_resolve: { thread_id: 't' },
-  gh_pr_close: { number: 1, comment: 'c' },
-  gh_pr_reopen: { number: 1 },
-  gh_pr_ready: { number: 1 },
-  gh_run_list: { branch: 'b', limit: 5, status: 'completed', event: 'push' },
-  gh_run_view: { runId: 1, log: true },
-  gh_run_rerun: { runId: 1, failed_only: true },
-  gh_workflow_list: { limit: 5 },
-  gh_workflow_run: { workflow: 'ci.yml', ref: 'main', inputs: { env: 'staging' } },
-  gh_issue_create: { title: 't', body: 'b', labels: ['x'] },
-  gh_issue_list: { state: 'all', limit: 5 },
-  gh_issue_view: { number: 1 },
-  gh_issue_comment: { number: 1, body: 'b' },
-  gh_issue_edit: { number: 1, title: 't', body: 'b', add_labels: ['x'], remove_labels: ['y'], add_assignees: ['z'], remove_assignees: ['w'] },
-  gh_issue_close: { number: 1, comment: 'c', reason: 'not_planned' },
-  gh_issue_reopen: { number: 1 },
-  gh_repo_view: { repo: 'o/r' },
-  gh_repo_list: { owner: 'acme', limit: 5 },
-  gh_repo_fork: { repo: 'o/r' },
-  gh_repo_create: { name: 'tool', visibility: 'private', description: 'd' },
-  gh_search: { type: 'code', query: 'q', limit: 5 },
-  gh_label_list: { repo: 'o/r', limit: 5 },
 };
 
-describe('every row buildArgs yields string[] args for a valid input', () => {
-  for (const row of SANDBOX_GIT_TOOL_ROWS) {
+const MACHINE_ROWS = SANDBOX_GIT_TOOL_ROWS.filter((row): row is MachineToolRow => row.exec !== 'api');
+
+describe('every working-tree row buildArgs yields string[] args for a valid input', () => {
+  for (const row of MACHINE_ROWS) {
     test(`${row.key} buildArgs`, () => {
       const built = row.buildArgs(BUILD_INPUTS[row.key]);
       const ok = 'args' in built && Array.isArray(built.args) && built.args.every((a) => typeof a === 'string');
@@ -275,15 +247,28 @@ describe('every row buildArgs yields string[] args for a valid input', () => {
 
 describe('row buildArgs — clone/init path resolution', () => {
   test('git_clone resolves an explicit path', () => {
-    const built = rowFor('git_clone').buildArgs({ repo_url: 'https://x/r.git', path: 'repo' });
+    const built = machineRowFor('git_clone').buildArgs({ repo_url: 'https://x/r.git', path: 'repo' });
     assert({ given: 'a clone path', should: 'produce string[] args', actual: 'args' in built && built.args.includes('/workspace/repo'), expected: true });
   });
   test('git_clone denies a path that escapes root', () => {
-    const built = rowFor('git_clone').buildArgs({ repo_url: 'https://x/r.git', path: '../../escape' });
+    const built = machineRowFor('git_clone').buildArgs({ repo_url: 'https://x/r.git', path: '../../escape' });
     assert({ given: 'an escaping clone path', should: 'return a path_escape denial', actual: 'error' in built && built.reason === 'path_escape', expected: true });
   });
   test('git_init denies a path that escapes root', () => {
-    const built = rowFor('git_init').buildArgs({ path: '/etc/foo' });
+    const built = machineRowFor('git_init').buildArgs({ path: '/etc/foo' });
     assert({ given: 'an escaping init path', should: 'return a path_escape denial', actual: 'error' in built && built.reason === 'path_escape', expected: true });
   });
+});
+
+describe('every API row that names a repository checks it', () => {
+  // The review-thread tools take owner and repo as GraphQL variables, never as a path.
+  const rows = SANDBOX_GIT_TOOL_ROWS.filter((row) => row.exec === 'api' && 'repo' in row.schema.shape && row.key !== 'gh_pr_thread_list');
+  test('covers the repository tools', () => {
+    assert({ given: 'the API rows', should: 'include 28 that take repo', actual: rows.length, expected: 28 });
+  });
+  for (const row of rows) {
+    test(`${row.key} refuses a repo that would change the path`, () => {
+      assert({ given: 'repo "o/.."', should: 'fail validate', actual: row.validate?.({ repo: 'o/..' }).ok, expected: false });
+    });
+  }
 });
