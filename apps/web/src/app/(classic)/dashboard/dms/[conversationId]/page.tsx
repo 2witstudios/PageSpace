@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback, Fragment } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { useDraft } from '@/hooks/useDraft';
+import { mayKeepFor } from '@/lib/auth/current-person';
 import { buildDraftKey } from '@/lib/draft/draft';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
@@ -510,6 +511,8 @@ export default function InboxDMPage() {
       toast.error('Failed to send message');
       console.error('Error sending message:', error);
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      // Someone else's field now.
+      if (!mayKeepFor(user.id)) return;
       setInputValue(content);
       // Put the files back too — the composer cleared them on send, and they
       // would otherwise have to be picked and re-uploaded.

@@ -66,6 +66,17 @@ describe('when a session ends', () => {
     expect(stored()).not.toContain('Plans');
   });
 
+  it('should leave the stored lists of someone another browser tab signed in since, and still empty its own memory', () => {
+    useAuthStore.getState().setUser({ id: 'u1', name: 'First', email: null });
+    useDriveStore.setState({ drives: DRIVES, currentDriveId: 'd1', lastFetched: 1 });
+    localStorage.setItem('ps-last-user-id', 'u2');
+    const theirs = ['drive-storage', 'favorites-storage', 'pagespace:sidebar:selectedAgentData'];
+    for (const key of theirs) localStorage.setItem(key, `of the second: ${key}`);
+    endSession();
+    expect(theirs.map((key) => localStorage.getItem(key))).toEqual(theirs.map((key) => `of the second: ${key}`));
+    expect(useDriveStore.getState()).toMatchObject({ drives: [], currentDriveId: null });
+  });
+
   it('should remove the stored lists of a store this page never loaded', () => {
     for (const key of ['drive-storage', 'favorites-storage', 'pagespace:sidebar:selectedAgentData']) localStorage.setItem(key, 'Plans');
     localStorage.setItem('unrelated', 'keep');
@@ -464,6 +475,10 @@ describe('when a different person signs in to the same page', () => {
     // It may pass, so nothing is reset yet.
     expect(localStorage.getItem('imago:tabs:d2')).toBe('the second person');
     store.getState().endSession();
+    // The second person goes on using it in the other tab.
+    expect(localStorage.getItem('imago:tabs:d2')).toBe('the second person');
+    expect(localStorage.getItem('ps-last-user-id')).toBe('u2');
+    store.getState().setUser({ id: 'u1', name: 'First', email: null });
     expect(localStorage.getItem('imago:tabs:d2')).toBeNull();
     expect(localStorage.getItem('ps-last-user-id')).toBe('u1');
   });

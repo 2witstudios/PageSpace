@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { namedPersonId, onPersonNamed, rememberPageViewer } from '@/lib/auth/session-end';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { SignInAgain } from './sign-in-again';
 
 const reloadPage = () => window.location.reload();
 
@@ -50,6 +51,8 @@ export function ReloadForNewPerson({ viewerId, reload = reloadPage, children }: 
 }) {
   // The first one: a refresh of the layout can name the new person while the page still holds what the first one typed.
   const [loadedFor] = useState(viewerId);
+  const [isSomeoneElses, setIsSomeoneElses] = useState(false);
+  const isReloading = useRef(false);
   useEffect(() => {
     rememberPageViewer(loadedFor, useAuthStore.getState().user?.id ?? null);
     // Compared with whom the page is for, not with whom the browser remembers: that can be the new person already.
@@ -57,13 +60,19 @@ export function ReloadForNewPerson({ viewerId, reload = reloadPage, children }: 
       // The stores are told first, then the person is written: load the page once that is done.
       queueMicrotask(() => {
         const named = namedPersonId();
-        if (!named) return;
+        if (!named || isReloading.current) return;
+        setIsSomeoneElses(false);
         if (named === loadedFor) forgetReload();
-        else if (mayReload(loadedFor, named)) reload();
+        else if (mayReload(loadedFor, named)) {
+          isReloading.current = true;
+          reload();
+        }
+        // It was loaded for the first person again: their page is not shown to the one signed in.
+        else setIsSomeoneElses(true);
       });
     };
     compare();
     return onPersonNamed(compare);
   }, [loadedFor, reload]);
-  return <PageViewer.Provider value={loadedFor}>{children}</PageViewer.Provider>;
+  return <PageViewer.Provider value={loadedFor}>{isSomeoneElses ? <SignInAgain /> : children}</PageViewer.Provider>;
 }

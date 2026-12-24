@@ -10,7 +10,7 @@
 // CSRF), rolls back if the server refuses after all, and the tree is then
 // revalidated from the server either way.
 
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR, { useSWRConfig, type KeyedMutator } from 'swr';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { ApiError } from '@/imago/api/errors';
@@ -103,16 +103,22 @@ export const usePageTrail = (pageId: string | null) => {
 
 /**
  * A task's description, read once: the editor owns it after that, so a
- * revalidation never replaces what is being typed.
+ * revalidation never replaces what is being typed. `isReadAnew` asks the
+ * server first, even when it was read before.
  */
-export const usePageContent = (pageId: string) => {
+export const usePageContent = (pageId: string, { isReadAnew = false }: { readonly isReadAnew?: boolean } = {}) => {
   const client = useApiClient();
-  const { data, error } = useSWR(
+  const { data, error, mutate } = useSWR(
     ['imago:page-content', pageId] as const,
     ([, id]) => fetchPageContent(client, id),
     { revalidateOnFocus: false, revalidateOnReconnect: false, revalidateIfStale: false },
   );
-  return { content: data, error: error as unknown };
+  const [hasReadAnew, setHasReadAnew] = useState(false);
+  useEffect(() => {
+    if (isReadAnew) void mutate().finally(() => setHasReadAnew(true));
+  }, [isReadAnew, mutate]);
+  const isKnown = !isReadAnew || (hasReadAnew && error === undefined);
+  return { content: isKnown ? data : undefined, error: error as unknown };
 };
 
 /** A list's own statuses, read without GET /tasks' lazy writes. */

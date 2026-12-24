@@ -164,3 +164,7 @@ export function planConflictResolution(
 export function canScheduleSave(input: { hasPendingConflict: boolean }): boolean {
   return !input.hasPendingConflict;
 }
+
+/** Said instead of saving: the page's requests would go out as the person signed in now. */
+export const SOMEONE_ELSE_SIGNED_IN =
+  'Someone else is signed in to this browser now, so your changes are not saved. Copy anything you want to keep.';

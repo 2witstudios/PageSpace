@@ -15,6 +15,8 @@
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".eslintrc*", "eslint.config.*"]
     },
+    "@pagespace/android#lint": { "dependsOn": [] },
+    "@pagespace/ios#lint": { "dependsOn": [] },
     "db:generate": {
       "cache": false,
       "inputs": ["src/schema/**", "drizzle.config.ts"]
@@ -41,11 +43,15 @@
       "inputs": ["$TURBO_DEFAULT$", "vitest.config.*", "src/**/*.test.{ts,tsx}"],
       "cache": false
     },
+    "@pagespace/android#test": { "dependsOn": [] },
+    "@pagespace/ios#test": { "dependsOn": [] },
     "test:coverage": {
       "dependsOn": ["^build"],
       "cache": false,
       "outputs": ["coverage/**", "test-results/**"]
     },
+    "@pagespace/android#test:coverage": { "dependsOn": [] },
+    "@pagespace/ios#test:coverage": { "dependsOn": [] },
     "package": {
       "cache": false,
       "dependsOn": ["build"],

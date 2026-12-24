@@ -42,11 +42,10 @@ describe('@pagespace/lib typesVersions', () => {
     expect(imported.filter((subpath) => !typesVersions[subpath])).toEqual([]);
   });
 
-  it('given the agent-signup billing subpaths, should map each to the .d.ts its exports entry names', () => {
+  it('given the agent-signup billing subpaths, should map each to the .d.ts beside the file its exports entry names', () => {
     for (const subpath of COMMONJS_READY) {
-      const exported = pkg.exports[`./${subpath}`] as { types: string } | undefined;
-      expect(exported?.types).toBe(`./dist/${subpath}.d.ts`);
-      expect(typesVersions[subpath]).toEqual([exported?.types]);
+      expect(pkg.exports[`./${subpath}`]).toBe(`./dist/${subpath}.js`);
+      expect(typesVersions[subpath]).toEqual([`./dist/${subpath}.d.ts`]);
     }
   });
 });

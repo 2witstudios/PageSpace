@@ -185,6 +185,7 @@ vi.mock(
 );
 
 // ── Module under test (import after mocks) ────────────────────────────
+import { useAuthStore } from '@/stores/useAuthStore';
 import InboxDMPage from '../page';
 
 const sampleAttachment: FileAttachment = {
@@ -243,6 +244,18 @@ describe('InboxDMPage — attachments', () => {
     });
     // And a nonce, so the echo retires exactly this row.
     expect(typeof (call[1] as { clientNonce?: unknown }).clientNonce).toBe('string');
+  });
+
+  it.each([['its writer', 'user-me', 'failed text'], ['someone else', 'user-next', '']])('failedSend_whenThePageShows %s_leavesTheRightText', async (_who, shown, text) => {
+    mockPost.mockImplementationOnce(async () => {
+      useAuthStore.setState({ user: { id: shown, name: shown, email: null } });
+      throw new Error('offline');
+    });
+    await act(async () => { render(<InboxDMPage />); });
+    act(() => lastChannelInputPropsRef.current!.onChange('failed text'));
+    await act(async () => { fireEvent.click(screen.getByTestId('send-text-only')); });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(lastChannelInputPropsRef.current!.value).toBe(text);
   });
 
   it('sendWithoutAttachment_postsBodyOmitsFileFields', async () => {
