@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 // else: every access decision it makes is a pure function's, and the rows it
 // lists are already filtered by the store.
 import { createSandboxTools, ADDRESSED_SANDBOX_TOOL_NAMES, LIST_ENVIRONMENTS_TOOL_NAME, SANDBOX_CORE_TOOL_NAMES, type ResolveEnvironmentTarget, type ResolveSandboxContext, type SandboxGate } from '../sandbox-tools';
+import { createExecuteTool } from '../execute-tool';
 import { dispatchRealtimeToolCall } from '@/lib/ai/realtime/tool-dispatch';
 import type { SandboxRunDeps, SandboxActorContext } from '@pagespace/lib/services/sandbox/tool-runners';
 import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
@@ -249,6 +250,46 @@ describe('createSandboxTools', () => {
     const result = await exec(tools.readFile, { environmentId: CONVERSATION_ID, path: 'a.txt' }, {});
     expect(result).toMatchObject({ success: true, path: 'a.txt', content: 'data' });
     expect(seenReads).toEqual([{ path: '/workspace/a.txt' }]);
+  });
+
+  describe('readFile: images', () => {
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFElEQVR4nGM8ISfHAAZMEIqBgQEAEy4BCM4gtFgAAAAASUVORK5CYII=', 'base64');
+    const imageTools = (readFileToBuffer: () => Promise<Buffer> = async () => PNG) => {
+      const runDeps = fakeRunDeps();
+      const connected = runDeps.reconnect;
+      runDeps.reconnect = async (...args) => ({ ...(await connected(...args))!, readFileToBuffer });
+      return createSandboxTools({ gateDiscovery: okGate, resolveEnvironment: ownSandbox, listEnvironments: noEnvironments, runDeps: () => runDeps, resolveContext: okResolve, gate: okGate });
+    };
+    const capabilities = (over: object) => ({ modelCapabilities: { hasVision: true, hasPdfInput: false, hasToolResultMedia: true, hasTools: true, model: 'm', provider: 'p', ...over } });
+
+    it('gives a vision model an image part, and names the environment it came from', async () => {
+      const { readFile } = imageTools();
+      const output = await exec(readFile, { environmentId: OTHER_ID, path: 'shot.png' }, capabilities({}));
+      expect(output).toMatchObject({ type: 'sandbox_image', environment: { id: OTHER_ID } });
+      const sent = await readFile.toModelOutput!({ toolCallId: 't', input: {}, output } as never);
+      expect(sent).toMatchObject({ type: 'content', value: [{ type: 'text' }, { type: 'image-data', data: PNG.toString('base64'), mediaType: 'image/png' }] });
+    });
+
+    it('gives a vision model an image part through execute_tool too', async () => {
+      const execute = createExecuteTool({ readFile: imageTools().readFile });
+      const output = await exec(execute, { tool_name: 'readFile', parameters: { path: 'shot.png' } }, capabilities({}));
+      expect(await execute.toModelOutput!({ toolCallId: 't', input: {}, output } as never)).toMatchObject({ type: 'content', value: [{ type: 'text' }, { type: 'image-data' }] });
+    });
+
+    it.each([
+      ['has no vision', capabilities({ hasVision: false }), /cannot see images/],
+      ['has a provider without images in tool results', capabilities({ hasToolResultMedia: false }), /provider/],
+      ['is not known', {}, /cannot see images/],
+    ])('gives a model that %s a short message and no bytes', async (_label, context, message) => {
+      const output = await exec(imageTools().readFile, { path: 'shot.png' }, context);
+      expect(output).toMatchObject({ success: true, imageOmitted: true, message: expect.stringMatching(message) });
+      expect(JSON.stringify(output)).not.toContain(PNG.toString('base64'));
+    });
+
+    it('on a computer set to Ask me, still asks its owner', async () => {
+      const { readFile } = imageTools(async () => { throw new LocalEnvGrantDeniedError('env-1', 'ask_pending:ch_1'); });
+      expect(await exec(readFile, { path: 'shot.png' }, capabilities({}))).toMatchObject({ success: false, reason: 'local_approval_required', challengeId: 'ch_1' });
+    });
   });
 
   it('readFile: given the gate denies, should not read', async () => {

@@ -15,6 +15,7 @@
  */
 
 import { convertToModelMessages, type UIMessage, type ToolSet, type ModelMessage } from 'ai';
+import { describeApprovedReads } from '@/lib/ai/core/sandbox-file-output';
 import { sanitizeMessagesForModel } from '@/lib/ai/core/message-utils';
 import {
   prepareConversationContext,
@@ -257,7 +258,7 @@ export async function finishModelRequest(params: FinishRequestParams): Promise<F
   // v6: convertToModelMessages is async. A stored assistant row whose parts are all UI-only
   // (a turn that failed before writing anything keeps just its data-turn-error part) converts
   // to an empty assistant message, which providers refuse — drop it rather than fail the turn.
-  const tailModelMessages = withoutEmptyAssistantMessages(await convertToModelMessages(toConvert, { tools }));
+  const tailModelMessages = withoutEmptyAssistantMessages(await convertToModelMessages(describeApprovedReads(toConvert as UIMessage[], tools), { tools }));
   const modelMessages: ModelMessage[] = prepared.summaryText
     ? [{ role: 'user' as const, content: prepared.summaryText }, ...tailModelMessages]
     : tailModelMessages;

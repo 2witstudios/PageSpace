@@ -3,6 +3,7 @@ import {
   getContextWindowSize,
 } from '../monitoring/ai-context-calculator';
 import { capToolOutput } from './tool-output-cap';
+import { APPROVED_IMAGE_SHOWN_NOTE, describeApprovedRead, isShowableApprovedImage } from '../env-bridge/approved-read';
 
 export interface CompactionMessagePart {
   type: string;
@@ -247,6 +248,11 @@ const TOOL_RESULT_MAX_CHARS = 8000;
  * messages with 40k-token tool results each). Any JSON output is capped —
  * string or object — by `capToolOutput`; media bytes are left to
  * budgetToolResultMedia.
+ *
+ * One exception: an image the owner of a connected computer just approved. The
+ * turn resumes with that answer as the LAST message, and half an image is no
+ * image, so it stays whole there (the approval wire bounds it at 200k base64
+ * characters). On every later turn an approved read is described, not carried.
  */
 function isToolOutputPartForCap(part: CompactionMessagePart): boolean {
   if (part.type === 'tool-result') return true;
@@ -267,17 +273,19 @@ export function capToolResultSize(
   messages: CompactionMessage[],
   maxChars = TOOL_RESULT_MAX_CHARS,
 ): CompactionMessage[] {
-  return messages.map((msg) => {
+  return messages.map((msg, index) => {
     if (!msg.parts) return msg;
+    const isLast = index === messages.length - 1;
     let didCap = false;
     const parts = msg.parts.map((part) => {
       if (!isToolOutputPartForCap(part)) return part;
       // Canonical format: `result` field; SDK UIMessage format: `output` field
-      const value = 'result' in part ? part.result : part.output;
+      const stored = 'result' in part ? part.result : part.output;
+      const value = isLast ? stored : describeApprovedRead(stored, APPROVED_IMAGE_SHOWN_NOTE);
       // Strings AND objects: an object output (read_page, sandbox runs) used
       // to pass through whole. Media bytes are left to budgetToolResultMedia.
       const capped = capToolOutput(value, maxChars);
-      if (capped === value) return part;
+      if (capped === stored || (isLast && isShowableApprovedImage(stored))) return part;
       didCap = true;
       return 'result' in part ? { ...part, result: capped } : { ...part, output: capped };
     });
