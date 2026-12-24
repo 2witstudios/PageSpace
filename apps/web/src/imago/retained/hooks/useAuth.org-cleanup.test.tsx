@@ -15,7 +15,7 @@ vi.mock('./useTokenRefresh', () => ({ useTokenRefresh: () => ({ refreshToken: vi
 vi.mock('@/lib/auth/auth-fetch', () => ({ post: mocks.post, clearSessionCache: vi.fn() }));
 vi.mock('@/lib/auth/platform-storage', () => ({ getPlatformStorage: () => ({ platform: 'web', getStoredSession: async () => null }) }));
 vi.mock('@/lib/capacitor-bridge', () => ({ hasNativeCapability: () => false }));
-vi.mock('@/imago/retained/lib/analytics', () => ({ getOrCreateDeviceId: vi.fn(), getDeviceName: vi.fn() }));
+vi.mock('@/lib/analytics', () => ({ getOrCreateDeviceId: vi.fn(), getDeviceName: vi.fn() }));
 vi.mock('@/stores/useTabsStore', () => ({ useTabsStore: { setState: vi.fn() } }));
 vi.mock('@/hooks/useDrive', () => ({ useDriveStore: { getState: () => ({ reset: mocks.reset }) } }));
 vi.mock('@/imago/retained/stores/useHotkeyStore', () => ({ useHotkeyStore: { getState: () => ({ reset: mocks.reset }) } }));

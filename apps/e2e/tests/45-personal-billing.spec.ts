@@ -63,12 +63,6 @@ const fakeStripe = (request: APIRequestContext, port: string | undefined, path: 
     headers: { authorization: 'Bearer sk_test_pagespace_e2e' },
   });
 
-async function signInForBilling(page: Page, buyer: ImagoUser, path: string) {
-  await signIn(page, buyer, path);
-  const consent = page.getByRole('button', { name: 'Reject optional', exact: true });
-  if (await consent.isVisible()) await consent.click();
-}
-
 function assertLocalBilling(baseURL: string | undefined) {
   const hostname = baseURL && new URL(baseURL).hostname;
   expect(['localhost', '127.0.0.1', '[::1]'].includes(hostname ?? ''), 'billing tests require a local application').toBe(true);
@@ -105,7 +99,7 @@ for (const { name, verified } of [
     body: stripeBrowserScript,
   }));
 
-  await signInForBilling(page, buyer, planPath);
+  await signIn(page, buyer, planPath);
   expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'free' });
 
   let signInRedirects = 0;
@@ -266,7 +260,7 @@ for (const { bought, custom } of [{ bought: 'extra credits', custom: true }, { b
 test(`Imago buys ${bought} and credits the wallet once payment clears`, async ({ baseURL, buyer, eventIds, page, request }) => {
   test.setTimeout(90_000);
   const stripePort = assertLocalBilling(baseURL);
-  await signInForBilling(page, buyer, usagePath);
+  await signIn(page, buyer, usagePath);
   const topupBalance = async () => (await getBalance(buyer.id))?.topupRemainingCents ?? 0;
   const before = await topupBalance();
   const paidCents = custom ? centsFromDollars(12) : creditPackPriceCents(pack);
@@ -334,7 +328,7 @@ test(`Imago buys ${bought} and credits the wallet once payment clears`, async ({
 test('Imago shows failed and unverified Stripe returns without claiming payment success', async ({ baseURL, buyer, page }) => {
   test.setTimeout(60_000);
   assertLocalBilling(baseURL);
-  await signInForBilling(page, buyer, planPath);
+  await signIn(page, buyer, planPath);
   const providerPage = 'https://hooks.stripe.com/e2e/return-state';
   await page.route(providerPage, route => route.fulfill({
     contentType: 'text/html', body: '<h1>Test Stripe return</h1>',
@@ -382,7 +376,7 @@ test('Imago opens the card form in a document that allows Stripe frames, when th
         isolation.push(response.headers()['cross-origin-embedder-policy']);
       }
     });
-    await signInForBilling(page, buyer, imagoAccountPath());
+    await signIn(page, buyer, imagoAccountPath());
     await hydrated(page);
     await page.getByRole('link', { name: /^Plan/ }).first().click();
     await page.waitForURL(pathnameIs(imagoAccountPath('plan')));

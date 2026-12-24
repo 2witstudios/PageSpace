@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { seedUser, type SeededUser } from '../support/db';
+import { consentCookie } from '../fixtures/consent.fixture';
 import { deleteUsers, imagoHomePath, imagoPath, pathnameIs } from '../fixtures/imago.fixture';
 
 /**
@@ -115,7 +116,7 @@ test.describe('imago under next dev in a browser', () => {
     test.setTimeout(120_000);
     // Its own context: the suite's storageState belongs to the proxy origin's user.
     const context = await browser.newContext({ storageState: undefined });
-    await context.addCookies([{ name: 'session', value: user.sessionToken, url: DEV_URL }]);
+    await context.addCookies([{ name: 'session', value: user.sessionToken, url: DEV_URL }, consentCookie(new URL(DEV_URL))]);
     const page = await context.newPage();
     const evalBlocked: string[] = [];
     page.on('pageerror', (error) => {

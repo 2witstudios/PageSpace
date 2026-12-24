@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 const mocks = vi.hoisted(() => ({
   auth: { user: null as { id: string } | null, isLoading: false, isAuthenticated: false },
   observer: vi.fn(),
 }));
+const native = vi.hoisted(() => ({ app: false }));
+vi.mock('@/lib/capacitor-bridge', async (original) => ({ ...(await original<object>()), isCapacitorApp: () => native.app }));
 const { passthrough, nothing } = vi.hoisted(() => ({
   passthrough: ({ children }: { children?: ReactNode }) => children,
   nothing: () => null,
@@ -35,6 +37,7 @@ vi.mock('@/imago/ui/frame/notification-toasts/notification-toasts', () => ({ Not
 
 vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
 
+import { useConsentStore } from '@/stores/useConsentStore';
 import { RetainedProvider } from './retained-provider';
 
 const lastObserverArg = () => mocks.observer.mock.calls.at(-1)?.[0];
@@ -67,5 +70,64 @@ describe('RetainedProvider: App Store transaction observer', () => {
       actual: lastObserverArg(),
       expected: false,
     });
+  });
+});
+
+describe('RetainedProvider: cookie banner', () => {
+  const banner = () => screen.queryByRole('dialog', { name: 'Cookie consent' });
+
+  beforeEach(() => {
+    cleanup();
+    native.app = false;
+    document.cookie = 'ps_consent=; Max-Age=0; Path=/';
+    mocks.auth = { user: { id: 'u1' }, isLoading: false, isAuthenticated: true };
+  });
+
+  test('no choice made yet', () => {
+    render(<RetainedProvider>child</RetainedProvider>);
+
+    assert({
+      given: 'a person who has not chosen',
+      should: "ask, inside the element that carries the retained styles and theme, with analytics still off",
+      actual: [banner()?.closest('#retained-portals') !== null, useConsentStore.getState().state.categories.analytics],
+      expected: [true, false],
+    });
+  });
+
+  test.each([
+    ['Accept all', true],
+    ['Reject optional', false],
+  ])('%s', (button, analytics) => {
+    const first = render(<RetainedProvider>child</RetainedProvider>);
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    const afterClick = banner();
+    first.unmount();
+    render(<RetainedProvider>child</RetainedProvider>);
+
+    assert({
+      given: `a click on ${button}`,
+      should: 'close the banner, record the choice and not ask on the next load',
+      actual: [afterClick, useConsentStore.getState().state.categories.analytics, banner()],
+      expected: [null, analytics, null],
+    });
+  });
+
+  test('the choice saved in Privacy settings', () => {
+    render(<RetainedProvider>child</RetainedProvider>);
+    act(() => useConsentStore.getState().saveCustom({ analytics: false, preferences: true }));
+
+    assert({
+      given: 'a choice saved on another screen while the banner is open',
+      should: 'close the banner',
+      actual: banner(),
+      expected: null,
+    });
+  });
+
+  test('the native app', () => {
+    native.app = true;
+    render(<RetainedProvider>child</RetainedProvider>);
+
+    assert({ given: 'the iPhone or Android app', should: 'never ask', actual: banner(), expected: null });
   });
 });

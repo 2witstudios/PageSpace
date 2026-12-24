@@ -1,0 +1,1 @@
+- **Imago asks about cookies.** In the browser, Imago shows the same cookie banner the sign-in page has until you choose. Until you allow analytics, PageSpace's own usage tracking sends nothing, as before. The iPhone and Android apps never show it.

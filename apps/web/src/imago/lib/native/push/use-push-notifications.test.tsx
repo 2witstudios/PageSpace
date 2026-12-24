@@ -29,7 +29,7 @@ vi.mock('@capacitor/push-notifications', () => ({
 
 vi.mock('@/lib/auth/auth-fetch', () => ({ post: mockPost, del: mockDel }));
 
-vi.mock('@/imago/retained/lib/analytics', () => ({
+vi.mock('@/lib/analytics', () => ({
   getOrCreateDeviceId: () => 'device-abc',
   getDeviceName: () => 'Pixel 8',
 }));
