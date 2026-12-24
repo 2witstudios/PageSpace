@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { readSpendFallbackHeaders, type SpendFallbackNotice } from '@pagespace/lib/billing/spend-fallback';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useStreamingRegistration } from '@/lib/ai/shared';
+import { isAIErrorCause, type AIErrorCause } from '@/lib/ai/shared/aiErrorCause';
+import { toErrorCause } from '@/lib/ai/shared/toErrorCause';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 
 /**
@@ -31,6 +33,8 @@ export interface SideQuestionState {
   text: string;
   loading: boolean;
   error: string | null;
+  /** Why the server refused it, as a chat turn's error is typed; null for any other failure. */
+  refusal: AIErrorCause | null;
   /** SPEND-4: the drive's rule moved this answer to another source (the X-Spend-Fallback-* headers). */
   spendFallback: SpendFallbackNotice | null;
 }
@@ -95,7 +99,7 @@ export function useSideQuestion(conversationId: string) {
     // queued decoder chunk or completion from the first must not append into
     // (or clear the loading state of) the replacement card.
     const isCurrent = () => controller.current === request.controller;
-    setState({ requestId: request.requestId, question, text: '', loading: true, error: null, spendFallback: null });
+    setState({ requestId: request.requestId, question, text: '', loading: true, error: null, refusal: null, spendFallback: null });
     try {
       // fetchWithAuth (not raw fetch) so the session CSRF token is injected —
       // the route requires CSRF for POST and a bare request would always 403.
@@ -105,7 +109,12 @@ export function useSideQuestion(conversationId: string) {
         body: JSON.stringify(request.body),
         signal: request.controller.signal,
       });
-      if (!response.ok || !response.body) throw new Error('Side question failed');
+      if (!response.ok) {
+        // As a typed message says it: which source was refused, why, and what else can pay.
+        const refusal = toErrorCause(response.status, await response.json().catch(() => null));
+        throw new Error('Side question failed', refusal.code === 'unknown' ? undefined : { cause: refusal });
+      }
+      if (!response.body) throw new Error('Side question failed');
       const spendFallback = response.headers ? readSpendFallbackHeaders(response.headers) : null;
       if (spendFallback) {
         setState((current) => (current && current.requestId === request.requestId ? { ...current, spendFallback } : current));
@@ -126,7 +135,7 @@ export function useSideQuestion(conversationId: string) {
       if (request.controller.signal.aborted || !isCurrent()) return;
       setState((current) =>
         current && current.requestId === request.requestId
-          ? { ...current, loading: false, error: error instanceof Error ? error.message : 'Side question failed' }
+          ? { ...current, loading: false, error: error instanceof Error ? error.message : 'Side question failed', refusal: error instanceof Error && isAIErrorCause(error.cause) ? error.cause : null }
           : current,
       );
     }

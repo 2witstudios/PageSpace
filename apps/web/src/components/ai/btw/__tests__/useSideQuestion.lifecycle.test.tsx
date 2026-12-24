@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { useSideQuestion } from '../useSideQuestion';
+import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
+import { useSideQuestion as useClassic } from '../useSideQuestion';
+import { useSideQuestion as useImago } from '@/imago/retained/components/ai/btw/useSideQuestion';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: fetchMock }));
@@ -8,6 +10,7 @@ vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: fetchMock }));
 // The registration only mirrors streaming state into the editing store —
 // irrelevant to the conversation-switch teardown under test here.
 vi.mock('@/lib/ai/shared', () => ({ useStreamingRegistration: vi.fn() }));
+vi.mock('@/imago/retained/lib/ai/shared', () => ({ useStreamingRegistration: vi.fn() }));
 
 const streamResponse = (chunks: string[]) => {
   let i = 0;
@@ -30,7 +33,7 @@ const streamResponse = (chunks: string[]) => {
  * from the previous conversation — completed or aborted mid-"Thinking…" —
  * must never survive into the next conversation.
  */
-describe('useSideQuestion — conversation switch teardown', () => {
+describe.each([['classic', useClassic], ['Imago', useImago]])('useSideQuestion in %s — conversation switch teardown', (_name, useSideQuestion) => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -39,9 +42,13 @@ describe('useSideQuestion — conversation switch teardown', () => {
     let answered: (value: unknown) => void = () => {};
     fetchMock.mockImplementation(() => new Promise((resolve) => { answered = resolve; }));
     const place = { routeType: 'drive', driveId: 'd1' } as const;
-    const { result, rerender } = renderHook(() => useSideQuestion('conv-1'));
-    act(() => { void result.current.ask('Why?', place); });
-    rerender();
+    // As the composer does: it asks from wherever it is when the question is sent.
+    const { result, rerender } = renderHook(({ at }: { at: ContextRef }) => {
+      const { ask, state } = useSideQuestion('conv-1');
+      return { state, send: () => ask('Why?', at) };
+    }, { initialProps: { at: place as ContextRef } });
+    act(() => { void result.current.send(); });
+    rerender({ at: { routeType: 'drive', driveId: 'd2' } });
     await act(async () => answered(streamResponse(['Because.'])));
     await waitFor(() => expect(result.current.state?.text).toBe('Because.'));
     expect(fetchMock).toHaveBeenCalledOnce();
