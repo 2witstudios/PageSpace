@@ -1140,13 +1140,17 @@ function provisionFailureMessage(failure: Extract<Awaited<ReturnType<typeof prov
   return local ? DENIAL_MESSAGES[local] : `Could not provision ${place} (${failure.detail ?? failure.reason}).`;
 }
 
+function isOwnActiveWorkspace(row: { ownerId: string; endedAt: Date | null }, userId: string): boolean {
+  return row.endedAt === null && row.ownerId === userId;
+}
+
 const ensureEnvironmentWorkspace: SessionToolsDeps['ensureEnvironmentWorkspace'] = async (context, target) => {
   const actor = toolActor(context);
   // A conversation already running in this environment keeps its shell in its
   // own workspace, where the person is looking. Otherwise: the SAME
   // find-or-spawn `bash` runs through, so both land in one workspace.
   const own = context.conversationId ? await findSessionForConversation(context.conversationId) : null;
-  const isCallerWorkspace = own !== null && own.endedAt === null && own.envId === target.id && own.ownerId === actor.userId;
+  const isCallerWorkspace = own !== null && own.envId === target.id && isOwnActiveWorkspace(own, actor.userId);
   let row = own;
   if (!isCallerWorkspace) {
     const ensured = await ensureEnvironmentSession({ actor, envId: target.id, driveId: target.substrate === 'local' ? null : target.driveId });
@@ -1167,7 +1171,7 @@ const ensureEnvironmentWorkspace: SessionToolsDeps['ensureEnvironmentWorkspace']
 /** The actor's own active workspace on an environment, resolved again on every call; null for anything else. */
 const findShellEnvironment: SessionToolsDeps['findShellEnvironment'] = async (context, workspaceId) => {
   const row = await findSessionRecord(workspaceId);
-  if (!row?.envId || row.endedAt !== null || row.ownerId !== context.userId) return null;
+  if (!row?.envId || !isOwnActiveWorkspace(row, context.userId)) return null;
   const ctx = await resolveSandboxActorContext(context);
   if ('error' in ctx) return null;
   const resolved = await resolveNamedEnvironment(ctx, context, row.envId);
