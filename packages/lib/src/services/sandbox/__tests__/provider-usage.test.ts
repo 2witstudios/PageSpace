@@ -63,6 +63,11 @@ describe('fetchProviderUsage', () => {
     });
   });
 
+  it('reports an incomplete record with nothing in it as unavailable, and a complete one as no usage', async () => {
+    expect(await read(answer({ partial: true, usage: [] }))).toEqual({ outcome: 'unavailable', status: 200 });
+    expect(await read(answer({ partial: false, usage: [] }))).toEqual({ outcome: 'ok', partial: false, machines: [] });
+  });
+
   it('reports a network failure as unavailable', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => {
       throw new Error('socket closed');
