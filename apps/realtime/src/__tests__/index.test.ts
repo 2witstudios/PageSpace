@@ -293,6 +293,7 @@ vi.mock('../dev-preview/detection-registry', () => ({
 }));
 vi.mock('../dev-preview/preview-runtime', () => ({
   buildRealtimePreviewAccessDeps: vi.fn(),
+  checkRealtimePreviewPayer: vi.fn(),
   resolveHolderSandboxId: vi.fn(),
   createConnectScopedSandboxHost: vi.fn(),
   getRealtimePreviewCookieKey: vi.fn(() => Buffer.alloc(0)),

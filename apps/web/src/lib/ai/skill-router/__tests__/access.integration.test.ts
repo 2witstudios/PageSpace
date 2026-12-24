@@ -24,10 +24,10 @@ let orgDriveId: string;
 
 const reaches = (contentDriveIds: string[] = [], agentPageId?: string) =>
   hasModelRestrictingOrg({ userId: personId, agentPageId, contentDriveIds });
-const orgEvent = async () => {
+const orgEvent = async (createdById = orgOwnerId) => {
   const [event] = await db
     .insert(calendarEvents)
-    .values({ driveId: orgDriveId, createdById: orgOwnerId, title: 'Planning', startAt: new Date(), endAt: new Date() })
+    .values({ driveId: orgDriveId, createdById, title: 'Planning', startAt: new Date(), endAt: new Date() })
     .returning();
   return event.id;
 };
@@ -57,6 +57,7 @@ const REACH: [string, () => Promise<unknown>][] = [
   ['they are a guest in one of its drives', () => factories.createDriveMember(orgDriveId, personId)],
   ['one of its pages was shared with them', async () => factories.createPagePermission((await factories.createPage(orgDriveId)).id, personId)],
   ['they own one of its drives', () => db.update(drives).set({ ownerId: personId }).where(eq(drives.id, orgDriveId))],
+  ['they made an event in one of its drives', () => orgEvent(personId)],
   ['they attend an event of one of its drives', async () => db.insert(eventAttendees).values({ eventId: await orgEvent(), userId: personId })],
   ['an event of one of its drives is shared into a drive of theirs', async () =>
     db.insert(calendarEventDrives).values({ eventId: await orgEvent(), driveId: (await factories.createDrive(personId)).id })],

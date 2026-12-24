@@ -7,6 +7,7 @@ import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { modelProviderFromFamily, validateExplicitAgentModelChoice } from '@/lib/ai/core/model-choices';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { filterToolsForMcpScope } from '@/lib/ai/core/tool-filtering';
+import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { describeAgentToolSurface, formatConfigSurfaceNotes, toolSurfaceEcho } from '@/lib/ai/core/agent-tool-surface';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -160,7 +161,9 @@ export async function PUT(
     if (Array.isArray(requestedEnabledTools.sanitized) && requestedEnabledTools.sanitized.length > 0) {
       const availableToolNames = Object.keys(filterToolsForMcpScope(pageSpaceTools, mcpScoped));
       const invalidTools = requestedEnabledTools.sanitized.filter(
+        // A saved tool (`tool__<name>`) the agent already has may stay.
         (toolName: string) => !availableToolNames.includes(toolName)
+          && !(isCallableToolKey(toolName) && persistedEnabledTools.sanitized?.includes(toolName))
       );
       if (invalidTools.length > 0) {
         return NextResponse.json(

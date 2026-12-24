@@ -18,9 +18,27 @@ import {
 } from '../core/agent-tool-surface';
 import { validateAgentModelSelection } from '../core/ai-providers-config';
 import { applyPageMutation } from '@/services/api/page-mutation-service';
+import { callableToolKey, isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { MAX_PINNED_SKILLS, parseSkillSettingsUpdate } from '@pagespace/lib/commands/skill-access';
 
 const agentLogger = loggers.ai.child({ module: 'agent-tools' });
+
+/**
+ * The saved tools (`tool__<name>`) among `names` that this person can call in the
+ * agent's drive. They live in the database, not the registry, and are what lets an
+ * agent with an allowlist be given a tool someone built for it.
+ */
+async function reachableSavedTools(
+  names: readonly string[],
+  context: ToolExecutionContext,
+  driveId: string,
+): Promise<ReadonlySet<string>> {
+  if (!names.some(isCallableToolKey)) return new Set();
+  // Lazily, as every turn does: the runtime binds the database.
+  const { loadCallableToolsForTurn } = await import('./callable-tool-tools-runtime');
+  const tools = await loadCallableToolsForTurn(toolActor(context), driveId);
+  return new Set(tools.map((saved) => callableToolKey(saved.name)));
+}
 
 export const agentTools = {
   /**
@@ -82,7 +100,8 @@ export const agentTools = {
         if (enabledTools && enabledTools.length > 0) {
           const toolContext = context as ToolExecutionContext;
           const registered = filterToolsForMcpScope(pageSpaceTools, isMcpScoped(toolContext));
-          const invalidTools = enabledTools.filter(toolName => !Object.hasOwn(registered, toolName));
+          const savedTools = await reachableSavedTools(enabledTools, toolContext, agent.driveId);
+          const invalidTools = enabledTools.filter(toolName => !Object.hasOwn(registered, toolName) && !savedTools.has(toolName));
           if (invalidTools.length > 0) {
             const available = Object.keys(filterToolsForPresentation(registered, toolContext.presentationHost));
             throw new Error(`Invalid tools specified: ${invalidTools.join(', ')}. Available tools: ${available.join(', ')}`);

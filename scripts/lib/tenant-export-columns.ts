@@ -94,7 +94,7 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
       'stripeCustomerId', 'subscriptionTier', 'tosAcceptedAt',
       'failedLoginAttempts', 'lockedUntil', 'suspendedAt', 'suspendedReason',
       'timezone', 'timezoneSource', 'createdAt', 'updatedAt', 'starterSkillsInstalledAt',
-      'onboardingCompletedAt', 'switchNoticeDismissedAt', 'accountType',
+      'onboardingCompletedAt', 'onboardingConversationId', 'switchNoticeDismissedAt', 'accountType',
     ],
     // `accountType` MUST travel: a tenant arriving with it defaulted would turn
     // every agent into a `human` — eligible for the starter grant and for
@@ -103,6 +103,10 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
     // `onboardingCompletedAt` MUST travel for the same reason: a tenant arriving
     // with it cleared would show the first-run walkthrough to every migrated
     // user on their next login, as if the whole workspace were brand new.
+    //
+    // `onboardingConversationId` travels with it, so someone part-way through their
+    // first conversation returns to it. Conversations keep their ids in the bundle; an
+    // id whose conversation stayed behind reads as "not started" (onboarding-state.ts).
     //
     // `switchNoticeDismissedAt` MUST travel too: a tenant arriving with it cleared
     // would show the one-time "new PageSpace" card (IMX-1.8) again to everyone

@@ -51,6 +51,7 @@ function deps(over: Partial<PreviewUpgradeDeps> = {}) {
     resolveApex: () => APEX,
     cookieKey: () => KEY,
     resolveTarget: async () => forward,
+    checkPayer: async () => ({ ok: true }),
     tunnel: (input) => { tunnelled.push(input); },
     spritesToken: () => 'org-token',
     log: {
@@ -114,6 +115,23 @@ describe('buildPreviewUpgradeHandler', () => {
     expect(d.tunnelled).toHaveLength(1);
     // The cookie in this fixture expires 60s after the fixed clock.
     expect(d.tunnelled[0].maxLifetimeMs).toBe(60_000);
+  });
+
+  it('an open socket asks about the payer again: it goes on while covered or unknown, and ends when refused', async () => {
+    const checkPayer = vi.fn<PreviewUpgradeDeps['checkPayer']>(async () => ({ ok: true }));
+    const d = deps({ checkPayer });
+    const s = fakeSocket();
+    await buildPreviewUpgradeHandler(d.deps)(req({ cookie: cookieFor() }), s.socket, Buffer.alloc(0));
+    const { mayContinue, onClose } = d.tunnelled[0];
+    expect(await mayContinue?.()).toBe(true);
+    expect(checkPayer).toHaveBeenCalledWith({ driveId: 'd', ownerId: 'o', envId: null });
+    checkPayer.mockResolvedValueOnce({ ok: false, reason: 'error' });
+    expect(await mayContinue?.()).toBe(true);
+    checkPayer.mockResolvedValueOnce({ ok: false, reason: 'tier_ineligible' });
+    expect(await mayContinue?.()).toBe(false);
+
+    onClose?.({ outcome: 'established', upstreamStatus: 101, refusedWhileOpen: true, bytesToClient: 1, bytesToUpstream: 1, durationMs: 5 });
+    expect(d.logs.at(-1)).toMatchObject({ message: 'dev-preview.access', context: { reason: 'payer-ineligible' } });
   });
 
   it('refuses with the gate status when the gather refuses, and logs the refusal with attribution', async () => {

@@ -228,6 +228,13 @@
 # Dark until APP_HOSTING_ENABLED=true, when it reports `disabled` and reads nothing.
 */5 * * * * flock -n /run/reap-idle-apps.lock cron-curl GET __WEB_URL__/api/cron/reap-idle-apps >> /var/log/cron/reap-idle-apps.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/reap-idle-apps.log
 
+# Compute usage reconcile - Daily at 00:40 UTC
+# Sets the compute usage the Sprites platform recorded for the previous UTC day beside
+# the usage we recorded for it. Forty minutes in, because the platform publishes usage
+# about five minutes late. REPORT-ONLY: it logs the comparison and charges nobody.
+# Inert with no SPRITES_API_TOKEN.
+40 0 * * * flock -n /run/reconcile-compute-usage.lock cron-curl GET __WEB_URL__/api/cron/reconcile-compute-usage >> /var/log/cron/reconcile-compute-usage.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/reconcile-compute-usage.log
+
 # Published-app awake-seconds reconcile - Weekly on Mondays at 3:30am UTC
 # Compares the awake-seconds implied by our own mirrored start/stop boundaries
 # against Fly's managed Prometheus (fly_instance_up), which retains ~15 days. That

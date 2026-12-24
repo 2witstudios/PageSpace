@@ -1,0 +1,2 @@
+- An agent run set on a repeating calendar event keeps its setup when the event stops repeating after its first day and the agent has not run yet.
+- Saving a one-time calendar event whose agent has already run works again. Before, the save failed.

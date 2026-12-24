@@ -166,9 +166,14 @@ describe('GET /api/cron/scheduled-backups', () => {
       const schedule = makeSchedule({ frequency: 'daily' });
       mockLimit.mockResolvedValueOnce([schedule]).mockResolvedValue([]);
 
-      const before = Date.now();
-      await GET(req());
-      const after = Date.now();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const now = new Date('2026-11-18T12:00:00Z');
+      vi.setSystemTime(now);
+      try {
+        await GET(req());
+      } finally {
+        vi.useRealTimers();
+      }
 
       expect(mockSet).toHaveBeenCalledTimes(1);
       const setArg = (vi.mocked(mockSet).mock.calls as unknown[][])[0][0] as Record<string, unknown>;
@@ -177,22 +182,25 @@ describe('GET /api/cron/scheduled-backups', () => {
       expect(setArg.nextRunAt).toBeInstanceOf(Date);
 
       const nextRun = (setArg.nextRunAt as Date).getTime();
-      expect(nextRun).toBeGreaterThanOrEqual(before + 24 * 60 * 60 * 1000 - 1000);
-      expect(nextRun).toBeLessThanOrEqual(after + 24 * 60 * 60 * 1000 + 1000);
+      expect(nextRun - now.getTime()).toBe(24 * 60 * 60 * 1000);
     });
 
     it('advances nextRunAt by 7 days for weekly frequency', async () => {
       const schedule = makeSchedule({ frequency: 'weekly' });
       mockLimit.mockResolvedValueOnce([schedule]).mockResolvedValue([]);
 
-      const before = Date.now();
-      await GET(req());
-      const after = Date.now();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const now = new Date('2026-11-18T12:00:00Z');
+      vi.setSystemTime(now);
+      try {
+        await GET(req());
+      } finally {
+        vi.useRealTimers();
+      }
 
       const setArg = (vi.mocked(mockSet).mock.calls as unknown[][])[0][0] as Record<string, unknown>;
       const nextRun = (setArg.nextRunAt as Date).getTime();
-      expect(nextRun).toBeGreaterThanOrEqual(before + 7 * 24 * 60 * 60 * 1000 - 1000);
-      expect(nextRun).toBeLessThanOrEqual(after + 7 * 24 * 60 * 60 * 1000 + 1000);
+      expect(nextRun - now.getTime()).toBe(7 * 24 * 60 * 60 * 1000);
     });
 
     it('advances nextRunAt by ~1 month for monthly frequency', async () => {

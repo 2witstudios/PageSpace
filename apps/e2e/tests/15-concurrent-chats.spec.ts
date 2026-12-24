@@ -55,6 +55,14 @@ test('a second send while the first is still generating: both stream, and both r
   await choose('Second agent', 'First agent');
   await expect(column.getByText('first question')).toBeVisible();
   await expect(column.getByTestId('chat-stop')).toBeVisible();
+  await expectSameDocument(page);
+
+  // The page itself goes too: neither reply is stopped, and the new page picks the first one up.
+  await openDriveAgent(page, user.driveId, 'First agent');
+  await expect(column.getByText('first question')).toBeVisible();
+  await expect(column.getByTestId('chat-stop')).toBeVisible();
+  expect(await held()).toBe(2);
+  await markDocument(page);
 
   await releaseStreams(request);
   await expect.poll(() => mockStreams(request).then((streams) => streams.open), { timeout: 30_000 }).toBe(0);

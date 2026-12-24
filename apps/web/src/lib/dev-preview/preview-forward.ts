@@ -30,6 +30,7 @@ import {
   type HeaderMap,
   type PreviewProxyLimits,
 } from '@pagespace/lib/services/sandbox/preview/preview-proxy-policy';
+import { startPreviewRecheck } from '@pagespace/lib/services/sandbox/preview/preview-payer-gate';
 import { sanitizeUpstreamSetCookie } from '@pagespace/lib/services/sandbox/preview/preview-grant';
 
 export interface ForwardPreviewRequestInput {
@@ -39,6 +40,9 @@ export interface ForwardPreviewRequestInput {
   spriteUrl: string;
   token: string;
   appOrigin: string | null;
+  /** Asked on an interval while the response body is still streaming (a dev server's event stream stays open); `false` cuts it. */
+  mayContinue?: () => Promise<boolean>;
+  recheckEveryMs?: number;
   fetchImpl?: typeof fetch;
   limits?: Readonly<PreviewProxyLimits>;
 }
@@ -80,6 +84,8 @@ export async function forwardPreviewRequest({
   spriteUrl,
   token,
   appOrigin,
+  mayContinue,
+  recheckEveryMs,
   fetchImpl = fetch,
   limits = PREVIEW_PROXY_LIMITS,
 }: ForwardPreviewRequestInput): Promise<ForwardPreviewOutcome> {
@@ -157,10 +163,18 @@ export async function forwardPreviewRequest({
     ? null
     : upstreamBody.pipeThrough(boundedStream(limits.maxResponseBodyBytes, touch, () => controller.abort(new Error('response body limit'))));
 
+  const stopRecheck = streamed !== null && mayContinue !== undefined
+    ? startPreviewRecheck({ mayContinue, onRefused: () => controller.abort(new Error('preview no longer available')), everyMs: recheckEveryMs })
+    : undefined;
   // The idle timer dies with the stream. On a client cancel it fires once
   // more against an already-aborted fetch, which is a harmless no-op
-  // (`Transformer.cancel` is not in the TS lib yet).
-  const finish = () => { if (idleTimer) clearTimeout(idleTimer); };
+  // (`Transformer.cancel` is not in the TS lib yet) — and which also ends the
+  // re-check, so neither outlives the stream by more than the idle limit.
+  if (stopRecheck !== undefined) controller.signal.addEventListener('abort', stopRecheck, { once: true });
+  const finish = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    stopRecheck?.();
+  };
   const bodyWithCleanup = streamed === null
     ? null
     : streamed.pipeThrough(new TransformStream({ flush: finish }));

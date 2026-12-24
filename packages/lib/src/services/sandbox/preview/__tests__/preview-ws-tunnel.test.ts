@@ -52,7 +52,7 @@ async function fakeSprite(mode: 'upgrade' | 'reject' | 'hang' = 'upgrade') {
 async function gateway(
   upstreamUrl: URL,
   onClose: (s: TunnelSummary) => void,
-  opts: Partial<Pick<Parameters<typeof tunnelWebSocketUpgrade>[0], 'handshakeTimeoutMs' | 'request'>> = {},
+  opts: Partial<Pick<Parameters<typeof tunnelWebSocketUpgrade>[0], 'handshakeTimeoutMs' | 'request' | 'mayContinue' | 'recheckEveryMs'>> = {},
 ) {
   const server = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
   server.on('upgrade', (req, socket, head) => {
@@ -119,6 +119,36 @@ describe('tunnelWebSocketUpgrade', () => {
     expect(summary?.outcome).toBe('established');
     expect(summary?.bytesToUpstream).toBe(5);
     expect(summary?.bytesToClient).toBe(5);
+  });
+
+  it('closes an open, busy tunnel once mayContinue says no, and says so in the summary', async () => {
+    const sprite = await fakeSprite();
+    let summary: TunnelSummary | undefined;
+    let allowed = true;
+    const port = await gateway(sprite.url, (s) => { summary = s; }, { mayContinue: async () => allowed, recheckEveryMs: 20 });
+    const c = await client(port, '/ws');
+    await c.waitFor('\r\n\r\n');
+    // Still allowed after several checks: bytes keep flowing.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    c.socket.write('still here');
+    await c.waitFor('STILL HERE');
+    expect(summary).toBeUndefined();
+
+    allowed = false;
+    await once(c.socket, 'close');
+    expect(summary).toMatchObject({ outcome: 'established', upstreamStatus: 101, refusedWhileOpen: true });
+  });
+
+  it('keeps an open tunnel when mayContinue cannot answer', async () => {
+    const sprite = await fakeSprite();
+    let asked = 0;
+    const port = await gateway(sprite.url, () => {}, { mayContinue: async () => { asked += 1; throw new Error('db down'); }, recheckEveryMs: 20 });
+    const c = await client(port, '/ws');
+    await c.waitFor('\r\n\r\n');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asked).toBeGreaterThan(1);
+    c.socket.write('hello');
+    await c.waitFor('HELLO');
   });
 
   it('turns a refused upgrade into a plain HTTP error for the client and never relays a body', async () => {

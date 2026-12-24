@@ -1,7 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { assert } from '../../__tests__/riteway';
 import { LocalEnvUnsupportedError, SPRITE_SANDBOX_CAPABILITIES, type SandboxCapabilities, type SandboxHandle, type SandboxServiceInfo } from '../../sandbox-host';
 import { authorizePreviewHolder, resolvePreviewTarget, type PreviewAccessDeps, type PreviewEnvRow, type PreviewSessionRow } from '../preview-access';
+import { canPayerRunCode, type CanRunCodeDeps } from '../../can-run-code';
+import type { SubscriptionTier } from '../../../../billing/subscription-tiers';
+import { createPreviewPayerGate, PREVIEW_PAYER_RECHECK_MS } from '../preview-payer-gate';
 import type { DevPreviewRecord } from '../dev-preview-store';
 import { buildPreviewRelaySpec, PREVIEW_RELAY_SERVICE_NAME } from '../preview-relay';
 import { credentialActor } from '../../../../permissions/access-actor';
@@ -54,6 +57,7 @@ function deps(over: Partial<PreviewAccessDeps> & { calls?: string[] } = {}): Pre
     resolveDriveMembership: async () => track('membership', 'member' as const),
     resolveDrivePayer: async () => track('payer', { payerId: OWNER }),
     canRunCode: async () => track('canRunCode', { ok: true as const }),
+    canPayerRunCode: async () => track('canPayerRunCode', { ok: true as const }),
     loadSessionActor: async (input) => track('loadSessionActor', credentialActor(input.userId, null)),
     attach: async () => track('attach', fakeHandle({ relay: runningRelay() })),
     previewStore: { findByHolder: async () => track('findRow', liveRow()), upsert: async () => true, setStoppedByUser: async () => null, approvePort: async () => null,
@@ -117,6 +121,61 @@ describe('resolvePreviewTarget — the gather, in order', () => {
     assert({ given: 'live + running', should: 'forward without wake', actual: target.decision, expected: { kind: 'forward', wake: false } });
     assert({ given: 'live + running', should: 'carry the sprite URL', actual: 'spriteUrl' in target ? target.spriteUrl : null, expected: 'https://ps-x-org.sprites.app' });
     assert({ given: 'live + running', should: 'never consult canRunCode', actual: d.calls.includes('canRunCode'), expected: false });
+  });
+
+  it('a member who may only view, on a running machine: the payer is asked about, never the viewer', async () => {
+    let seen: unknown;
+    const d = deps({ canRunCode: async () => ({ ok: false, reason: 'insufficient_role' }), canPayerRunCode: async (subject) => { seen = subject; return { ok: true }; } });
+    const target = await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: d });
+    assert({ given: 'a viewer canRunCode would refuse', should: 'forward', actual: target.decision, expected: { kind: 'forward', wake: false } });
+    assert({ given: 'the payer check', should: 'name the drive and its payer', actual: seen, expected: { driveId: 'd1', ownerId: OWNER, envId: 'env1' } });
+  });
+
+  it('a running machine whose payer is no longer covered is refused, with no URL to forward to', async () => {
+    const d = deps({ canPayerRunCode: async () => ({ ok: false, reason: 'tier_ineligible' }) });
+    const target = await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: d });
+    assert({ given: 'payer refused', should: 'payer-ineligible 403', actual: target.decision.kind === 'refuse' && [target.decision.reason, target.decision.status, target.decision.detail], expected: ['payer-ineligible', 403, 'tier_ineligible'] });
+    expect('spriteUrl' in target).toBe(false);
+  });
+
+  it('a page load of many requests looks the payer up once; a paused machine asks the wake gate instead', async () => {
+    const check = vi.fn(async () => ({ ok: true as const }));
+    const d = deps({ canPayerRunCode: createPreviewPayerGate({ check }) });
+    const targets = await Promise.all(Array.from({ length: 30 }, () => resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: d })));
+    expect(targets.every((target) => target.decision.kind === 'forward')).toBe(true);
+    expect(check).toHaveBeenCalledTimes(1);
+
+    const paused = deps({ attach: async () => fakeHandle({ relay: runningRelay(), power: 'paused' }) });
+    await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: paused });
+    expect(paused.calls.filter((call) => call === 'canRunCode' || call === 'canPayerRunCode')).toEqual(['canRunCode']);
+  });
+
+  it('follows the payer plan while the machine runs: a Free member keeps viewing until the PAYER is downgraded', async () => {
+    let time = 0;
+    const tiers: Record<string, SubscriptionTier> = { [OWNER]: 'pro', [USER]: 'free' };
+    const payerDeps: CanRunCodeDeps = {
+      getUserDrivePermissions: async () => null,
+      getAgentAccessLevel: async () => null,
+      getDriveOrgPolicies: async () => null,
+      lookupDriveBillingFacts: async () => ({ ownerId: OWNER, orgId: null }),
+      getUserSubscriptionTier: async (userId) => tiers[userId]!,
+      isCodeExecutionEnabled: () => true,
+    };
+    const checkPayer = createPreviewPayerGate({
+      check: ({ driveId, ownerId, envId }) => canPayerRunCode({ driveId: driveId ?? undefined, ownerId, envId, deps: payerDeps }),
+      now: () => time,
+    });
+    const d = deps({ canPayerRunCode: checkPayer });
+    const load = async () => (await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: d })).decision;
+    expect(await load()).toEqual({ kind: 'forward', wake: false });
+
+    tiers[OWNER] = 'free';
+    time = PREVIEW_PAYER_RECHECK_MS;
+    expect(await load()).toMatchObject({ kind: 'refuse', reason: 'payer-ineligible', status: 403 });
+
+    tiers[OWNER] = 'pro';
+    time += PREVIEW_PAYER_RECHECK_MS;
+    expect(await load()).toEqual({ kind: 'forward', wake: false });
   });
 
   it('a refused user never causes a control-plane read', async () => {

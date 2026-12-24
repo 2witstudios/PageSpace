@@ -310,6 +310,13 @@ export interface VolatileTurnContextInput {
    */
   environmentPrompt?: string;
   /**
+   * The procedure for a new person's first conversation (see
+   * first-conversation-prompt.ts). Set only on turns of that conversation, and
+   * only until onboarding is finished. It replaces the EXPERIENCE CHECK: an
+   * offer to save a skill would interrupt what the procedure is teaching.
+   */
+  firstConversationPrompt?: string;
+  /**
    * The conversation so far and the agent's tools, for the EXPERIENCE CHECK
    * about the previous turn (see experience-nudge.ts): offer to save a skill
    * after real work, or fix a user skill that failed. Rendered last, because
@@ -336,10 +343,11 @@ export function buildVolatileTurnContext(input: VolatileTurnContextInput): strin
   if (input.timestampPrompt.trim()) parts.push(input.timestampPrompt.trim());
   if (input.locationPrompt?.trim()) parts.push(input.locationPrompt.trim());
   if (input.environmentPrompt?.trim()) parts.push(input.environmentPrompt.trim());
+  if (input.firstConversationPrompt?.trim()) parts.push(input.firstConversationPrompt.trim());
   if (input.mentionPrompt.trim()) parts.push(input.mentionPrompt.trim());
   if (input.commandCatalogPrompt?.trim()) parts.push(input.commandCatalogPrompt.trim());
   if (input.commandPrompt.trim()) parts.push(input.commandPrompt.trim());
-  if (input.experience) {
+  if (input.experience && !input.firstConversationPrompt?.trim()) {
     const nudge = buildExperienceNudge(input.experience.history, input.experience.availableTools);
     if (nudge) parts.push(nudge);
   }

@@ -67,6 +67,9 @@ vi.mock('../../core/ai-tools', () => ({
   },
 }));
 
+const loadSavedTools = vi.hoisted(() => vi.fn());
+vi.mock('../callable-tool-tools-runtime', () => ({ loadCallableToolsForTurn: loadSavedTools }));
+
 import { agentTools } from '../agent-tools';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { agentRepository } from '@pagespace/lib/repositories/agent-repository';
@@ -812,6 +815,46 @@ describe('agent-tools', () => {
      * the tool, and the echo reports what the config BECOMES, not just what it
      * stores.
      */
+    describe('a saved tool (tool__<name>) in enabledTools', () => {
+      const agent = {
+        id: 'agent-1', title: 'Quote Builder', type: 'AI_CHAT', driveId: 'drive-1',
+        systemPrompt: null, enabledTools: null as string[] | null, aiProvider: null, aiModel: null,
+        agentDefinition: null, visibleToGlobalAssistant: false, includeDrivePrompt: false,
+        includePageTree: false, pageTreeScope: null, sandboxEnabled: true,
+        toolExposureMode: 'upfront' as const, userScopedAccess: false, enabledSkills: null, pinnedSkills: [], revision: 1,
+      };
+      const context = {
+        toolCallId: '1', messages: [],
+        experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null) } as ToolExecutionContext,
+      };
+      const give = (enabledTools: string[]) =>
+        agentTools.update_agent_config.execute!({ agentPath: '/home/quote-builder', agentId: 'agent-1', enabledTools }, context);
+
+      beforeEach(() => {
+        mockAgentRepository.findById.mockResolvedValue(agent);
+        mockCanUserEditPage.mockResolvedValue(true);
+        loadSavedTools.mockResolvedValue([{ name: 'quote_job' }]);
+      });
+
+      it('given one the person can reach in the agent\'s drive, should store it', async () => {
+        await give(['tool__quote_job', 'bash']);
+        expect(loadSavedTools).toHaveBeenCalledWith(expect.anything(), 'drive-1');
+        expect(applyPageMutation).toHaveBeenCalledWith(
+          expect.objectContaining({ updates: expect.objectContaining({ enabledTools: ['tool__quote_job', 'bash'] }) }),
+        );
+      });
+
+      it('given one they cannot reach, should refuse it and store nothing', async () => {
+        await expect(give(['tool__someone_elses', 'bash'])).rejects.toThrow('Invalid tools specified: tool__someone_elses');
+        expect(applyPageMutation).not.toHaveBeenCalled();
+      });
+
+      it('given no saved tool, should not look any up', async () => {
+        await give(['read_page']);
+        expect(loadSavedTools).not.toHaveBeenCalled();
+      });
+    });
+
     describe('the sandbox switch and the effective tool surface', () => {
       const agentFixture = (over: Record<string, unknown> = {}) => ({
         id: 'agent-1',

@@ -73,18 +73,17 @@ describe('/api/cron/purge-ai-usage-logs', () => {
   it('purges using the env-configured retention window, not a hardcoded 90', async () => {
     const original = process.env.RETENTION_AI_USAGE_LOGS_DAYS;
     process.env.RETENTION_AI_USAGE_LOGS_DAYS = '30';
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const now = new Date('2026-11-18T12:00:00Z');
+    vi.setSystemTime(now);
     try {
-      const before = Date.now();
       await GET(makeRequest());
-      const after = Date.now();
 
       expect(mockPurge).toHaveBeenCalledTimes(1);
       const cutoff = mockPurge.mock.calls[0][0] as Date;
-      const expectedMs = 30 * 24 * 60 * 60 * 1000;
-      // cutoff ≈ now - 30d; bounded by the test's wall-clock window
-      expect(cutoff.getTime()).toBeGreaterThanOrEqual(before - expectedMs - 5);
-      expect(cutoff.getTime()).toBeLessThanOrEqual(after - expectedMs + 5);
+      expect(now.getTime() - cutoff.getTime()).toBe(30 * 24 * 60 * 60 * 1000);
     } finally {
+      vi.useRealTimers();
       if (original === undefined) delete process.env.RETENTION_AI_USAGE_LOGS_DAYS;
       else process.env.RETENTION_AI_USAGE_LOGS_DAYS = original;
     }

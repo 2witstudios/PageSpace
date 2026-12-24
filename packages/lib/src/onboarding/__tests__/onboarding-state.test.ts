@@ -21,30 +21,56 @@ vi.mock('@pagespace/db/operators', () => ({
   isNull: vi.fn((field: unknown) => ({ op: 'isNull', field })),
 }));
 vi.mock('@pagespace/db/schema/auth', () => ({
-  users: { id: 'id', onboardingCompletedAt: 'onboardingCompletedAt' },
+  users: { id: 'id', onboardingCompletedAt: 'onboardingCompletedAt', onboardingConversationId: 'onboardingConversationId' },
 }));
+vi.mock('@pagespace/db/schema/conversations', () => ({ conversations: {} }));
+vi.mock('@pagespace/db/schema/core', () => ({ pages: {} }));
+vi.mock('@pagespace/db/schema/user-builtin-agents', () => ({ userBuiltinAgents: {} }));
 
-import { hasCompletedOnboarding, markOnboardingComplete } from '../onboarding-state';
+import { getOnboardingState, isFirstConversation, markOnboardingComplete } from '../onboarding-state';
 import { isNull } from '@pagespace/db/operators';
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe('hasCompletedOnboarding', () => {
-  test('reports not-completed when the stamp is null, so a new user sees the flow', async () => {
-    findFirst.mockResolvedValue({ onboardingCompletedAt: null });
-    await expect(hasCompletedOnboarding('u1')).resolves.toBe(false);
+// Which conversations count, and starting one, need real rows and a real lock:
+// onboarding-start.integration.test.ts.
+describe('getOnboardingState', () => {
+  test('given no stamp, should report not completed, so a new user sees the flow', async () => {
+    findFirst.mockResolvedValue({ onboardingCompletedAt: null, onboardingConversationId: null });
+    await expect(getOnboardingState('u1')).resolves.toEqual({ completed: false, conversationId: null });
   });
 
-  test('reports completed once a stamp exists, so a returning user never sees it again', async () => {
-    findFirst.mockResolvedValue({ onboardingCompletedAt: new Date('2026-01-01') });
-    await expect(hasCompletedOnboarding('u1')).resolves.toBe(true);
+  test('given a stamp, should report completed, so a returning user never sees it again', async () => {
+    findFirst.mockResolvedValue({ onboardingCompletedAt: new Date('2026-01-01'), onboardingConversationId: null });
+    await expect(getOnboardingState('u1')).resolves.toEqual({ completed: true, conversationId: null });
   });
 
-  test('reports completed for an unresolvable user rather than onboarding a ghost', async () => {
+  test('given an unresolvable user, should report completed rather than onboard a ghost', async () => {
     findFirst.mockResolvedValue(undefined);
-    await expect(hasCompletedOnboarding('nobody')).resolves.toBe(true);
+    await expect(getOnboardingState('nobody')).resolves.toEqual({ completed: true, conversationId: null });
+  });
+});
+
+describe('isFirstConversation', () => {
+  const started = { onboardingCompletedAt: null, onboardingConversationId: 'c1' };
+
+  test('given the recorded conversation before onboarding is finished, should be true', () => {
+    expect(isFirstConversation(started, 'c1')).toBe(true);
+  });
+
+  test('given any other conversation of theirs, should be false', () => {
+    expect(isFirstConversation(started, 'c2')).toBe(false);
+  });
+
+  test('given onboarding finished or skipped, should be false even in the recorded conversation', () => {
+    expect(isFirstConversation({ ...started, onboardingCompletedAt: new Date() }, 'c1')).toBe(false);
+  });
+
+  test('given a person who has not started, or no user row, should be false', () => {
+    expect(isFirstConversation({ onboardingCompletedAt: null, onboardingConversationId: null }, 'c1')).toBe(false);
+    expect(isFirstConversation(undefined, 'c1')).toBe(false);
   });
 });
 

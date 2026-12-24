@@ -37,6 +37,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import type { Duplex } from 'node:stream';
+import { startPreviewRecheck } from './preview-payer-gate';
 import { PREVIEW_PROXY_LIMITS, selectForwardableRequestHeaders, selectForwardableResponseHeaders, type HeaderMap } from './preview-proxy-policy';
 
 /** The one thing this module needs from `http`/`https`: a request that can upgrade. Injected so tests can drive it against a local server. */
@@ -66,6 +67,10 @@ export interface TunnelWebSocketUpgradeInput {
    * Omitted ⇒ no ceiling (the pure unit surfaces).
    */
   maxLifetimeMs?: number;
+  /** Asked on an interval while the tunnel is open (`startPreviewRecheck`); `false` closes both sides. Omitted ⇒ never asked. */
+  mayContinue?: () => Promise<boolean>;
+  /** How often `mayContinue` is asked. Defaults to the payer check's interval. */
+  recheckEveryMs?: number;
   /** Fired once when the tunnel is fully closed, whatever the reason. */
   onClose?: (summary: TunnelSummary) => void;
 }
@@ -74,6 +79,8 @@ export interface TunnelSummary {
   /** `'established'` when a 101 was relayed; otherwise the failure that answered the client. */
   outcome: 'established' | 'upstream-rejected' | 'upstream-error' | 'handshake-timeout';
   upstreamStatus?: number;
+  /** Set when an open tunnel was closed because `mayContinue` said no. */
+  refusedWhileOpen?: true;
   bytesToClient: number;
   bytesToUpstream: number;
   durationMs: number;
@@ -123,12 +130,13 @@ export function tunnelWebSocketUpgrade(input: TunnelWebSocketUpgradeInput): void
   let bytesToUpstream = 0;
   let finished = false;
 
-  const finish = (outcome: TunnelSummary['outcome'], upstreamStatus?: number) => {
+  const finish = (outcome: TunnelSummary['outcome'], upstreamStatus?: number, refusedWhileOpen?: true) => {
     if (finished) return;
     finished = true;
     input.onClose?.({
       outcome,
       ...(upstreamStatus !== undefined ? { upstreamStatus } : {}),
+      ...(refusedWhileOpen ? { refusedWhileOpen } : {}),
       bytesToClient,
       bytesToUpstream,
       durationMs: Date.now() - startedAt,
@@ -187,15 +195,18 @@ export function tunnelWebSocketUpgrade(input: TunnelWebSocketUpgradeInput): void
     }
 
     let ceiling: ReturnType<typeof setTimeout> | null = null;
-    const closeBoth = () => {
+    let stopRecheck: (() => void) | null = null;
+    const closeTunnel = (refusedWhileOpen?: true) => {
+      stopRecheck?.();
       if (ceiling !== null) {
         clearTimeout(ceiling);
         ceiling = null;
       }
       clientSocket.destroy();
       upstreamSocket.destroy();
-      finish('established', 101);
+      finish('established', 101, refusedWhileOpen);
     };
+    const closeBoth = () => closeTunnel();
     clientSocket.on('data', (chunk: Buffer) => { bytesToUpstream += chunk.length; });
     upstreamSocket.on('data', (chunk: Buffer) => { bytesToClient += chunk.length; });
     // The upgrade event types the client side as a `Duplex`; at runtime it is
@@ -208,6 +219,9 @@ export function tunnelWebSocketUpgrade(input: TunnelWebSocketUpgradeInput): void
     if (maxLifetimeMs !== undefined && maxLifetimeMs > 0) {
       ceiling = setTimeout(closeBoth, maxLifetimeMs);
       (ceiling as unknown as { unref?: () => void }).unref?.();
+    }
+    if (input.mayContinue !== undefined) {
+      stopRecheck = startPreviewRecheck({ mayContinue: input.mayContinue, onRefused: () => closeTunnel(true), everyMs: input.recheckEveryMs });
     }
     clientSocket.on('error', closeBoth);
     upstreamSocket.on('error', closeBoth);

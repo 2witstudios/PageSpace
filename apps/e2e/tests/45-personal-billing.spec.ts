@@ -5,7 +5,7 @@ import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { creditLedger } from '@pagespace/db/schema/credits';
 import { stripeEvents } from '@pagespace/db/schema/subscriptions';
-import { centsFromDollars, tierAllowanceCents, tierListPriceCents } from '@pagespace/lib/billing/money-model';
+import { CREDIT_PACKS, centsFromDollars, creditPackPriceCents, tierAllowanceCents, tierListPriceCents } from '@pagespace/lib/billing/money-model';
 import { looksEncrypted } from '@pagespace/lib/encryption/field-crypto';
 import { encryptUserPii, getPiiIndexKey } from '@pagespace/lib/encryption/user-crypto';
 import { deleteUsers, hydrated, imagoUser, pathnameIs, signIn, imagoAccountPath, type ImagoUser } from '../fixtures/imago.fixture';
@@ -94,7 +94,10 @@ async function saveBillingAddress(page: Page, city: string) {
 const planPath = imagoAccountPath('plan');
 const usagePath = imagoAccountPath('usage');
 
-test('Imago stays signed in through a Free-to-Pro purchase and can cancel and resume renewal', async ({ baseURL, buyer, eventIds, page, request }) => {
+for (const { name, verified } of [
+  { name: 'Imago stays signed in through a Free-to-Pro purchase and can cancel and resume renewal', verified: true },
+  { name: 'Imago upgrades a first-time buyer whose card needs no verification', verified: false },
+]) test(name, async ({ baseURL, buyer, eventIds, page, request }) => {
   test.setTimeout(90_000);
   const stripePort = assertLocalBilling(baseURL);
   await page.route('https://js.stripe.com/**', route => route.fulfill({
@@ -112,17 +115,19 @@ test('Imago stays signed in through a Free-to-Pro purchase and can cancel and re
     }
   });
 
-  // Exercise the other customer writer, then upgrade using the same Stripe customer.
-  const before = JSON.parse((await browserGet(page, '/api/stripe/billing-address')).body);
-  expect(before.email === buyer.email && before.name === buyer.name, 'billing profile uses decrypted fallback fields').toBe(true);
-  await saveBillingAddress(page, 'Test City');
-  const { stripeCustomerId: originalCustomer } = await subscriptionStatus(page);
-  expect(Boolean(originalCustomer), 'saving an address creates a customer').toBe(true);
-  await saveBillingAddress(page, 'New Test City');
-  const updated = JSON.parse((await browserGet(page, '/api/stripe/billing-address')).body);
-  expect(updated.address.city).toBe('New Test City');
-  const { stripeCustomerId: updatedCustomer } = await subscriptionStatus(page);
-  expect(updatedCustomer === originalCustomer, 'address update reuses the customer').toBe(true);
+  if (verified) {
+    // Exercise the other customer writer, then upgrade using the same Stripe customer.
+    const before = JSON.parse((await browserGet(page, '/api/stripe/billing-address')).body);
+    expect(before.email === buyer.email && before.name === buyer.name, 'billing profile uses decrypted fallback fields').toBe(true);
+    await saveBillingAddress(page, 'Test City');
+    const { stripeCustomerId: originalCustomer } = await subscriptionStatus(page);
+    expect(Boolean(originalCustomer), 'saving an address creates a customer').toBe(true);
+    await saveBillingAddress(page, 'New Test City');
+    const updated = JSON.parse((await browserGet(page, '/api/stripe/billing-address')).body);
+    expect(updated.address.city).toBe('New Test City');
+    const { stripeCustomerId: updatedCustomer } = await subscriptionStatus(page);
+    expect(updatedCustomer === originalCustomer, 'address update reuses the customer').toBe(true);
+  }
 
   const customerCreated = page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/stripe/customer'
@@ -134,7 +139,7 @@ test('Imago stays signed in through a Free-to-Pro purchase and can cancel and re
   const customer = await customerCreated;
   expect(customer.status(), 'Stripe customer setup succeeded').toBe(200);
   const customerData = await customer.json();
-  expect(customerData.created).toBe(false);
+  expect(customerData.created, 'checkout creates the customer only when there is none').toBe(!verified);
   expect(customerData.customer.email === buyer.email, 'Stripe customer has the decrypted email').toBe(true);
   expect(customerData.customer.name === buyer.name, 'Stripe customer has the decrypted name').toBe(true);
 
@@ -202,17 +207,20 @@ test('Imago stays signed in through a Free-to-Pro purchase and can cancel and re
     expect(Object.fromEntries(stripeReturn.searchParams)).toEqual({
       surface: 'imago', flow: 'plan', result: 'success',
     });
+    if (!verified) await activateAndFund();
     await route.fulfill({
       headers: { 'access-control-allow-origin': '*' },
-      json: { challengeUrl },
+      json: verified ? { challengeUrl } : { paymentIntent: { status: 'succeeded' } },
     });
   });
 
   await page.getByRole('button', { name: 'Subscribe to Pro', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Test payment verification' })).toBeVisible();
-  expect(abandoned, 'payment verification does not trigger checkout cleanup').toBe(0);
-  await activateAndFund();
-  await page.evaluate((url: string) => { window.location.assign(url); }, providerReturnUrl);
+  if (verified) {
+    await expect(page.getByRole('heading', { name: 'Test payment verification' })).toBeVisible();
+    expect(abandoned, 'payment verification does not trigger checkout cleanup').toBe(0);
+    await activateAndFund();
+    await page.evaluate((url: string) => { window.location.assign(url); }, providerReturnUrl);
+  }
   await expect(page).toHaveURL(returnUrl, { timeout: 25_000 });
   await expect(page.getByText(/A plan change appears after payment is confirmed/)).toBeVisible();
   expect(await subscriptionStatus(page)).toMatchObject({ subscriptionTier: 'pro', billingProvider: 'stripe' });
@@ -228,6 +236,10 @@ test('Imago stays signed in through a Free-to-Pro purchase and can cancel and re
     amountCents: tierAllowanceCents('pro'),
   }]);
 
+  if (!verified) {
+    expect(signInRedirects).toBe(0);
+    return;
+  }
   await page.reload();
   await page.getByRole('button', { name: /^Downgrade to Free/ }).click();
   await page.getByRole('button', { name: 'Confirm Downgrade' }).click();
@@ -249,13 +261,15 @@ test('Imago stays signed in through a Free-to-Pro purchase and can cancel and re
   expect(signInRedirects).toBe(0);
 });
 
-test('Imago buys extra credits and credits the wallet once payment clears', async ({ baseURL, buyer, eventIds, page, request }) => {
+const pack = CREDIT_PACKS.pack_10;
+for (const { bought, custom } of [{ bought: 'extra credits', custom: true }, { bought: 'a fixed credit pack', custom: false }])
+test(`Imago buys ${bought} and credits the wallet once payment clears`, async ({ baseURL, buyer, eventIds, page, request }) => {
   test.setTimeout(90_000);
   const stripePort = assertLocalBilling(baseURL);
   await signInForBilling(page, buyer, usagePath);
   const topupBalance = async () => (await getBalance(buyer.id))?.topupRemainingCents ?? 0;
   const before = await topupBalance();
-  const paidCents = centsFromDollars(12);
+  const paidCents = custom ? centsFromDollars(12) : creditPackPriceCents(pack);
 
   // The external Checkout page is a test double. Its session comes from the real API.
   await page.route('https://checkout.stripe.com/c/pay/**', async route => {
@@ -265,8 +279,12 @@ test('Imago buys extra credits and credits the wallet once payment clears', asyn
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/stripe/create-credit-topup'
   );
   await page.getByRole('button', { name: 'Buy credits', exact: true }).first().click();
-  await page.getByPlaceholder('25', { exact: true }).fill('12');
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  if (custom) {
+    await page.getByPlaceholder('25', { exact: true }).fill('12');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+  } else {
+    await page.getByRole('menuitem', { name: new RegExp(pack.label) }).click();
+  }
   const checkout = await checkoutCreated;
   expect(checkout.status(), 'Extra-credit checkout created').toBe(200);
   await expect(page.getByRole('heading', { name: 'Test Stripe Checkout' })).toBeVisible();
@@ -278,7 +296,7 @@ test('Imago buys extra credits and credits the wallet once payment clears', asyn
   const session = await stripeResponse.json();
   expect(session.amount_total).toBe(paidCents);
   expect(session.currency).toBe('usd');
-  expect(session.metadata.packId).toBe('custom');
+  expect(session.metadata.packId).toBe(custom ? 'custom' : pack.id);
   expect(session.metadata.userId === buyer.id, 'checkout belongs to the buyer').toBe(true);
   for (const [address, result] of [[session.cancel_url, 'canceled'], [session.success_url, 'success']]) {
     const stripeReturn = new URL(address);
@@ -293,10 +311,10 @@ test('Imago buys extra credits and credits the wallet once payment clears', asyn
   expect(await topupBalance()).toBe(before);
   const paid = { ...session, payment_status: 'paid' };
   const paidEventId = `evt_paid_${sessionId}`;
-  const paidEventType = 'checkout.session.async_payment_succeeded';
+  const paidEventType = custom ? 'checkout.session.async_payment_succeeded' : 'checkout.session.completed';
   // The outgoing handler acknowledged this event as unhandled. Resend it through
   // the new handler without touching that marker, including on a second replay.
-  await db.insert(stripeEvents).values({ id: paidEventId, type: paidEventType, processedAt: new Date() });
+  if (custom) await db.insert(stripeEvents).values({ id: paidEventId, type: paidEventType, processedAt: new Date() });
   await deliver(request, eventIds, paidEventId, paidEventType, paid);
   await deliver(request, eventIds, paidEventId, paidEventType, paid);
   await deliver(request, eventIds, `evt_redelivered_${sessionId}`, 'checkout.session.completed', paid);

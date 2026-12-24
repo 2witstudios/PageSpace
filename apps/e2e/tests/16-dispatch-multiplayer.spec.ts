@@ -83,7 +83,7 @@ test.describe('dispatch harness smoke (passing — pins the fixtures)', () => {
     // absorbs the gap between the buffered stream ending and the route's onFinish committing.
     await expect(async () => {
       const again = await gotoChatPage(page, user.driveId, pageId, conversationId);
-      await expect(again.getByTestId('chat-message').filter({ hasText: DISPATCH_TEXT })).toBeVisible();
+      await expect(again.locator('[data-testid="chat-message"][data-role="user"]').filter({ hasText: DISPATCH_TEXT })).toBeVisible();
       await expect(repliesIn(again).filter({ hasText: 'pong' })).toBeVisible();
     }).toPass({ timeout: 60_000 });
   });

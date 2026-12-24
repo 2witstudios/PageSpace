@@ -71,20 +71,22 @@ describe('/api/cron/purge-trashed-pages', () => {
     expect(body.timestamp).toBeDefined();
   });
 
-  it('given valid HMAC, should pass a cutoff date approximately 30 days ago', async () => {
+  it('given valid HMAC, should pass a cutoff date 30 days ago', async () => {
     // Arrange
-    const before = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const now = new Date('2026-11-18T12:00:00Z');
+    vi.setSystemTime(now);
 
     // Act
-    await GET(makeRequest());
+    try {
+      await GET(makeRequest());
+    } finally {
+      vi.useRealTimers();
+    }
 
-    // Assert — the cutoff passed to the repo should be ~30 days ago
+    // Assert
     const cutoff: Date = mockPageRepo.purgeExpiredTrashedPages.mock.calls[0][0];
-    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-    const after = Date.now();
-
-    expect(cutoff.getTime()).toBeGreaterThanOrEqual(before - thirtyDaysMs - 100);
-    expect(cutoff.getTime()).toBeLessThanOrEqual(after - thirtyDaysMs + 100);
+    expect(now.getTime() - cutoff.getTime()).toBe(30 * 24 * 60 * 60 * 1000);
   });
 
   it('given invalid HMAC, should return auth error and not purge', async () => {

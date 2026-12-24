@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const { isFeatureEnabled, select } = vi.hoisted(() => ({ isFeatureEnabled: vi.fn(), select: vi.fn() }));
+const { isFeatureEnabled, listReachableOrgIds, getOrgPolicies } = vi.hoisted(() => ({ isFeatureEnabled: vi.fn(), listReachableOrgIds: vi.fn(), getOrgPolicies: vi.fn() }));
 vi.mock('@pagespace/lib/feature-flags/feature-flag-repository', () => ({ isFeatureEnabled }));
-vi.mock('@pagespace/db/db', () => ({ db: { select } }));
+vi.mock('@pagespace/lib/permissions/reachable-orgs', () => ({ listReachableOrgIds }));
+vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getOrgPolicies }));
 
 import { isRouterOn, routerBlockedReason } from '../access';
 
@@ -10,9 +11,8 @@ import { isRouterOn, routerBlockedReason } from '../access';
 beforeEach(() => {
   vi.stubEnv('OPENROUTER_DEFAULT_API_KEY', 'key');
   isFeatureEnabled.mockReset().mockResolvedValue(true);
-  select.mockReset().mockImplementation(() => {
-    throw new Error('db');
-  });
+  listReachableOrgIds.mockReset().mockResolvedValue(['org1', 'org2']);
+  getOrgPolicies.mockReset().mockResolvedValue({ providerAllowlist: null, modelAllowlist: null });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -41,7 +41,18 @@ describe('routerBlockedReason', () => {
     expect(await blocked()).toBe('not-configured');
   });
 
+  it('allows a turn when no org they can reach restricts models', async () => {
+    expect(await blocked({ agentPageId: 'a1', contentDriveIds: ['d1', null, undefined] })).toBeNull();
+    expect(listReachableOrgIds).toHaveBeenCalledWith({ userId: 'u1', agentPageId: 'a1', driveIds: ['d1'] });
+  });
+
+  it('blocks when any one of those orgs does', async () => {
+    getOrgPolicies.mockImplementation(async (id: string) => ({ providerAllowlist: null, modelAllowlist: id === 'org2' ? [] : null }));
+    expect(await blocked()).toBe('org-model-policy');
+  });
+
   it('never answers "allowed" when the orgs cannot be read', async () => {
+    listReachableOrgIds.mockRejectedValue(new Error('db'));
     await expect(blocked()).rejects.toThrow('db');
   });
 });
