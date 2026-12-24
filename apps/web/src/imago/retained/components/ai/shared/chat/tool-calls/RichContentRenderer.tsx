@@ -4,7 +4,7 @@ import React, { memo, useMemo } from 'react';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { FileText, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { stripLineNumbers, markdownToHtml, sanitizeHtmlAllowlist } from './content-utils';
+import { stripLineNumbers, markdownToHtml, sanitizeHtmlAllowlist } from '@/components/ai/shared/chat/tool-calls/content-utils';
 
 interface RichContentRendererProps {
   /** Page title for display */

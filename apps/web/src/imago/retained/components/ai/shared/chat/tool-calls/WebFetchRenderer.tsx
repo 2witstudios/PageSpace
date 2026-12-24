@@ -3,7 +3,7 @@
 import React, { memo, useMemo } from 'react';
 import { Globe, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { markdownToHtml, sanitizeHtmlAllowlist } from './content-utils';
+import { markdownToHtml, sanitizeHtmlAllowlist } from '@/components/ai/shared/chat/tool-calls/content-utils';
 
 interface WebFetchRendererProps {
   url: string;

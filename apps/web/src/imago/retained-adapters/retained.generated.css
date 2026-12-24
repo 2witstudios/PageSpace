@@ -1262,6 +1262,9 @@
     .mr-auto {
       margin-right: auto;
     }
+    .mb-0 {
+      margin-bottom: calc(var(--spacing) * 0);
+    }
     .mb-0\.5 {
       margin-bottom: calc(var(--spacing) * 0.5);
     }
@@ -1632,6 +1635,9 @@
     }
     .max-h-48 {
       max-height: calc(var(--spacing) * 48);
+    }
+    .max-h-60 {
+      max-height: calc(var(--spacing) * 60);
     }
     .max-h-64 {
       max-height: calc(var(--spacing) * 64);

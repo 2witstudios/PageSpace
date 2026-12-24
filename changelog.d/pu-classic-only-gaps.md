@@ -1,0 +1,1 @@
+- **Agent approvals in the new chat.** When an agent asks to use one of its accounts, you can now approve requests that need your passkey, and requests made from a command or a saved tool. SSH commands, website sign-ins, saved tools and environment lists show as readable cards instead of raw data.

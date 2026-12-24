@@ -93,6 +93,7 @@ const getSendChannelMessagePreview = (
 export const TOOL_NAME_MAP: Record<string, string> = {
   'ask_agent': 'Ask Agent',
   'ask_user': 'Question',
+  'request_env_approval': 'Approval',
   'list_drives': 'List Drives',
   'list_pages': 'List Pages',
   'read_page': 'Read',

@@ -19,7 +19,7 @@ import {
 import { cn } from '@/lib/utils';
 import { PageTypeIcon } from '@/imago/retained/components/common/PageTypeIcon';
 import { PageType } from '@pagespace/lib/utils/enums';
-import { markdownToHtml, sanitizeHtmlAllowlist } from './content-utils';
+import { markdownToHtml, sanitizeHtmlAllowlist } from '@/components/ai/shared/chat/tool-calls/content-utils';
 
 type ActionType =
   | 'create'
