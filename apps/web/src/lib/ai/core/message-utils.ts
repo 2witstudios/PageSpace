@@ -433,6 +433,11 @@ export function readMessageText(content: string | null | undefined): string {
   return envelope.textParts.filter((part): part is string => typeof part === 'string').join('');
 }
 
+/** Whether a stored message holds a file, such as an image a model answered with. */
+export function hasStoredFile(content: string | null | undefined): boolean {
+  return (parseStructuredContent(content)?.fileParts?.length ?? 0) > 0;
+}
+
 function parseStructuredContent(content: string | null | undefined): StructuredContentData | null {
   if (!content) return null;
   try {

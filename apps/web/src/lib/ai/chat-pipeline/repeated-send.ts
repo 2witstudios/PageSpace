@@ -18,7 +18,7 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from 'ai';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { messageRepository } from '@/lib/repositories/message-repository';
-import { readMessageText } from '@/lib/ai/core/message-utils';
+import { hasStoredFile, readMessageText } from '@/lib/ai/core/message-utils';
 import { isProvablyDead } from '@/lib/ai/core/stream-liveness';
 import {
   ADMISSION_ENVELOPE_CONTENT_TYPE,
@@ -39,8 +39,8 @@ export interface StandingReply {
 
 /**
  * The reply a message already has: finished, stopped part way, or still running. Null when it has
- * none worth keeping: it was never answered, its turn ended without text or a tool call, or the server
- * writing the reply died. A failed read answers null too: a send is never refused because of it.
+ * none worth keeping: it was never answered, its turn ended without text, a file or a tool call, or the
+ * server writing the reply died. A failed read answers null too: a send is never refused because of it.
  */
 export async function findStandingReply(args: {
   conversationId: string;
@@ -54,7 +54,7 @@ export async function findStandingReply(args: {
     const standing = replies.find((reply) => {
       if (reply.status === 'streaming') return !isProvablyDead({ messageId: reply.id, ...reply }, now);
       // Not the status: a turn whose provider failed is stored `complete`, holding only its error.
-      return readMessageText(reply.content).trim() !== '' || hasToolCalls(reply.toolCalls);
+      return readMessageText(reply.content).trim() !== '' || hasStoredFile(reply.content) || hasToolCalls(reply.toolCalls);
     });
     return standing ? { messageId: standing.id, startedAt: standing.createdAt } : null;
   } catch (error) {

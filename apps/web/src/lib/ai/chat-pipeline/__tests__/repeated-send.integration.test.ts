@@ -68,6 +68,7 @@ import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { extractStructuredContentFromParts } from '@/lib/ai/core/message-utils';
 import { readAdmissionEnvelope, STREAM_MODE_DETACHED, STREAM_MODE_HEADER } from '@/lib/ai/core/detached-stream-mode';
 import { readLegacyStreamStart } from '@/lib/ai/core/legacy-stream-start';
 import { regenerateTurnRequest, userMessageTurnRequest, type ChatTurnRequest } from '@/lib/ai/shared/chat-turn-request';
@@ -256,6 +257,23 @@ describe.each<[Surface]>([['page'], ['global']])('the same message sent twice in
       expect((await replies(conversationId)).find((row) => row.id === reply)).toMatchObject({ status: 'complete' });
     }, { timeout: 20_000 });
     expect(model.calls).toBe(1);
+  });
+
+  it('should name a finished reply that is only an image', async () => {
+    const { conversationId, message } = await storedMessage(surface);
+    const replyId = createId();
+    const startedAt = new Date(Date.now() - 599_000);
+    const content = await extractStructuredContentFromParts(
+      [{ type: 'file', mediaType: 'image/png', url: 'https://images.example/reply.png' }], '',
+    );
+    await db.insert(messages).values({ id: replyId, conversationId, role: 'assistant', content, status: 'complete', createdAt: startedAt });
+    await db.insert(aiStreamSessions).values({
+      messageId: replyId, channelId: surface === 'page' ? pageId : `user:${userId}:global`, conversationId, userId,
+      answeredMessageId: message.id, status: 'complete', startedAt, lastHeartbeatAt: startedAt,
+    });
+
+    expect(await admittedReply(await post(surface, conversationId, userMessageTurnRequest(message)))).toBe(replyId);
+    expect(model.calls).toBe(0);
   });
 
   it('should be answered when the provider failed the first try', async () => {
