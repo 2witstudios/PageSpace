@@ -9,6 +9,8 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { creditLedger } from '@pagespace/db/schema/credits';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
+import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
+import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { conversationSpend } from '@pagespace/lib/billing/spend-target';
 import { resolveCallSpend } from '@pagespace/lib/billing/spend-resolution';
@@ -98,5 +100,29 @@ describe('SPEND-2 (partial) SPEND-3 (partial) fresh global draft through the rea
     await db.update(wallets).set({ monthlyRemainingCents: 0 }).where(eq(wallets.id, root.id));
     expect(await resolveCallSpend({ userId: user.id, consumerTier: 'pro', target: conversationSpend(drive.id, id), reservationCents: 5 })).toMatchObject({ kind: 'refuse', source: 'own_credits', chargeCents: 0 });
     expect((await db.select().from(conversations).where(eq(conversations.id, id)))[0].chosenWalletId).toBe(root.id);
+  });
+
+  it('given new chats go on the Imago page, should choose from the wallets of its drive and make the chat there', async () => {
+    const user = await factories.createUser({ subscriptionTier: 'pro' }); ids.users.push(user.id);
+    const home = await factories.createDrive(user.id, { kind: 'HOME', name: 'Home', slug: 'home' }); ids.drives.push(home.id);
+    const viewed = await factories.createDrive(user.id); ids.drives.push(viewed.id);
+    const { agents } = await provisionImagoAgents(user.id);
+    await db.insert(featureFlagUserOverrides).values({ flagKey: 'assistant_page_chats', userId: user.id, enabled: true });
+    const [root] = await db.insert(wallets).values({ userId: user.id, monthlyRemainingCents: 10000 }).returning(); ids.wallets.push(root.id);
+    const [viewedWallet] = await db.insert(wallets).values({ userId: user.id, subjectType: 'drive', subjectId: viewed.id, parentWalletId: root.id, monthlyAllowanceCents: 1000 }).returning(); ids.wallets.push(viewedWallet.id);
+    const auth: SessionAuthResult = { userId: user.id, tokenType: 'session', sessionId: createId(), role: 'user', tokenVersion: 0, adminRoleVersion: 0, authentication: { authenticatedAtMs: Date.now(), assurance: 'user_verified_passkey' } };
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue(auth);
+    const id = createId();
+    const choose = (walletId: string) => PUT(new Request(`http://app.test/api/wallets/conversations/${id}?driveId=${viewed.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ walletId, createGlobalDraft: true }) }), { params: Promise.resolve({ conversationId: id }) });
+    const row = async () => (await db.select().from(conversations).where(eq(conversations.id, id)))[0];
+
+    const refused = await choose(viewedWallet.id);
+    expect([refused.status, (await refused.json()).code, await row()]).toEqual([400, 'wallet_not_available', undefined]);
+
+    const chosen = await choose(root.id);
+    expect(chosen.status).toBe(200);
+    expect(await chosen.json()).toMatchObject({ driveId: home.id, chosenWalletId: root.id, resolved: { kind: 'spend', walletId: root.id } });
+    expect(await row()).toMatchObject({ type: 'page', contextId: agents.imago, chosenWalletId: root.id });
+    expect((await choose(root.id)).status).toBe(200);
   });
 });

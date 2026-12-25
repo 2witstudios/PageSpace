@@ -4,10 +4,13 @@
  * That URL names a conversation and no page, and a browser tab may still use it for a chat that is on the Imago page.
  * Such a turn is a page turn: this finds the chat, and writes the body `runPageChatTurn` reads.
  *
- * Only the owner's active chat on their OWN Imago page qualifies. Any other chat, someone else's or another page's,
- * gives null and goes on to the global strategy, which answers it as it does an unknown id.
+ * Only the owner's active chat on their OWN Imago page qualifies, or a new chat that belongs there. Any other chat,
+ * someone else's or another page's, gives null and goes on to the global strategy, which answers it as it does an
+ * unknown id.
  */
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
+import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
+import { isNewConversationId } from '@/lib/repositories/resolve-or-create-conversation';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 
 /** The conversation a request to the global URL is for: the body's, and the URL's for a caller that sends none. */
@@ -17,10 +20,15 @@ export function globalUrlConversationId(body: { conversationId?: unknown }, urlC
     : urlConversationId ?? '';
 }
 
-/** The page `conversationId` is on, when it is `userId`'s active chat on their own Imago page; else null. */
-export async function ownImagoPageOf(userId: string, conversationId: string): Promise<string | null> {
+/**
+ * The page `conversationId` is on, when it is `userId`'s active chat on their own Imago page; else null. With `mayStart`,
+ * an id no chat has yet is a new chat, and its page is the one a new chat belongs on.
+ */
+export async function ownImagoPageOf(userId: string, conversationId: string, mayStart = false): Promise<string | null> {
   if (!conversationId) return null;
-  return ownImagoPageOfChat(userId, await conversationRepository.getConversation(conversationId));
+  const conversation = await conversationRepository.getConversation(conversationId);
+  if (conversation === null && mayStart && isNewConversationId(conversationId)) return pageForNewAssistantChat(userId, 'first-message');
+  return ownImagoPageOfChat(userId, conversation);
 }
 
 type ChatRow = Awaited<ReturnType<typeof conversationRepository.getConversation>>;

@@ -14,7 +14,7 @@
  *
  * Requires DATABASE_URL → a migrated Postgres. Fails loudly without one.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import type { MockLanguageModelV3 } from 'ai/test';
 
@@ -82,6 +82,12 @@ vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
   };
 });
 
+const { countCreated } = vi.hoisted(() => ({ countCreated: vi.fn() }));
+vi.mock('@/lib/monitoring/conversation-use', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/monitoring/conversation-use')>()),
+  countCreated,
+}));
+
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { db } from '@pagespace/db/db';
@@ -116,7 +122,7 @@ import { ensureTestDb } from '@/test/ensure-test-db';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { POST as postPageChat } from '@/app/api/ai/chat/route';
 import { GET as getGlobalMessages, POST as postGlobalMessage } from '@/app/api/ai/global/[id]/messages/route';
-import { GET as getAssistantChats } from '@/app/api/ai/global/route';
+import { GET as getAssistantChats, POST as postAssistantChat } from '@/app/api/ai/global/route';
 import * as assistantChat from '@/app/api/ai/global/[id]/route';
 import * as assistantMessage from '@/app/api/ai/global/[id]/messages/[messageId]/route';
 import { GET as getUsage } from '@/app/api/ai/global/[id]/usage/route';
@@ -124,6 +130,8 @@ import { GET as getApiChats } from '@/app/api/v1/conversations/route';
 import { GET as getPageMessages } from '@/app/api/ai/chat/messages/route';
 import { GET as getAgentMessages } from '@/app/api/ai/page-agents/[agentId]/conversations/[conversationId]/messages/route';
 import * as apiChat from '@/app/api/v1/conversations/[id]/route';
+import { persistVoiceTranscript } from '@/lib/ai/realtime/transcript-persistence';
+import { voiceTranscriptDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { POST as postDispatch } from '@/app/api/internal/agent-dispatch/route';
 
 const MARK = `parity${createId().slice(0, 10)}`;
@@ -801,6 +809,115 @@ describe('every kind of chat, on every assistant route, with every credential', 
       else expect((await stateOf(chat.id)).messages.map((row) => row.content).join(), kind).toContain('dispatched');
     }
     expect(answered).toEqual(expected);
+  });
+});
+
+describe('a new assistant chat, with the setting on', () => {
+  const setting = (enabled: boolean) => db.insert(featureFlagUserOverrides).values({ flagKey: 'assistant_page_chats', userId: world.userId, enabled })
+    .onConflictDoUpdate({ target: [featureFlagUserOverrides.flagKey, featureFlagUserOverrides.userId], set: { enabled } });
+  beforeAll(() => setting(true));
+  beforeEach(() => countCreated.mockClear());
+  afterAll(() => setting(false));
+
+  const rowOf = async (id: string) => (await db.select().from(conversations).where(eq(conversations.id, id)))[0];
+  const messagesOf = (id: string) => db.select().from(messages).where(eq(messages.conversationId, id)).orderBy(messages.createdAt);
+  const onImago = () => ({ userId: world.userId, type: 'page', contextId: world.imagoPageId, isShared: false });
+  const params = (id: string) => ({ params: Promise.resolve({ id }) });
+  const create = async () => (await (await postAssistantChat(new Request('http://localhost/x', {
+    method: 'POST', headers: headers(), body: JSON.stringify({ type: 'global' }),
+  }))).json()) as { id: string };
+  /** What a tab on the assistant URL sends. */
+  const send = (id: string, body: Record<string, unknown> = {}) => postGlobalMessage(new Request('http://localhost/x', {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ messages: message(), conversationId: id, selectedProvider: 'openai', selectedModel: 'openai/gpt-5.4-nano', ...body }),
+  }), params(id));
+  const speak = (id: string, text: string) => persistVoiceTranscript(voiceTranscriptDeps, {
+    callId: 'call', userId: world.userId, conversationId: id, role: 'user', text,
+  });
+
+  it('is on the Imago page when it is made first', async () => {
+    const { id } = await create();
+    expect(await rowOf(id)).toMatchObject(onImago());
+    expect(countCreated).not.toHaveBeenCalled();
+  });
+
+  it('is on the Imago page when a first message makes it, and the tab gets its reply', async () => {
+    const id = createId();
+    const response = await send(id);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('ok');
+    expect(await rowOf(id)).toMatchObject(onImago());
+    await vi.waitFor(async () => expect((await messagesOf(id)).map((row) => [row.role, row.status])).toEqual([['user', 'complete'], ['assistant', 'complete']]));
+    expect((await getGlobalMessages(new Request('http://localhost/x', { headers: headers() }), params(id))).status).toBe(200);
+    expect(countCreated).not.toHaveBeenCalled();
+  });
+
+  it('answers a repeated first message with the reply it has, and runs no second turn', async () => {
+    const id = createId();
+    const first = message();
+    await (await send(id, { messages: first })).text();
+    await vi.waitFor(async () => expect((await messagesOf(id)).at(-1)).toMatchObject({ role: 'assistant', status: 'complete' }));
+    captured.length = 0;
+    const again = await send(id, { messages: first });
+    await again.text();
+    expect(again.status).toBeLessThan(300);
+    expect(captured).toEqual([]);
+    expect((await messagesOf(id)).map((row) => row.role)).toEqual(['user', 'assistant']);
+  });
+
+  it('is on the Imago page when it is spoken, also when two first turns arrive together', async () => {
+    const id = createId();
+    const results = await Promise.all([speak(id, 'one'), speak(id, 'two')]);
+    expect(results.map((result) => result.saved)).toEqual([true, true]);
+    expect(await rowOf(id)).toMatchObject(onImago());
+    expect(await messagesOf(id)).toHaveLength(2);
+    expect(countCreated).not.toHaveBeenCalled();
+  });
+
+  it("does not open or take over another person's chat, a deleted one, or an id no chat can have", async () => {
+    const other = await factories.createUser();
+    seededUserIds.push(other.id);
+    const [foreign, deleted] = [createId(), createId()];
+    await db.insert(conversations).values([
+      { id: foreign, userId: other.id, type: 'global', contextId: null },
+      { id: deleted, userId: world.userId, type: 'global', contextId: null, isActive: false },
+    ]);
+    const before = [await rowOf(foreign), await rowOf(deleted)];
+    captured.length = 0;
+    for (const id of [foreign, deleted, 'Not-An-Id']) {
+      expect((await send(id)).status, id).toBe(404);
+      expect((await speak(id, 'hello')).saved, id).toBe(false);
+      expect(await messagesOf(id)).toEqual([]);
+    }
+    // Made by the other person after the transcript looked for it.
+    expect(await voiceTranscriptDeps.createConversation(world.userId, foreign)).toBeUndefined();
+    expect([await rowOf(foreign), await rowOf(deleted)]).toEqual(before);
+    expect(captured).toEqual([]);
+  });
+
+  it('leaves a chat on no page where it is', async () => {
+    const id = createId();
+    await db.insert(conversations).values({ id, userId: world.userId, type: 'global', contextId: null });
+    await (await send(id)).text();
+    expect(await rowOf(id)).toMatchObject({ type: 'global', contextId: null });
+  });
+
+  it('turned off again, makes the next one on no page and still answers those made meanwhile', async () => {
+    const { id: kept } = await create();
+    await setting(false);
+    try {
+      const { id } = await create();
+      expect(await rowOf(id)).toMatchObject({ type: 'global', contextId: null });
+      expect(countCreated.mock.calls.map(([at]) => at)).toEqual(['conversation-route']);
+      const answer = await send(kept);
+      expect(answer.status).toBe(200);
+      await answer.text();
+      expect(await rowOf(kept)).toMatchObject(onImago());
+      const listed = await (await getAssistantChats(new Request('http://localhost/x?paginated=true&limit=100', { headers: headers() }))).json();
+      expect(listed.conversations.map((chat: { id: string }) => chat.id)).toContain(kept);
+    } finally {
+      await setting(true);
+    }
   });
 });
 

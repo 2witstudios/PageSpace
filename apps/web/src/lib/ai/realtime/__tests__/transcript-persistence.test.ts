@@ -242,6 +242,18 @@ describe('persistVoiceTranscript — lazy conversation creation', () => {
     expect(result.saved).toBe(true);
   });
 
+  it('given the new conversation is on a page, should write to that page', async () => {
+    const { deps: d, saveGlobalMessage, savePageMessage } = deps({
+      loadConversation: vi.fn(async () => undefined),
+      createConversation: vi.fn(async () => conversation({ type: 'page', contextId: 'imago_page' })),
+    });
+
+    expect((await persistVoiceTranscript(d, request())).saved).toBe(true);
+
+    expect(savePageMessage).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'imago_page', userId: 'u1' }));
+    expect(saveGlobalMessage).not.toHaveBeenCalled();
+  });
+
   it('given the id belongs to someone else, should report rather than write', async () => {
     const { deps: d, saveGlobalMessage } = deps({
       loadConversation: vi.fn(async () => undefined),

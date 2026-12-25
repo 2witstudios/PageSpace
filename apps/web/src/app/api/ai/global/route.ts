@@ -8,6 +8,7 @@ import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { broadcastGlobalConversationAdded } from '@/lib/websocket/socket-utils';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
+import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { callerOf, countCreated, countNotCreated, countRoute } from '@/lib/monitoring/conversation-use';
 
 // Allow streaming responses up to 5 minutes
@@ -100,15 +101,20 @@ async function createConversation(request: Request) {
     const userId = auth.userId;
 
     const body = await request.json();
-    const { title, type = 'global', contextId } = body;
+    const { title, type, contextId } = body;
+    // Where the chat goes is decided here, not by the caller. Browser tabs send `type: 'global'`.
+    if ((type !== undefined && type !== 'global') || (contextId !== undefined && contextId !== null)) {
+      return NextResponse.json({ error: 'type and contextId are not accepted' }, { status: 400 });
+    }
+    const pageId = await pageForNewAssistantChat(userId, 'conversation-route');
 
     const newConversation = await globalConversationRepository
-      .createConversation(userId, { title, type, contextId })
+      .createConversation(userId, pageId === null ? { title, type: 'global' } : { title, type: 'page', contextId: pageId })
       .catch((error: unknown) => {
-        countNotCreated('conversation-route', callerOf(request));
+        if (pageId === null) countNotCreated('conversation-route', callerOf(request));
         throw error;
       });
-    // This route also makes other types when asked to; those only show as a call that answered 200.
+    // A chat on the Imago page only shows as a call that answered 200.
     if (newConversation.type === 'global') countCreated('conversation-route', callerOf(request));
 
     auditRequest(request, { eventType: 'data.write', userId, resourceType: 'global_chat', resourceId: newConversation.id, details: {

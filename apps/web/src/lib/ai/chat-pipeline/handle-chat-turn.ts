@@ -430,7 +430,7 @@ async function selectAndRunTurn({
     // global strategy answers: it re-reads the row and refuses a chat that is not a global one. `locationContext` is
     // left to it as well, since it refuses that body for every chat.
     const conversationId = globalUrlConversationId(body, urlConversationId);
-    const imagoPageId = 'locationContext' in body ? null : await ownImagoPageOf(auth.userId, conversationId).catch((error: unknown) => {
+    const imagoPageId = 'locationContext' in body ? null : await ownImagoPageOf(auth.userId, conversationId, intent.kind !== 'regenerate').catch((error: unknown) => {
       loggers.api.warn('Global Assistant Chat API: could not resolve conversation for strategy selection', {
         conversationId,
         error: error instanceof Error ? error.message : 'unknown',

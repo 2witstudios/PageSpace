@@ -22,6 +22,7 @@ import {
   type BeforeSaveHook,
 } from '@/lib/repositories/message-repository';
 import {
+  isNewConversationId,
   resolveOrCreateConversation,
   ConversationHistoryDeletedError,
   ConversationOwnershipError,
@@ -61,6 +62,7 @@ import type {
 import type { RealtimeToolDispatchDeps } from './tool-dispatch';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { voiceBridgeActor } from './tool-dispatch';
+import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { countCreated, countNotCreated, SERVICE_CALLER } from '@/lib/monitoring/conversation-use';
 
 /**
@@ -274,6 +276,13 @@ export const voiceTranscriptDeps: TranscriptPersistenceDeps = {
   loadConversation,
   createConversation: async (userId, conversationId) => {
     try {
+      const pageId = isNewConversationId(conversationId) ? await pageForNewAssistantChat(userId, 'voice') : null;
+      if (pageId !== null) {
+        const made = await conversationRepository.createConversation(conversationId, userId, pageId);
+        // Two first turns can meet here: the one that comes second finds the row the other made.
+        const conversation = made === 'message_owner_conflict' ? undefined : await loadConversation(conversationId);
+        return conversation?.userId === userId ? conversation : undefined;
+      }
       const { conversation, isNew } = await resolveOrCreateConversation(userId, conversationId);
       if (isNew) countCreated('voice', SERVICE_CALLER);
       return narrow(conversation);

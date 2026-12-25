@@ -33,6 +33,9 @@ export class ConversationHistoryDeletedError extends Error {
 // CUID2 format: starts with lowercase letter, followed by 1–31 lowercase alphanumeric chars.
 const CUID2_RE = /^[a-z][a-z0-9]{1,31}$/;
 
+/** Whether a client's own id may become a new conversation's. */
+export const isNewConversationId = (id: string): boolean => CUID2_RE.test(id);
+
 type ConversationRow = typeof conversations.$inferSelect;
 type Db = typeof defaultDb;
 
@@ -70,7 +73,7 @@ export async function resolveOrCreateConversation(
     afterCommit?: (emit: () => void) => void;
   },
 ): Promise<ResolveOrCreateResult> {
-  if (!CUID2_RE.test(conversationId)) {
+  if (!isNewConversationId(conversationId)) {
     throw new ConversationOwnershipError();
   }
 

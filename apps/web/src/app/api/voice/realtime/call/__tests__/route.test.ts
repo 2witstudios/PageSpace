@@ -49,8 +49,9 @@ const { mockCallAccess, mockBindingDeps } = vi.hoisted(() => ({ mockCallAccess: 
 // A FACTORY, not a value: the binding deps take the caller's auth principal,
 // because the active-plan lookup behind them needs a principal-aware page check.
 vi.mock('@/lib/ai/realtime/voice-runtime-deps', () => ({ voiceAccessDeps: () => ({}), voiceBindingDeps: mockBindingDeps, voiceSpendDeps: () => ({}) }));
-const { mockCreateConversation } = vi.hoisted(() => ({ mockCreateConversation: vi.fn() }));
-vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { createConversation: mockCreateConversation } }));
+const { mockCreateConversation, mockGetConversation, mockNewChatPage } = vi.hoisted(() => ({ mockCreateConversation: vi.fn(), mockGetConversation: vi.fn(), mockNewChatPage: vi.fn() }));
+vi.mock('@/lib/conversations/new-assistant-chat', () => ({ pageForNewAssistantChat: mockNewChatPage }));
+vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { createConversation: mockCreateConversation, getConversation: mockGetConversation } }));
 vi.mock('@/lib/ai/realtime/voice-access', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/ai/realtime/voice-access')>()),
   voiceCallAccess: mockCallAccess,
@@ -96,6 +97,8 @@ describe('POST /api/voice/realtime/call', () => {
     vi.clearAllMocks();
     mockResolveVoiceSpend.mockResolvedValue({ kind: 'personal' });
     mockCallAccess.mockResolvedValue({ ok: true, agentPageId: null });
+    mockGetConversation.mockResolvedValue(null);
+    mockNewChatPage.mockResolvedValue(null);
     mockBindingDeps.mockReturnValue({});
     mockOrgModelRefusal.mockResolvedValue(null);
     mockMemberDrivesReadable.mockResolvedValue({ driveIds: [], allReadable: true });
@@ -606,6 +609,33 @@ describe('POST /api/voice/realtime/call', () => {
       expect(res.status).toBe(403);
       await expect(res.json()).resolves.toMatchObject({ error: 'Pro plan required' });
       expect(mockRunCallHandshake).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a call that names no agent', () => {
+    const id = 'c123456789012345678901234';
+    const accessAsked = async (body: Record<string, unknown>) => {
+      await POST(callRequest({ sdp: 'v=0', ...body }));
+      return mockCallAccess.mock.calls[0]?.[1];
+    };
+
+    it('is with the page a new chat belongs on, for access and for what it spends', async () => {
+      mockNewChatPage.mockResolvedValue('imago_page');
+      expect(await accessAsked({ conversationId: id })).toEqual({ userId: 'u1', conversationId: id, agentPageId: 'imago_page' });
+      expect(mockNewChatPage).toHaveBeenCalledWith('u1', 'voice');
+      expect(mockResolveVoiceSpend.mock.calls[0]?.[1]).toMatchObject({ agentPageId: 'imago_page' });
+    });
+
+    it.each([
+      ['a chat that exists', { conversationId: id }, true],
+      ['an id no chat can have', { conversationId: 'Not An Id' }, false],
+      ['no chat at all', {}, false],
+      ['an agent that is named', { conversationId: id, agentPageId: 'agent_1' }, false],
+    ])('asks for no page for %s', async (_name, body, exists) => {
+      mockNewChatPage.mockResolvedValue('imago_page');
+      mockGetConversation.mockResolvedValue(exists ? { id } : null);
+      expect((await accessAsked(body)).agentPageId).toBe('agentPageId' in body ? body.agentPageId : undefined);
+      expect(mockNewChatPage).not.toHaveBeenCalled();
     });
   });
 });

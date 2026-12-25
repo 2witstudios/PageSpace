@@ -61,6 +61,9 @@ vi.mock('@/lib/monitoring/conversation-use', async (importOriginal) => ({
   countNotCreated: vi.fn(),
 }));
 
+vi.mock('@/lib/conversations/new-assistant-chat', () => ({ pageForNewAssistantChat: vi.fn(async () => null) }));
+
+import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { countCreated, countNotCreated } from '@/lib/monitoring/conversation-use';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
@@ -302,38 +305,20 @@ describe('POST /api/ai/global', () => {
       expect(body.title).toBeNull();
     });
 
-    it('should pass correct data to repository', async () => {
-      const request = createPostRequest({
-        title: 'Test',
-        type: 'page',
-        contextId: 'page_123',
-      });
+    it('puts the chat on no page unless a new chat belongs on one, whatever a tab sends as its type', async () => {
+      await POST(createPostRequest({ title: 'Test', type: 'global' }));
+      vi.mocked(pageForNewAssistantChat).mockResolvedValueOnce('imago_page');
+      await POST(createPostRequest({ title: 'Test', type: 'global' }));
 
-      await POST(request);
-
-      expect(globalConversationRepository.createConversation).toHaveBeenCalledWith(
-        mockUserId,
-        {
-          title: 'Test',
-          type: 'page',
-          contextId: 'page_123',
-        }
-      );
+      expect(vi.mocked(globalConversationRepository.createConversation).mock.calls).toEqual([
+        [mockUserId, { title: 'Test', type: 'global' }],
+        [mockUserId, { title: 'Test', type: 'page', contextId: 'imago_page' }],
+      ]);
     });
 
-    it('should default type to global', async () => {
-      const request = createPostRequest({});
-
-      await POST(request);
-
-      expect(globalConversationRepository.createConversation).toHaveBeenCalledWith(
-        mockUserId,
-        {
-          title: undefined,
-          type: 'global',
-          contextId: undefined,
-        }
-      );
+    it.each([{ type: 'page' }, { type: 'page', contextId: 'page_123' }, { contextId: 'page_123' }, { type: null }])('refuses %j', async (body) => {
+      expect((await POST(createPostRequest(body))).status).toBe(400);
+      expect(globalConversationRepository.createConversation).not.toHaveBeenCalled();
     });
   });
 
@@ -362,6 +347,13 @@ describe('POST /api/ai/global', () => {
       expect(countNotCreated).toHaveBeenCalledTimes(1);
       expect(countNotCreated).toHaveBeenCalledWith('conversation-route', expect.any(Object));
       expect(countCreated).not.toHaveBeenCalled();
+    });
+
+    it('should not count one on a page that could not be made', async () => {
+      vi.mocked(pageForNewAssistantChat).mockResolvedValueOnce('imago_page');
+      vi.mocked(globalConversationRepository.createConversation).mockRejectedValue(new Error('Database error'));
+      await post();
+      expect(countNotCreated).not.toHaveBeenCalled();
     });
   });
 

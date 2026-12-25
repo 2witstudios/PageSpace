@@ -24,6 +24,7 @@ import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-
 
 import { spendFallbackHeaders } from '@pagespace/lib/billing/spend-fallback';
 import { NextResponse } from 'next/server';
+import { isCuid } from '@paralleldrive/cuid2';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { getManagedProviderKey } from '@/lib/ai/core/ai-utils';
@@ -44,6 +45,7 @@ import { memberDrivesReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { runCallHandshake } from '@/lib/ai/realtime/call-handshake';
 import { loadVoiceBinding } from '@/lib/ai/realtime/binding-loader';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
+import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { refuseVoice, voiceCallAccess, type VoiceAccessRefusal } from '@/lib/ai/realtime/voice-access';
 import { voiceAccessDeps, voiceBindingDeps, voiceSpendDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { resolveVoiceSpend, voiceContextRef } from '@/lib/ai/realtime/voice-spend';
@@ -57,6 +59,12 @@ const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
  * caller cannot make us relay an arbitrarily large body to OpenAI.
  */
 const MAX_SDP_BYTES = 256 * 1024;
+
+/** The page a chat that starts with this call belongs on; null for a chat that exists, or belongs on none. */
+async function pageForNewVoiceChat(userId: string, conversationId: string | undefined): Promise<string | null> {
+  if (conversationId === undefined || !isCuid(conversationId)) return null;
+  return (await conversationRepository.getConversation(conversationId)) ? null : pageForNewAssistantChat(userId, 'voice');
+}
 
 const accessRefused = (userId: string, { code, status, message }: VoiceAccessRefusal) => {
   loggers.ai.info('Realtime voice call refused: no access', { userId, code });
@@ -123,8 +131,10 @@ export async function POST(request: Request) {
     const sent = (body ?? {}) as { isReadOnly?: unknown; webSearchEnabled?: unknown; imageGenEnabled?: unknown };
     const switches = { readOnly: sent.isReadOnly === true, webSearch: sent.webSearchEnabled === true, imageGen: sent.imageGenEnabled === true };
     const agentPageIdRaw = (body as { agentPageId?: unknown } | undefined)?.agentPageId;
-    const agentPageId =
+    const namedAgentPageId =
       typeof agentPageIdRaw === 'string' && agentPageIdRaw.length > 0 ? agentPageIdRaw : undefined;
+    // A new chat with no agent named is one with the assistant, and is a call with its page when that is where it goes.
+    const agentPageId = namedAgentPageId ?? (await pageForNewVoiceChat(userId, conversationId)) ?? undefined;
 
     const access = await voiceCallAccess(voiceAccessDeps(auth), { userId, conversationId, agentPageId });
     if (!access.ok) return accessRefused(userId, access);
