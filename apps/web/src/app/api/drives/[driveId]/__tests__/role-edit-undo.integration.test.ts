@@ -24,6 +24,7 @@ import { DELETE as deleteRole, PATCH as changeRole } from '../roles/[roleId]/rou
 
 const VIEW = { canView: true, canEdit: false, canShare: false };
 const EDIT = { canView: true, canEdit: true, canShare: false };
+const HIDDEN = { canView: false, canEdit: false, canShare: false };
 const seeded: string[] = [];
 let ownerId: string;
 let driveId: string;
@@ -84,6 +85,8 @@ const undo = async (activityId: string, options: object = {}) => {
 };
 
 describe('undoing a change that the role route logged', () => {
+  let waitingId: string;
+
   it('should restore the page permissions in full, and a redo should apply the change again', async () => {
     const roleId = await role();
     expect((await changeRole(request('PATCH', { permissionsPatch: { [pageId]: EDIT } }), onRole(roleId))).status).toBe(200);
@@ -147,6 +150,35 @@ describe('undoing a change that the role route logged', () => {
     expect(await roleNow(roleId)).toMatchObject({ name: 'Others', permissions: {} });
   });
 
+  it('should keep what was changed after an undo when that undo is undone', async () => {
+    const roleId = await role({ driveWidePermissions: VIEW });
+    expect((await changeRole(request('PATCH', { permissionsPatch: { [pageId]: EDIT } }), onRole(roleId))).status).toBe(200);
+    expect((await undo(await logged(roleId, 'update'))).status).toBe(200);
+    const undone = await logged(roleId, 'rollback');
+    expect((await changeRole(request('PATCH', { driveWidePermissions: HIDDEN, name: 'Others', color: 'blue' }), onRole(roleId))).status).toBe(200);
+    expect((await undo(undone)).status).toBe(200);
+    expect(await roleNow(roleId)).toEqual({ name: 'Others', driveWide: HIDDEN, permissions: { [pageId]: EDIT } });
+  });
+
+  it.each<[string, () => Promise<Response>, 'update' | 'delete']>([
+    ['an edit', () => changeRole(request('PATCH', { permissions: {} }), onRole(waitingId)), 'update'],
+    ['a deletion', () => deleteRole(request('DELETE'), onRole(waitingId)), 'delete'],
+  ])('should go back to what the role was when %s that had to wait for another edit was written', async (_what, change, operation) => {
+    waitingId = await role();
+    let waiting: Promise<Response> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.update(driveRoles).set({ permissions: { [pageId]: EDIT } }).where(eq(driveRoles.id, waitingId));
+      waiting = change();
+      await vi.waitFor(async () => {
+        const { rows } = await db.execute(sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        expect(rows.length).toBeGreaterThan(0);
+      }, { timeout: 5000 });
+    });
+    expect((await waiting!).status).toBe(200);
+    expect((await undo(await logged(waitingId, operation))).status).toBe(200);
+    expect((await roleNow(waitingId)).permissions).toEqual({ [pageId]: EDIT });
+  });
+
   it.each<[string, (roleId: string) => Promise<Response>, 'update' | 'delete']>([
     ['no longer the default', (roleId) => changeRole(request('PATCH', { isDefault: false }), onRole(roleId)), 'update'],
     ['deleted', (roleId) => deleteRole(request('DELETE'), onRole(roleId)), 'delete'],
@@ -193,8 +225,8 @@ describe('an older entry that does not hold the permissions in full', () => {
     expect(await roleNow(roleId)).toMatchObject({ name: 'Others', permissions: { [pageId]: VIEW } });
   });
 
-  it('should be refused for a deleted role', async () => {
-    const roleId = await role();
+  it.each([['that named a page', true], ['that named none', false]])('should be refused for a deleted role %s', async (_what, namesPage) => {
+    const roleId = await role(namesPage ? {} : { permissions: {} });
     expect((await deleteRole(request('DELETE'), onRole(roleId))).status).toBe(200);
     expect((await undo(await asBefore(await logged(roleId, 'delete')))).body.error).toBe(ROLE_NOT_RECORDED_MESSAGE);
     expect(await roleNow(roleId)).toBeUndefined();

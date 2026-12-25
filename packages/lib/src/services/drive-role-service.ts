@@ -249,7 +249,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * a row the other needs — a Postgres deadlock. Funneling every drive-wide
  * writer through this single id-ordered acquisition serializes them instead.
  */
-async function lockDriveRolesInOrder(tx: Pick<Tx, 'select'>, driveId: string) {
+export async function lockDriveRolesInOrder(tx: Pick<Tx, 'select'>, driveId: string) {
   return tx
     .select()
     .from(driveRoles)
@@ -271,12 +271,6 @@ async function unsetOtherDefaultRoles(tx: Pick<Tx, 'update'>, driveId: string) {
       eq(driveRoles.driveId, driveId),
       eq(driveRoles.isDefault, true)
     ));
-}
-
-/** Make room for another default role, in the transaction that is about to write it. */
-export async function clearDefaultRole(tx: Pick<Tx, 'select' | 'update'>, driveId: string): Promise<void> {
-  await lockDriveRolesInOrder(tx, driveId);
-  await unsetOtherDefaultRoles(tx, driveId);
 }
 
 /**
@@ -354,7 +348,7 @@ export async function updateDriveRole(
   driveId: string,
   roleId: string,
   input: UpdateRoleInput
-): Promise<{ role: DriveRole; wasDefault: boolean }> {
+): Promise<{ role: DriveRole; previousRole: DriveRole; wasDefault: boolean }> {
   if (input.driveWidePermissions !== undefined && !validateDriveWidePermissions(input.driveWidePermissions)) {
     throw new Error('Invalid driveWidePermissions structure');
   }
@@ -414,18 +408,19 @@ export async function updateDriveRole(
 
     return {
       role: updatedRole as DriveRole,
+      previousRole: existingRole as DriveRole,
       wasDefault: existingRole.isDefault,
     };
   }));
 }
 
 /**
- * Delete a role
+ * Delete a role. Returns it as it was when it was deleted.
  */
 export async function deleteDriveRole(
   driveId: string,
   roleId: string
-): Promise<void> {
+): Promise<DriveRole> {
   // Verify role exists
   const existingRole = await db.query.driveRoles.findFirst({
     where: and(
@@ -440,8 +435,12 @@ export async function deleteDriveRole(
 
   // POL-6: deleting an Open org drive's default leaves its members on the plain MEMBER role, which is below an
   // edit floor; judged on the state after the delete.
-  await guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, () =>
-    tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId)))));
+  const [deletedRole] = await guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, () =>
+    tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId))).returning()));
+  if (!deletedRole) {
+    throw new Error('Role not found');
+  }
+  return deletedRole as DriveRole;
 }
 
 /**

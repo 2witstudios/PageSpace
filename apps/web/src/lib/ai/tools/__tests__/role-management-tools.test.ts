@@ -350,6 +350,7 @@ describe('role-management-tools', () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockUpdateRole.mockResolvedValueOnce({
         role: makeRole({ name: 'Renamed' }),
+        previousRole: makeRole(),
         wasDefault: false,
       });
 
@@ -391,7 +392,7 @@ describe('role-management-tools', () => {
     it('deletes a role for an admin', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockGetRole.mockResolvedValueOnce(makeRole());
-      mockDeleteRole.mockResolvedValueOnce(undefined);
+      mockDeleteRole.mockResolvedValueOnce(makeRole());
 
       const result = await roleManagementTools.delete_drive_role.execute!(
         { driveId: 'drive1', roleId: 'role1' },
@@ -404,7 +405,7 @@ describe('role-management-tools', () => {
     it('succeeds when the role has members assigned (service cascades)', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockGetRole.mockResolvedValueOnce(makeRole());
-      mockDeleteRole.mockResolvedValueOnce(undefined);
+      mockDeleteRole.mockResolvedValueOnce(makeRole());
 
       const result = await roleManagementTools.delete_drive_role.execute!(
         { driveId: 'drive1', roleId: 'role1' },
@@ -442,6 +443,7 @@ describe('role-management-tools', () => {
             page1: { canView: true, canEdit: true, canShare: false },
           },
         }),
+        previousRole: makeRole(),
         wasDefault: false,
       });
 
@@ -502,6 +504,7 @@ describe('role-management-tools', () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockUpdateRole.mockResolvedValueOnce({
         role: makeRole({ driveWidePermissions: { canView: true, canEdit: false, canShare: false } }),
+        previousRole: makeRole(),
         wasDefault: false,
       });
 
@@ -520,6 +523,7 @@ describe('role-management-tools', () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockUpdateRole.mockResolvedValueOnce({
         role: makeRole({ driveWidePermissions: { canView: false, canEdit: false, canShare: false } }),
+        previousRole: makeRole(),
         wasDefault: false,
       });
 
@@ -548,6 +552,7 @@ describe('role-management-tools', () => {
       );
       mockUpdateRole.mockResolvedValueOnce({
         role: makeRole({ permissions: { page2: { canView: true, canEdit: false, canShare: false } } }),
+        previousRole: makeRole(),
         wasDefault: false,
       });
 
