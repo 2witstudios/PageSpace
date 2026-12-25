@@ -45,6 +45,7 @@ import { useDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
 import { useSideQuestion, parseSideQuestionInput } from '@/imago/retained/components/ai/btw/useSideQuestion';
 import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useSendGate } from '@/imago/retained/hooks/useSendGate';
 import { SideQuestionCard } from '@/imago/retained/components/ai/btw/SideQuestionCard';
 import type { AgentInfo } from '@/types/agent';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
@@ -199,6 +200,7 @@ export function SessionChatView({
     { driveId: spendScope?.driveId ?? null, isGlobal: spendScope?.isGlobal ?? false },
   );
   const sendPausedBySpend = isResolvingSpend || (Boolean(spendScope?.driveId) && spendPreview.spend === null);
+  const sendGate = useSendGate(isResolvingSpend || spendScope?.driveId ? conversationId : null, spendPreview);
 
   const handleSendClick = useCallback(async () => {
     const text = input;
@@ -289,7 +291,7 @@ export function SessionChatView({
         isStreaming={chat.displayIsStreaming}
         isStopping={chat.isStopping}
         disabled={isReadOnly}
-        sendDisabled={sendPausedBySpend}
+        {...sendGate}
         placeholder={isReadOnly ? 'View only' : imagoComposer?.placeholder ?? `Message ${name}...`}
         inputLabel={imagoComposer ? `Message ${name}` : undefined}
         hideModelSelector

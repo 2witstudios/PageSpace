@@ -45,6 +45,10 @@ export interface ChatInputProps {
   disabled?: boolean;
   /** Pause dispatch while the spend source resolves, keeping the draft editable. */
   sendDisabled?: boolean;
+  /** The spend source is being checked again: a send is held, and goes once `payer` is confirmed (useSendGate). */
+  sendWaits?: boolean;
+  /** Who pays, as shown to the person. A held send is dropped, words kept, when this changes. */
+  payer?: string | null;
   /** Placeholder text */
   /** The composer's accessible name, when it should not follow the placeholder. */
   inputLabel?: string;
@@ -159,6 +163,8 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
       isStopping = false,
       disabled = false,
       sendDisabled = false,
+      sendWaits = false,
+      payer = null,
       placeholder = 'Type your message...',
       inputLabel,
       driveId,
@@ -262,9 +268,16 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
     // Queued = text-only v1: images keep their existing disabled-during-stream rule.
     const canQueue = queueWired && hasText && !hasImages && !effectiveDisabled && !sendDisabled && !isQueueFull;
 
+    // A send made while the source is checked again. It goes when the same payer comes back; a new
+    // payer, a failed check or an edit drops it, and the words stay in the composer.
+    const heldSend = useRef<{ value: string; payer: string | null } | null>(null);
     const handleSend = () => {
       if (effectiveDisabled || sendDisabled) return;
       if (!hasText && !hasImages) return;
+      if (sendWaits) {
+        heldSend.current = { value, payer };
+        return;
+      }
 
       if (!isStreaming) {
         keyboard.dismiss();
@@ -284,6 +297,15 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
       keyboard.dismiss();
       onEnqueue();
     };
+
+    useEffect(() => {
+      const held = heldSend.current;
+      if (held === null) return;
+      const unchanged = held.value === value && held.payer === payer;
+      if (unchanged && sendWaits) return;
+      heldSend.current = null;
+      if (unchanged) handleSend();
+    });
 
     // ESC during a stream = Stop (useStopStream -> /api/ai/abort); the abort's
     // terminal event then drains the queue automatically. A second ESC within
