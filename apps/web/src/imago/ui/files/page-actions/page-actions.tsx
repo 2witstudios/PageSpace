@@ -20,6 +20,7 @@ import { isPageTypeValue, type PageTypeValue } from '@pagespace/lib/utils/enums'
 import { FAVORITES, favoritesOf } from '../favorites/favorites';
 import { drivePageHref } from '../recents/recents';
 import { pageKey, usePage } from '../page-object/page-object';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { addFavorite, downloadExport, removeFavorite, setHomePage, setPageProtected } from './page-actions-api';
 import { isContentMode } from '@/imago/retained/components/layout/middle-content/content-header/useContentModeConversion';
 import type { PageToolAction, PageToolsMenu } from '../page-tools/page-tools';
@@ -220,9 +221,10 @@ function OpenPageActions({
     const nextPrivate = !page.isPrivate;
     const toastId = toast.loading(nextPrivate ? 'Protecting page...' : 'Unprotecting page...');
     try {
-      await setPageProtected(client, pageId, nextPrivate);
+      const answer = await setPageProtected(client, pageId, nextPrivate);
       await mutate(pageKey(pageId));
       toast.success(nextPrivate ? 'Page is now private' : 'Page is now visible to all drive members', { id: toastId });
+      noticeStillPublished(answer, 'private');
     } catch {
       toast.error('Error updating page privacy.', { id: toastId });
     }
@@ -393,7 +395,14 @@ function OpenPageActions({
         disabled={item.kind === 'publish' && tools?.publishing === true}
         onSelect={actionOf(item)}
       >
-        {item.label}
+        {item.kind === 'publish' && item.note !== undefined ? (
+          <span className="flex flex-col">
+            {item.label}
+            <span className="text-xs text-ink-muted">{item.note}</span>
+          </span>
+        ) : (
+          item.label
+        )}
       </MenuItem>
     );
   };

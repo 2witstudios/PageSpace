@@ -7,6 +7,7 @@
 
 import { useState, type DragEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { CopyPageDialog } from '@/imago/retained/components/dialogs/CopyPageDialog';
 import { DeletePageDialog } from '@/imago/retained/components/dialogs/DeletePageDialog';
@@ -122,9 +123,10 @@ export function usePageRows({
 
   const trash = async (node: FileNode, trashChildren: boolean): Promise<void> => {
     try {
-      await trashPage(client, node.id, trashChildren);
+      const answer = await trashPage(client, node.id, trashChildren);
       changed();
       toast.success('Page moved to trash.');
+      noticeStillPublished(answer, 'trash');
     } catch {
       toast.error('Error moving page to trash.');
     } finally {
@@ -240,6 +242,7 @@ export function usePageRows({
           description="Enter a new name for your page."
         />
         <DeletePageDialog
+          pageId={one?.id ?? ''}
           isOpen={dialog.kind === 'trash'}
           onClose={() => setDialog(null)}
           onConfirm={(trashChildren) => {

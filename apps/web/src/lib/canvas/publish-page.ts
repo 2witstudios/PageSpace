@@ -290,10 +290,10 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   // ------------------------------------------------------------------
   const page = await db.query.pages.findFirst({
     where: eq(pages.id, pageId),
-    columns: { id: true, type: true, title: true, content: true, contentMode: true, driveId: true, siteMode: true },
+    columns: { id: true, type: true, title: true, content: true, contentMode: true, driveId: true, siteMode: true, isTrashed: true },
   });
 
-  if (!page) {
+  if (!page || page.isTrashed) {
     throw new PublishError('Page not found', 404);
   }
 
@@ -462,7 +462,7 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   });
   const key = buildPublishedKey(subdomain, path);
 
-  // Written in turn with the drive's other publishes and address changes.
+  // Written in turn with the drive's other publishes, unpublishes and address changes.
   return withSiteLock(driveId, async (signal) => {
     const current = await siteAddress(driveId);
     if (current?.subdomain !== subdomain || current.primaryHost !== primaryHost) return 'address-changed';
@@ -483,25 +483,32 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // succeeds, so a failed upload never leaves the DB advertising metadata the
     // live artifact doesn't yet carry. (On first insert the override columns take
     // their defaults — null / noindex=false — until step 9 sets the real values.)
+    //
+    // The page is held while the row is written. A page moved to the trash before is refused; one moved there after
+    // has its row by then, so the unpublish that goes with the trash finds it and waits for this publish to finish.
     try {
-      await db
-        .insert(publishedPages)
-        .values({
-          driveId: page.driveId,
-          pageId,
-          path,
-          artifactKey: key,
-          publishedBy: userId,
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: publishedPages.pageId,
-          set: {
+      await db.transaction(async (tx) => {
+        const [current] = await tx.select({ isTrashed: pages.isTrashed }).from(pages).where(eq(pages.id, pageId)).for('share');
+        if (!current || current.isTrashed) throw new PublishError('Page not found', 404);
+        await tx
+          .insert(publishedPages)
+          .values({
+            driveId: page.driveId,
+            pageId,
             path,
             artifactKey: key,
             publishedBy: userId,
-          },
-        });
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: publishedPages.pageId,
+            set: {
+              path,
+              artifactKey: key,
+              publishedBy: userId,
+            },
+          });
+      });
     } catch (err) {
       if (isUniqueViolation(err)) {
         throw new PublishError('Another page is already published at that path; choose a different path', 409);
@@ -560,7 +567,7 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // The published page is already live and the DB is committed, so a failure to
     // refresh the crawl files must not roll back the publish — log and move on.
     // The next publish/unpublish regenerates them.
-    await regeneratePublishedSiteFiles(driveId, { pageId, actor });
+    await regenerateSiteFilesInTurn(driveId, { pageId, actor });
 
     // ------------------------------------------------------------------
     // 11. Mirror artifacts to active custom-domain host prefixes (best-effort)
@@ -624,7 +631,7 @@ export async function republishDriveCanonical(driveId: string): Promise<number> 
         });
       }
     }
-    if (refreshed > 0) await regeneratePublishedSiteFiles(driveId);
+    if (refreshed > 0) await regenerateSiteFilesInTurn(driveId);
     return refreshed;
   });
 }
@@ -901,7 +908,7 @@ async function changeSubdomainInTurn(
     await clearLeftSubdomain(driveId, oldSubdomain);
   }
   // Regenerate robots/sitemap/404 under the new prefix.
-  await regeneratePublishedSiteFiles(driveId);
+  await regenerateSiteFilesInTurn(driveId);
 
   // The old prefix is not cleared as a whole: once the DB pointer changes, the old
   // subdomain can be claimed by another drive, and prefix-wide deletion could remove
@@ -1117,8 +1124,27 @@ export async function renderDomainNotFoundOverride(params: {
   return true;
 }
 
-/** `publication`: the page being published now, if that is why the files are regenerated. */
+/**
+ * `regenerateSiteFilesInTurn`, for a caller that does not hold the drive's site lock. In turn with a move to the trash,
+ * so a 404 page being rendered from a page is not written back once that page is in the trash. Never throws.
+ */
 export async function regeneratePublishedSiteFiles(driveId: string, publication?: PagePublication): Promise<void> {
+  if (!isPublishConfigured()) return;
+  try {
+    await withSiteLock(driveId, () => regenerateSiteFilesInTurn(driveId, publication));
+  } catch (err) {
+    loggers.api.warn('Failed to regenerate published site files', {
+      driveId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/**
+ * The files themselves. The caller holds the drive's site lock. Never throws.
+ * `publication`: the page being published now, if that is why the files are regenerated.
+ */
+export async function regenerateSiteFilesInTurn(driveId: string, publication?: PagePublication): Promise<void> {
   try {
     if (!isPublishConfigured()) return;
 
@@ -1301,7 +1327,7 @@ async function syncHomeRootInTurn(driveId: string): Promise<void> {
   if (!drive.homePageId) {
     await deletePublishedArtifact(rootKey);
     // Regenerate so the sitemap stops advertising the now-dead `/` route.
-    await regeneratePublishedSiteFiles(driveId);
+    await regenerateSiteFilesInTurn(driveId);
     return;
   }
 
@@ -1315,7 +1341,7 @@ async function syncHomeRootInTurn(driveId: string): Promise<void> {
     // so `/` never serves content that is no longer the intended home page.
     await deletePublishedArtifact(rootKey);
     // Regenerate so the sitemap stops advertising the now-dead `/` route.
-    await regeneratePublishedSiteFiles(driveId);
+    await regenerateSiteFilesInTurn(driveId);
     return;
   }
 
@@ -1324,7 +1350,7 @@ async function syncHomeRootInTurn(driveId: string): Promise<void> {
   // that was deliberately published ever reaches the root.
   await copyPublishedArtifact(publishedRow.artifactKey, rootKey);
   // Regenerate site files so the sitemap advertises `/` for the home page.
-  await regeneratePublishedSiteFiles(driveId);
+  await regenerateSiteFilesInTurn(driveId);
 }
 
 /**

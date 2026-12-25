@@ -5,7 +5,7 @@ import { eq } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { deletePageFromCustomHosts } from '@/lib/canvas/custom-domain-mirror';
-import { clearPublishedHomeRoot, regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
+import { clearPublishedHomeRoot, regeneratePublishedSiteFiles, regenerateSiteFilesInTurn } from '@/lib/canvas/publish-page';
 import { withSiteLock } from '@/lib/canvas/site-lock';
 
 export type UnpublishPageResult =
@@ -59,7 +59,7 @@ async function unpublishInTurn(pageId: string, options: UnpublishPageOptions): P
   // removed (and refresh robots/404 alongside it). Best-effort — the page is
   // already unpublished and the row deleted.
   if (options.regenerateSiteFiles !== false) {
-    await regeneratePublishedSiteFiles(row.driveId);
+    await regenerateSiteFilesInTurn(row.driveId);
   }
 
   return { unpublished: true, driveId: row.driveId, path: row.path };

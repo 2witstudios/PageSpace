@@ -1,4 +1,6 @@
-import { isPrincipalDriveOwnerOrAdmin } from '@/lib/auth/principal-permissions';
+import { canPrincipalEditPage, canPrincipalViewPage, isPrincipalDriveOwnerOrAdmin } from '@/lib/auth/principal-permissions';
+import { unpublishTrashed } from '@/lib/canvas/find-still-published';
+import { trashedSiteFields } from '@/lib/canvas/still-published';
 import { NextResponse } from 'next/server';
 import { OpenRoleFloorError, guardOpenRoleFloor } from '@pagespace/lib/organizations/open-role-floor';
 import { admitReentry } from '@pagespace/lib/permissions/guest-holds';
@@ -73,10 +75,12 @@ export async function POST(
     const changeGroupType = inferChangeGroupType({ isAiGenerated: false });
 
     // 5. Restore transaction
+    let trashedIds: string[] = [];
     const counts = await db.transaction(async tx => {
       const diffResult = await fetchAndComputeRestoreDiff(backupId, driveId, tx as never);
       if (!diffResult.ok) throw new Error(`Failed to compute diff: ${diffResult.reason}`);
       const { diff, backupPageMap } = diffResult;
+      trashedIds = diff.toOrphan.map(p => p.pageId);
 
       // Include unchanged pages so their ACLs are also replaced — page hashes
       // don't capture permissions, so a page with unchanged content can still
@@ -180,6 +184,13 @@ export async function POST(
       };
     });
 
+    // Pages the backup doesn't have went to the trash: off the public site with them, as with any move to the trash.
+    const site = await unpublishTrashed(trashedIds, {
+      below: false,
+      canView: (id) => canPrincipalViewPage(auth, id),
+      canEdit: (id) => canPrincipalEditPage(auth, id),
+    });
+
     // 6. Audit
     auditRequest(request, {
       eventType: 'data.write',
@@ -192,6 +203,7 @@ export async function POST(
     return NextResponse.json({
       preRestoreBackupId: snapshot.preRestoreBackupId,
       counts,
+      ...trashedSiteFields(site),
     });
   } catch (error) {
     if (isOrgLapsedError(error)) return orgLapsedResponse();

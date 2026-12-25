@@ -32,9 +32,12 @@ export type PageActionDialog = 'add-child' | 'rename' | 'share' | 'permissions' 
  */
 export type PageActionSurface = 'head' | 'row';
 
+/** Said beside Publish for a private page. */
+export const PRIVATE_PUBLISH_NOTE = 'Private in this drive. Publishing makes it public on the web.';
+
 /** The page's publish state as the menu offers it; null when it offers no Publish at all. */
 export type PublishMenuState =
-  | { readonly kind: 'unpublished' }
+  | { readonly kind: 'unpublished'; readonly isPrivate?: true }
   | { readonly kind: 'published'; readonly url: string; readonly stale: boolean };
 
 /** The publish status the menu reads (usePublishStatusStore's PublishStatus, the fields it needs). */
@@ -55,10 +58,11 @@ export const publishMenuStateOf = (
   pageType: PageTypeValue,
   publishable: boolean,
   status: PublishStatusView | undefined,
+  isPrivate = false,
 ): PublishMenuState | null => {
   if (!publishable || pageType === 'CANVAS' || status === undefined) return null;
   if (!status.available || !status.canEdit) return null;
-  if (!status.published || status.url === null) return { kind: 'unpublished' };
+  if (!status.published || status.url === null) return { kind: 'unpublished', ...(isPrivate && { isPrivate: true as const }) };
   return { kind: 'published', url: status.url, stale: status.isStale };
 };
 
@@ -96,7 +100,7 @@ export type PageActionItem =
   | { readonly kind: 'protect'; readonly label: string }
   | { readonly kind: 'home-page'; readonly label: string }
   | { readonly kind: 'history'; readonly label: 'Version history' }
-  | { readonly kind: 'publish'; readonly label: 'Publish to web' }
+  | { readonly kind: 'publish'; readonly label: 'Publish to web'; readonly note?: string }
   | { readonly kind: 'published'; readonly label: 'Published'; readonly groups: readonly (readonly PublishedItem[])[] }
   | { readonly kind: 'format'; readonly label: 'Format'; readonly choices: readonly FormatChoice[] }
   | { readonly kind: 'export'; readonly label: 'Export'; readonly formats: readonly ExportFormat[] }
@@ -125,7 +129,9 @@ export type PageActionsState = {
 
 const publishItemOf = (publish: PublishMenuState | null): PageActionItem[] => {
   if (publish === null) return [];
-  if (publish.kind === 'unpublished') return [{ kind: 'publish', label: 'Publish to web' }];
+  if (publish.kind === 'unpublished') {
+    return [{ kind: 'publish', label: 'Publish to web', ...(publish.isPrivate && { note: PRIVATE_PUBLISH_NOTE }) }];
+  }
   return [{ kind: 'published', label: 'Published', groups: publishedItemsOf(publish.url, publish.stale) }];
 };
 

@@ -196,9 +196,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
   // instead of dereferencing a null below.
   const pageCheck = await db.query.pages.findFirst({
     where: eq(pages.id, pageId),
-    columns: { driveId: true },
+    columns: { driveId: true, isTrashed: true },
   });
-  if (!pageCheck) {
+  if (!pageCheck || pageCheck.isTrashed) {
     return NextResponse.json({ error: 'Page not found' }, { status: 404 });
   }
   const drv = await db.query.drives.findFirst({
@@ -240,6 +240,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       themeBridgeEnabled: parsedBody?.themeBridgeEnabled,
     });
 
+    const now = await db.query.pages.findFirst({ where: eq(pages.id, pageId), columns: { isPrivate: true } });
+
     auditRequest(req, {
       eventType: 'data.write',
       userId,
@@ -248,7 +250,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       details: { operation: 'publish' },
     });
 
-    return NextResponse.json(result);
+    // Publishing a private page is allowed; the answer says it is private, for the person to be told.
+    return NextResponse.json({ ...result, ...(now?.isPrivate && { isPrivate: true }) });
   } catch (error) {
     loggers.api.error('Error publishing page:', error as Error);
     if (error instanceof z.ZodError) {

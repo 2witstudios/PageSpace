@@ -2,7 +2,7 @@ import { recordOrgPowerDriveAction } from '@pagespace/lib/permissions/drive-rela
 import { bringRestoredDriveSitesBack, takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
 import { tool } from 'ai';
 import { z } from 'zod';
-import { canActorEditPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
+import { canActorEditPage, canActorViewPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
 import { approveTrashTree, trashPageOnly, trashTree } from '@/services/api/page-trash-tree';
 import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
@@ -33,6 +33,8 @@ import { applyPageMutation, type PageMutationContext } from '@/services/api/page
 import { broadcastPageEvent, createPageEventPayload, broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import type { ToolExecutionContext } from '../core/types';
+import { unpublishTrashed } from '@/lib/canvas/find-still-published';
+import { trashedSiteForAgent } from '@/lib/canvas/still-published';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { ensureTaskListForPage, syncTaskItemOnMove } from '@/services/api/task-sync-service';
 import { LineRangeError, projectLines, replaceLines, type LineEditResult } from '@/lib/editor/line-edit';
@@ -1178,6 +1180,11 @@ export const pageWriteTools = {
 
       try {
         const { page, childrenCount } = await trashPage(userId, id, withChildren, context as ToolExecutionContext);
+        const site = await unpublishTrashed([page.id], {
+          below: withChildren,
+          canView: (pageId) => canActorViewPage(context as ToolExecutionContext, pageId),
+          canEdit: (pageId) => canActorEditPage(context as ToolExecutionContext, pageId),
+        });
 
         return {
           success: true,
@@ -1189,6 +1196,7 @@ export const pageWriteTools = {
           message: withChildren
             ? `Successfully moved "${page.title}" and ${childrenCount} children to trash`
             : `Successfully moved "${page.title}" to trash`,
+          ...trashedSiteForAgent(site),
         };
       } catch (error) {
         pageWriteLogger.error('Failed to trash page', error instanceof Error ? error : undefined, {
