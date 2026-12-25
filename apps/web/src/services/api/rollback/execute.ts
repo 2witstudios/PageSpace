@@ -26,7 +26,7 @@ import { checkRollbackAccess } from './rollback-access';
 import { lockOwnerChange } from './drive-owner';
 import { findBlockedWrite } from './direct-rules';
 import { isRollbackBusy } from '../rollback-slots';
-import { shownRollbackError } from './shown-error';
+import { loggedRollbackError, shownRollbackError } from './shown-error';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import { previewFromActivity, previewActivityAction } from './preview';
 import {
@@ -366,14 +366,14 @@ export async function executeRollback(
     const deferredWorkflowTrigger = () => {
       fireWorkflows?.();
       for (const effect of committedEffects) {
-        effect().catch((error: unknown) => deps.logger.error('[Rollback:Execute] After-commit step failed', error as Error));
+        effect().catch((error: unknown) => deps.logger.error('[Rollback:Execute] After-commit step failed', { error: loggedRollbackError(error) }));
       }
       // Whether to notify depends on who can open the page as committed (fire-and-forget)
       if (!mentionsResult?.mentionedByUserId) return;
       for (const targetUserId of mentionsResult.newlyMentionedUserIds) {
         deps.createMentionNotification(targetUserId, mentionsResult.sourcePageId, mentionsResult.mentionedByUserId)
           .catch((error: unknown) => {
-            deps.logger.error('Failed to send mention notification:', error as Error);
+            deps.logger.error('Failed to send mention notification', { error: loggedRollbackError(error) });
           });
       }
     };
@@ -395,7 +395,7 @@ export async function executeRollback(
     deps.logger.error('[RollbackService] Error executing rollback', {
       activityId,
       userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: loggedRollbackError(error),
     });
 
     return {

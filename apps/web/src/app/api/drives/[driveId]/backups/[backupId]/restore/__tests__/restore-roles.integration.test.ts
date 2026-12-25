@@ -1,7 +1,7 @@
 /**
  * Who holds which role after a restore. Real Postgres, session, route and permission checks.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { and, asc, eq, inArray, sql } from '@pagespace/db/operators';
@@ -23,6 +23,7 @@ import { getUserAccessLevel } from '@pagespace/lib/permissions/permissions';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { createDriveBackup } from '@/services/api/drive-backup-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { createFakeRealtime } from '@/test/fake-realtime';
 import { GET as preview } from '../../diff/route';
 import { POST as restore } from '../route';
 
@@ -319,5 +320,47 @@ describe('a role that is not in the backup', () => {
     await holdersOf(await role());
     await restoreFrom(taken);
     expect(await heldBy(holders)).toEqual({ ...all(kept), invite: kept, link: kept });
+  });
+});
+
+describe('people who are no longer on the drive', () => {
+  const REALTIME = 'http://realtime.test';
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  async function setUp(send: (realtime: ReturnType<typeof createFakeRealtime>, path: string, body: Record<string, unknown>) => Promise<Response>) {
+    const kept = await newUser();
+    await factories.createDriveMember(driveId, kept, { role: 'MEMBER', acceptedAt: new Date() });
+    const taken = await backup();
+    const [first, second] = [await newUser(), await newUser()];
+    for (const id of [first, second]) await factories.createDriveMember(driveId, id, { role: 'MEMBER', acceptedAt: new Date() });
+    const realtime = createFakeRealtime();
+    await realtime.openAll([driveId], [ownerId, kept, first, second]);
+    vi.stubEnv('INTERNAL_REALTIME_URL', REALTIME);
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (!url.startsWith(REALTIME)) throw new Error(`Unexpected request to ${url}`);
+      return send(realtime, url.slice(REALTIME.length), JSON.parse(String(init?.body)));
+    }));
+    return { realtime, taken, first, second };
+  }
+
+  it('should leave its rooms, and the open pages are checked once after that', async () => {
+    const { realtime, taken, first, second } = await setUp(async (server, path, body) => {
+      await server.receive(path, body);
+      return Response.json({ success: true, kickedCount: 0, rooms: [] });
+    });
+    await restoreFrom(taken);
+    expect(realtime.kickedFrom(`drive:${driveId}`).sort()).toEqual([first, second].sort());
+    expect(realtime.kickedFrom(other).sort()).toEqual([first, second].sort());
+    expect(realtime.rechecks).toEqual([driveId]);
+  });
+
+  it('should not keep the restore from standing when the server cannot be reached', async () => {
+    const { taken } = await setUp(async () => { throw new Error('unreachable'); });
+    await restoreFrom(taken);
+    expect(await db.select({ id: driveMembers.id }).from(driveMembers).where(eq(driveMembers.driveId, driveId))).toHaveLength(1);
   });
 });

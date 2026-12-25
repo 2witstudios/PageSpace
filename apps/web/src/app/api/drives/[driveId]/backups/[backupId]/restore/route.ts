@@ -23,6 +23,7 @@ import {
   type RestoreAdmission,
   revokeAgentGrantsOfRemovedMembers,
 } from '@/services/api/restore-permissions-service';
+import { closeLostAccessAfterRestore } from '@/services/api/rollback/close-lost-access';
 import { RemovedRolesInUseError, findRemovedRolesInUse, namesOf } from '@/services/api/restore-removed-roles';
 import { ROLE_IN_USE_CODE } from '@pagespace/lib/permissions/role-holders-core';
 import { runPreRestoreSnapshot } from '@/services/api/restore-backup-service';
@@ -85,6 +86,7 @@ export async function POST(
 
     // 5. Restore transaction
     let trashedIds: string[] = [];
+    let memberIds: string[] = [];
     const counts = await db.transaction(async tx => {
       const diffResult = await fetchAndComputeRestoreDiff(backupId, driveId, tx as never);
       if (!diffResult.ok) throw new Error(`Failed to compute diff: ${diffResult.reason}`);
@@ -148,6 +150,8 @@ export async function POST(
         tx.select({ roleId: driveRoles.id }).from(driveRoles).where(eq(driveRoles.driveId, driveId)),
       ]);
 
+      memberIds = currentMemberRows.map(({ userId }) => userId);
+
       const ops = planPageRestoreOps(diff, backupPageMap);
       await applyPageRestoreOps(ops, driveId, auth.userId, backupId, changeGroupId, changeGroupType, tx as never);
 
@@ -191,6 +195,8 @@ export async function POST(
         notPutBack,
       };
     });
+
+    await closeLostAccessAfterRestore(driveId, memberIds);
 
     // Pages the backup doesn't have went to the trash: off the public site with them, as with any move to the trash.
     const site = await unpublishTrashed(trashedIds, {

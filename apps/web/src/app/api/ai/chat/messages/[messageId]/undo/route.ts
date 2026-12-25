@@ -8,6 +8,8 @@ import { globalConversationRepository } from '@/lib/repositories/global-conversa
 import { previewAiUndo, executeAiUndo, type AiUndoPreview } from '@/services/api';
 import { rollbackBusyResponse } from '@/services/api/rollback-slots';
 import { closeLostAccess } from '@/services/api/rollback/close-lost-access';
+import { settlePublicSite } from '@/services/api/rollback/settle-public-site';
+import { loggedRollbackError } from '@/services/api/rollback/shown-error';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
 import { messageRepository } from '@/lib/repositories/message-repository';
@@ -182,7 +184,7 @@ export async function GET(
     return NextResponse.json(preview);
   } catch (error) {
     loggers.api.error('Error generating undo preview', {
-      error: error instanceof Error ? error.message : String(error),
+      error: loggedRollbackError(error),
     });
     return NextResponse.json(
       { error: 'Internal server error' },
@@ -308,8 +310,10 @@ export async function POST(
     }
 
     // Broadcast real-time updates for affected pages and channels
+    const undoneIds = mode === 'messages_and_changes' ? preview.activitiesAffected.map(({ id }) => id) : [];
+    await closeLostAccess(undoneIds);
+    const site = await settlePublicSite(undoneIds, auth);
     if (mode === 'messages_and_changes') {
-      await closeLostAccess(preview.activitiesAffected.map(({ id }) => id));
       const broadcastedPages = new Set<string>();
       const broadcastedChannels = new Set<string>();
       for (const activity of preview.activitiesAffected) {
@@ -369,6 +373,7 @@ export async function POST(
 
     return NextResponse.json({
       ...result,
+      ...site,
       success: true,
       message: mode === 'messages_only'
         ? `Deleted ${result.messagesDeleted} messages`
@@ -378,7 +383,7 @@ export async function POST(
     const busy = rollbackBusyResponse(error);
     if (busy) return busy;
     loggers.api.error('Error executing undo', {
-      error: error instanceof Error ? error.message : String(error),
+      error: loggedRollbackError(error),
     });
     return NextResponse.json(
       { error: 'Internal server error' },

@@ -1505,12 +1505,12 @@ const VIEWER_BATCH_SIZE = 200;
  * Fails closed: on error nobody is returned.
  *
  * Nobody views a trashed page. `trashedToo` answers as if it were not in the trash, for telling
- * people who had it that it went there.
+ * people who had it that it went there. `throwOnError` leaves an error to the caller.
  */
 export async function getUsersWhoCanViewPage(
   pageId: string,
   candidateUserIds: string[],
-  options: { trashedToo?: boolean } = {},
+  options: { trashedToo?: boolean; throwOnError?: boolean } = {},
 ): Promise<Set<string>> {
   const viewers = new Set<string>();
   if (candidateUserIds.length === 0) return viewers;
@@ -1582,6 +1582,7 @@ export async function getUsersWhoCanViewPage(
       candidateCount: candidateUserIds.length,
       error: error instanceof Error ? error.message : String(error),
     });
+    if (options.throwOnError) throw error;
     return new Set<string>();
   }
 
