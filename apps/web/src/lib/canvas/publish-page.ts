@@ -476,8 +476,9 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // Where the page is published now: another publish of it may have moved it while this one waited.
     const previous = await db.query.publishedPages.findFirst({
       where: eq(publishedPages.pageId, pageId),
-      columns: { artifactKey: true, driveId: true, path: true },
+      columns: { artifactKey: true, driveId: true, path: true, publishedBy: true, updatedAt: true },
     });
+    const firstHere = previous?.driveId !== driveId;
 
     // ------------------------------------------------------------------
     // 6. Upsert published_pages row
@@ -526,7 +527,12 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // ------------------------------------------------------------------
     // 7. Upload artifact (slug path)
     // ------------------------------------------------------------------
-    await putPublishedArtifact({ subdomain, path, html });
+    try {
+      await putPublishedArtifact({ subdomain, path, html });
+    } catch (err) {
+      if (firstHere) await undoFirstPublish({ pageId, keys: [key], previous });
+      throw err;
+    }
 
     // ------------------------------------------------------------------
     // 8. Mirror the home page to the subdomain root
@@ -536,7 +542,12 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // (`published/<sub>/index.html`), so a later home-page publish overwrites it
     // in place; it is removed when the home page is unpublished.
     if (isHomePage) {
-      await putPublishedArtifact({ subdomain, path: '', html });
+      try {
+        await putPublishedArtifact({ subdomain, path: '', html });
+      } catch (err) {
+        if (firstHere) await undoFirstPublish({ pageId, keys: [key, buildPublishedKey(subdomain, '')], previous });
+        throw err;
+      }
     }
 
     // ------------------------------------------------------------------
@@ -739,6 +750,29 @@ async function deleteOldCopy(artifactKey: string, pageId: string, currentSubdoma
     if (taken) return;
   }
   await deleteQuietly(artifactKey);
+}
+
+/**
+ * A page's first publish in this drive failed: it was never online here, so it must not show as published here. Its
+ * record goes once nothing of it can be left in the bucket; when that isn't sure the record stays, since it says where
+ * to look. A page still published in the drive it came from gets that record back (`previous`), so the next publish
+ * still knows what to clear there. Never throws.
+ */
+async function undoFirstPublish({ pageId, keys, previous }: {
+  pageId: string;
+  keys: string[];
+  previous?: Pick<typeof publishedPages.$inferSelect, 'driveId' | 'path' | 'artifactKey' | 'publishedBy' | 'updatedAt'>;
+}): Promise<void> {
+  try {
+    for (const key of keys) await deletePublishedArtifact(key);
+    if (previous) await db.update(publishedPages).set(previous).where(eq(publishedPages.pageId, pageId));
+    else await db.delete(publishedPages).where(eq(publishedPages.pageId, pageId));
+  } catch (err) {
+    loggers.api.error('Failed to undo a first publish that failed; the page still counts as published', {
+      pageId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 /** Where a page was published in a drive it has left. */

@@ -10,7 +10,7 @@
  */
 
 import { accountRepository } from '@pagespace/lib/repositories/account-repository';
-import { DriveStillPublishedError, publishingDrives } from '@pagespace/lib/repositories/still-published';
+import { assertErasureSitesCleared } from '@pagespace/lib/repositories/still-published';
 import { LeaveOrganizationRefusedError } from '@pagespace/lib/organizations/leave';
 import { activityLogRepository } from '@pagespace/lib/repositories/activity-log-repository';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
@@ -87,7 +87,8 @@ export async function runAccountErasureJob(data: AccountErasureJobData): Promise
   if (!claimed) return;
 
   const mode = resolveDeploymentMode();
-  const forceDelete = request.forceDelete;
+  // Read after the claim: an admin can have started the request again, with force-delete, since the read above.
+  const forceDelete = (await dataSubjectRequestRepository.findById(requestId))?.forceDelete ?? false;
 
   // Concrete step implementations keyed by the plan's step ids.
   const impls: Partial<Record<ErasureStepId, () => Promise<{ status: 'ok' | 'skipped'; detail?: string }>>> = {
@@ -110,10 +111,9 @@ export async function runAccountErasureJob(data: AccountErasureJobData): Promise
       if (plan.blocked) {
         throw new Error(`${ERASURE_BLOCKED_PREFIX}: ${plan.multiMemberDriveNames.join(', ')}`);
       }
-      // The web app takes the published sites down (at lodging, and in its reconcile-published-visibility job); this
-      // process has no access to them. Until it has, nothing is deleted and the job is retried.
-      const publishing = await publishingDrives(plan.drivesToDelete);
-      if (publishing.length > 0) throw new DriveStillPublishedError(publishing);
+      // The web app clears the published sites (once the job is queued, and in its reconcile-published-visibility job)
+      // and records it; this process has no access to them. Until it has, nothing is deleted and the job is retried.
+      await assertErasureSitesCleared(requestId, plan.drivesToDelete);
       for (const driveId of plan.drivesToDelete) {
         // The drive's image folder first: storage is not in the cascade, and a storage failure then
         // fails the step while the drive still exists for the retry to find.

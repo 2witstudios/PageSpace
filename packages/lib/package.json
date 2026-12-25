@@ -703,6 +703,7 @@
     "./auth/suspend-user": "./dist/auth/suspend-user.js",
     "./email-templates/ContentSafetyAlertEmail": "./dist/email-templates/ContentSafetyAlertEmail.js",
     "./compliance/erasure/erasure-plan": "./dist/compliance/erasure/erasure-plan.js",
+    "./compliance/erasure/cleared-sites": "./dist/compliance/erasure/cleared-sites.js",
     "./compliance/erasure/run-erasure": "./dist/compliance/erasure/run-erasure.js",
     "./compliance/erasure/email-suppression": "./dist/compliance/erasure/email-suppression.js",
     "./compliance/erasure/resend-suppression-client": "./dist/compliance/erasure/resend-suppression-client.js",

@@ -514,6 +514,37 @@ describe('publishing', () => {
     await nothingLeft();
   });
 
+  it.each([1, 2])('does not call a page published whose first publish fails (upload %i)', async (failing) => {
+    if (!dbAvailable) return;
+    await db.update(drives).set({ homePageId: w.root }).where(eq(drives.id, w.drive));
+    let puts = 0;
+    bucket.beforePut = async () => {
+      puts += 1;
+      if (puts === failing) throw new Error('storage is down');
+    };
+    expect((await publishRoot()).status).toBe(500);
+    expect(puts).toBe(failing);
+    await nothingLeft();
+
+    bucket.beforePut = null;
+    expect((await publishRoot()).status).toBe(200);
+    expect(await publishedCount()).toBe(1);
+  });
+
+  it('keeps the record of a failed first publish while its file cannot be removed', async () => {
+    if (!dbAvailable) return;
+    await db.update(drives).set({ homePageId: w.root }).where(eq(drives.id, w.drive));
+    let puts = 0;
+    bucket.beforePut = async () => {
+      puts += 1;
+      if (puts === 2) throw new Error('storage is down');
+    };
+    bucket.failDelete = () => true;
+    expect((await publishRoot()).status).toBe(500);
+    expect(stored()).toHaveLength(1);
+    expect(await publishedCount()).toBe(1);
+  });
+
   it('leaves a live page up when publishing it again fails half way', async () => {
     if (!dbAvailable) return;
     await db.update(drives).set({ homePageId: w.root }).where(eq(drives.id, w.drive));

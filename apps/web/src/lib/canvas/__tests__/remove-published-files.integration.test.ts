@@ -20,7 +20,7 @@ import { driveMembers } from '@pagespace/db/schema/members';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 
-const bucket = vi.hoisted(() => ({ objects: new Map<string, string>(), failDelete: null as null | ((key: string) => boolean), configured: true }));
+const bucket = vi.hoisted(() => ({ objects: new Map<string, string>(), failDelete: null as null | ((key: string) => boolean), afterClear: null as null | ((prefix: string) => void), configured: true }));
 const afterClearing = vi.hoisted(() => ({ run: null as null | (() => Promise<void>) }));
 const session = vi.hoisted(() => ({ userId: '' }));
 
@@ -54,10 +54,11 @@ vi.mock('@/lib/canvas/published-storage', () => {
       for (const key of [...bucket.objects.keys()]) {
         if (key.startsWith(`published/${prefix}/`) || key.startsWith(`suspended/${prefix}/`)) remove(key);
       }
+      bucket.afterClear?.(prefix);
     },
     copyPublishedArtifact: copy,
     copyPublishedSiteFileArtifact: copy,
-    createPublishedObjectStoreOrEmpty: () => ({}),
+    createPublishedObjectStoreOrEmpty: () => ({ listKeys: async (prefix: string) => [...bucket.objects.keys()].filter((key) => key.startsWith(prefix)) }),
     createPublishedObjectStore: () => ({}),
     getPublicAssetHost: () => 'cdn.example.com',
     getPublishAssetBaseUrl: () => 'https://cdn.example.com',
@@ -94,7 +95,13 @@ vi.mock('@/lib/drives/drive-trash-sites', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/drives/drive-trash-sites')>();
   return { ...original, purgeDriveSites: async (driveId: string) => { await original.purgeDriveSites(driveId); await afterClearing.run?.(); } };
 });
-vi.mock('@/lib/erasure/enqueue', () => ({ enqueueAccountErasure: async () => 'job-1' }));
+const queue = vi.hoisted(() => ({ down: false }));
+vi.mock('@/lib/erasure/enqueue', () => ({
+  enqueueAccountErasure: async () => {
+    if (queue.down) throw new Error('processor down');
+    return 'job-1';
+  },
+}));
 vi.mock('@pagespace/lib/services/page-content-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/services/page-content-store')>()),
   writePageContent: async () => ({ ref: 'test', size: 0 }),
@@ -123,6 +130,8 @@ import { unpublishPage } from '@/lib/canvas/unpublish-page';
 import { listExpiredTrashedPageIds, purgeExpiredTrashedPages } from '@/services/api/page-permanent-delete';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { accountRepository } from '@pagespace/lib/repositories/account-repository';
+import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
+import { assertErasureSitesCleared } from '@pagespace/lib/repositories/still-published';
 import { purgeDriveSites } from '@/lib/drives/drive-trash-sites';
 
 let dbAvailable = false;
@@ -158,6 +167,7 @@ beforeEach(async () => {
   if (!dbAvailable) return;
   bucket.objects.clear();
   bucket.failDelete = null;
+  bucket.afterClear = null;
   bucket.configured = true;
   afterClearing.run = null;
   const owner = (await factories.createUser()).id;
@@ -519,6 +529,19 @@ describe('closing an account', () => {
     vi.unstubAllEnvs();
   });
 
+  it('leaves the site up when the request cannot be queued, also at the next run of the job', async () => {
+    queue.down = true;
+    try {
+      await expect(lodge()).rejects.toThrow('processor down');
+    } finally {
+      queue.down = false;
+    }
+    expect(files('other')).toHaveLength(2);
+    expect(await job()).toBe(200);
+    expect(files('other')).toHaveLength(2);
+    await publishOther();
+  });
+
   it('keeps the drive and the account while a page is published, until the next run of the job', async () => {
     await lodge();
     await publish(w.other, w.drive, w.site, 'other');
@@ -624,6 +647,146 @@ describe('closing an account', () => {
     await db.delete(driveMembers).where(eq(driveMembers.driveId, w.drive));
     expect(await accountRepository.checkAndDeleteSoloDrives(w.owner, purgeDriveSites)).toEqual({ multiMemberDriveNames: [] });
     expect(await db.select().from(drives).where(eq(drives.id, w.drive))).toEqual([]);
+  });
+
+  describe('what the worker waits for', () => {
+    const mayDelete = (id: string, ids = [w.drive]) => assertErasureSitesCleared(id, ids);
+    const waits = { name: 'DriveStillPublishedError' };
+    const notFoundPage = () => `published/${w.site}/404.html`;
+    /** The worker got the job before the site was cleared. */
+    const queued = async () => {
+      const id = createId();
+      await db.insert(dataSubjectRequests).values({ id, userId: w.owner, subjectEmail: 'someone@example.com', status: 'queued', slaDeadline: new Date() });
+      return id;
+    };
+    const only404 = async () => {
+      await db.delete(publishedPages).where(eq(publishedPages.driveId, w.drive));
+      bucket.objects.clear();
+      bucket.objects.set(notFoundPage(), 'chosen page');
+    };
+
+    it('the clearing of a site that has a 404 page and no published page', async () => {
+      await only404();
+      const id = await queued();
+      await expect(mayDelete(id)).rejects.toMatchObject(waits);
+
+      expect(await job()).toBe(200);
+      expect(onSite()).toEqual([]);
+      await mayDelete(id);
+      await removeDrive();
+    });
+
+    it('nothing more once the request is lodged and its sites are cleared', async () => {
+      await only404();
+      const { requestId } = await lodge();
+      expect(onSite()).toEqual([]);
+      await mayDelete(requestId);
+    });
+
+    it('every drive: one that could not be cleared holds them all', async () => {
+      await only404();
+      const second = await site(w.owner);
+      bucket.failDelete = (key) => key === notFoundPage();
+      const { requestId } = await lodge();
+      await mayDelete(requestId, [second.drive]);
+      await expect(mayDelete(requestId, [second.drive, w.drive])).rejects.toMatchObject({ ...waits, driveIds: [w.drive] });
+      expect(await job()).toBe(500);
+      await expect(mayDelete(requestId, [second.drive, w.drive])).rejects.toMatchObject(waits);
+
+      bucket.failDelete = null;
+      expect(await job()).toBe(200);
+      await mayDelete(requestId, [second.drive, w.drive]);
+    });
+
+    it('nothing for a drive without an address, but for one with only a custom domain', async () => {
+      const id = await queued();
+      await db.delete(publishedPages).where(eq(publishedPages.driveId, w.drive));
+      await db.update(drives).set({ publishSubdomain: null }).where(eq(drives.id, w.drive));
+      await expect(mayDelete(id)).rejects.toMatchObject(waits);
+      await db.delete(customDomains).where(eq(customDomains.driveId, w.drive));
+      await mayDelete(id);
+    });
+
+    it('nothing where publishing is not set up', async () => {
+      bucket.configured = false;
+      const { requestId } = await lodge();
+      await mayDelete(requestId);
+    });
+
+    it('a clearing after the request was queued again, since the site could be written to while it was blocked', async () => {
+      const { requestId } = await lodge();
+      await mayDelete(requestId);
+      await setStatus(requestId, 'blocked');
+      await regeneratePublishedSiteFiles(w.drive);
+      expect(onSite()).not.toEqual([]);
+
+      expect(await dataSubjectRequestRepository.reopenErasure(requestId, { grantForceDelete: true, admin: 'admin', legalBasis: 'test' })).toEqual({ forceDelete: true });
+      await dataSubjectRequestRepository.markQueued(requestId, 'job-2');
+      await expect(mayDelete(requestId)).rejects.toMatchObject(waits);
+      // A clearing that began before it was blocked and ends only now.
+      await dataSubjectRequestRepository.appendStepResult(requestId, { step: 'published-sites', status: 'ok', run: 0, clearedDrives: [w.drive], at: new Date().toISOString() });
+      await expect(mayDelete(requestId)).rejects.toMatchObject(waits);
+
+      expect(await job()).toBe(200);
+      expect(onSite()).toEqual([]);
+      await mayDelete(requestId);
+    });
+
+    it('a new clearing when an attempt comes later than the 24 hours, and none between two attempts', async () => {
+      const { requestId } = await lodge();
+      const failedAgo = (hours: number) => db.update(dataSubjectRequests).set({ status: 'failed', startedAt: new Date(Date.now() - hours * 60 * 60 * 1000) }).where(eq(dataSubjectRequests.id, requestId));
+      await failedAgo(23);
+      expect(await dataSubjectRequestRepository.claimErasure(requestId, w.owner)).toBe(true);
+      await mayDelete(requestId);
+
+      await failedAgo(25);
+      expect(await dataSubjectRequestRepository.claimErasure(requestId, w.owner)).toBe(true);
+      await expect(mayDelete(requestId)).rejects.toMatchObject(waits);
+      expect(await job()).toBe(200);
+      await mayDelete(requestId);
+    });
+
+    it.each(['blocked', 'failed'] as const)('a new clearing when a second job claims a request that was not under way: %s', async (status) => {
+      const { requestId } = await lodge();
+      await mayDelete(requestId);
+      // Failed without ever starting: queueing it seemed to fail, and the job came all the same.
+      await setStatus(requestId, status);
+      await regeneratePublishedSiteFiles(w.drive);
+      expect(onSite()).not.toEqual([]);
+
+      expect(await dataSubjectRequestRepository.claimErasure(requestId, w.owner)).toBe(true);
+      await expect(mayDelete(requestId)).rejects.toMatchObject(waits);
+      expect(await job()).toBe(200);
+      expect(onSite()).toEqual([]);
+      await mayDelete(requestId);
+    });
+
+    it('the clearing of a drive that got its address after the first one', async () => {
+      const { requestId } = await lodge();
+      const later = await site(w.owner);
+      await expect(mayDelete(requestId, [w.drive, later.drive])).rejects.toMatchObject({ ...waits, driveIds: [later.drive] });
+      expect(await job()).toBe(200);
+      await mayDelete(requestId, [w.drive, later.drive]);
+    });
+
+    it.each(['published', 'suspended'])('a clearing after which nothing is left: a file that came back under %s/', async (root) => {
+      const back = `${root}/${w.site}/late/index.html`;
+      bucket.afterClear = (prefix) => { if (prefix === w.site) bucket.objects.set(back, 'came back'); };
+      const { requestId } = await lodge();
+      expect(await steps(requestId)).toContainEqual(expect.objectContaining({ step: 'published-sites', status: 'failed', clearedDrives: [] }));
+      await expect(mayDelete(requestId)).rejects.toMatchObject(waits);
+
+      bucket.afterClear = null;
+      expect(await job()).toBe(200);
+      expect(bucket.objects.has(back)).toBe(false);
+      await mayDelete(requestId);
+    });
+
+    it('a record made once, however often the job runs', async () => {
+      const id = await queued();
+      expect([await job(), await job(), await job()]).toEqual([200, 200, 200]);
+      expect((await steps(id)).filter((step) => step.step === 'published-sites')).toHaveLength(1);
+    });
   });
 
   it('drops the records where publishing is not set up', async () => {
