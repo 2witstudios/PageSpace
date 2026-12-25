@@ -472,23 +472,66 @@ describe('POST /api/auth/apple/signin', () => {
     });
   });
 
-  describe('native-app platforms are refused', () => {
-    it.each(['desktop', 'ios'])(
-      'refuses a %s sign-in with a clear message and mints no Apple URL',
-      async (platform) => {
-        const response = await POST(
-          createPostRequest({ returnUrl: '/d', platform, deviceId: 'd1', deviceName: 'Device' }),
-        );
-        const body = await response.json();
+  describe('platform handling', () => {
+    it('refuses an iOS sign-in with a clear message and mints no Apple URL', async () => {
+      const response = await POST(
+        createPostRequest({ returnUrl: '/d', platform: 'ios', deviceId: 'd1', deviceName: 'Device' }),
+      );
+      const body = await response.json();
 
-        expect(response.status).toBe(400);
-        expect(body.error).toBe('Sign in with Apple is not available in this app.');
-        expect(body.url).toBeUndefined();
-        expect(
-          response.headers.getSetCookie().some((c) => c.startsWith('oauth_login_nonce_apple=')),
-        ).toBe(false);
-      },
-    );
+      expect(response.status).toBe(400);
+      expect(body.error).toBe('Sign in with Apple is not available in this app.');
+      expect(body.url).toBeUndefined();
+      expect(
+        response.headers.getSetCookie().some((c) => c.startsWith('oauth_login_nonce_apple=')),
+      ).toBe(false);
+    });
+
+    it('allows a desktop sign-in, embedding the nonce in the signed state without a cookie', async () => {
+      const response = await POST(
+        createPostRequest({ returnUrl: '/d', platform: 'desktop', deviceId: 'd1', deviceName: 'Device' }),
+      );
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body.url).toContain('https://appleid.apple.com/auth/authorize');
+
+      // The desktop callback runs in the system browser, which holds no cookie
+      // from this request, so desktop binds through the signed state's nonce and
+      // no browser cookie is set.
+      expect(
+        response.headers.getSetCookie().some((c) => c.startsWith('oauth_login_nonce_apple=')),
+      ).toBe(false);
+
+      const url = new URL(body.url);
+      const decoded = JSON.parse(Buffer.from(url.searchParams.get('state')!, 'base64').toString('utf-8'));
+      expect(decoded.data.platform).toBe('desktop');
+      expect(typeof decoded.data.nonce).toBe('string');
+      // Apple receives the hash of the state's login nonce, not the nonce itself.
+      expect(url.searchParams.get('nonce')).toBe(deriveOidcNonce(decoded.data.nonce));
+    });
+
+    it('forwards the desktop exchange state into the signed state', async () => {
+      const exchangeState = 'a'.repeat(64);
+      const response = await POST(
+        createPostRequest({ platform: 'desktop', deviceId: 'd1', deviceName: 'Device', exchangeState }),
+      );
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      const decoded = JSON.parse(
+        Buffer.from(new URL(body.url).searchParams.get('state')!, 'base64').toString('utf-8'),
+      );
+      expect(decoded.data.exchangeState).toBe(exchangeState);
+    });
+
+    it('returns 400 for an exchangeState longer than 128 chars', async () => {
+      const response = await POST(createPostRequest({ platform: 'desktop', exchangeState: 'x'.repeat(129) }));
+      const body = await response.json();
+
+      expect(response.status).toBe(400);
+      expect(body.errors.exchangeState).toBeDefined();
+    });
   });
 });
 
