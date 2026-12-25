@@ -61,8 +61,14 @@ describe('useWarmDocumentEditor()', () => {
     return () => waiting.forEach((run) => run());
   };
 
+  const chatLoaded = () => {
+    const store = useConversationMessagesStore.getState();
+    store.applyLoad('chat-0', store.startLoad('chat-0'), []);
+  };
+
   test('a phone that has settled', () => {
     const goIdle = idle();
+    chatLoaded();
     mount(h(Probe, { enabled: true }));
     goIdle();
     const early = load.mock.calls.length;
@@ -95,6 +101,37 @@ describe('useWarmDocumentEditor()', () => {
     });
   });
 
+  test('a chat whose conversation is not known yet', () => {
+    const goIdle = idle();
+    mount(h(Probe, { enabled: true }));
+    vi.advanceTimersByTime(6000);
+    goIdle();
+    const unknown = load.mock.calls.length;
+    const generation = useConversationMessagesStore.getState().startLoad('chat-1');
+    vi.advanceTimersByTime(10_000);
+    goIdle();
+    const loading = load.mock.calls.length;
+    useConversationMessagesStore.getState().applyLoad('chat-1', generation, []);
+    goIdle();
+    assert({
+      given: 'a conversation list that arrives late, then a chat that is slow to load',
+      should: 'let both go first',
+      actual: [unknown, loading, load.mock.calls.length],
+      expected: [0, 0, 1],
+    });
+  });
+
+  test('no chat to load', () => {
+    const goIdle = idle();
+    mount(h(Probe, { enabled: true }));
+    vi.advanceTimersByTime(12_499);
+    goIdle();
+    const waiting = load.mock.calls.length;
+    vi.advanceTimersByTime(1);
+    goIdle();
+    assert({ given: 'a new chat, with nothing to load', should: 'stop waiting for one after a while', actual: [waiting, load.mock.calls.length], expected: [0, 1] });
+  });
+
   test('a screen closed while its chat loads', () => {
     const goIdle = idle();
     const generation = useConversationMessagesStore.getState().startLoad('chat-1');
@@ -108,6 +145,7 @@ describe('useWarmDocumentEditor()', () => {
 
   test('no head start', () => {
     const goIdle = idle();
+    chatLoaded();
     mount(h(Probe, { enabled: false }));
     connect({ saveData: true });
     mount(h(Probe, { enabled: true }));

@@ -30,6 +30,8 @@ export interface DocumentToolbarState {
 interface DocumentViewProps {
   pageId: string;
   driveId?: string;
+  /** Gives the page if it was fetched just now for this opening, else null; it is then fetched here. */
+  takeFreshPage?: () => unknown;
   /** The page type's strip (v3); without it the classic floating toolbar is drawn. */
   renderToolbar?: (state: DocumentToolbarState) => ReactNode;
   /** Above the prose inside the scroll area: the v3 in-body title and meta line. */
@@ -40,7 +42,7 @@ const MonacoEditor = dynamic(() => import('@/imago/retained/components/editors/M
 const RichEditor = dynamic(() => import('@/imago/retained/components/editors/RichEditor'), { ssr: false });
 
 
-const DocumentView = ({ pageId, driveId, renderToolbar, bodyHeader }: DocumentViewProps) => {
+const DocumentView = ({ pageId, driveId, takeFreshPage, renderToolbar, bodyHeader }: DocumentViewProps) => {
   const activeView = useDocumentStore((state) => state.activeView);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { permissions } = usePermissions(pageId);
@@ -110,8 +112,8 @@ const DocumentView = ({ pageId, driveId, renderToolbar, bodyHeader }: DocumentVi
   }, [forceSave]);
 
   useEffect(() => {
-    initializeAndActivate();
-  }, [initializeAndActivate]);
+    initializeAndActivate({ fresh: takeFreshPage?.() });
+  }, [initializeAndActivate, takeFreshPage]);
 
   // Register editing state when document is dirty
   useEffect(() => {
