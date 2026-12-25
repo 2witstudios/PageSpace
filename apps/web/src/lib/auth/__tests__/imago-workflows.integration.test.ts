@@ -18,6 +18,7 @@ import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { drives } from '@pagespace/db/schema/core';
+import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { pageWebhooks } from '@pagespace/db/schema/page-webhooks';
 import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import { workflows, type WorkflowStep } from '@pagespace/db/schema/workflows';
@@ -56,6 +57,8 @@ let driveKey: string;
 let accountKey: string;
 let imagoId: string;
 let plainId: string;
+/** Made as an Imago agent; no `user_builtin_agents` row names it any more. */
+let formerId: string;
 let listId: string;
 let taskId: string;
 let taskPageId: string;
@@ -75,6 +78,11 @@ beforeAll(async () => {
   homeId = (await factories.createDrive(userId, { kind: 'HOME', name: 'Home', slug: 'home' })).id;
   imagoId = (await provisionImagoAgents(userId)).agents.imago;
   plainId = (await factories.createPage(homeId, { title: 'Plain', type: 'AI_CHAT' })).id;
+  formerId = (await factories.createPage(homeId, { title: 'Renamed since', type: 'AI_CHAT' })).id;
+  await db.insert(activityLogs).values({
+    id: createId(), timestamp: new Date(), userId, actorEmail: 'someone@example.com', operation: 'create', resourceType: 'page',
+    resourceId: formerId, resourceTitle: 'Imago', driveId: homeId, pageId: formerId, changeGroupId: createId(), changeGroupType: 'system',
+  });
   listId = (await factories.createPage(homeId, { title: 'Tasks', type: 'TASK_LIST', content: '' })).id;
   taskPageId = (await factories.createPage(homeId, { title: 'Task', type: 'TASK_LIST', parentId: listId, content: '' })).id;
   await db.insert(taskLists).values({ userId, pageId: listId, title: 'Tasks' });
@@ -85,6 +93,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!userId) return;
+  await db.delete(activityLogs).where(eq(activityLogs.userId, userId));
   await db.delete(drives).where(eq(drives.ownerId, userId));
   await vi.waitFor(async () => { await db.delete(users).where(inArray(users.id, [userId])); }, { timeout: 5_000 });
 });
@@ -144,6 +153,9 @@ describe('routes that set an agent to run', () => {
     expect([400, 403], await refused.clone().text()).toContain(refused.status);
     expect((await refused.json()).error).toEqual(NEEDS_ACCOUNT);
     expect(await saved(imagoId)).toBe(before);
+
+    expect((await save(formerId, driveKey)).ok).toBe(false);
+    expect(await saved(formerId)).toBe(0);
 
     const ordinary = await save(plainId, driveKey);
     expect(ordinary.ok, await ordinary.clone().text()).toBe(true);

@@ -56,6 +56,8 @@ let accountKey: string;
 let cookie: string;
 let imago: Chats;
 let plain: Chats;
+/** A page that was made as an Imago agent and has no `user_builtin_agents` row any more. */
+let former: Chats;
 
 async function mintKey(scope: string[]): Promise<string> {
   const token = `mcp_${randomBytes(24).toString('hex')}`;
@@ -95,6 +97,12 @@ beforeAll(async () => {
   const agent = await factories.createPage(homeId, { title: 'Plain', type: 'AI_CHAT' });
   imago = await seedChats(agents.imago, 'marker-imago');
   plain = await seedChats(agent.id, 'marker-plain');
+  const old = await factories.createPage(homeId, { title: 'Renamed since', type: 'AI_CHAT' });
+  await db.insert(activityLogs).values({
+    id: createId(), timestamp: new Date(), userId, actorEmail: 'someone@example.com', operation: 'create', resourceType: 'page',
+    resourceId: old.id, resourceTitle: 'Imago Planner', driveId: homeId, pageId: old.id, changeGroupId: createId(), changeGroupType: 'system',
+  });
+  former = await seedChats(old.id, 'marker-former');
   driveKey = await mintKey([homeId]);
   accountKey = await mintKey([]);
   const session = await sessionService.createSession({ userId, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
@@ -156,6 +164,11 @@ describe('routes, with a key limited to the drive the page sits in', () => {
     expect((await response.json()).code).toBe('token_scope_refused');
   });
 
+  it.each(Object.entries({ ...READS, 'read a client thread': V1_READ, ...WRITES }))('%s: should refuse on a former Imago page', async (_name, door) => {
+    const response = await door(former, bearer(driveKey));
+    expect(response.status, await response.clone().text()).toBe(403);
+  });
+
   it('should have changed nothing', async () => {
     const [conversation] = await db.select().from(conversations).where(eq(conversations.id, imago.conversationId));
     const [message] = await db.select().from(messages).where(eq(messages.id, imago.messageId));
@@ -199,7 +212,7 @@ describe('a completion that names a conversation of another page', () => {
       ]);
       const before = await stored();
 
-      for (const id of [imago.conversationId, imago.clientThreadId, accountWide, elsewhere]) {
+      for (const id of [imago.conversationId, imago.clientThreadId, former.conversationId, accountWide, elsewhere]) {
         for (const key of [driveKey, accountKey]) {
           const response = await ask(id, history, key);
           expect(response.status, await response.clone().text()).toBe(404);
@@ -238,13 +251,14 @@ describe('lists that span pages', () => {
 
   it('client threads: should leave out the Imago ones for the limited key only', async () => {
     expect(await threadIds(driveKey)).toEqual([plain.clientThreadId]);
-    expect(await threadIds(accountKey)).toEqual(expect.arrayContaining([plain.clientThreadId, imago.clientThreadId]));
+    expect(await threadIds(accountKey)).toEqual(expect.arrayContaining([plain.clientThreadId, imago.clientThreadId, former.clientThreadId]));
   });
 
   it('the activity feed: should leave out the Imago chat rows for the limited key only', async () => {
     const limited = await feedIds(bearer(driveKey));
     expect(limited).toContain(plain.activityId);
     expect(limited).not.toContain(imago.activityId);
+    expect(limited).not.toContain(former.activityId);
     for (const headers of [bearer(accountKey), { cookie }]) {
       expect(await feedIds(headers)).toEqual(expect.arrayContaining([plain.activityId, imago.activityId]));
     }

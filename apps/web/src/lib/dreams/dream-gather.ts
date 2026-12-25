@@ -33,6 +33,7 @@ import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
+import { findPagesMadeAsImago } from '@pagespace/lib/agents/imago-page-origin';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
 import { canUserViewPage, isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
@@ -241,7 +242,7 @@ export async function gatherDreamInputs(input: {
   const reachable = await dreamReachableDriveIds(agent, ownerId);
   // POL-8: the agent's own drive (where its conversations live) is judged with the rest.
   const { driveIds: readable } = await scopeReadableByModel(model, { driveIds: [...new Set([agent.driveId, ...reachable])] });
-  const memberDrives = agent.builtinOwnerId !== null ? await memberDrivesReadableByModel(dreamReadActor(ownerId), model) : null;
+  const memberDrives = (await findPagesMadeAsImago([agent.id])).has(agent.id) ? await memberDrivesReadableByModel(dreamReadActor(ownerId), model) : null;
   const conversationsReadable = readable.includes(agent.driveId) && (memberDrives === null || memberDrives.allReadable);
   const activityDrives = readable.filter((driveId) => reachable.includes(driveId));
 
