@@ -1,0 +1,1 @@
+- **Sign-out finishes cleanly.** Signing out also ends the other sessions and app connections PageSpace has on record for the device you are using. A login that simply expired ends only itself.

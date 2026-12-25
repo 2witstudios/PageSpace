@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import { authenticateRequestWithOptions, isAuthError, getClientIP, createWebDeviceToken } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { CallingSessionEndedError } from '@pagespace/db/transactions/auth-transactions';
 import { securityAudit } from '@pagespace/lib/audit/security-audit';
 import {
   checkDistributedRateLimit,
@@ -24,6 +25,8 @@ const registerDeviceSchema = z.object({
 export async function POST(req: Request) {
   const auth = await authenticateRequestWithOptions(req, { allow: ['session'] as const, requireCSRF: true });
   if (isAuthError(auth)) return auth.error;
+  // Only sessions are allowed above; this tells the type system.
+  if (auth.tokenType !== 'session') return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
   const clientIP = getClientIP(req);
 
@@ -65,6 +68,7 @@ export async function POST(req: Request) {
       deviceName: deviceName || req.headers.get('user-agent') || 'Web Browser',
       userAgent: req.headers.get('user-agent') || undefined,
       ipAddress: clientIP !== 'unknown' ? clientIP : undefined,
+      callingSessionId: auth.sessionId,
     });
 
     await resetDistributedRateLimit(`device:register:ip:${clientIP}`).catch(() => {});
@@ -79,6 +83,9 @@ export async function POST(req: Request) {
 
     return Response.json({ deviceToken });
   } catch (error) {
+    if (error instanceof CallingSessionEndedError) {
+      return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     loggers.auth.error('Device registration error', error as Error);
     return Response.json({ error: 'Failed to register device' }, { status: 500 });
   }

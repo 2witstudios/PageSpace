@@ -28,7 +28,7 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@pagespace/lib/auth/session-service', () => ({
   sessionService: {
-    createSession: vi.fn().mockResolvedValue('ps_sock_mocktoken1234567890'),
+    createSessionFrom: vi.fn().mockResolvedValue('ps_sock_mocktoken1234567890'),
   },
 }));
 
@@ -80,7 +80,7 @@ describe('/api/auth/socket-token', () => {
       const authentication = { authenticatedAtMs: Date.now() - 3600000, assurance: 'user_verified_passkey' as const };
       vi.mocked(requireAuth).mockResolvedValue({ ...mockAuthUser, tokenType: 'session', tokenVersion: 1, authentication });
       await GET(new Request('http://localhost/api/auth/socket-token'));
-      expect(sessionService.createSession).toHaveBeenCalledWith(expect.objectContaining({ authentication }));
+      expect(sessionService.createSessionFrom).toHaveBeenCalledWith(expect.objectContaining({ authentication }), 'test-session-id');
     });
 
     it('GET_withValidSession_returns200WithTokenAndExpiry', async () => {
@@ -107,14 +107,14 @@ describe('/api/auth/socket-token', () => {
 
       await GET(request);
 
-      expect(sessionService.createSession).toHaveBeenCalledTimes(1);
-      expect(sessionService.createSession).toHaveBeenCalledWith({
+      expect(sessionService.createSessionFrom).toHaveBeenCalledTimes(1);
+      expect(sessionService.createSessionFrom).toHaveBeenCalledWith({
         authentication: null,
         userId: 'test-user-id',
         type: 'socket',
         scopes: [],
         expiresInMs: 5 * 60 * 1000,
-      });
+      }, 'test-session-id');
     });
 
     it('GET_withValidSession_setsCacheControlHeaders', async () => {
@@ -144,6 +144,11 @@ describe('/api/auth/socket-token', () => {
   });
 
   describe('authentication errors', () => {
+    it('GET_whenTheSessionHasEnded_returns401', async () => {
+      vi.mocked(sessionService.createSessionFrom).mockResolvedValueOnce(null);
+      expect((await GET(new Request('http://localhost/api/auth/socket-token'))).status).toBe(401);
+    });
+
     it('GET_withoutAuth_returns401', async () => {
       const unauthorizedResponse = new Response('Unauthorized', {
         status: 401,
@@ -177,7 +182,7 @@ describe('/api/auth/socket-token', () => {
       const response = await GET(request);
 
       expect(response.status).toBe(401);
-      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(sessionService.createSessionFrom).not.toHaveBeenCalled();
     });
   });
 });

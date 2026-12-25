@@ -5,6 +5,7 @@ import { getPlatformStorage, type PlatformStorage, type StoredSession } from './
 import { isNativeApp } from '@/lib/capacitor-bridge';
 import { readOrgSignInDenial } from './org-sign-in-denial';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { isSigningOut, signOutsStarted } from './resolve-signin-next';
 
 interface FetchOptions extends RequestInit {
   skipAuth?: boolean;
@@ -24,6 +25,9 @@ export interface SessionRefreshResult {
   success: boolean;
   shouldLogout: boolean;
 }
+
+/** A refresh not made, or whose answer was thrown away, because the person is signing out. */
+const NOT_KEPT: SessionRefreshResult = { success: false, shouldLogout: false };
 
 /**
  * Thrown by `fetchJSON`/`post`/etc. on a non-2xx response. A plain `Error`
@@ -548,6 +552,9 @@ class AuthFetch {
   }
 
   private async refreshToken(): Promise<boolean> {
+    // Nothing is renewed for someone signing out.
+    if (isSigningOut()) return false;
+
     // Atomic check-and-set to prevent race condition where multiple threads
     // check null simultaneously before either sets the promise
     if (this.refreshPromise) {
@@ -654,19 +661,26 @@ class AuthFetch {
   }
 
   private async doRefresh(): Promise<SessionRefreshResult> {
+    const signOutsBefore = signOutsStarted();
+    const wasLeft = () => signOutsStarted() !== signOutsBefore;
     const storage = this.getStorage();
 
-    if (storage.usesBearer()) {
-      // Desktop uses its own specialized refresh logic with power state handling
-      if (storage.platform === 'desktop') {
-        return this.refreshDesktopSession();
+    const refresh = () => {
+      if (storage.usesBearer()) {
+        // Desktop uses its own specialized refresh logic with power state handling
+        if (storage.platform === 'desktop') {
+          return this.refreshDesktopSession(wasLeft);
+        }
+        // iOS/Android use unified bearer refresh
+        return this.refreshBearerSession(wasLeft);
       }
-      // iOS/Android use unified bearer refresh
-      return this.refreshBearerSession();
-    }
 
-    // Web: Session-based auth with sliding window expiry
-    return this.refreshWebSession();
+      // Web: Session-based auth with sliding window expiry
+      return this.refreshWebSession(wasLeft);
+    };
+    const result = await refresh();
+    // Whatever it found, someone who has signed out needs no second logout.
+    return wasLeft() ? NOT_KEPT : result;
   }
 
   /**
@@ -704,8 +718,10 @@ class AuthFetch {
 
   /**
    * Refresh session for Bearer token platforms (iOS, Android)
+   *
+   * `wasLeft`, here and below: the person signed out since the refresh began, so its answer is not kept.
    */
-  private async refreshBearerSession(): Promise<SessionRefreshResult> {
+  private async refreshBearerSession(wasLeft: () => boolean = () => false): Promise<SessionRefreshResult> {
     const storage = this.getStorage();
 
     try {
@@ -762,6 +778,7 @@ class AuthFetch {
           }),
           signal: controller.signal,
         });
+        if (wasLeft()) return NOT_KEPT;
 
         // response.json() below reads the body over the same signal — the controller must stay
         // armed (clearTimeout deferred to the outer finally) through this whole block, not just
@@ -769,6 +786,7 @@ class AuthFetch {
         // hang here with no timeout protection, the exact bug this change exists to prevent.
         if (response.ok) {
           const data = await response.json();
+          if (wasLeft()) return NOT_KEPT;
           await storage.storeSession({
             sessionToken: data.sessionToken,
             csrfToken: data.csrfToken || null,
@@ -820,7 +838,7 @@ class AuthFetch {
   /**
    * Refresh session for web (cookie-based auth with device token recovery)
    */
-  private async refreshWebSession(): Promise<SessionRefreshResult> {
+  private async refreshWebSession(wasLeft: () => boolean = () => false): Promise<SessionRefreshResult> {
     try {
       const deviceToken = typeof localStorage !== 'undefined'
         ? localStorage.getItem('deviceToken')
@@ -846,6 +864,7 @@ class AuthFetch {
           userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
         }),
       });
+      if (wasLeft()) return NOT_KEPT;
 
       if (response.ok) {
         let refreshData: { deviceToken?: string; csrfToken?: string } | null = null;
@@ -854,6 +873,8 @@ class AuthFetch {
         } catch {
           refreshData = null;
         }
+
+        if (wasLeft()) return NOT_KEPT;
 
         if (refreshData?.deviceToken && typeof localStorage !== 'undefined') {
           try {
@@ -900,7 +921,7 @@ class AuthFetch {
     }
   }
 
-  private async refreshDesktopSession(): Promise<SessionRefreshResult> {
+  private async refreshDesktopSession(wasLeft: () => boolean = () => false): Promise<SessionRefreshResult> {
     if (!window.electron) {
       return { success: false, shouldLogout: false };
     }
@@ -913,7 +934,7 @@ class AuthFetch {
     }
 
     try {
-      const first = await this.attemptDesktopDeviceRefresh();
+      const first = await this.attemptDesktopDeviceRefresh(wasLeft);
       if (first.kind !== 'unauthorized') {
         return first.result;
       }
@@ -929,7 +950,8 @@ class AuthFetch {
       });
       this.clearSessionCache();
 
-      const second = await this.attemptDesktopDeviceRefresh();
+      if (wasLeft()) return NOT_KEPT;
+      const second = await this.attemptDesktopDeviceRefresh(wasLeft);
       if (second.kind === 'unauthorized') {
         // Second consecutive 401 - the device token is genuinely invalid.
         this.logger.warn('Desktop: Device token rejected on retry - user must re-authenticate', {
@@ -953,7 +975,7 @@ class AuthFetch {
    * outcome (success, no-token logout, network/429/5xx/unexpected) is terminal
    * and returned as a `result`.
    */
-  private async attemptDesktopDeviceRefresh(): Promise<
+  private async attemptDesktopDeviceRefresh(wasLeft: () => boolean): Promise<
     { kind: 'result'; result: SessionRefreshResult } | { kind: 'unauthorized'; reason?: string }
   > {
     const electron = window.electron;
@@ -1004,6 +1026,8 @@ class AuthFetch {
       return { kind: 'result', result: { success: false, shouldLogout: false } };
     }
 
+    if (wasLeft()) return { kind: 'result', result: NOT_KEPT };
+
     if (response.status === 401) {
       const reason = await this.readServerLogoutReason(response);
       return { kind: 'unauthorized', reason };
@@ -1029,6 +1053,7 @@ class AuthFetch {
     }
 
     const data = await response.json();
+    if (wasLeft()) return { kind: 'result', result: NOT_KEPT };
 
     await electron.auth.storeSession({
       sessionToken: data.sessionToken,
@@ -1059,6 +1084,9 @@ class AuthFetch {
    */
   async refreshAuthSession(options?: { allowSignOut?: boolean }): Promise<SessionRefreshResult> {
     const { allowSignOut = true } = options ?? {};
+    // As in refreshToken.
+    if (isSigningOut()) return NOT_KEPT;
+
     // CRITICAL FIX: Use the same deduplication as refreshToken() to prevent race conditions
     // Previously this called doRefresh() directly, allowing concurrent refreshes when:
     // 1. auth-fetch's internal refreshToken() is triggered by 401

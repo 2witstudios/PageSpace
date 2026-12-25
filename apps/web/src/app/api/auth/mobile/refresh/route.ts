@@ -63,7 +63,7 @@ export async function POST(req: Request) {
       return Response.json({ error: 'Invalid or expired device token.' }, { status: 401 });
     }
 
-    // Verify device ID match
+    // Verify device ID match. Older installs may carry the legacy id 'unknown'; they stay supported here.
     if (deviceRecord.deviceId !== deviceId) {
       loggers.auth.warn('Device token mismatch detected', {
         tokenDeviceId: deviceRecord.deviceId,
@@ -128,8 +128,8 @@ export async function POST(req: Request) {
     const normalizedIP = clientIP === 'unknown' ? undefined : clientIP;
     await updateDeviceTokenActivity(activeDeviceTokenId, normalizedIP);
 
-    // Create new session token (opaque, stored in DB)
-    const sessionToken = await sessionService.createSession({
+    // Create new session token (opaque, stored in DB), together with a check of its device token
+    const sessionToken = await sessionService.createSessionForDevice({
       authentication: parseVerifiedAuthentication({
         authenticatedAtMs: deviceRecord.authenticatedAt?.getTime(),
         assurance: deviceRecord.authenticationAssurance,
@@ -141,13 +141,17 @@ export async function POST(req: Request) {
       deviceId,
       createdByService: 'mobile-refresh',
       createdByIp: normalizedIP,
-    });
+    }, activeDeviceTokenId);
+    if (!sessionToken) {
+      return Response.json({ error: 'Invalid or expired device token.' }, { status: 401 });
+    }
 
     // Get session claims for CSRF generation
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
-      loggers.auth.error('Failed to validate newly created session');
-      return Response.json({ error: 'Failed to generate session.' }, { status: 500 });
+      // Ended since it was stored: by a sign-out, or with the account.
+      loggers.auth.warn('New session was no longer valid after mobile refresh');
+      return Response.json({ error: 'Invalid or expired device token.' }, { status: 401 });
     }
 
     const csrfToken = generateCSRFToken(sessionClaims.sessionId);

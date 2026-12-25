@@ -265,7 +265,9 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/app/api/env-bridge/ws/route.ts#UPGRADE': CAPABILITY_SCOPES,
   // M2: the in-band `session_renew` checks the renewed token's env:bridge capability scope, as the upgrade does.
   'apps/web/src/app/api/env-bridge/ws/route.ts#onSessionRenew': CAPABILITY_SCOPES,
-  'packages/lib/src/auth/session-service.ts#SessionService.createSession': CAPABILITY_SCOPES,
+  'packages/lib/src/auth/session-service.ts#SessionService.prepareSession': notAccess(
+    "writes the CAPABILITY scopes a route names onto a new session row, unchanged, for createSession, createSessionForDevice (a refresh: ['*']) and createSessionFrom (socket tokens: mcp:ws or none); never a key's drive scope, and never read from the calling session",
+  ),
   'packages/lib/src/auth/session-service.ts#SessionService.validateSessionWithReason': CAPABILITY_SCOPES,
   'packages/lib/src/permissions/enforced-context.ts#EnforcedAuthContext.fromSession': CAPABILITY_SCOPES,
   'packages/lib/src/integrations/oauth/oauth-handler.ts#buildOAuthAuthorizationUrl': notAccess("a THIRD-PARTY provider's OAuth scopes (integrations), not a PageSpace key's"),

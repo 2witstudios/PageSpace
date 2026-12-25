@@ -82,7 +82,7 @@ vi.mock('@pagespace/lib/auth/token-utils', () => ({
 }));
 vi.mock('@pagespace/lib/auth/session-service', () => ({
   sessionService: {
-    createSession: vi.fn().mockResolvedValue('ps_sess_mock_session_token'),
+    createSessionForDevice: vi.fn().mockResolvedValue('ps_sess_mock_session_token'),
     validateSession: vi.fn().mockResolvedValue({
       sessionId: 'mock-session-id',
       userId: 'user-123',
@@ -171,7 +171,7 @@ describe('POST /api/auth/device/refresh', () => {
     vi.mocked(updateDeviceTokenActivity).mockResolvedValue(undefined as never);
     vi.mocked(generateCSRFToken).mockReturnValue('mock-csrf-token');
 
-    vi.mocked(sessionService.createSession).mockResolvedValue('ps_sess_mock_session_token');
+    vi.mocked(sessionService.createSessionForDevice).mockResolvedValue('ps_sess_mock_session_token');
     vi.mocked(sessionService.validateSession).mockResolvedValue({
       sessionId: 'mock-session-id',
       userId: 'user-123',
@@ -196,9 +196,9 @@ describe('POST /api/auth/device/refresh', () => {
     } as never);
     const response = await POST(createRefreshRequest(validRefreshPayload));
     expect(response.status).toBe(200);
-    expect(sessionService.createSession).toHaveBeenCalledWith(expect.objectContaining({
+    expect(sessionService.createSessionForDevice).toHaveBeenCalledWith(expect.objectContaining({
       authentication: { authenticatedAtMs, assurance: 'user_verified_passkey' },
-    }));
+    }), expect.any(String));
   });
 
   describe('input validation', () => {
@@ -316,7 +316,7 @@ describe('POST /api/auth/device/refresh', () => {
 
       expect(response.status).toBe(401);
       expect(body.error).toContain('re-register');
-      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(sessionService.createSessionForDevice).not.toHaveBeenCalled();
       expect(loggers.auth.warn).toHaveBeenCalledWith(
         'Device token has no bound deviceId - forcing re-auth',
         expect.objectContaining({
@@ -339,7 +339,7 @@ describe('POST /api/auth/device/refresh', () => {
 
       expect(response.status).toBe(401);
       expect(body.error).toContain('re-register');
-      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(sessionService.createSessionForDevice).not.toHaveBeenCalled();
     });
   });
 
@@ -426,6 +426,15 @@ describe('POST /api/auth/device/refresh', () => {
 
       expect(response.status).toBe(401);
       expect(body.error).toContain('Device token rotation failed');
+    });
+
+    it('returns 401 when the device is signed out before the session is made', async () => {
+      vi.mocked(sessionService.createSessionForDevice).mockResolvedValue(null);
+
+      const response = await POST(createRefreshRequest(validRefreshPayload));
+
+      expect(response.status).toBe(401);
+      expect(await response.json()).not.toHaveProperty('sessionToken');
     });
 
     it('does not rotate when token is far from expiration', async () => {
@@ -529,7 +538,7 @@ describe('POST /api/auth/device/refresh', () => {
       expect(token).toBe('ps_sess_mock_session_token');
     });
 
-    it('returns 500 when web session validation fails', async () => {
+    it('returns 401 when the new web session has already ended', async () => {
       vi.mocked(validateDeviceToken).mockResolvedValue({
         ...mockDeviceRecord,
         platform: 'web',
@@ -540,8 +549,8 @@ describe('POST /api/auth/device/refresh', () => {
       const response = await POST(request);
       const body = await response.json();
 
-      expect(response.status).toBe(500);
-      expect(body.error).toContain('Failed to generate session');
+      expect(response.status).toBe(401);
+      expect(body.reason).toBe('invalid_device_token');
     });
   });
 
@@ -567,15 +576,15 @@ describe('POST /api/auth/device/refresh', () => {
       expect(token).toBe('ps_sess_mock_session_token');
     });
 
-    it('returns 500 when desktop session validation fails', async () => {
+    it('returns 401 when the new desktop session has already ended', async () => {
       vi.mocked(sessionService.validateSession).mockResolvedValue(null as never);
 
       const request = createRefreshRequest(validRefreshPayload);
       const response = await POST(request);
       const body = await response.json();
 
-      expect(response.status).toBe(500);
-      expect(body.error).toContain('Failed to generate session');
+      expect(response.status).toBe(401);
+      expect(body.reason).toBe('invalid_device_token');
     });
   });
 
@@ -648,10 +657,11 @@ describe('POST /api/auth/device/refresh', () => {
       const response = await POST(request);
 
       expect(response.status).toBe(200);
-      expect(sessionService.createSession).toHaveBeenCalledWith(
+      expect(sessionService.createSessionForDevice).toHaveBeenCalledWith(
         expect.objectContaining({
           createdByIp: undefined,
-        })
+        }),
+        expect.any(String),
       );
     });
   });

@@ -81,6 +81,13 @@ export async function atomicDeviceTokenRotation(
   const tokenHash = hashToken(oldTokenValue);
 
   return db.transaction(async (tx) => {
+    // The person's row before the token's, the order sign-in takes them in: the insert below needs it too.
+    await tx.execute(sql`
+      SELECT 1 FROM users
+      WHERE id = (SELECT "userId" FROM device_tokens WHERE "tokenHash" = ${tokenHash})
+      FOR KEY SHARE
+    `);
+
     // Lock the device token row (includes revoked tokens for grace period check)
     // IMPORTANT: Column names use camelCase to match Drizzle schema
     // Note: We get tokenVersion from device_tokens now (opaque token migration)
@@ -270,6 +277,14 @@ export async function atomicDeviceTokenRotation(
   });
 }
 
+/** The session a device token was asked for with has ended; no token was issued. */
+export class CallingSessionEndedError extends Error {
+  constructor() {
+    super('The calling session has ended');
+    this.name = 'CallingSessionEndedError';
+  }
+}
+
 /**
  * Atomically validate an existing device token or create a new one.
  *
@@ -297,6 +312,8 @@ export async function atomicValidateOrCreateDeviceToken(params: {
   deviceName?: string;
   userAgent?: string;
   ipAddress?: string;
+  /** When given, the token is issued only if this session is still live as the transaction commits. */
+  callingSessionId?: string;
 }, utilities: {
   hashToken: (token: string) => string;
   getTokenPrefix: (token: string) => string;
@@ -316,7 +333,14 @@ export async function atomicValidateOrCreateDeviceToken(params: {
 
   const { hashToken, getTokenPrefix, generateDeviceToken, validateOpaqueToken } = utilities;
 
-  return db.transaction(async (tx) => {
+  const issue = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<AtomicDeviceTokenResult> => {
+    // Lock user row to serialize device token creation per user
+    // This prevents race conditions where two requests create duplicate tokens.
+    // Before any token row, on every path: a session stored for a device takes them in this order too.
+    await tx.execute(sql`
+      SELECT 1 FROM users WHERE id = ${userId} FOR UPDATE
+    `);
+
     // If a device token was provided, try to validate it first
     if (providedDeviceToken && !params.authenticatedAt) {
       // Validate opaque token format (ps_dev_*)
@@ -359,12 +383,6 @@ export async function atomicValidateOrCreateDeviceToken(params: {
         }
       }
     }
-
-    // Lock user row to serialize device token creation per user
-    // This prevents race conditions where two requests create duplicate tokens
-    await tx.execute(sql`
-      SELECT 1 FROM users WHERE id = ${userId} FOR UPDATE
-    `);
 
     // Check for existing active token for this device (with lock held)
     const existingActiveResult = await tx.execute(sql`
@@ -469,5 +487,22 @@ export async function atomicValidateOrCreateDeviceToken(params: {
       deviceTokenRecordId: newId,
       isNew: true,
     };
+  };
+
+  return db.transaction(async (tx) => {
+    const issued = await issue(tx);
+    if (params.callingSessionId) {
+      // After the token's row, the order signing out takes them in. Throwing undoes the token.
+      const { rows } = await tx.execute(sql`
+        SELECT 1 FROM sessions
+        WHERE id = ${params.callingSessionId}
+          AND user_id = ${userId}
+          AND revoked_at IS NULL
+          AND expires_at > ${new Date().toISOString()}
+        FOR SHARE
+      `);
+      if (rows.length === 0) throw new CallingSessionEndedError();
+    }
+    return issued;
   });
 }

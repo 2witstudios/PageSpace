@@ -40,6 +40,8 @@ export async function createDeviceToken(params: {
   deviceName?: string;
   userAgent?: string;
   ipAddress?: string;
+  /** The session asking for the token, when it is not made in the same sign-in: see validateOrCreateDeviceToken. */
+  callingSessionId?: string;
 }): Promise<string> {
   const platform = params.platform ?? 'web';
   const result = await validateOrCreateDeviceToken({
@@ -52,6 +54,7 @@ export async function createDeviceToken(params: {
     deviceName: params.deviceName || (platform === 'web' ? 'Web Browser' : 'Desktop App'),
     userAgent: params.userAgent,
     ipAddress: params.ipAddress,
+    callingSessionId: params.callingSessionId,
   });
   return result.deviceToken;
 }

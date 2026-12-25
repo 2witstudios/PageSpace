@@ -5,7 +5,7 @@ import { getAppOrigin, getStartUrl } from './app-url';
 import { mainWindow, setCachedSession } from './state';
 import { reloadMainWindow } from './window';
 import { getMCPManager } from './mcp-manager';
-import { getWSClient } from './ws-client';
+import { getWSClient, shutdownWSClient } from './ws-client';
 import { logger } from './logger';
 import { getErrorMessage } from './error-utils';
 import { clearAuthSession, type StoredAuthSession } from './auth-storage';
@@ -155,6 +155,8 @@ export function registerIPCHandlers(): void {
     }
     try {
       await withAuthSessionMutation(async () => {
+        // The connection belongs to the login that ends here; the next sign-in starts a new one.
+        shutdownWSClient();
         const whileBridges = reason === 'expired' ? withLocalBridgeLoginEnded : withLocalBridgesStopped;
         await whileBridges(async () => {
           await clearAuthSession();

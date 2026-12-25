@@ -2,7 +2,7 @@ import { parseVerifiedAuthentication, type VerifiedAuthentication } from './auth
 import { generateOpaqueToken, isValidTokenFormat, type TokenType } from './opaque-tokens';
 import { hashToken } from './token-utils';
 import { IDLE_TIMEOUT_MS } from './constants';
-import { sessionRepository } from './session-repository';
+import { CALLING_SESSION_RESOURCE, sessionRepository } from './session-repository';
 import { loggers } from '../logging/logger-config';
 import { type AccessActor, credentialActor } from '../permissions/access-actor';
 
@@ -27,6 +27,8 @@ export interface SessionClaims {
   type: 'user' | 'service' | 'mcp' | 'device' | 'socket';
   scopes: string[];
   expiresAt: Date; // When this session expires - critical for enforcing TTL on persistent connections
+  /** The device this session was created for, where its sign-in named one. */
+  deviceId?: string;
   resourceType?: string;
   resourceId?: string;
   driveId?: string;
@@ -91,6 +93,38 @@ export class SessionService {
    * Create new session - returns raw token ONCE (never stored)
    */
   async createSession(options: CreateSessionOptions): Promise<string> {
+    const { token, values } = await this.prepareSession(options);
+    await sessionRepository.insertSession(values);
+    return token;
+  }
+
+  /**
+   * `createSession` for a device token's refresh: null, creating nothing, when that token is no
+   * longer good at the moment the session is stored.
+   */
+  async createSessionForDevice(options: CreateSessionOptions, deviceTokenId: string): Promise<string | null> {
+    const { token, values } = await this.prepareSession(options);
+    return (await sessionRepository.insertSessionForDevice(values, deviceTokenId)) ? token : null;
+  }
+
+  /**
+   * `createSession` for a credential made from the session that asks for it: null, creating nothing,
+   * when that session has ended. The new one takes its device, and ends with it.
+   */
+  async createSessionFrom(
+    options: Omit<CreateSessionOptions, 'deviceId' | 'resourceType' | 'resourceId'>,
+    callingSessionId: string,
+  ): Promise<string | null> {
+    const { token, values } = await this.prepareSession(options);
+    return (await sessionRepository.insertSessionFrom(values, callingSessionId)) ? token : null;
+  }
+
+  /** End every session made from this one (`createSessionFrom`). */
+  async revokeSessionsFrom(callingSessionId: string, reason: string): Promise<number> {
+    return this.revokeResourceSessions(CALLING_SESSION_RESOURCE, callingSessionId, reason);
+  }
+
+  private async prepareSession(options: CreateSessionOptions) {
     const authentication = parseVerifiedAuthentication(options.authentication, Date.now());
     if (options.authentication != null && authentication === null) throw new Error('Invalid authentication evidence');
     const user = await sessionRepository.findUserById(options.userId);
@@ -107,7 +141,7 @@ export class SessionService {
 
     const { token, tokenHash, tokenPrefix } = generateOpaqueToken(tokenType);
 
-    await sessionRepository.insertSession({
+    const values = {
       tokenHash,
       tokenPrefix,
       authenticatedAt: authentication ? new Date(authentication.authenticatedAtMs) : null,
@@ -124,9 +158,9 @@ export class SessionService {
       createdByService: options.createdByService,
       createdByIp: options.createdByIp,
       expiresAt: new Date(Date.now() + options.expiresInMs),
-    });
+    };
 
-    return token;
+    return { token, values };
   }
 
   /**
@@ -276,6 +310,7 @@ export class SessionService {
         type: session.type,
         scopes: session.scopes,
         expiresAt: session.expiresAt,
+        deviceId: session.deviceId ?? undefined,
         resourceType: session.resourceType ?? undefined,
         resourceId: session.resourceId ?? undefined,
         driveId: session.driveId ?? undefined,

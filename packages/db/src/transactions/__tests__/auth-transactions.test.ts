@@ -30,6 +30,7 @@ vi.mock('@paralleldrive/cuid2', () => ({
 }));
 
 import {
+  CallingSessionEndedError,
   atomicDeviceTokenRotation,
   atomicValidateOrCreateDeviceToken,
   type DeviceRotationResult,
@@ -56,6 +57,8 @@ describe('atomicDeviceTokenRotation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setupTransaction();
+    // Lock user row
+    mockExecute.mockResolvedValueOnce({ rows: [] });
   });
 
   it('should return error when token not found in DB', async () => {
@@ -330,7 +333,7 @@ describe('atomicDeviceTokenRotation', () => {
     expect(result.platform).toBe('desktop');
     expect(result.userAgent).toBe('New Agent');
     expect(result.location).toBe('New York');
-    expect(mockExecute).toHaveBeenCalledTimes(3);
+    expect(mockExecute).toHaveBeenCalledTimes(4);
   });
 
   it('should use existing userAgent when metadata not provided', async () => {
@@ -418,6 +421,8 @@ describe('atomicValidateOrCreateDeviceToken', () => {
   });
 
   it('should validate and return existing valid token', async () => {
+    // Lock user row
+    mockExecute.mockResolvedValueOnce({ rows: [] });
     // Token lookup
     mockExecute.mockResolvedValueOnce({
       rows: [{
@@ -549,6 +554,8 @@ describe('atomicValidateOrCreateDeviceToken', () => {
   });
 
   it('should fall through when DB record does not match expected claims', async () => {
+    // Lock user row
+    mockExecute.mockResolvedValueOnce({ rows: [] });
     // Token lookup returns record with mismatched userId
     mockExecute.mockResolvedValueOnce({
       rows: [{
@@ -560,8 +567,6 @@ describe('atomicValidateOrCreateDeviceToken', () => {
         tokenVersion: 1,
       }],
     });
-    // Lock user row
-    mockExecute.mockResolvedValueOnce({ rows: [{ id: 'user-1' }] });
     // Check existing active
     mockExecute.mockResolvedValueOnce({ rows: [] });
     // Revoke expired
@@ -581,6 +586,8 @@ describe('atomicValidateOrCreateDeviceToken', () => {
   });
 
   it('should fall through when token is expired', async () => {
+    // Lock user row
+    mockExecute.mockResolvedValueOnce({ rows: [] });
     mockExecute.mockResolvedValueOnce({
       rows: [{
         id: 'dt-1',
@@ -591,8 +598,6 @@ describe('atomicValidateOrCreateDeviceToken', () => {
         tokenVersion: 1,
       }],
     });
-    // Lock user
-    mockExecute.mockResolvedValueOnce({ rows: [] });
     // Existing active
     mockExecute.mockResolvedValueOnce({ rows: [] });
     // Revoke expired
@@ -612,6 +617,8 @@ describe('atomicValidateOrCreateDeviceToken', () => {
   });
 
   it('should fall through when tokenVersion mismatch', async () => {
+    // Lock user row
+    mockExecute.mockResolvedValueOnce({ rows: [] });
     mockExecute.mockResolvedValueOnce({
       rows: [{
         id: 'dt-1',
@@ -622,8 +629,6 @@ describe('atomicValidateOrCreateDeviceToken', () => {
         tokenVersion: 0, // mismatch
       }],
     });
-    // Lock user
-    mockExecute.mockResolvedValueOnce({ rows: [] });
     // Existing active
     mockExecute.mockResolvedValueOnce({ rows: [] });
     // Revoke expired
@@ -666,9 +671,9 @@ describe('atomicValidateOrCreateDeviceToken', () => {
   });
 
   it('should fall through when token not found in DB', async () => {
-    // Token lookup returns no rows
+    // Lock user row
     mockExecute.mockResolvedValueOnce({ rows: [] });
-    // Lock user
+    // Token lookup returns no rows
     mockExecute.mockResolvedValueOnce({ rows: [] });
     // No existing active
     mockExecute.mockResolvedValueOnce({ rows: [] });
@@ -686,6 +691,29 @@ describe('atomicValidateOrCreateDeviceToken', () => {
     }, utilities);
 
     expect(result.isNew).toBe(true);
+  });
+});
+
+describe('atomicValidateOrCreateDeviceToken for a calling session', () => {
+  const utilities = { hashToken, getTokenPrefix, generateDeviceToken, validateOpaqueToken };
+  const issue = () => atomicValidateOrCreateDeviceToken({
+    providedDeviceToken: null, userId: 'user-1', deviceId: 'dev-1', platform: 'web', tokenVersion: 1, callingSessionId: 'session-1',
+  }, utilities);
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    setupTransaction();
+    mockExecute.mockResolvedValue({ rows: [] });
+  });
+
+  it('refuses, undoing the token, when that session has ended', async () => {
+    await expect(issue()).rejects.toBeInstanceOf(CallingSessionEndedError);
+  });
+
+  it('issues the token while that session is live', async () => {
+    for (let i = 0; i < 4; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
+    mockExecute.mockResolvedValueOnce({ rows: [{}] });
+    expect((await issue()).isNew).toBe(true);
   });
 });
 

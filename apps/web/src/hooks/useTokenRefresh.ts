@@ -44,7 +44,7 @@ export function useTokenRefresh(options: TokenRefreshOptions = {}) {
   /** Ends a session PageSpace refused to refresh: it expired, the owner did not sign out. */
   const logout = async () => {
     try {
-      await post('/api/auth/logout');
+      await post('/api/auth/logout', { reason: 'expired' });
       await mutate('/api/auth/me', null, false);
     } catch (error) {
       console.error('Logout error:', error);

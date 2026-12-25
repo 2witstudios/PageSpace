@@ -6,7 +6,7 @@ vi.mock('@pagespace/lib/auth/token-utils', () => ({
 }));
 vi.mock('@pagespace/lib/auth/session-service', () => ({
   sessionService: {
-    createSession: vi.fn().mockResolvedValue('ps_sess_mock_token'),
+    createSessionForDevice: vi.fn().mockResolvedValue('ps_sess_mock_token'),
     validateSession: vi.fn().mockResolvedValue({ sessionId: 'sid_123' }),
     revokeSessionByHash: vi.fn().mockResolvedValue(undefined),
   },
@@ -78,11 +78,11 @@ function makeRequest(body: Record<string, unknown>): Request {
 describe('device refresh deviceId propagation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(sessionService.createSession).mockResolvedValue('ps_sess_mock_token');
+    vi.mocked(sessionService.createSessionForDevice).mockResolvedValue('ps_sess_mock_token');
     vi.mocked(sessionService.validateSession).mockResolvedValue({ sessionId: 'sid_123' } as never);
   });
 
-  it('given device refresh for web platform, should pass deviceId to createSession', async () => {
+  it('given device refresh for web platform, should pass deviceId to createSessionForDevice', async () => {
     vi.mocked(validateDeviceToken).mockResolvedValueOnce({
       id: 'dt_1',
       userId: 'user_1',
@@ -100,16 +100,17 @@ describe('device refresh deviceId propagation', () => {
     const res = await POST(req);
     expect(res.status).toBe(200);
 
-    expect(sessionService.createSession).toHaveBeenCalledOnce();
-    expect(sessionService.createSession).toHaveBeenCalledWith(
+    expect(sessionService.createSessionForDevice).toHaveBeenCalledOnce();
+    expect(sessionService.createSessionForDevice).toHaveBeenCalledWith(
       expect.objectContaining({
         deviceId: 'device_123',
         createdByService: 'device-refresh',
-      })
+      }),
+      'dt_1',
     );
   });
 
-  it('given device refresh for non-web platform, should pass deviceId to createSession', async () => {
+  it('given device refresh for non-web platform, should pass deviceId to createSessionForDevice', async () => {
     vi.mocked(validateDeviceToken).mockResolvedValueOnce({
       id: 'dt_1',
       userId: 'user_1',
@@ -127,13 +128,14 @@ describe('device refresh deviceId propagation', () => {
     const res = await POST(req);
     expect(res.status).toBe(200);
 
-    expect(sessionService.createSession).toHaveBeenCalledOnce();
-    expect(sessionService.createSession).toHaveBeenCalledWith(
+    expect(sessionService.createSessionForDevice).toHaveBeenCalledOnce();
+    expect(sessionService.createSessionForDevice).toHaveBeenCalledWith(
       expect.objectContaining({
         deviceId: 'device_456',
         expiresInMs: 90 * 24 * 60 * 60 * 1000,
         createdByService: 'device-refresh',
-      })
+      }),
+      'dt_1',
     );
   });
 
@@ -153,7 +155,7 @@ describe('device refresh deviceId propagation', () => {
 
     await POST(req);
 
-    const callArgs = vi.mocked(sessionService.createSession).mock.calls[0][0];
+    const callArgs = vi.mocked(sessionService.createSessionForDevice).mock.calls[0][0];
     expect(callArgs.deviceId).toBe('device_123');
   });
 });

@@ -174,6 +174,28 @@ export async function POST(req: Request) {
 
     await updateDeviceTokenActivity(activeDeviceTokenId, normalizedIP);
 
+    // The session is stored together with a check of its device token.
+    const sessionToken = await sessionService.createSessionForDevice({
+      authentication: parseVerifiedAuthentication({
+        authenticatedAtMs: deviceRecord.authenticatedAt?.getTime(),
+        assurance: deviceRecord.authenticationAssurance,
+      }, Date.now()),
+      userId: user.id,
+      type: 'user',
+      scopes: ['*'],
+      // 7 days for web, 90 days for mobile/desktop
+      expiresInMs: (deviceRecord.platform === 'web' ? 7 : 90) * 24 * 60 * 60 * 1000,
+      deviceId,
+      createdByService: 'device-refresh',
+      createdByIp: normalizedIP,
+    }, activeDeviceTokenId);
+    if (!sessionToken) {
+      return Response.json(
+        { error: 'Invalid or expired device token.', reason: 'invalid_device_token' },
+        { status: 401 }
+      );
+    }
+
     auditRequest(req, {
       eventType: 'auth.token.refreshed',
       userId: user.id,
@@ -195,26 +217,13 @@ export async function POST(req: Request) {
       });
     }
 
-    // Web platform: Create session and set cookie (no JWT tokens in response)
+    // Web platform: Set the session cookie (no JWT tokens in response)
     if (deviceRecord.platform === 'web') {
-      const sessionToken = await sessionService.createSession({
-      authentication: parseVerifiedAuthentication({
-        authenticatedAtMs: deviceRecord.authenticatedAt?.getTime(),
-        assurance: deviceRecord.authenticationAssurance,
-      }, Date.now()),
-        userId: user.id,
-        type: 'user',
-        scopes: ['*'],
-        expiresInMs: 7 * 24 * 60 * 60 * 1000, // 7 days
-        deviceId,
-        createdByService: 'device-refresh',
-        createdByIp: normalizedIP,
-      });
-
       const sessionClaims = await sessionService.validateSession(sessionToken);
       if (!sessionClaims) {
-        loggers.auth.error('Failed to validate newly created session during web device refresh');
-        return Response.json({ error: 'Failed to generate session.' }, { status: 500 });
+        // Ended since it was stored: by a sign-out, or with the account.
+        loggers.auth.warn('New session was no longer valid after web device refresh');
+        return Response.json({ error: 'Invalid or expired device token.', reason: 'invalid_device_token' }, { status: 401 });
       }
 
       // Retire the session this refresh just replaced (best-effort; the new
@@ -236,24 +245,11 @@ export async function POST(req: Request) {
     }
 
     // Mobile/desktop: Return session token in JSON (no refresh token - devices use device tokens)
-    const sessionToken = await sessionService.createSession({
-      authentication: parseVerifiedAuthentication({
-        authenticatedAtMs: deviceRecord.authenticatedAt?.getTime(),
-        assurance: deviceRecord.authenticationAssurance,
-      }, Date.now()),
-      userId: user.id,
-      type: 'user',
-      scopes: ['*'],
-      expiresInMs: 90 * 24 * 60 * 60 * 1000, // 90 days for mobile/desktop
-      deviceId,
-      createdByService: 'device-refresh',
-      createdByIp: normalizedIP,
-    });
-
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
-      loggers.auth.error('Failed to validate newly created session during device refresh');
-      return Response.json({ error: 'Failed to generate session.' }, { status: 500 });
+      // Ended since it was stored: by a sign-out, or with the account.
+      loggers.auth.warn('New session was no longer valid after device refresh');
+      return Response.json({ error: 'Invalid or expired device token.', reason: 'invalid_device_token' }, { status: 401 });
     }
 
     // Retire the session this refresh just replaced (best-effort; the new

@@ -4,6 +4,7 @@ import { logger } from './logger';
 import { getOrLoadSession, withAuthSessionMutation } from './auth-session';
 import { saveAuthSession, type StoredAuthSession } from './auth-storage';
 import { setCachedSession } from './state';
+import { ensureWSClient, shutdownWSClient } from './ws-client';
 
 /** apps/web's session cookie name (apps/web/src/lib/auth/cookie-config.ts). */
 export const SESSION_COOKIE_NAME = 'session';
@@ -59,13 +60,24 @@ export async function setSessionCookie(sessionToken: string, origin = getAppOrig
   }
 }
 
+/** Whether `next` continues the login `previous` holds, as a refresh does, rather than starting another one. */
+function isSameLogin(previous: StoredAuthSession | null, next: StoredAuthSession): boolean {
+  if (!previous) return false;
+  return previous.sessionToken === next.sessionToken
+    || (Boolean(next.deviceToken) && previous.deviceToken === next.deviceToken);
+}
+
 export function commitAuthSession(stored: StoredAuthSession, origin: string): Promise<boolean> {
   return withAuthSessionMutation(async () => {
     if (origin !== getAppOrigin()) return false;
+    const previous = await getOrLoadSession();
     await saveAuthSession(stored, origin);
+    // The server connection belongs to the login it was opened for; another one starts its own.
+    if (!isSameLogin(previous, stored)) shutdownWSClient();
     if (origin !== getAppOrigin()) return false;
     setCachedSession({ ...stored, origin });
     await setSessionCookie(stored.sessionToken, origin);
+    ensureWSClient();
     return origin === getAppOrigin();
   });
 }

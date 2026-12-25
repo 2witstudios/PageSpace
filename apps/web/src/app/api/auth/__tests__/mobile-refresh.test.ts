@@ -67,7 +67,7 @@ vi.mock('@pagespace/lib/auth/token-utils', () => ({
 }));
 vi.mock('@pagespace/lib/auth/session-service', () => ({
   sessionService: {
-    createSession: vi.fn().mockResolvedValue('ps_sess_refreshed-token'),
+    createSessionForDevice: vi.fn().mockResolvedValue('ps_sess_refreshed-token'),
     validateSession: vi.fn().mockResolvedValue({
       sessionId: 'nfh0haxfpzowht3oi213ses2',
       userId: 'rfh0haxfpzowht3oi213ref1',
@@ -144,7 +144,7 @@ describe('/api/auth/mobile/refresh', () => {
     vi.mocked(validateDeviceToken).mockResolvedValue(mockDeviceRecord as never);
     vi.mocked(authRepository.findUserById).mockResolvedValue(mockUser as never);
     vi.mocked(updateDeviceTokenActivity).mockResolvedValue(undefined);
-    vi.mocked(sessionService.createSession).mockResolvedValue('ps_sess_refreshed-token');
+    vi.mocked(sessionService.createSessionForDevice).mockResolvedValue('ps_sess_refreshed-token');
     vi.mocked(sessionService.validateSession).mockResolvedValue({
       sessionId: 'nfh0haxfpzowht3oi213ses2',
       userId: 'rfh0haxfpzowht3oi213ref1',
@@ -172,9 +172,9 @@ describe('/api/auth/mobile/refresh', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(validRefreshPayload),
     }));
     expect(response.status).toBe(200);
-    expect(sessionService.createSession).toHaveBeenCalledWith(expect.objectContaining({
+    expect(sessionService.createSessionForDevice).toHaveBeenCalledWith(expect.objectContaining({
       authentication: { authenticatedAtMs, assurance: 'single_factor' },
-    }));
+    }), 'dfh0haxfpzowht3oi213dtk1');
   });
 
   describe('successful mobile refresh', () => {
@@ -532,7 +532,7 @@ describe('/api/auth/mobile/refresh', () => {
 
       await POST(request);
 
-      expect(sessionService.createSession).toHaveBeenCalledWith({
+      expect(sessionService.createSessionForDevice).toHaveBeenCalledWith({
         authentication: null,
         userId: mockUser.id,
         type: 'user',
@@ -541,10 +541,22 @@ describe('/api/auth/mobile/refresh', () => {
         deviceId: 'ios-device-123',
         createdByService: 'mobile-refresh',
         createdByIp: '192.168.1.1',
-      });
+      }, mockDeviceRecord.id);
     });
 
-    it('returns 500 when session validation fails', async () => {
+    it('returns 401 when the device is signed out before the session is made', async () => {
+      vi.mocked(sessionService.createSessionForDevice).mockResolvedValue(null);
+      const response = await POST(new Request('http://localhost/api/auth/mobile/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(validRefreshPayload),
+      }));
+
+      expect(response.status).toBe(401);
+      expect(await response.json()).not.toHaveProperty('sessionToken');
+    });
+
+    it('returns 401 when the new session has already ended', async () => {
       vi.mocked(sessionService.validateSession).mockResolvedValue(null);
 
       const request = new Request('http://localhost/api/auth/mobile/refresh', {
@@ -556,8 +568,8 @@ describe('/api/auth/mobile/refresh', () => {
       const response = await POST(request);
       const body = await response.json();
 
-      expect(response.status).toBe(500);
-      expect(body.error).toBe('Failed to generate session.');
+      expect(response.status).toBe(401);
+      expect(body.error).toBe('Invalid or expired device token.');
     });
   });
 

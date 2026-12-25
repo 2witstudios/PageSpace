@@ -23,13 +23,14 @@ export async function GET(request: Request) {
   const auth = await requireAuth(request);
   if (isAuthError(auth)) return auth;
 
-  const token = await sessionService.createSession({
+  const token = await sessionService.createSessionFrom({
     userId: auth.userId,
     authentication: auth.authentication ?? null,
     type: 'socket',
     scopes: [],
     expiresInMs: SOCKET_TOKEN_TTL_MS,
-  });
+  }, auth.sessionId);
+  if (!token) return new Response('Unauthorized', { status: 401, headers: { 'Content-Type': 'text/plain' } });
   const expiresAt = new Date(Date.now() + SOCKET_TOKEN_TTL_MS);
 
   auditRequest(request, { eventType: 'auth.token.created', userId: auth.userId, details: { tokenType: 'socket' } });

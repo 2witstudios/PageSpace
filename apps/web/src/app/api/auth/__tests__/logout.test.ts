@@ -25,6 +25,7 @@ vi.mock('@pagespace/lib/auth/session-service', () => ({
       scopes: ['*'],
     }),
     revokeSession: vi.fn().mockResolvedValue(undefined),
+    revokeSessionsFrom: vi.fn().mockResolvedValue(0),
     revokeAllUserSessions: vi.fn().mockResolvedValue(0),
     createSession: vi.fn().mockResolvedValue('ps_sess_mock_session_token'),
   },
@@ -35,8 +36,7 @@ vi.mock('@pagespace/lib/auth/csrf-utils', () => ({
 
 // Device-token revocation seam (M9)
 vi.mock('@pagespace/lib/auth/device-auth-utils', () => ({
-  revokeDeviceTokenByValue: vi.fn().mockResolvedValue(true),
-  revokeDeviceTokensByDevice: vi.fn().mockResolvedValue(1),
+  signOutDevice: vi.fn().mockResolvedValue({ tokens: 1, sessions: 0 }),
 }));
 
 // Mock cookie utilities
@@ -73,10 +73,7 @@ vi.mock('@pagespace/lib/monitoring/activity-tracker', () => ({
 }));
 
 import { sessionService } from '@pagespace/lib/auth/session-service';
-import {
-  revokeDeviceTokenByValue,
-  revokeDeviceTokensByDevice,
-} from '@pagespace/lib/auth/device-auth-utils';
+import { signOutDevice } from '@pagespace/lib/auth/device-auth-utils';
 import { getSessionFromCookies, appendClearCookies } from '@/lib/auth/cookie-config';
 import { getClientIP } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -291,8 +288,7 @@ describe('/api/auth/logout', () => {
 
       await POST(request);
 
-      expect(revokeDeviceTokenByValue).toHaveBeenCalledWith('ps_dev_caller_token', 'logout');
-      expect(revokeDeviceTokensByDevice).not.toHaveBeenCalled();
+      expect(vi.mocked(signOutDevice).mock.calls).toEqual([[{ deviceToken: 'ps_dev_caller_token' }]]);
     });
 
     it('revokes by userId + deviceId + platform when no token value is sent (desktop logout)', async () => {
@@ -304,13 +300,7 @@ describe('/api/auth/logout', () => {
 
       await POST(request);
 
-      expect(revokeDeviceTokensByDevice).toHaveBeenCalledWith(
-        'test-user-id',
-        'device-abc',
-        'desktop',
-        'logout'
-      );
-      expect(revokeDeviceTokenByValue).not.toHaveBeenCalled();
+      expect(vi.mocked(signOutDevice).mock.calls).toEqual([[{ userId: 'test-user-id', deviceId: 'device-abc', platform: 'desktop' }]]);
     });
 
     it('emits a device token.revoked audit event when a device token is revoked', async () => {
@@ -332,6 +322,29 @@ describe('/api/auth/logout', () => {
       );
     });
 
+    it('uses the device the session names when the client could read neither its token nor its id', async () => {
+      vi.mocked(sessionService.validateSession).mockResolvedValue({ sessionId: 'test-session-id', userId: 'test-user-id', deviceId: 'device-of-session' } as never);
+      await POST(new Request('http://localhost/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: 'ios' }),
+      }));
+
+      expect(vi.mocked(signOutDevice).mock.calls).toEqual([[{ userId: 'test-user-id', deviceId: 'device-of-session', platform: undefined }]]);
+    });
+
+    it.each([
+      ['a login that expired', { reason: 'expired' }],
+      ['an older client, which sends no body', undefined],
+    ])('ends only this session, and what was made from it, for %s', async (_, body) => {
+      vi.mocked(sessionService.validateSession).mockResolvedValue({ sessionId: 'test-session-id', userId: 'test-user-id', deviceId: 'device-of-session' } as never);
+      await POST(new Request('http://localhost/api/auth/logout', { method: 'POST', body: body && JSON.stringify(body) }));
+
+      expect(signOutDevice).not.toHaveBeenCalled();
+      expect(sessionService.revokeSession).toHaveBeenCalledWith('ps_sess_mock_session_token', 'logout');
+      expect(sessionService.revokeSessionsFrom).toHaveBeenCalledWith('test-session-id', 'logout');
+    });
+
     it('does not revoke any device token for a plain web logout (no device context)', async () => {
       const request = new Request('http://localhost/api/auth/logout', {
         method: 'POST',
@@ -341,12 +354,11 @@ describe('/api/auth/logout', () => {
 
       await POST(request);
 
-      expect(revokeDeviceTokenByValue).not.toHaveBeenCalled();
-      expect(revokeDeviceTokensByDevice).not.toHaveBeenCalled();
+      expect(signOutDevice).not.toHaveBeenCalled();
     });
 
     it('still logs out successfully (200) if device token revocation throws', async () => {
-      vi.mocked(revokeDeviceTokenByValue).mockRejectedValueOnce(new Error('db down'));
+      vi.mocked(signOutDevice).mockRejectedValueOnce(new Error('db down'));
 
       const request = new Request('http://localhost/api/auth/logout', {
         method: 'POST',
@@ -379,7 +391,7 @@ describe('/api/auth/logout', () => {
       expect(response.status).toBe(200);
       expect(body.message).toBe('Logged out successfully');
       // Device token revoked by value despite no session…
-      expect(revokeDeviceTokenByValue).toHaveBeenCalledWith('ps_dev_orphaned_token', 'logout');
+      expect(signOutDevice).toHaveBeenCalledWith({ deviceToken: 'ps_dev_orphaned_token' });
       // …and no session revoke attempted (there was none).
       expect(sessionService.revokeSession).not.toHaveBeenCalled();
     });
@@ -397,7 +409,7 @@ describe('/api/auth/logout', () => {
 
       await POST(request);
 
-      expect(revokeDeviceTokensByDevice).not.toHaveBeenCalled();
+      expect(signOutDevice).not.toHaveBeenCalled();
     });
   });
 

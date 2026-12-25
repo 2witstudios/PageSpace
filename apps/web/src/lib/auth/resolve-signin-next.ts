@@ -109,6 +109,7 @@ export function buildSigninRoute(currentPath: string | null | undefined): string
 
 let signingOut = false;
 let hasLeft = false;
+let signOuts = 0;
 
 const forgetIfRestored = (event: PageTransitionEvent): void => {
   if (event.persisted) signingOut = false;
@@ -121,6 +122,7 @@ const forgetIfRestored = (event: PageTransitionEvent): void => {
 export const leaveWithoutReturn = (): void => {
   signingOut = true;
   hasLeft = false;
+  signOuts += 1;
   // Back can show the page left behind, kept whole by the browser: it is not signing out any more.
   if (typeof window !== 'undefined') window.addEventListener?.('pageshow', forgetIfRestored);
 };
@@ -129,6 +131,12 @@ export const leaveWithoutReturn = (): void => {
 export const leftForSignin = (): void => {
   hasLeft = true;
 };
+
+/**
+ * How many sign-outs the person has started on this page. For work that ends by keeping a credential:
+ * when this has changed since it began, the person has left that session, and nothing is kept.
+ */
+export const signOutsStarted = (): number => signOuts;
 
 /** Whether the person chose to sign out, and the page is still here. */
 export const isSigningOut = (): boolean => signingOut;

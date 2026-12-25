@@ -6,7 +6,7 @@ vi.mock('@pagespace/lib/auth/token-utils', () => ({
 }));
 vi.mock('@pagespace/lib/auth/session-service', () => ({
   sessionService: {
-    createSession: vi.fn().mockResolvedValue('ps_sess_mock_token'),
+    createSessionForDevice: vi.fn().mockResolvedValue('ps_sess_mock_token'),
     validateSession: vi.fn().mockResolvedValue({ sessionId: 'sid_123' }),
     revokeSessionByHash: vi.fn().mockResolvedValue(undefined),
     expireSessionByHashSoon: vi.fn().mockResolvedValue(undefined),
