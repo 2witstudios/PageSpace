@@ -1,0 +1,1 @@
+- **Undo and redo keep a page permission's end date.** When you undo removing someone's access or a member, or undo or redo a change to a page permission, a permission that was set to end on a day still ends on that day.

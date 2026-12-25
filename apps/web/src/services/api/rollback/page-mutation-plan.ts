@@ -180,6 +180,18 @@ export function restoreFields(
   return result;
 }
 
+/** A date from recorded values, where it is JSON text. A text that is no date is refused by the write, never read as none. */
+export function recordedDate(value: unknown): Date | null {
+  if (value === null || value === undefined) return null;
+  return value instanceof Date ? value : new Date(value as string);
+}
+
+/** `restoreFields` for a page grant, its end date read back as a date. */
+export function restoreGrantFields(fields: readonly string[], source: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  const set = restoreFields(fields, source);
+  return 'expiresAt' in set ? { ...set, expiresAt: recordedDate(set.expiresAt) } : set;
+}
+
 /** Message table plus the derived flags for a conversation. */
 export interface ConversationTableSelection {
   /** The table this message lives in — the one every reader consults. */

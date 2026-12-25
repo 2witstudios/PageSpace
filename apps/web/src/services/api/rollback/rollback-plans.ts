@@ -8,7 +8,7 @@
  * needed for a cascade (children, affected members) are performed by the
  * executor, not baked into the plan.
  */
-import { restoreFields } from './page-mutation-plan';
+import { recordedDate, restoreFields, restoreGrantFields } from './page-mutation-plan';
 import type { ActivityLogForRollback } from './types';
 
 type Values = Record<string, unknown>;
@@ -172,12 +172,12 @@ export function planPermissionRollback(activity: ActivityLogForRollback): Permis
           canDelete: (previousValues.canDelete as boolean) ?? false,
           grantedBy: previousValues.grantedBy as string | null,
           note: previousValues.note as string | null,
-          ...(previousValues.expiresAt ? { expiresAt: new Date(previousValues.expiresAt as string) } : {}),
+          ...(previousValues.expiresAt ? { expiresAt: recordedDate(previousValues.expiresAt) } : {}),
         },
       };
 
     case 'permission_update': {
-      const set = restoreFields(['canView', 'canEdit', 'canShare', 'canDelete', 'note', 'expiresAt'], previousValues);
+      const set = restoreGrantFields(['canView', 'canEdit', 'canShare', 'canDelete', 'note', 'expiresAt'], previousValues);
       if (Object.keys(set).length === 0) {
         throw new Error('No permission values to restore');
       }
