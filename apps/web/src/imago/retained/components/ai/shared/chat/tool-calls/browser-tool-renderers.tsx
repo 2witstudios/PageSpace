@@ -5,6 +5,7 @@ import type { ToolRenderer } from './registry';
 import { RichContentRenderer } from './RichContentRenderer';
 import { webUrl } from './CommandResultRenderer';
 import { toolImage } from './ToolImage';
+import { hideFieldValues } from './snapshot-fields';
 
 interface BrowserPage {
   tabId?: string;
@@ -12,28 +13,14 @@ interface BrowserPage {
   title?: string;
 }
 
-/** A form field in a page snapshot: `- textbox "Password" [ref=e5]: the value`. */
-const FIELD_LINE_RE = /^(\s*)- (["']?)(?:textbox|searchbox|combobox|spinbutton)\b(?:\s+(?:"(?:[^"\\]|\\.)*"|\/(?:[^/\\]|\\.)*\/))?(?:\s+\[[^\]]*\])*\2(:?)/;
+const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
-/**
- * A snapshot holds what every field on the page contains, passwords included,
- * and does not say which field is one. So no field shows its value.
- */
-export function hideFieldValues(snapshot: string): string {
-  let fieldIndent = -1;
-  return snapshot.split('\n').map((line) => {
-    const indent = line.length - line.trimStart().length;
-    if (indent <= fieldIndent) fieldIndent = -1;
-    const field = FIELD_LINE_RE.exec(line);
-    if (field) {
-      fieldIndent = indent;
-      const hasValue = field[3] === ':' && line.slice(field[0].length).trim() !== '';
-      return hasValue ? `${field[0]} [hidden]` : line;
-    }
-    // A field with a placeholder lists its value on a line below it.
-    return fieldIndent === -1 ? line : line.replace(/^(\s*- text:).*$/, '$1 [hidden]');
-  }).join('\n');
-}
+/** A page as a result describes it, or null when that is no page. */
+const toPage = (value: unknown): BrowserPage | null => {
+  if (typeof value !== 'object' || value === null) return null;
+  const { tabId, url, title } = value as Record<string, unknown>;
+  return { tabId: textOf(tabId), url: textOf(url), title: textOf(title) };
+};
 
 function PageRow({ page, note }: { page: BrowserPage; note?: string }) {
   const url = webUrl(page.url);
@@ -67,8 +54,7 @@ function BrowserCard({ action, children }: { action: string; children: React.Rea
   );
 }
 
-const pageOf = (output: Record<string, unknown>): BrowserPage | null =>
-  typeof output.page === 'object' && output.page !== null ? (output.page as BrowserPage) : null;
+const pageOf = (output: Record<string, unknown>): BrowserPage | null => toPage(output.page);
 
 /** A card for an action that ends on a page; null (the generic card, with its error) when it did not. */
 const onPage = (describe: (input: Record<string, unknown>) => string): ToolRenderer => function BrowserAction({ parsedInput, parsedOutput }) {
@@ -91,7 +77,7 @@ export const browserToolRenderers: Record<string, ToolRenderer> = {
     return (
       <>
         {page && <BrowserCard action="Read a page"><PageRow page={page} /></BrowserCard>}
-        <RichContentRenderer title={parsedOutput.truncated === true ? 'Page content (cut short)' : 'Page content'} content={maskSecretsInText(hideFieldValues(parsedOutput.snapshot))} plainText />
+        <RichContentRenderer title={parsedOutput.truncated === true ? 'Page content (cut short)' : 'Page content'} content={maskSecretsInText(hideFieldValues(parsedOutput.snapshot, parsedOutput.truncated === true))} plainText />
       </>
     );
   },
@@ -112,11 +98,11 @@ export const browserToolRenderers: Record<string, ToolRenderer> = {
 
   browser_tabs: ({ parsedInput, parsedOutput }) => {
     if (parsedOutput.success !== true || !Array.isArray(parsedOutput.tabs)) return null;
-    const tabs = parsedOutput.tabs as BrowserPage[];
+    const tabs = parsedOutput.tabs.flatMap((tab) => toPage(tab) ?? []);
     return (
       <BrowserCard action={TAB_ACTIONS[String(parsedInput?.action)] ?? 'Open tabs'}>
         {tabs.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">No tabs are open.</p>}
-        {tabs.map((tab, i) => <PageRow key={tab.tabId ?? i} page={tab} note={tab.tabId === parsedOutput.activeTabId ? 'current' : undefined} />)}
+        {tabs.map((tab, i) => <PageRow key={tab.tabId ?? i} page={tab} note={tab.tabId !== undefined && tab.tabId === parsedOutput.activeTabId ? 'current' : undefined} />)}
       </BrowserCard>
     );
   },

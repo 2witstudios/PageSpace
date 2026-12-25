@@ -195,7 +195,7 @@ const X_HEADER_RE = /^x-[\w-]*(key|token|secret)$/i;
 const REFERENCE_RE = /^(?:"?\$(?:[A-Z_][A-Z0-9_]*|[a-z_]+(?:[A-Z][a-z]+)*|\d|\{[A-Za-z_]\w*\}|\{\{[^}'"]*\}\})"?|(?:(?:process|import\.meta)\.env(?:\.\w+|\[["']?\w+["']?\])|os\.environ(?:\[["']\w+["']\]|\.get\(["']\w+["']\))|os\.getenv\(["']\w+["']\))[^"'`|?]*)[,;]?$/;
 
 /** `process.env.X || 'abc'`, `os.getenv("X", "abc")`: up to the quote of the value a reference falls back on. */
-const FALLBACK_RE = /(?:(?:process|import\.meta)\.env[\w.[\]"']{1,100}|os\.(?:environ\.get|getenv)\(["']\w{1,100}["'])\s{0,20}(?:\|\||\?\?|or\b|,)\s{0,20}(?=["'`])/y;
+const FALLBACK_RE = /\(?(?:(?:(?:(?:process|import\.meta)\.env(?:\.\w{1,100}|\[["']\w{1,100}["']\])|os\.environ\[["']\w{1,100}["']\]|os\.(?:environ\.get|getenv)\(["']\w{1,100}["']\))[!)]{0,2}\s{0,20}(?:\|\||\?\?|or\b)\s{0,20}){1,6}|os\.(?:environ\.get|getenv)\(["']\w{1,100}["']\s{0,20},\s{0,20})(?=["'`])/y;
 
 /**
  * Where a value that starts at `from` ends. `open` is the quote the whole

@@ -2,7 +2,7 @@
 import '@/imago/retained/test/setup';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
-import { hideFieldValues } from '../browser-tool-renderers';
+import { hideFieldValues } from '../snapshot-fields';
 import { renderToolContent } from '../registry';
 
 vi.mock('@/imago/retained/hooks/usePageNavigation', () => ({ usePageNavigation: () => ({ navigateToPage: vi.fn() }) }));
@@ -98,32 +98,104 @@ describe('what may be a password', () => {
     expect(show(toolName, input, output).html).not.toContain(S);
   });
 
-  it('hides the value of every form field in a page snapshot, and keeps the rest', () => {
-    const snapshot = [
-      '- heading "Sign in" [level=1] [ref=e2]',
-      `- textbox "Password" [ref=e3]: ${S}`,
-      `- 'textbox "Pass: word" [ref=e4]': ${S}`,
-      `- textbox [ref=e5]: "${S}"`,
-      '- textbox "Name" [ref=e6]:',
-      '  - /placeholder: Your name',
-      `  - text: ${S}`,
-      '- text: after',
-      '- textbox "Empty" [ref=e7]',
-      '- combobox "Color" [ref=e8]:',
-      '  - option "Red" [selected]',
-    ].join('\n');
-    expect(hideFieldValues(snapshot)).toBe([
-      '- heading "Sign in" [level=1] [ref=e2]',
-      '- textbox "Password" [ref=e3]: [hidden]',
-      `- 'textbox "Pass: word" [ref=e4]': [hidden]`,
-      '- textbox [ref=e5]: [hidden]',
-      '- textbox "Name" [ref=e6]:',
-      '  - /placeholder: Your name',
-      '  - text: [hidden]',
-      '- text: after',
-      '- textbox "Empty" [ref=e7]',
-      '- combobox "Color" [ref=e8]:',
-      '  - option "Red" [selected]',
-    ].join('\n'));
+  it('hides a key and a password that the shell wrapped at its last column', () => {
+    const { html, text } = show('read_shell', {}, {
+      success: true,
+      output: `$ echo OPENAI sk-proj-aB1cD2eF3 \n4gH5iJ6kL7mN8oP9 && export DB_PASSWORD=corr \necthorsebattery\n$ ls\nREADME.md \nsrc`,
+    });
+    expect(html).not.toMatch(/4gH5iJ6|ecthorsebattery/);
+    expect(text).toContain('$ ls\nREADME.md \nsrc');
   });
+
+  it('removes the codes that reset colors', () => {
+    expect(show('read_shell', {}, { success: true, output: 'a\x1b(B\x1b[mb' }).text).toContain('ab');
+  });
+
+  // Real ariaSnapshot({ mode: 'ai' }) output.
+  const real = `- generic [active] [ref=e1]:
+  - heading "Sign in" [level=1] [ref=e2]
+  - table [ref=e3]:
+    - rowgroup [ref=e4]:
+      - row "Password hunter2pw" [ref=e5]:
+        - cell "Password" [ref=e6]
+        - cell "hunter2pw" [ref=e7]:
+          - textbox [ref=e8]: hunter2pw
+  - generic [ref=e9]:
+    - 'checkbox "Use code se\\"cret: x" [ref=e10]'
+    - text: Use code
+    - textbox [ref=e11]: "se\\"cret: x"
+  - group "Pin 77" [ref=e14]:
+    - generic [ref=e15]:
+      - text: Pin
+      - textbox [ref=e16]: "77"
+    - text: Page 1 of 770
+  - textbox "Note" [ref=e17]:
+    - paragraph [ref=e18]: richsecret one
+    - paragraph [ref=e19]:
+      - strong [ref=e20]: richsecret
+      - link "linksecret" [ref=e21]:
+        - /url: "#"
+  - 'textbox "It''s: odd" [ref=e22]':
+    - /placeholder: Your name
+    - text: placedvalue
+  - textbox "Empty" [ref=e23]
+  - combobox "Color" [ref=e24]:
+    - option "Red" [selected]
+    - option "Blue"
+  - paragraph [ref=e25]: after`;
+
+  it('hides what every form field holds, also in the names around it, and keeps the rest', () => {
+    expect(hideFieldValues(real)).toBe(`- generic [active] [ref=e1]:
+  - heading "Sign in" [level=1] [ref=e2]
+  - table [ref=e3]:
+    - rowgroup [ref=e4]:
+      - row "Password [hidden]" [ref=e5]:
+        - cell "Password" [ref=e6]
+        - cell "[hidden]" [ref=e7]:
+          - textbox [ref=e8]: [hidden]
+  - generic [ref=e9]:
+    - 'checkbox "Use code [hidden]" [ref=e10]'
+    - text: Use code
+    - textbox [ref=e11]: [hidden]
+  - group "Pin [hidden]" [ref=e14]:
+    - generic [ref=e15]:
+      - text: Pin
+      - textbox [ref=e16]: [hidden]
+    - text: Page 1 of 770
+  - textbox "Note" [ref=e17]:
+    - paragraph [ref=e18]: [hidden]
+    - paragraph [ref=e19]:
+      - strong [ref=e20]: [hidden]
+      - link "[hidden]" [ref=e21]:
+        - /url: [hidden]
+  - 'textbox "It''s: odd" [ref=e22]':
+    - /placeholder: Your name
+    - text: [hidden]
+  - textbox "Empty" [ref=e23]
+  - combobox "Color" [ref=e24]:
+    - option "Red" [selected]
+    - option "Blue"
+  - paragraph [ref=e25]: after`);
+  });
+
+  it('given a snapshot cut off anywhere, shows no value', () => {
+    for (let end = 1; end < real.length; end++) {
+      expect(hideFieldValues(real.slice(0, end), true), `cut at ${end}`).not.toMatch(/hunter2|cret: x|richsecret|linksecret|placedvalue/);
+    }
+    expect(hideFieldValues(real.slice(0, real.indexOf('  - group')), true)).toContain('heading "Sign in"');
+  });
+
+  it('stays quick on a full snapshot of fields', () => {
+    const started = Date.now();
+    hideFieldValues(Array.from({ length: 1_500 }, (_, i) => `- textbox "a" [ref=e${i}]: v${i}xx`).join('\n'));
+    hideFieldValues('- "'.repeat(13_000));
+    hideFieldValues(`- ${'a:'.repeat(20_000)}`);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+});
+
+it('given results of an odd shape, still draws a card', () => {
+  expect(show('browser_tabs', {}, { success: true, tabs: [null, 'x', { tabId: 7, title: { a: 1 }, url: 3 }] }).text).toContain('Untitled page');
+  expect(show('browser_navigate', {}, { success: true, page: { title: 5 } }).text).toContain('Opened a page');
+  expect(show('list_panes', {}, { success: true, nodes: [{ nodeId: 'a', parentId: 'gone', nodeType: 'pane', kind: 'page', name: 'Plan' }] }).text).toContain('Page: Plan');
 });

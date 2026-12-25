@@ -58,7 +58,9 @@ function describePanes(nodes: Fields[]): string {
         seen.add(node.nodeId);
         return [`${'  '.repeat(depth)}${describe(node)}`, ...under(node.nodeId, depth + 1)];
       });
-  return under(null, 0).join('\n');
+  const ids = new Set(nodes.map((node) => node.nodeId));
+  const roots = new Set(nodes.map((node) => node.parentId ?? null).filter((id) => id === null || !ids.has(id)));
+  return [...roots].flatMap((id) => under(id, 0)).join('\n');
 }
 
 /** A layout change. Its result says only whether anything moved, so the card says what was asked. */
@@ -86,11 +88,27 @@ const controlKeys = (keys: string): string | undefined =>
     : undefined;
 
 /** Colour and cursor codes, which a terminal obeys and a card would print. */
-const TERMINAL_CODES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\^_=>])/g;
+const TERMINAL_CODES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()*+\-./#%][A-Za-z0-9]|[@-Z\\^_=>])/g;
 
-/** Codes go first: one inside a key would keep it from being recognised. */
+/**
+ * Where a shell wrapped a long command at its last column: it prints a space and
+ * goes back to the start of the line, which reaches this card as a line break.
+ */
+const WRAPPED_RE = /^([^\n]{20,}\S) \n(?=\S)/gm;
+/** Joined until nothing changes, because a very long command wraps again and again. */
+const joinWrapped = (output: string): string => {
+  let joined = output;
+  for (let i = 0; i < 100; i++) {
+    const next = joined.replace(WRAPPED_RE, '$1');
+    if (next === joined) break;
+    joined = next;
+  }
+  return joined;
+};
+
+/** Codes go first and wrapped lines are joined: either inside a key would keep it from being recognised. */
 const terminalText = (output: unknown): string | undefined =>
-  typeof output === 'string' ? text(output.replace(TERMINAL_CODES, '').replace(/\r\n/g, '\n')) : undefined;
+  typeof output === 'string' ? text(joinWrapped(output.replace(TERMINAL_CODES, '').replace(/ \r(?!\n)/g, ' \n').replace(/\r\n?/g, '\n'))) : undefined;
 
 /**
  * The agent session tools (createSessionTools): workers, shells and the pane
@@ -185,7 +203,7 @@ export const sessionToolRenderers: Record<string, ToolRenderer> = {
 
   list_panes: ({ parsedOutput }) => {
     if (parsedOutput.success !== true || !Array.isArray(parsedOutput.nodes)) return null;
-    return block('Pane layout', describePanes(list(parsedOutput.nodes)) || 'No panes are open.');
+    return block('Pane layout', describePanes(list(parsedOutput.nodes)) || (parsedOutput.nodes.length === 0 ? 'No panes are open.' : 'The layout could not be read.'));
   },
 
   resize_pane: layoutChange('update', ({ size }) => `Resized a pane to ${percent(size) ?? 'a new size'} of its container.`),
