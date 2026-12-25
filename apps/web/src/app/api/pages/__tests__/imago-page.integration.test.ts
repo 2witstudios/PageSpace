@@ -27,10 +27,28 @@ vi.mock('@/lib/websocket', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/websocket')>()),
   broadcastPageEvent: vi.fn(async () => undefined),
 }));
+const blobs = vi.hoisted(() => new Map<string, string>());
+// Page text is kept in object storage, which this test has none of. Lib writes it from inside `createPageVersion`.
+vi.mock('@pagespace/lib/services/page-version-service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/services/page-version-service')>()),
+  createPageVersion: vi.fn(async (
+    input: { pageId: string; driveId: string; content: string; pageRevision: number; source: 'system' | 'restore' },
+    options?: { tx?: typeof db },
+  ) => {
+    const { pageVersions } = await import('@pagespace/db/schema/versioning');
+    const { db: pool } = await import('@pagespace/db/db');
+    const contentRef = `test:${input.pageId}:${blobs.size}`;
+    blobs.set(contentRef, input.content);
+    const [version] = await (options?.tx ?? pool).insert(pageVersions).values({
+      pageId: input.pageId, driveId: input.driveId, contentRef, contentSize: input.content.length, pageRevision: input.pageRevision, source: input.source,
+    }).returning();
+    return { id: version.id, contentRef, contentSize: input.content.length };
+  }),
+}));
 vi.mock('@pagespace/lib/services/page-content-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/services/page-content-store')>()),
   writePageContent: vi.fn(async () => ({ ref: 'test', size: 0 })),
-  readPageContent: vi.fn(async () => ''),
+  readPageContent: vi.fn(async (ref: string) => blobs.get(ref) ?? ''),
 }));
 // Written fire-and-forget after the response; they would race this file's cleanup.
 vi.mock('@pagespace/lib/monitoring/activity-logger', async (importOriginal) => ({
