@@ -344,6 +344,23 @@ export async function deletePageFromCustomHosts(params: {
 }
 
 /**
+ * Make the root of every custom domain without a landing page of its own show the drive's home page: the stored file
+ * `source`, or nothing when it is null. A domain that isn't serving gets no copy, only the removal; it is filled when
+ * it starts to serve. Call it in the drive's turn (`withSiteLock`).
+ *
+ * Tries every domain, then throws the first failure.
+ */
+export async function setHomeRootOnCustomHosts(driveId: string, source: string | null): Promise<void> {
+  const hosts = (await getDriveDomains(driveId)).filter((domain) => !domain.publishLandingPageId);
+  const results = await Promise.allSettled(hosts.map(({ hostname, status }) => {
+    const root = buildPublishedKey(hostname, '');
+    return source && isServingStatus(status) ? copyPublishedArtifact(source, root) : deletePublishedArtifact(root);
+  }));
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
+}
+
+/**
  * Copy ALL currently-published artifacts for a drive to a single custom-domain
  * host prefix. Called when a domain transitions to `verified` (DNS confirmed) so
  * the host prefix is populated the moment DNS is confirmed — serving no longer
