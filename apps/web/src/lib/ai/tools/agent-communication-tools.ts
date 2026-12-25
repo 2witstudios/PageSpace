@@ -48,6 +48,7 @@ import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { gateUserCall } from '@/lib/ai/core/user-credit-hold';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
+import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 
 // Nesting cap. Intent is 3+ for richer agent-to-agent composition, but held at 2
 // until inner stepCountIs budget is reworked — see PR #713. Raising this without
@@ -959,6 +960,7 @@ export async function executeAskAgent(
         }
 
         // 11. Process with target agent's configuration (ephemeral - no persistence)
+        const thinkingGuard = createThinkingGuard();
         let response: Awaited<ReturnType<typeof generateText>>;
         try {
           response = Object.keys(allAgentTools).length > 0
@@ -972,8 +974,8 @@ export async function executeAskAgent(
                 // Per-step cap: history is prepared once, but this loop runs many model
                 // calls, so one run's oversized tool payloads would otherwise accumulate
                 // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-                prepareStep: ({ messages: stepMessages, steps }) => ({
-                  messages: capStepToolPayloads(stepMessages),
+                prepareStep: ({ messages: stepMessages, steps, model: stepModel }) => ({
+                  messages: thinkingGuard(capStepToolPayloads(stepMessages), stepModel),
                   // After a silent finish call, force one text-only reply step (see final-reply.ts).
                   ...forceReplyStep(steps, FINISH_TOOL_NAME),
                 }),
