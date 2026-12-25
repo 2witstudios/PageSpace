@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
 import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
+import { noticeAfterUndo } from '@/lib/canvas/still-published-notice';
 import type { ActivityActionResult } from '@/types/activity-actions';
 import { useDriveNames } from '@/imago/ui/frame/drives/use-drive-names';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
@@ -94,6 +95,7 @@ export function DriveActivityTimeline({ driveId }: { driveId: string | null }) {
         force,
       });
       toast.success(result.message || 'Change undone');
+      noticeAfterUndo(result);
       setRevision((n) => n + 1);
       return result;
     } catch (err) {

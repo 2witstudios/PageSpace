@@ -53,6 +53,13 @@ const detail = (pages: readonly StillPublishedPage[], mine: number): string => {
   return `${names} You can unpublish ${mine} of them. Someone who can edit the others can unpublish those.`;
 };
 
+/** What an undo did there, from its answer: it may have moved some pages to the trash and made others private. */
+export function noticeAfterUndo(body: unknown): void {
+  const site = (body as { readonly publicSite?: { readonly trashed?: unknown; readonly madePrivate?: unknown } } | null | undefined)?.publicSite;
+  noticeStillPublished(site?.trashed, 'trash');
+  noticeStillPublished(site?.madePrivate, 'private');
+}
+
 /**
  * Tells the person what an action did on the public site, from the action's answer as it came.
  * Pages still published are named with an offer to unpublish them; that notice stays until it is

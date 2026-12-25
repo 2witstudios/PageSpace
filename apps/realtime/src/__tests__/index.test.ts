@@ -1524,8 +1524,8 @@ describe('Socket.IO connection handler', () => {
     const row = { userId: 'owner-1', isShared: false, type: 'page', contextId: 'pageabc123' };
 
     it('given the predicate allows (owner, or shared + page access), joins the conv room', async () => {
-      mockDbLimit.mockResolvedValueOnce([row]);
-      vi.mocked(canAccessConversation).mockResolvedValueOnce(true);
+      mockDbLimit.mockResolvedValueOnce([row]).mockResolvedValueOnce([row]);
+      vi.mocked(canAccessConversation).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
 
       const socket = createMockSocket({ id: 'socket-1', data: { user: { id: 'owner-1', name: 'T', avatarUrl: null } } });
       capturedIoConnectionCallback!(socket);
@@ -1535,6 +1535,26 @@ describe('Socket.IO connection handler', () => {
       expect(canAccessConversation).toHaveBeenCalledWith(expect.objectContaining({ via: 'credential', userId: 'owner-1' }), row);
       expect(socket.join).toHaveBeenCalledWith(`conv:${CONV}`);
       expect(mockSocketRegistry.trackRoomJoin).toHaveBeenCalledWith('socket-1', `conv:${CONV}`);
+      expect(socket.leave).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['says no', () => vi.mocked(canAccessConversation).mockResolvedValueOnce(true).mockResolvedValueOnce(false)],
+      ['fails', () => vi.mocked(canAccessConversation).mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('DB error'))],
+    ])('given the check after joining %s, leaves the conv room again', async (_what, answer) => {
+      mockDbLimit.mockResolvedValueOnce([row]).mockResolvedValueOnce([row]);
+      answer();
+
+      const socket = createMockSocket({ id: 'socket-1', data: { user: { id: 'collab-1', name: 'T', avatarUrl: null } } });
+      capturedIoConnectionCallback!(socket);
+
+      await socket._trigger('join_conversation', CONV);
+
+      expect(socket.join).toHaveBeenCalledWith(`conv:${CONV}`);
+      expect(socket.leave).toHaveBeenCalledWith(`conv:${CONV}`);
+      expect(mockSocketRegistry.trackRoomLeave).toHaveBeenCalledWith('socket-1', `conv:${CONV}`);
+      expect(mockOrgRoomWatch.untrack).toHaveBeenCalledWith(`conv:${CONV}`);
+      expect(socket.disconnect).not.toHaveBeenCalled();
     });
 
     it('given a non-owner on a PRIVATE conversation (predicate denies), does not join and does not disconnect', async () => {
@@ -1553,8 +1573,8 @@ describe('Socket.IO connection handler', () => {
 
     it('given a collaborator on a SHARED conversation (predicate allows), joins the conv room', async () => {
       const sharedRow = { ...row, isShared: true };
-      mockDbLimit.mockResolvedValueOnce([sharedRow]);
-      vi.mocked(canAccessConversation).mockResolvedValueOnce(true);
+      mockDbLimit.mockResolvedValueOnce([sharedRow]).mockResolvedValueOnce([sharedRow]);
+      vi.mocked(canAccessConversation).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
 
       const socket = createMockSocket({ id: 'socket-1', data: { user: { id: 'collab-1', name: 'T', avatarUrl: null } } });
       capturedIoConnectionCallback!(socket);

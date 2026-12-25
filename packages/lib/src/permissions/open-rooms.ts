@@ -23,7 +23,8 @@ const afterPrefix = (room: string, prefix: string): string[] => {
 /**
  * Of the people in the page and conversation rooms of a drive, those who can no longer view the page. `open` may hold rooms
  * of any kind and any drive. A page in the trash is judged as if it were not there, and people stay in the conversations
- * they own. One query at a time.
+ * they own. One query at a time. A page whose people could not be read is asked about once more; failing again, nobody
+ * stays.
  */
 export async function findLostPageRooms(driveId: string, open: ReadonlyMap<string, ReadonlySet<string>>): Promise<LostRoom[]> {
   const rooms = [...open.keys()];
@@ -50,7 +51,9 @@ export async function findLostPageRooms(driveId: string, open: ReadonlyMap<strin
 
   const lost: LostRoom[] = [];
   for (const [pageId, held] of byPage) {
-    const viewers = await getUsersWhoCanViewPage(pageId, [...new Set(held.map(({ userId }) => userId))], { trashedToo: true });
+    const userIds = [...new Set(held.map(({ userId }) => userId))];
+    const viewers = await getUsersWhoCanViewPage(pageId, userIds, { trashedToo: true, throwOnError: true })
+      .catch(() => getUsersWhoCanViewPage(pageId, userIds, { trashedToo: true }));
     for (const { userId, room } of held) if (!viewers.has(userId)) lost.push({ userId, room, pageId });
   }
   return lost;

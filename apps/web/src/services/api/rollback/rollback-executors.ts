@@ -10,6 +10,7 @@ import { pages, drives } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { applyPageUpdateWithRevision } from './page-mutation';
 import { findMovedUpChildren, moveBackUnder } from './moved-up-children';
+import { updatePageAndItsTask } from './page-move';
 import { applyDriveOwnerChange } from './drive-owner';
 import { pickConversationTable } from './page-mutation-plan';
 import {
@@ -107,7 +108,7 @@ export async function rollbackPageChange(
 
   const { updateData, restoreOrphanedChildren } = plan;
   const movedUp = restoreOrphanedChildren ? await findMovedUpChildren(deps, activity.pageId) : [];
-  const pageMutationMeta = await applyPageUpdateWithRevision(deps, activity.pageId, updateData, pageUpdateContext);
+  const pageMutationMeta = await updatePageAndItsTask(deps, activity.pageId, updateData, pageUpdateContext);
   await moveBackUnder(deps, activity.pageId, movedUp, pageUpdateContext);
 
   return { restoredValues: updateData, pageMutationMeta };

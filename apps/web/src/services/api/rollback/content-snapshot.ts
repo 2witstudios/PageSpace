@@ -6,6 +6,7 @@
  * and swallowed (returns null) to match the pre-refactor behavior.
  */
 import type { RollbackDeps } from './deps';
+import { loggedRollbackError } from './shown-error';
 import type { ActivityLogForRollback } from './types';
 
 export async function resolveActivityContentSnapshot(
@@ -23,7 +24,7 @@ export async function resolveActivityContentSnapshot(
       deps.logger.warn('[RollbackService] Failed to read content snapshot', {
         activityId: activity.id,
         contentRef: activity.contentRef,
-        error: error instanceof Error ? error.message : String(error),
+        error: loggedRollbackError(error),
       });
       return null;
     }

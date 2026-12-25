@@ -1126,8 +1126,8 @@ async function populateUserMetadata(socket: AuthSocket): Promise<void> {
   }
 }
 
-/** One org-room watch per connected socket (SEC-3 eviction), so an org policy change can nudge them. */
 const recheckInTurn = createDriveQueue((driveId) => recheckDrive(io, driveId));
+/** One org-room watch per connected socket (SEC-3 eviction), so an org policy change can nudge them. */
 const orgRoomWatches = new Map<string, OrgRoomWatch>();
 const fanOutOrgPolicyChange = createPolicyChangeFanout({
   watches: () => orgRoomWatches.values(),
@@ -1387,7 +1387,8 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const conversationId = validation.value;
 
-    try {
+    /** The conversation, when they may read it now. */
+    const accessible = async () => {
       const [conversation] = await db
         .select({
           userId: conversations.userId,
@@ -1398,10 +1399,12 @@ io.on('connection', (socket: AuthSocket) => {
         .from(conversations)
         .where(eq(conversations.id, conversationId))
         .limit(1);
+      return conversation !== undefined && (await canAccessConversation(actor, conversation)) ? conversation : null;
+    };
 
-      const allowed =
-        conversation !== undefined && (await canAccessConversation(actor, conversation));
-      if (!allowed) {
+    try {
+      const conversation = await accessible();
+      if (!conversation) {
         // Deny quietly (no disconnect): unlike join_channel, a stale join
         // attempt after an un-share is an expected client state, not a
         // protocol violation.
@@ -1414,6 +1417,16 @@ io.on('connection', (socket: AuthSocket) => {
       socketRegistry.trackRoomJoin(socket.id, room);
       // A page or drive conversation carries that org's content: watched like the page itself.
       if (conversation.type !== 'global' && conversation.contextId) void orgRoomWatch.track(room, conversation.contextId);
+      // A change made since the check above may have looked at the open rooms before this one was among them, and events
+      // to this room are not checked again. So ask once more now that it is.
+      const stillAccessible = await accessible().catch(() => null);
+      if (!stillAccessible) {
+        socket.leave(room);
+        socketRegistry.trackRoomLeave(socket.id, room);
+        orgRoomWatch.untrack(room);
+        loggers.realtime.warn('Conversation left again after joining', { userId, conversationId });
+        return;
+      }
       loggers.realtime.debug('User joined conversation room', { userId, room });
     } catch (error) {
       loggers.realtime.error('Error joining conversation', error as Error, { conversationId });

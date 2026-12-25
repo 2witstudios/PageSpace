@@ -14,6 +14,7 @@ import { kickForDriveMembershipRevocation } from '@pagespace/lib/permissions/rev
 import { recheckDriveRooms } from '@pagespace/lib/realtime/recheck-client';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { waitBriefly } from '../wait-briefly';
+import { loggedRollbackError } from './shown-error';
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
@@ -27,11 +28,22 @@ function targetUserId({ metadata, previousValues, newValues }: UndoneChange): st
   return typeof found === 'string' ? found : null;
 }
 
-const touchesPrivacy = ({ previousValues, newValues }: UndoneChange): boolean =>
+export const touchesPrivacy = ({ previousValues, newValues }: Pick<UndoneChange, 'previousValues' | 'newValues'>): boolean =>
   'isPrivate' in record(previousValues) || 'isPrivate' in record(newValues);
 
 const isReorder = ({ previousValues, newValues }: UndoneChange): boolean =>
   'order' in record(previousValues) || 'order' in record(newValues);
+
+/** Of these people, those who are no longer on the drive leave its rooms, one after another. Resolves to whether anyone is still on it. */
+async function leaveDrive(driveId: string, userIds: Iterable<string>): Promise<boolean> {
+  const audience = new Set(await getDriveRecipientUserIds(driveId));
+  let someoneStays = false;
+  for (const userId of userIds) {
+    if (audience.has(userId)) someoneStays = true;
+    else await kickForDriveMembershipRevocation({ userId, driveId, reason: 'member_removed' });
+  }
+  return someoneStays;
+}
 
 async function closeAll(activityIds: readonly string[]): Promise<void> {
   const changes = await db
@@ -63,13 +75,7 @@ async function closeAll(activityIds: readonly string[]): Promise<void> {
     for (const { driveId } of rows) recheck.add(driveId);
   }
 
-  for (const [driveId, userIds] of members) {
-    const audience = new Set(await getDriveRecipientUserIds(driveId));
-    for (const userId of userIds) {
-      if (audience.has(userId)) recheck.add(driveId);
-      else await kickForDriveMembershipRevocation({ userId, driveId, reason: 'member_removed' });
-    }
-  }
+  for (const [driveId, userIds] of members) if (await leaveDrive(driveId, userIds)) recheck.add(driveId);
   for (const driveId of recheck) await recheckDriveRooms(driveId);
 }
 
@@ -77,6 +83,20 @@ async function closeAll(activityIds: readonly string[]): Promise<void> {
 export async function closeLostAccess(activityIds: readonly string[]): Promise<void> {
   if (activityIds.length === 0) return;
   await waitBriefly(closeAll(activityIds).catch((error: unknown) => {
-    loggers.api.error('Closing live access after an undo failed', error as Error);
+    loggers.api.error('Closing live access after an undo failed', { error: loggedRollbackError(error) });
+  }));
+}
+
+/** The same once a backup of the drive has been restored. `memberIds` are the people who were members before it. Never throws. */
+export async function closeLostAccessAfterRestore(driveId: string, memberIds: readonly string[]): Promise<void> {
+  const close = async () => {
+    try {
+      await leaveDrive(driveId, memberIds);
+    } finally {
+      await recheckDriveRooms(driveId);
+    }
+  };
+  await waitBriefly(close().catch((error: unknown) => {
+    loggers.api.error('Closing live access after a restore failed', { driveId, error: loggedRollbackError(error) });
   }));
 }

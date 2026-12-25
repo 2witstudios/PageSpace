@@ -254,7 +254,7 @@ export async function previewRollbackToPoint(
   } catch (error) {
     loggers.api.error('[RollbackToPoint] Error previewing', {
       activityId,
-      error: error instanceof Error ? error.message : String(error),
+      error: loggedRollbackError(error),
     });
     return null;
   }
@@ -399,7 +399,7 @@ export async function executeRollbackToPoint(
     loggers.api.error('[RollbackToPoint] Error executing', {
       activityId,
       context,
-      error: error instanceof Error ? error.message : String(error),
+      error: loggedRollbackError(error),
     });
 
     return {
