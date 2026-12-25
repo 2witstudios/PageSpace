@@ -192,7 +192,9 @@ describe('movedAddress', () => {
   it.each([
     ['/dashboard', '?c=conv1', '/c/conv1'],
     ['/dashboard/', '?c=conv1&agent=a1', '/c/conv1'],
-    ['/dashboard', '?c=conv1&messageId=m1', '/c/conv1'],
+    ['/dashboard', '?c=conv1&messageId=m1', '/c/conv1?messageId=m1'],
+    ['/dashboard/drive1', '?c=conv1&messageId=m1&auth=success', '/c/conv1?drive=drive1&messageId=m1&auth=success'],
+    ['/dashboard', '?c=conv1&messageId=a%26b', '/c/conv1'],
     ['/dashboard/drive1', '?c=conv1&welcome=true', '/c/conv1?drive=drive1'],
     ['/dashboard/drive1', '?c=conv1&auth=success', '/c/conv1?drive=drive1&auth=success'],
     ['/dashboard', '?c=conv1&auth=success', '/c/conv1?auth=success'],

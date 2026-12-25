@@ -22,9 +22,9 @@ vi.mock('@/imago/ui/tools/agents/open-conversation', () => ({ OpenConversation: 
 
 const { default: ConversationLink } = await import('./page');
 
-const visit = async (conversationId: string, drive?: string): Promise<unknown> => {
+const visit = async (conversationId: string, drive?: string, messageId?: string): Promise<unknown> => {
   try {
-    const page = await ConversationLink({ params: Promise.resolve({ conversationId }), searchParams: Promise.resolve({ drive }) });
+    const page = await ConversationLink({ params: Promise.resolve({ conversationId }), searchParams: Promise.resolve({ drive, messageId }) });
     return (page as { props: unknown }).props;
   } catch (error) {
     if (isRedirectError(error)) return getURLFromRedirectError(error);
@@ -65,17 +65,23 @@ describe('/c/<conversation>', () => {
       should: 'open each, with its agent when it has one',
       actual: [await visit(mine), await visit(agents)],
       expected: [
-        { homeDriveId: 'home-1', conversationId: mine, agent: null, otherwise: '/' },
-        { homeDriveId: 'home-1', conversationId: agents, agent: { pageId: page.id, driveId: page.driveId }, otherwise: '/' },
+        { homeDriveId: 'home-1', conversationId: mine, agent: null, messageId: null, otherwise: '/' },
+        { homeDriveId: 'home-1', conversationId: agents, agent: { pageId: page.id, driveId: page.driveId }, messageId: null, otherwise: '/' },
       ],
     });
-    getHomeDrive.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    assert({
+      given: 'a link to one message, and a message that is no id',
+      should: 'pass on the message only when it is one',
+      actual: [await visit(mine, undefined, 'm1'), await visit(mine, undefined, 'a&b=c')],
+      expected: ['m1', null].map((messageId) => ({ homeDriveId: 'home-1', conversationId: mine, agent: null, messageId, otherwise: '/' })),
+    });
+    getHomeDrive.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
     provisionHomeDriveIfNeeded.mockResolvedValue({ driveId: 'home-new', created: true });
     assert({
       given: 'a viewer with no Home drive yet',
       should: 'give them one and load the same address again in full, so the shell has it too',
-      actual: [await visit(mine), await visit(mine, 'drive-1'), provisionHomeDriveIfNeeded.mock.calls],
-      expected: [{ address: `/c/${mine}` }, { address: `/c/${mine}?drive=drive-1` }, [[viewer.id], [viewer.id]]],
+      actual: [await visit(mine), await visit(mine, 'drive-1'), await visit(mine, 'drive-1', 'm1'), provisionHomeDriveIfNeeded.mock.calls],
+      expected: [{ address: `/c/${mine}` }, { address: `/c/${mine}?drive=drive-1` }, { address: `/c/${mine}?drive=drive-1&messageId=m1` }, [[viewer.id], [viewer.id], [viewer.id]]],
     });
     assert({
       given: 'an id that is missing, somebody else’s, deleted, an API one, or with an agent they can no longer see',

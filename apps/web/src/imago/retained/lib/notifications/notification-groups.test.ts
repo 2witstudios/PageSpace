@@ -99,12 +99,12 @@ describe('notificationDestination()', () => {
   test('SLP-2.1 opens an agent message on its agent, in that conversation, at the message', () => {
     assert({
       given: "an agent's own message (page agent) and a Global Assistant one (no agent page)",
-      should: 'open /p/<agent> with the conversation and message, or /c/<conversation> for a Global Assistant one',
+      should: 'open /p/<agent> with the conversation and message, or /c/<conversation> at the message for a Global Assistant one',
       actual: [
         notificationDestination(note('a', 'AGENT_MESSAGE', NOW, { pageId: 'agent-1', driveId: 'd1', metadata: { agentPageId: 'agent-1', conversationId: 'c9', messageId: 'm9', agentName: 'Imago' } })),
         notificationDestination(note('b', 'AGENT_MESSAGE', NOW, { metadata: { agentPageId: null, conversationId: 'c8', messageId: 'm8', agentName: 'Global Assistant' } })),
       ],
-      expected: [route('/p/agent-1?conversationId=c9&messageId=m9'), route('/c/c8')],
+      expected: [route('/p/agent-1?conversationId=c9&messageId=m9'), route('/c/c8?messageId=m8')],
     });
   });
 

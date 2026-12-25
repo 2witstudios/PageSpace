@@ -1,8 +1,10 @@
-import React, { useMemo, useCallback } from 'react';
+import React, { useMemo, useCallback, useRef } from 'react';
 import type { UIMessage } from 'ai';
 import { Loader2 } from 'lucide-react';
 import { CompactMessageRenderer } from '@/imago/retained/components/ai/shared';
 import { VirtualizedMessageList } from '@/imago/retained/components/ai/shared/chat';
+import type { VirtualizedMessageListRef } from '@/components/ai/shared/chat/VirtualizedMessageList';
+import { useAnswerRevealMessage } from '@/hooks/useScrollToMessage';
 import { useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import { useRovingMessageFocus } from '@/imago/retained/components/ai/shared/chat/useRovingMessageFocus';
 import { cn } from '@/lib/utils';
@@ -71,6 +73,8 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
   // otherwise be unreachable for a conversation with more history than the cache
   // currently holds but fewer than SIDEBAR_VIRTUALIZATION_THRESHOLD rendered messages.
   const shouldVirtualize = messages.length >= SIDEBAR_VIRTUALIZATION_THRESHOLD || hasMoreOlder === true;
+  const listRef = useRef<VirtualizedMessageListRef>(null);
+  useAnswerRevealMessage(messages, shouldVirtualize, (index) => listRef.current?.scrollToIndex(index, { align: 'center' }));
   // Streams whose messageId already landed in `messages` are filtered out so
   // we don't render the same message twice during the brief window between
   // server-confirm and store-removal.
@@ -125,6 +129,7 @@ export const SidebarMessagesContent: React.FC<SidebarMessagesContentProps> = ({
       ) : shouldVirtualize ? (
         // Virtualized rendering for large conversations
         <VirtualizedMessageList
+          ref={listRef}
           messages={messages}
           renderMessage={renderMessage}
           scrollRef={scrollRef}

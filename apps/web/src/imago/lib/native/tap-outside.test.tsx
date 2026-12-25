@@ -78,6 +78,18 @@ describe('a tap outside the field being typed in, in the iOS app', () => {
     expect(isTyping()).toBe(true);
   });
 
+  it('a prevented press counts for its own tap only, though a handler hides the next one from the window', () => {
+    const prevent = (event: Event) => event.preventDefault();
+    at('button').addEventListener('pointerdown', prevent);
+    tap(at('button'));
+    vi.advanceTimersByTime(CLICK_WAIT_MS);
+    expect(isTyping()).toBe(true);
+    at('text').addEventListener('pointerdown', (event) => event.stopPropagation());
+    tap(at('text'), { clicks: false });
+    vi.advanceTimersByTime(CLICK_WAIT_MS);
+    expect(isTyping()).toBe(false);
+  });
+
   it.each(['mousedown', 'pointerdown'])('keeps it for a control that prevents its %s to keep the field', (press) => {
     at('button').addEventListener(press, (event) => event.preventDefault());
     tap(at('button'));
