@@ -12,6 +12,7 @@ import {
 } from '@/lib/repositories/message-repository';
 import { getState, invalidate } from '@/lib/ai/core/compaction/compaction-repository';
 import { countRoute } from '@/lib/monitoring/conversation-use';
+import { compactionScopeOf } from '@/lib/ai/core/compaction/compaction-scope';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 
@@ -89,13 +90,14 @@ async function editMessage(
     // Invalidate compaction when a message in this conversation is edited (stale summary guard).
     // Awaited so the stale summary cannot be read by a concurrent request before we return.
     try {
-      const state = await getState(conversationId, { source: 'global' });
+      const scope = compactionScopeOf(conversation);
+      const state = await getState(conversationId, scope);
       // No row: a first compaction may be in flight — write the invalidation
       // tombstone so its pending insert loses. Row present: invalidate only
       // when the touched message is inside the compacted range (later edits
       // leave the still-valid summary in place).
       if (!state || (state.compactedUpToCreatedAt && message.createdAt <= state.compactedUpToCreatedAt)) {
-        await invalidate(conversationId, { source: 'global' });
+        await invalidate(conversationId, scope);
       }
     } catch (err) {
       loggers.api.error('Failed to invalidate compaction state after global message edit', err as Error);
@@ -208,13 +210,14 @@ async function deleteMessage(
     // Invalidate compaction when a message in this conversation is deleted (stale summary guard).
     // Awaited so the stale summary cannot be read by a concurrent request before we return.
     try {
-      const state = await getState(conversationId, { source: 'global' });
+      const scope = compactionScopeOf(conversation);
+      const state = await getState(conversationId, scope);
       // No row: a first compaction may be in flight — write the invalidation
       // tombstone so its pending insert loses. Row present: invalidate only
       // when the touched message is inside the compacted range (later edits
       // leave the still-valid summary in place).
       if (!state || (state.compactedUpToCreatedAt && message.createdAt <= state.compactedUpToCreatedAt)) {
-        await invalidate(conversationId, { source: 'global' });
+        await invalidate(conversationId, scope);
       }
     } catch (err) {
       loggers.api.error('Failed to invalidate compaction state after global message delete', err as Error);

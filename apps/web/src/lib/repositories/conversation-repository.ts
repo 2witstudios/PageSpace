@@ -14,11 +14,11 @@ import { insertUserActivity } from '@pagespace/lib/observability/analytics-inser
 import { kickUserFromRooms } from '@pagespace/lib/realtime/kick-client';
 import { conversationRoom } from '@pagespace/lib/realtime/rooms';
 import { invalidate as invalidateCompaction } from '@/lib/ai/core/compaction/compaction-repository';
+import { compactionScopeOf } from '@/lib/ai/core/compaction/compaction-scope';
 import { type ConversationEventTriggeredBy } from '@/lib/websocket/conversation-events';
 import { emitConversationLifecycle } from '@/lib/repositories/conversation-rev';
 import { deactivateUnifiedMessagesForConversation } from '@/lib/repositories/unified-message-leg';
 import { unifiedPageScope, unifiedPageScopeSql } from '@/lib/repositories/unified-message-scope';
-import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
 /**
@@ -723,12 +723,7 @@ export const conversationRepository = {
       // The summary goes with the chat, for every kind of chat. Guarded for the
       // same reason as in softDeleteConversation: the delete has committed.
       try {
-        await invalidateCompaction(
-          conversationId,
-          deletedRow.type === 'global'
-            ? { source: 'global' }
-            : { source: 'page', pageId: conversationPageId(deletedRow) },
-        );
+        await invalidateCompaction(conversationId, compactionScopeOf(deletedRow));
       } catch (error) {
         loggers.api.warn('conversationRepository: compaction invalidation failed after delete', {
           conversationId,

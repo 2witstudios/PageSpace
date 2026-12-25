@@ -36,7 +36,9 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
+import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
@@ -415,5 +417,84 @@ describe('globalConversationRepository.listConversationsPaginated — real Postg
       cursor = result.pagination.nextCursor;
     }
     expect(seen).toEqual(expected);
+  });
+});
+
+describe('assistant chats on a global thread and on the own Imago page — real Postgres', () => {
+  beforeAll(async () => {
+    try {
+      await db.select().from(pages).limit(1);
+    } catch (error) {
+      requireDb('global-conversation-listing.integration.test.ts', error);
+    }
+  });
+
+  async function personWithImago() {
+    const user = await factories.createUser();
+    const drive = await factories.createDrive(user.id);
+    const page = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Imago' });
+    await db.insert(userBuiltinAgents).values({ userId: user.id, key: 'imago', pageId: page.id });
+    return { userId: user.id, driveId: drive.id, imagoPageId: page.id };
+  }
+
+  const chat = async (row: { userId: string; type: 'global' | 'page' | 'client'; contextId?: string }, day: number) => {
+    const at = new Date(Date.UTC(2026, 6, day));
+    const id = await seedConversation({ ...row, createdAt: at });
+    await seedMessage(id, at);
+    return id;
+  };
+
+  const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
+
+  it('lists both kinds in one order, and resumes the newest of either', async () => {
+    const { userId, imagoPageId } = await personWithImago();
+    const oldest = await chat({ userId, type: 'page', contextId: imagoPageId }, 1);
+    const middle = await chat({ userId, type: 'global' }, 2);
+    const newest = await chat({ userId, type: 'page', contextId: imagoPageId }, 3);
+
+    const { conversations: listed } = await globalConversationRepository.listConversationsPaginated(userId);
+    expect(ids(listed)).toEqual([newest, middle, oldest]);
+    expect(ids(await globalConversationRepository.listConversations(userId))).toEqual([newest, middle, oldest]);
+    expect(await globalConversationRepository.getActiveGlobalConversation(userId)).toEqual(listed[0]);
+    expect(listed[0].lastMessageAt).toEqual(new Date(Date.UTC(2026, 6, 3)));
+  });
+
+  it('leaves out every other chat', async () => {
+    const me = await personWithImago();
+    const other = await personWithImago();
+    const agentPage = await factories.createPage(me.driveId, { type: 'AI_CHAT', title: 'My Agent' });
+    const mine = await chat({ userId: me.userId, type: 'page', contextId: me.imagoPageId }, 1);
+    // Newer than mine, so any of them would be resumed too.
+    await chat({ userId: me.userId, type: 'page', contextId: agentPage.id }, 2);
+    await chat({ userId: me.userId, type: 'page', contextId: other.imagoPageId }, 3);
+    await chat({ userId: me.userId, type: 'client', contextId: me.imagoPageId }, 4);
+    await chat({ userId: other.userId, type: 'page', contextId: me.imagoPageId }, 5);
+    await chat({ userId: other.userId, type: 'page', contextId: other.imagoPageId }, 6);
+
+    expect(ids((await globalConversationRepository.listConversationsPaginated(me.userId)).conversations)).toEqual([mine]);
+    expect((await globalConversationRepository.getActiveGlobalConversation(me.userId))?.id).toBe(mine);
+  });
+
+  it.each([1, 2, 3])('returns each chat once when chats change kind after page %i', async (changeAfter) => {
+    const { userId, imagoPageId } = await personWithImago();
+    const newestFirstIds: string[] = [];
+    for (let day = 1; day <= 8; day++) {
+      const kind = day % 3 === 0 ? { type: 'page' as const, contextId: imagoPageId } : { type: 'global' as const };
+      newestFirstIds.unshift(await chat({ userId, ...kind }, day));
+    }
+
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 1; page <= 4; page++) {
+      const result = await globalConversationRepository.listConversationsPaginated(userId, { limit: 2, cursor });
+      seen.push(...ids(result.conversations));
+      cursor = result.pagination.nextCursor ?? undefined;
+      if (page === changeAfter) {
+        await db.update(conversations).set({ type: 'page', contextId: imagoPageId }).where(eq(conversations.userId, userId));
+      }
+    }
+
+    expect(seen).toEqual(newestFirstIds);
+    expect(cursor).toBeUndefined();
   });
 });

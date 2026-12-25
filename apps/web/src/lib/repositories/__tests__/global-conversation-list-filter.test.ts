@@ -27,6 +27,7 @@ vi.mock('@pagespace/db/db', () => ({
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((col, val) => ({ op: 'eq', col, val })),
   and: vi.fn((...args) => ({ op: 'and', args })),
+  or: vi.fn((...args) => ({ op: 'or', args })),
   desc: vi.fn((field) => ({ op: 'desc', field })),
   sql: vi.fn((s) => ({ op: 'sql', s })),
   lt: vi.fn((col, val) => ({ op: 'lt', col, val })),
