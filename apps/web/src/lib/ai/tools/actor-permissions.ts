@@ -458,15 +458,16 @@ export async function canActorViewPage(
  * so the responder's preliminary gate and the engine's own gate can never
  * disagree.
  *
- * Viewing the agent's page is sufficient. It is not necessary: an agent that
- * is a MEMBER of the drive the actor is operating in was added there (by an
- * owner/admin/member, see drive-agent-service) precisely so that drive's
- * members can talk to it, and the drive's agent-members list already shows it
- * to every member. A guest agent — homed in a drive the actor cannot see —
- * is exactly this case. So the second grant is: the agent is a member of
- * `currentDriveId` (falling back to the actor's locationContext drive) AND
- * the actor can access that drive under its own ceiling (canActorAccessDrive:
- * MCP scope, app-token ceiling, agent membership or user access).
+ * Viewing the agent's page is sufficient. It is not necessary for a GUEST
+ * agent: one homed in another drive and added to the drive the actor is
+ * operating in (see drive-agent-service) precisely so that drive's members can
+ * talk to it, though they may not see its home page. So the second grant is:
+ * the agent is a member of `currentDriveId` (falling back to the actor's
+ * locationContext drive), lives in a different drive, AND the actor can access
+ * `currentDriveId` under its own ceiling (canActorAccessDrive: MCP scope,
+ * app-token ceiling, agent membership or user access). Every agent also has a
+ * membership row in its home drive; that row is the agent's own reach, not a
+ * grant to consult it, so at home the page's view permission decides.
  */
 export async function canActorConsultAgent(
   context: ToolExecutionContext,
@@ -477,6 +478,8 @@ export async function canActorConsultAgent(
   const driveId = currentDriveId ?? context.locationContext?.currentDrive?.id ?? null;
   if (!driveId) return false;
   if (!(await hasAgentDriveMembership(agentPageId, driveId))) return false;
+  const [agentPage] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, agentPageId));
+  if (!agentPage || agentPage.driveId === driveId) return false;
   return canActorAccessDrive(context, driveId);
 }
 
