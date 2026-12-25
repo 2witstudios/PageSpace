@@ -84,7 +84,7 @@ describe("MovePageDialog", () => {
   })
 })
 
-describe("MovePageDialog into Home", () => {
+describe("MovePageDialog into another drive", () => {
   const LOSE = "Other people lose access to this page and everything under it: Home is only for you."
   const home = { id: "home", name: "Home", isOwned: true, role: "OWNER", kind: "HOME" }
   const checks = () => h.fetchWithAuth.mock.calls.filter((c) => c[0] === "/api/pages/move-check")
@@ -121,13 +121,29 @@ describe("MovePageDialog into Home", () => {
     expect(moveButton().disabled).toBe(false)
   })
 
-  it("does not ask about a drive that is not Home, or the drive the page is in", async () => {
-    openWith({ ...home, id: "d2", kind: "STANDARD" }, async () => okResponse({}))
-    await screen.findByText("Launch")
-    cleanup()
+  it("does not ask about the drive the page is in", async () => {
     openWith({ ...home, id: "d1" }, async () => okResponse({}))
     await screen.findByText("Launch")
     expect(checks()).toHaveLength(0)
+  })
+
+  it("says in one line that an agent moves for good, and only then", async () => {
+    const work = { ...home, id: "d2", name: "Work", kind: "STANDARD" }
+    openWith(work, async () => okResponse({ othersLoseAccess: false, movedAgents: { count: 1, canReturn: true } }))
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The agent works in the new drive from now on and loses the old one, with its connections; you can add it there again.")
+    expect(moveButton().disabled).toBe(false)
+    cleanup()
+    openWith(work, async () => okResponse({ othersLoseAccess: false, movedAgents: { count: 0, canReturn: true } }))
+    await waitFor(() => expect(checks()).toHaveLength(2))
+    await waitFor(() => expect(moveButton().disabled).toBe(false))
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
+  it("does not speak of Home when the check fails for another drive", async () => {
+    openWith({ ...home, id: "d2", kind: "STANDARD" }, async () => ({ ok: false, json: async () => ({}) }))
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "If an agent is among them, it works in the new drive from now on and loses the old one.")
   })
 })
 

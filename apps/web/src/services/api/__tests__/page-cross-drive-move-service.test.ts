@@ -15,6 +15,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 // Covered against a real database in app/api/pages/__tests__/imago-page.integration.test.ts.
 vi.mock('@pagespace/lib/agents/imago-page-care', () => ({ IMAGO_PAGE_MOVE_ERROR: 'imago', wouldTakeImagoOutOfHome: vi.fn(async () => false) }));
+// Covered against a real database in app/api/pages/__tests__/move-agents.integration.test.ts.
+vi.mock('@pagespace/lib/agents/agent-drive-reach', () => ({
+  lockAgentsAmong: vi.fn(async () => []),
+  moveAgentReach: vi.fn(async () => ({ memberships: [], grants: [] })),
+  agentsCanBeAddedTo: vi.fn(async () => true),
+}));
 // Real refusal string kept, so a reworded constant cannot pass silently.
 vi.mock('@pagespace/lib/memory/memory-pages', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@pagespace/lib/memory/memory-pages')>();

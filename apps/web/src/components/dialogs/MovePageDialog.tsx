@@ -24,7 +24,8 @@ import { useDriveStore, Drive } from "@/hooks/useDrive";
 import { fetchWithAuth } from "@/lib/auth/auth-fetch";
 import { SelectedPageInfo } from "@/stores/useMultiSelectStore";
 import { cn } from "@/lib/utils";
-import { useOthersLoseAccess } from "./useOthersLoseAccess";
+import { movedAgentsNote } from "@/lib/pages/moved-agents-note";
+import { useMoveCheck } from "./useMoveCheck";
 
 interface TreeNode {
   id: string;
@@ -119,12 +120,20 @@ export function MovePageDialog({
     setExpandedNodes(new Set());
   }, [isOpen, availableDrives, currentDriveId, selectedDriveId]);
 
-  // Said before the move. A drive list kept from before drives had a kind leaves it to the server.
+  // Said before the move. A drive list kept from before drives had a kind may not say which one is Home.
   const targetKind = availableDrives.find((d: Drive) => d.id === selectedDriveId)?.kind;
   const leavesDrive = pages.some((p) => p.driveId !== selectedDriveId);
-  const others = useOthersLoseAccess(pageIds, isOpen && leavesDrive && targetKind !== "STANDARD" ? selectedDriveId : "");
+  const check = useMoveCheck(pageIds, isOpen && leavesDrive ? selectedDriveId : "");
 
   const movedWithAll = pages.length === 1 ? "this page and everything under it" : "these pages and everything under them";
+  const notes: string[] = [];
+  if (check === "unknown") {
+    if (targetKind !== "STANDARD") notes.push(`If other people have access to ${movedWithAll}, they lose it: Home is only for you.`);
+    notes.push("If an agent is among them, it works in the new drive from now on and loses the old one.");
+  } else if (typeof check === "object") {
+    if (check.othersLoseAccess) notes.push(`Other people lose access to ${movedWithAll}: Home is only for you.`);
+    if (check.movedAgents.count > 0) notes.push(movedAgentsNote(check.movedAgents));
+  }
 
   const toggleExpanded = useCallback((nodeId: string) => {
     setExpandedNodes((prev) => {
@@ -316,12 +325,10 @@ export function MovePageDialog({
               )}
             </div>
           </div>
-          {(others === "lose" || others === "unknown") && (
-            <p role="status" className="text-sm font-medium text-foreground">
-              {others === "lose"
-                ? `Other people lose access to ${movedWithAll}: Home is only for you.`
-                : `If other people have access to ${movedWithAll}, they lose it: Home is only for you.`}
-            </p>
+          {notes.length > 0 && (
+            <div role="status" className="space-y-1 text-sm font-medium text-foreground">
+              {notes.map((note) => <p key={note}>{note}</p>)}
+            </div>
           )}
         </div>
 
@@ -329,7 +336,7 @@ export function MovePageDialog({
           <Button variant="outline" onClick={onClose} disabled={isMoving}>
             Cancel
           </Button>
-          <Button onClick={handleMove} disabled={!selectedDriveId || isMoving || others === "checking"}>
+          <Button onClick={handleMove} disabled={!selectedDriveId || isMoving || check === "checking"}>
             {isMoving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Move {pages.length === 1 ? "Page" : `${pages.length} Pages`}
           </Button>

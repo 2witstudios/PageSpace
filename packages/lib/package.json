@@ -44,6 +44,7 @@
     "./ai/global-channel-id": "./dist/ai/global-channel-id.js",
     "./agents/builtin-agents": "./dist/agents/builtin-agents.js",
     "./agents/orb-color": "./dist/agents/orb-color.js",
+    "./agents/agent-drive-reach": "./dist/agents/agent-drive-reach.js",
     "./agents/imago-reach": "./dist/agents/imago-reach.js",
     "./agents/imago-page-care": "./dist/agents/imago-page-care.js",
     "./agents/imago-page-origin": "./dist/agents/imago-page-origin.js",
@@ -821,6 +822,7 @@
   },
   "typesVersions": {
     "*": {
+      "agents/agent-drive-reach": ["./dist/agents/agent-drive-reach.d.ts"],
       "env-bridge/desktop-pairing": ["./dist/env-bridge/desktop-pairing.d.ts"],
       "env-bridge/desktop-pairing-client": ["./dist/env-bridge/desktop-pairing-client.d.ts"],
       "env-bridge/desktop-pairing-screen": ["./dist/env-bridge/desktop-pairing-screen.d.ts"],

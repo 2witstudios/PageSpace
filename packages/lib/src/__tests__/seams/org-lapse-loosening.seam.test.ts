@@ -234,6 +234,10 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
     exempt: 'personal drives only: its one caller, transferPersonalDriveInTx, refuses org drives under its locked-row check',
     writes: ['update(drives).set({ ownerId })'],
   },
+  'packages/lib/src/agents/agent-drive-reach.ts#moveAgentReach': {
+    exempt: 'an agent page that moved is in this drive now, as a new agent is in its own: movePagesToDrive has refused a move out of a lapsed org first',
+    writes: ['insert(driveAgentMembers)'],
+  },
   'packages/lib/src/agents/provision-imago-agents.ts#PageCreator.create': {
     exempt: NEW_AGENT_IN_ITS_OWN_DRIVE,
     writes: ['insert(driveAgentMembers)'],

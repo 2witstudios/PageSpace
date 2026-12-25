@@ -4,10 +4,13 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { agentsCanBeAddedTo } from '@pagespace/lib/agents/agent-drive-reach';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { othersLoseAccessInHome, pagesThatWouldMove } from '@pagespace/lib/permissions/others-access';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
+import { PageType } from '@pagespace/lib/utils/enums';
 import { authenticateRequestWithOptions, getPrincipalTreePermissions, isAuthError } from '@/lib/auth';
+import type { MovedAgents } from '@/lib/pages/moved-agents-note';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
@@ -18,9 +21,9 @@ const requestSchema = z.object({
 });
 
 /**
- * Whether other people lose access when these pages, with everything under them, move into this drive, for the move
- * dialog to say so first. Only a move into the caller's own Home takes access away. For someone who may edit every one
- * of them, those below included, as the move asks.
+ * What a move of these pages, with everything under them, into this drive changes, for the move dialog to say so first:
+ * whether other people lose access (only a move into the caller's own Home takes it away), and how many agents move. For
+ * someone who may edit every one of them, those below included, as the move asks.
  */
 export async function POST(request: Request) {
   const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS);
@@ -32,8 +35,6 @@ export async function POST(request: Request) {
 
   try {
     const target = await db.query.drives.findFirst({ where: eq(drives.id, targetDriveId), columns: { kind: true, ownerId: true } });
-    if (!target || !isHomeDrive(target) || !isDriveLead(auth.userId, target)) return NextResponse.json({ othersLoseAccess: false });
-
     const moving = await pagesThatWouldMove(pageIds, targetDriveId);
     const asked = [...new Set([...pageIds, ...moving.map(({ id }) => id)])];
     const permissions = await getPrincipalTreePermissions(auth, asked);
@@ -41,9 +42,13 @@ export async function POST(request: Request) {
       // The same answer whichever page it is: one below may be one the caller does not know of.
       return deniedResponse(actorFromAuth(auth), pageIds[0], NextResponse.json({ error: 'You need edit permission to move these pages' }, { status: 403 }));
     }
-    return NextResponse.json({ othersLoseAccess: await othersLoseAccessInHome(moving, target.ownerId) });
+    const agents = moving.filter(({ type }) => type === PageType.AI_CHAT);
+    const movedAgents: MovedAgents = { count: agents.length, canReturn: await agentsCanBeAddedTo(agents.map(({ driveId }) => driveId)) };
+    const othersLoseAccess = target !== undefined && isHomeDrive(target) && isDriveLead(auth.userId, target)
+      && await othersLoseAccessInHome(moving, target.ownerId);
+    return NextResponse.json({ othersLoseAccess, movedAgents });
   } catch (error) {
-    loggers.api.error('Error checking who loses access in a move:', error as Error);
-    return NextResponse.json({ error: 'Failed to check who loses access' }, { status: 500 });
+    loggers.api.error('Error checking what a move changes:', error as Error);
+    return NextResponse.json({ error: 'Failed to check the move' }, { status: 500 });
   }
 }

@@ -47,10 +47,13 @@ import { getActorInfo, logPageActivity, logPermissionActivity } from '@pagespace
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
 import { syncTaskItemOnMove, scrubDriveScopedTaskAssociations } from '@/services/api/task-sync-service';
 import { holdOrgGuestsUnderPolicy, kickSuspendedGuests, type GuestHoldItem } from '@pagespace/lib/permissions/guest-holds';
+import { agentsCanBeAddedTo, lockAgentsAmong, moveAgentReach, type AgentPlace, type EndedReach } from '@pagespace/lib/agents/agent-drive-reach';
 import { isEmptyAccess, liveAccess, removeOthersAccess, type OthersAccess } from '@pagespace/lib/permissions/others-access';
 import { recheckDriveRooms } from '@pagespace/lib/realtime/recheck-client';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { waitBriefly } from '@/services/api/wait-briefly';
+import { broadcastAgentGrantChanged } from '@/lib/websocket/socket-utils';
+import type { MovedAgents } from '@/lib/pages/moved-agents-note';
 import { OrgLapsedError, checkDriveMayLoosen, isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { OrgModelPolicyError } from './page-mutation-service';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
@@ -162,6 +165,8 @@ export type CrossDriveMoveResult =
       unpublishedPageIds: string[];
       /** The pages went into a Home drive, and live grants, invites or share links of others were removed from them. */
       othersLostAccess: boolean;
+      /** The agent pages that changed drive, trash included: their membership and drive connections moved with them. */
+      movedAgents: MovedAgents;
     }
   | {
       success: false;
@@ -379,6 +384,9 @@ export async function movePagesToDrive(
   const heldGuests: GuestHoldItem[] = [];
   const intoHome = isHomeDrive(targetDrive);
   let removedAccess: OthersAccess = { grants: [], invites: [], shareLinks: [] };
+  /** The agent pages among them, each with the drive it left. */
+  const agents: AgentPlace[] = [];
+  let endedReach: EndedReach = { memberships: [], grants: [] };
 
   try {
     await db.transaction(async (tx) => {
@@ -390,6 +398,8 @@ export async function movePagesToDrive(
       }
       const cascadeRoots = sourcePages.filter((page) => page.driveId !== targetDriveId).map((page) => page.id);
       if (cascadeRoots.length > 0) await assertMayMoveDescendants(tx, authorize, await walkDescendants(tx, cascadeRoots), targetDriveId);
+
+      agents.push(...await lockAgentsAmong(tx, cascadeRoots));
 
       for (const page of sourcePages) {
         affectedDriveIds.add(page.driveId);
@@ -433,10 +443,14 @@ export async function movePagesToDrive(
         // carrying it across a drive move would point a descendant AI_CHAT agent
         // at an environment it can no longer reach, silently 404ing every spawn
         // that relies on the default until someone notices and resets it by hand.
-        movedDescendants = await walkDescendants(tx, cascadeRoots, (pageIds) =>
-          tx.update(pages).set({ driveId: targetDriveId, defaultEnvId: null }).where(inArray(pages.id, pageIds)));
+        movedDescendants = await walkDescendants(tx, cascadeRoots, async (pageIds) => {
+          agents.push(...await lockAgentsAmong(tx, pageIds));
+          await tx.update(pages).set({ driveId: targetDriveId, defaultEnvId: null }).where(inArray(pages.id, pageIds));
+        });
         descendantCount = movedDescendants.length;
         await assertMayMoveDescendants(tx, authorize, movedDescendants, targetDriveId);
+
+        endedReach = await moveAgentReach(tx, agents, { driveId: targetDriveId, addedBy: userId });
 
         // Home is not shared: what let others into these pages stays behind. Pages that were in it already are left alone.
         if (intoHome) removedAccess = await removeOthersAccess(tx, [...cascadeRoots, ...movedDescendants], targetDrive.ownerId);
@@ -525,6 +539,7 @@ export async function movePagesToDrive(
   const unpublishedPageIds = await unpublishFromDepartedDrives(crossedPageIds, targetDriveId, userId);
 
   const actorInfo = await getActorInfo(userId);
+  recordEndedReach(endedReach, { userId, targetDriveId, agents });
   void recordRemovedAccess(removedAccess, { userId, targetDriveId, pageIds: moved.map(({ id }) => id), actorInfo });
   const changeGroupId = createChangeGroupId();
   for (const page of moved) {
@@ -560,7 +575,38 @@ export async function movePagesToDrive(
     clearedHomePageDriveIds,
     unpublishedPageIds,
     othersLostAccess: !isEmptyAccess(liveAccess(removedAccess)),
+    movedAgents: { count: agents.length, canReturn: await canReturn(agents) },
   };
+}
+
+/** Said after the move has committed, so a failed read answers no and never fails the move. */
+async function canReturn(agents: readonly AgentPlace[]): Promise<boolean> {
+  try {
+    return await agentsCanBeAddedTo(agents.map(({ driveId }) => driveId));
+  } catch (error) {
+    loggers.api.error('Failed to look up whether moved agents can be added to the drive they left', error as Error);
+    return false;
+  }
+}
+
+/** Record, for each agent, the membership and the connection grants it had in the drive it left, and tell open settings. */
+function recordEndedReach(
+  { memberships, grants }: EndedReach,
+  { userId, targetDriveId, agents }: { userId: string; targetDriveId: string; agents: readonly AgentPlace[] },
+): void {
+  for (const { id, driveId: previousDriveId } of agents) {
+    const membership = memberships.find(({ agentPageId }) => agentPageId === id) ?? null;
+    const endedGrants = grants.filter(({ agentId }) => agentId === id);
+    if (!membership && endedGrants.length === 0) continue;
+    audit({
+      eventType: 'authz.permission.revoked',
+      userId,
+      resourceType: 'agent',
+      resourceId: id,
+      details: { reason: 'agent_moved', previousDriveId, targetDriveId, membership, connectionGrants: endedGrants },
+    });
+    if (endedGrants.length > 0) void broadcastAgentGrantChanged({ agentId: id, triggeredBy: { userId } });
+  }
 }
 
 /**
