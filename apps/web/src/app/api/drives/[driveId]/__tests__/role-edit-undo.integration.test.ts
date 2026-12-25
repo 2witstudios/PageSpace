@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { and, desc, eq, inArray } from '@pagespace/db/operators';
+import { and, desc, eq, inArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveRoles } from '@pagespace/db/schema/members';
@@ -13,6 +13,8 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { getUserAccessLevel, getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
@@ -20,7 +22,6 @@ import { ROLE_NOT_RECORDED_MESSAGE } from '@/services/api/rollback/direct-rules'
 import { POST as createRole } from '../roles/route';
 import { DELETE as deleteRole, PATCH as changeRole } from '../roles/[roleId]/route';
 
-type Row = Partial<typeof activityLogs.$inferInsert>;
 const VIEW = { canView: true, canEdit: false, canShare: false };
 const EDIT = { canView: true, canEdit: true, canShare: false };
 const seeded: string[] = [];
@@ -55,6 +56,10 @@ async function role(values: Partial<typeof driveRoles.$inferInsert> = {}): Promi
   await db.insert(driveRoles).values({ id, driveId, name: id, permissions: { [pageId]: VIEW }, updatedAt: new Date(), ...values });
   return id;
 }
+async function create(): Promise<string> {
+  const response = await createRole(request('POST', { name: 'Readers', permissions: { [pageId]: VIEW }, driveWidePermissions: EDIT }), { params: Promise.resolve({ driveId }) });
+  return (await response.json()).role.id;
+}
 const roleNow = async (roleId: string) =>
   (await db.select({ permissions: driveRoles.permissions, driveWide: driveRoles.driveWidePermissions, name: driveRoles.name }).from(driveRoles).where(eq(driveRoles.id, roleId)))[0];
 /** The entry the route logged for its change; it is written after the answer. */
@@ -64,10 +69,14 @@ const logged = (roleId: string, operation: typeof activityLogs.$inferSelect['ope
   if (!row) throw new Error('Not logged yet');
   return row.id;
 }, { timeout: 5000 });
-async function entry(roleId: string, row: Row): Promise<string> {
-  const id = createId();
-  await db.insert(activityLogs).values({ id, userId: ownerId, actorEmail: 'actor@example.com', operation: 'update', resourceType: 'role', resourceId: roleId, driveId, ...row });
-  return id;
+/** The entry as the routes wrote it before they logged permissions in full: only whether the role had any access to a page. */
+async function asBefore(entryId: string): Promise<string> {
+  const [row] = await db.select({ previousValues: activityLogs.previousValues, newValues: activityLogs.newValues }).from(activityLogs).where(eq(activityLogs.id, entryId));
+  const summarized = (values: Record<string, unknown> | null) => values && 'permissions' in values
+    ? { permissions: Object.fromEntries(Object.entries(values.permissions as Record<string, typeof VIEW>).map(([id, { canView, canEdit, canShare }]) => [id, canView || canEdit || canShare])) }
+    : null;
+  await db.update(activityLogs).set({ previousValues: summarized(row.previousValues), newValues: summarized(row.newValues) }).where(eq(activityLogs.id, entryId));
+  return entryId;
 }
 const undo = async (activityId: string, options: object = {}) => {
   const response = await rollback(request('POST', { context: 'drive', ...options }), { params: Promise.resolve({ activityId }) });
@@ -101,8 +110,7 @@ describe('undoing a change that the role route logged', () => {
   });
 
   it('should delete a created role, and a redo should bring it back with its permissions', async () => {
-    const created = await createRole(request('POST', { name: 'Readers', permissions: { [pageId]: VIEW }, driveWidePermissions: EDIT }), { params: Promise.resolve({ driveId }) });
-    const roleId = (await created.json()).role.id;
+    const roleId = await create();
     expect((await undo(await logged(roleId, 'create'))).status).toBe(200);
     expect(await roleNow(roleId)).toBeUndefined();
     expect((await undo(await logged(roleId, 'rollback'))).status).toBe(200);
@@ -134,34 +142,62 @@ describe('undoing a change that the role route logged', () => {
 });
 
 describe('an older entry that does not hold the permissions in full', () => {
-  it.each<[string, () => Row]>([
-    ['an edit', () => ({ previousValues: { permissions: { [pageId]: true }, driveWidePermissions: null }, newValues: { permissions: { [pageId]: false } } })],
-    ['an edit of a role without pages', () => ({ previousValues: { permissions: {}, driveWidePermissions: null }, newValues: { permissions: { [pageId]: true } } })],
-    ['a new name', () => ({ previousValues: { permissions: { [pageId]: true }, driveWidePermissions: null }, newValues: null })],
-    ['a redo', () => ({ operation: 'rollback', rollbackSourceOperation: 'update', previousValues: { permissions: { [pageId]: true } }, newValues: { permissions: {} } })],
-  ])('should be refused for %s, also when forced', async (_what, row) => {
-    const roleId = await role();
-    const id = await entry(roleId, row());
-    for (const options of [{ dryRun: true }, { force: true, dryRun: true }]) {
-      expect((await undo(id, options)).body).toMatchObject({ preview: { canExecute: false, reason: ROLE_NOT_RECORDED_MESSAGE } });
-    }
-    for (const options of [{}, { force: true }]) {
-      const { status, body } = await undo(id, options);
+  const edit = async (roleId: string) => {
+    expect((await changeRole(request('PATCH', { permissionsPatch: { [pageId]: EDIT } }), onRole(roleId))).status).toBe(200);
+    return logged(roleId, 'update');
+  };
+  it.each<[string, boolean, (roleId: string) => Promise<string>]>([
+    ['an edit', true, edit],
+    ['an edit of a role that named no page', false, edit],
+    ['the undo of an edit', true, async (roleId) => {
+      expect((await undo(await edit(roleId))).status).toBe(200);
+      return logged(roleId, 'rollback');
+    }],
+  ])('should be refused for %s, also when forced', async (_what, namesPage, change) => {
+    const roleId = await role({ permissions: namesPage ? { [pageId]: VIEW } : {} });
+    const id = await asBefore(await change(roleId));
+    const before = await roleNow(roleId);
+    for (const force of [false, true]) {
+      expect((await undo(id, { force, dryRun: true })).body).toMatchObject({ preview: { canExecute: false, reason: ROLE_NOT_RECORDED_MESSAGE } });
+      const { status, body } = await undo(id, { force });
       expect([status, body.error]).toEqual([400, ROLE_NOT_RECORDED_MESSAGE]);
     }
-    expect((await roleNow(roleId)).permissions).toEqual({ [pageId]: VIEW });
+    expect(await roleNow(roleId)).toEqual(before);
+  });
+
+  it('should be refused for a new name, which then carried only the permissions', async () => {
+    const roleId = await role();
+    expect((await changeRole(request('PATCH', { name: 'Others' }), onRole(roleId))).status).toBe(200);
+    const id = await logged(roleId, 'update');
+    await db.update(activityLogs).set({ previousValues: { permissions: { [pageId]: true } }, newValues: null }).where(eq(activityLogs.id, id));
+    expect((await undo(id, { force: true })).body.error).toBe(ROLE_NOT_RECORDED_MESSAGE);
+    expect(await roleNow(roleId)).toMatchObject({ name: 'Others', permissions: { [pageId]: VIEW } });
   });
 
   it('should be refused for a deleted role', async () => {
-    const roleId = createId();
-    const id = await entry(roleId, { operation: 'delete', previousValues: { permissions: { [pageId]: true } } });
-    expect((await undo(id)).body.error).toBe(ROLE_NOT_RECORDED_MESSAGE);
+    const roleId = await role();
+    expect((await deleteRole(request('DELETE'), onRole(roleId))).status).toBe(200);
+    expect((await undo(await asBefore(await logged(roleId, 'delete')))).body.error).toBe(ROLE_NOT_RECORDED_MESSAGE);
     expect(await roleNow(roleId)).toBeUndefined();
   });
 
   it('should still delete the role when its creation is undone', async () => {
-    const roleId = await role();
-    expect((await undo(await entry(roleId, { operation: 'create', previousValues: null, newValues: { permissions: { [pageId]: true } } }))).status).toBe(200);
+    const roleId = await create();
+    expect((await undo(await asBefore(await logged(roleId, 'create')))).status).toBe(200);
     expect(await roleNow(roleId)).toBeUndefined();
   });
+});
+
+it('should give no access to a page whose stored entry is only true or false, and full access again once it is set', async () => {
+  const personId = (await factories.createUser()).id;
+  seeded.push(personId);
+  const hidden = (await factories.createPage(driveId)).id;
+  const roleId = await role({ driveWidePermissions: VIEW });
+  await db.execute(sql`UPDATE drive_roles SET permissions = ${JSON.stringify({ [pageId]: true, [hidden]: false })}::jsonb WHERE id = ${roleId}`);
+  await factories.createDriveMember(driveId, personId, { role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+  const actor = credentialActor(personId, null);
+  expect([await getUserAccessLevel(actor, pageId), await getUserAccessLevel(actor, hidden)]).toEqual([null, null]);
+  expect((await getUsersWhoCanViewPage(pageId, [personId])).size).toBe(0);
+  expect((await changeRole(request('PATCH', { permissionsPatch: { [pageId]: EDIT } }), onRole(roleId))).status).toBe(200);
+  expect(await getUserAccessLevel(actor, pageId)).toMatchObject({ canView: true, canEdit: true });
 });

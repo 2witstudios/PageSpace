@@ -1,1 +1,0 @@
-- **Undoing a change to a role restores it in full.** Its name, colour, page permissions and permissions for the whole drive come back as they were. Edits and deletions of a role from before this update can't be undone; set the role up in the drive settings instead.
