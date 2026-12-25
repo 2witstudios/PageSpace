@@ -1228,6 +1228,9 @@ export async function broadcastActivityEvent(payload: ActivityEventPayload): Pro
 
   // Determine contexts to broadcast to
   const contexts: { channelId: string; key: string }[] = [];
+  // A page deleted for good is no longer the row's page, so its event goes to the whole drive: without the page's id.
+  const { resourceId: _resourceId, ...unnamed } = payload;
+  const sent = payload.resourceType === 'page' && payload.pageId === null ? unnamed : payload;
   if (payload.driveId) {
     contexts.push({
       channelId: `activity:drive:${payload.driveId}`,
@@ -1258,7 +1261,7 @@ export async function broadcastActivityEvent(payload: ActivityEventPayload): Pro
         const requestBody = JSON.stringify({
           channelId,
           event: 'activity:logged',
-          payload,
+          payload: sent,
         });
 
         await fetch(`${realtimeUrl}/api/broadcast`, {

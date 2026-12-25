@@ -986,6 +986,21 @@ describe('socket-utils', () => {
       }
     });
 
+    it('given activity about a page that is gone, should tell the drive without naming the page', async () => {
+      vi.useFakeTimers();
+      try {
+        await broadcastActivityEvent({
+          activityId: 'activity-1', operation: 'delete', resourceType: 'page', resourceId: 'gone-page',
+          driveId: 'drive-1', pageId: null, userId: 'ana', timestamp: '2026-01-01T00:00:00.000Z',
+        });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(JSON.parse(mockFetch.mock.calls[0][1].body).payload).toMatchObject({ driveId: 'drive-1', operation: 'delete' });
+        expect(mockFetch.mock.calls[0][1].body).not.toContain('gone-page');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('given activity on two pages of a drive in one burst, should send one event per page to the drive', async () => {
       vi.useFakeTimers();
       try {
