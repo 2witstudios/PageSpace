@@ -8,24 +8,19 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { pagePermissions } from '@pagespace/db/schema/members';
+import { activityLogs } from '@pagespace/db/schema/monitoring';
 import type { AuthResult } from '@/lib/auth';
 
 const caller = vi.hoisted(() => ({ auth: null as unknown }));
-const logged = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
 vi.mock('@/lib/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth')>()),
   authenticateRequestWithOptions: vi.fn(async () => caller.auth),
-}));
-vi.mock('@pagespace/lib/monitoring/activity-logger', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@pagespace/lib/monitoring/activity-logger')>()),
-  logPermissionActivity: logged,
-  logMemberActivity: vi.fn(),
 }));
 vi.mock('@pagespace/lib/audit/audit-log', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/audit/audit-log')>()),
@@ -62,11 +57,14 @@ const entry = (operation: string, previousValues: object | null) =>
   ({ operation, pageId: w.page, driveId: w.drive, metadata: { targetUserId: w.other }, previousValues, newValues: null }) as unknown as ActivityLogForRollback;
 /** Values as the log keeps them. */
 const asLogged = (values: object) => JSON.parse(JSON.stringify(values)) as Record<string, unknown>;
-/** Undo the one removal that was logged. */
+/** Undo the one removal, from the entry the log keeps of it. */
 const undoRemoval = async () => {
-  await vi.waitFor(() => expect(logged).toHaveBeenCalledTimes(1));
-  const [, operation, , options] = logged.mock.calls[0] as [string, string, object, { previousValues: object }];
-  await rollbackPermissionChange(defaultRollbackDeps(), entry(operation, asLogged(options.previousValues)));
+  const removal = await vi.waitFor(async () => {
+    const entries = await db.select().from(activityLogs).where(and(eq(activityLogs.pageId, w.page), eq(activityLogs.operation, 'permission_revoke')));
+    expect(entries).toHaveLength(1);
+    return entries[0];
+  }, { timeout: 5_000 });
+  await rollbackPermissionChange(defaultRollbackDeps(), removal as unknown as ActivityLogForRollback);
 };
 const grants = () => db.select().from(pagePermissions).where(eq(pagePermissions.pageId, w.page));
 
@@ -96,6 +94,7 @@ afterEach(async () => {
   if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
 });
 afterAll(async () => {
+  if (created.userIds.length) await db.delete(activityLogs).where(inArray(activityLogs.userId, created.userIds));
   if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds));
 });
 
