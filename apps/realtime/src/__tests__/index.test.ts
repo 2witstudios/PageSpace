@@ -100,6 +100,7 @@ vi.mock('@pagespace/db/schema/conversations', () => ({
     id: 'id',
     userId: 'userId',
     isShared: 'isShared',
+    isActive: 'isActive',
     type: 'type',
     contextId: 'contextId',
   },
@@ -1605,6 +1606,21 @@ describe('Socket.IO connection handler', () => {
 
       expect(canAccessConversation).toHaveBeenCalledWith(expect.objectContaining({ via: 'credential', userId: 'collab-1' }), sharedRow);
       expect(socket.join).toHaveBeenCalledWith(`conv:${CONV}`);
+    });
+
+    it('given a deleted conversation, does not join, not even its owner', async () => {
+      // The lookup answers as the database would: a deleted row, unless the query asks for active ones only.
+      const asksForActive = (where: unknown) => JSON.stringify(where).includes(JSON.stringify({ eq: ['isActive', true] }));
+      mockDbWhere.mockImplementationOnce((where: unknown) => ({ limit: async () => (asksForActive(where) ? [] : [row]) }));
+      vi.mocked(canAccessConversation).mockResolvedValue(true);
+
+      const socket = createMockSocket({ id: 'socket-1', data: { user: { id: 'owner-1', name: 'T', avatarUrl: null } } });
+      capturedIoConnectionCallback!(socket);
+      await socket._trigger('join_conversation', CONV);
+      vi.mocked(canAccessConversation).mockReset();
+
+      expect(socket.join).not.toHaveBeenCalledWith(`conv:${CONV}`);
+      expect(socket.disconnect).not.toHaveBeenCalled();
     });
 
     it('given no conversations row, fails closed without consulting the predicate', async () => {

@@ -61,7 +61,7 @@ const rowsPassing = (scope: SQL | undefined, rule: SQL | undefined): SQL =>
 
 /**
  * Rows about AI chats, by the rule of canAccessConversation: the conversation's owner, or anyone who can view its page
- * once it is shared. View access to the row's own page is the caller's to check, so a shared conversation only has to
+ * once it is shared, until it is deleted: its owner alone keeps those rows. View access to the row's own page is the caller's to check, so a shared conversation only has to
  * live on that page. Channel messages belong to their page and need nothing more. A message or conversation that no
  * longer exists has no owner to ask, so its rows are left out.
  */
@@ -69,7 +69,7 @@ function chatRule(userId: string, driveLimited: boolean, ownConversationId: stri
   const mayAccessConversation = and(
     or(
       eq(conversations.userId, userId),
-      and(eq(conversations.isShared, true), eq(conversations.type, 'page'), eq(conversations.contextId, activityLogs.pageId)),
+      and(eq(conversations.isShared, true), eq(conversations.isActive, true), eq(conversations.type, 'page'), eq(conversations.contextId, activityLogs.pageId)),
     ),
     driveLimited
       ? or(notOnImagoPage(derivedPageId()), ownConversationId ? eq(conversations.id, ownConversationId) : undefined)
