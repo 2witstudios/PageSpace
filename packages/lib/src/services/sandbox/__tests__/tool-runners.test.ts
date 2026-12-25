@@ -1,5 +1,10 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import {
+  OVERWRITE_READ_TIMEOUT_MS,
   runBashInSandbox,
   writeSandboxFile,
   readSandboxFile,
@@ -29,7 +34,7 @@ import { SANDBOX_ROOT } from '../sandbox-paths';
 import { LocalEnvGrantDeniedError, LocalEnvServerDeniedError } from '../sandbox-client/local-env-sandbox-host';
 import { DEFAULT_READ_LINES, SANDBOX_MAX_OUTPUT_BYTES, MAX_LINE_BYTES } from '../execution-policy';
 import { LINE_ELISION_MARKER } from '../output-limit';
-import { LocalEnvUnsupportedError } from '../sandbox-host';
+import { LOCAL_ENV_SANDBOX_CAPABILITIES, LocalEnvUnsupportedError } from '../sandbox-host';
 
 const NOW = new Date('2026-06-01T12:00:00.000Z');
 
@@ -1148,6 +1153,104 @@ describe('writeSandboxFile', () => {
     expect(writtenPaths[0]).toBe(`${SANDBOX_ROOT}/a/b.txt`);
     expect(slots.released).toBe(1);
   });
+
+  describe('what the write changed, for the card', () => {
+    const NEW = 'one\nTWO\nthree\n';
+    const PLAIN = { success: true, path: 'a.txt', bytesWritten: 14 };
+    let dir: string;
+    beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'overwrite-')); });
+    afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+    /** A sandbox whose shell is the real one, on a real folder; `before` is what the file held. */
+    const write = async ({ before, path = 'a.txt', content = NEW, sandbox = {}, forCard = true }: { before?: string | Uint8Array; path?: string; content?: string; sandbox?: Partial<ExecutableSandbox>; forCard?: boolean }) => {
+      const real = (resolved: string) => join(dir, resolved.slice(SANDBOX_ROOT.length + 1));
+      if (before !== undefined) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), before);
+      }
+      const written: string[] = [];
+      const result = await writeSandboxFile({
+        path, content, forCard, ctx: makeCtx(),
+        deps: makeDeps({
+          reconnect: async () => makeSandbox({
+            runCommand: async ({ cmd, args = [] }) => {
+              const [flag, script, name, target, ...rest] = args;
+              const run = spawnSync(cmd, [flag, script, name, real(target), ...rest], { encoding: 'utf8', maxBuffer: 1e8 });
+              return { exitCode: run.status ?? 1, stdout: run.stdout, stderr: run.stderr };
+            },
+            writeFiles: async (files) => { written.push(...files.map((file) => String(file.content))); },
+            ...sandbox,
+          }),
+        }).deps,
+      });
+      expect(written).toEqual([content]);
+      return result;
+    };
+
+    it('given a text file already there, should report the diff', async () => {
+      expect(await write({ before: 'one\ntwo\nthree\n' })).toMatchObject({ ...PLAIN, created: false, diff: { removed: ['two'], added: ['TWO'], before: ['one'], after: ['three'], oldLineCount: 3 } });
+    });
+
+    it('given a name full of shell characters, should still read that file', async () => {
+      expect(await write({ path: '$(touch x) "a\'; b.txt', before: 'old\n' })).toMatchObject({ created: false, diff: { removed: ['old'] } });
+    });
+
+    it('given no file or folder there, should say it was created', async () => {
+      expect(await write({})).toEqual({ ...PLAIN, created: true });
+      expect(await write({ path: 'new/folder/a.txt' })).toMatchObject({ created: true });
+    });
+
+    it('given a binary file, or one over the limit, should say only that it was replaced', async () => {
+      expect(await write({ before: Uint8Array.from([0, 1, 2, 0, 255]) })).toEqual({ ...PLAIN, created: false });
+      expect(await write({ before: 'x'.repeat(MAX_WRITE_BYTES + 1) })).toEqual({ ...PLAIN, created: false });
+    });
+
+    it('should never load the old file through the unbounded read', async () => {
+      let reads = 0;
+      await write({ before: 'old', sandbox: { readFileToBuffer: async () => { reads += 1; return null; } } });
+      expect(reads).toBe(0);
+    });
+
+    it('given the read fails, should write as before', async () => {
+      expect(await write({ sandbox: { runCommand: async () => { throw new Error('unreachable'); } } })).toEqual(PLAIN);
+      expect(await write({ sandbox: { runCommand: async () => ({ exitCode: 1, stdout: '', stderr: 'denied' }) } })).toEqual(PLAIN);
+    });
+
+    it('given a read that never answers, should write after the wait and no later', async () => {
+      const started = Date.now();
+      expect(await write({ sandbox: { runCommand: () => new Promise(() => {}) } })).toEqual(PLAIN);
+      expect(Date.now() - started).toBeLessThan(OVERWRITE_READ_TIMEOUT_MS + 1_000);
+    });
+
+    it('should not read for a caller that draws no card, nor from a connected computer', async () => {
+      let runs = 0;
+      const runCommand = async () => { runs += 1; return { exitCode: 44, stdout: '', stderr: '' }; };
+      expect(await write({ forCard: false, sandbox: { runCommand } })).toEqual(PLAIN);
+      expect(await write({ sandbox: { runCommand, capabilities: LOCAL_ENV_SANDBOX_CAPABILITIES } })).toEqual(PLAIN);
+      expect(runs).toBe(0);
+    });
+
+    it('given a secret file, should keep how much changed and none of what it said', async () => {
+      const result = await write({ path: '.env.local', before: 'A=1\nKEY=hunter2\n', content: 'A=1\nKEY=new\nB=2\n' });
+      expect(result).toMatchObject({ created: false, changes: { added: 2, removed: 1 } });
+      expect(JSON.stringify(result)).not.toContain('hunter2');
+      expect(result).not.toHaveProperty('diff');
+    });
+
+    it('given a key pasted into an ordinary file, should keep counts only', async () => {
+      const key = `ghp_${'a1B2'.repeat(10)}`;
+      const result = await write({ path: 'config.ts', before: `const t = '${key}';\n`, content: 'const t = env.T;\n' });
+      expect(result).toMatchObject({ changes: { added: 1, removed: 1 } });
+      expect(JSON.stringify(result)).not.toContain(key);
+    });
+
+    it('should keep a stored change small, however big the files', async () => {
+      const text = (mark: string) => Array.from({ length: 20_000 }, (_, i) => `${mark} "line" ${i}`).join('\n');
+      const result = await write({ before: text('a'), content: text('b') });
+      expect(result).toMatchObject({ diff: { removedCount: 20_000 } });
+      expect(JSON.stringify(result).length).toBeLessThan(80_000);
+    });
+  });
 });
 
 describe('editSandboxFile', () => {
@@ -1174,9 +1277,21 @@ describe('editSandboxFile', () => {
       ctx: makeCtx(),
       deps,
     });
-    expect(result).toMatchObject({ success: true, path: 'a.txt', replacements: 1 });
+    expect(result).toMatchObject({ success: true, path: 'a.txt', replacements: 1, diff: { removed: ['hello world'], added: ['hello there'] } });
     expect(written[0]).toEqual({ path: `${SANDBOX_ROOT}/a.txt`, content: 'hello there' });
     expect(slots.released).toBe(1);
+  });
+
+  it('given a connected computer, should keep nothing of the file around the edit', async () => {
+    const { deps } = makeDeps({ reconnect: async () => makeSandbox({ readFileToBuffer: async () => Buffer.from('private\nold\n'), capabilities: LOCAL_ENV_SANDBOX_CAPABILITIES }) });
+    const result = await editSandboxFile({ path: 'a.txt', oldString: 'old', newString: 'new', ctx: makeCtx(), deps });
+    expect(result).toEqual({ success: true, path: 'a.txt', replacements: 1 });
+  });
+
+  it('given a secret file, should keep counts and no content', async () => {
+    const { deps } = makeDeps({ reconnect: async () => makeSandbox({ readFileToBuffer: async () => Buffer.from('KEY=hunter2\n') }) });
+    const result = await editSandboxFile({ path: '.env', oldString: 'hunter2', newString: 'x', ctx: makeCtx(), deps });
+    expect(result).toEqual({ success: true, path: '.env', replacements: 1, changes: { added: 1, removed: 1 } });
   });
 
   it('given replaceAll, should replace every occurrence', async () => {

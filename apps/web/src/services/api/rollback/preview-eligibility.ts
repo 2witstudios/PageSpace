@@ -18,12 +18,15 @@ export interface PreviewBase {
   affectedResources: { type: string; id: string; title: string }[];
 }
 
-/** Build a full preview from the shared base plus per-branch overrides. */
+/**
+ * Build a full preview from the shared base plus per-branch overrides. A preview that cannot run carries its reason
+ * and no values. One that only needs `force` also names what it would change, because the person has to decide.
+ */
 export function buildPreview(
   base: PreviewBase,
   overrides: Partial<ActivityActionPreview>
 ): ActivityActionPreview {
-  return {
+  const preview: ActivityActionPreview = {
     action: base.action,
     canExecute: false,
     reason: undefined,
@@ -37,6 +40,14 @@ export function buildPreview(
     changes: base.changes,
     affectedResources: base.affectedResources,
     ...overrides,
+  };
+  if (preview.canExecute) return preview;
+  return {
+    ...preview,
+    currentValues: null,
+    targetValues: null,
+    changes: preview.requiresForce ? preview.changes : [],
+    affectedResources: [],
   };
 }
 

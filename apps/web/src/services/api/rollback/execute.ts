@@ -19,7 +19,7 @@ import type { DriveAccessScope } from '@pagespace/lib/permissions/org-lapse-guar
 import { guardOpenRoleFloor } from '@pagespace/lib/organizations/open-role-floor';
 import { AGENT_CONFIG_ROLLBACK_FIELDS } from './operations';
 import { isRollingBackRollback } from './target-values';
-import { getActivityById } from './activity-repo';
+import { ACTIVITY_NOT_FOUND, getPermittedActivity } from './permitted-activity';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import { previewFromActivity, previewActivityAction } from './preview';
 import {
@@ -103,23 +103,23 @@ export async function executeRollback(
 
   const action: ActivityAction = 'rollback';
 
-  // Fetch the activity and its content snapshot exactly once, then reuse them
-  // for the preview, the handler, and the audit log.
-  const activity = await getActivityById(deps, activityId);
+  // Decide access, then fetch the content snapshot. Both are read exactly once
+  // and reused for the preview, the handler, and the audit log.
+  const activity = await getPermittedActivity(deps, activityId, actor, context);
   if (!activity) {
-    deps.logger.debug('[Rollback:Execute] Aborting - activity not found', { activityId });
+    deps.logger.debug('[Rollback:Execute] Aborting - activity not available', { activityId });
     return {
       success: false,
       action,
       status: 'failed',
-      message: 'Activity not found',
+      message: ACTIVITY_NOT_FOUND,
       warnings: [],
       changesApplied: [],
     };
   }
 
   const resolvedContentSnapshot = await resolveActivityContentSnapshot(deps, activity);
-  const preview = await previewFromActivity(deps, action, activity, resolvedContentSnapshot, actor, context, { force, undoGroupActivityIds });
+  const preview = await previewFromActivity(deps, action, activity, resolvedContentSnapshot, { force, undoGroupActivityIds });
 
   if (!preview.canExecute) {
     deps.logger.debug('[Rollback:Execute] Aborting - preview check failed', {
@@ -133,7 +133,7 @@ export async function executeRollback(
       status: preview.isNoOp ? 'no_op' : 'failed',
       message: preview.reason || 'Cannot rollback this activity',
       warnings: preview.warnings,
-      changesApplied: preview.changes,
+      changesApplied: [],
     };
   }
 
@@ -163,7 +163,7 @@ export async function executeRollback(
       status: 'failed',
       message: 'Rollback source operation not available for this activity',
       warnings: preview.warnings,
-      changesApplied: preview.changes,
+      changesApplied: [],
     };
   }
   const effectiveSourceOperation = rollingBackRollback
@@ -268,7 +268,7 @@ export async function executeRollback(
           status: 'failed',
           message: 'Conversation undo operations cannot be rolled back. The affected messages remain soft-deleted and can be restored individually if needed.',
           warnings,
-          changesApplied: preview.changes,
+          changesApplied: [],
         };
 
       default:
@@ -279,7 +279,7 @@ export async function executeRollback(
           status: 'failed',
           message: `Rollback not supported for resource type: ${activity.resourceType}`,
           warnings,
-          changesApplied: preview.changes,
+          changesApplied: [],
         };
     }
 
@@ -370,7 +370,7 @@ export async function executeRollback(
       status: 'failed',
       message: error instanceof Error ? error.message : 'Failed to execute rollback',
       warnings,
-      changesApplied: preview.changes,
+      changesApplied: [],
     };
   }
 }

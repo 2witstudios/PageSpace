@@ -37,6 +37,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     // Scoped MCP tokens authorize with their OWN drive-membership role.
     const result = await pageService.getPage(pageId, actorFromAuth(auth), {
       authorizeView: (id) => canPrincipalViewPage(auth, id),
+      childPermissions: (ids) => getPrincipalBatchPagePermissions(auth, ids),
     });
 
     if (!result.success) {
@@ -123,6 +124,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ pageId
       skipPermissionCheck: isPrivateUpdate !== undefined && Object.keys(contentUpdates).length === 0,
       // Scoped MCP tokens authorize with their OWN drive-membership role.
       authorizeEdit: (id) => canPrincipalEditPage(auth, id),
+      childPermissions: (ids) => getPrincipalBatchPagePermissions(auth, ids),
     });
 
     if (!result.success) {

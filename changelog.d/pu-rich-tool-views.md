@@ -1,0 +1,2 @@
+- **See what the assistant changed in your files.** Writing or editing a file in an environment now shows a line-by-line diff, and reading one shows its text or image, instead of only "Success". For files that hold secrets, such as `.env`, chat shows only how many lines changed. On your own computer, a written file shows its new content instead of a diff. A tool call that failed or was refused no longer has a green check.
+- **Edits cost less to replay.** With an assistant's writing tools turned off, the diffs stored for earlier edits are no longer sent back to the model.

@@ -1,0 +1,1 @@
+- **Page details are smaller.** A page's details list the same child pages as the page tree, without their content.

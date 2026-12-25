@@ -785,7 +785,12 @@ export interface AgentGrantChangedPayload {
   triggeredBy: { userId: string };
 }
 
-export async function broadcastAiStreamStart(payload: AiStreamStartPayload): Promise<void> {
+/**
+ * The `chat:*` broadcasts below take the room beside the payload: `chatEventRoom`
+ * (chat-event-room.ts) picks it from the conversation, while the payload keeps naming the
+ * page the event is about, which is what clients match on.
+ */
+export async function broadcastAiStreamStart(payload: AiStreamStartPayload, room: string): Promise<void> {
   const realtimeUrl = getEnvVar('INTERNAL_REALTIME_URL');
   if (!realtimeUrl) {
     realtimeLogger.warn('Realtime URL not configured, skipping AI stream start broadcast', {
@@ -796,7 +801,7 @@ export async function broadcastAiStreamStart(payload: AiStreamStartPayload): Pro
 
   try {
     const requestBody = JSON.stringify({
-      channelId: payload.pageId,
+      channelId: room,
       event: 'chat:stream_start',
       payload,
     });
@@ -813,13 +818,13 @@ export async function broadcastAiStreamStart(payload: AiStreamStartPayload): Pro
       error instanceof Error ? error : undefined,
       {
         event: 'ai_stream_start',
-        channel: maskIdentifier(payload.pageId),
+        channel: maskIdentifier(room),
       }
     );
   }
 }
 
-export async function broadcastAiStreamComplete(payload: AiStreamCompletePayload): Promise<void> {
+export async function broadcastAiStreamComplete(payload: AiStreamCompletePayload, room: string): Promise<void> {
   const realtimeUrl = getEnvVar('INTERNAL_REALTIME_URL');
   if (!realtimeUrl) {
     realtimeLogger.warn('Realtime URL not configured, skipping AI stream complete broadcast', {
@@ -830,7 +835,7 @@ export async function broadcastAiStreamComplete(payload: AiStreamCompletePayload
 
   try {
     const requestBody = JSON.stringify({
-      channelId: payload.pageId,
+      channelId: room,
       event: 'chat:stream_complete',
       payload,
     });
@@ -847,7 +852,7 @@ export async function broadcastAiStreamComplete(payload: AiStreamCompletePayload
       error instanceof Error ? error : undefined,
       {
         event: 'ai_stream_complete',
-        channel: maskIdentifier(payload.pageId),
+        channel: maskIdentifier(room),
       }
     );
   }
@@ -887,7 +892,7 @@ export async function broadcastChatUserMessage(payload: ChatUserMessagePayload):
   }
 }
 
-export async function broadcastAiMessageEdited(payload: ChatMessageEditedPayload): Promise<void> {
+export async function broadcastAiMessageEdited(payload: ChatMessageEditedPayload, room: string): Promise<void> {
   const realtimeUrl = getEnvVar('INTERNAL_REALTIME_URL');
   if (!realtimeUrl) {
     realtimeLogger.warn('Realtime URL not configured, skipping chat message-edited broadcast', {
@@ -898,7 +903,7 @@ export async function broadcastAiMessageEdited(payload: ChatMessageEditedPayload
 
   try {
     const requestBody = JSON.stringify({
-      channelId: payload.pageId,
+      channelId: room,
       event: 'chat:message_edited',
       payload,
     });
@@ -915,13 +920,13 @@ export async function broadcastAiMessageEdited(payload: ChatMessageEditedPayload
       error instanceof Error ? error : undefined,
       {
         event: 'chat:message_edited',
-        channel: maskIdentifier(payload.pageId),
+        channel: maskIdentifier(room),
       }
     );
   }
 }
 
-export async function broadcastAiMessageDeleted(payload: ChatMessageDeletedPayload): Promise<void> {
+export async function broadcastAiMessageDeleted(payload: ChatMessageDeletedPayload, room: string): Promise<void> {
   const realtimeUrl = getEnvVar('INTERNAL_REALTIME_URL');
   if (!realtimeUrl) {
     realtimeLogger.warn('Realtime URL not configured, skipping chat message-deleted broadcast', {
@@ -932,7 +937,7 @@ export async function broadcastAiMessageDeleted(payload: ChatMessageDeletedPaylo
 
   try {
     const requestBody = JSON.stringify({
-      channelId: payload.pageId,
+      channelId: room,
       event: 'chat:message_deleted',
       payload,
     });
@@ -949,13 +954,13 @@ export async function broadcastAiMessageDeleted(payload: ChatMessageDeletedPaylo
       error instanceof Error ? error : undefined,
       {
         event: 'chat:message_deleted',
-        channel: maskIdentifier(payload.pageId),
+        channel: maskIdentifier(room),
       }
     );
   }
 }
 
-export async function broadcastAiUndoApplied(payload: ChatUndoAppliedPayload): Promise<void> {
+export async function broadcastAiUndoApplied(payload: ChatUndoAppliedPayload, room: string): Promise<void> {
   const realtimeUrl = getEnvVar('INTERNAL_REALTIME_URL');
   if (!realtimeUrl) {
     realtimeLogger.warn('Realtime URL not configured, skipping chat undo-applied broadcast', {
@@ -966,7 +971,7 @@ export async function broadcastAiUndoApplied(payload: ChatUndoAppliedPayload): P
 
   try {
     const requestBody = JSON.stringify({
-      channelId: payload.pageId,
+      channelId: room,
       event: 'chat:undo_applied',
       payload,
     });
@@ -983,7 +988,7 @@ export async function broadcastAiUndoApplied(payload: ChatUndoAppliedPayload): P
       error instanceof Error ? error : undefined,
       {
         event: 'chat:undo_applied',
-        channel: maskIdentifier(payload.pageId),
+        channel: maskIdentifier(room),
       }
     );
   }
@@ -1063,7 +1068,7 @@ export async function broadcastGlobalConversationAdded(
   }
 }
 
-export async function broadcastAiConversationRenamed(payload: ChatConversationRenamedPayload): Promise<void> {
+export async function broadcastAiConversationRenamed(payload: ChatConversationRenamedPayload, room: string): Promise<void> {
   const realtimeUrl = getEnvVar('INTERNAL_REALTIME_URL');
   if (!realtimeUrl) {
     realtimeLogger.warn('Realtime URL not configured, skipping chat conversation-renamed broadcast', {
@@ -1074,7 +1079,7 @@ export async function broadcastAiConversationRenamed(payload: ChatConversationRe
 
   try {
     const requestBody = JSON.stringify({
-      channelId: payload.agentId,
+      channelId: room,
       event: 'chat:conversation_renamed',
       payload,
     });
@@ -1094,13 +1099,13 @@ export async function broadcastAiConversationRenamed(payload: ChatConversationRe
       error instanceof Error ? error : undefined,
       {
         event: 'chat:conversation_renamed',
-        channel: maskIdentifier(payload.agentId),
+        channel: maskIdentifier(room),
       }
     );
   }
 }
 
-export async function broadcastAiConversationDeleted(payload: ChatConversationDeletedPayload): Promise<void> {
+export async function broadcastAiConversationDeleted(payload: ChatConversationDeletedPayload, room: string): Promise<void> {
   const realtimeUrl = getEnvVar('INTERNAL_REALTIME_URL');
   if (!realtimeUrl) {
     realtimeLogger.warn('Realtime URL not configured, skipping chat conversation-deleted broadcast', {
@@ -1111,7 +1116,7 @@ export async function broadcastAiConversationDeleted(payload: ChatConversationDe
 
   try {
     const requestBody = JSON.stringify({
-      channelId: payload.agentId,
+      channelId: room,
       event: 'chat:conversation_deleted',
       payload,
     });
@@ -1131,7 +1136,7 @@ export async function broadcastAiConversationDeleted(payload: ChatConversationDe
       error instanceof Error ? error : undefined,
       {
         event: 'chat:conversation_deleted',
-        channel: maskIdentifier(payload.agentId),
+        channel: maskIdentifier(room),
       }
     );
   }

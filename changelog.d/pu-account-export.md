@@ -1,0 +1,1 @@
+- **Account export lists the pages you can open.** The pages, sheets and tags in your data export match what you can open in the drives you own or have joined, with the trash for drive owners and admins. Your messages, files, activity, tasks, notifications and settings are all included.

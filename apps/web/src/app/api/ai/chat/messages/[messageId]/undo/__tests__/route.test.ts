@@ -3,7 +3,7 @@
  *
  * Tests both GET (preview) and POST (execute) handlers:
  * - Authentication: 401 for unauthenticated
- * - Authorization: 403 when user can't edit page
+ * - Authorization: 404 when user can't open the conversation, 403 when they can't edit page
  * - Not found: 404 when message doesn't exist
  * - Validation: 400 for invalid mode
  * - Success: 200 with preview/result data
@@ -237,7 +237,7 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
       expect(body.error).toContain('do not have permission');
     });
 
-    it('returns 403 when user lacks ownership of global conversation', async () => {
+    it('answers "not found" when user lacks ownership of global conversation', async () => {
       mockPreviewAiUndo.mockResolvedValue(createAiUndoPreview({
         source: 'global_chat',
         conversationId: 'global_conv_123',
@@ -249,23 +249,12 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
       const response = await GET(createGetRequest(), { params: mockParams });
       const body = await response.json();
 
-      expect(response.status).toBe(403);
-      expect(body.error).toContain('do not have permission');
+      expect(response.status).toBe(404);
+      expect(body.error).toBe('Message not found or preview failed');
     });
 
-    /**
-     * THE CONVERSATION GATE (review finding — MAJOR).
-     *
-     * This branch used to check `canPrincipalEditPage` and nothing else, while
-     * the undo sweep is scoped by `conversationId` alone — so any drive member
-     * with EDIT on a shared agent page could undo another member's PRIVATE
-     * conversation on that page. Note the shape of the two tests above: the
-     * GLOBAL branch was checked for ownership and the PAGE branch only for
-     * page permission. They pinned the asymmetry rather than catching it.
-     *
-     * Fails on the pre-fix route, which returned 200.
-     */
-    it('returns 403 for a page conversation the caller may NOT access, even with edit on the page', async () => {
+    // The conversation gate: the shared predicate decides, and a refusal reads as "not found".
+    it('answers "not found" for a page conversation the caller may NOT access, even with edit on the page', async () => {
       mockCanUserEditPage.mockResolvedValue(true);
       mockCanAccessConversation.mockResolvedValue(false);
       mockPreviewAiUndo.mockResolvedValue(createAiUndoPreview({
@@ -276,8 +265,8 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
       const response = await GET(createGetRequest(), { params: mockParams });
       const body = await response.json();
 
-      expect(response.status).toBe(403);
-      expect(body.error).toContain('do not have permission');
+      expect(response.status).toBe(404);
+      expect(body.error).toBe('Message not found or preview failed');
       // Refused on the conversation, so the page gate is never even consulted.
       expect(mockCanUserEditPage).not.toHaveBeenCalled();
     });
@@ -291,6 +280,7 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
       expect(mockCanAccessConversation).toHaveBeenCalledWith(
         expect.objectContaining({ userId: mockUserId }),
         expect.objectContaining({ userId: mockUserId, isShared: false, type: 'page', contextId: mockPageId }),
+        expect.anything(),
       );
     });
 
@@ -311,11 +301,7 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
 
       const response = await GET(createGetRequest(), { params: mockParams });
 
-      expect(response.status).toBe(403);
-      expect(mockCanAccessConversation).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: mockUserId }),
-        expect.objectContaining({ userId: '', isShared: false }),
-      );
+      expect(response.status).toBe(404);
     });
 
     /**
