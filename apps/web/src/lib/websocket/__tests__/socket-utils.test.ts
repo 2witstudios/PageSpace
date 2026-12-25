@@ -603,7 +603,7 @@ describe('socket-utils', () => {
         triggeredBy: { userId: 'user-1', displayName: 'Alice', browserSessionId: 'session-1' },
       };
 
-      await broadcastAiStreamStart(payload);
+      await broadcastAiStreamStart(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -622,7 +622,7 @@ describe('socket-utils', () => {
         conversationId: 'conv-1',
         startedAt: '2024-01-01T00:00:00.000Z',
         triggeredBy: { userId: 'user-1', displayName: 'Alice', browserSessionId: 'session-1' },
-      });
+      }, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -636,7 +636,7 @@ describe('socket-utils', () => {
         conversationId: 'conv-1',
         startedAt: '2024-01-01T00:00:00.000Z',
         triggeredBy: { userId: 'user-1', displayName: 'Alice', browserSessionId: 'session-1' },
-      })).resolves.not.toThrow();
+      }, 'page-1')).resolves.not.toThrow();
     });
   });
 
@@ -685,7 +685,7 @@ describe('socket-utils', () => {
         aborted: false,
       };
 
-      await broadcastAiStreamComplete(payload);
+      await broadcastAiStreamComplete(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -702,7 +702,7 @@ describe('socket-utils', () => {
         aborted: true,
       };
 
-      await broadcastAiStreamComplete(payload);
+      await broadcastAiStreamComplete(payload, 'page-1');
 
       const requestBody = JSON.parse(mockFetch.mock.calls[0][1].body);
       expect(requestBody.payload.aborted).toBe(true);
@@ -716,7 +716,7 @@ describe('socket-utils', () => {
         aborted: false,
       };
 
-      await broadcastAiStreamComplete(payload);
+      await broadcastAiStreamComplete(payload, 'page-1');
 
       const requestBody = JSON.parse(mockFetch.mock.calls[0][1].body);
       expect(requestBody.payload.conversationId).toBe('conv-xyz');
@@ -725,7 +725,7 @@ describe('socket-utils', () => {
     it('given no INTERNAL_REALTIME_URL, should not call fetch', async () => {
       process.env.INTERNAL_REALTIME_URL = '';
 
-      await broadcastAiStreamComplete({ messageId: 'msg-1', pageId: 'page-1' });
+      await broadcastAiStreamComplete({ messageId: 'msg-1', pageId: 'page-1' }, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -734,7 +734,7 @@ describe('socket-utils', () => {
       mockFetch.mockRejectedValue(new Error('Network error'));
 
       await expect(
-        broadcastAiStreamComplete({ messageId: 'msg-1', pageId: 'page-1' })
+        broadcastAiStreamComplete({ messageId: 'msg-1', pageId: 'page-1' }, 'page-1')
       ).resolves.not.toThrow();
     });
   });
@@ -784,7 +784,7 @@ describe('socket-utils', () => {
     };
 
     it('given a valid payload, should route to the {pageId} channel with chat:message_edited event', async () => {
-      await broadcastAiMessageEdited(payload);
+      await broadcastAiMessageEdited(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -797,7 +797,7 @@ describe('socket-utils', () => {
     it('given no INTERNAL_REALTIME_URL, should not call fetch', async () => {
       process.env.INTERNAL_REALTIME_URL = '';
 
-      await broadcastAiMessageEdited(payload);
+      await broadcastAiMessageEdited(payload, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -805,7 +805,7 @@ describe('socket-utils', () => {
     it('given fetch throws, should not throw', async () => {
       mockFetch.mockRejectedValue(new Error('Network error'));
 
-      await expect(broadcastAiMessageEdited(payload)).resolves.not.toThrow();
+      await expect(broadcastAiMessageEdited(payload, 'page-1')).resolves.not.toThrow();
     });
   });
 
@@ -818,7 +818,7 @@ describe('socket-utils', () => {
     };
 
     it('given a valid payload, should route to the {pageId} channel with chat:message_deleted event', async () => {
-      await broadcastAiMessageDeleted(payload);
+      await broadcastAiMessageDeleted(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -831,7 +831,7 @@ describe('socket-utils', () => {
     it('given no INTERNAL_REALTIME_URL, should not call fetch', async () => {
       process.env.INTERNAL_REALTIME_URL = '';
 
-      await broadcastAiMessageDeleted(payload);
+      await broadcastAiMessageDeleted(payload, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -839,7 +839,7 @@ describe('socket-utils', () => {
     it('given fetch throws, should not throw', async () => {
       mockFetch.mockRejectedValue(new Error('Network error'));
 
-      await expect(broadcastAiMessageDeleted(payload)).resolves.not.toThrow();
+      await expect(broadcastAiMessageDeleted(payload, 'page-1')).resolves.not.toThrow();
     });
   });
 
@@ -853,7 +853,7 @@ describe('socket-utils', () => {
     };
 
     it('given a valid payload, should route to the {pageId} channel with chat:undo_applied event', async () => {
-      await broadcastAiUndoApplied(payload);
+      await broadcastAiUndoApplied(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -866,7 +866,7 @@ describe('socket-utils', () => {
     it('given no INTERNAL_REALTIME_URL, should not call fetch', async () => {
       process.env.INTERNAL_REALTIME_URL = '';
 
-      await broadcastAiUndoApplied(payload);
+      await broadcastAiUndoApplied(payload, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -874,7 +874,7 @@ describe('socket-utils', () => {
     it('given fetch throws, should not throw', async () => {
       mockFetch.mockRejectedValue(new Error('Network error'));
 
-      await expect(broadcastAiUndoApplied(payload)).resolves.not.toThrow();
+      await expect(broadcastAiUndoApplied(payload, 'page-1')).resolves.not.toThrow();
     });
   });
 
