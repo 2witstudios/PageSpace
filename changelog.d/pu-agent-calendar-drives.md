@@ -1,0 +1,1 @@
+- **Agents name their own drives in the calendar.** When a page agent reads the calendar, it names the drives it is a member of, the same ones it lists as its workspaces. Imago still names every drive you let it into.
