@@ -126,6 +126,29 @@ describe('saving a member\'s settings', () => {
     expect((await grants()).get(w.page)).toMatchObject({ ...VIEW, canDelete: false, note: null, expiresAt: null });
   });
 
+  it('leaves a grant that allows nothing as it is while its page is not ticked', async () => {
+    if (!dbAvailable) return;
+    await held(w.page, { ...NONE, note: 'not this one', expiresAt: FUTURE });
+    await held(w.page2, NONE);
+    const before = await grants();
+    const ticks = await shown();
+    expect([ticks.get(w.page), ticks.get(w.page2)]).toEqual([NONE, NONE]);
+    await save([...ticks].map(([pageId, flags]) => ({ pageId, ...flags })));
+    expect(await grants()).toEqual(before);
+    await save([]);
+    expect(await grants()).toEqual(before);
+  });
+
+  it('replaces a grant that allows nothing when its page is ticked, with what is ticked and no more', async () => {
+    if (!dbAvailable) return;
+    await held(w.page, { ...NONE, note: 'not this one', expiresAt: FUTURE });
+    await held(w.page2, NONE);
+    await save([{ pageId: w.page, ...VIEW }]);
+    const after = await grants();
+    expect(after.get(w.page)).toMatchObject({ ...VIEW, canDelete: false, note: null, expiresAt: null, grantedBy: w.owner });
+    expect(after.get(w.page2)).toMatchObject(NONE);
+  });
+
   it('keeps the end date of every page when many change at once', async () => {
     if (!dbAvailable) return;
     const many = await Promise.all(Array.from({ length: 12 }, () => factories.createPage(w.drive)));

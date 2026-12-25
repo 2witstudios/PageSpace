@@ -428,12 +428,16 @@ type PageFlags = Pick<MemberPermission, 'canView' | 'canEdit' | 'canShare'>;
 
 const sameFlags = (a: PageFlags, b: PageFlags): boolean => a.canView === b.canView && a.canEdit === b.canEdit && a.canShare === b.canShare;
 
+/** A grant that allows nothing: it keeps the person out of the page. */
+const isDenial = (grant: PageFlags & { canDelete: boolean }): boolean => !grant.canView && !grant.canEdit && !grant.canShare && !grant.canDelete;
+
 /**
  * Set a member's page permissions in a drive to the pages ticked in `permissions`. Reached through updateMemberAccess.
  *
  * A page that stays ticked keeps its grant: only the three flags change, and its end date, its note and who gave it stay.
- * The right to delete stays too, as long as the page can be viewed. An unticked page loses its grant, and a newly ticked
- * one gets a fresh grant, also where the one it had has ended.
+ * The right to delete stays too, as long as the page can be viewed. An unticked page loses its grant, unless that grant
+ * is a denial, which allows nothing and stays as it is. A newly ticked page gets a fresh grant, also where the one it had
+ * was a denial or has ended.
  */
 export async function updateMemberPermissions(
   driveId: string,
@@ -458,16 +462,19 @@ export async function updateMemberPermissions(
       canView: pagePermissions.canView,
       canEdit: pagePermissions.canEdit,
       canShare: pagePermissions.canShare,
+      canDelete: pagePermissions.canDelete,
       expiresAt: pagePermissions.expiresAt,
     })
     .from(pagePermissions)
     .innerJoin(pages, eq(pagePermissions.pageId, pages.id))
     .where(and(eq(pagePermissions.userId, targetUserId), eq(pages.driveId, driveId)));
-  const kept = held.filter((grant) => ticked.has(grant.pageId) && !grantHasEnded(grant.expiresAt));
+  const kept = held.filter((grant) => ticked.has(grant.pageId) && !isDenial(grant) && !grantHasEnded(grant.expiresAt));
   const keptIds = new Set(kept.map(({ id }) => id));
   const keptPages = new Set(kept.map(({ pageId }) => pageId));
 
-  const dropped = held.filter(({ id }) => !keptIds.has(id)).map(({ id }) => id);
+  const dropped = held
+    .filter((grant) => !keptIds.has(grant.id) && (ticked.has(grant.pageId) || !isDenial(grant)))
+    .map(({ id }) => id);
   if (dropped.length > 0) await executor.delete(pagePermissions).where(inArray(pagePermissions.id, dropped));
 
   // One update for each set of flags, however many pages it is for.
