@@ -112,6 +112,8 @@ const preview = async (who: Person, id: string, context: Context) =>
   read(await pointPreview(new Request(`http://localhost/api/activities/x?context=${context}`, { headers: { cookie: who.cookie } }), params(id)));
 const runToPoint = async (who: Person, id: string, context: Context, force = false) =>
   read(await rollbackToPoint(post(who, { context, force }), params(id)));
+const detail = async (who: Person, id: string, context: Context) =>
+  read(await activityDetail(new Request(`http://localhost/api/activities/x?context=${context}`, { headers: { cookie: who.cookie } }), params(id)));
 const titleNow = async () => (await db.select({ title: pages.title }).from(pages).where(eq(pages.id, pageId)))[0].title;
 
 const NOT_FOUND_PREVIEW = {
@@ -337,7 +339,7 @@ describe('/api/activities/[activityId]/rollback-to-point — access', () => {
 describe('GET /api/activities/[activityId] — rollback preview', () => {
   it('given a viewer who cannot roll back, should say so and carry nothing else', async () => {
     const id = await change();
-    const response = await read(await activityDetail(new Request('http://localhost/api/activities/x?context=page', { headers: { cookie: viewer.cookie } }), params(id)));
+    const response = await detail(viewer, id, 'page');
     expect(response.status).toBe(200);
     expect(response.body.preview).toEqual({ ...NOT_FOUND_PREVIEW, reason: 'You cannot undo this change' });
   });
@@ -502,6 +504,11 @@ describe('a rollback of a message', () => {
       const id = await change({ ...row, previousValues: row.operation === 'rollback' ? { isActive: true } : null });
       await expectRefused(member, id, 'page');
       await expectRefused(admin, id, 'drive');
+      for (const [who, context] of [[member, 'page'], [admin, 'drive']] as const) {
+        const { body } = await detail(who, id, context);
+        expect(body.preview).toEqual({ ...NOT_FOUND_PREVIEW, reason: 'You cannot undo this change' });
+        expect(JSON.stringify(body)).not.toContain('marker-text');
+      }
       expect(await activeNow()).toBe(false);
       await expectApplied(editor, id, 'page');
       expect(await activeNow()).toBe(true);
