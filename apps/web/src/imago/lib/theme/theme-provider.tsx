@@ -40,7 +40,7 @@ export type ThemeProviderProps = {
 
 /**
  * Request-scoped theme state: seeded from the request cookie, so server HTML
- * and the first client render agree. A switch writes classic's cookie and
+ * and the first client render agree. A switch writes the shared cookie and
  * next-themes storage, sets <html data-theme> in place (crossfaded by a view
  * transition), and reaches other imago tabs through a BroadcastChannel.
  */
@@ -57,7 +57,7 @@ export function ThemeProvider({
     const next = createThemeController({
       // What the page shows now: the server rendered it from the cookie.
       initial: parseThemePreference(document.documentElement.dataset.theme),
-      // Classic's syncThemeToCookie reads the same build-time variable.
+      // syncThemeToCookie reads the same build-time variable.
       domain: process.env.NEXT_PUBLIC_COOKIE_DOMAIN,
       apply: (chosen) => {
         applyTheme(document.documentElement, chosen);
@@ -72,7 +72,7 @@ export function ThemeProvider({
         document.cookie = cookie;
       },
       readCookies: () => document.cookie,
-      // Same origin as classic, whose next-themes reads this key.
+      // The signed-out pages' next-themes reads this key.
       writeStorage: (chosen) => {
         try {
           localStorage.setItem(THEME_STORAGE_KEY, chosen);
@@ -91,7 +91,7 @@ export function ThemeProvider({
     });
     const sync = () => next.sync();
     // A hidden, frozen or back/forward-cached tab misses announcements and
-    // never hears classic; it catches up from the cookie when shown again.
+    // never hears the signed-out pages; it catches up from the cookie when shown again.
     const syncWhenVisible = () => {
       if (document.visibilityState === 'visible') sync();
     };

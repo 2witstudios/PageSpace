@@ -36,7 +36,7 @@ export interface AssistantSpendDrive {
 /**
  * The drive a message to the global assistant spends in from here, as the server resolves it for the message itself:
  * a channel counts as its drive, and a drive the assistant is kept out of as none.
- * `socket` is the caller's own connection: classic and Imago each keep theirs, and only that one hears a change made in
+ * `socket` is the caller's own connection: only that one hears a change made in
  * another window.
  */
 export function useAssistantSpendDrive(contextRef: ContextRef | null, socket: Pick<Socket, 'on' | 'off'> | null): AssistantSpendDrive {

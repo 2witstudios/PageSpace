@@ -15,7 +15,7 @@ type PushAction = { readonly notification?: { readonly data?: Record<string, unk
 /**
  * Classic's PushActionHandler for Imago: a tap on a push marks its notification read (and
  * refetches the bell's count, which the app badge follows), then opens the Imago screen for it
- * (resolvePushDestination) instead of classic's /dashboard route. It needs no viewer, so the
+ * (resolvePushDestination). It needs no viewer, so the
  * not-found page mounts it too. The native tap is held until something listens.
  */
 export function PushTapHandler() {

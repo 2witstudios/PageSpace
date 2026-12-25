@@ -1,15 +1,14 @@
 /**
- * Classic's bindings for the shared level controls (`@pagespace/lib/env-bridge/access-level-row`):
+ * Bindings for the shared level controls (`@pagespace/lib/env-bridge/access-level-row`):
  * how a row reports, where the drive's agent pages come from, and the one
- * line a computer's row shows — "Connected · Ask me" (LEN-11). Imago binds
- * the same controls its own way; the controls themselves are written once.
+ * line a computer's row shows — "Connected · Ask me" (LEN-11).
  */
 import { toast } from 'sonner';
 import { ACCESS_LEVEL_LABELS, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import type { RowMessage } from '@pagespace/lib/env-bridge/access-level-row';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
-/** A row's report from the shared controls, shown as Classic shows everything else. */
+/** A row's report from the shared controls, shown as a toast. */
 export function reportRowMessage(message: RowMessage): void {
   const options = message.detail === undefined ? undefined : { description: message.detail };
   if (message.kind === 'error') toast.error(message.text, options);

@@ -95,7 +95,7 @@ resolver hands any unrecognised URL on the claimed host to the browser rather th
 which limits the blast radius but is not a licence to claim loosely.
 
 Imago mounts its own `DeepLinkHandler` (`apps/web/src/imago/lib/native/deep-links/`), which is the one
-that runs when the app opens signed in. The invite and magic-link pages are classic's (another root layout), so it
+that runs when the app opens signed in. The invite and magic-link pages have another root layout, so it
 gets there with a page load. That load stays in the WebView only because `allowNavigation` lists
 `pagespace.ai`: without it, Capacitor's `WKNavigationDelegate` cancels anything outside
 `server.url`'s `/imago` prefix and opens system Safari, blanking the WebView.

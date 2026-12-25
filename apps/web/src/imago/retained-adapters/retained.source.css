@@ -1389,6 +1389,7 @@ body.keyboard-open {
 @source "../../lib/account/post-deletion-destination.ts";
 @source "../../lib/agent-accounts/agent-accounts-config.ts";
 @source "../../lib/agents/agent-selection.ts";
+@source "../../lib/agents/builtin-agent-pointers.ts";
 @source "../../lib/ai/core/ai-providers-config.ts";
 @source "../../lib/ai/core/azure-openai-config.ts";
 @source "../../lib/ai/core/browser-session-id.ts";
@@ -1490,6 +1491,8 @@ body.keyboard-open {
 @source "../../lib/billing/billing-visibility.ts";
 @source "../../lib/billing/index.ts";
 @source "../../lib/canvas/file-view-links.ts";
+@source "../../lib/canvas/still-published-notice.ts";
+@source "../../lib/canvas/still-published.ts";
 @source "../../lib/capacitor-bridge.ts";
 @source "../../lib/commands/command-chip-model.ts";
 @source "../../lib/commands/command-form-core.ts";
@@ -1585,6 +1588,8 @@ body.keyboard-open {
 @source "../../lib/voice/mic-errors.ts";
 @source "../../lib/wakeups/wakeup-display.ts";
 @source "../../lib/wakeups/wakeup-shared.ts";
+@source "../../lib/workflows/core/run-definition.ts";
+@source "../../lib/workflows/core/step-plan.ts";
 @source "../../lib/workflows/cron-utils.ts";
 @source "../../middleware/security-headers.ts";
 @source "../../services/api/task-ordering.ts";

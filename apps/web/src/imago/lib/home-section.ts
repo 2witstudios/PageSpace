@@ -5,7 +5,7 @@ import { keepSignInMarker } from '@/imago/lib/auth/sign-in-marker';
 import { homeSectionPath, type HomeSection, type SearchParams } from './home-section-path';
 
 /**
- * Sends an old /account/<section> link (a bookmark, a retained classic /dashboard/<section> link)
+ * Sends an old /account/<section> link (a bookmark, a retained screen's /dashboard/<section> link)
  * on to that section in All drives with its query. With no Home drive
  * yet it goes to the root, which knows where such a viewer belongs.
  */
