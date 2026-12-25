@@ -12,7 +12,6 @@ import type { DriveSummary } from '../drives/drives';
 import { useDriveSwitcher } from '../drives/use-drive-switcher';
 import { useNotificationCount } from '../rail/notification-count';
 import type { Stage } from '../stage/stage';
-import { useBackCloses } from './use-back-closes';
 import { followedPath } from '../shell/followed-path';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { scopeDriveOf } from '../drives/section-scope';
@@ -108,9 +107,6 @@ function DrawerPanel({ stage, driveId, drive, list, onFollow, onChatPick, open, 
   const switcher = useDriveSwitcher();
   const settingsMenu = useDisclosure();
   const panel = useRef<HTMLDivElement>(null);
-  // Mounted while open and while it slides away: a Back in either only closes it, so it cannot
-  // cancel the place a row was just tapped for.
-  useBackCloses(close);
 
   // Recent is picked once per opening, so nothing moves under a finger. The server is asked again
   // meanwhile: an item it no longer lists goes, and a new order waits for the next opening.
