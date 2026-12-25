@@ -1,0 +1,1 @@
+- **Your chats stay listed when a background check fails.** The list of chats no longer turns into "Could not load chats" when only the check for your agents failed.
