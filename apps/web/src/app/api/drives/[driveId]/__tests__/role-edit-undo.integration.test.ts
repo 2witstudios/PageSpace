@@ -56,8 +56,8 @@ async function role(values: Partial<typeof driveRoles.$inferInsert> = {}): Promi
   await db.insert(driveRoles).values({ id, driveId, name: id, permissions: { [pageId]: VIEW }, updatedAt: new Date(), ...values });
   return id;
 }
-async function create(): Promise<string> {
-  const response = await createRole(request('POST', { name: 'Readers', permissions: { [pageId]: VIEW }, driveWidePermissions: EDIT }), { params: Promise.resolve({ driveId }) });
+async function create(more: object = {}): Promise<string> {
+  const response = await createRole(request('POST', { ...more, name: 'Readers', permissions: { [pageId]: VIEW }, driveWidePermissions: EDIT }), { params: Promise.resolve({ driveId }) });
   return (await response.json()).role.id;
 }
 const roleNow = async (roleId: string) =>
@@ -115,6 +115,25 @@ describe('undoing a change that the role route logged', () => {
     expect(await roleNow(roleId)).toBeUndefined();
     expect((await undo(await logged(roleId, 'rollback'))).status).toBe(200);
     expect(await roleNow(roleId)).toMatchObject({ name: 'Readers', driveWide: EDIT, permissions: { [pageId]: VIEW } });
+  });
+
+  it("should bring a role's name, description, colour, default and position back after its deletion, and after its creation is redone", async () => {
+    await role({ position: 3 });
+    const look = { description: 'Reads along', color: 'blue', isDefault: true };
+    const roleId = await create(look);
+    const row = async () => (await db
+      .select({ name: driveRoles.name, description: driveRoles.description, color: driveRoles.color, isDefault: driveRoles.isDefault, position: driveRoles.position })
+      .from(driveRoles).where(eq(driveRoles.id, roleId)))[0];
+    const whole = { name: 'Readers', ...look, position: 4 };
+    const creation = await logged(roleId, 'create');
+    expect((await db.select({ values: activityLogs.newValues }).from(activityLogs).where(eq(activityLogs.id, creation)))[0].values).toMatchObject(whole);
+    expect((await undo(creation)).status).toBe(200);
+    expect(await row()).toBeUndefined();
+    expect((await undo(await logged(roleId, 'rollback'))).status).toBe(200);
+    expect(await row()).toEqual(whole);
+    expect((await deleteRole(request('DELETE'), onRole(roleId))).status).toBe(200);
+    expect((await undo(await logged(roleId, 'delete'))).status).toBe(200);
+    expect(await row()).toEqual(whole);
   });
 
   it('should restore only the name when only that changed, and a redo should too', async () => {

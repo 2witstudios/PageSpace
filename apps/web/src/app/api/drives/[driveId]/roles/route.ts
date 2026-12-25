@@ -119,6 +119,13 @@ export async function POST(
       roleId: newRole.id,
       roleName: newRole.name,
       driveId,
+      fields: {
+        name: newRole.name,
+        description: newRole.description,
+        color: newRole.color,
+        isDefault: newRole.isDefault,
+        position: newRole.position,
+      },
       permissions: newRole.permissions,
       driveWidePermissions: driveWidePermissions ?? null,
     }, actorInfo);
