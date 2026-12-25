@@ -117,7 +117,7 @@ export const pagesReadDetailsHandler: CommandHandler = async (ctx, intent) => {
   } else {
     const page = result.value;
     ctx.stdout.write(`${page.type}  ${page.id}  ${page.title ?? '(untitled)'}\n`);
-    ctx.stdout.write(`Children: ${page.children.length}, Messages: ${page.messages.length}\n`);
+    ctx.stdout.write(`Children: ${page.children.length}\n`);
   }
   return EXIT_SUCCESS;
 };

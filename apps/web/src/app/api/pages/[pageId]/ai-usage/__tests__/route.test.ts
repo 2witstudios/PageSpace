@@ -47,7 +47,11 @@ vi.mock('@pagespace/db/db', () => ({
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn(),
   desc: vi.fn(),
+  inArray: vi.fn(),
 }));
+vi.mock('@pagespace/db/schema/conversations', () => ({ conversations: {} }));
+// Who may open a conversation is covered in conversation-access.integration.test.ts.
+vi.mock('@pagespace/lib/permissions/conversation-access', () => ({ canAccessConversation: async () => true }));
 vi.mock('@pagespace/db/schema/core', () => ({
   pages: { id: 'id' },
 }));
@@ -178,6 +182,10 @@ function setupSelectChain(pageResult: unknown[], logResult: unknown[]) {
         if (callCount === 1) {
           // pages query - returns array directly
           return Promise.resolve(pageResult);
+        }
+        if (callCount === 3) {
+          // the conversations the logs name
+          return Promise.resolve([{ id: 'conv_1' }]);
         }
         // ai usage logs query - has orderBy
         return {

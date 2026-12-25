@@ -1,6 +1,7 @@
 import Link from '@/imago/routing/link';
 import type { ReactNode } from 'react';
 import { renderPaneHeader } from '../pane/pane-header';
+import { ListBody } from '../list-pane/list-body';
 import { listBodyClassFor, listPaneClass, type PaneVariant } from '../list-pane/list-pane-class';
 import { cn } from '../../cn';
 
@@ -39,7 +40,7 @@ export function renderToolPane({ title, label, actions, close, scope = null, var
   return (
     <section className={listPaneClass(variant)} aria-label={label ?? title}>
       {renderPaneHeader({ title, scope, leading, drawer, actions: <>{actions}{drawer ? null : close}{trailing}</> })}
-      <div className={listBodyClassFor(variant)}>{children}</div>
+      <ListBody className={listBodyClassFor(variant)}>{children}</ListBody>
     </section>
   );
 }

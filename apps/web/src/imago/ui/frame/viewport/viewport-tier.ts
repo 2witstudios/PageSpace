@@ -4,8 +4,7 @@
  * - `desktop` (1280 and up): the frame as it is, Imago docked at 360px.
  * - `overlay` (1024 to 1279): the pane stays docked at 236px; Imago never docks and opens as a
  *   340px sheet over the page.
- * - `narrow` (600 to 1023): the same, with the pane shrunk to leave the middle room. A rail item
- *   always shows its section's list, and its own tile hides it again.
+ * - `narrow` (600 to 1023): the same, with the pane shrunk to leave the middle room.
  * - `phone` (under 600): one column to the bottom edge; the spine and the section's list live in a
  *   left drawer that each screen's head opens.
  */

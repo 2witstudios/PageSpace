@@ -21,12 +21,23 @@ describe('formatToolName', () => {
     expect(formatToolName('some_new_tool')).toBe('Some New Tool');
   });
 
+  it('should spell GitHub and PR the way people do', () => {
+    expect(formatToolName('gh_pr_view')).toBe('GitHub PR View');
+  });
+
   it('should not invent a label for the empty string', () => {
     expect(formatToolName('')).toBe('');
   });
 });
 
 describe('describeToolCall', () => {
+  it('should name the file, command or address a call acts on, trimming the last two', () => {
+    const long = 'x'.repeat(50);
+    expect(describeToolCall('writeFile', { path: long })).toBe(`Write File: ${long}`);
+    expect(describeToolCall('bash', { command: long }, 'Run')).toBe(`Run: ${'x'.repeat(30)}...`);
+    expect(describeToolCall('web_fetch', { url: long })).toBe(`Fetch Page: ${'x'.repeat(30)}...`);
+  });
+
   it('should name what the call is acting on', () => {
     expect(describeToolCall('read_page', { title: 'Roadmap' })).toBe('Read Page: Roadmap');
   });

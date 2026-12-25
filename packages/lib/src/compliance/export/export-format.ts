@@ -34,8 +34,11 @@ import type { AllUserData, ExportWithheld, ExportWithheldCategory } from './gdpr
  * 1.4.0 adds `profile.accountType` (native and portable) and
  * `agent-identity.json` with its `agentIdentity` portable property (ADR 0008).
  * Additive like 1.1.0: every 1.3.0 file and field is unchanged.
+ *
+ * 1.5.0: pages, sheets and tags are those of the pages the subject can open. `listTitle` (tasks) and `message`
+ * (notifications) can be null, for an entry on a page the subject cannot open. The files are the same.
  */
-export const EXPORT_SCHEMA_VERSION = '1.4.0';
+export const EXPORT_SCHEMA_VERSION = '1.5.0';
 
 export type ExportFormat = 'native' | 'portable';
 
@@ -107,7 +110,7 @@ export function buildNativeExportFiles(data: AllUserData): ExportFile[] {
   const files: ExportFile[] = [
     { name: 'profile.json', description: 'User account profile', recordCount: 1, data: data.profile },
     { name: 'drives.json', description: 'Drives owned or joined', recordCount: data.drives.length, data: data.drives },
-    { name: 'pages.json', description: 'Pages across your drives', recordCount: data.pages.length, data: data.pages },
+    { name: 'pages.json', description: 'Pages you can open in your drives', recordCount: data.pages.length, data: data.pages },
     { name: 'messages.json', description: 'Chat, channel, conversation and direct messages', recordCount: data.messages.length, data: data.messages },
     { name: 'files-metadata.json', description: 'Uploaded file metadata', recordCount: data.files.length, data: data.files },
     { name: 'activity.json', description: 'Activity / audit trail entries', recordCount: data.activity.length, data: data.activity },
@@ -115,7 +118,7 @@ export function buildNativeExportFiles(data: AllUserData): ExportFile[] {
     { name: 'api-metrics.json', description: 'API request metrics associated with your account', recordCount: data.apiMetrics.length, data: data.apiMetrics },
     { name: 'error-logs.json', description: 'Error log entries associated with your account', recordCount: data.errorLogs.length, data: data.errorLogs },
     { name: 'ai-usage.json', description: 'AI usage records', recordCount: data.aiUsage.length, data: data.aiUsage },
-    { name: 'tasks.json', description: 'Task lists and items', recordCount: data.tasks.length, data: data.tasks },
+    { name: 'tasks.json', description: 'Your task lists and the tasks in them you can open', recordCount: data.tasks.length, data: data.tasks },
     { name: 'sessions.json', description: 'Authentication sessions', recordCount: data.sessions.length, data: data.sessions },
     { name: 'notifications.json', description: 'Notifications', recordCount: data.notifications.length, data: data.notifications },
     { name: 'display-preferences.json', description: 'Display preferences', recordCount: data.displayPreferences.length, data: data.displayPreferences },
@@ -127,7 +130,7 @@ export function buildNativeExportFiles(data: AllUserData): ExportFile[] {
     // the subject's work into these two tables. They are first-class
     // categories, not an appendix: the shells' scrollback and the streams'
     // checkpointed `parts` are content nothing else in this bundle carries.
-    { name: 'sheets.json', description: 'Your spreadsheets — every tab, with each cell as you wrote it and as it evaluated', recordCount: data.sheets.length, data: data.sheets },
+    { name: 'sheets.json', description: 'Spreadsheets you can open in your drives — every tab, with each cell as written and as it evaluated', recordCount: data.sheets.length, data: data.sheets },
     { name: 'agent-workspaces.json', description: 'Agent workspaces (working contexts) and the shells you opened in them', recordCount: data.agentWorkspaces.length, data: data.agentWorkspaces },
     { name: 'agent-identity.json', description: 'If this is an AI agent account: its owner, when it was claimed, its self-reported source, last sign-in and revocation (secrets are never included)', recordCount: data.agentIdentity.length, data: data.agentIdentity },
     { name: 'agent-accounts.json', description: 'Agent accounts you own (names, sites, status — never the keys themselves) and the approvals, bindings and delegations you gave', recordCount: data.agentAccounts.accounts.length, data: data.agentAccounts },
@@ -149,7 +152,7 @@ export function buildNativeExportFiles(data: AllUserData): ExportFile[] {
     // The subject's own acts of classification. For an anchored tag the row
     // carries the quoted text they selected, which nothing else in the bundle
     // holds.
-    { name: 'content-tags.json', description: 'Tags you applied to pages, passages, sheet cells and messages, with the text each one was anchored to', recordCount: data.contentTags.length, data: data.contentTags },
+    { name: 'content-tags.json', description: 'Tags you applied to pages you can open, and to passages, sheet cells and messages in them, with the text each one was anchored to', recordCount: data.contentTags.length, data: data.contentTags },
     // Spec X-2: the subject's org life and their own money. The org categories
     // carry the subject's OWN rows only — their memberships, their seat
     // allowance, their departures and requests, the orgs they own; the org's

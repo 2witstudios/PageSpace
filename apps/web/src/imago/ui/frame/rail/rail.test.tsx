@@ -208,20 +208,19 @@ describe('Rail', () => {
   test('the active item with its list showing', () => {
     const { container } = railAt('/drive-1/files/page-1');
     const files = control(container, 'Pages');
-    const expand = vi.spyOn(transactions, 'expandSection');
-    // jsdom has no app router: stop Next's Link at the anchor. Link still
-    // calls the rail's onClick first, so a reopen handler would still run.
-    const clicks = vi.fn((event: Event) => event.preventDefault());
-    files.addEventListener('click', clicks);
+    const followed = vi.fn((event: Event) => { if (!event.defaultPrevented) event.preventDefault(); return event; });
+    const expanded = files.getAttribute('aria-expanded');
+    let left = false;
+    const seen = (event: Event) => { left = !event.defaultPrevented; followed(event); };
+    window.addEventListener('click', seen);
     act(() => files.click());
-    const reopened = expand.mock.calls.length;
-    expand.mockRestore();
+    window.removeEventListener('click', seen);
 
     assert({
       given: 'the files tree visible beside a page, and the active Pages clicked',
-      should: 'leave it to the link: no reopen transaction and the store untouched',
-      actual: [clicks.mock.calls.length, reopened, getUiState().resources.collapsedSections],
-      expected: [1, 0, []],
+      should: 'hide the list and leave the page open',
+      actual: [expanded, left, getUiState().resources.collapsedSections],
+      expected: ['true', false, ['files']],
     });
   });
 
@@ -250,7 +249,7 @@ describe('Rail', () => {
 
     assert({
       given: 'files and tasks both collapsed, on a files page, and Tasks clicked',
-      should: 'navigate as a link and leave both sections collapsed',
+      should: 'leave the click to the link and leave both sections collapsed',
       actual: [navigated.mock.calls.length, getUiState().resources.collapsedSections],
       expected: [1, ['files', 'tasks']],
     });

@@ -3,6 +3,7 @@ import '@/imago/retained/test/setup';
 import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useState, useCallback } from 'react';
+import { computeToolRunStatus } from '@/imago/retained/components/ai/shared/chat/tool-calls/tool-significance';
 import { useToolRun } from '@/imago/retained/components/ai/shared/chat/tool-calls/useToolRun';
 import type { ProcessedToolPart } from '@/imago/retained/components/ai/shared/chat/message-types';
 
@@ -108,5 +109,22 @@ describe('useToolRun', () => {
     expect(result.current.isSolo).toBe(false);
     expect(result.current.soloToolName).toBe('bash');
     expect(result.current.status).toBe('complete');
+  });
+});
+
+describe('computeToolRunStatus', () => {
+  const ran = (output: unknown): ProcessedToolPart => ({ ...part({ toolCallId: 'x', toolName: 'bash' }), output });
+
+  it.each([
+    ['a command that exited with an error', { success: true, exitCode: 1 }],
+    ['a refusal', { success: false, error: 'No' }],
+    ['a refusal by execute_tool', { error: 'No such tool' }],
+    ['a failure stored as text', JSON.stringify({ success: false })],
+  ])('given %s among calls that worked, should be an error', (_label, output) => {
+    expect(computeToolRunStatus([ran({ success: true, exitCode: 0 }), ran(output)])).toBe('error');
+  });
+
+  it('given calls that all worked, should be complete', () => {
+    expect(computeToolRunStatus([ran({ success: true, exitCode: 0 }), ran('plain text'), ran(undefined)])).toBe('complete');
   });
 });

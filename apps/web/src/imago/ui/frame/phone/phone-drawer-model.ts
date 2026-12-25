@@ -1,5 +1,6 @@
 import type { IconName } from '../../components/icon/icon-names';
-import { activeRailItem, moreItems, railHref, railItems, secondaryItems, sectionCounts, settingsItem, unreadName } from '../rail/rail-items';
+import { activeRailItem, driveHomeHref, moreItems, railHref, railItems, secondaryItems, sectionCounts, settingsItem, unreadName } from '../rail/rail-items';
+import { withChatsList } from '../drives/section-scope';
 import { stageFor, type Section, type Stage } from '../stage/stage';
 
 /** The drawer's section rows: the spine's sections, then Calendar and Console. */
@@ -19,8 +20,10 @@ export type DrawerRow = {
   readonly count: number;
   /** The accessible name: "Messages, 8 unread" when there are any. */
   readonly name: string;
-  /** Its list is the one under the rows. */
+  /** The URL is in this section, so its list is the one under the rows. */
   readonly selected: boolean;
+  /** Chat only: the list of chats, behind its own button; the row itself opens the chat. */
+  readonly history?: { readonly href: string; readonly current: boolean };
 };
 
 /** What each section counts, from apps/web's /api/sidebar/badges body; Home and Console count nothing. */
@@ -29,56 +32,45 @@ export type DrawerCounts = Readonly<Partial<Record<DrawerSection, number>>>;
 export const drawerCounts: (badges: unknown) => DrawerCounts = sectionCounts;
 
 /**
- * The section the drawer opens on: the URL's. DMs are Messages'; the account, the
- * notifications, Drive settings and the housekeeping tools have no row, so Home stands in.
+ * The section the URL is in; DMs are Messages'. Null on the account, the notifications, Drive
+ * settings and the housekeeping tools, which have no row.
  */
-export const drawerSectionFor = (stage: Stage): DrawerSection => {
+export const drawerSectionFor = (stage: Stage): DrawerSection | null => {
   const id = activeRailItem(stage);
-  return id !== null && isDrawerSection(id) ? id : 'chat';
+  return id !== null && isDrawerSection(id) ? id : null;
 };
 
 /**
  * The spine laid sideways: `railItems` then `secondaryItems`, as data, each with its count and
- * whether its list is the one shown.
+ * whether the URL is in it. A row is a link, like the rail's tile: the middle follows the tap.
  */
-export const drawerRows = (driveId: string | null, selected: DrawerSection, counts: DrawerCounts, stage?: Stage): readonly DrawerRow[] =>
+export const drawerRows = (driveId: string | null, selected: DrawerSection | null, counts: DrawerCounts, stage?: Stage): readonly DrawerRow[] =>
   [...railItems(driveId), ...secondaryItems(driveId)].flatMap((entry): DrawerRow[] => {
     if (!isDrawerSection(entry.id)) return [];
     const count = counts[entry.id] ?? 0;
+    const href = stage === undefined ? entry.href : railHref(entry.href, stage, entry.id);
     return [
       {
         id: entry.id,
         icon: entry.icon,
         label: entry.label,
-        href: stage === undefined ? entry.href : railHref(entry.href, stage, entry.id),
+        href,
         count,
         name: unreadName(entry.label, count),
         selected: entry.id === selected,
+        ...(entry.id === 'chat' && href !== null ? { history: { href: withChatsList(href), current: stage?.chats === true } } : {}),
       },
     ];
   });
 
-/** What a tap on a section row does. */
-export type DrawerTap =
-  /** Another section: its list swaps in under the rows; the URL and the drawer stay. */
-  | { readonly kind: 'select'; readonly section: DrawerSection }
-  /** The selected section again: its landing route opens and the drawer closes. */
-  | { readonly kind: 'navigate'; readonly href: string }
-  /** No drive to link into: the row is disabled. */
-  | { readonly kind: 'none' };
-
-export const drawerTap = (row: DrawerRow): DrawerTap =>
-  row.href === null ? { kind: 'none' } : row.selected ? { kind: 'navigate', href: row.href } : { kind: 'select', section: row.id };
-
 /**
- * The list under the rows is the section's left pane. The URL's own section keeps the route's
- * stage, so its open page or conversation stays marked; another section shows as its row's
- * landing route does, in the drawer's drive.
+ * The stage whose left pane is the list under the rows: the route's own, so what is open stays
+ * marked. A stage with no row lists the drive's recent chats.
  */
-export const drawerStageFor = (stage: Stage, section: DrawerSection, driveId: string | null): Stage => {
-  if (stage.section === section) return stage;
-  const landing = [...railItems(driveId), ...secondaryItems(driveId)].find((entry) => entry.id === section)?.href ?? null;
-  return landing === null ? { driveId, section, list: 'list', object: null } : stageFor(railHref(landing, stage, section) ?? landing);
+export const drawerListStage = (stage: Stage, driveId: string | null): Stage => {
+  if (drawerSectionFor(stage) !== null) return stage;
+  const landing = railHref(driveHomeHref(driveId), stage, 'chat');
+  return landing === null ? { driveId, section: 'chat', list: 'list', object: null } : stageFor(landing);
 };
 
 /** Behind the footer's Drive settings: the settings, then the housekeeping tools the bar used to hide in More. */

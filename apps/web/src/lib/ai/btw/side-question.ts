@@ -1,4 +1,5 @@
 import { streamText, type LanguageModel, type StepResult, type ToolSet } from 'ai';
+import { withoutStoredDiff } from '@/lib/ai/core/sandbox-file-output';
 
 const MAX_SNAPSHOT_CHARS = 24_000;
 const MAX_MESSAGE_CHARS = 4_000;
@@ -23,10 +24,29 @@ function boundedJson(value: unknown, maxChars: number): string {
   return serialized.length > maxChars ? `${serialized.slice(0, maxChars)}…` : serialized;
 }
 
+/** Rows hold their results as a JSON string in a jsonb column; some callers pass the array itself. */
+function parsedResults(results: unknown): unknown {
+  if (typeof results !== 'string') return results;
+  try {
+    return JSON.parse(results);
+  } catch {
+    return results;
+  }
+}
+
+/** Stored results as the side question's model may read them: without the line diffs kept for the cards. */
+function resultsForModel(stored: unknown): unknown {
+  const results = parsedResults(stored);
+  if (!Array.isArray(results)) return results;
+  return results.map((result) =>
+    typeof result === 'object' && result !== null && 'output' in result ? { ...result, output: withoutStoredDiff(result.output) } : result,
+  );
+}
+
 function formatSnapshotMessage(message: SnapshotMessage): string {
   const content = message.content.slice(0, MAX_MESSAGE_CHARS);
   const hasResults = message.toolResults !== undefined && message.toolResults !== null;
-  const results = hasResults ? `\ntool results: ${boundedJson(message.toolResults, MAX_TOOL_RESULT_CHARS)}` : '';
+  const results = hasResults ? `\ntool results: ${boundedJson(resultsForModel(message.toolResults), MAX_TOOL_RESULT_CHARS)}` : '';
   return `${message.role}: ${content}${results}`;
 }
 

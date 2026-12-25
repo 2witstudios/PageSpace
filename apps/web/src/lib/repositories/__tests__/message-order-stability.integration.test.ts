@@ -41,6 +41,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { pages } from '@pagespace/db/schema/core';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { factories } from '@pagespace/db/test/factories';
 import { messageRepository } from '@/lib/repositories/message-repository';
 
@@ -123,7 +124,7 @@ describe('message read ordering is total and stable', () => {
     if (!dbAvailable) throw new Error('DATABASE_URL must point at a migrated Postgres');
     const thread = await seedSameTickThread();
 
-    const rows = await messageRepository.getMessagesForPage(thread.pageId, thread.conversationId);
+    const rows = await messageRepository.getMessagesForPage(credentialActor(thread.ownerId, null), thread.pageId, thread.conversationId);
     expect(rows.map((r) => r.id)).toEqual(expectedAsc(thread.ids));
   });
 
@@ -143,7 +144,7 @@ describe('message read ordering is total and stable', () => {
       createdAt: thread.tick,
     });
 
-    const rows = await messageRepository.getMessagesForPage(thread.pageId, thread.conversationId);
+    const rows = await messageRepository.getMessagesForPage(credentialActor(thread.ownerId, null), thread.pageId, thread.conversationId);
     const byId = new Map(rows.map((r) => [r.id, r]));
     expect(byId.get(agentMessageId)?.userAccountType).toBe('agent');
     expect(byId.get(thread.ids[0])?.userAccountType).toBe('human');

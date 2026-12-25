@@ -213,6 +213,7 @@ describe('GET /api/ai/chat/messages', () => {
       await GET(request);
 
       expect(messageRepository.getMessagesForPage).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: mockUserId }),
         mockPageId,
         conversationId,
         false
@@ -225,6 +226,7 @@ describe('GET /api/ai/chat/messages', () => {
       await GET(request);
 
       expect(messageRepository.getMessagesForPage).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: mockUserId }),
         mockPageId,
         undefined,
         false
@@ -240,6 +242,7 @@ describe('GET /api/ai/chat/messages', () => {
       await GET(request);
 
       expect(messageRepository.getMessagesForPage).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: mockUserId }),
         mockPageId,
         undefined,
         true
@@ -252,6 +255,7 @@ describe('GET /api/ai/chat/messages', () => {
       await GET(request);
 
       expect(messageRepository.getMessagesForPage).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: mockUserId }),
         mockPageId,
         undefined,
         false

@@ -12,6 +12,9 @@ import { useSearchParams } from '@/imago/routing/navigation';
 import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
 import { dispatch, transactions } from '../../store/transactions';
 
+/** On a phone the Console's screen and the drawer over it each show the pane, on one shared store. */
+let mountedPanes = 0;
+
 /**
  * The Console's pane (C-Drive-Agents): classic's Agents sidebar reused as it is. The drive's
  * environments and its own-sandbox sessions sit side by side, each session expanding to its
@@ -23,14 +26,20 @@ import { dispatch, transactions } from '../../store/transactions';
 export function ConsolePane({ driveId, scope: scopeSwitch = null, allDrives = false, ...chrome }: ToolPaneProps & { readonly allDrives?: boolean }): ReactNode {
   // A pick here writes its URL from the store's drive scope. The route's AgentsSurface sets it
   // too, but a phone shows this pane as its screen without the route, so the pane sets it itself.
-  // Listing every drive, a pick has no drive of its own to write: it goes to this Console's route,
-  // wherever the pane is shown (the phone drawer can show it over any page).
+  // Listing every drive, a pick has no drive of its own to write: it goes to this Console's route.
   const scope = allDrives ? null : driveId;
   // As the shell reads it: the open session rides the query (consoleStage).
   const sessionOpen = parseAgentSelection(useSearchParams()?.toString() ?? '').sessionId !== null;
   useEffect(() => {
-    useAgentSurfaceStore.setState({ driveId: scope, consolePath: `/${encodeURIComponent(driveId)}/agents` });
-    return () => useAgentSurfaceStore.setState({ consolePath: null });
+    const consolePath = `/${encodeURIComponent(driveId)}/agents`;
+    const current = useAgentSurfaceStore.getState();
+    // Writing what is already there would still notify the other pane, which reads it as a pick.
+    if (current.driveId !== scope || current.consolePath !== consolePath) useAgentSurfaceStore.setState({ driveId: scope, consolePath });
+    mountedPanes += 1;
+    return () => {
+      mountedPanes -= 1;
+      if (mountedPanes === 0) useAgentSurfaceStore.setState({ consolePath: null });
+    };
   }, [scope, driveId]);
   // Whether the click being handled selected a session. The store also changes from the address and
   // the pane grid, so only a selection made within a click here folds Imago off the session.

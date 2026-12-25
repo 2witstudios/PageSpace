@@ -82,7 +82,7 @@ export function layoutFor(
   const chatOverlay = !phone && columns.imago === 'overlay';
   const phoneAsking = phone && !missing && stage.object?.kind === 'page' && choices.phoneAsking;
   const phoneScreen = !phone ? null
-    : phoneAsking || (!missing && !list.object && stage.section === 'chat') ? 'chat'
+    : phoneAsking || (!missing && !list.object && stage.section === 'chat' && stage.chats !== true) ? 'chat'
       : list.object || list.list === 'closed' ? 'object' : 'list';
 
   const chatWidth = chatOverlay ? 'var(--spacing-chat-overlay)' : right;

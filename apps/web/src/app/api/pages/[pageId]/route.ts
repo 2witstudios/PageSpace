@@ -5,7 +5,7 @@ import { kickForPagePermissionRevocation } from '@pagespace/lib/permissions/revo
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { trackPageOperation } from '@pagespace/lib/monitoring/activity-tracker';
-import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, isMCPAuthResult, canPrincipalSharePage, canPrincipalViewPage, canPrincipalEditPage, canPrincipalDeletePage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, isMCPAuthResult, canPrincipalSharePage, canPrincipalViewPage, canPrincipalEditPage, canPrincipalDeletePage, getPrincipalBatchPagePermissions } from '@/lib/auth';
 import { jsonResponse } from '@pagespace/lib/utils/api-utils';
 import { pageService } from '@/services/api';
 import { db } from '@pagespace/db/db';
@@ -37,6 +37,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     // Scoped MCP tokens authorize with their OWN drive-membership role.
     const result = await pageService.getPage(pageId, actorFromAuth(auth), {
       authorizeView: (id) => canPrincipalViewPage(auth, id),
+      childPermissions: (ids) => getPrincipalBatchPagePermissions(auth, ids),
     });
 
     if (!result.success) {
@@ -123,6 +124,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ pageId
       skipPermissionCheck: isPrivateUpdate !== undefined && Object.keys(contentUpdates).length === 0,
       // Scoped MCP tokens authorize with their OWN drive-membership role.
       authorizeEdit: (id) => canPrincipalEditPage(auth, id),
+      childPermissions: (ids) => getPrincipalBatchPagePermissions(auth, ids),
     });
 
     if (!result.success) {
