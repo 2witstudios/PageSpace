@@ -52,12 +52,11 @@ vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => 
 vi.mock('@/imago/retained/components/editors/RichEditor', async () => {
   const { useEffect } = await import('react');
   const editor = { isDestroyed: true, isFocused: false, on: () => {}, off: () => {} };
-  return {
-    default: ({ value, onEditorChange }: { value: string; onEditorChange?: (made: object) => void }) => {
-      useEffect(() => onEditorChange?.(editor), [onEditorChange]);
-      return <div data-text="">{value}</div>;
-    },
-  };
+  function Text({ value, onEditorChange }: { value: string; onEditorChange?: (made: object) => void }) {
+    useEffect(() => onEditorChange?.(editor), [onEditorChange]);
+    return <div data-text="">{value}</div>;
+  }
+  return { default: Text };
 });
 vi.mock('@/imago/retained/components/editors/MonacoEditor', () => ({ default: () => null }));
 vi.mock('@/imago/retained/components/layout/middle-content/content-header/PublishControls', () => ({ default: () => null }));
