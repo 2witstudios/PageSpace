@@ -827,6 +827,26 @@ describe('undo and redo keep the rules of the direct routes', () => {
     expect((await driveNow()).homePageId).toBe(home.id);
   });
 
+  it.each(undoAndRedo('trash', 'create', { updatedFields: ['isTrashed'], previousValues: { isTrashed: false }, newValues: { isTrashed: true } }))(
+    '%s of a trash should bring back only the pages that are still where the trash left them',
+    async (_kind, row) => {
+      const other = await factories.createDrive(owner.id);
+      const [above, folder] = [await factories.createPage(driveId, { type: 'FOLDER' }), await factories.createPage(driveId, { type: 'FOLDER' })];
+      for (const parentId of [null, above.id]) {
+        const page = await factories.createPage(driveId, { parentId, isTrashed: true, trashedAt: new Date() });
+        const movedUp = { originalParentId: page.id };
+        const stayed = await factories.createPage(driveId, { ...movedUp, parentId });
+        const moved = await factories.createPage(driveId, { ...movedUp, parentId: folder.id });
+        const elsewhere = await factories.createPage(other.id, { ...movedUp, parentId: null });
+        await expectApplied(owner, await change({ ...row, pageId: page.id, resourceId: page.id }), 'drive');
+        expect(await pageNow(page.id)).toMatchObject({ isTrashed: false, parentId });
+        expect((await pageNow(stayed.id)).parentId).toBe(page.id);
+        expect((await pageNow(moved.id)).parentId).toBe(folder.id);
+        expect(await pageNow(elsewhere.id)).toMatchObject({ driveId: other.id, parentId: null });
+      }
+    },
+  );
+
   it('given a move to another drive among several changes, should stop with the reason and keep every change', async () => {
     const before = await factories.createDrive(owner.id);
     const conversationId = createId();

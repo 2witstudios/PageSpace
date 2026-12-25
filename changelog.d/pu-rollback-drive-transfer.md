@@ -1,1 +1,2 @@
 - **Undoing a drive transfer works like the transfer itself.** The person getting the drive back must be an admin of it, or a member of the organization that owns it, and a personal drive's storage moves with it.
+- **Undoing a trash leaves pages where you have put them since.** Only the pages that are still where the trash left them go back under the restored page.
