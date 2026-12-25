@@ -1403,7 +1403,7 @@ io.on('connection', (socket: AuthSocket) => {
           contextId: conversations.contextId,
         })
         .from(conversations)
-        .where(eq(conversations.id, conversationId))
+        .where(and(eq(conversations.id, conversationId), eq(conversations.isActive, true)))
         .limit(1);
       return conversation !== undefined && (await canAccessConversation(actor, conversation)) ? conversation : null;
     };

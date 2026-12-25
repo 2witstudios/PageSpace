@@ -16,7 +16,7 @@ import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
+import { and, eq } from '@pagespace/db/operators';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { resolveBoundPlan } from '@/lib/ai/core/plan-binding';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -72,7 +72,7 @@ async function loadPlan(conversationId: string, actor: AccessActor) {
       contextId: conversations.contextId,
     })
     .from(conversations)
-    .where(eq(conversations.id, conversationId))
+    .where(and(eq(conversations.id, conversationId), eq(conversations.isActive, true)))
     .limit(1);
 
   // No row is not shared, so this denies non-owners — the module's own

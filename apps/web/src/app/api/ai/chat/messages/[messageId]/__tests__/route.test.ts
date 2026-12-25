@@ -35,7 +35,7 @@ vi.mock('@/lib/websocket/broadcast-triggered-by', () => ({
 // conversation-access-writes.integration.test.ts.
 vi.mock('@/lib/repositories/conversation-repository', () => ({
   conversationRepository: {
-    getConversation: vi.fn().mockResolvedValue({ userId: 'user_123', isShared: false, type: 'page', contextId: 'page_123' }),
+    getConversation: vi.fn().mockResolvedValue({ userId: 'user_123', isShared: false, isActive: true, type: 'page', contextId: 'page_123' }),
   },
 }));
 vi.mock('@pagespace/lib/permissions/actor-authentication', () => ({

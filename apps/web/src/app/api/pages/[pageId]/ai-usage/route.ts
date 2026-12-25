@@ -2,7 +2,7 @@ import { canPrincipalViewPage, getPrincipalAccessLevel } from '@/lib/auth/princi
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { db } from '@pagespace/db/db'
-import { eq, desc, inArray } from '@pagespace/db/operators'
+import { and, eq, desc, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { conversations } from '@pagespace/db/schema/conversations';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
@@ -114,7 +114,7 @@ export async function GET(
     const rows = conversationIds.length === 0 ? [] : await db
       .select({ id: conversations.id, userId: conversations.userId, isShared: conversations.isShared, type: conversations.type, contextId: conversations.contextId })
       .from(conversations)
-      .where(inArray(conversations.id, conversationIds));
+      .where(and(inArray(conversations.id, conversationIds), eq(conversations.isActive, true)));
     const actor = actorFromAuth(auth);
     // Shared conversations nearly always belong to this one page: ask about each page once.
     const pageAccess = new Map<string, Promise<boolean>>();

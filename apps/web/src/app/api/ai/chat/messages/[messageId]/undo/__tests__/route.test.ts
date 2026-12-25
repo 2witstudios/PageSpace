@@ -169,7 +169,7 @@ const createAiUndoPreview = (overrides: Partial<AiUndoPreview> = {}): AiUndoPrev
   pageId: mockPageId,
   // The conversation's own facts, which the route hands to the shared
   // predicate. Owned by the caller and private, i.e. the ordinary case.
-  conversationAccess: { userId: mockUserId, isShared: false, type: 'page', contextId: mockPageId },
+  conversationAccess: { userId: mockUserId, isShared: false, isActive: true, type: 'page', contextId: mockPageId },
   driveId: mockDriveId,
   source: 'page_chat',
   createdAt: new Date('2024-01-15'),
@@ -260,7 +260,7 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
       mockCanAccessConversation.mockResolvedValue(false);
       mockPreviewAiUndo.mockResolvedValue(createAiUndoPreview({
         // Another member's private thread on a page this caller can edit.
-        conversationAccess: { userId: 'someone_else', isShared: false, type: 'page', contextId: mockPageId },
+        conversationAccess: { userId: 'someone_else', isShared: false, isActive: true, type: 'page', contextId: mockPageId },
       }));
 
       const response = await GET(createGetRequest(), { params: mockParams });
@@ -314,7 +314,7 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
     it('404s a conversation that names no page, rather than 500ing', async () => {
       mockPreviewAiUndo.mockResolvedValue(createAiUndoPreview({
         pageId: null,
-        conversationAccess: { userId: mockUserId, isShared: false, type: 'drive', contextId: 'drv_1' },
+        conversationAccess: { userId: mockUserId, isShared: false, isActive: true, type: 'drive', contextId: 'drv_1' },
       }));
 
       const response = await GET(createGetRequest(), { params: mockParams });

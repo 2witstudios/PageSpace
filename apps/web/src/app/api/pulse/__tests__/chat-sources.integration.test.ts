@@ -44,9 +44,9 @@ import { POST as scheduled } from '../cron/route';
 
 const people: string[] = [];
 
-async function chat(agentId: string, ownerId: string, authorId: string, content: string, isShared: boolean, minutesAgo: number) {
+async function chat(agentId: string, ownerId: string, authorId: string, content: string, isShared: boolean, minutesAgo: number, isActive = true) {
   const id = createId();
-  await db.insert(conversations).values({ id, userId: ownerId, type: 'page', contextId: agentId, isShared, updatedAt: new Date() });
+  await db.insert(conversations).values({ id, userId: ownerId, type: 'page', contextId: agentId, isShared, isActive, updatedAt: new Date() });
   await db.insert(messages).values({ id: createId(), conversationId: id, userId: authorId, role: 'user', content, createdAt: new Date(Date.now() - minutesAgo * 60_000) });
 }
 
@@ -67,6 +67,8 @@ beforeEach(async () => {
   const agent = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Helper', content: '' });
   await chat(agent.id, ana.id, ana.id, 'ANA-SHARED', true, 60);
   await chat(agent.id, ben.id, ana.id, 'IN-BENS-CHAT', false, 50);
+  // Deleted, though its message is still there.
+  await chat(agent.id, ana.id, ana.id, 'ANA-DELETED', true, 45, false);
   // More of these than the query's limit, and newer: the limit covers only what the viewer may open.
   for (let i = 0; i < 16; i += 1) await chat(agent.id, ana.id, ana.id, 'ANA-PRIVATE', false, i + 1);
 });
@@ -87,6 +89,7 @@ describe('Pulse chat sources', () => {
     expect(state.prompt).toContain('ANA-SHARED');
     expect(state.prompt).toContain('IN-BENS-CHAT');
     expect(state.prompt).not.toContain('ANA-PRIVATE');
+    expect(state.prompt).not.toContain('ANA-DELETED');
   });
 
   it.each([['on demand', generate], ['on schedule', scheduled]])('%s, offers the next summary only those marked reusable', async (_name, run) => {
