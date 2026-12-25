@@ -52,6 +52,7 @@ describe('device-auth-helpers', () => {
       vi.mocked(validateOrCreateDeviceToken).mockResolvedValue({
         deviceToken: 'ps_dev_test123',
         deviceTokenRecordId: 'record-1',
+        deviceId: 'device-1',
         isNew: true,
       });
 
@@ -77,6 +78,7 @@ describe('device-auth-helpers', () => {
       vi.mocked(validateOrCreateDeviceToken).mockResolvedValue({
         deviceToken: 'ps_dev_test123',
         deviceTokenRecordId: 'record-1',
+        deviceId: 'device-1',
         isNew: true,
       });
 
