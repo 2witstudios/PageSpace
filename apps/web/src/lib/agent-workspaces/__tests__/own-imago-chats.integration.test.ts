@@ -187,6 +187,17 @@ describe.each(KINDS)('%s', { timeout: 20_000 }, (kind) => {
     expect(await holderOf(moved)).toBeNull();
   });
 
+  it('is refused by the write itself when the person left the drive after the route looked', async () => {
+    const workspaceId = await workspaceOf(world.host.id);
+    const [moved, born] = [await looseChat(pageOf(kind)), createId()];
+    // What the routes call once they have let the person in.
+    await leaveDrive();
+    expect(await claim(workspaceId, moved)).toBe('not_found');
+    await expect(create(workspaceId, pageOf(kind), born)).rejects.toBeInstanceOf(ConversationUnavailableError);
+    expect([await holderOf(moved), await holderOf(born)]).toEqual([null, null]);
+    expect(await rowOf(born)).toBeUndefined();
+  });
+
   it('may join a workspace of a drive Imago is kept out of, and do nothing there', async () => {
     await setting(kind === KINDS[1]);
     await storeImagoDriveChoice(db, world.person.id, world.drive.id, false);

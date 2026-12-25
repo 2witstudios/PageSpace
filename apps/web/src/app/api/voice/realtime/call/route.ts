@@ -48,7 +48,7 @@ import { loadVoiceBinding } from '@/lib/ai/realtime/binding-loader';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { refuseVoice, voiceCallAccess, type VoiceAccessRefusal } from '@/lib/ai/realtime/voice-access';
-import { voiceAccessDeps, voiceBindingDeps, voiceSpendDeps } from '@/lib/ai/realtime/voice-runtime-deps';
+import { voiceAccessDeps, voiceBindingDeps, voiceMayReplay, voiceSpendDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { resolveVoiceSpend, voiceContextRef } from '@/lib/ai/realtime/voice-spend';
 import { unplacedVoiceRefusal } from '@/lib/ai/realtime/voice-refusal';
 import { voiceLocationContextSchema } from '@pagespace/lib/realtime/voice-bridge-contract';
@@ -228,9 +228,11 @@ export async function POST(request: Request) {
     // POL-8 for the assistant: its replayed history carries no drive, so any org the person is in
     // may have content in it. As memory discovery reads such conversations, the history reaches the realtime model
     // only when every one of those orgs allows it; otherwise, or when that cannot be read, the call starts without it
-    // and says why.
-    const historyWithheld = (spend.kind === 'personal' || onOwnImago) && binding.seed.length > 0
-      && !(await memberDrivesReadableByModel(actor, use).then((drives) => drives.allReadable, () => false));
+    // and says why. In every chat, what its tool calls name has a say too, also a page of an org the person is not in.
+    const everyOrgAllows = async () => (spend.kind !== 'personal' && !onOwnImago)
+      || memberDrivesReadableByModel(actor, use).then((drives) => drives.allReadable, () => false);
+    const historyWithheld = binding.seed.length > 0
+      && !(conversationId !== undefined && (await everyOrgAllows()) && (await voiceMayReplay(conversationId)));
     const seed = historyWithheld ? [] : binding.seed;
 
     // The drive on screen is not the one an own Imago call spends in, so it was not judged above. When its org does not

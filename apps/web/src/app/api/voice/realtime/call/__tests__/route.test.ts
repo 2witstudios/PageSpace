@@ -45,10 +45,10 @@ vi.mock('@pagespace/lib/auth/broadcast-auth', () => ({
 }));
 vi.mock('@/lib/ai/realtime/call-handshake', () => ({ runCallHandshake: mockRunCallHandshake }));
 vi.mock('@/lib/ai/realtime/binding-loader', () => ({ loadVoiceBinding: mockLoadVoiceBinding }));
-const { mockCallAccess, mockBindingDeps } = vi.hoisted(() => ({ mockCallAccess: vi.fn(), mockBindingDeps: vi.fn() }));
+const { mockCallAccess, mockBindingDeps, mockMayReplay } = vi.hoisted(() => ({ mockCallAccess: vi.fn(), mockBindingDeps: vi.fn(), mockMayReplay: vi.fn() }));
 // A FACTORY, not a value: the binding deps take the caller's auth principal,
 // because the active-plan lookup behind them needs a principal-aware page check.
-vi.mock('@/lib/ai/realtime/voice-runtime-deps', () => ({ voiceAccessDeps: () => ({}), voiceBindingDeps: mockBindingDeps, voiceSpendDeps: () => ({}) }));
+vi.mock('@/lib/ai/realtime/voice-runtime-deps', () => ({ voiceAccessDeps: () => ({}), voiceBindingDeps: mockBindingDeps, voiceSpendDeps: () => ({}), voiceMayReplay: mockMayReplay }));
 const { mockCreateConversation, mockGetConversation, mockNewChatPage } = vi.hoisted(() => ({ mockCreateConversation: vi.fn(), mockGetConversation: vi.fn(), mockNewChatPage: vi.fn() }));
 vi.mock('@/lib/conversations/new-assistant-chat', () => ({ pageForNewAssistantChat: mockNewChatPage }));
 vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { createConversation: mockCreateConversation, getConversation: mockGetConversation } }));
@@ -102,6 +102,7 @@ describe('POST /api/voice/realtime/call', () => {
     mockGetConversation.mockResolvedValue(null);
     mockNewChatPage.mockResolvedValue(null);
     mockBindingDeps.mockReturnValue({});
+    mockMayReplay.mockResolvedValue(true);
     mockOrgModelRefusal.mockResolvedValue(null);
     mockOwnImagoHome.mockResolvedValue(null);
     mockMemberDrivesReadable.mockResolvedValue({ driveIds: [], allReadable: true });
@@ -581,6 +582,18 @@ describe('POST /api/voice/realtime/call', () => {
         expect(mockRunCallHandshake).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ seed: SEED }));
       });
     });
+
+    it.each([['personal', { kind: 'personal' }], ['drive', { kind: 'drive', driveId: 'drive-1' }]])(
+      'POL-8 (partial) a %s call starts without its history, and says so, when a page or drive it names is not for the voice model', async (_kind, spend) => {
+        mockResolveVoiceSpend.mockResolvedValue(spend);
+        mockLoadVoiceBinding.mockResolvedValue({ seed: [{ role: 'user', text: 'what did the plan say?' }], instructions: 'Speak.', tools: TOOLS });
+        mockMayReplay.mockResolvedValue(false);
+        const res = await POST(callRequest({ sdp: 'v=0 offer', conversationId: 'conv1' }));
+        expect(res.status).toBe(200);
+        expect(mockMayReplay).toHaveBeenCalledWith('conv1');
+        expect(mockRunCallHandshake).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ seed: [] }));
+        expect((await res.json()).historyWithheld).toMatch(/earlier messages/);
+      });
 
     describe('a call on the own Imago page, which spends in Home', () => {
       const SEED = [{ role: 'user', text: 'what did the plan say?' }];

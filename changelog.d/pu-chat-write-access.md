@@ -1,0 +1,1 @@
+- **Calls follow your organizations' model rules for what a chat already read.** A call starts without the earlier messages when one of the chat's steps read a page or workspace whose organization doesn't allow the voice model.

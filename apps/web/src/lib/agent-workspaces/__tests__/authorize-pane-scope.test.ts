@@ -21,6 +21,7 @@ const deps = (overrides: Partial<PaneScopeAuthorityDeps> = {}): PaneScopeAuthori
   findConversation: vi.fn(async () => null),
   findShellWorkspace: vi.fn(async () => null),
   canViewPage: vi.fn(async () => false),
+  canOpenWorkspace: vi.fn(async () => true),
   ...overrides,
 });
 
@@ -70,6 +71,16 @@ describe('terminal scopes', () => {
 });
 
 describe('chat scopes', () => {
+  it('REFUSES every chat when the caller may not open the workspace', async () => {
+    for (const workspaceId of [null, WORKSPACE]) {
+      const d = deps({ findConversation: vi.fn(async () => conversation({ userId: VIEWER, workspaceId })), canOpenWorkspace: vi.fn(async () => false) });
+      expect(
+        await authorizePaneScope({ viewer: credentialActor(VIEWER, null), workspaceId: WORKSPACE, scope: scopeOf('chat', 'mine') }, d),
+      ).toBe(false);
+      expect(d.canOpenWorkspace).toHaveBeenCalledWith(expect.objectContaining({ userId: VIEWER }), WORKSPACE);
+    }
+  });
+
   const conversation = (over: Partial<{ userId: string; isShared: boolean; type: string; contextId: string | null; workspaceId: string | null }>) => ({
     userId: 'someone-else',
     isShared: false,

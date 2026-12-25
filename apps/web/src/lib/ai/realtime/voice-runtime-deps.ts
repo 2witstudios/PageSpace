@@ -32,7 +32,8 @@ import { filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding';
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
-import { readMessageText } from '@/lib/ai/core/message-utils';
+import { convertGlobalAssistantMessageToUIMessage, readMessageText } from '@/lib/ai/core/message-utils';
+import { historyForModel } from '@/lib/ai/core/drive-model-reach';
 import { canPrincipalViewPage, type AuthResult } from '@/lib/auth';
 import { findBuiltinAgentOwner, findOwnImagoHomeDriveId, loadImagoAgentContext } from '@/lib/ai/core/imago-agent-context';
 import { filterAssistantTools } from '@/lib/ai/chat-pipeline/assistant-surface';
@@ -153,6 +154,23 @@ export const activeConversationGuard =
 
 /** The model a call runs, as the tools judge it: what its opening instructions may carry answers to it too (POL-8). */
 const voiceRun = () => ({ aiProvider: REALTIME_MODEL_VENDOR, aiModel: resolveRealtimeModel(process.env) });
+
+/**
+ * Whether a call may start with the earlier messages of this chat. They are replayed as text, which can repeat what a
+ * tool call read: when the voice model may not be shown one of the chat's calls, as a typed turn judges them, none is
+ * replayed. False when that cannot be read.
+ */
+export async function voiceMayReplay(conversationId: string): Promise<boolean> {
+  try {
+    const rows = await messageRepository.getMessagesByConversationId(conversationId);
+    return !(await historyForModel(await Promise.all(rows.map(convertGlobalAssistantMessageToUIMessage)), voiceRun())).withheld;
+  } catch (error) {
+    loggers.ai.warn('A call starts without earlier messages: their model rules could not be read', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return false;
+  }
+}
 
 /**
  * The live reads behind the call's system prompt.
