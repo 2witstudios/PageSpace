@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils';
 interface PatchResult {
   suspended?: Record<string, number>;
   restored?: Record<string, number>;
+  restoredWithoutRole?: number;
   blocked?: Record<string, number>;
 }
 
@@ -110,7 +111,7 @@ function PoliciesBody({ orgId, orgName, role, lapsed }: OrgSettingsContext) {
     setFloorDrives(null);
     try {
       const result = (await patchOrgPolicies(orgId, patch as Record<string, unknown>)) as PatchResult;
-      toast.success(policyChangeSummary({ suspended: result.suspended ?? {}, restored: result.restored ?? {}, blocked: result.blocked ?? {} }));
+      toast.success(policyChangeSummary({ suspended: result.suspended ?? {}, restored: result.restored ?? {}, blocked: result.blocked ?? {}, restoredWithoutRole: result.restoredWithoutRole }));
       void mutate((k) => isOrgKey(orgId, k));
       // Each drive in the list says whether it can publish.
       if (patch.publishWeb !== undefined) void useDriveStore.getState().refreshDrives();

@@ -6,6 +6,7 @@ import { orgMembers, type OrgRole } from '@pagespace/db/schema/organizations';
 import { decideDriveAudience, type DriveAudienceMember, type DriveAudienceRow } from './org-drive-resolution';
 import { driveMembershipRow } from './drive-member-role';
 
+type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Chunk size for id IN lists (Postgres bind parameter limit). */
 const IN_LIST_CHUNK = 500;
@@ -22,7 +23,7 @@ function chunks<T>(items: T[]): T[][] {
  * drives) the orgs' members and the OPEN drives' default roles. Writes no
  * ORG-4 audit event: an audience is computed, nobody accessed anything.
  */
-export async function listDriveAudiences(driveIds: string[]): Promise<Map<string, DriveAudienceMember[]>> {
+export async function listDriveAudiences(driveIds: string[], executor: Executor = db): Promise<Map<string, DriveAudienceMember[]>> {
   const ids = [...new Set(driveIds)];
   const audiences = new Map<string, DriveAudienceMember[]>();
   if (ids.length === 0) return audiences;
@@ -30,11 +31,11 @@ export async function listDriveAudiences(driveIds: string[]): Promise<Map<string
   const driveRows: Array<{ id: string; ownerId: string; orgId: string | null; orgVisibility: OrgDriveVisibility }> = [];
   const rowsByDrive = new Map<string, DriveAudienceRow[]>();
   for (const chunk of chunks(ids)) {
-    driveRows.push(...await db
+    driveRows.push(...await executor
       .select({ id: drives.id, ownerId: drives.ownerId, orgId: drives.orgId, orgVisibility: drives.orgVisibility })
       .from(drives)
       .where(inArray(drives.id, chunk)));
-    const rows = await db
+    const rows = await executor
       .select({ driveId: driveMembers.driveId, userId: driveMembers.userId, role: driveMembers.role, customRoleId: driveMembers.customRoleId, source: driveMembers.source })
       .from(driveMembers)
       .where(and(inArray(driveMembers.driveId, chunk), isNotNull(driveMembers.acceptedAt)));
@@ -53,7 +54,7 @@ export async function listDriveAudiences(driveIds: string[]): Promise<Map<string
   const defaultRoleByDrive = new Map<string, string>();
   if (orgDrives.length > 0) {
     for (const orgIds of chunks([...new Set(orgDrives.map((d) => d.orgId as string))])) {
-      const members = await db
+      const members = await executor
         .select({ orgId: orgMembers.orgId, userId: orgMembers.userId, role: orgMembers.role })
         .from(orgMembers)
         .where(inArray(orgMembers.orgId, orgIds));
@@ -65,7 +66,7 @@ export async function listDriveAudiences(driveIds: string[]): Promise<Map<string
     }
     const openIds = orgDrives.filter((d) => d.orgVisibility === 'OPEN').map((d) => d.id);
     for (const chunk of chunks(openIds)) {
-      const defaults = await db
+      const defaults = await executor
         .select({ driveId: driveRoles.driveId, id: driveRoles.id })
         .from(driveRoles)
         .where(and(inArray(driveRoles.driveId, chunk), eq(driveRoles.isDefault, true)))
@@ -86,6 +87,6 @@ export async function listDriveAudiences(driveIds: string[]): Promise<Map<string
   return audiences;
 }
 
-export async function listDriveAudience(driveId: string): Promise<DriveAudienceMember[]> {
-  return (await listDriveAudiences([driveId])).get(driveId) ?? [];
+export async function listDriveAudience(driveId: string, executor: Executor = db): Promise<DriveAudienceMember[]> {
+  return (await listDriveAudiences([driveId], executor)).get(driveId) ?? [];
 }

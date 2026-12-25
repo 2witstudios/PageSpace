@@ -20,6 +20,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { orgGuestHolds } from '@pagespace/db/schema/org-guest-holds';
+import type { OrgAuditEvent } from '../../audit/org-audit';
 import type { SessionClaims } from '../../auth/session-service';
 
 const audit = vi.hoisted(() => ({ events: [] as Array<Record<string, unknown>> }));
@@ -203,6 +204,20 @@ describe('approving a queued page grant', () => {
     await db.delete(pages).where(eq(pages.id, w.page));
     expect(await completeApprovedPageGrant(claim)).toEqual({ ok: false, error: 'PAGE_GONE' });
     expect(await grantsOf(w.outsider)).toEqual([]);
+  });
+
+  it('POL-2 (partial) a member whose role was deleted since the request is not let in and no approval is recorded; with a page to give they get that, and the answer says the role is gone', async () => {
+    const claim = await queue();
+    const member = { userId: w.outsider, role: 'MEMBER', customRoleId: createId(), acceptedAt: new Date().toISOString() };
+    const approval = { eventType: 'org.guest.approved' as const, orgId: w.orgId, actorId: w.owner, holdId: claim.holdId, driveId: w.orgDrive, userId: w.outsider } as unknown as OrgAuditEvent;
+    const memberRows = () => db.select().from(driveMembers).where(eq(driveMembers.userId, w.outsider));
+    const approvals = () => audit.events.filter((e) => e.eventType === 'org.guest.approved').length;
+
+    expect(await completeApprovedPageGrant({ ...claim, request: { ...claim.request, member, permissions: [] } }, approval)).toEqual({ ok: false, error: 'ROLE_GONE' });
+    expect([await memberRows(), approvals()]).toEqual([[], 0]);
+
+    expect(await completeApprovedPageGrant({ ...claim, request: { ...claim.request, member } })).toEqual({ ok: true, driveId: w.orgDrive, userId: w.outsider, pageIds: [w.page], roleGone: true });
+    expect([await memberRows(), (await grantsOf(w.outsider)).length]).toEqual([[], 1]);
   });
 
   it('POL-2 (partial) a grant that EXPIRED while it waited for approval grants nothing; one still live keeps its expiry (review #2762 M9)', async () => {

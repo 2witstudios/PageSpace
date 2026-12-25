@@ -25,7 +25,9 @@ import type { RollbackDeps, PageUpdateContext, PageChangeResult } from './deps';
 import type { ReentryDecision } from '@pagespace/lib/permissions/guest-holds';
 import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
+import { assertRoleUnused } from '@pagespace/lib/permissions/role-holders';
 import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
+import { findDefaultRoleToRestore } from './default-role';
 
 /** POL-2: the result of a rollback or redo write the org's guests policy did not let through (nothing was written). */
 function guestPolicySkip(decision: ReentryDecision, ids: Record<string, string>): Record<string, unknown> {
@@ -244,6 +246,14 @@ export async function rollbackRoleChange(
   const now = deps.clock();
   const plan = planRoleRollback(activity, now);
 
+  // Before the former default is set again: who holds the default role must not depend on that.
+  if (plan.op === 'delete-role') await assertRoleUnused(deps.db, plan.roleId);
+  const becomesDefault = (plan.op === 'insert-role' && plan.values.isDefault) || (plan.op === 'update-role' && plan.set.isDefault === true);
+  if (becomesDefault && activity.driveId) await clearDefaultRole(deps.db, activity.driveId);
+  const endsDefault = plan.op === 'delete-role' || (plan.op === 'update-role' && plan.set.isDefault === false);
+  const formerDefault = endsDefault ? await findDefaultRoleToRestore(deps, activity, plan.roleId) : null;
+  if (formerDefault) await deps.db.update(driveRoles).set({ isDefault: true }).where(eq(driveRoles.id, formerDefault));
+
   switch (plan.op) {
     case 'reorder': {
       for (const [index, roleId] of plan.order.entries()) {
@@ -262,13 +272,11 @@ export async function rollbackRoleChange(
       return { deleted: true, roleId: plan.roleId, affectedMemberUserIds: affectedMembers.map(m => m.userId) };
     }
     case 'insert-role': {
-      if (plan.values.isDefault) await clearDefaultRole(deps.db, plan.values.driveId);
       await deps.db.insert(driveRoles).values(plan.values);
       deps.logger.info('[RollbackService] Re-created deleted role', { driveId: activity.driveId, roleId: plan.values.id, name: plan.values.name });
       return { ...plan.values };
     }
     case 'update-role': {
-      if (plan.set.isDefault === true && activity.driveId) await clearDefaultRole(deps.db, activity.driveId);
       await deps.db.update(driveRoles).set(plan.set).where(eq(driveRoles.id, plan.roleId));
       deps.logger.info('[RollbackService] Restored previous role values', { driveId: activity.driveId, roleId: plan.roleId, restoredFields: Object.keys(plan.set) });
       // Not the time of writing: a redo compares these with the role as it is

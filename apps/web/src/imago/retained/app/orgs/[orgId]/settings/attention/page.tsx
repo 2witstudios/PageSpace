@@ -90,8 +90,9 @@ function AttentionBody({ orgId, role, lapsed }: OrgSettingsContext) {
   const decide = async (item: GuestApproval, decision: 'approve' | 'decline') => {
     setDeciding(item.holdId);
     try {
-      await decideGuestApproval(orgId, item.holdId, decision);
-      toast.success(decision === 'approve' ? `${guestRequestCopy(item).who} was let in` : `The request from ${guestRequestCopy(item).who} was declined`);
+      const answer = await decideGuestApproval(orgId, item.holdId, decision);
+      if (answer.roleGone) toast.warning(`The role ${guestRequestCopy(item).who} had was deleted`, { description: 'The request is approved without it. Give them another role if they still need access to the drive.' });
+      else toast.success(decision === 'approve' ? `${guestRequestCopy(item).who} was let in` : `The request from ${guestRequestCopy(item).who} was declined`);
       refresh();
     } catch (error) {
       toast.error(orgErrorMessage(error, 'The request could not be decided.'));
