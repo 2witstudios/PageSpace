@@ -46,6 +46,7 @@ import { PULSE_SYSTEM_PROMPT } from '../pulse-prompt';
 import { modelContextName } from '@/lib/ai/core/model-context-name';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { HELD_DRIVES, automationActor } from '@pagespace/lib/permissions/access-actor';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 
 export async function POST(req: Request) {
   const authError = validateSignedCronRequest(req);
@@ -604,7 +605,10 @@ async function buildAndPersistPulse(
     .leftJoin(users, eq(users.id, messages.userId))
     .where(
       and(
-        eq(conversations.type, 'page'),
+        await accessibleConversations(actor, and(
+          eq(conversations.type, 'page'),
+          inArray(conversations.contextId, accessiblePagesList),
+        )!),
         inArray(pages.driveId, driveIds),
         eq(messages.role, 'user'),
         eq(messages.isActive, true),

@@ -622,6 +622,7 @@
     "./permissions/member-drives": "./dist/permissions/member-drives.js",
     "./permissions/rollback-permissions": "./dist/permissions/rollback-permissions.js",
     "./permissions/conversation-access": "./dist/permissions/conversation-access.js",
+    "./permissions/accessible-conversations": "./dist/permissions/accessible-conversations.js",
     "./conversations/conversation-page": "./dist/conversations/conversation-page.js",
     "./permissions/enforced-context": "./dist/permissions/enforced-context.js",
     "./permissions/file-access": "./dist/permissions/file-access.js",

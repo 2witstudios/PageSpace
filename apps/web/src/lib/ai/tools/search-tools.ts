@@ -7,7 +7,8 @@ import { sheetCellsMatchRegex, sheetCellsMatchIlike } from '@pagespace/lib/sheet
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
-import { getActorAccessiblePagesInDrive, canActorAccessDrive } from './actor-permissions';
+import { getActorAccessiblePagesInDrive, canActorAccessDrive, toolActor } from './actor-permissions';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import type { ToolExecutionContext } from '../core/types';
 import { resolveDriveScope } from './drive-context-defaults';
 import { PageType } from '@pagespace/lib/utils/enums';
@@ -231,8 +232,11 @@ export const searchTools = {
               .from(messages)
               .innerJoin(conversations, eq(conversations.id, messages.conversationId))
               .where(and(
-                eq(conversations.type, 'page'),
-                inArray(conversations.contextId, aiChatPageIds),
+                // In the query, so the limit and every count cover only conversations the actor may open.
+                await accessibleConversations(toolActor(context as ToolExecutionContext), and(
+                  eq(conversations.type, 'page'),
+                  inArray(conversations.contextId, aiChatPageIds),
+                )!),
                 eq(messages.isActive, true),
                 sql`${messages.content} ~ ${pgPattern}`
               ))

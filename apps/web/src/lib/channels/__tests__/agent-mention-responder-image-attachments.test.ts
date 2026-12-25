@@ -69,6 +69,9 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 
 const mockAskAgentExecute = vi.fn();
+vi.mock('@/lib/repositories/conversation-repository', () => ({
+  conversationRepository: { getConversation: vi.fn(async () => null) },
+}));
 vi.mock('@/lib/ai/tools/agent-communication-tools', () => ({
   executeAskAgent: (...args: unknown[]) => mockAskAgentExecute(...args),
 }));

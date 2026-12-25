@@ -48,6 +48,7 @@ import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-
 
 import { PULSE_SYSTEM_PROMPT } from '../pulse-prompt';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { modelContextName } from '@/lib/ai/core/model-context-name';
 
 const AUTH_OPTIONS = { allow: ['session'] as const };
@@ -484,7 +485,10 @@ export async function POST(req: Request) {
       .leftJoin(users, eq(users.id, messages.userId))
       .where(
         and(
-          eq(conversations.type, 'page'),
+          await accessibleConversations(actorFromAuth(auth), and(
+            eq(conversations.type, 'page'),
+            inArray(conversations.contextId, accessiblePagesList),
+          )!),
           inArray(pages.driveId, driveIds),
           eq(messages.role, 'user'),
           eq(messages.isActive, true),
