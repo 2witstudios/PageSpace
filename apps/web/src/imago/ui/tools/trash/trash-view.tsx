@@ -100,8 +100,8 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-md font-semibold text-ink">Trash</h1>
           <p className="m-0 text-sm text-ink-muted">
-            Pages trashed from {driveName ?? 'this drive'}, with whatever was inside them. Restoring a folder brings
-            its pages back with it.
+            Pages trashed from {driveName ?? 'this drive'}, with whatever was inside them. Restoring a folder also
+            restores the pages that are still in it.
           </p>
         </div>
         <div role="group" aria-label="Type" className="inline-flex gap-1 rounded-md bg-fill p-1">
