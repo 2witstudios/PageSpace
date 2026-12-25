@@ -21,6 +21,7 @@ import { authenticateRequestWithOptions } from '@/lib/auth';
 vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({ checkSessionAccess: vi.fn(), findSessionRecord: vi.fn(), createConversationInSession: vi.fn() }));
 vi.mock('@/lib/websocket/socket-utils', () => ({ broadcastAiConversationAdded: vi.fn() }));
 vi.mock('@/lib/websocket/broadcast-triggered-by', () => ({ resolveTriggeredBy: vi.fn(async () => ({ userId: 'test' })) }));
+import { checkSessionAccess, createConversationInSession, findSessionRecord } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { POST } from '../route';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 
@@ -53,6 +54,32 @@ describe('SPEND-2 (partial) SPEND-3 (partial) page-agent initial source through 
     expect(response.status).toBe(200);
     expect((await db.select().from(conversations).where(eq(conversations.id, id)))[0]).toMatchObject({ userId: guest.id, chosenWalletId: root.id });
     expect(await resolveCallSpend({ userId: guest.id, consumerTier: 'pro', target: conversationSpend(drive.id, id), reservationCents: 5 })).toMatchObject({ kind: 'spend', walletId: root.id });
+  });
+
+  it.each([['Home', true], ['no drive', false]])("Given an agent of another drive in a workspace in %s, should offer the wallets of the agent's drive, which pays for its turns", async (_label, inHome) => {
+    const user = await factories.createUser({ subscriptionTier: 'pro' }); ids.users.push(user.id);
+    const home = await factories.createDrive(user.id, { kind: 'HOME', name: 'Home', slug: 'home' }); ids.drives.push(home.id);
+    const drive = await factories.createDrive(user.id); ids.drives.push(drive.id);
+    const agent = await factories.createPage(drive.id, { type: 'AI_CHAT' });
+    const [root] = await db.insert(wallets).values({ userId: user.id, monthlyRemainingCents: 10000 }).returning(); ids.wallets.push(root.id);
+    const walletOf = async (driveId: string) => {
+      const [wallet] = await db.insert(wallets).values({ userId: user.id, subjectType: 'drive', subjectId: driveId, parentWalletId: root.id, monthlyAllowanceCents: 1000 }).returning(); ids.wallets.push(wallet.id);
+      return wallet.id;
+    };
+    const [homeWallet, agentsWallet] = [await walletOf(home.id), await walletOf(drive.id)];
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: user.id, tokenType: 'session', sessionId: createId(), role: 'user', tokenVersion: 0, adminRoleVersion: 0, authentication: { authenticatedAtMs: Date.now(), assurance: 'user_verified_passkey' } });
+    vi.mocked(checkSessionAccess).mockResolvedValue({ allowed: true });
+    vi.mocked(findSessionRecord).mockResolvedValue({ driveId: inHome ? home.id : null } as Awaited<ReturnType<typeof findSessionRecord>>);
+    vi.mocked(createConversationInSession).mockClear();
+    const choose = (walletId: string) => POST(new Request(`http://app.test/api/ai/page-agents/${agent.id}/conversations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ walletId, workspaceId: 'ws1', conversationId: createId() }) }), { params: Promise.resolve({ agentId: agent.id }) });
+
+    const refused = await choose(homeWallet);
+    expect([refused.status, (await refused.json()).code]).toEqual([400, 'wallet_not_available']);
+    expect(createConversationInSession).not.toHaveBeenCalled();
+    for (const walletId of [agentsWallet, root.id]) {
+      expect((await choose(walletId)).status).toBe(200);
+      expect(createConversationInSession).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceId: 'ws1', initialChosenWalletId: walletId }));
+    }
   });
 
   it('Given an authorized draft choice, should publish the chosen wallet with its row and charge the subsequent first turn to that wallet', async () => {

@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createId, isCuid } from '@paralleldrive/cuid2';
-import { checkSessionAccess, createConversationInSession, findSessionRecord } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { checkSessionAccess, createConversationInSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { getDriveSpend } from '@pagespace/lib/services/drive-wallet-service';
-import { listSpendChoices } from '@pagespace/lib/billing/spend-resolution';
 import { credentialRefusalFor } from '@pagespace/lib/permissions/wallet-access';
 import { walletCredentialOf, walletErrorResponse } from '@/lib/wallets/wallet-route';
 import {
@@ -21,7 +20,6 @@ import {
   extractPreviewText,
   generateTitle,
 } from '@/lib/repositories/conversation-repository';
-import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -242,17 +240,10 @@ export async function POST(
       if (body.walletId !== null && (typeof body.walletId !== 'string' || !body.walletId.trim() || body.walletId.length > 64)) {
         return walletErrorResponse({ ok: false, status: 400, code: 'invalid_request', message: 'walletId must be a wallet id or null' });
       }
-      // SPEND-7: a bound thread spends in its workspace, not the agent's home.
-      const workspace = sessionId === null ? null : await findSessionRecord(sessionId);
-      if (sessionId !== null && !workspace) return NextResponse.json({ error: 'Workspace not found or access denied' }, { status: 404 });
-      // The person's own Imago page is the exception: its chats are paid from Home wherever they are open.
-      const spendDriveId = sessionId === null || (await findOwnImagoHomeDriveId(auth.userId, agentId)) !== null
-        ? agent.driveId
-        : workspace?.driveId ?? null;
-      const preview = spendDriveId ? await getDriveSpend(actorFromAuth(auth), spendDriveId) : null;
-      if (preview && !preview.ok) return walletErrorResponse(preview);
-      const choices = preview?.ok ? preview.options : await listSpendChoices(auth.userId, null);
-      if (body.walletId !== null && !choices.some((choice) => choice.walletId === body.walletId)) {
+      // SPEND-7: a page chat's turns are paid from the drive its agent is in, whatever workspace it is open in.
+      const preview = await getDriveSpend(actorFromAuth(auth), agent.driveId);
+      if (!preview.ok) return walletErrorResponse(preview);
+      if (body.walletId !== null && !preview.options.some((option) => option.walletId === body.walletId)) {
         return walletErrorResponse({ ok: false, status: 400, code: 'wallet_not_available', message: 'That wallet is not available in this conversation' });
       }
       initialChosenWalletId = body.walletId;

@@ -1,0 +1,1 @@
+- **The wallets you can pick for a new chat are those of the agent's drive,** which pays for the chat, also in a workspace somewhere else.
