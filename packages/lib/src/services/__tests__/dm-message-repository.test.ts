@@ -153,6 +153,17 @@ describe('dmMessageRepository.markLatestMessageUnread', () => {
     });
   });
 
+  it('counts an unread thread reply too, as the conversation list does', async () => {
+    testDbState.seed('directMessages', [row('top', 1), row('reply', 2, { parentId: 'top', isRead: false, readAt: null })]);
+
+    assert({
+      given: 'a read message with an unread reply under it',
+      should: 'count both once the message is unread again',
+      actual: await dmMessageRepository.markLatestMessageUnread({ conversationId: 'conv-1', otherUserId: 'u-other' }),
+      expected: 2,
+    });
+  });
+
   it('returns 0 when the other participant has sent nothing', async () => {
     testDbState.seed('directMessages', [row('own', 1, { senderId: 'u-self' })]);
 

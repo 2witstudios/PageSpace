@@ -874,7 +874,8 @@ async function markActiveMessagesRead(
 
 /**
  * Makes the other person's newest top-level message unread again and returns how many of their
- * top-level messages are unread afterwards; 0 when they have sent none.
+ * messages are unread afterwards, thread replies included, as GET /api/messages/conversations
+ * counts them; 0 when they have sent none.
  *
  * `readAt` stays: it records that the message was read once, which GET /api/messages/[conversationId]
  * keeps showing its sender as read.
@@ -883,14 +884,13 @@ async function markLatestMessageUnread(input: { conversationId: string; otherUse
   const incoming = and(
     eq(directMessages.conversationId, input.conversationId),
     eq(directMessages.senderId, input.otherUserId),
-    eq(directMessages.isActive, true),
-    isNull(directMessages.parentId)
+    eq(directMessages.isActive, true)
   );
   return db.transaction(async (tx) => {
     const [latest] = await tx
       .select({ id: directMessages.id })
       .from(directMessages)
-      .where(incoming)
+      .where(and(incoming, isNull(directMessages.parentId)))
       .orderBy(desc(directMessages.createdAt))
       .limit(1);
     if (!latest) return 0;
