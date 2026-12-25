@@ -22,7 +22,10 @@ const SIGNIN_ERROR_NOTICES: Record<string, SigninNotice> = {
 };
 
 export function signinErrorNotice(error: string): SigninNotice {
-  return SIGNIN_ERROR_NOTICES[error] ?? { tone: 'danger', text: 'An error occurred during sign-in.' };
+  // Own-property check so a prototype key (e.g. ?error=constructor) can't resolve
+  // to a built-in instead of falling through to the general message.
+  if (Object.hasOwn(SIGNIN_ERROR_NOTICES, error)) return SIGNIN_ERROR_NOTICES[error];
+  return { tone: 'danger', text: 'An error occurred during sign-in.' };
 }
 
 /**
@@ -33,7 +36,9 @@ export function signinErrorNotice(error: string): SigninNotice {
  * unchanged, so the words the deep link sent survive.
  */
 export function signinErrorMessage(error: string): string {
-  return SIGNIN_ERROR_NOTICES[error]?.text ?? error;
+  // Own-property check (see signinErrorNotice): a prototype key must fall
+  // through to the raw string, not a built-in.
+  return Object.hasOwn(SIGNIN_ERROR_NOTICES, error) ? SIGNIN_ERROR_NOTICES[error].text : error;
 }
 
 /** The single notice the v3 sign-in card shows at its top, or null when there is none. */

@@ -1736,6 +1736,24 @@ describe('GET /api/auth/google/callback', () => {
       expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
     });
 
+    it('returns a desktop sign-in with a malformed code to the app', async () => {
+      const response = await GET(createCallbackRequest({ code: 'bad code!', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=invalid_request');
+    });
+
+    it('returns a desktop sign-in to the app when the token exchange throws', async () => {
+      // An unexpected failure lands in the outer catch, which reads the platform
+      // and app scheme from the verified state.
+      mockGetToken.mockRejectedValueOnce(new Error('token exchange failed'));
+
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+    });
+
     it('still ends a rate-limited web sign-in on the sign-in page', async () => {
       vi.mocked(checkDistributedRateLimit).mockResolvedValue({
         allowed: false,

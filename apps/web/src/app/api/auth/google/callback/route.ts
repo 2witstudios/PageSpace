@@ -170,7 +170,10 @@ export async function GET(req: Request) {
     // Input validation: bound length and reject unexpected characters
     if (authCode.length > 512 || !/^[a-zA-Z0-9/_\-\.]+$/.test(authCode)) {
       loggers.auth.warn('Invalid authorization code format', { codeLength: authCode.length });
-      return NextResponse.redirect(new URL('/auth/signin?error=invalid_request', baseUrl));
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell, 'invalid_request') ??
+        NextResponse.redirect(new URL('/auth/signin?error=invalid_request', baseUrl))
+      );
     }
 
     // Retrieve PKCE code_verifier (stored during signin, keyed by state)
