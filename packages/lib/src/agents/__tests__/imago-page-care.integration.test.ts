@@ -6,13 +6,17 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { and, eq, inArray } from '@pagespace/db/operators';
 import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
 import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { users } from '@pagespace/db/schema/auth';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
+import { driveAgentMembers, pagePermissions } from '@pagespace/db/schema/members';
+import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
+import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
@@ -195,6 +199,74 @@ describe('where the live Imago page is', () => {
     expect(new Set(result.retiredPageIds)).toEqual(new Set([retired.id, middle.id]));
     expect(await stored(imago)).toMatchObject({ isTrashed: false, parentId: null, driveId: homeId });
     expect(await stored(under.id)).toMatchObject({ isTrashed: false, parentId: imago });
+  });
+
+  it('comes back to Home alone, and leaves what is under it where it was', async () => {
+    if (!dbAvailable) return;
+    const { userId, homeId, imago } = await person();
+    const other = await person();
+    const team = await factories.createDrive(userId);
+    const folder = await factories.createPage(team.id, { title: 'Folder', type: 'FOLDER' });
+    await db.update(pages).set({ driveId: team.id, parentId: folder.id }).where(eq(pages.id, imago));
+    await db.update(drives).set({ homePageId: imago }).where(eq(drives.id, team.id));
+    await db.delete(driveAgentMembers).where(eq(driveAgentMembers.agentPageId, imago));
+    await db.insert(driveAgentMembers).values({ driveId: team.id, agentPageId: imago, role: 'MEMBER' });
+    await factories.createPagePermission(imago, other.userId, { canView: true });
+    await db.insert(pendingPageInvites).values({ tokenHash: createId(), email: `${createId()}@example.test`, invitedBy: userId, pageId: imago, permissions: ['VIEW'] });
+    const child = await factories.createPage(team.id, { title: 'Theirs', parentId: imago, createdBy: other.userId });
+    const grandchild = await factories.createPage(team.id, { title: 'Below', parentId: child.id });
+    const binned = await factories.createPage(team.id, { title: 'Binned', parentId: imago, isTrashed: true, trashedAt: LONG_AGO });
+    await factories.createPagePermission(child.id, other.userId, { canView: true });
+    const chat = await fullChat(userId, imago, team.id);
+    const theirs = await fullChat(other.userId, imago, team.id);
+    const watch = createId();
+    await db.insert(agentWakeups).values({ id: watch, userId, agentPageId: imago, conversationId: chat, driveId: team.id, kind: 'watch', prompt: 'Tell me' });
+
+    const result = await provisionImagoAgents(userId);
+
+    expect(result).toMatchObject({ agents: { imago }, created: [], movedToRootPageIds: [imago], removedGrants: 1 });
+    expect(await stored(imago)).toMatchObject({ driveId: homeId, parentId: null, isTrashed: false });
+    expect(await stored(child.id)).toMatchObject({ driveId: team.id, parentId: folder.id, isTrashed: false });
+    expect(await stored(grandchild.id)).toMatchObject({ driveId: team.id, parentId: child.id });
+    expect(await stored(binned.id)).toMatchObject({ driveId: team.id, parentId: folder.id, isTrashed: true });
+    expect((await db.select().from(drives).where(eq(drives.id, team.id)))[0].homePageId).toBeNull();
+    expect((await db.select().from(driveAgentMembers).where(eq(driveAgentMembers.agentPageId, imago))).map((row) => row.driveId)).toEqual([homeId]);
+    expect(await db.select().from(pagePermissions).where(eq(pagePermissions.pageId, imago))).toEqual([]);
+    expect(await db.select().from(pendingPageInvites).where(eq(pendingPageInvites.pageId, imago))).toEqual([]);
+    expect(await db.select().from(pagePermissions).where(eq(pagePermissions.pageId, child.id))).toHaveLength(1);
+    expect(await pagesOf(chat)).toEqual(allOn(imago));
+    expect(await pagesOf(theirs)).toEqual(allOn(imago));
+    const wakeups = await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, chat));
+    expect(wakeups.find((row) => row.kind === 'at')?.driveId).toBe(homeId);
+    expect(wakeups.find((row) => row.id === watch)?.driveId).toBe(team.id);
+    const [move] = await db.select().from(activityLogs).where(and(eq(activityLogs.pageId, imago), eq(activityLogs.operation, 'move')));
+    expect(move).toMatchObject({ driveId: homeId, previousValues: { driveId: team.id, parentId: folder.id }, newValues: { driveId: homeId, parentId: null } });
+    expect((await provisionImagoAgents(userId)).movedToRootPageIds).toEqual([]);
+  });
+
+  it("stays in a lapsed organization's drive until the organization is active again", async () => {
+    if (!dbAvailable) return;
+    const { userId, homeId, imago } = await person();
+    const [org] = await db.insert(organizations).values({ name: 'Northwind', slug: `nw-${createId()}`, ownerId: userId }).returning();
+    await db.insert(orgMembers).values({ orgId: org.id, userId, role: 'OWNER' });
+    await factories.createOrgSubscription(org.id, { status: 'canceled' });
+    const team = await factories.createDrive(userId, { orgId: org.id });
+    await db.update(pages).set({ driveId: team.id }).where(eq(pages.id, imago));
+    const mode = process.env.DEPLOYMENT_MODE;
+    process.env.DEPLOYMENT_MODE = 'cloud';
+    try {
+      expect((await provisionImagoAgents(userId)).agents.imago).toBe(imago);
+      expect((await stored(imago)).driveId).toBe(team.id);
+      await db.update(orgSubscriptions).set({ status: 'active' }).where(eq(orgSubscriptions.orgId, org.id));
+      await provisionImagoAgents(userId);
+      expect((await stored(imago)).driveId).toBe(homeId);
+    } finally {
+      if (mode === undefined) delete process.env.DEPLOYMENT_MODE;
+      else process.env.DEPLOYMENT_MODE = mode;
+      await db.delete(drives).where(eq(drives.id, team.id));
+      await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, org.id));
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+    }
   });
 });
 

@@ -238,8 +238,9 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
     exempt: NEW_AGENT_IN_ITS_OWN_DRIVE,
     writes: ['insert(driveAgentMembers)'],
   },
+  'packages/lib/src/agents/provision-imago-agents.ts#PageCreator.bringHome': SELF,
   'packages/lib/src/agents/provision-imago-agents.ts#PageCreator.mutate': {
-    exempt: 'built-in agent provisioning updates only userScopedAccess and trash fields (typed Pick); never isPrivate or driveId',
+    exempt: 'built-in agent provisioning updates only typed fields, never isPrivate; driveId only from bringHome, which asks the guard first',
     writes: ['update(pages).set({ ... })'],
   },
   'packages/lib/src/services/drive-service.ts#updateDrive': {

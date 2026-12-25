@@ -7,7 +7,8 @@
  * `user_builtin_agents`. Safe to call on every sign-in: a key whose page is
  * alive is left alone; a key whose page was deleted (the pointer cascaded
  * away) or trashed gets a fresh page and its pointer repointed. A trashed page's
- * chats come along to the fresh one (`carryImagoChats`).
+ * chats come along to the fresh one (`carryImagoChats`). A live page that is
+ * outside Home is brought back to it (`bringHome`).
  *
  * Every call also brings an existing user up to the current model, idempotently
  * (IMG-10.10): the live Imago page acts with the user's reach
@@ -38,11 +39,14 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from '@pagespace/db/operators';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { driveAgentMembers } from '@pagespace/db/schema/members';
+import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
+import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
+import { driveAgentMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { createId } from '@paralleldrive/cuid2';
 import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '../ai/model-defaults';
@@ -55,6 +59,7 @@ import {
   type ActivityLogInput,
   type DeferredWorkflowTrigger,
 } from '../monitoring/activity-logger';
+import { checkDriveMayLoosen } from '../permissions/org-lapse-guard';
 import { computePageStateHash } from '../services/page-version-service';
 import { hashWithPrefix } from '../utils/hash-utils';
 import { PageType } from '../utils/enums';
@@ -78,7 +83,7 @@ type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export interface ProvisionImagoAgentsResult {
   homeDriveId: string;
-  /** Live agent pages this call put at the root of Home: out of their provisioned folder or a retired page. */
+  /** Live agent pages this call put at the root of Home: out of their provisioned folder, a retired page or another drive. */
   movedToRootPageIds: string[];
   /** Live page id per key after provisioning. */
   agents: Record<BuiltinAgentKey, string>;
@@ -179,7 +184,7 @@ export async function provisionImagoAgentsInTransaction(
 
   const creator = new PageCreator(tx, userId, homeDriveId);
   const movedToRootPageIds: string[] = [];
-  if (agents.imago && await creator.moveOutOfProvisionedFolder(agents.imago)) {
+  if (agents.imago && (await creator.bringHome(agents.imago) || await creator.moveOutOfProvisionedFolder(agents.imago))) {
     movedToRootPageIds.push(agents.imago);
   }
 
@@ -443,6 +448,40 @@ class PageCreator {
     return id;
   }
 
+  /**
+   * Bring a live agent page that sits in another drive to the root of Home.
+   * It comes alone: what is under it belongs to that drive and the people
+   * there, so it moves up to where the page was, trash included. What let
+   * others in or tied the page to that drive does not come either, because
+   * Home is not shared. Returns whether the page moved: not out of a lapsed
+   * org's drive, which nothing may leave; the next run asks again.
+   */
+  async bringHome(pageId: string): Promise<boolean> {
+    const { tx, driveId, userId } = this;
+    const [page] = await tx.select().from(pages)
+      .where(and(eq(pages.id, pageId), ne(pages.driveId, driveId), eq(pages.isTrashed, false)))
+      .for('update');
+    if (!page || await checkDriveMayLoosen(tx, page.driveId, true)) return false;
+
+    const children = await tx.select().from(pages)
+      .where(and(eq(pages.parentId, page.id), eq(pages.driveId, page.driveId)))
+      .for('update');
+    for (const child of children) await this.mutate(child, 'move', { parentId: page.parentId });
+    await this.mutate(page, 'move', { driveId, parentId: null, position: await this.nextRootPosition(), defaultEnvId: null });
+
+    await tx.update(drives).set({ homePageId: null }).where(and(eq(drives.id, page.driveId), eq(drives.homePageId, page.id)));
+    await tx.delete(pagePermissions).where(eq(pagePermissions.pageId, page.id));
+    await tx.delete(pendingPageInvites).where(eq(pendingPageInvites.pageId, page.id));
+    // Its membership of the old drive goes with the other grants (`removeImagoDriveGrants`).
+    await tx.insert(driveAgentMembers).values({ driveId, agentPageId: page.id, role: 'MEMBER', addedBy: userId }).onConflictDoNothing();
+    // A timed wakeup and a delivery name the agent's own drive, and would be deleted with the old one. A watch names the drive it watches.
+    await tx.update(agentWakeups).set({ driveId })
+      .where(and(eq(agentWakeups.agentPageId, page.id), eq(agentWakeups.userId, userId), eq(agentWakeups.kind, 'at')));
+    await tx.update(agentMessageDeliveries).set({ driveId })
+      .where(and(eq(agentMessageDeliveries.agentPageId, page.id), eq(agentMessageDeliveries.userId, userId)));
+    return true;
+  }
+
   /** Put a live page at the root when the page it was in is one of `trashedIds`. Returns whether it moved. */
   async moveOutOfTrashed(pageId: string, trashedIds: readonly string[]): Promise<boolean> {
     const [page] = await this.tx.select().from(pages).where(eq(pages.id, pageId)).limit(1);
@@ -547,7 +586,7 @@ class PageCreator {
   private async mutate(
     page: typeof pages.$inferSelect,
     operation: 'update' | 'trash' | 'move',
-    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'isTrashed' | 'trashedAt' | 'enabledTools' | 'parentId' | 'position'>>,
+    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'isTrashed' | 'trashedAt' | 'enabledTools' | 'parentId' | 'position' | 'driveId' | 'defaultEnvId'>>,
   ): Promise<void> {
     const content = page.content ?? '';
     const contentFormat = detectPageContentFormat(content);
@@ -591,7 +630,7 @@ class PageCreator {
       resourceType: 'page',
       resourceId: page.id,
       resourceTitle: page.title,
-      driveId: page.driveId,
+      driveId: updates.driveId ?? page.driveId,
       pageId: page.id,
       updatedFields: fields,
       previousValues: Object.fromEntries(fields.map((field) => [field, page[field]])),

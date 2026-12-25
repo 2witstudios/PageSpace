@@ -1,0 +1,1 @@
+- **Imago returns to Home.** If Imago's page is in another drive, it moves back to your Home drive the next time you sign in. Pages that were under it stay in the drive they are in.
