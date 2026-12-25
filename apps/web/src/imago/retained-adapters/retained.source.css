@@ -1462,6 +1462,7 @@ body.keyboard-open {
 @source "../../lib/ai/streams/streamSessionRegistry.ts";
 @source "../../lib/ai/streams/synthesizeAssistantMessage.ts";
 @source "../../lib/ai/tools/ask-user-tools.ts";
+@source "../../lib/ai/tools/mask-secrets.ts";
 @source "../../lib/ai/tools/tool-labels.ts";
 @source "../../lib/analytics/client-tracker.ts";
 @source "../../lib/analytics/device-fingerprint.ts";

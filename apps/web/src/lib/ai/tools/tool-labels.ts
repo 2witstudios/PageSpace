@@ -14,6 +14,7 @@
  *
  * Pure: no I/O, no clock, no randomness, no module-level mutable state.
  */
+import { maskSecretsInText } from './mask-secrets';
 
 export const TOOL_NAME_MAP: Record<string, string> = {
   // Drive tools
@@ -193,10 +194,10 @@ export const describeToolCall = (
   for (const { field, trim } of SUBJECT_FIELDS) {
     const value = asString(params[field]);
     if (value) {
-      const subject = trim && value.length > MAX_QUERY_CHARS
-        ? `${value.slice(0, MAX_QUERY_CHARS)}...`
-        : value;
-      return `${label}: ${subject}`;
+      if (!trim) return `${label}: ${value}`;
+      // Masked before it is cut, so no half of a key is left at the end.
+      const subject = maskSecretsInText(value);
+      return `${label}: ${subject.length > MAX_QUERY_CHARS ? `${subject.slice(0, MAX_QUERY_CHARS)}...` : subject}`;
     }
     if (field === OWNER_REPO_AFTER) {
       const composed = ownerRepo();

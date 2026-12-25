@@ -118,6 +118,7 @@
     "./agent-accounts/build-audit-record": "./dist/agent-accounts/build-audit-record.js",
     "./agent-accounts/decide-audit-gate": "./dist/agent-accounts/decide-audit-gate.js",
     "./agent-accounts/redact-known-values": "./dist/agent-accounts/redact-known-values.js",
+    "./agent-accounts/filter-response": "./dist/agent-accounts/filter-response.js",
     "./agent-accounts/audit-repository": "./dist/agent-accounts/audit-repository.js",
     "./agent-accounts/lookup-operation": "./dist/agent-accounts/lookup-operation.js",
     "./agent-accounts/find-operation-registry-conflicts": "./dist/agent-accounts/find-operation-registry-conflicts.js",

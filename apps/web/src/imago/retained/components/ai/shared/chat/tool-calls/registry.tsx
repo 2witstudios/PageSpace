@@ -8,6 +8,9 @@ import { RichContentRenderer } from './RichContentRenderer';
 import { computeCompactLineDiff, computeFileDiff, countFileChanges, isLineChangeCounts, type CompactLineDiff } from '@pagespace/lib/utils/compact-line-diff';
 import { holdsSecrets } from '@pagespace/lib/services/sandbox/secret-file';
 import { RichDiffRenderer, isCompactLineDiff } from './RichDiffRenderer';
+import { ToolDetails } from './ToolDetails';
+import { CommandResultRenderer, isCommandResult } from './CommandResultRenderer';
+import { maskSecrets, maskSecretsInText } from '@/lib/ai/tools/mask-secrets';
 import { SandboxFileReadRenderer } from './SandboxFileReadRenderer';
 import { SecretFileCard } from './SecretFileCard';
 import { PageTreeRenderer, type TreeItem } from './PageTreeRenderer';
@@ -380,6 +383,35 @@ const filePath = (parsedInput: Record<string, unknown> | null, parsedOutput: Rec
   const path = parsedInput?.path ?? parsedOutput.path;
   return typeof path === 'string' && path !== '' ? path : 'File';
 };
+
+/**
+ * What a call set, for tools whose result only confirms it: the field of the
+ * input a person wants to read, and what to call it.
+ */
+const INPUT_TEXT: Record<string, { field: string; title: string }> = {
+  create_drive: { field: 'context', title: 'Context' },
+  update_drive_context: { field: 'context', title: 'New context' },
+  create_command: { field: 'description', title: 'Description' },
+  update_command: { field: 'description', title: 'New description' },
+  create_tool: { field: 'description', title: 'Description' },
+  update_tool: { field: 'description', title: 'New description' },
+  schedule_wakeup: { field: 'prompt', title: 'What to do' },
+  watch: { field: 'prompt', title: 'What to do' },
+  set_calendar_trigger: { field: 'prompt', title: 'Instructions' },
+  set_task_trigger: { field: 'prompt', title: 'Instructions' },
+};
+
+function withInputText(node: React.ReactNode, toolName: string, parsedInput: Record<string, unknown> | null, parsedOutput: Record<string, unknown> | null): React.ReactNode {
+  const shown = Object.hasOwn(INPUT_TEXT, toolName) ? INPUT_TEXT[toolName] : undefined;
+  const text = shown && parsedInput?.[shown.field];
+  if (!shown || typeof text !== 'string' || text.trim() === '' || parsedOutput?.success === false || parsedOutput?.error) return node;
+  return (
+    <>
+      {node}
+      <RichContentRenderer title={shown.title} content={maskSecretsInText(text)} plainText />
+    </>
+  );
+}
 
 export const toolRenderers: Record<string, ToolRenderer> = {
   // === SANDBOX FILES ===
@@ -1690,6 +1722,16 @@ export const toolRenderers: Record<string, ToolRenderer> = {
   },
 };
 
+/** Fields the action card already shows, so the details under it do not repeat them. */
+const SHOWN_ON_ACTION_CARD = ['success', 'title', 'name', 'message', 'error'];
+
+/**
+ * Tools whose details wait for cards of their own. What `browser_type` typed
+ * and `send_shell` sent can be a password with nothing in the field's name to
+ * say so, and what they answer can repeat it, so the generic card shows none of it.
+ */
+const PLAIN_CARD_ONLY = /(^|_)browser_|_(sessions?|shell|panes?)$/;
+
 /**
  * Resolve the rich content for a tool call. Applies the error short-circuit and
  * the generic success / raw-JSON fallbacks around the registry lookup, matching
@@ -1702,14 +1744,17 @@ export function renderToolContent(ctx: {
   output: unknown;
   error?: string;
 }): React.ReactNode {
-  const { toolName, parsedInput, parsedOutput, output, error } = ctx;
+  const { toolName, parsedInput, output, error } = ctx;
+  // A plain-text result is a result: without this the sidebar's parser, which
+  // answers null for text that is not JSON, left such a call saying only "Completed".
+  const parsedOutput = ctx.parsedOutput ?? (typeof output === 'string' && output !== '' ? {} : null);
 
   if (error) {
     return (
       <ActionResultRenderer
         actionType="update"
         success={false}
-        errorMessage={error}
+        errorMessage={maskSecretsInText(error)}
         title={parsedInput?.title as string}
       />
     );
@@ -1725,7 +1770,7 @@ export function renderToolContent(ctx: {
     const isCliTool = CLI_TOOL_SET.has(toolName);
     if ((isCliTool && output != null) || parsedOutput) {
       const node = renderer({ toolName, parsedInput, parsedOutput: parsedOutput ?? {}, output, error });
-      if (node != null) return node;
+      if (node != null) return withInputText(node, toolName, parsedInput, parsedOutput);
     }
   }
 
@@ -1746,31 +1791,42 @@ export function renderToolContent(ctx: {
     );
   }
 
-  // Generic success/failure for any tool exposing a boolean `success`.
+  // git and gh: what it was asked and what it printed.
+  if (isCommandResult(toolName, parsedOutput)) {
+    return <CommandResultRenderer toolName={toolName} input={parsedInput} output={parsedOutput} />;
+  }
+
+  const plainCardOnly = PLAIN_CARD_ONLY.test(toolName);
+  const details = plainCardOnly ? null : <ToolDetails title="Input" values={parsedInput} />;
+
+  // Generic success/failure for any tool exposing a boolean `success`, with what
+  // was asked and what came back: "Success" alone says nothing about what was done.
   if (typeof parsedOutput.success === 'boolean') {
+    const shown = maskSecrets({ title: parsedOutput.title || parsedOutput.name, message: parsedOutput.message, error: parsedOutput.error }) as { title?: string; message?: string; error?: string };
     return (
-      <ActionResultRenderer
-        actionType="update"
-        success={parsedOutput.success}
-        title={(parsedOutput.title || parsedOutput.name) as string | undefined}
-        message={parsedOutput.message as string | undefined}
-        errorMessage={parsedOutput.error as string | undefined}
-      />
+      <>
+        <ActionResultRenderer actionType="update" success={parsedOutput.success} title={shown.title} message={shown.message} errorMessage={shown.error} />
+        {details}
+        {!plainCardOnly && <ToolDetails title="Result" values={parsedOutput} hide={SHOWN_ON_ACTION_CARD} />}
+      </>
     );
   }
 
   // Raw output fallback for unhandled shapes (preserves debugging visibility).
   if (output != null) {
-    const rawContent = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
+    const masked = maskSecrets(output);
     return (
-      <div className="rounded-lg border bg-card overflow-hidden my-2 shadow-sm">
-        <div className="px-3 py-2 bg-muted/30 border-b">
-          <span className="text-sm font-medium text-muted-foreground">Result</span>
+      <>
+        {details}
+        <div className="rounded-lg border bg-card overflow-hidden my-2 shadow-sm">
+          <div className="px-3 py-2 bg-muted/30 border-b">
+            <span className="text-sm font-medium text-muted-foreground">Result</span>
+          </div>
+          <pre className="p-3 text-xs overflow-auto max-h-[300px] bg-muted/20">
+            <code>{typeof masked === 'string' ? masked : JSON.stringify(masked, null, 2)}</code>
+          </pre>
         </div>
-        <pre className="p-3 text-xs overflow-auto max-h-[300px] bg-muted/20">
-          <code>{rawContent}</code>
-        </pre>
-      </div>
+      </>
     );
   }
 
