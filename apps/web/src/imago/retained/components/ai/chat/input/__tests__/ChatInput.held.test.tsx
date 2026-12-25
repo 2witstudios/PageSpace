@@ -138,6 +138,20 @@ describe('ChatInput while the payer is checked', () => {
     expect(isStreaming ? onEnqueue : onSend).toHaveBeenCalledTimes(1);
   });
 
+  it('shows no loading while there is nothing to send, on Send or on the Queue button of a phone', () => {
+    const empty = { ...finding, value: '', variant: 'sidebar' as const, onEnqueue };
+    const { rerender } = render(composer(empty));
+    expect(sendButton()).toHaveAttribute('aria-busy', 'false');
+    expect(sendButton()).toBeDisabled();
+    rerender(composer({ ...empty, attachments: [{ id: 'image-1', filename: 'a.png', mediaType: 'image/png', previewUrl: 'blob:a', processing: false }] }));
+    expect(sendButton()).toHaveAttribute('aria-busy', 'true');
+
+    rerender(composer({ ...empty, isStreaming: true }));
+    expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull();
+    rerender(composer({ ...empty, isStreaming: true, value: 'hello' }));
+    expect(screen.getByRole('button', { name: 'Queue message' })).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('does not show loading in a chat that cannot be written in', () => {
     render(composer({ ...finding, disabled: true }));
     expect(sendButton()).toHaveAttribute('aria-busy', 'false');

@@ -19,7 +19,7 @@ export interface InputActionsProps {
   isStopping?: boolean;
   /** A send was asked for and goes out once it is confirmed who pays: the button shows it as loading. */
   isHeld?: boolean;
-  /** Nobody has been shown to pay yet: the button shows as loading too, and `disabled` keeps it from being pressed. */
+  /** There is something to send, but nobody has been shown to pay yet: the button shows as loading too, and `disabled` keeps it from being pressed. */
   isFindingPayer?: boolean;
   /** Send message handler */
   onSend: () => void;

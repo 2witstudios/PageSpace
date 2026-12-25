@@ -45,7 +45,7 @@ export interface ChatInputProps {
   disabled?: boolean;
   /** No spend source has been shown yet, or it could not be checked: a send does nothing, and the draft stays editable. */
   sendDisabled?: boolean;
-  /** With `sendDisabled`: the first source is being found. Send shows as loading, so it is visible why it does nothing. */
+  /** With `sendDisabled`: the first source is being found. With something to send, Send shows as loading, so it is visible why it does nothing. */
   isFindingPayer?: boolean;
   /**
    * The source shown is being checked again (useSendGate). A send is held, its button showing it as
@@ -287,6 +287,11 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
     // Queued = text-only v1: images keep their existing disabled-during-stream rule.
     const canQueue = queueWired && hasText && !hasImages && !effectiveDisabled && !sendDisabled && !isQueueFull;
 
+    // Loading explains why a send does nothing yet, so only with something to send: opening a chat
+    // shows no spinner. Mid-stream that is what could be queued.
+    const hasSendable = isStreaming ? hasText && !hasImages : hasText || hasImages;
+    const showsFinding = isFindingPayer && hasSendable && !effectiveDisabled;
+
     const handleSend = () => {
       if (effectiveDisabled || sendDisabled) return;
       if (!hasText && !hasImages) return;
@@ -379,7 +384,7 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
         isStreaming={isStreaming}
         isStopping={isStopping}
         isHeld={held !== null}
-        isFindingPayer={isFindingPayer && !effectiveDisabled}
+        isFindingPayer={showsFinding}
         onSend={handleSend}
         onStop={onStop}
         disabled={!canSend}
