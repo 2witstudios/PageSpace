@@ -29,6 +29,7 @@ import { withoutShortLivedRoles } from './rollback/short-lived-roles';
 import type { ActivityActionPreview } from '@/types/activity-actions';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import type { BumpedConversationRow } from '@/lib/repositories/conversation-rev';
+import { dropUndoneFromSummary } from '@/lib/ai/core/compaction/compaction-repository';
 import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 import type { ConversationAccessRow } from '@pagespace/lib/permissions/conversation-access';
 import { lockOrgsOfDrivesForShare } from '@pagespace/lib/organizations/policy-reader';
@@ -631,6 +632,15 @@ export async function executeAiUndo(
         conversationId,
         fromCreatedAt: createdAt,
       });
+
+      // The summary goes with the undone messages, in the same commit. The conversation row is locked above, so a
+      // first summary still being stored waits for this and then loses.
+      await dropUndoneFromSummary(
+        tx,
+        conversationId,
+        preview.source === 'global_chat' ? { source: 'global' } : { source: 'page', pageId },
+        createdAt,
+      );
 
       loggers.api.debug('[AiUndo:Execute] Transaction committing');
     }));

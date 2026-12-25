@@ -70,6 +70,7 @@ vi.mock('@pagespace/lib/organizations/policy-reader', async (importOriginal) => 
 
 // Mock the rollback service
 vi.mock('@pagespace/lib/permissions/rollback-permissions', () => ({ canUserRollback: vi.fn(async () => ({ canRollback: true })) }));
+vi.mock('@/lib/ai/core/compaction/compaction-repository', () => ({ dropUndoneFromSummary: vi.fn(async () => {}) }));
 vi.mock('../rollback-service', () => ({
   executeRollback: vi.fn(),
   previewRollback: vi.fn(),

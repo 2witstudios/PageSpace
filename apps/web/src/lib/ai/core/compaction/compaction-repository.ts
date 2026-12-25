@@ -30,6 +30,9 @@ export interface UpsertCompactionParams {
   expectedVersion: number | null;
 }
 
+/** The module `db`, or a caller's open transaction. */
+type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>;
+
 const FOREIGN_KEY_VIOLATION = '23503';
 
 /**
@@ -148,14 +151,15 @@ export async function upsertState(params: UpsertCompactionParams): Promise<boole
  */
 export async function invalidate(
   conversationId: string,
-  scope: CompactionScope
+  scope: CompactionScope,
+  executor: Executor = db,
 ): Promise<void> {
   // Step 1: claim the (conversationId, source) composite key slot for this scope
   // if no row exists yet. A pending first-compaction insert that arrives later
   // hits this conflict and loses. A different scope's row is a distinct key slot
   // and is unaffected — scopes are independently owned.
   // A chat already removed takes its summaries with it, so there is nothing to claim.
-  await insertedRows(db
+  await insertedRows(executor
     .insert(conversationCompactions)
     .values({
       conversationId,
@@ -184,7 +188,7 @@ export async function invalidate(
   if (scope.source === 'page' && scope.pageId) {
     clearConditions.push(eq(conversationCompactions.pageId, scope.pageId));
   }
-  await db
+  await executor
     .update(conversationCompactions)
     .set({
       summary: '',
@@ -196,4 +200,36 @@ export async function invalidate(
       updatedAt: new Date(),
     })
     .where(and(...clearConditions));
+}
+
+/**
+ * Take undone messages out of the summary, inside the undo's own transaction.
+ *
+ * A summary that reaches `fromCreatedAt` (the first undone message) may quote what was undone, so it is cleared and
+ * the next compaction writes a new one from the messages that are left. An older summary stays, with its version
+ * raised: a compaction still running may have read the undone messages, and its write now loses.
+ */
+export async function dropUndoneFromSummary(
+  executor: Executor,
+  conversationId: string,
+  scope: CompactionScope,
+  fromCreatedAt: Date,
+): Promise<void> {
+  const own = and(
+    eq(conversationCompactions.conversationId, conversationId),
+    eq(conversationCompactions.source, scope.source),
+  );
+  const [state] = await executor
+    .select({ upTo: conversationCompactions.compactedUpToCreatedAt })
+    .from(conversationCompactions)
+    .where(own)
+    .for('update');
+  if (!state?.upTo || state.upTo >= fromCreatedAt) {
+    await invalidate(conversationId, scope, executor);
+    return;
+  }
+  await executor
+    .update(conversationCompactions)
+    .set({ summaryVersion: sql`${conversationCompactions.summaryVersion} + 1`, updatedAt: new Date() })
+    .where(own);
 }
