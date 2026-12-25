@@ -40,7 +40,7 @@ export type DeviceSession = {
 
 type SignOutIO = {
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
-  /** A full-page navigation: sign-in is classic's page, outside imago's router. */
+  /** A full-page navigation: sign-in is outside imago's router. */
   navigate: (url: string) => void;
   device: DeviceSession;
   /** Stop push notifications reaching this device for this account; needs the live session. */
@@ -62,16 +62,16 @@ const readWithin = async (device: DeviceSession): Promise<DeviceCredentials | nu
 };
 
 /**
- * Sign out the way classic's logout does, then land on sign-in.
+ * Sign out, then land on sign-in.
  *
  * Revoking the session cookie alone is not a sign-out: the device token
  * (90 days, in the Keychain on iOS, in localStorage on the web) survives it,
- * and classic's sign-in page silently mints a new session from it, landing
- * the user back in classic. So the logout call names the device token for the
+ * and the sign-in page silently mints a new session from it, landing
+ * the user back in the app. So the logout call names the device token for the
  * server to revoke, and the device forgets it whatever the server answered.
  * The push token goes first, while the session it is authorised by still lives.
  *
- * Lands on sign-in even when any of this fails, as classic's logout does: the
+ * Lands on sign-in even when any of this fails: the
  * user asked to leave, and sign-in is where a still-valid session is noticed.
  */
 export async function signOut({ fetch, navigate, device, unregisterPush }: SignOutIO): Promise<void> {

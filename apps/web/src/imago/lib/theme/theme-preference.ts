@@ -1,14 +1,14 @@
 /**
- * Classic's theme cookie (apps/web/src/lib/theme-cookie.ts). Imago reads the
- * same cookie so both apps render one preference; it is not a secret and not
- * httpOnly, and classic writes it on every switch.
+ * The theme cookie, shared with the signed-out pages (apps/web/src/lib/theme-cookie.ts)
+ * so both render one preference; it is not a secret and not httpOnly, and
+ * those pages write it too.
  */
 export const THEME_COOKIE_NAME = 'theme';
 
 /**
- * Classic's next-themes storage key (its default `storageKey`). next-themes
+ * The signed-out pages' next-themes storage key (its default `storageKey`). next-themes
  * reads it before the cookie, so a switch made in imago must land here too or
- * classic would restore its stale value and write it back to the cookie.
+ * they would restore its stale value and write it back to the cookie.
  */
 export const THEME_STORAGE_KEY = 'theme';
 
@@ -24,7 +24,7 @@ const isThemePreference = (value: unknown): value is ThemePreference =>
 
 /**
  * The trust boundary for the cookie: anything other than an explicit light or
- * dark choice is `system`, exactly as classic's layout treats it.
+ * dark choice is `system`, exactly as the signed-out pages' layout treats it.
  */
 export const parseThemePreference = (
   value: string | undefined,
@@ -43,8 +43,8 @@ export const preferenceFromCookies = (cookies: string): ThemePreference =>
   );
 
 /**
- * The cookie classic's syncThemeToCookie writes, attribute for attribute:
- * path=/ so both apps on the origin see it, one year, SameSite=Lax, and the
+ * The cookie syncThemeToCookie writes, attribute for attribute:
+ * path=/ so every page on the origin sees it, one year, SameSite=Lax, and the
  * shared cookie domain when one is configured (host-only otherwise).
  */
 export const serializeThemeCookie = (

@@ -9,14 +9,14 @@ import { useRouter } from '@/imago/routing/navigation';
 import { imagoHref } from '@/imago/retained-adapters/navigation';
 
 /**
- * Classic's DeepLinkHandler for Imago: routes a universal link the iOS app was opened with.
+ * Routes a universal link the iOS app was opened with.
  *
  * - **Cold start**: the link is only recoverable from `App.getLaunchUrl()`.
  * - **Warm start**: the shell only notifies plugins (`appUrlOpen`); nothing loads the URL.
  *
  * Imago's own screens open through its router. The invite, magic-link and share pages are
- * classic's, outside Imago, so its router cannot reach them: the page navigates there instead,
- * as the bell does for a classic destination. The app's `server.allowNavigation` names
+ * outside Imago, so its router cannot reach them: the page navigates there instead.
+ * The app's `server.allowNavigation` names
  * pagespace.ai, so the WebView keeps the navigation rather than handing it to Safari
  * (apps/ios/capacitor.config.ts). Web's handler records the link once that page is reached, so
  * an interrupted load is retried by the next document.

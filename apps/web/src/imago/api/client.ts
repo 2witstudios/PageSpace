@@ -7,8 +7,8 @@
 // stale or missing token refetches it once and retries once. A 401 means the
 // session cookie is gone: the client first refreshes the session in place from
 // the device's credentials (the Keychain on iOS, the device token on the web,
-// as classic's auth-fetch does), which sets a new cookie, and retries once.
-// Only when that cannot recover the session does the page leave for classic's
+// as auth-fetch does), which sets a new cookie, and retries once.
+// Only when that cannot recover the session does the page leave for
 // sign-in (and come back to the imago path it was on), so an expired cookie no
 // longer throws away an unsent message or an unsaved edit.
 //
@@ -36,7 +36,7 @@ const MUTATING_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', '
 
 export type ApiClientIO = {
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
-  /** A full-page navigation: sign-in is classic's page, outside imago's router. */
+  /** A full-page navigation: sign-in is outside imago's router. */
   navigate: (url: string) => void;
   /** Where the browser is now; `pathname` includes imago's basePath. */
   location: () => { pathname: string };

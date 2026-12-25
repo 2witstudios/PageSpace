@@ -15,7 +15,7 @@ const config: CapacitorConfig = {
     // including pagespace.ai itself. WebViewDelegationHandler.swift:98-116 then
     // falls back to a raw string-prefix test of the target URL against
     // server.url, which carries the `/imago` path: any top-level navigation to
-    // another path (the signin redirect, /invite, classic's /dashboard) fails it,
+    // another path (the signin redirect, /invite, an old /dashboard link) fails it,
     // gets handed to system Safari, and is cancelled in the WebView — leaving no
     // document at all. The host check runs first, so listing our hosts here short-circuits that trap.
     //

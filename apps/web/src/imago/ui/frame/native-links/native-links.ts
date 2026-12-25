@@ -2,9 +2,8 @@
 //
 // In the Capacitor shell a target="_blank" link is not a new tab: Capacitor
 // hands it to UIApplication.open, which opens Safari. Safari has its own cookie
-// jar, so an imago or classic page opens there signed out, and the user has
-// left the app. Classic avoids this per link (RichText routes internal links
-// and opens external ones with openExternalUrl); imago decides it once, for
+// jar, so a PageSpace page opens there signed out, and the user has
+// left the app. RichText avoids this per link; imago decides it once, for
 // every new-tab link on the page, here. A plain browser is left alone: a new
 // tab there shares the session.
 

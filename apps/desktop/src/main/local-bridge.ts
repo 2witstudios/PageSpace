@@ -650,14 +650,13 @@ function launchWorker(envId: string, pairing: SavedPairing) {
 }
 
 /**
- * "Edit permissions" (LEN-10) is the ONE setting the owner sees in Imago and
- * Classic — the computer's access level — so it opens that same settings page
+ * "Edit permissions" (LEN-10) is the ONE setting the owner sees in
+ * PageSpace — the computer's access level — so it opens that same settings page
  * in the app window. Nothing to confirm in Desktop: a level saved there
  * reaches the connection as a signed update without a reconnect, and the page
  * says when the computer has confirmed it.
  *
- * Web sends this URL on to Imago's local environments, `?env=` kept, and opens
- * Classic's page only where Imago is not served.
+ * Web sends this URL on to Imago's local environments, `?env=` kept.
  */
 async function editBridgePermissions(envId: string) {
   if (isQuitting || suspensions > 0 || starting.has(envId) || stopping.has(envId) || removing.has(envId)) return;
@@ -836,7 +835,7 @@ export function localBridgeMenuItems(): MenuItemConstructorOptions[] {
     return {
       label: `${label} (${envId.slice(-6)}) · ${status}`,
       submenu: [
-        // LEN-10: the computer's access level, in the same settings page Imago and Classic show.
+        // LEN-10: the computer's access level, in the settings page PageSpace shows.
         { label: 'Edit permissions…', enabled: canChange && !pairingInProgress, click: () => { void editBridgePermissions(envId); } },
         active || restarting
           ? { label: 'Disconnect', enabled: canChange, click: () => { void stopBridge(envId); } }

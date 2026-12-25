@@ -9,14 +9,14 @@ type Update = () => void;
 export type ThemeControllerDeps = {
   /** The preference the page was served with. */
   readonly initial: ThemePreference;
-  /** Classic's shared cookie domain, when one is configured. */
+  /** The shared cookie domain, when one is configured. */
   readonly domain: string | undefined;
   /** Writes the preference onto the page (DOM and React state). */
   readonly apply: (preference: ThemePreference) => void;
   readonly writeCookie: (cookie: string) => void;
   /** Reads the cookies shared by every tab (`document.cookie`). */
   readonly readCookies: () => string;
-  /** Mirrors the preference into classic's next-themes storage. */
+  /** Mirrors the preference into the signed-out pages' next-themes storage. */
   readonly writeStorage: (preference: ThemePreference) => void;
   /** Tells the viewer's other imago tabs that the preference changed. */
   readonly announce: () => void;
@@ -31,8 +31,8 @@ export type ThemeController = {
 
 /**
  * Orders a theme switch's side effects; ThemeProvider injects the real ones.
- * Ported from myimago's theme-controller, writing classic's cookie and
- * storage instead of its own.
+ * Ported from myimago's theme-controller, writing the cookie and storage
+ * the signed-out pages read.
  */
 export const createThemeController = ({
   initial,
@@ -62,7 +62,7 @@ export const createThemeController = ({
     },
     // Announcements carry no value: the shared cookie holds the last write,
     // so a delayed announcement can never apply a stale choice, and a tab
-    // that missed one (or a switch made in classic) catches up when shown.
+    // that missed one (or a switch made on a signed-out page) catches up when shown.
     sync: () => {
       if (!saved) return shown;
       const preference = preferenceFromCookies(readCookies());

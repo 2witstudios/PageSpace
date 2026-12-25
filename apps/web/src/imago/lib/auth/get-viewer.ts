@@ -16,7 +16,7 @@ export type Viewer = {
 };
 
 /**
- * The signed-in viewer for this request, or a redirect to classic's sign-in.
+ * The signed-in viewer for this request, or a redirect to sign-in.
  *
  * Middleware only checks that a session cookie is present (the edge cannot
  * reach the database); this validates it. Only a browser session counts: a
