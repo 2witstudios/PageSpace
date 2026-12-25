@@ -20,7 +20,9 @@
  *   - `page`     — the viewer must be able to view the page.
  *   - `terminal` — the shell must belong to THIS workspace (shells are
  *                  workspace-scoped rows, so containment is the whole rule).
- *   - `chat`     — the conversation must already live in this workspace, or
+ *   - `chat`     — the viewer must be able to open the workspace, asked again
+ *                  at the write: they may have lost it since the route asked.
+ *                  And the conversation must already live in this workspace, or
  *                  be one the viewer may access on its own footing
  *                  (`canAccessConversation`: their own, or shared + page
  *                  access).
@@ -37,7 +39,9 @@
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { conversations } from '@pagespace/db/schema/conversations';
-import { agentWorkspaceShells } from '@pagespace/db/schema/agent-workspaces';
+import { agentWorkspaces, agentWorkspaceShells } from '@pagespace/db/schema/agent-workspaces';
+import { decideAgentSessionAccess } from '@pagespace/lib/agent-workspaces/decide-workspace-access';
+import { resolveDriveMembership } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { findWorkspaceOfChat } from '@pagespace/lib/services/agent-workspaces/workspace-membership-store';
 import { getUserAccessLevel } from '@pagespace/lib/permissions/permissions';
@@ -67,6 +71,8 @@ export interface PaneScopeAuthorityDeps {
   /** The workspace a shell belongs to, or `null` when there is no such shell. */
   findShellWorkspace: (shellId: string) => Promise<string | null>;
   canViewPage: (actor: AccessActor, pageId: string) => Promise<boolean>;
+  /** The one workspace-access decision (`decideAgentSessionAccess`), as it stands now. */
+  canOpenWorkspace: (actor: AccessActor, workspaceId: string) => Promise<boolean>;
 }
 
 /** The slice of a Drizzle client the row lookups need — `db` and a transaction alike. */
@@ -81,8 +87,8 @@ type PaneScopeExecutor = Pick<typeof db, 'select'>;
  * cannot see an uncommitted row — so it would refuse exactly the write that
  * created the thing it is asking about.
  *
- * `canViewPage` is deliberately NOT executor-bound. Page ACLs are never written
- * by a layout transaction, so `getUserAccessLevel`'s own reads have nothing to
+ * `canViewPage` and the drive membership are deliberately NOT executor-bound.
+ * Neither is ever written by a layout transaction, so their reads have nothing to
  * miss, and threading an executor through the permission layer for a fact it
  * cannot be racing would be reach for its own sake.
  */
@@ -115,6 +121,16 @@ export function paneScopeDeps(executor: PaneScopeExecutor = db): PaneScopeAuthor
       return row?.workspaceId ?? null;
     },
     canViewPage: async (actor, pageId) => (await getUserAccessLevel(actor, pageId)) !== null,
+    canOpenWorkspace: async (actor, workspaceId) => {
+      const [session] = await executor
+        .select({ ownerId: agentWorkspaces.ownerId, driveId: agentWorkspaces.driveId })
+        .from(agentWorkspaces)
+        .where(eq(agentWorkspaces.id, workspaceId))
+        .limit(1);
+      if (!session) return false;
+      const driveMembership = session.driveId === null ? null : await resolveDriveMembership({ actor, driveId: session.driveId });
+      return decideAgentSessionAccess({ requesterId: actor.userId, session, driveMembership }).allowed;
+    },
   };
 }
 
@@ -162,10 +178,10 @@ export async function authorizePaneScope(
       return scope.targetId === workspaceId;
 
     case 'chat': {
+      if (!(await deps.canOpenWorkspace(viewer, workspaceId))) return false;
       const row = await deps.findConversation(scope.targetId);
       if (!row) return false;
-      // Already in this grid: the caller passed the session-access gate to get
-      // here, so the conversation is one this workspace already lists to them
+      // Already in this grid: the caller may open the workspace, so the conversation is one this workspace already lists to them
       // (with its title redacted, if the listing rule says so).
       if (row.workspaceId === workspaceId) return true;
       return canAccessConversation(viewer, row, {

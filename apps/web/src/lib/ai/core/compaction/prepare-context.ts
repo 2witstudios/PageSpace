@@ -69,8 +69,8 @@ export interface PreparedContext {
   scheduleOverflowCompaction: (info?: { reportedLimitTokens?: number }) => boolean;
 }
 
-/** In place of a summary the turn's model may not be shown. It stands where the condensed history would. */
-export const SUMMARY_NOT_SHOWN = "Earlier messages of this conversation are missing here: their summary isn't shown with the model this conversation runs on now.";
+/** In place of a summary this turn may not show, because of its model or of how the person is signed in. It stands where the condensed history would. */
+export const SUMMARY_NOT_SHOWN = "Earlier messages of this conversation are missing here: their summary isn't available on this turn.";
 
 /**
  * Read a chat's summary for a turn. Call it BEFORE loading the chat's messages.
