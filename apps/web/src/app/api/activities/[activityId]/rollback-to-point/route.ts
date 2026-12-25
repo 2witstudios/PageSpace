@@ -1,3 +1,5 @@
+import type { RollbackToPointResult } from '@/services/api/rollback-to-point-service';
+import { rollbackBusyResponse } from '@/services/api/rollback-slots';
 import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
@@ -143,9 +145,14 @@ export async function POST(
 
   // Execute in transaction
   loggers.api.debug('[RollbackToPoint:Route] Executing rollback in transaction');
-  const result = await executeRollbackToPoint(activityId, actorFromAuth(auth), rollbackContext, preview, {
-    force,
-  });
+  let result: RollbackToPointResult;
+  try {
+    result = await executeRollbackToPoint(activityId, actorFromAuth(auth), rollbackContext, preview, { force });
+  } catch (error) {
+    const busy = rollbackBusyResponse(error);
+    if (busy) return busy;
+    throw error;
+  }
 
   if (!result.success) {
     loggers.api.debug('[RollbackToPoint:Route] Rollback failed', {

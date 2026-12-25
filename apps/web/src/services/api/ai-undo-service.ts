@@ -8,7 +8,7 @@
  */
 
 import { db } from '@pagespace/db/db'
-import { withRollbackSlot } from '@/services/api/rollback-slots';
+import { RollbackBusyError, withRollbackSlot } from '@/services/api/rollback-slots';
 import { eq, and, gte, lt, ne, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -674,6 +674,7 @@ export async function executeAiUndo(
       bumpedConversation,
     };
   } catch (error) {
+    if (error instanceof RollbackBusyError) throw error;
     loggers.api.error('[AiUndoService] Error executing undo', {
       messageId,
       mode,

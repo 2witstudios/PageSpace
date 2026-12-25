@@ -6,7 +6,7 @@
  */
 
 import { db } from '@pagespace/db/db'
-import { withRollbackSlot } from '@/services/api/rollback-slots';
+import { RollbackBusyError, withRollbackSlot } from '@/services/api/rollback-slots';
 import { eq, and, gte, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -400,6 +400,7 @@ export async function executeRollbackToPoint(
       errors,
     };
   } catch (error) {
+    if (error instanceof RollbackBusyError) throw error;
     loggers.api.error('[RollbackToPoint] Error executing', {
       activityId,
       context,

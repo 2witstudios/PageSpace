@@ -579,17 +579,6 @@ describe('undoing your own new page', () => {
   });
 });
 
-describe('many rollbacks at once', () => {
-  it('should all finish, though there are more of them than database connections', async () => {
-    const ids = await Promise.all(Array.from({ length: 20 }, async (_, n) => {
-      const page = await factories.createPage(driveId, { title: `after-${n}` });
-      return change({ pageId: page.id, resourceId: page.id, previousValues: { title: `before-${n}` }, newValues: { title: `after-${n}` } });
-    }));
-    const answers = await Promise.all(ids.map((id) => run(owner, id, 'page')));
-    expect(answers.map(({ status }) => status)).toEqual(ids.map(() => 200));
-  }, 60_000);
-});
-
 describe('access that has ended', () => {
   it('should stop a former admin undoing their own role and member changes', async () => {
     const [role] = await db.insert(driveRoles).values({ driveId, name: 'After', permissions: {}, updatedAt: new Date() }).returning();
