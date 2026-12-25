@@ -125,8 +125,8 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
   'packages/lib/src/services/drive-role-service.ts#createDriveRole': SELF,
   'packages/lib/src/services/drive-role-service.ts#updateDriveRole': SELF,
   'packages/lib/src/services/drive-role-service.ts#unsetOtherDefaultRoles': {
-    guard: 'caller',
-    by: ['packages/lib/src/services/drive-role-service.ts#createDriveRole', 'packages/lib/src/services/drive-role-service.ts#updateDriveRole'],
+    exempt: 'takes the default flag away inside a role write that guardDriveAccess wraps (drive-role-service, and through clearDefaultRole restore, rollback and redo), so its effect is in the after-snapshot',
+    writes: ['update(driveRoles)'],
   },
   'packages/lib/src/permissions/org-drive-membership.ts#followDriveDefaultRole': {
     exempt: 'runs inside guardOpenRoleFloor, within a role write that guardDriveAccess wraps (drive-role-service, restore, rollback), so its effect is in the after-snapshot',

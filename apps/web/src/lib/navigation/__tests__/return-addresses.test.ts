@@ -85,6 +85,7 @@ const ADDRESSES: Readonly<Record<string, readonly string[]>> = {
   'apps/web/src/middleware.ts': ['/auth/signin?next=%2Fd'],
   // The desktop and iOS apps' own scheme (pagespace://)
   'apps/web/src/app/api/auth/_shared/buildHandoffBridgeHtml.ts': [],
+  'apps/web/src/app/api/auth/_shared/desktopAuthErrorResponse.ts': [],
 };
 
 describe('return addresses', () => {
