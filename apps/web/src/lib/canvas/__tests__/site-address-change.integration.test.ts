@@ -15,15 +15,34 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
+import { PublishHeldError, parkDriveSites, releaseDriveHold } from '@pagespace/lib/organizations/published-visibility';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
-const bucket = vi.hoisted(() => ({ objects: new Map<string, string>(), afterRead: null as null | (() => Promise<void>), failPut: null as null | ((key: string) => boolean) }));
+const bucket = vi.hoisted(() => {
+  const objects = new Map<string, string>();
+  return {
+    objects,
+    afterRead: null as null | (() => Promise<void>),
+    failPut: null as null | ((key: string) => boolean),
+    /** The same bucket, as holds move sites within it. */
+    store: {
+      listKeys: async (prefix: string) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
+      listPrefixes: async () => [] as string[],
+      exists: async (key: string) => objects.has(key),
+      copy: async (from: string, to: string) => { objects.set(to, objects.get(from) ?? ''); },
+      remove: async (key: string) => { objects.delete(key); },
+    },
+  };
+});
 
-vi.mock('../published-storage', () => {
+vi.mock('../published-storage', async () => {
+  const { assertPrefixWritable } = await import('@pagespace/lib/organizations/published-visibility');
+  const writable = (key: string) => assertPrefixWritable(key.split('/')[1]);
   const keyOf = (prefix: string, path: string) => (path ? `published/${prefix}/${path}/index.html` : `published/${prefix}/index.html`);
   const copy = async (from: string, to: string) => {
     const body = bucket.objects.get(from);
     if (body === undefined) throw new Error(`no object ${from}`);
+    await writable(to);
     bucket.objects.set(to, body);
   };
   return {
@@ -34,9 +53,11 @@ vi.mock('../published-storage', () => {
     buildSiteFileKey: (prefix: string, file: string) => `published/${prefix}/${file}`,
     putPublishedArtifact: async (p: { subdomain: string; path: string; html: string }) => {
       if (bucket.failPut?.(keyOf(p.subdomain, p.path))) throw new Error('storage is down');
+      await writable(keyOf(p.subdomain, p.path));
       bucket.objects.set(keyOf(p.subdomain, p.path), p.html);
     },
     putPublishedSiteFile: async (p: { prefix: string; file: string; body: string }) => {
+      await writable(`published/${p.prefix}/${p.file}`);
       bucket.objects.set(`published/${p.prefix}/${p.file}`, p.body);
     },
     readPublishedArtifact: async (key: string) => {
@@ -46,7 +67,11 @@ vi.mock('../published-storage', () => {
       return body;
     },
     publishedArtifactExists: async (key: string) => bucket.objects.has(key),
-    deletePublishedArtifact: async (key: string) => { bucket.objects.delete(key); },
+    deletePublishedArtifact: async (key: string) => {
+      bucket.objects.delete(key);
+      bucket.objects.delete(key.replace('published/', 'suspended/'));
+    },
+    createPublishedObjectStoreOrEmpty: () => bucket.store,
     buildAssetKey: (hash: string) => `assets/${hash}`,
     buildAssetUrlFromKey: (key: string) => `https://cdn.example.com/${key}`,
     copyObjectToPublishBucket: async (asset: { assetKey: string }) => { bucket.objects.set(asset.assetKey, 'bytes'); },
@@ -125,7 +150,7 @@ describe('a new subdomain', () => {
       expect(body).not.toContain('Draft');
       expect(body).not.toContain(w.from);
     }
-    expect(at(w.from, 'about')).toBeUndefined();
+    expect([...bucket.objects.keys()].filter((key) => key.includes(`/${w.from}/`))).toEqual([]);
 
     const after = await row(w.about);
     expect(after.artifactKey).toBe(`published/${w.to}/about/index.html`);
@@ -182,6 +207,62 @@ describe('a change that cannot be completed', () => {
     expect(at(w.to, 'about')).toContain('Published about');
     expect(bucket.objects.get(`published/${hostname}/404.html`)).toContain(`https://${w.to}.pagespace.site/about`);
     expect(at(w.from, 'about')).toBeUndefined();
+  });
+});
+
+describe('an address the drive has left', () => {
+  it('keeps what another drive that took it since has there', async () => {
+    const other = (await factories.createDrive(w.owner)).id;
+    created.driveIds.push(other);
+    const page = (await factories.createPage(other, { title: 'About', type: 'CANVAS', content: '<p>Another site</p>' })).id;
+    let puts = 0;
+    bucket.afterRead = async () => {
+      bucket.afterRead = null;
+      await db.update(drives).set({ publishSubdomain: w.from }).where(eq(drives.id, other));
+      await publishCanvasPage({ pageId: page, driveId: other, actor: credentialActor(w.owner, null), path: 'about' });
+      puts += 1;
+    };
+    // The first page is read once the old address is free, so the other drive publishes there before the cleanup.
+    await changePublishSubdomain(w.drive, w.to);
+
+    expect(puts).toBe(1);
+    expect(at(w.from, 'about')).toContain('Another site');
+    expect(bucket.objects.has(`published/${w.from}/robots.txt`)).toBe(true);
+    expect(at(w.to, 'home')).toContain('Published home');
+  });
+});
+
+describe('a site on hold', () => {
+  const hold = () => parkDriveSites({ driveId: w.drive, holder: { driveTrash: true } }, bucket.store);
+  const release = () => releaseDriveHold({ driveId: w.drive, holder: { driveTrash: true } }, bucket.store);
+  const address = async () => (await db.select().from(drives).where(eq(drives.id, w.drive)))[0].publishSubdomain;
+
+  it('keeps its address and files', async () => {
+    await hold();
+    const before = new Map(bucket.objects);
+    const rows = [await row(w.home), await row(w.about)];
+    await expect(changePublishSubdomain(w.drive, w.to)).rejects.toBeInstanceOf(PublishHeldError);
+
+    expect(bucket.objects).toEqual(before);
+    expect([await row(w.home), await row(w.about)]).toEqual(rows);
+    expect(await address()).toBe(w.from);
+
+    await release();
+    await changePublishSubdomain(w.drive, w.to);
+    expect(at(w.to, 'about')).toContain('Published about');
+  });
+
+  it('is back at its old address, on hold, when the hold comes during a change', async () => {
+    bucket.afterRead = async () => { bucket.afterRead = null; await hold(); };
+    await expect(changePublishSubdomain(w.drive, w.to)).rejects.toBeInstanceOf(PublishHeldError);
+
+    expect(await address()).toBe(w.from);
+    expect([...bucket.objects.keys()].filter((key) => key.startsWith('published/') || key.includes(`/${w.to}/`))).toEqual([]);
+    expect(bucket.objects.get(`suspended/${w.from}/about/index.html`)).toContain('Published about');
+
+    await release();
+    expect(at(w.from, 'about')).toContain('Published about');
+    expect((await row(w.about)).artifactKey).toBe(`published/${w.from}/about/index.html`);
   });
 });
 

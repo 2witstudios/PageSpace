@@ -30,6 +30,7 @@ import {
   copyPublishedArtifact,
   isPublishConfigured,
   getPublishAssetBaseUrl,
+  createPublishedObjectStoreOrEmpty,
 } from './published-storage';
 import { PublishError } from './publish-error';
 import { readdressArtifact } from './readdress-artifact';
@@ -41,6 +42,14 @@ import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords, d
 import { checkOrgActive } from '@pagespace/lib/organizations/status';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { publishingDecision } from '@pagespace/lib/organizations/sharing-decisions';
+import {
+  PublishHeldError,
+  PublishHiddenError,
+  assertPrefixWritable,
+  isDriveSiteHeld,
+  resolvePrefixOwner,
+} from '@pagespace/lib/organizations/published-visibility';
+import { PARKED_PREFIX, PUBLISHED_PREFIX, movePrefix } from '@pagespace/lib/organizations/published-visibility-core';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 export { PUBLISH_HOST };
@@ -536,14 +545,7 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
       .where(eq(publishedPages.pageId, pageId));
 
     if (previous?.artifactKey && previous.artifactKey !== key) {
-      try {
-        await deletePublishedArtifact(previous.artifactKey);
-      } catch (cleanupError) {
-        loggers.api.warn('Failed to delete stale published artifact', {
-          artifactKey: previous.artifactKey,
-          error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
-        });
-      }
+      await deleteOldCopy(previous.artifactKey, pageId, subdomain);
     }
     if (previous && previous.path !== path) {
       // Step 11 writes the roots again, so they stay up in between.
@@ -697,8 +699,40 @@ async function finishAtAddress(site: PublishedSite, row: PublishedRow, stillPubl
     for (const written of keysAtAddress(site, row)) await deletePublishedArtifact(written);
     return;
   }
-  if (row.artifactKey !== buildPublishedKey(subdomain, path)) await deleteQuietly(row.artifactKey);
+  if (row.artifactKey !== buildPublishedKey(subdomain, path)) await deleteOldCopy(row.artifactKey, pageId, subdomain);
   await mirrorPublishedPageToHosts({ driveId, subdomain, path, pageId, homePageId });
+}
+
+/**
+ * Remove the copy a page has left behind. A subdomain the drive gave up may be another drive's by now: a file that
+ * another published page is stored at stays.
+ */
+async function deleteOldCopy(artifactKey: string, pageId: string, currentSubdomain: string): Promise<void> {
+  if (!artifactKey.startsWith(`${PUBLISHED_PREFIX}${currentSubdomain}/`)) {
+    const [taken] = await db
+      .select({ pageId: publishedPages.pageId })
+      .from(publishedPages)
+      .where(and(eq(publishedPages.artifactKey, artifactKey), ne(publishedPages.pageId, pageId)))
+      .limit(1);
+    if (taken) return;
+  }
+  await deleteQuietly(artifactKey);
+}
+
+/** Remove the root and the site files at a subdomain the drive has left, unless another drive has it by now. */
+async function clearLeftSubdomain(driveId: string, subdomain: string): Promise<void> {
+  try {
+    if (await resolvePrefixOwner(subdomain)) return;
+  } catch (err) {
+    loggers.api.error('Failed to clear a subdomain the drive has left', {
+      driveId,
+      subdomain,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return;
+  }
+  const files = (['404.html', 'sitemap.xml', 'robots.txt'] as const).map((file) => buildSiteFileKey(subdomain, file));
+  for (const key of [buildPublishedKey(subdomain, ''), ...files]) await deleteQuietly(key);
 }
 
 async function deleteQuietly(artifactKey: string): Promise<void> {
@@ -771,6 +805,9 @@ async function changeSubdomainInTurn(
     return { oldSubdomain, newSubdomain: normalized };
   }
 
+  // A site that is on hold stays where it is until the hold is lifted.
+  if (await isDriveSiteHeld(driveId)) throw new PublishHeldError(oldSubdomain ?? normalized);
+
   const conflict = await db.query.drives.findFirst({
     where: and(eq(drives.publishSubdomain, normalized), ne(drives.id, driveId)),
     columns: { id: true },
@@ -792,6 +829,7 @@ async function changeSubdomainInTurn(
   const written: string[] = [];
   const stillPublished = new Set<string>();
   try {
+    await assertPrefixWritable(normalized);
     if (site) {
       for (const row of site.rows) {
         throwIfLockLost(signal, 'moving a published page');
@@ -807,6 +845,8 @@ async function changeSubdomainInTurn(
       await carryNotFoundPage(oldSubdomain, normalized, oldSubdomain, normalized);
     }
     throwIfLockLost(signal, 'moving a published site');
+    // Again, right before the switch: a hold placed since then keeps the site at its old address.
+    await assertPrefixWritable(normalized);
     if (site) {
       await db.transaction(async (tx) => {
         for (const row of site.rows) if (await pointRowAtAddress(tx, site, row)) stillPublished.add(row.pageId);
@@ -830,6 +870,10 @@ async function changeSubdomainInTurn(
         error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
       });
     }
+    if (err instanceof PublishHiddenError) {
+      if (oldSubdomain) await pauseSite(driveId, oldSubdomain);
+      throw err;
+    }
     if (err instanceof PublishError) throw err;
     throw new PublishError('Failed to migrate published artifacts to new subdomain', 500);
   }
@@ -848,14 +892,32 @@ async function changeSubdomainInTurn(
       }
     }
   }
-  if (site && oldSubdomain) await updateDomainNotFoundPages(driveId, oldSubdomain, normalized);
+  if (site && oldSubdomain) {
+    await updateDomainNotFoundPages(driveId, oldSubdomain, normalized);
+    await clearLeftSubdomain(driveId, oldSubdomain);
+  }
   // Regenerate robots/sitemap/404 under the new prefix.
   await regeneratePublishedSiteFiles(driveId);
 
-  // Do not clear the old prefix here. Once the DB pointer changes, the old
-  // subdomain can be claimed by another drive; prefix-wide deletion could remove
+  // The old prefix is not cleared as a whole: once the DB pointer changes, the old
+  // subdomain can be claimed by another drive, and prefix-wide deletion could remove
   // artifacts that no longer belong to this drive.
   return { oldSubdomain, newSubdomain: normalized };
+}
+
+/**
+ * A hold placed during a change that was called off paused the address the drive had at that moment, so pause the one
+ * it is back at. On a failure the visibility sweep does it.
+ */
+async function pauseSite(driveId: string, subdomain: string): Promise<void> {
+  try {
+    await movePrefix(createPublishedObjectStoreOrEmpty(), `${PUBLISHED_PREFIX}${subdomain}/`, `${PARKED_PREFIX}${subdomain}/`);
+  } catch (err) {
+    loggers.api.error('Failed to pause a site after a subdomain change was called off', {
+      driveId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 /** Write a published custom 404 page under another prefix (or the same one), its links to the site updated. */
