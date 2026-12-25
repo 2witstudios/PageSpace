@@ -76,6 +76,18 @@ async function requeue(claim: ClaimedGuestApproval): Promise<void> {
 }
 
 /**
+ * Record on a sent invitation that it was approved. A failure is only logged: the invitation is out, so its request
+ * could not be approved again, and without the record its acceptance asks for approval once more.
+ */
+async function recordApprovedInvitation(invitation: Parameters<typeof markApprovedInvitation>[1]): Promise<void> {
+  try {
+    await markApprovedInvitation(db, invitation);
+  } catch (error) {
+    loggers.api.error('Guest approved; the approval could not be recorded on the invitation', error as Error);
+  }
+}
+
+/**
  * POST /api/orgs/[orgId]/guest-approvals/[holdId] (Spec POL-2) — an Owner or Admin approves or declines a queued
  * guest. Approving admits them through the SAME code the original action would have run (the invite handlers, or the
  * link redemption), so an approved guest gets exactly what an immediate one would. A request of another org, one
@@ -107,8 +119,15 @@ export async function POST(request: Request, context: Context) {
     if (!decided.ok) return NextResponse.json({ error: 'Request not found', code: 'not_found' }, { status: 404 });
     if (parsed.data.decision === 'decline') return NextResponse.json({ decided: 'declined' });
 
-    const response = await approve(request, orgId, gate.userId, decided.claim);
-    return response;
+    try {
+      return await approve(request, orgId, gate.userId, decided.claim);
+    } catch (error) {
+      // The request left the queue when it was claimed, so it goes back as it was. If the person was let in before the
+      // failure, it stays there until it is decided: approving it gives them what it asked for, declining it takes
+      // nothing away.
+      await requeue(decided.claim).catch((failure: unknown) => loggers.api.error('Guest approval failed; its request could not be put back', failure as Error));
+      throw error;
+    }
   } catch (error) {
     loggers.api.error('Error deciding a guest approval:', error as Error);
     return NextResponse.json({ error: 'Failed to decide the request', code: 'internal_error' }, { status: 500 });
@@ -143,7 +162,7 @@ async function approve(request: Request, orgId: string, approverId: string, clai
     // invite the email path just stored, returned as `memberId`) was approved, so its acceptance does not ask again.
     // Any other invitation to the same address is queued there instead.
     if (!claim.userId && claim.email && result?.kind === 'invited' && result.memberId) {
-      await markApprovedInvitation(db, { orgId, driveId: claim.driveId, email: claim.email, approvedBy: approverId, invite: { kind: 'drive', id: result.memberId } });
+      await recordApprovedInvitation({ orgId, driveId: claim.driveId, email: claim.email, approvedBy: approverId, invite: { kind: 'drive', id: result.memberId } });
     }
     return NextResponse.json({ decided: 'approved', result });
   }
@@ -196,7 +215,7 @@ async function approve(request: Request, orgId: string, approverId: string, clai
     }
     const result = await response.json().catch(() => null) as { kind?: string; inviteId?: string } | null;
     if (result?.kind === 'invited' && result.inviteId) {
-      await markApprovedInvitation(db, { orgId, driveId: claim.driveId, email: claim.email, approvedBy: approverId, invite: { kind: 'page', id: result.inviteId } });
+      await recordApprovedInvitation({ orgId, driveId: claim.driveId, email: claim.email, approvedBy: approverId, invite: { kind: 'page', id: result.inviteId } });
     }
     return NextResponse.json({ decided: 'approved', result });
   }

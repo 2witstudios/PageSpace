@@ -150,6 +150,18 @@ describe('a grant that still runs', () => {
     expect(await grants()).toMatchObject([{ userId: w.other, ...flags, expiresAt: FUTURE }]);
   });
 
+  it.each([[false], [true]])('may no longer delete the page once an invitation to the drive takes the view away (already a member: %s)', async (isMember) => {
+    if (!dbAvailable) return;
+    await held(FUTURE);
+    const input = {
+      driveId: w.drive, userId: w.other, role: 'MEMBER' as const, customRoleId: null, grantedBy: w.owner, validPageIds: new Set([w.page]),
+      permissions: [{ pageId: w.page, canView: false, canEdit: false, canShare: false }],
+    };
+    if (isMember) await driveInviteRepository.upgradeMemberWithPermissions({ ...input, memberId: (await joinDrive()).id });
+    else await driveInviteRepository.createAcceptedMemberWithPermissions({ ...input, invitedBy: w.owner });
+    expect(await grants()).toMatchObject([{ canView: false, canEdit: false, canShare: false, canDelete: false, expiresAt: FUTURE }]);
+  });
+
   it('stays without a day when it had none', async () => {
     if (!dbAvailable) return;
     await held(null);

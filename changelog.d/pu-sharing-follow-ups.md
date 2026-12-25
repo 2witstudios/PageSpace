@@ -1,0 +1,1 @@
+- **Guest requests and page guests are kept up to date.** If approving a guest fails, the request stays under Needs your attention. Page guests are listed and counted with the pages they can view now. A drive invitation that takes away someone's view of a page ends everything they could do there.
