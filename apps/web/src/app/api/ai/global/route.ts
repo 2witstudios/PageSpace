@@ -33,9 +33,8 @@ const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
  * Without pagination (legacy): Returns array of conversations
  * With pagination: Returns { conversations: [], pagination: { hasMore, nextCursor, limit } }
  *
- * Scoped to the GLOBAL ASSISTANT's own threads. It used to return every
- * conversation of every type — see `isGlobalAssistantThread` for why that was
- * invisible until the message-table merge.
+ * Lists the person's assistant chats and no other kind: see `isAssistantChat`
+ * in the repository for what belongs.
  */
 async function listConversations(request: Request) {
   try {
