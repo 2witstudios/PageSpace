@@ -8,7 +8,7 @@ import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-s
 import { closeOutsideAccounts, endSubjectSessions, lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
 import { clearSitesOfQueuedErasure } from '@/lib/erasure/clear-sites';
 import type { DataSubjectRequestStatus } from '@pagespace/db/schema/data-subject-requests';
-import { enqueueAccountErasure } from '@/lib/erasure/enqueue';
+import { ErasureNotQueuedError, enqueueAccountErasure } from '@/lib/erasure/enqueue';
 import { actorFromVerifiedUser } from '@/lib/auth/request-actor';
 
 /**
@@ -70,10 +70,9 @@ async function queueAgain({ request, admin, subject, requestId, forceDelete, leg
       { status: 202 }
     );
   } catch (error) {
-    await dataSubjectRequestRepository.markFailed(
-      requestId,
-      `re-enqueue failed: ${error instanceof Error ? error.message : String(error)}`
-    );
+    const message = `re-enqueue failed: ${error instanceof Error ? error.message : String(error)}`;
+    if (error instanceof ErasureNotQueuedError) await dataSubjectRequestRepository.markNotQueued(requestId, message);
+    else await dataSubjectRequestRepository.markFailed(requestId, message);
     loggers.auth.error(`Admin re-enqueue of ${was} erasure failed:`, error as Error);
     return Response.json({ error: `Failed to re-queue ${was} erasure` }, { status: 500 });
   }
@@ -114,10 +113,10 @@ export const POST = withAdminAuth(async (admin, request) => {
 
   const existing = await dataSubjectRequestRepository.findActiveErasureForUser(userId);
   if (existing) {
-    // Two kinds of request are queued again here, the SAME row, rather than refused. One the worker BLOCKED on
+    // Three kinds of request are queued again here, the SAME row, rather than refused. One the worker BLOCKED on
     // multi-member drives is exactly what this escalation route exists to resolve: grant force-delete, unless the
     // admin says not to. One whose retries have run out is started by nothing else, and keeps what was decided about
-    // shared drives unless the admin says to force it. The others are genuinely in flight, so report them unchanged.
+    // shared drives unless the admin says to force it. So does one that was never queued. The others are genuinely in flight, so report them unchanged.
     const reopened = await dataSubjectRequestRepository.reopenErasure(existing.id, {
       grantForceDelete: forceDelete ?? existing.status === 'blocked',
       admin: admin.id,

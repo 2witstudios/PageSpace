@@ -130,7 +130,7 @@ describe('runAccountErasureJob — resourceTitle PII scrub wiring (#541)', () =>
   });
 
   it('logs the account_delete row with resourceTitle=email, then anonymizes the same user', async () => {
-    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' });
+    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1');
 
     expect(mockLogActivity).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -166,13 +166,14 @@ describe('runAccountErasureJob — org Owner refusal', () => {
     vi.mocked(accountRepository.getOwnedDrives).mockResolvedValueOnce([{ id: 'shared', name: 'Shared' }] as never);
     vi.mocked(accountRepository.getDriveMemberCount).mockResolvedValueOnce(2);
 
-    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' });
+    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1');
     expect(accountRepository.deleteDrive).toHaveBeenCalledWith('shared');
   });
 
   it('ORG-6 (partial) an unclaimable cancelled request never starts a destructive step', async () => {
     vi.mocked(dataSubjectRequestRepository.claimErasure).mockResolvedValueOnce(false);
-    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' });
+    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1');
+    expect(dataSubjectRequestRepository.claimErasure).toHaveBeenCalledWith('dsr-1', 'user-1', 'job-1');
     expect(accountRepository.getOwnedDrives).not.toHaveBeenCalled();
     expect(accountRepository.deleteDrive).not.toHaveBeenCalled();
     expect(deleteUserAvatars).not.toHaveBeenCalled();
@@ -182,7 +183,7 @@ describe('runAccountErasureJob — org Owner refusal', () => {
   it('ORG-6 (partial) an org Owner is blocked at the first step and nothing is destroyed', async () => {
     vi.mocked(accountRepository.getOwnedOrganizationNames).mockResolvedValueOnce(['Northwind Labs']);
 
-    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }).catch(() => undefined);
+    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1').catch(() => undefined);
 
     expect(dataSubjectRequestRepository.updateStatus).toHaveBeenCalledWith('dsr-1', 'blocked', expect.anything());
     expect(accountRepository.getOwnedDrives).not.toHaveBeenCalled();
@@ -197,7 +198,7 @@ describe('runAccountErasureJob — org Owner refusal', () => {
       new LeaveOrganizationRefusedError('Cannot leave organization org-1: OWNER_MUST_TRANSFER'),
     );
 
-    await expect(runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' })).resolves.toBeUndefined();
+    await expect(runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1')).resolves.toBeUndefined();
 
     expect(dataSubjectRequestRepository.updateStatus).toHaveBeenCalledWith(
       'dsr-1', 'blocked', expect.objectContaining({ blockedReason: expect.stringContaining('OWNER_MUST_TRANSFER') }),
@@ -214,7 +215,7 @@ describe('runAccountErasureJob — web-recorded steps', () => {
   it('given the web already revoked Apple tokens at lodge time, should not run or re-record revoke-apple-tokens', async () => {
     const { dataSubjectRequestRepository } = await import('@pagespace/lib/repositories/data-subject-request-repository');
 
-    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' });
+    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1');
 
     const recordedSteps = vi.mocked(dataSubjectRequestRepository.appendStepResult).mock.calls.map(([, result]) => result.step);
     expect(recordedSteps).toContain('delete-user');
@@ -231,7 +232,7 @@ describe('runAccountErasureJob — drive image folders', () => {
 
   it('given a solo drive to delete, should empty its image folder before the drive row goes', async () => {
     vi.mocked(accountRepository.getOwnedDrives).mockResolvedValueOnce([{ id: 'drive-1', name: 'Work' }]);
-    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' });
+    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1');
 
     expect(deleteSubjectAvatars).toHaveBeenCalledWith('drive', 'drive-1');
     expect(accountRepository.deleteDrive).toHaveBeenCalledWith('drive-1');
@@ -242,7 +243,7 @@ describe('runAccountErasureJob — drive image folders', () => {
   it('given storage that cannot empty the folder, should fail the request for a retry and keep the drive for it', async () => {
     vi.mocked(accountRepository.getOwnedDrives).mockResolvedValueOnce([{ id: 'drive-1', name: 'Work' }]);
     vi.mocked(deleteSubjectAvatars).mockRejectedValueOnce(new Error('storage down'));
-    await expect(runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }))
+    await expect(runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1'))
       .rejects.toThrow('account-erasure failed at step drive-disposition: storage down');
 
     expect(accountRepository.deleteDrive).not.toHaveBeenCalled();
@@ -261,7 +262,7 @@ describe('runAccountErasureJob — published sites', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     vi.mocked(accountRepository.getOwnedDrives).mockResolvedValueOnce([{ id: 'drive-1', name: 'Work' }]);
     vi.mocked(assertErasureSitesCleared).mockRejectedValueOnce(new Error('not cleared'));
-    await expect(runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' })).rejects.toThrow('account-erasure failed at step drive-disposition');
+    await expect(runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1')).rejects.toThrow('account-erasure failed at step drive-disposition');
 
     expect(deleteSubjectAvatars).not.toHaveBeenCalled();
     expect(accountRepository.deleteDrive).not.toHaveBeenCalled();
@@ -272,7 +273,7 @@ describe('runAccountErasureJob — published sites', () => {
 
   it('deletes the drive once it is', async () => {
     vi.mocked(accountRepository.getOwnedDrives).mockResolvedValueOnce([{ id: 'drive-1', name: 'Work' }]);
-    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' });
+    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' }, 'job-1');
     expect(assertErasureSitesCleared).toHaveBeenCalledWith('dsr-1', ['drive-1']);
     expect(accountRepository.deleteDrive).toHaveBeenCalledWith('drive-1');
   });

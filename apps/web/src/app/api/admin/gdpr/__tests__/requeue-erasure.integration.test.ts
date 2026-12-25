@@ -16,19 +16,24 @@ import { organizations } from '@pagespace/db/schema/organizations';
 import { dataSubjectRequests } from '@pagespace/db/schema/data-subject-requests';
 
 const calls = vi.hoisted(() => ({
-  order: [] as string[], audited: [] as unknown[], queueDown: false, cloud: true, stripeError: null as Error | null,
+  order: [] as string[], audited: [] as unknown[], queueDown: false as false | 'unreachable' | 'no answer', cloud: true, stripeError: null as Error | null,
 }));
 
 vi.mock('@/lib/auth', () => ({
   withAdminAuth: (handler: (admin: { id: string }, request: Request) => Promise<Response>) => (request: Request) => handler({ id: 'admin' }, request),
 }));
-vi.mock('@/lib/erasure/enqueue', () => ({
-  enqueueAccountErasure: async ({ requestId }: { requestId: string }) => {
-    if (calls.queueDown) throw new Error('processor down');
-    calls.order.push(`queue ${requestId}`);
-    return `job-${calls.order.filter((call) => call.startsWith('queue')).length}`;
-  },
-}));
+vi.mock('@/lib/erasure/enqueue', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/erasure/enqueue')>();
+  return {
+    ...original,
+    enqueueAccountErasure: async ({ requestId }: { requestId: string }) => {
+      if (calls.queueDown === 'unreachable') throw new original.ErasureNotQueuedError(new Error('processor down'));
+      if (calls.queueDown) throw new Error('processor down');
+      calls.order.push(`queue ${requestId}`);
+      return `job-${calls.order.filter((call) => call.startsWith('queue')).length}`;
+    },
+  };
+});
 vi.mock('@/lib/erasure/clear-sites', () => ({
   clearSitesOfQueuedErasure: async (requestId: string) => { calls.order.push(`clear ${requestId}`); },
 }));
@@ -112,7 +117,7 @@ describe('an erasure whose retries have run out', () => {
       userId: 'admin', resourceId: id, details: { operation: 'requeue-erasure', subjectUserId: userId, was: 'failed', forceDelete: false, legalBasis: 'admin_escalation' },
     })]);
     expect(await tokenVersion()).toBe(before + 1);
-    expect(await dataSubjectRequestRepository.claimErasure(id, userId)).toBe(true);
+    expect(await dataSubjectRequestRepository.claimErasure(id, userId, 'job-1')).toBe(true);
   });
 
   it('is queued once when two admins ask at the same time', async () => {
@@ -167,9 +172,9 @@ describe('an erasure whose retries have run out', () => {
     expect(await dataSubjectRequestRepository.countGivenUpErasures()).toBeLessThan(counted);
   });
 
-  it('can be tried again when it cannot be queued', async () => {
+  it.each(['unreachable', 'no answer'] as const)('can be tried again when it cannot be queued: %s', async (reason) => {
     const id = await failedHoursAgo(25);
-    calls.queueDown = true;
+    calls.queueDown = reason;
     expect((await post()).status).toBe(500);
     expect(await request(id)).toMatchObject({ status: 'failed', lastError: expect.stringContaining('processor down') });
     expect(calls.order).toEqual([`apple ${userId}`]);
@@ -259,6 +264,63 @@ describe('an erasure the worker blocked', () => {
     const bodies = await Promise.all((await Promise.all([post(), post()])).map((response) => response.json()));
     expect(bodies.filter((body) => body.jobId)).toHaveLength(1);
     expect(calls.order.filter((call) => call.startsWith('queue'))).toEqual([`queue ${id}`]);
+  });
+});
+
+describe('a blocked erasure that could not be queued', () => {
+  const tried = async (reason: 'unreachable' | 'no answer') => {
+    const id = await failedHoursAgo(1, { status: 'blocked', blockedReason: 'shared drives' });
+    calls.queueDown = reason;
+    expect((await post()).status).toBe(500);
+    calls.queueDown = false;
+    return id;
+  };
+
+  it('is blocked again and can be started again at once when no job can exist', async () => {
+    const id = await tried('unreachable');
+    expect(await request(id)).toMatchObject({ status: 'blocked', blockedReason: 'shared drives', lastError: expect.stringContaining('processor down') });
+    expect(await (await post()).json()).toMatchObject({ requestId: id, jobId: 'job-1' });
+    expect(await request(id)).toMatchObject({ status: 'queued', blockedReason: null });
+  });
+
+  it('waits when there may be a job, which can still run', async () => {
+    const id = await tried('no answer');
+    expect(await (await post()).json()).toMatchObject({ message: 'Erasure already in progress', requestId: id });
+    expect(await dataSubjectRequestRepository.claimErasure(id, userId, 'the job')).toBe(true);
+  });
+});
+
+describe('an erasure that was never queued', () => {
+  const MINUTE = 60 * 1000;
+  const pendingFor = (minutes: number, values: Partial<Row> = {}) =>
+    lodged({ status: 'pending', updatedAt: new Date(Date.now() - minutes * MINUTE), ...values });
+
+  it('is queued once after 15 minutes, when two admins ask at the same time', async () => {
+    const id = await pendingFor(16, { stepResults: [{ step: 'published-sites', status: 'ok', run: 0, clearedDrives: ['d1'], at: new Date().toISOString() }] });
+    const bodies = await Promise.all((await Promise.all([post(), post()])).map((response) => response.json()));
+    expect(bodies.filter((body) => body.jobId)).toHaveLength(1);
+    const after = await request(id);
+    expect(after).toMatchObject({ status: 'queued', forceDelete: false });
+    expect(drivesClearedInRun(after.stepResults)).toEqual(new Set());
+  });
+
+  it('is left alone before that', async () => {
+    const id = await pendingFor(14);
+    expect(await (await post()).json()).toMatchObject({ message: 'Erasure already in progress', requestId: id });
+    expect(calls.order).toEqual([]);
+  });
+
+  it('is run by one job only when the first had been queued after all', async () => {
+    const id = await pendingFor(16);
+    await post();
+    const claim = (job: string) => dataSubjectRequestRepository.claimErasure(id, userId, job);
+    const claimed = await Promise.all([claim('early'), claim('job-1')]);
+    expect(claimed.filter(Boolean)).toHaveLength(1);
+
+    const [mine, other] = claimed[0] ? ['early', 'job-1'] : ['job-1', 'early'];
+    await dataSubjectRequestRepository.markFailed(id, 'storage is down');
+    expect(await claim(other)).toBe(false);
+    expect(await claim(mine)).toBe(true);
   });
 });
 

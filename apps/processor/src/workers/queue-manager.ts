@@ -269,7 +269,7 @@ export class QueueManager {
     await this.boss.work('account-erasure',
       async ([job]) => {
         console.log(`Processing account-erasure job: ${job.id}`);
-        await runAccountErasureJob(job.data as AccountErasureJobData);
+        await runAccountErasureJob(job.data as AccountErasureJobData, job.id);
         return { success: true };
       }
     );
