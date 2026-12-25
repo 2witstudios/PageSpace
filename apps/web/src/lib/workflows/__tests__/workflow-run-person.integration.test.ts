@@ -109,7 +109,9 @@ beforeEach(() => {
   Object.assign(seen, { prompts: [], gated: [], models: [], beforeReply: null });
 });
 afterEach(async () => {
-  if (createdUsers.length) await db.delete(users).where(inArray(users.id, createdUsers.splice(0)));
+  const ids = createdUsers.splice(0);
+  // Tried again when an activity entry still being written in the background deadlocks with it.
+  if (ids.length) await vi.waitFor(async () => { await db.delete(users).where(inArray(users.id, ids)); }, { timeout: 5_000 });
 });
 
 const request = async (userId: string, method: string, path: string, body?: unknown) => {
