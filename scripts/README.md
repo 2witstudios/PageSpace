@@ -21,6 +21,23 @@ PAGESPACE_TOKEN=mcp_... bun scripts/agent-quality-metrics.ts --since 2026-12-15 
 
 **Metrics:** tool error rate, execute_tool without a prior tool_search select, empty-arg calls, identical-retry streaks, capability denial while the tool is present, claim without a write, write before read, duplicate create_page, user-correction rate, load_skill rate, and capability gap → built vs gave up. Logic and tests: `lib/agent-quality-metrics/`, `__tests__/agent-quality-metrics.test.ts`.
 
+## conversation-report.ts
+
+Counts of assistant conversations, and of the Home drives and Imago pages they belong with. It runs in one READ ONLY transaction and prints counts only.
+
+```bash
+bun scripts/conversation-report.ts
+bun scripts/conversation-report.ts --ids <count> --limit 20   # the ids behind one count
+```
+
+## conversation-use.ts
+
+Daily counts of the assistant conversation routes, and of new assistant conversations: UTC day, route or place, how the caller signed in, kind of client, result. apps/web writes one `system_logs` row for each (category `conversation_use`, kept 30 days), with no ids and no content.
+
+```bash
+bun scripts/conversation-use.ts --days 7
+```
+
 ## check-fetch-auth.js
 
 **Purpose:** AST-based scanner to detect unauthenticated `fetch()` calls in client-side code.

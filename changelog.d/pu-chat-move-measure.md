@@ -1,0 +1,1 @@
+- **Chat says when to reload.** When PageSpace has been updated and an open page can no longer send messages, the chat says "PageSpace has been updated. Reload to continue." and keeps what you wrote. In Imago's chat, the text is still there after the reload.

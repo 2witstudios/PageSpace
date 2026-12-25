@@ -16,6 +16,8 @@ export interface AIErrorCause {
     | 'body_too_large'
     /** A queued message reached the server with someone else signed in (409). */
     | 'queued_by_another_account'
+    /** The route is gone for the code this page was loaded with (410): only a reload helps. */
+    | 'client_outdated'
     | 'unknown';
   /** The HTTP status, when known from a real response. null for the legacy string path. */
   httpStatus: number | null;
@@ -58,6 +60,7 @@ const AI_ERROR_CODES: ReadonlySet<AIErrorCause['code']> = new Set([
   'rate_limit',
   'body_too_large',
   'queued_by_another_account',
+  'client_outdated',
   'unknown',
 ]);
 

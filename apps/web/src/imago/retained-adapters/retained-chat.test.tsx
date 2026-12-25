@@ -13,6 +13,7 @@ import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { useRetainedChatSelection } from './session-selection';
 import { IsolatedChatComposer } from './chat-draft';
 import { ChatAttachmentsProvider } from './chat-attachments';
+import { forgetPageOutdated } from '@/lib/ai/shared/page-outdated';
 import type { SessionChatProps } from '@/imago/retained/components/agents/chat/SessionChat';
 import type { ChatInputProps } from '@/imago/retained/components/ai/chat/input/ChatInput';
 
@@ -112,6 +113,22 @@ it('restores the draft when conversation creation is refused and allows a real r
   expect(web.requests.filter(request => request.method === 'POST')).toHaveLength(2);
   act(() => boundary.session?.onInitialSend?.(false));
   expect(getUiState().resources.chatDraft).toBe('Keep this draft');
+});
+
+it('asks for a reload when this page is outdated, and keeps the words', async () => {
+  const { container } = show(() => Response.json({ error: 'gone' }, { status: 410 }));
+  await settle(); send(container, 'Keep this draft'); await settle();
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe('PageSpace has been updated. Reload to continue.');
+  expect(getUiState().resources.chatDraft).toBe('Keep this draft');
+  forgetPageOutdated();
+});
+
+it('puts the first message back when it is refused after it went out', async () => {
+  const { container } = show(); await settle();
+  send(container, 'First real turn'); await settle();
+  act(() => { boundary.session?.onInitialSend?.(true); });
+  act(() => { boundary.session?.onInitialRefused?.('First real turn'); });
+  expect(getUiState().resources.chatDraft).toBe('First real turn');
 });
 
 it('does not create through read-only controls', async () => {

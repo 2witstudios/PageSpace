@@ -515,9 +515,9 @@ describe('SessionChat', () => {
   // CHAT-4: the send resolves at dispatch; a 413 arrives afterwards and is handed back through
   // the third argument, which must put the draft back so the user can trim it.
   it('restores the draft when the server later refuses the message as too large', async () => {
-    let onTooLarge: (() => void) | undefined;
+    let onRefused: (() => void) | undefined;
     const handleSend = vi.fn(async (_text: string, _files?: unknown, tooLarge?: () => void) => {
-      onTooLarge = tooLarge;
+      onRefused = tooLarge;
       return true;
     });
     chatState.current = baseChatState({ handleSend });
@@ -529,7 +529,7 @@ describe('SessionChat', () => {
     await waitFor(() => expect(handleSend).toHaveBeenCalled());
     expect(input.value).toBe('');
 
-    act(() => { onTooLarge?.(); });
+    act(() => { onRefused?.(); });
 
     await waitFor(() => expect(input.value).toBe('a huge message'));
   });
@@ -619,16 +619,20 @@ describe('AssistantSessionChat — command picker scope', () => {
 });
 
  it('dispatches a newly created draft once and reports acceptance across rerenders', async () => {
-  const handleSend = vi.fn(async () => true);
+  const handleSend = vi.fn(async (_text: string, _files?: unknown, _refused?: () => void) => true);
   const accepted = vi.fn();
+  const refused = vi.fn();
   chatState.current = baseChatState({ handleSend });
   const props = { agent: agentFixture(), conversationId: 'new-thread', context: 'page' as const,
-    initialSend: { id: 'first-send', text: 'The first turn' }, onInitialSend: accepted };
+    initialSend: { id: 'first-send', text: 'The first turn' }, onInitialSend: accepted, onInitialRefused: refused };
   const view = render(<SessionChat {...props} />);
   await waitFor(() => expect(accepted).toHaveBeenCalledWith(true));
   view.rerender(<SessionChat {...props} />);
   expect(handleSend).toHaveBeenCalledTimes(1);
-  expect(handleSend).toHaveBeenCalledWith('The first turn', undefined);
+  expect(handleSend).toHaveBeenCalledWith('The first turn', undefined, expect.any(Function));
+  // Refused after it went out: the words go back to whoever holds the composer.
+  handleSend.mock.calls[0]?.[2]?.();
+  expect(refused).toHaveBeenCalledWith('The first turn');
 });
 
  it('does not dispatch a prepared draft through a read-only surface', () => {

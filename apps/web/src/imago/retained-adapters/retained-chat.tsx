@@ -8,7 +8,9 @@ import { ChatInput } from '@/imago/retained/components/ai/chat/input';
 import { useEffectiveAgentChatModel } from './useEffectiveAgentChatModel';
 import { hasVisionCapability } from '@/lib/ai/core/vision-models';
 import { useChatAttachments } from './chat-attachments';
-import { useRetainedChatDraft } from './chat-draft';
+import { useKeepDraftOverReload, useRetainedChatDraft } from './chat-draft';
+import { notePageOutdated, PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
+import { ApiError } from '@/imago/api/errors';
 import AssistantSessionChat from '@/imago/retained/components/agents/chat/AssistantSessionChat';
 import { useRetainedChatSelection } from './session-selection';
 import { usePermissions } from '@/imago/retained/hooks/usePermissions';
@@ -50,8 +52,14 @@ function HomeWelcome({ imago, agentId, starters, onSelect }: { imago: boolean; a
   </div>;
 }
 
-/** What could not be done: a send, whose words are back in the composer, or only setting which credits pay. */
-export type StartFailure = 'send' | 'source';
+/**
+ * What could not be done: a send, whose words are back in the composer, or only setting which credits pay. Or neither can
+ * be until the page is reloaded (`outdated`); the words are back then too, and still there after it.
+ */
+export type StartFailure = 'send' | 'source' | 'outdated';
+
+const failureOf = (error: unknown, otherwise: StartFailure): StartFailure =>
+  error instanceof ApiError && notePageOutdated(error.status) ? 'outdated' : otherwise;
 
 /** What a new person's Hello screen is given to draw around: this chat's composer, and what became of the last send. */
 export type FirstRunSlots = {
@@ -134,6 +142,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     id: string; conversationId: string; text: string; files: FileUIPart[]; attachmentIds: string[];
   } | null>(null);
   const [input, setInput] = useRetainedChatDraft();
+  useKeepDraftOverReload(agentId);
   const { attachments, addFiles, removeFile, getFilesForSend } = useChatAttachments();
   // JOURNEYS-2: the first send in a drive waits for the drive's spend preview to RESOLVE.
   // undefined = no drive context (never gated); false = still pending or failed (gated).
@@ -167,7 +176,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       if (selectionChanged()) throw new Error('The selected chat changed. Choose the source again.');
       adoptConversation(begun ?? id);
     } catch (error) {
-      setFailure('source');
+      setFailure(failureOf(error, 'source'));
       throw error;
     } finally {
       creating.current = false;
@@ -209,9 +218,9 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
       }
       setFirstSend({ id, conversationId: id, text, files, attachmentIds });
       adoptConversation(id);
-    } catch {
+    } catch (error) {
       restoreDraft(text);
-      setFailure('send');
+      setFailure(failureOf(error, 'send'));
     } finally {
       creating.current = false;
       setPreparing(false);
@@ -237,7 +246,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
         ? <HomeWelcome imago={imago} agentId={selectedAgentId} starters={starters} onSelect={text => { if (!onStarter?.(text)) setInput(text); }} />
         : <ChatMessagesArea messages={[]} isLoading={false} isStreaming={false} />}</div>
       {home && <OnboardingGate />}
-      {failure !== null && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>Could not open this chat. Try sending again.</p>}
+      {failure !== null && <p role="alert" className={cn('px-2 text-sm text-destructive', column)}>{failure === 'outdated' ? PAGE_OUTDATED_MESSAGE : 'Could not open this chat. Try sending again.'}</p>}
       {composer}
     </div></RetainedSurface>;
   }
@@ -249,6 +258,6 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
         else restoreDraft(firstSend.text);
       }
       setFirstSend(null);
-    }} context="page" isReadOnly={selection?.isReadOnly || permissions?.canEdit !== true}
+    }} onInitialRefused={restoreDraft} context="page" isReadOnly={selection?.isReadOnly || permissions?.canEdit !== true}
     imagoComposer={{ placeholder: placeholder ?? `Message ${name}...`, aboveComposer, ownsCreditsAlert }} /></RetainedSurface>;
 }

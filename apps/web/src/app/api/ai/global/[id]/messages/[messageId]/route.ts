@@ -11,6 +11,7 @@ import {
   processMessageContentUpdate,
 } from '@/lib/repositories/message-repository';
 import { getState, invalidate } from '@/lib/ai/core/compaction/compaction-repository';
+import { countRoute } from '@/lib/monitoring/conversation-use';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 
@@ -18,7 +19,7 @@ const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
  * PATCH - Edit message content
  * Updates a conversation message's content and sets editedAt timestamp
  */
-export async function PATCH(
+async function editMessage(
   request: Request,
   context: { params: Promise<{ id: string; messageId: string }> }
 ) {
@@ -151,7 +152,7 @@ export async function PATCH(
  * DELETE - Soft delete a message
  * Sets isActive to false to hide the message
  */
-export async function DELETE(
+async function deleteMessage(
   request: Request,
   context: { params: Promise<{ id: string; messageId: string }> }
 ) {
@@ -263,4 +264,12 @@ export async function DELETE(
       { status: 500 }
     );
   }
+}
+
+export async function PATCH(request: Request, context: { params: Promise<{ id: string; messageId: string }> }) {
+  return countRoute(request, '/api/ai/global/[id]/messages/[messageId]', () => editMessage(request, context));
+}
+
+export async function DELETE(request: Request, context: { params: Promise<{ id: string; messageId: string }> }) {
+  return countRoute(request, '/api/ai/global/[id]/messages/[messageId]', () => deleteMessage(request, context));
 }

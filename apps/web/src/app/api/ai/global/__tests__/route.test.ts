@@ -55,6 +55,13 @@ vi.mock('@/lib/websocket/broadcast-triggered-by', () => ({
   resolveTriggeredBy: vi.fn().mockResolvedValue({ userId: 'user_123', displayName: 'Test User', browserSessionId: '' }),
 }));
 
+vi.mock('@/lib/monitoring/conversation-use', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/monitoring/conversation-use')>()),
+  countCreated: vi.fn(),
+  countNotCreated: vi.fn(),
+}));
+
+import { countCreated, countNotCreated } from '@/lib/monitoring/conversation-use';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -327,6 +334,34 @@ describe('POST /api/ai/global', () => {
           contextId: undefined,
         }
       );
+    });
+  });
+
+  describe('counting', () => {
+    const post = () => POST(createPostRequest({ title: 'New conversation' }));
+    const created = (type: string) =>
+      vi.mocked(globalConversationRepository.createConversation).mockResolvedValue({ ...mockConversation(), type });
+
+    it('should count a new assistant conversation once', async () => {
+      created('global');
+      await post();
+      expect(countCreated).toHaveBeenCalledTimes(1);
+      expect(countCreated).toHaveBeenCalledWith('conversation-route', expect.any(Object));
+      expect(countNotCreated).not.toHaveBeenCalled();
+    });
+
+    it('should not count another type of conversation as an assistant one', async () => {
+      created('page');
+      await post();
+      expect(countCreated).not.toHaveBeenCalled();
+    });
+
+    it('should count one that could not be made', async () => {
+      vi.mocked(globalConversationRepository.createConversation).mockRejectedValue(new Error('Database error'));
+      await post();
+      expect(countNotCreated).toHaveBeenCalledTimes(1);
+      expect(countNotCreated).toHaveBeenCalledWith('conversation-route', expect.any(Object));
+      expect(countCreated).not.toHaveBeenCalled();
     });
   });
 

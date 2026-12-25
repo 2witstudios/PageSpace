@@ -11,6 +11,7 @@ import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { handleChatTurn } from '@/lib/ai/chat-pipeline/handle-chat-turn';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { countRoute } from '@/lib/monitoring/conversation-use';
 
 // Allow streaming responses up to 5 minutes
 export const maxDuration = 300;
@@ -22,7 +23,7 @@ const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: fal
 /**
  * GET - Get all messages for a conversation
  */
-export async function GET(
+async function listMessages(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -213,5 +214,11 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  return handleChatTurn(request, { surface: 'global-messages', urlConversationId: id });
+  return countRoute(request, '/api/ai/global/[id]/messages', () =>
+    handleChatTurn(request, { surface: 'global-messages', urlConversationId: id }),
+  );
+}
+
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+  return countRoute(request, '/api/ai/global/[id]/messages', () => listMessages(request, context));
 }

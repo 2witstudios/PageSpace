@@ -68,6 +68,10 @@
     "eval-router.ts",
     "ai-evals.ts",
     "lib/eval-harness/**/*.ts",
-    "__tests__/eval-harness*.test.ts"
+    "__tests__/eval-harness*.test.ts",
+    "conversation-report.ts",
+    "conversation-use.ts",
+    "lib/read-only.ts",
+    "__tests__/conversation-report.integration.test.ts"
   ]
 }

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import type { UIMessage } from 'ai';
-import { del } from '@/lib/auth/auth-fetch';
+import { toast } from 'sonner';
+import { ApiRequestError, del, patch } from '@/lib/auth/auth-fetch';
 import { useMessageActions } from '../useMessageActions';
 
 // Partial, keeping the real module's exports. `del` stays a spy because the retry suite asserts
@@ -145,5 +146,27 @@ describe('useMessageActions — handleRetry (server-side regenerate)', () => {
     });
 
     expect(regenerate).not.toHaveBeenCalled();
+  });
+});
+
+describe('useMessageActions — on an outdated page', () => {
+  it.each([
+    ['edit', 410, 'PageSpace has been updated. Reload to continue.'],
+    ['edit', 500, 'Failed to save edit. Your local changes may not persist.'],
+    ['delete', 410, 'PageSpace has been updated. Reload to continue.'],
+    ['delete', 500, 'Failed to delete message'],
+  ] as const)('given a message %s answered %i, should say "%s"', async (action, status, message) => {
+    vi.clearAllMocks();
+    vi.mocked(patch).mockRejectedValue(new ApiRequestError('gone', status));
+    vi.mocked(del).mockRejectedValue(new ApiRequestError('gone', status));
+    const { result } = renderHook(() =>
+      useMessageActions({ agentId: null, conversationId: 'conv-1', messages: [{ id: 'm1', role: 'user', parts: [] }], regenerate: vi.fn(), buildBody: () => ({}) }),
+    );
+
+    await act(async () => {
+      await (action === 'edit' ? result.current.handleEdit('m1', 'new') : result.current.handleDelete('m1')).catch(() => undefined);
+    });
+    expect(toast.error).toHaveBeenCalledWith(message);
+    vi.mocked(del).mockResolvedValue(undefined);
   });
 });

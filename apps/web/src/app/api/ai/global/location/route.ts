@@ -4,6 +4,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { resolveAssistantLocation } from '@/lib/ai/core/assistant-location';
 import { parseContextRef } from '@/lib/ai/shared/buildContextRef';
+import { countRoute } from '@/lib/monitoring/conversation-use';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: false };
 
@@ -12,7 +13,7 @@ const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: false };
  * message's own contextRef), or null for none. A composer names the credit source of that drive before the first message
  * (SPEND-2), so it asks what the message itself will ask. A place the person can't open answers null, like no place.
  */
-export async function GET(request: Request) {
+async function getLocation(request: Request) {
   const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS);
   if (isAuthError(auth)) return auth.error;
   try {
@@ -25,4 +26,8 @@ export async function GET(request: Request) {
     loggers.api.error('Error resolving the assistant location:', error as Error);
     return NextResponse.json({ error: 'Failed to resolve the location' }, { status: 500 });
   }
+}
+
+export async function GET(request: Request) {
+  return countRoute(request, '/api/ai/global/location', () => getLocation(request));
 }

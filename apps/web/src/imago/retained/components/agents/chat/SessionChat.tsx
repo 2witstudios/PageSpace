@@ -43,6 +43,7 @@ import { useRetainedChatDraft } from '@/imago/retained-adapters/chat-draft';
 import { useImageAttachments } from '@/lib/ai/shared/hooks/useImageAttachments';
 import { useDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
+import { PAGE_OUTDATED_MESSAGE, useIsPageOutdated } from '@/lib/ai/shared/page-outdated';
 import { useSideQuestion, parseSideQuestionInput } from '@/imago/retained/components/ai/btw/useSideQuestion';
 import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
 import { useSendGate } from '@/imago/retained/hooks/useSendGate';
@@ -69,6 +70,8 @@ export interface SessionChatProps {
   /** A native draft's first accepted send, after its conversation was created. */
   initialSend?: { id: string; text: string; files?: FileUIPart[] };
   onInitialSend?: (dispatched: boolean) => void;
+  /** The server refused that first message after it went out, and its words should go back in the composer. */
+  onInitialRefused?: (text: string) => void;
   /** Imago's column (IMC-2.2): the compact composer row, a Mention button and its own placeholder. */
   imagoComposer?: { readonly placeholder: string; readonly aboveComposer?: React.ReactNode; readonly ownsCreditsAlert?: boolean };
 }
@@ -81,6 +84,7 @@ export default function SessionChat({
   isReadOnly = false,
   initialSend,
   onInitialSend,
+  onInitialRefused,
   imagoComposer,
 }: SessionChatProps) {
   const chat = useAgentSessionChat({ agent, conversationId, presentationGrid });
@@ -89,11 +93,11 @@ export default function SessionChat({
   useEffect(() => {
     if (!initialSend || firstSend.current === initialSend.id || isReadOnly) return;
     firstSend.current = initialSend.id;
-    void chat.handleSend(initialSend.text, initialSend.files).then(
+    void chat.handleSend(initialSend.text, initialSend.files, () => onInitialRefused?.(initialSend.text)).then(
       dispatched => onInitialSend?.(dispatched),
       () => onInitialSend?.(false),
     );
-  }, [initialSend, chat, isReadOnly, onInitialSend]);
+  }, [initialSend, chat, isReadOnly, onInitialSend, onInitialRefused]);
   return (
     <SessionChatView
       conversationId={conversationId}
@@ -179,6 +183,7 @@ export function SessionChatView({
   const retainedAttachments = useChatAttachments();
   const ownAttachments = useImageAttachments();
   const { attachments, addFiles, removeFile, restoreFiles, getFilesForSend } = imagoComposer ? retainedAttachments : ownAttachments;
+  const isPageOutdated = useIsPageOutdated();
   const [showError, setShowError] = useState(true);
   const [undoMessageId, setUndoMessageId] = useState<string | null>(null);
   const sideQuestion = useSideQuestion(conversationId);
@@ -213,7 +218,7 @@ export function SessionChatView({
     if (sendPausedBySpend) return; // the strip shows loading/retry; no reservation, no charge
     const sentAttachments = attachments.filter(attachment => !attachment.processing && attachment.dataUrl);
     const sentIds = sentAttachments.map(attachment => attachment.id);
-    // CHAT-4: refused by the server as too large → the draft comes back so it can be trimmed.
+    // CHAT-4: refused by the server as too large, or this page as outdated → the draft comes back.
     const restoreDraft = () => {
       setInput((current) => (current === '' ? text : current));
       restoreFiles(sentAttachments);
@@ -338,15 +343,15 @@ export function SessionChatView({
       {imagoComposer && <CallBarInChat conversationId={conversationId} assistantName={name} className={column} />}
       {chat.hasLoadError && (
         <div data-testid="session-chat-load-error" className={cn('flex items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/10 px-3 py-1.5 text-xs text-destructive', column)}>
-          <span className="truncate">Failed to load messages</span>
-          <Button
+          <span className="truncate">{isPageOutdated ? PAGE_OUTDATED_MESSAGE : 'Failed to load messages'}</span>
+          {!isPageOutdated && <Button
             variant="ghost"
             size="sm"
             className="h-6 shrink-0 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
             onClick={() => void chat.reloadConversation()}
           >
             Retry
-          </Button>
+          </Button>}
         </div>
       )}
 
