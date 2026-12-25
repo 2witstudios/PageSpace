@@ -6,7 +6,7 @@ import { pages } from '@pagespace/db/schema/core'
 import { eventAttendees } from '@pagespace/db/schema/calendar'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
-import { AUTOMATION_OWNER_LEFT_ERROR, automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_LEFT_DRIVE_ERROR, AUTOMATION_OWNER_LEFT_ERROR, automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 import { decryptUserRows } from '@pagespace/lib/auth/user-repository';
 import type { CalendarEvent } from '@pagespace/db/schema/calendar'
 import { calendarTriggers, type CalendarTrigger } from '@pagespace/db/schema/calendar-triggers';
@@ -75,6 +75,13 @@ export async function executeCalendarTrigger(
       }).onConflictDoNothing();
       logger.info('Calendar trigger: skipped (owner left)', { triggerId: trigger.id, workflowId: workflow.id });
       return { success: false, skipped: true, durationMs: Date.now() - startTime, error };
+    }
+
+    // A move switched it off when its agent left the drive. Each day that comes is settled once, like an owner-left one.
+    if (!workflow.isEnabled) {
+      await recordUnstartedRun(trigger, 'cancelled', AGENT_LEFT_DRIVE_ERROR);
+      logger.info('Calendar trigger: skipped (switched off)', { triggerId: trigger.id, workflowId: workflow.id });
+      return { success: false, skipped: true, durationMs: Date.now() - startTime, error: AGENT_LEFT_DRIVE_ERROR };
     }
 
     // Verify the scheduling user still has drive access (may have been removed since scheduling)

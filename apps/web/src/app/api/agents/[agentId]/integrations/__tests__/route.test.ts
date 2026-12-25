@@ -48,12 +48,14 @@ vi.mock('@pagespace/lib/integrations/repositories/grant-repository', () => ({
 vi.mock('@pagespace/lib/integrations/repositories/connection-repository', () => ({
   getConnectionWithProvider: mockGetConnectionWithProvider,
 }));
+vi.mock('@pagespace/lib/permissions/agent-permissions', () => ({ isAgentInDrive: vi.fn() }));
 vi.mock('@/lib/websocket/socket-utils', () => ({
   broadcastAgentGrantChanged: vi.fn(),
 }));
 
 import { GET, POST } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
+import { isAgentInDrive } from '@pagespace/lib/permissions/agent-permissions';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { builtinProviders } from '@pagespace/lib/integrations/providers/builtin-providers';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -479,6 +481,30 @@ describe('POST /api/agents/[agentId]/integrations default bundle', () => {
       expect.anything(),
       expect.objectContaining({ allowedTools: ['proxy_read'] })
     );
+  });
+});
+
+describe('POST: a connection of a drive', () => {
+  const ofDrive = { id: 'conn-1', userId: null, driveId: 'drive-1', status: 'active', provider: null };
+  const add = () => POST(new Request('http://localhost/', { method: 'POST', body: JSON.stringify({ connectionId: 'conn-1' }) }), { params: Promise.resolve({ agentId: mockAgentId }) });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetConnectionWithProvider.mockResolvedValue(ofDrive);
+    mockGetDriveAccess.mockResolvedValue({ isMember: true });
+  });
+
+  it('is refused for an agent that is not in that drive, and says so', async () => {
+    vi.mocked(isAgentInDrive).mockResolvedValue(false);
+    const response = await add();
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('This connection belongs to a drive this agent is not in. Add the agent to that drive first.');
+    expect(mockCreateGrant).not.toHaveBeenCalled();
+  });
+
+  it('is given to an agent of that drive', async () => {
+    vi.mocked(isAgentInDrive).mockResolvedValue(true);
+    expect((await add()).status).toBe(201);
+    expect(isAgentInDrive).toHaveBeenCalledWith(mockAgentId, 'drive-1');
   });
 });
 

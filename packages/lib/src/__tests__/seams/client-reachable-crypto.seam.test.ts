@@ -2,8 +2,8 @@
  * A client hook (apps/web useAiUsage) imports @pagespace/lib/monitoring/ai-monitoring, and the web
  * bundler follows its STATIC imports into the browser. Field encryption runs promisify(scrypt) at
  * module load, which throws in a browser bundle and blanks every page that reaches it (#2763: every
- * chat, dispatch and pane E2E timed out). Nothing in ai-monitoring's static import graph may load
- * the encryption modules; server-only users load them on call (await import()).
+ * chat, dispatch and pane E2E timed out). Nothing in the static import graph of a module the browser
+ * loads may load the encryption modules; server-only users load them on call (await import()).
  */
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
@@ -40,8 +40,11 @@ function staticClosure(entry: string): Map<string, string | null> {
 }
 
 describe('client-reachable lib modules load no field encryption', () => {
-  it('monitoring/ai-monitoring (imported by a client hook) never statically reaches the encryption modules', () => {
-    const closure = staticClosure(join(SRC, 'monitoring/ai-monitoring.ts'));
+  it.each([
+    ['monitoring/ai-monitoring', 'a client hook'],
+    ['permissions/automation-ownership', 'the event and task trigger dialogs'],
+  ])('%s (imported by %s) never statically reaches the encryption modules', (entry) => {
+    const closure = staticClosure(join(SRC, `${entry}.ts`));
     const offenders = [...closure.keys()].filter((f) => f.includes(`${'/encryption/'}`));
     const chains = offenders.map((f) => {
       const chain = [f];
@@ -50,5 +53,12 @@ describe('client-reachable lib modules load no field encryption', () => {
       return chain.map((c) => c.slice(SRC.length + 1)).join(' <- ');
     });
     expect(chains).toEqual([]);
+  });
+
+  it('permissions/automation-ownership loads no package at all, so the browser gets no database client either', () => {
+    const files = [...staticClosure(join(SRC, 'permissions/automation-ownership.ts')).keys()];
+    const packages = files.flatMap((file) =>
+      [...readFileSync(file, 'utf8').matchAll(STATIC_IMPORT)].map((match) => match[1]).filter((spec) => !spec.startsWith('.')));
+    expect(packages).toEqual([]);
   });
 });

@@ -193,7 +193,7 @@ describe('an agent page that moves to another drive', () => {
   it('should be the same for agents below the moved page and in the trash, and for no other agent', async () => {
     await connect({ driveId: w.from }, 'left', w.below, w.trashed, w.alone);
 
-    expect((await move(w.folder)).body.movedAgents).toEqual({ count: 2, canReturn: true });
+    expect((await move(w.folder)).body.movedAgents).toEqual({ count: 2, canReturn: true, workflows: 0 });
 
     for (const agent of [w.below, w.trashed]) {
       expect(await memberships(agent)).toEqual({ [w.to]: 'MEMBER' });
@@ -213,7 +213,7 @@ describe('an agent page that moves to another drive', () => {
 
   it('should change nothing on a move within its drive', async () => {
     await connect({ driveId: w.from }, 'left', w.alone);
-    expect((await move(w.alone, { targetDriveId: w.from, targetParentId: w.folder })).body.movedAgents).toEqual({ count: 0, canReturn: true });
+    expect((await move(w.alone, { targetDriveId: w.from, targetParentId: w.folder })).body.movedAgents).toEqual({ count: 0, canReturn: true, workflows: 0 });
     expect(await memberships(w.alone)).toEqual({ [w.from]: 'MEMBER' });
     expect(await granted(w.alone)).toEqual(['left']);
     expect(audit).not.toHaveBeenCalled();
@@ -298,7 +298,7 @@ describe('what an agent has set up for later', () => {
 describe('telling whoever moves it', () => {
   it('should say so in the tool answer', async () => {
     expect(await toolMove(w.alone)).toContain(
-      'The agent works in the new drive from now on and loses the old one, with its connections; you can add it there again.');
+      'The agent works in the new drive from now on and loses the old one, with its role and connections there; it can be added there again.');
     expect(await toolMove(w.folder)).toContain('The 2 agents work in the new drive from now on and lose the old one');
   });
 
@@ -310,13 +310,13 @@ describe('telling whoever moves it', () => {
   it('should not offer a way back to a Home drive', async () => {
     const home = await drive({ kind: 'HOME', name: 'Home', slug: 'home' });
     const agent = await agentIn(home);
-    expect(await check(agent)).toEqual({ count: 1, canReturn: false });
-    expect(await toolMove(agent)).toMatch(/loses the old one, with its connections\.$/);
+    expect(await check(agent)).toEqual({ count: 1, canReturn: false, workflows: 0 });
+    expect(await toolMove(agent)).toMatch(/loses the old one, with its role and connections there\.$/);
   });
 
   it('should answer the dialog before the move, trash included, and change nothing', async () => {
-    expect(await check(w.folder)).toEqual({ count: 2, canReturn: true });
-    expect(await check(w.folder, w.from)).toEqual({ count: 0, canReturn: true });
+    expect(await check(w.folder)).toEqual({ count: 2, canReturn: true, workflows: 0 });
+    expect(await check(w.folder, w.from)).toEqual({ count: 0, canReturn: true, workflows: 0 });
     expect(await memberships(w.below)).toEqual({ [w.from]: 'MEMBER' });
   });
 });

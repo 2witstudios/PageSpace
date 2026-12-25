@@ -24,6 +24,7 @@ import { pageWebhooks } from '@pagespace/db/schema/page-webhooks';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
+import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
@@ -41,6 +42,7 @@ import {
   readWorkflowOwnership,
   reassignOwnerLeftAutomation,
 } from '../automation-ownership';
+import { switchOffWorkflowsLeftBy } from '../../agents/agent-workflows';
 import { automationRunOwner } from '../../permissions/automation-ownership';
 import { canConsumeAI } from '../../billing/credit-gate';
 import { consumeCredits } from '../../billing/credit-consume';
@@ -279,6 +281,30 @@ describe('[D-OW-36] an org drive\'s automations outlive their creator (real Post
     // And a page webhook is switched back on under its new owner.
     expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'page_webhook', id: w.webhookId, newOwnerId: w.lenaId })).toEqual({ ok: true });
     expect(await webhookRow(w.webhookId)).toMatchObject({ createdBy: w.lenaId, ownerLeftAt: null, isEnabled: true });
+  });
+
+  it('one whose agent has moved to another drive is handed over but stays off until its agent is in the drive again', async () => {
+    world = await build();
+    const w = world;
+    const agent = await factories.createPage(w.productId, { title: 'Agent', type: 'AI_CHAT' });
+    await db.update(workflows).set({ agentPageId: agent.id }).where(inArray(workflows.id, [w.hourlyId, w.calendarWorkflowId]));
+    await leaveOrganization(w.marcusId, w.orgId);
+    await db.transaction(async (tx) => {
+      await tx.update(pages).set({ driveId: w.sideId }).where(eq(pages.id, agent.id));
+      await switchOffWorkflowsLeftBy(tx, [{ id: agent.id, driveId: w.productId }]);
+    });
+    const reassign = (id: string) => reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'workflow', id, newOwnerId: w.lenaId, nextRunAt: () => new Date(Date.now() + 60_000) });
+    const read = async (id: string) => (await db.select().from(workflows).where(eq(workflows.id, id)))[0];
+
+    for (const id of [w.hourlyId, w.calendarWorkflowId]) {
+      expect(await reassign(id)).toEqual({ ok: true });
+      expect(await read(id)).toMatchObject({ createdBy: w.lenaId, ownerLeftAt: null, isEnabled: false, nextRunAt: null });
+    }
+
+    await db.update(workflows).set({ ownerLeftAt: new Date() }).where(eq(workflows.id, w.hourlyId));
+    await db.insert(driveAgentMembers).values({ driveId: w.productId, agentPageId: agent.id, role: 'MEMBER', addedBy: w.lenaId });
+    await reassign(w.hourlyId);
+    expect(await read(w.hourlyId)).toMatchObject({ isEnabled: true, nextRunAt: expect.any(Date) });
   });
 
   it('SPEND-6 (partial) reassigning is Owner/Admin only, to an accepted member who can reach the drive, and only for an owner-left automation; a refusal changes nothing', async () => {

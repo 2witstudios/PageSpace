@@ -9,6 +9,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
 import { getDriveAccess } from '@pagespace/lib/services/drive-service';
 import { listGrantsByAgent, createGrant, findGrant } from '@pagespace/lib/integrations/repositories/grant-repository';
+import { isAgentInDrive } from '@pagespace/lib/permissions/agent-permissions';
 import { getConnectionWithProvider } from '@pagespace/lib/integrations/repositories/connection-repository';
 import type { ToolDefinition, ToolBundle } from '@pagespace/lib/integrations/types';
 import { orgPolicyRefusalResponse } from '@/lib/orgs/org-policy-refusal-response';
@@ -216,6 +217,11 @@ export async function POST(
     // check, so someone who cannot see the connection learns nothing about its org's policy.
     if (connection.suspendedByPolicy) {
       return orgPolicyRefusalResponse({ code: 'org_policy', policy: 'integrationsAllowlist', status: 403, message: "This organization doesn't allow that service right now. Ask an Owner or Admin which services are allowed." });
+    }
+
+    // A drive's connection works for the agents of that drive.
+    if (connection.driveId && !(await isAgentInDrive(agentId, connection.driveId))) {
+      return NextResponse.json({ error: 'This connection belongs to a drive this agent is not in. Add the agent to that drive first.' }, { status: 409 });
     }
 
     // Check for existing grant

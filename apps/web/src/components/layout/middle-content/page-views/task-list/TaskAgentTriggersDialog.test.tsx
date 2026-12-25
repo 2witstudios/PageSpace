@@ -183,6 +183,20 @@ describe('TaskAgentTriggersDialog', () => {
     });
   });
 
+  test('a trigger switched off because its agent left the drive says why', async () => {
+    const reason = 'Its agent and its workflow are no longer in the same drive.';
+    fixtures.triggers = [trigger({ isEnabled: false, lastFireError: reason })];
+    open();
+    await settle(() => {
+      assert({
+        given: 'a trigger whose agent has moved to another drive',
+        should: 'show the reason while it is off',
+        actual: bodyText().includes(reason),
+        expected: true,
+      });
+    });
+  });
+
   test('the due-date switch is disabled when the task has no due date', async () => {
     open({ hasDueDate: false });
     await settle(() => {

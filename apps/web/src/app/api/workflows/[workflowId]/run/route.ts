@@ -5,12 +5,13 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
 import { workflows } from '@pagespace/db/schema/workflows';
+import { workflowAgentsAreIn } from '@pagespace/lib/agents/agent-workflows';
 import { OWNER_LEFT_TEXT, runErrorText } from '@/lib/workflows/run-error-text';
 import { executeWorkflow, type WorkflowExecutionInput } from '@/lib/workflows/workflow-executor';
 import { getNextRunDate } from '@/lib/workflows/cron-utils';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
 import { creditGatePayload } from '@/lib/subscription/credit-gate-response';
-import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_LEFT_DRIVE_TEXT, automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
@@ -50,6 +51,11 @@ export async function POST(
   const owner = automationRunOwner(workflow);
   if (!owner.runs) {
     return NextResponse.json({ error: OWNER_LEFT_TEXT, code: owner.reason }, { status: 409 });
+  }
+
+  // Switched off because its agent moved to another drive: a Run by hand waits for an agent of the drive too.
+  if (!workflow.isEnabled && !(await workflowAgentsAreIn(workflow.driveId, workflow))) {
+    return NextResponse.json({ error: AGENT_LEFT_DRIVE_TEXT }, { status: 409 });
   }
 
   const executionInput: WorkflowExecutionInput = {

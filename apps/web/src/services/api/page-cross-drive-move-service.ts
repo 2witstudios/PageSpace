@@ -47,6 +47,7 @@ import { getActorInfo, logPageActivity, logPermissionActivity } from '@pagespace
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
 import { syncTaskItemOnMove, scrubDriveScopedTaskAssociations } from '@/services/api/task-sync-service';
 import { holdOrgGuestsUnderPolicy, kickSuspendedGuests, type GuestHoldItem } from '@pagespace/lib/permissions/guest-holds';
+import { switchOffWorkflowsLeftBy, type LeftWorkflow } from '@pagespace/lib/agents/agent-workflows';
 import { agentsCanBeAddedTo, lockAgentsAmong, moveAgentReach, type AgentPlace, type EndedReach } from '@pagespace/lib/agents/agent-drive-reach';
 import { isEmptyAccess, liveAccess, removeOthersAccess, type OthersAccess } from '@pagespace/lib/permissions/others-access';
 import { recheckDriveRooms } from '@pagespace/lib/realtime/recheck-client';
@@ -165,7 +166,7 @@ export type CrossDriveMoveResult =
       unpublishedPageIds: string[];
       /** The pages went into a Home drive, and live grants, invites or share links of others were removed from them. */
       othersLostAccess: boolean;
-      /** The agent pages that changed drive, trash included: their membership and drive connections moved with them. */
+      /** The agent pages that changed drive, trash included, and how many workflows of the drives they left were switched off. */
       movedAgents: MovedAgents;
     }
   | {
@@ -387,6 +388,7 @@ export async function movePagesToDrive(
   /** The agent pages among them, each with the drive it left. */
   const agents: AgentPlace[] = [];
   let endedReach: EndedReach = { memberships: [], grants: [] };
+  let leftWorkflows: LeftWorkflow[] = [];
 
   try {
     await db.transaction(async (tx) => {
@@ -464,6 +466,9 @@ export async function movePagesToDrive(
           pageIds: [...cascadeRoots, ...movedDescendants],
           targetDriveId,
         });
+
+        // After the tasks that moved took their own workflows along: what still names the old drive stays behind.
+        leftWorkflows = await switchOffWorkflowsLeftBy(tx, agents);
       }
 
       // POL-2 (independent review of #2762, P1-2): page grants travel with their pages, so pages moved INTO an org
@@ -539,7 +544,7 @@ export async function movePagesToDrive(
   const unpublishedPageIds = await unpublishFromDepartedDrives(crossedPageIds, targetDriveId, userId);
 
   const actorInfo = await getActorInfo(userId);
-  recordEndedReach(endedReach, { userId, targetDriveId, agents });
+  recordEndedReach(endedReach, leftWorkflows, { userId, targetDriveId, agents });
   void recordRemovedAccess(removedAccess, { userId, targetDriveId, pageIds: moved.map(({ id }) => id), actorInfo });
   const changeGroupId = createChangeGroupId();
   for (const page of moved) {
@@ -575,7 +580,7 @@ export async function movePagesToDrive(
     clearedHomePageDriveIds,
     unpublishedPageIds,
     othersLostAccess: !isEmptyAccess(liveAccess(removedAccess)),
-    movedAgents: { count: agents.length, canReturn: await canReturn(agents) },
+    movedAgents: { count: agents.length, canReturn: await canReturn(agents), workflows: leftWorkflows.filter(({ wouldRun }) => wouldRun).length },
   };
 }
 
@@ -589,21 +594,23 @@ async function canReturn(agents: readonly AgentPlace[]): Promise<boolean> {
   }
 }
 
-/** Record, for each agent, the membership and the connection grants it had in the drive it left, and tell open settings. */
+/** Record, for each agent, the membership, connection grants and workflows it had in the drive it left, and tell open settings. */
 function recordEndedReach(
   { memberships, grants }: EndedReach,
+  leftWorkflows: readonly LeftWorkflow[],
   { userId, targetDriveId, agents }: { userId: string; targetDriveId: string; agents: readonly AgentPlace[] },
 ): void {
   for (const { id, driveId: previousDriveId } of agents) {
     const membership = memberships.find(({ agentPageId }) => agentPageId === id) ?? null;
     const endedGrants = grants.filter(({ agentId }) => agentId === id);
-    if (!membership && endedGrants.length === 0) continue;
+    const workflowsSwitchedOff = leftWorkflows.filter(({ agentIds, wouldRun }) => wouldRun && agentIds.includes(id)).map((left) => left.id);
+    if (!membership && endedGrants.length === 0 && workflowsSwitchedOff.length === 0) continue;
     audit({
       eventType: 'authz.permission.revoked',
       userId,
       resourceType: 'agent',
       resourceId: id,
-      details: { reason: 'agent_moved', previousDriveId, targetDriveId, membership, connectionGrants: endedGrants },
+      details: { reason: 'agent_moved', previousDriveId, targetDriveId, membership, connectionGrants: endedGrants, workflowsSwitchedOff },
     });
     if (endedGrants.length > 0) void broadcastAgentGrantChanged({ agentId: id, triggeredBy: { userId } });
   }

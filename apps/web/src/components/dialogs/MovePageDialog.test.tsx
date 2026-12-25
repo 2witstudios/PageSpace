@@ -129,12 +129,12 @@ describe("MovePageDialog into another drive", () => {
 
   it("says in one line that an agent moves for good, and only then", async () => {
     const work = { ...home, id: "d2", name: "Work", kind: "STANDARD" }
-    openWith(work, async () => okResponse({ othersLoseAccess: false, movedAgents: { count: 1, canReturn: true } }))
+    openWith(work, async () => okResponse({ othersLoseAccess: false, movedAgents: { count: 1, canReturn: true, workflows: 0 } }))
     expect((await screen.findByRole("status")).textContent).toBe(
-      "The agent works in the new drive from now on and loses the old one, with its connections; you can add it there again.")
+      "The agent works in the new drive from now on and loses the old one, with its role and connections there; it can be added there again.")
     expect(moveButton().disabled).toBe(false)
     cleanup()
-    openWith(work, async () => okResponse({ othersLoseAccess: false, movedAgents: { count: 0, canReturn: true } }))
+    openWith(work, async () => okResponse({ othersLoseAccess: false, movedAgents: { count: 0, canReturn: true, workflows: 0 } }))
     await waitFor(() => expect(checks()).toHaveLength(2))
     await waitFor(() => expect(moveButton().disabled).toBe(false))
     expect(screen.queryByRole("status")).toBeNull()

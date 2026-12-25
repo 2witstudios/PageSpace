@@ -8,6 +8,9 @@ import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { workflows } from '@pagespace/db/schema/workflows';
+import { workflowAgentsAreIn } from '@pagespace/lib/agents/agent-workflows';
+import { AGENT_LEFT_DRIVE_TEXT } from '@pagespace/lib/permissions/automation-ownership';
 import { publicTrigger } from '@/lib/workflows/run-error-text';
 
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
@@ -53,6 +56,17 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
     const existing = await findOwnedTrigger(userId, id);
     if (!existing) return NextResponse.json({ error: 'Trigger not found' }, { status: 404 });
+
+    // A move switches it off when the workflow's agent leaves the drive. It waits for an agent of the drive.
+    if (validation.data.isEnabled && !existing.isEnabled) {
+      const workflow = await db.query.workflows.findFirst({
+        where: eq(workflows.id, existing.workflowId),
+        columns: { driveId: true, agentPageId: true, steps: true },
+      });
+      if (workflow && !(await workflowAgentsAreIn(workflow.driveId, workflow))) {
+        return NextResponse.json({ error: AGENT_LEFT_DRIVE_TEXT }, { status: 409 });
+      }
+    }
 
     const [trigger] = await db
       .update(webhookTriggers)

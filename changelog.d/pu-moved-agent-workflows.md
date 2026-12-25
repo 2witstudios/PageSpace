@@ -1,0 +1,2 @@
+- **Workflows of a moved agent are switched off, with the reason.** When you move an agent to another drive, the workflows, calendar events and tasks in the old drive that use it stop, and each says why. Give one another agent, or add the agent back to the drive, to switch it on again. The Move dialog tells you how many there are.
+- **A drive's connections go to that drive's agents.** Adding one to an agent that isn't in the drive now says so.

@@ -16,7 +16,8 @@ import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definiti
 import { onlySwitchesOff } from '@/lib/workflows/workflow-agents';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
-import { AUTOMATION_OWNER_LEFT_CODE } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_LEFT_DRIVE_TEXT, AUTOMATION_OWNER_LEFT_CODE } from '@pagespace/lib/permissions/automation-ownership';
+import { workflowAgentsAreIn } from '@pagespace/lib/agents/agent-workflows';
 import { OWNER_LEFT_TEXT } from '@/lib/workflows/run-error-text';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -162,6 +163,12 @@ export async function PATCH(
   // [D-OW-36] An owner-left workflow stays off until an Owner or Admin reassigns it (which switches it back on).
   if (workflow.ownerLeftAt && data.isEnabled === true) {
     return NextResponse.json({ error: OWNER_LEFT_TEXT, code: AUTOMATION_OWNER_LEFT_CODE }, { status: 409 });
+  }
+
+  // A move switches a workflow off when its agent leaves the drive. It is switched on again with an agent of the drive.
+  if (data.isEnabled === true && !workflow.isEnabled
+    && !(await workflowAgentsAreIn(workflow.driveId, { agentPageId: data.agentPageId ?? workflow.agentPageId, steps: data.steps ?? workflow.steps }))) {
+    return NextResponse.json({ error: AGENT_LEFT_DRIVE_TEXT }, { status: 409 });
   }
 
   // Validate timezone. Body value wins, else the workflow's own stored zone,

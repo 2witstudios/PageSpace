@@ -65,6 +65,7 @@ vi.mock('@/lib/workflows/workflow-executor', () => ({
   executeWorkflow: vi.fn(),
 }));
 
+vi.mock('@pagespace/lib/agents/agent-workflows', () => ({ workflowAgentsAreIn: vi.fn(async () => true) }));
 vi.mock('@/lib/workflows/cron-utils', () => ({
   getNextRunDate: vi.fn(),
 }));

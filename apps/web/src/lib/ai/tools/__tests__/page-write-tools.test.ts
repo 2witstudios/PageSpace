@@ -1933,7 +1933,7 @@ describe('page-write-tools', () => {
           descendantCount: 2,
           affectedDriveIds: [params.targetDriveId, SOURCE_DRIVE],
           clearedHomePageDriveIds: [],
-          movedAgents: { count: 0, canReturn: true },
+          movedAgents: { count: 0, canReturn: true, workflows: 0 },
         };
       }) as never);
     });
