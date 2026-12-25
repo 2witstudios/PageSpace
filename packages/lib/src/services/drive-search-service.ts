@@ -13,9 +13,10 @@ import { readSheetDocument } from '../sheets/store';
 import { pages, drives, type PageTypeEnum } from '@pagespace/db/schema/core';
 import { getUserAccessiblePagesInDrive, getUserDriveAccess } from '../permissions/permissions';
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from './glob-match';
+import { PatternSearchError } from './pattern-search-error';
 import type { AccessActor } from '../permissions/access-actor';
 import { inIds } from '../db/in-ids';
-import { PatternSearchError, PatternTimeoutError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from './page-pattern-search';
+import { PatternTimeoutError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from './page-pattern-search';
 import { ancestorTitles, displayPath, searchablePath } from '../content/ancestor-path';
 
 // ============================================================================
@@ -161,16 +162,21 @@ export async function globSearchPages(
   const { includeTypes, maxResults = 100 } = options;
   const effectiveMaxResults = Math.min(maxResults, 200);
 
+  const noAnswer = (summary: string, nextSteps: string[]): GlobSearchResponse => ({
+    driveSlug,
+    pattern,
+    results: [],
+    totalResults: 0,
+    summary,
+    stats: { totalPagesScanned: 0, matchingPages: 0, documentTypes: [], matchTypes: { path: 0, title: 0 } },
+    nextSteps,
+  });
+
   if (pattern.length > MAX_GLOB_PATTERN_LENGTH) {
-    return {
-      driveSlug,
-      pattern,
-      results: [],
-      totalResults: 0,
-      summary: `Pattern too long (max ${MAX_GLOB_PATTERN_LENGTH} characters)`,
-      stats: { totalPagesScanned: 0, matchingPages: 0, documentTypes: [], matchTypes: { path: 0, title: 0 } },
-      nextSteps: [`Shorten your pattern to ${MAX_GLOB_PATTERN_LENGTH} characters or fewer`],
-    };
+    return noAnswer(
+      `Pattern too long (max ${MAX_GLOB_PATTERN_LENGTH} characters)`,
+      [`Shorten your pattern to ${MAX_GLOB_PATTERN_LENGTH} characters or fewer`],
+    );
   }
 
   const viewable = options.viewablePageIds ?? new Set(await getUserAccessiblePagesInDrive(actor, driveId));
@@ -206,29 +212,34 @@ export async function globSearchPages(
   let viewablePages = 0;
 
   // Second pass: build paths and check pattern
-  for (const page of allPages) {
-    // Check permissions
-    if (!viewable.has(page.id)) continue;
+  try {
+    for (const page of allPages) {
+      // Check permissions
+      if (!viewable.has(page.id)) continue;
 
-    viewablePages += 1;
+      viewablePages += 1;
 
-    // Build full path
-    const titles = await ancestorTitles(page, (id) => pageMap.get(id), (ancestor) => viewable.has(ancestor.id));
-    const fullPath = searchablePath(titles);
-    const semanticPath = `/${driveSlug || driveId}/${displayPath(titles)}`;
+      // Build full path
+      const titles = await ancestorTitles(page, (id) => pageMap.get(id), (ancestor) => viewable.has(ancestor.id));
+      const fullPath = searchablePath(titles);
+      const semanticPath = `/${driveSlug || driveId}/${displayPath(titles)}`;
 
-    // Check if path matches pattern
-    if (matches(fullPath) || matches(page.title)) {
-      results.push({
-        pageId: page.id,
-        title: page.title,
-        type: page.type,
-        semanticPath,
-        matchedOn: matches(fullPath) ? 'path' : 'title',
-      });
+      // Check if path matches pattern
+      if (matches(fullPath) || matches(page.title)) {
+        results.push({
+          pageId: page.id,
+          title: page.title,
+          type: page.type,
+          semanticPath,
+          matchedOn: matches(fullPath) ? 'path' : 'title',
+        });
 
-      if (results.length >= effectiveMaxResults) break;
+        if (results.length >= effectiveMaxResults) break;
+      }
     }
+  } catch (error) {
+    if (error instanceof PatternSearchError) return noAnswer(error.message, error.nextSteps);
+    throw error;
   }
 
   // Sort results by path for better organization

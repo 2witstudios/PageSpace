@@ -208,6 +208,20 @@ const PATTERN_SEARCHES: Record<string, (pattern: string) => Promise<unknown>> = 
   "the AI's search across drives": async (pattern) => searchTools.multi_drive_search.execute!({ searchQuery: pattern, searchType: 'regex', maxResultsPerDrive: 10 }, toolCall()),
 };
 
+describe('a path search that takes too long', () => {
+  it.each(['path search in a drive', "the AI's path search"])('%s says so', async (name) => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ title: 'a'.repeat(1_000_000) }).where(eq(pages.id, w.mine));
+    const pattern = `*${'a'.repeat(498)}b`;
+
+    const answer = name === 'path search in a drive'
+      ? await json(await globSearch(url('/g', { pattern }), inDrive()))
+      : await searchTools.glob_search.execute!({ driveId: w.drive, pattern, maxResults: 10 }, toolCall());
+
+    expect(answer).toMatchObject({ success: true, results: [], summary: 'Path search timed out. Try a simpler pattern.' });
+  }, 20_000);
+});
+
 describe('a pattern with a backslash', { timeout: 20_000 }, () => {
   const TEXT = 'Release v1.2 (beta) costs $5.00 [net] at C:\\temp, plan b';
 
