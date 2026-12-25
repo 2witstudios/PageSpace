@@ -99,7 +99,7 @@ it('should answer that it is busy when no turn comes, change nothing, and work a
   for (const answer of answers) {
     expect(answer.status).toBe(503);
     expect(answer.headers.get('Retry-After')).toBe('5');
-    expect((await answer.json()).error).toContain('please try again in a moment');
+    expect((await answer.json()).error).toBe('Too many changes are being undone right now. Try again in a moment.');
   }
   expect(await titlesNow()).toEqual(['after']);
   expect((await db.select({ isActive: messages.isActive }).from(messages).where(eq(messages.id, messageId)))[0].isActive).toBe(true);

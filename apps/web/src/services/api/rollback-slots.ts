@@ -8,7 +8,7 @@ import { NextResponse } from 'next/server';
 
 export class RollbackBusyError extends Error {
   constructor() {
-    super('Other changes are being undone right now. Nothing was changed; please try again in a moment.');
+    super('Too many changes are being undone right now. Try again in a moment.');
   }
 }
 
