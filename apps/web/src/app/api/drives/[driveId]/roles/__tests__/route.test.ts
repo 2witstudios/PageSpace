@@ -480,7 +480,7 @@ describe('POST /api/drives/[driveId]/roles', () => {
         isDefault: true,
         permissions,
         driveWidePermissions: null,
-      });
+      }, expect.any(Function));
     });
   });
 
