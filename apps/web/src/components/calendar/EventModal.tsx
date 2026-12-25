@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { AGENT_LEFT_DRIVE_TEXT } from '@pagespace/lib/permissions/automation-ownership';
 import { format } from 'date-fns';
 import { AlertCircle, Bot, CalendarIcon, Check, ChevronRight, CircleHelp, Clock, MapPin, Trash2, UserPlus, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
@@ -1106,6 +1107,9 @@ export function EventModal({
                               ? ` • ${new Date(existingTrigger.lastFiredAt).toLocaleString()}`
                               : ''}
                           </p>
+                        )}
+                        {existingTrigger?.lastFireError === AGENT_LEFT_DRIVE_TEXT && (
+                          <p className="text-xs text-muted-foreground">{existingTrigger.lastFireError}</p>
                         )}
                       </>
                     )}

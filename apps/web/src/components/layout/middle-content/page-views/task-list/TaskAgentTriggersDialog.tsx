@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { AGENT_LEFT_DRIVE_TEXT } from '@pagespace/lib/permissions/automation-ownership';
 import { AlertCircle, Bot, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { AutomationSkipNote, isSpendSkip } from '@/components/wallets/AutomationSpendState';
@@ -294,6 +295,9 @@ export function TaskAgentTriggersDialog({
                   </div>
 
                   <p className="text-xs text-muted-foreground">{help}</p>
+                  {existing?.lastFireError === AGENT_LEFT_DRIVE_TEXT && (
+                    <p className="text-xs text-destructive">{existing.lastFireError}</p>
+                  )}
 
                   {section.enabled && !disabled && (
                     <div className="space-y-3 pt-1">
@@ -329,7 +333,6 @@ export function TaskAgentTriggersDialog({
                             : ''}
                         </p>
                       )}
-
                       {existing?.runsAsSomeoneElse && changesTrigger({ ...existing, contextPageIds: existing.contextPageIds ?? [] }, section) && <RunsAsSaverNotice />}
 
                       <div className="flex items-center justify-end gap-2">

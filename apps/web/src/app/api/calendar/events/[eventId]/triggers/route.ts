@@ -16,6 +16,7 @@ import {
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { runsAsSomeoneElse } from '@/lib/workflows/run-definition';
+import { AGENT_LEFT_DRIVE_TEXT } from '@pagespace/lib/permissions/automation-ownership';
 import { runErrorText } from '@/lib/workflows/run-error-text';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
@@ -99,6 +100,7 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
       instructionPageId: workflows.instructionPageId,
       contextPageIds: workflows.contextPageIds,
       ownerLeftAt: workflows.ownerLeftAt,
+      isEnabled: workflows.isEnabled,
     })
     .from(calendarTriggers)
     .innerJoin(workflows, eq(calendarTriggers.workflowId, workflows.id))
@@ -107,7 +109,7 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
   if (!row) {
     return NextResponse.json({ trigger: null });
   }
-  const { ownerLeftAt, ...trigger } = row;
+  const { ownerLeftAt, isEnabled, ...trigger } = row;
   // The newest row says who the event's next runs are made as (upsertCalendarTriggerWorkflowInTx).
   const [newest] = await db
     .select({ scheduledById: calendarTriggers.scheduledById })
@@ -133,13 +135,18 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
     .orderBy(desc(workflowRuns.startedAt))
     .limit(1);
 
+  // Only a move switches an event's agent off, when that agent leaves the drive (an owner-left one says so itself).
+  const lastFireError = !isEnabled && ownerLeftAt === null
+    ? AGENT_LEFT_DRIVE_TEXT
+    : latestRun ? runErrorText(latestRun.status, latestRun.error) : null;
+
   return NextResponse.json({
     trigger: {
       ...trigger,
       // The form is told only whether it runs as someone else, never who.
       runsAsSomeoneElse: runsAsSomeoneElse({ createdBy: newest?.scheduledById ?? null, ownerLeftAt }, auth.userId),
       lastFiredAt: latestRun?.endedAt ?? null,
-      lastFireError: latestRun ? runErrorText(latestRun.status, latestRun.error) : null,
+      lastFireError,
       lastRunStatus: latestRun?.status ?? null,
     },
   });

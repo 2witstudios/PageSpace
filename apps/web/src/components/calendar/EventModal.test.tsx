@@ -155,6 +155,20 @@ describe('EventModal — agent trigger disclosure', () => {
     });
   });
 
+  test('says why an agent that has left the drive no longer runs', async () => {
+    const reason = 'Its agent and its workflow are no longer in the same drive.';
+    cannedFetch({ trigger: { ...remoteTrigger(), agentPageId: 'gone', lastFireError: reason } });
+    renderModal({ event: baseEvent() });
+    await userEvent.click(await screen.findByRole('button', { name: /Agent trigger/i }));
+
+    assert({
+      given: 'an event whose agent has moved to another drive',
+      should: 'show the reason',
+      actual: (await screen.findByText(reason)).textContent,
+      expected: reason,
+    });
+  });
+
   test('renders agent disclosure collapsed by default with Off label', async () => {
     cannedFetch({ trigger: null });
 

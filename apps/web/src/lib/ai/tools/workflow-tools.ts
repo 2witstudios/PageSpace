@@ -1,5 +1,6 @@
 import { tool } from 'ai';
 import { z } from 'zod';
+import { workflowAgentsAreIn } from '@pagespace/lib/agents/agent-workflows';
 import { db } from '@pagespace/db/db';
 import { eq, and, isNotNull } from '@pagespace/db/operators';
 import { workflows } from '@pagespace/db/schema/workflows';
@@ -12,7 +13,7 @@ import { AGENT_NEEDS_WHOLE_ACCOUNT, agentTriggerBaseSchema, validateAgentTrigger
 import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definition';
 import { onlySwitchesOff, runsAgentClosedTo } from '@/lib/workflows/workflow-agents';
 import { DEFAULT_TRIGGER_PROMPT, RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
-import { AUTOMATION_OWNER_LEFT_ERROR } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_LEFT_DRIVE_TEXT, AUTOMATION_OWNER_LEFT_ERROR } from '@pagespace/lib/permissions/automation-ownership';
 import {
   validateCronExpression,
   validateTimezone,
@@ -197,6 +198,10 @@ The cron expression must not fire more often than every 5 minutes (the polling c
       // [D-OW-36] An owner-left workflow stays off until an Owner or Admin reassigns it (as PATCH answers 409).
       if (workflow.ownerLeftAt && isEnabled === true) {
         throw new Error(AUTOMATION_OWNER_LEFT_ERROR);
+      }
+      const agentPageId = agentTrigger?.agentPageId ?? workflow.agentPageId;
+      if (isEnabled === true && !workflow.isEnabled && !(await workflowAgentsAreIn(workflow.driveId, { agentPageId, steps: workflow.steps }))) {
+        throw new Error(AGENT_LEFT_DRIVE_TEXT);
       }
 
       const updates: Partial<typeof workflows.$inferInsert> = {};

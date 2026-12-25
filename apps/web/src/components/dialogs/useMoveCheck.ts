@@ -32,7 +32,7 @@ export function useMoveCheck(pageIds: string, targetDriveId: string): MoveCheck 
         });
         if (!response.ok) return settle("unknown");
         const { othersLoseAccess, movedAgents } = (await response.json()) as Partial<MoveChanges>;
-        settle({ othersLoseAccess: othersLoseAccess === true, movedAgents: movedAgents ?? { count: 0, canReturn: true } });
+        settle({ othersLoseAccess: othersLoseAccess === true, movedAgents: movedAgents ?? { count: 0, canReturn: true, workflows: 0 } });
       } catch {
         settle("unknown");
       }

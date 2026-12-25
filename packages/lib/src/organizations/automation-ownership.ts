@@ -27,6 +27,7 @@ import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { orgMembers, type OrgRole } from '@pagespace/db/schema/organizations';
+import { staysOffSinceItsAgentLeft } from '../agents/agent-workflows';
 import { stageOrgAuditEvents, transactionWithOrgAudit, type OrgAuditEvent, type OrgAuditExecutor, type StagedOrgAuditEvent } from '../audit/org-audit';
 import { loadDriveSpendStanding } from '../permissions/spend-standing';
 import {
@@ -280,7 +281,7 @@ export interface ReassignOwnerLeftAutomationInput {
 /**
  * Hand an owner-left automation to `newOwnerId` and switch it back on. From then on it runs as the new
  * owner and their per-consumer caps bind it ([D-OW-34]); a calendar trigger of the workflow is
- * scheduled by them too. Owner/Admin only, for an accepted member who can reach the drive
+ * scheduled by them too. One whose agent has moved to another drive stays off until it has an agent of its drive. Owner/Admin only, for an accepted member who can reach the drive
  * (permissions/automation-ownership). Audited `org.automation.reassigned`, staged in the transaction.
  */
 export async function reassignOwnerLeftAutomation(input: ReassignOwnerLeftAutomationInput): Promise<OwnerLeftAutomationResult> {
@@ -299,12 +300,13 @@ export async function reassignOwnerLeftAutomation(input: ReassignOwnerLeftAutoma
     if (!decision.ok || !automation) return decision;
 
     if (input.kind === 'workflow') {
-      const nextRunAt = automation.cronExpression && input.nextRunAt
+      const isEnabled = !(await staysOffSinceItsAgentLeft(tx, input.id));
+      const nextRunAt = isEnabled && automation.cronExpression && input.nextRunAt
         ? input.nextRunAt(automation.cronExpression, automation.timezone ?? 'UTC')
         : null;
       await tx
         .update(workflows)
-        .set({ createdBy: input.newOwnerId, ownerLeftAt: null, isEnabled: true, ...(automation.cronExpression ? { nextRunAt } : {}) })
+        .set({ createdBy: input.newOwnerId, ownerLeftAt: null, isEnabled, ...(automation.cronExpression ? { nextRunAt } : {}) })
         .where(eq(workflows.id, input.id));
       await tx.update(calendarTriggers).set({ scheduledById: input.newOwnerId }).where(eq(calendarTriggers.workflowId, input.id));
     } else {

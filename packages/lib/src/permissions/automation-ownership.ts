@@ -52,6 +52,12 @@ export const AUTOMATION_OWNER_CHANGED_ERROR =
 /** The run error when a run that needs a model has no drive wallet reserved for it (SPEND-6, fail closed). */
 export const AUTOMATION_UNRESERVED_ERROR = 'AI credit gate denied: no drive wallet reserved for this automation';
 
+/** What a workflow and its triggers store when a move switched them off: an agent it runs left its drive. */
+export const AGENT_LEFT_DRIVE_ERROR = 'Agent page and workflow are in different drives (binding stale after a page move)';
+
+/** The sentence people read for it, and the answer to whoever switches such a workflow on. */
+export const AGENT_LEFT_DRIVE_TEXT = 'Its agent and its workflow are no longer in the same drive.';
+
 export type AutomationSkipCode = typeof AUTOMATION_OWNER_LEFT_CODE | 'owner_changed' | 'wallet_unreserved';
 
 /** The internal texts a skipped run stores that people need worded. A new one belongs here, so that whoever shows it must word it. */

@@ -5,6 +5,7 @@ import { eq } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { agentsCanBeAddedTo } from '@pagespace/lib/agents/agent-drive-reach';
+import { countWorkflowsLeftBy } from '@pagespace/lib/agents/agent-workflows';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { othersLoseAccessInHome, pagesThatWouldMove } from '@pagespace/lib/permissions/others-access';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
@@ -22,7 +23,8 @@ const requestSchema = z.object({
 
 /**
  * What a move of these pages, with everything under them, into this drive changes, for the move dialog to say so first:
- * whether other people lose access (only a move into the caller's own Home takes it away), and how many agents move. For
+ * whether other people lose access (only a move into the caller's own Home takes it away), how many agents move, and how many
+ * workflows that switches off. For
  * someone who may edit every one of them, those below included, as the move asks.
  */
 export async function POST(request: Request) {
@@ -43,7 +45,11 @@ export async function POST(request: Request) {
       return deniedResponse(actorFromAuth(auth), pageIds[0], NextResponse.json({ error: 'You need edit permission to move these pages' }, { status: 403 }));
     }
     const agents = moving.filter(({ type }) => type === PageType.AI_CHAT);
-    const movedAgents: MovedAgents = { count: agents.length, canReturn: await agentsCanBeAddedTo(agents.map(({ driveId }) => driveId)) };
+    const movedAgents: MovedAgents = {
+      count: agents.length,
+      canReturn: await agentsCanBeAddedTo(agents.map(({ driveId }) => driveId)),
+      workflows: await countWorkflowsLeftBy(agents, asked),
+    };
     const othersLoseAccess = target !== undefined && isHomeDrive(target) && isDriveLead(auth.userId, target)
       && await othersLoseAccessInHome(moving, target.ownerId);
     return NextResponse.json({ othersLoseAccess, movedAgents });

@@ -66,6 +66,7 @@ vi.mock('@pagespace/lib/agents/imago-page-care', () => ({ IMAGO_PAGE_MOVE_ERROR:
 // a real database: green in CI where Postgres exists, failing anywhere else.
 // Real constants kept so a reworded refusal cannot pass silently.
 // Covered against a real database in app/api/pages/__tests__/move-agents.integration.test.ts.
+vi.mock('@pagespace/lib/agents/agent-workflows', () => ({ switchOffWorkflowsLeftBy: vi.fn(async () => []) }));
 vi.mock('@pagespace/lib/agents/agent-drive-reach', () => ({
   lockAgentsAmong: vi.fn(async () => []),
   moveAgentReach: vi.fn(async () => ({ memberships: [], grants: [] })),

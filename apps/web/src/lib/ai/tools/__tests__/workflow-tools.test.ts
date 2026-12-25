@@ -35,6 +35,7 @@ const {
   };
 });
 
+vi.mock('@pagespace/lib/agents/agent-workflows', () => ({ workflowAgentsAreIn: vi.fn(async () => true) }));
 vi.mock('@pagespace/db/db', () => ({
   db: { insert: mockInsert, select: mockSelect, update: mockUpdate, delete: mockDelete, transaction: (write: (tx: unknown) => unknown) => write({ update: mockUpdate }) },
 }));

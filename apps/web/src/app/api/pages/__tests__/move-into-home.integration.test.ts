@@ -191,7 +191,7 @@ describe('moving pages into Home', () => {
 
     const answer = await (await move()).json();
 
-    expect(answer).toEqual({ success: true, movedCount: 1, othersLostAccess: true, movedAgents: { count: 0, canReturn: true } });
+    expect(answer).toEqual({ success: true, movedCount: 1, othersLostAccess: true, movedAgents: { count: 0, canReturn: true, workflows: 0 } });
     expect(logged.mock.calls).toEqual([[
       w.owner, 'permission_revoke', { pageId: w.child, driveId: w.home, targetUserId: w.other },
       expect.objectContaining({
@@ -229,7 +229,7 @@ describe('moving pages into Home', () => {
   it.each(['canEdit', 'canShare', 'canDelete'])('removes a grant without view that allows %s, and says so first', async (flag) => {
     if (!dbAvailable) return;
     await factories.createPagePermission(w.child, w.other, { canView: false, [flag]: true });
-    expect((await check()).body).toEqual({ othersLoseAccess: true, movedAgents: { count: 0, canReturn: true } });
+    expect((await check()).body).toEqual({ othersLoseAccess: true, movedAgents: { count: 0, canReturn: true, workflows: 0 } });
 
     expect(await (await move()).json()).toMatchObject({ othersLostAccess: true });
 
@@ -339,7 +339,7 @@ describe('moving pages into Home', () => {
 
 describe('asking first who loses access', () => {
   const asks = async (expected: boolean, over: object = {}) =>
-    expect(await check(over)).toEqual({ status: 200, body: { othersLoseAccess: expected, movedAgents: { count: 0, canReturn: true } } });
+    expect(await check(over)).toEqual({ status: 200, body: { othersLoseAccess: expected, movedAgents: { count: 0, canReturn: true, workflows: 0 } } });
   const past = new Date(Date.now() - 60_000);
 
   it('nobody, for pages only the owner can open', async () => {
