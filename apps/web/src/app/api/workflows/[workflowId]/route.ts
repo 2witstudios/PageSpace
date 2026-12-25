@@ -29,7 +29,7 @@ const updateWorkflowSchema = z.object({
   // legacy workflow (create a new one instead).
   steps: workflowStepsSchema.optional(),
   instructionPageId: z.string().nullable().optional(),
-  contextPageIds: z.array(z.string()).max(MAX_CONTEXT_PAGES).optional(),
+  contextPageIds: z.array(z.string()).optional(),
   cronExpression: z.string().min(1).optional().nullable(),
   timezone: z.string().optional(),
   isEnabled: z.boolean().optional(),
@@ -121,6 +121,12 @@ export async function PATCH(
     if (!instructionPage || !(await canPrincipalViewPage(auth, instructionPage.id))) {
       return NextResponse.json({ error: 'Instruction page not found in this drive' }, { status: 400 });
     }
+  }
+
+  // A workflow saved with more pages than the limit stays editable: only a list that grows past the limit is refused.
+  const contextPageLimit = Math.max(MAX_CONTEXT_PAGES, workflow.contextPageIds?.length ?? 0);
+  if (data.contextPageIds && data.contextPageIds.length > contextPageLimit) {
+    return NextResponse.json({ error: `A workflow accepts at most ${MAX_CONTEXT_PAGES} context pages` }, { status: 400 });
   }
 
   // The form sends the whole list back, so pages already on the workflow are left to the run's own check: one that

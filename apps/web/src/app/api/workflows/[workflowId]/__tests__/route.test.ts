@@ -374,6 +374,32 @@ describe('PATCH /api/workflows/[workflowId]', () => {
     expect(body.error).toBe('Invalid input');
   });
 
+  it('keeps a workflow with more context pages than the limit editable, but not extendable', async () => {
+    const pageIds = (count: number) => Array.from({ length: count }, (_, i) => `page_ctx_${i}`);
+    const patchFrom = (stored: string[], body: Record<string, unknown>) => {
+      mockUpdate.mockClear();
+      mockSelectWhere.mockResolvedValue([{ ...mockWorkflow, contextPageIds: stored }]);
+      return PATCH(new Request('https://example.com/api/workflows/wf_1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }), createContext('wf_1'));
+    };
+
+    const unrelated = await patchFrom(pageIds(12), { name: 'New Name', contextPageIds: pageIds(12) });
+    expect(unrelated!.status).toBe(200);
+    expect(mockUpdateSet).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'New Name', contextPageIds: pageIds(12) }));
+
+    expect((await patchFrom(pageIds(12), { contextPageIds: pageIds(11) }))!.status).toBe(200);
+
+    for (const [stored, sent] of [[12, 13], [10, 11]]) {
+      const refused = await patchFrom(pageIds(stored), { contextPageIds: pageIds(sent) });
+      expect(refused!.status).toBe(400);
+      expect((await refused!.json()).error).toBe('A workflow accepts at most 10 context pages');
+      expect(mockUpdate).not.toHaveBeenCalled();
+    }
+  });
+
   it('should return updated workflow on success', async () => {
     const request = new Request('https://example.com/api/workflows/wf_1', {
       method: 'PATCH',
