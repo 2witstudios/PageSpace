@@ -331,6 +331,7 @@ export default function PageTree({
               renderItem={({ item, depth, isActive, isOver, dropPosition, projectedDepth, projected, handleProps, wrapperProps }) => (
                 <PageTreeItem
                   item={item as TreePage}
+                  driveId={driveId}
                   depth={depth}
                   isActive={isActive}
                   isOver={isOver}
