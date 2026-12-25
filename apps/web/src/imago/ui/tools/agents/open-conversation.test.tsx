@@ -20,6 +20,9 @@ vi.mock('@/hooks/useScrollToMessage', async (original) => ({ ...(await original<
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
 
+const imagoPageId = vi.hoisted(() => vi.fn<() => string | null>(() => null));
+vi.mock('../../chat/use-chat-data/use-chat-data', async (original) => ({ ...(await original<object>()), useImagoPageId: imagoPageId }));
+
 const { useRetainedChatSelection } = await import('@/imago/retained-adapters/session-selection');
 const { OpenConversation } = await import('./open-conversation');
 const { BrowsingScope } = await import('../../frame/drives/browsing-scope');
@@ -149,6 +152,20 @@ describe('OpenConversation', () => {
       should: 'claim again in Home',
       actual: [post.mock.calls[1][1], router.replace.mock.calls.length],
       expected: [{ firstThing: 'claim', conversationId: 'c1', driveId: undefined, useHomeForSession: true }, 1],
+    });
+  });
+
+  test('a chat on the viewer’s own Imago page no session can hold', async () => {
+    imagoPageId.mockReturnValue(agent.pageId);
+    post.mockRejectedValue(new ApiRequestError('Forbidden', 403));
+    await visit(agent);
+    imagoPageId.mockReturnValue(null);
+    const { conversationId, agentId } = useRetainedChatSelection.getState().selection ?? {};
+    assert({
+      given: 'a refused claim',
+      should: 'open it in Imago’s own chat, as one on no page',
+      actual: [conversationId, agentId, router.replace.mock.calls.flat().some((href: string) => href.includes(agent.pageId))],
+      expected: ['c1', 'agent-1', false],
     });
   });
 });

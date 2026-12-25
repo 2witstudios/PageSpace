@@ -21,6 +21,7 @@ import {
   extractPreviewText,
   generateTitle,
 } from '@/lib/repositories/conversation-repository';
+import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -244,7 +245,10 @@ export async function POST(
       // SPEND-7: a bound thread spends in its workspace, not the agent's home.
       const workspace = sessionId === null ? null : await findSessionRecord(sessionId);
       if (sessionId !== null && !workspace) return NextResponse.json({ error: 'Workspace not found or access denied' }, { status: 404 });
-      const spendDriveId = sessionId === null ? agent.driveId : workspace?.driveId ?? null;
+      // The person's own Imago page is the exception: its chats are paid from Home wherever they are open.
+      const spendDriveId = sessionId === null || (await findOwnImagoHomeDriveId(auth.userId, agentId)) !== null
+        ? agent.driveId
+        : workspace?.driveId ?? null;
       const preview = spendDriveId ? await getDriveSpend(actorFromAuth(auth), spendDriveId) : null;
       if (preview && !preview.ok) return walletErrorResponse(preview);
       const choices = preview?.ok ? preview.options : await listSpendChoices(auth.userId, null);

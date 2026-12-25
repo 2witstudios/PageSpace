@@ -26,6 +26,7 @@ describe('selectPaneAgent', () => {
         sessionConversations: [conversation('conv-1', 'agent-1')],
         selectedAgentPageId: 'agent-1',
         currentAgentPageId: 'agent-1',
+        imagoPageId: null,
       }),
     ).toEqual({ action: 'noop' });
   });
@@ -36,6 +37,7 @@ describe('selectPaneAgent', () => {
         sessionConversations: [conversation('conv-1', null)],
         selectedAgentPageId: null,
         currentAgentPageId: null,
+        imagoPageId: null,
       }),
     ).toEqual({ action: 'noop' });
   });
@@ -46,8 +48,9 @@ describe('selectPaneAgent', () => {
         sessionConversations: [conversation('conv-1', 'agent-1'), conversation('conv-elsewhere', 'agent-2')],
         selectedAgentPageId: 'agent-2',
         currentAgentPageId: 'agent-1',
+        imagoPageId: null,
       }),
-    ).toEqual({ action: 'focus-existing', conversationId: 'conv-elsewhere' });
+    ).toEqual({ action: 'focus-existing', conversationId: 'conv-elsewhere', agentPageId: 'agent-2' });
   });
 
   it('given only a thread whose agent is not named, should mint an Assistant chat rather than focus that thread', () => {
@@ -56,6 +59,7 @@ describe('selectPaneAgent', () => {
         sessionConversations: [conversation('conv-1', 'agent-1'), { ...conversation('conv-other', null), agentUnnamed: true }],
         selectedAgentPageId: null,
         currentAgentPageId: 'agent-1',
+        imagoPageId: null,
       }),
     ).toEqual({ action: 'mint' });
   });
@@ -66,6 +70,7 @@ describe('selectPaneAgent', () => {
         sessionConversations: [conversation('conv-1', 'agent-1')],
         selectedAgentPageId: 'agent-2',
         currentAgentPageId: 'agent-1',
+        imagoPageId: null,
       }),
     ).toEqual({ action: 'mint' });
   });
@@ -76,6 +81,7 @@ describe('selectPaneAgent', () => {
         sessionConversations: [],
         selectedAgentPageId: 'agent-2',
         currentAgentPageId: null,
+        imagoPageId: null,
       }),
     ).toEqual({ action: 'mint' });
   });
@@ -89,8 +95,9 @@ describe('selectPaneAgent', () => {
         sessionConversations: [conversation('conv-1', 'agent-1'), conversation('conv-open-elsewhere', 'agent-2')],
         selectedAgentPageId: 'agent-2',
         currentAgentPageId: 'agent-1',
+        imagoPageId: null,
       }),
-    ).toEqual({ action: 'focus-existing', conversationId: 'conv-open-elsewhere' });
+    ).toEqual({ action: 'focus-existing', conversationId: 'conv-open-elsewhere', agentPageId: 'agent-2' });
   });
 
   it('given several session-wide conversations for the picked agent, should focus the most recently active one', () => {
@@ -102,7 +109,27 @@ describe('selectPaneAgent', () => {
         ],
         selectedAgentPageId: 'agent-2',
         currentAgentPageId: 'agent-1',
+        imagoPageId: null,
       }),
-    ).toEqual({ action: 'focus-existing', conversationId: 'conv-new' });
+    ).toEqual({ action: 'focus-existing', conversationId: 'conv-new', agentPageId: 'agent-2' });
+  });
+
+  describe('Imago picked without a page, for someone whose Imago page is known', () => {
+    const pick = (currentAgentPageId: string | null, sessionConversations: SessionConversationSummary[]) =>
+      selectPaneAgent({ sessionConversations, selectedAgentPageId: null, currentAgentPageId, imagoPageId: 'imago-page' });
+
+    it('should no-op on a pane that shows a chat on that page', () => {
+      expect(pick('imago-page', [conversation('conv-1', 'imago-page')])).toEqual({ action: 'noop' });
+    });
+
+    it('should focus the open chat, whichever of the two kinds was active last', () => {
+      const [onPage, onNone] = [conversation('on-page', 'imago-page', '2026-01-15T00:00:00.000Z'), conversation('on-none', null, '2026-01-01T00:00:00.000Z')];
+      expect(pick('agent-1', [onNone, onPage])).toEqual({ action: 'focus-existing', conversationId: 'on-page', agentPageId: 'imago-page' });
+      expect(pick('agent-1', [onNone])).toEqual({ action: 'focus-existing', conversationId: 'on-none', agentPageId: null });
+    });
+
+    it("should mint when only another agent's chat is open", () => {
+      expect(pick('agent-1', [conversation('conv-1', 'agent-1')])).toEqual({ action: 'mint' });
+    });
   });
 });

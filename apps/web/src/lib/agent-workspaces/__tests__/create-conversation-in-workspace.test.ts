@@ -68,6 +68,7 @@ function makeDeps(overrides: Partial<Record<keyof MockDeps, unknown>> = {}): Moc
     findConversationIn: vi.fn(async () => ({ userId: OWNER, type: 'page', contextId: AGENT })),
     findWorkspaceOfConversation: vi.fn(async () => null),
     findAgentDriveId: vi.fn(async () => 'drive-1'),
+    isOwnImagoPage: vi.fn(async () => false),
     findSession: vi.fn(async () => ({ driveId: 'drive-1', endedAt: null, hostsAgentsFromAnyDrive: false })),
     admitConversation: fakeAdmit(),
     ...overrides,
@@ -302,5 +303,14 @@ describe('what the membership write answers', () => {
     expect(error).toBeInstanceOf(ConversationUnavailableError);
     expect((error as ConversationUnavailableError).message).toBe('conversation_unavailable');
     expect(((error as ConversationUnavailableError).cause as Error).message).toBe('admit_bound_elsewhere');
+  });
+});
+
+describe("the caller's own Imago page, in a workspace of another drive", () => {
+  it('is let in, and the rule is asked about the page alone', async () => {
+    const isOwnImagoPage = vi.fn(async () => true);
+    const deps = makeDeps({ findAgentDriveId: vi.fn(async () => 'home'), isOwnImagoPage });
+    await expect(createConversationInSessionWith(deps, input)).resolves.toBeUndefined();
+    expect(isOwnImagoPage).toHaveBeenCalledWith('agent-1');
   });
 });

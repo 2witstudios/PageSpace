@@ -847,14 +847,15 @@ export async function POST(request: Request) {
   // The first conversation — the session is never empty. Created through the
   // squat-guarded path, already bound to the session.
   const conversationId = createId();
+  let usedPageId: string | null;
   try {
-    await createConversationInSession({
+    ({ agentPageId: usedPageId } = await createConversationInSession({
       conversationId,
       actor,
       agentPageId,
       workspaceId: spawned.session.id,
       countAs: { at: 'new-workspace', caller: callerOf(request) },
-    });
+    }));
   } catch (error) {
     // The session row exists but its first conversation failed: end it rather
     // than leave an empty workspace the model says cannot exist.
@@ -872,11 +873,11 @@ export async function POST(request: Request) {
     userId: auth.userId,
     resourceType: 'agent_session',
     resourceId: spawned.session.id,
-    details: { op: 'spawn_session', driveId, agentPageId, conversationId },
+    details: { op: 'spawn_session', driveId, agentPageId: usedPageId, conversationId },
   });
 
   return NextResponse.json(
-    { session: await toSessionDTOWithEnv(spawned.session), conversationId },
+    { session: await toSessionDTOWithEnv(spawned.session), conversationId, agentPageId: usedPageId },
     { status: 201 },
   );
 }

@@ -16,6 +16,7 @@ import { useAgentSurfaceStore } from '@/stores/agents/useAgentSurfaceStore';
 import { useDriveStore } from '@/hooks/useDrive';
 import { stillHere } from '@/imago/retained-adapters/still-here';
 import { claimPastConversation } from './claim-past-conversation';
+import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { openWithoutSession } from './open-without-session';
 import { resolveNavigationTarget } from '@/components/agents/resolveNavigationTarget';
 import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
@@ -48,17 +49,21 @@ function buildKey(driveId: string | undefined, cursor: string | null): string {
   return `/api/agent-workspaces/conversations?${params.toString()}`;
 }
 
-function rowLabel(row: PastConversationDTO): string {
+/** A chat on the viewer's own Imago page reads as any other Imago chat. */
+const isImagoChat = (row: PastConversationDTO, imagoPageId: string | null): boolean =>
+  row.type === 'global' || (row.type === 'page' && row.agentPageId !== null && row.agentPageId === imagoPageId);
+
+function rowLabel(row: PastConversationDTO, imagoPageId: string | null): string {
   if (row.title) return row.title;
+  if (isImagoChat(row, imagoPageId)) return 'Imago chat';
   if (row.type === 'page') return row.pageTitle ?? 'Untitled conversation';
-  if (row.type === 'global') return 'Imago chat';
   if (row.type === 'client') return 'API conversation';
   return 'Untitled conversation';
 }
 
-function rowSubtitle(row: PastConversationDTO, showDrive: boolean, driveName: string | undefined): string {
+function rowSubtitle(row: PastConversationDTO, imagoPageId: string | null, showDrive: boolean, driveName: string | undefined): string {
   const parts: string[] = [];
-  if (row.type === 'global') parts.push('Imago');
+  if (isImagoChat(row, imagoPageId)) parts.push('Imago');
   else if (row.type === 'client') parts.push('Created via API');
   else if (row.pageTitle) parts.push(row.pageTitle);
   if (showDrive && driveName) parts.push(driveName);
@@ -89,6 +94,7 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
   const router = useRouter();
   const selectConversation = useAgentSurfaceStore((state) => state.selectConversation);
   const drives = useDriveStore((state) => state.drives);
+  const imagoPageId = useImagoPageId();
 
   const [cursorStack, setCursorStack] = useState<Array<string | null>>([null]);
   const [pageIndex, setPageIndex] = useState(0);
@@ -121,7 +127,7 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
   }, []);
 
   const handleRowClick = async (row: PastConversationDTO, useHomeForSession = false, addressOf = consoleAddress()) => {
-    const target = resolveNavigationTarget(row, driveId);
+    const target = resolveNavigationTarget(row, driveId, imagoPageId);
     switch (target.kind) {
       case 'pane':
         selectConversation({ sessionId: target.sessionId, conversationId: target.conversationId, agentId: target.agentId });
@@ -206,11 +212,11 @@ export default function AgentsPastConversationsList({ driveId }: { driveId?: str
                 )}
                 {/* Who the conversation is with, as its orb (Imago maintained edit). */}
                 {row.agentPageId === null ? <ImagoOrb size="glyph" className="size-4 shrink-0" /> : <AgentOrb agentId={row.agentPageId} size="glyph" className="size-4 shrink-0" />}
-                <span className="truncate">{rowLabel(row)}</span>
+                <span className="truncate">{rowLabel(row, imagoPageId)}</span>
               </span>
               <span className="flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="truncate">
-                  {rowSubtitle(row, !driveId, row.driveId ? driveNameById.get(row.driveId) : undefined)}
+                  {rowSubtitle(row, imagoPageId, !driveId, row.driveId ? driveNameById.get(row.driveId) : undefined)}
                 </span>
                 <span className="shrink-0">
                   {formatDistanceToNow(new Date(row.lastMessageAt ?? row.createdAt), { addSuffix: true })}

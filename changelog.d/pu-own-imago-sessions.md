@@ -1,0 +1,2 @@
+- **A chat on your Imago page can be opened in any session you can open.** That includes a session in one of your drives with no environment, and a colleague's session in a drive you share.
+- **Past conversations show a chat on your Imago page as an Imago chat.** If it can't get a session, it opens in Imago's own chat and you stay in the drive you were in.

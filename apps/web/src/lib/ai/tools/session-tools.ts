@@ -747,7 +747,8 @@ export interface SessionToolsDeps {
     /** `workspace: 'new'` only: mint it on an isolated fresh (ephemeral) machine instead of the agent's environment. */
     freshSandbox?: boolean;
   }) => Promise<
-    | { ok: true; workspaceId: string }
+    /** `assistantPageId`: the page a worker asked for without an agent was put on. Absent when it is on no page. */
+    | { ok: true; workspaceId: string; assistantPageId?: string }
     | { ok: false; reason: string; detail?: string; recovery?: AssistantEnvironmentRecovery; reachableEnvironments?: readonly ReachableEnvironment[] }
   >;
   /**
@@ -1949,9 +1950,10 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // It lands BEFORE the dispatch below, so the worker's first token
         // streams into a pane the user is already watching.
 
+        const workerPageId = agentPageId ?? created.assistantPageId ?? null;
         const dispatched = await deps.dispatch({
           conversationId,
-          agentPageId,
+          agentPageId: workerPageId,
           input: plan.prompt,
           actor,
           depth: plan.childDepth,
@@ -1970,7 +1972,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           success: true,
           sessionId: conversationId,
           name: plan.name,
-          agent: agentPageId,
+          agent: workerPageId,
           workspaceId: created.workspaceId,
           // Named `toolSurfaceWarnings`, not folded into `note`: the whole
           // complaint behind issue #2460 is that a worker's tool surface

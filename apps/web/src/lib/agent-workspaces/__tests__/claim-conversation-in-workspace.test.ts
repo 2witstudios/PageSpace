@@ -47,6 +47,7 @@ function makeDeps(overrides: Partial<Record<keyof MockDeps, unknown>> = {}): Moc
     })),
     findWorkspaceOfConversation: vi.fn(async () => null),
     findAgentDriveId: vi.fn(async () => 'drive-1'),
+    isOwnImagoPage: vi.fn(async () => false),
     findSession: vi.fn(async () => ({ driveId: 'drive-1', endedAt: null, hostsAgentsFromAnyDrive: false })),
     admitConversation: vi.fn(async () => 'admitted' as const),
     ...overrides,
@@ -229,5 +230,14 @@ describe('claimConversationInSessionWith', () => {
       deps.admitConversation.mockResolvedValue('refused');
       expect(await claimConversationInSessionWith(deps, input)).toBe('not_found');
     });
+  });
+});
+
+describe("the caller's own Imago page, in a workspace of another drive", () => {
+  it('is let in, and the rule is asked about the page alone', async () => {
+    const isOwnImagoPage = vi.fn(async () => true);
+    const deps = makeDeps({ findAgentDriveId: vi.fn(async () => 'home'), isOwnImagoPage });
+    expect(await claimConversationInSessionWith(deps, input)).toBe('claimed');
+    expect(isOwnImagoPage).toHaveBeenCalledWith('agent-1');
   });
 });

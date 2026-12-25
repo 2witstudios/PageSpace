@@ -1,13 +1,13 @@
 /**
  * A session's conversations — the threads living inside its ONE workspace.
  *
- * POST { agentPageId: string | null, conversationId? } → 201 { conversationId }
+ * POST { agentPageId: string | null, conversationId? } → 201 { conversationId, agentPageId }
  *
  * The session-centric creation path: the thread is BORN into this session
  * (contract invariant 1 — bound at creation, permanent; moving a thread is a
  * fork, never a rebind). `agentPageId` names the thread's agent, and `null`
- * is the GLOBAL ASSISTANT — a `type: 'global'` conversation, the same rows the
- * assistant's own surfaces read. This route is how an assistant thread joins a
+ * is the ASSISTANT: a chat on the person's own Imago page, or on no page while
+ * the setting for that is off. The answer names the page used. This route is how an assistant thread joins a
  * session at all: the assistant has no agent page for the page-agents
  * conversation route to hang permissions on.
  *
@@ -107,15 +107,16 @@ export async function POST(request: Request, context: RouteContext) {
   // workspace the write already locked.
   const activeNodeId = typeof body.activeNodeId === 'string' && body.activeNodeId.length > 0 ? body.activeNodeId : null;
 
+  let usedPageId: string | null;
   try {
-    await createConversationInSession({
+    ({ agentPageId: usedPageId } = await createConversationInSession({
       conversationId,
       actor: actorFromAuth(auth),
       agentPageId,
       workspaceId,
       ...(activeNodeId === null ? {} : { activeNodeId }),
       countAs: { at: 'workspace', caller: callerOf(request) },
-    });
+    }));
   } catch (error) {
     if (error instanceof SessionFullError) {
       return sessionConversationLimitExceeded(request, auth.userId, workspaceId, 'agent-workspaces/[workspaceId]/conversations');
@@ -156,8 +157,8 @@ export async function POST(request: Request, context: RouteContext) {
     userId: auth.userId,
     resourceType: 'agent_session',
     resourceId: workspaceId,
-    details: { op: 'create_conversation', conversationId, agentPageId },
+    details: { op: 'create_conversation', conversationId, agentPageId: usedPageId },
   });
 
-  return NextResponse.json({ conversationId }, { status: 201 });
+  return NextResponse.json({ conversationId, agentPageId: usedPageId }, { status: 201 });
 }

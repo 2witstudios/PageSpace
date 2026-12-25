@@ -23,7 +23,7 @@ vi.mock('@/lib/websocket/broadcast-triggered-by', () => ({
 vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   checkSessionAccess: vi.fn(async () => ({ allowed: true })),
   findSessionRecord: vi.fn(async () => ({ driveId: 'workspace-drive' })),
-  createConversationInSession: vi.fn(async () => undefined),
+  createConversationInSession: vi.fn(async () => ({ agentPageId: null })),
 }));
 
 vi.mock('@/lib/repositories/conversation-repository', () => ({
@@ -51,6 +51,7 @@ vi.mock('@/lib/repositories/conversation-repository', () => ({
   generateTitle: vi.fn((preview: string) => preview.length > 50 ? preview.substring(0, 50) + '...' : preview),
 }));
 
+vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: vi.fn(async () => null) }));
 vi.mock('@pagespace/lib/services/drive-wallet-service', () => ({ getDriveSpend: vi.fn() }));
 // The scope check for a page's chats; its own tests cover the built-in Imago rule.
 vi.mock('@/lib/auth/chat-page-scope', async () => {
@@ -700,7 +701,7 @@ describe('POST session binding (sessionId in body)', () => {
     vi.mocked(conversationRepository.getAiAgent).mockResolvedValue(mockAgent());
     const runtime = await import('@/lib/agent-workspaces/agent-workspaces-runtime');
     vi.mocked(runtime.checkSessionAccess).mockResolvedValue({ allowed: true });
-    vi.mocked(runtime.createConversationInSession).mockResolvedValue(undefined);
+    vi.mocked(runtime.createConversationInSession).mockResolvedValue({ agentPageId: null });
   });
 
   it('binds through the session-gated creator and answers 200', async () => {
@@ -762,7 +763,7 @@ describe('SPEND-2 (partial) SPEND-3 (partial) initial page-agent source selectio
     vi.mocked(conversationRepository.getAiAgent).mockResolvedValue(mockAgent());
     const runtime = await import('@/lib/agent-workspaces/agent-workspaces-runtime');
     vi.mocked(runtime.checkSessionAccess).mockResolvedValue({ allowed: true });
-    vi.mocked(runtime.createConversationInSession).mockResolvedValue(undefined);
+    vi.mocked(runtime.createConversationInSession).mockResolvedValue({ agentPageId: null });
     vi.mocked(conversationRepository.createConversation).mockResolvedValue('created');
     vi.mocked(getDriveSpend).mockResolvedValue({ ok: true, driveId: mockDriveId, options: [{ walletId: 'wallet-own' }] as never, resolved: { kind: 'spend', walletId: 'wallet-own' } as never });
   });
@@ -803,7 +804,13 @@ describe('SPEND-2 (partial) SPEND-3 (partial) initial page-agent source selectio
     expect(getDriveSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: mockUserId }), 'workspace-drive');
     expect(createConversationInSession).toHaveBeenCalledWith(expect.objectContaining({ initialChosenWalletId: 'wallet-own' }));
   });
+  it('Given the own Imago page in a workspace, should validate the source against Home, which pays for its chats', async () => {
+    vi.mocked(findOwnImagoHomeDriveId).mockResolvedValueOnce('home');
+    expect((await choose({ walletId: 'wallet-own', workspaceId: 'ws1' })).status).toBe(200);
+    expect(vi.mocked(getDriveSpend).mock.calls.map(([, driveId]) => driveId)).toEqual([mockAgent().driveId]);
+  });
 });
 
 import { getDriveSpend } from '@pagespace/lib/services/drive-wallet-service';
+import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { createConversationInSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';

@@ -69,8 +69,11 @@ export interface ClaimConversationInSessionDeps<Tx = unknown> {
    * in the ordinary case, and the index decides it in the racing one.
    */
   findWorkspaceOfConversation: (conversationId: string) => Promise<string | null>;
-  /** Owner-qualified built-in assistant placement can use another drive's environment. */
-  mayHostOwnImago?: (workspaceId: string, agentPageId: string) => Promise<boolean>;
+  /**
+   * Whether this is the caller's OWN live Imago page. Its chats join any workspace the caller may open, as a chat on no
+   * page does. Whether they may open this one is decided where it is for that chat: in the route, and in the write.
+   */
+  isOwnImagoPage: (agentPageId: string) => Promise<boolean>;
   /** The agent page's drive, or null when the page is missing/trashed/not an agent. */
   findAgentDriveId: (agentPageId: string) => Promise<string | null>;
   /**
@@ -163,7 +166,7 @@ export async function claimConversationInSessionWith<Tx>(
     // see `AgentNotInSessionDriveError`'s doc comment in the create module for
     // the full rationale; the same exemption applies here.
     if (!sessionRow.hostsAgentsFromAnyDrive && sessionRow.driveId !== agentDriveId &&
-      !await deps.mayHostOwnImago?.(workspaceId, row.contextId)) return 'cross_drive_denied';
+      !await deps.isOwnImagoPage(row.contextId)) return 'cross_drive_denied';
   }
 
   const admitted = await deps.admitConversation({

@@ -22,13 +22,13 @@
  * not preserved anywhere.
  */
 
-import { findOpenForAgent, type SessionConversationSummary } from './workspace-conversations';
+import { findOpenForAgent, mostRecentlyActive, type SessionConversationSummary } from './workspace-conversations';
 
 export type { SessionConversationSummary };
 
 export type SelectPaneAgentDecision =
   | { action: 'noop' }
-  | { action: 'focus-existing'; conversationId: string }
+  | { action: 'focus-existing'; conversationId: string; agentPageId: string | null }
   | { action: 'mint' };
 
 export function selectPaneAgent(params: {
@@ -38,13 +38,19 @@ export function selectPaneAgent(params: {
   selectedAgentPageId: string | null;
   /** The pane's agent right now. */
   currentAgentPageId: string | null;
+  /** The person's own Imago page. Picking the assistant (`null`) means a chat on it as much as one on no page. */
+  imagoPageId: string | null;
 }): SelectPaneAgentDecision {
-  const { sessionConversations, selectedAgentPageId, currentAgentPageId } = params;
+  const { sessionConversations, selectedAgentPageId, currentAgentPageId, imagoPageId } = params;
+  const picked = [selectedAgentPageId, ...(selectedAgentPageId === null && imagoPageId !== null ? [imagoPageId] : [])];
 
-  if (selectedAgentPageId === currentAgentPageId) return { action: 'noop' };
+  if (picked.includes(currentAgentPageId)) return { action: 'noop' };
 
-  const existing = findOpenForAgent(sessionConversations, selectedAgentPageId);
-  if (existing !== undefined) return { action: 'focus-existing', conversationId: existing.conversationId };
+  const open = picked.flatMap((agentPageId) => findOpenForAgent(sessionConversations, agentPageId) ?? []);
+  const existing = open.length === 0 ? undefined : mostRecentlyActive(open);
+  if (existing !== undefined) {
+    return { action: 'focus-existing', conversationId: existing.conversationId, agentPageId: existing.agentPageId };
+  }
 
   return { action: 'mint' };
 }

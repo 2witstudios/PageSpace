@@ -1491,8 +1491,9 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
       if (!placement.ok) return placement;
       const { workspaceId, unwind } = placement;
 
+      let usedPageId: string | null;
       try {
-        await createConversationInSession({
+        ({ agentPageId: usedPageId } = await createConversationInSession({
           conversationId,
           actor,
           agentPageId,
@@ -1506,7 +1507,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
           // discarded it).
           title: name,
           countAs: { at: 'agent-tool', caller: AGENT_CALLER },
-        });
+        }));
       } catch (error) {
         if (unwind) {
           const recovered = await recoverMintedWorkspaceAfterThrow(conversationId, workspaceId, unwind);
@@ -1537,7 +1538,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         });
         return { ok: false, reason: 'conversation_unavailable', detail: 'That conversation id is not available.' };
       }
-      return { ok: true, workspaceId };
+      return { ok: true, workspaceId, ...(agentPageId === null && usedPageId !== null && { assistantPageId: usedPageId }) };
     },
 
     // The layout family's two seams (issue #2208). The read is the SAME atomic
