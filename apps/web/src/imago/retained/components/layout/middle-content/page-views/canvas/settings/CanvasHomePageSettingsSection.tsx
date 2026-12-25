@@ -106,7 +106,7 @@ export function CanvasHomePageSettingsSection({ pageId }: CanvasHomePageSettings
           <div className="min-w-0">
             <div className="font-medium text-sm">404 page</div>
             <p className="text-xs text-muted-foreground">
-              {isNotFoundPage ? 'Shown for any unknown URL on this drive\'s published site.' : 'Falls back to the generic branded 404 page.'}
+              {isNotFoundPage ? 'Shown for any unknown URL on this drive\'s published site. Edits go live when you publish this page.' : 'Falls back to the generic branded 404 page.'}
             </p>
           </div>
         </div>

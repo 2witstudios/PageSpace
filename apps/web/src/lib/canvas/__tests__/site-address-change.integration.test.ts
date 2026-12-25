@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * Changing a site's address carries over what was published, with its addresses updated: the page's text is not read
- * again — REAL Postgres, the real renderer. Only the publish bucket is faked, as a map of keys to bytes.
+ * A site serves what was published: a new address carries it over with its addresses updated, and a 404 page changes
+ * when someone publishes it, with its files checked as that person — REAL Postgres, the real renderer. Only the publish bucket is faked, as a map of keys to bytes.
  *
  * Requires DATABASE_URL → a running Postgres with migrations applied. FAILS LOUDLY when no DB is reachable.
  */
@@ -46,12 +46,19 @@ vi.mock('../published-storage', () => {
     },
     publishedArtifactExists: async (key: string) => bucket.objects.has(key),
     deletePublishedArtifact: async (key: string) => { bucket.objects.delete(key); },
+    buildAssetKey: (hash: string) => `assets/${hash}`,
+    buildAssetUrlFromKey: (key: string) => `https://cdn.example.com/${key}`,
+    copyObjectToPublishBucket: async (asset: { assetKey: string }) => { bucket.objects.set(asset.assetKey, 'bytes'); },
     copyPublishedArtifact: copy,
     copyPublishedSiteFileArtifact: copy,
   };
 });
 
-import { changePublishSubdomain, publishCanvasPage, republishDriveCanonical } from '../publish-page';
+// The content scan is not under test: it passes every file.
+vi.mock('@/lib/content-safety/publish-gate-service', () => ({ gateAssetForPublish: async () => ({ promote: true }) }));
+
+import { changePublishSubdomain, publishCanvasPage, regeneratePublishedSiteFiles, renderDomainNotFoundOverride, republishDriveCanonical } from '../publish-page';
+import { mirrorDriveToCustomHost } from '../custom-domain-mirror';
 
 let dbAvailable = false;
 const created = { userIds: [] as string[], driveIds: [] as string[] };
@@ -152,5 +159,80 @@ describe('a new main domain', () => {
       expect(at(prefix)).toContain(`<link rel="canonical" href="https://${hostname}/">`);
       expect(at(prefix)).not.toContain('Draft');
     }
+  });
+});
+
+describe('a custom 404 page', () => {
+  let notFound: string;
+  const served = (prefix = w.from) => bucket.objects.get(`published/${prefix}/404.html`);
+  const write = (content: string) => db.update(pages).set({ content }).where(eq(pages.id, notFound));
+
+  beforeEach(async () => {
+    if (!dbAvailable) return;
+    notFound = (await factories.createPage(w.drive, {
+      title: 'Lost', type: 'CANVAS', content: `<p>Chosen 404</p><a href="/dashboard/${w.drive}/${w.about}">About</a>`,
+    })).id;
+    await db.update(drives).set({ notFoundPageId: notFound }).where(eq(drives.id, w.drive));
+    await regeneratePublishedSiteFiles(w.drive, { pageId: notFound, actor: credentialActor(w.owner, null) });
+  });
+
+  it('keeps what was chosen when another page is published, and changes when it is published itself', async () => {
+    expect(served()).toContain('Chosen 404');
+    await write('<p>Edited 404</p>');
+    const actor = credentialActor(w.owner, null);
+
+    await publishCanvasPage({ pageId: w.about, driveId: w.drive, actor, path: 'about' });
+    await regeneratePublishedSiteFiles(w.drive);
+    expect(served()).toContain('Chosen 404');
+
+    await publishCanvasPage({ pageId: notFound, driveId: w.drive, actor });
+    expect(served()).toContain('Edited 404');
+  });
+
+  it('moves to a new subdomain as it was, links included', async () => {
+    await write('<p>Edited 404</p>');
+    await changePublishSubdomain(w.drive, w.to);
+
+    expect(served(w.to)).toContain('Chosen 404');
+    expect(served(w.to)).toContain(`href="https://${w.to}.pagespace.site/about"`);
+  });
+
+  it('gives way to the generic page while it is in the trash', async () => {
+    await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, notFound));
+    await regeneratePublishedSiteFiles(w.drive);
+
+    expect(served()).not.toContain('Chosen 404');
+    expect(served()).toContain('Page not found');
+  });
+
+  it('includes the files the person publishing it can open', async () => {
+    const member = (await factories.createUser()).id;
+    created.userIds.push(member);
+    await factories.createDriveMember(w.drive, member, { role: 'MEMBER', acceptedAt: new Date() });
+    const [closedHash, openHash] = ['a'.repeat(64), 'b'.repeat(64)];
+    const file = { type: 'FILE' as const, mimeType: 'image/png' };
+    const closed = (await factories.createPage(w.drive, { ...file, title: 'Closed', isPrivate: true, contentHash: closedHash })).id;
+    const open = (await factories.createPage(w.drive, { ...file, title: 'Open', contentHash: openHash })).id;
+    await write(`<img src="/api/files/${closed}/view"><img src="/api/files/${open}/view">`);
+
+    await publishCanvasPage({ pageId: notFound, driveId: w.drive, actor: credentialActor(member, null) });
+    expect(served()).toContain(`assets/${openHash}`);
+    expect(served()).not.toContain(closedHash);
+    expect(bucket.objects.has(`assets/${closedHash}`)).toBe(false);
+  });
+
+  it('works the same for a domain with its own', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishNotFoundPageId: notFound });
+    await write('<p>Domain 404</p>');
+    await mirrorDriveToCustomHost(w.drive, hostname, (params) =>
+      renderDomainNotFoundOverride(params, { pageId: notFound, actor: credentialActor(w.owner, null) }));
+    expect(served(hostname)).toContain('Domain 404');
+
+    await write('<p>Edited 404</p>');
+    await mirrorDriveToCustomHost(w.drive, hostname, renderDomainNotFoundOverride);
+    await regeneratePublishedSiteFiles(w.drive);
+    await changePublishSubdomain(w.drive, w.to);
+    expect(served(hostname)).toContain('Domain 404');
   });
 });

@@ -243,7 +243,11 @@ export async function PATCH(
     // immediately, not wait on an unrelated publish/unpublish. Fire-and-forget,
     // mirroring the syncPublishedHomeRoot call below for homePageId.
     if (validatedBody.notFoundPageId !== undefined || resolvedFaviconUrl !== undefined) {
-      void regeneratePublishedSiteFiles(driveId);
+      // Choosing the 404 page publishes it, as the person who chose it.
+      void regeneratePublishedSiteFiles(
+        driveId,
+        validatedBody.notFoundPageId ? { pageId: validatedBody.notFoundPageId, actor: actorFromAuth(auth) } : undefined,
+      );
     }
 
     // Broadcast drive update event if name, drivePrompt, homePageId or the mark color changed

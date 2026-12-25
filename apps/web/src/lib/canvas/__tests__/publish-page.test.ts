@@ -33,6 +33,8 @@ vi.mock('@pagespace/db/schema/published-pages', () => ({
 
 vi.mock('../published-storage', () => ({
   buildPublishedKey: vi.fn((sub: string, path: string) => `published/${sub}/${path || 'index'}.html`),
+  buildSiteFileKey: vi.fn((prefix: string, file: string) => `published/${prefix}/${file}`),
+  readPublishedArtifact: vi.fn().mockResolvedValue(''),
   putPublishedArtifact: vi.fn().mockResolvedValue(undefined),
   putPublishedSiteFile: vi.fn().mockResolvedValue(undefined),
   publishedArtifactExists: vi.fn().mockResolvedValue(true),
@@ -1057,13 +1059,13 @@ describe('regeneratePublishedSiteFiles', () => {
 
     it('renders the drive-chosen Canvas page as 404.html instead of the generic fallback', async () => {
       vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({
-        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', ownerId: 'owner-1', publishFaviconUrl: null,
+        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', publishFaviconUrl: null,
       }));
       vi.mocked(db.query.pages.findFirst).mockResolvedValue(pageRow({
         type: 'CANVAS', title: 'Oops', content: '<p>custom 404 content</p>', contentMode: 'html',
       }));
 
-      await regeneratePublishedSiteFiles('drive-1');
+      await regeneratePublishedSiteFiles('drive-1', { pageId: 'nf-page', actor: credentialActor('user-1', null) });
 
       const notFoundCall = vi.mocked(putPublishedSiteFile).mock.calls.find((c) => c[0].file === '404.html');
       expect(notFoundCall?.[0].body).toBe('<html><p>custom 404 content</p></html>');
@@ -1080,7 +1082,7 @@ describe('regeneratePublishedSiteFiles', () => {
       // theme bridge turned off would still get it forced on when served
       // as the drive's 404 page.
       vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({
-        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', ownerId: 'owner-1', publishFaviconUrl: null,
+        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', publishFaviconUrl: null,
       }));
       vi.mocked(db.query.pages.findFirst).mockResolvedValue(pageRow({
         type: 'CANVAS', title: 'Oops', content: '<p>theme-off 404</p>', contentMode: 'html',
@@ -1089,7 +1091,7 @@ describe('regeneratePublishedSiteFiles', () => {
         publishedPageRow({ themeBridgeEnabled: false })
       );
 
-      await regeneratePublishedSiteFiles('drive-1');
+      await regeneratePublishedSiteFiles('drive-1', { pageId: 'nf-page', actor: credentialActor('user-1', null) });
 
       const renderInput = vi.mocked(renderPublishedPage).mock.calls.find((c) => c[0].html === '<p>theme-off 404</p>')?.[0];
       expect(renderInput?.injectThemeBridge).toBe(false);
@@ -1097,7 +1099,7 @@ describe('regeneratePublishedSiteFiles', () => {
 
     it('prefers the 404 page\'s own og:title over its internal page title, matching normal publish precedence', async () => {
       vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({
-        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', ownerId: 'owner-1', publishFaviconUrl: null,
+        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', publishFaviconUrl: null,
       }));
       vi.mocked(db.query.pages.findFirst).mockResolvedValue(pageRow({
         type: 'CANVAS', title: 'Internal Page Name', content: '<p>custom 404 with og:title</p>', contentMode: 'html',
@@ -1107,7 +1109,7 @@ describe('regeneratePublishedSiteFiles', () => {
         html: '<p>custom 404 with og:title</p>',
       });
 
-      await regeneratePublishedSiteFiles('drive-1');
+      await regeneratePublishedSiteFiles('drive-1', { pageId: 'nf-page', actor: credentialActor('user-1', null) });
 
       const renderInput = vi.mocked(renderPublishedPage).mock.calls.find((c) => c[0].html === '<p>custom 404 with og:title</p>')?.[0];
       expect(renderInput?.title).toBe('Author-Chosen Title');
@@ -1115,11 +1117,11 @@ describe('regeneratePublishedSiteFiles', () => {
 
     it('falls back to the generic 404 when the referenced page cannot be found', async () => {
       vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({
-        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'missing-page', ownerId: 'owner-1', publishFaviconUrl: null,
+        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'missing-page', publishFaviconUrl: null,
       }));
       vi.mocked(db.query.pages.findFirst).mockResolvedValue(undefined);
 
-      await regeneratePublishedSiteFiles('drive-1');
+      await regeneratePublishedSiteFiles('drive-1', { pageId: 'missing-page', actor: credentialActor('user-1', null) });
 
       const notFoundCall = vi.mocked(putPublishedSiteFile).mock.calls.find((c) => c[0].file === '404.html');
       expect(notFoundCall?.[0].body).toBe('404:Acme');
@@ -1127,7 +1129,7 @@ describe('regeneratePublishedSiteFiles', () => {
 
     it('falls back to the generic 404 when rendering the custom page throws', async () => {
       vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({
-        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', ownerId: 'owner-1', publishFaviconUrl: null,
+        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', publishFaviconUrl: null,
       }));
       vi.mocked(db.query.pages.findFirst).mockResolvedValue(pageRow({
         type: 'CANVAS', title: 'Oops', content: '<p>boom</p>', contentMode: 'html',
@@ -1136,7 +1138,7 @@ describe('regeneratePublishedSiteFiles', () => {
         throw new Error('render failed');
       });
 
-      await regeneratePublishedSiteFiles('drive-1');
+      await regeneratePublishedSiteFiles('drive-1', { pageId: 'nf-page', actor: credentialActor('user-1', null) });
 
       const notFoundCall = vi.mocked(putPublishedSiteFile).mock.calls.find((c) => c[0].file === '404.html');
       expect(notFoundCall?.[0].body).toBe('404:Acme');
@@ -1144,14 +1146,14 @@ describe('regeneratePublishedSiteFiles', () => {
 
     it('resolves the drive favicon setting for the custom 404 page when the page has no icon of its own', async () => {
       vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({
-        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', ownerId: 'owner-1',
+        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page',
         publishFaviconUrl: 'https://cdn.example.com/assets/drive-favicon.png',
       }));
       vi.mocked(db.query.pages.findFirst).mockResolvedValue(pageRow({
         type: 'CANVAS', title: 'Oops', content: '<p>custom 404</p>', contentMode: 'html',
       }));
 
-      await regeneratePublishedSiteFiles('drive-1');
+      await regeneratePublishedSiteFiles('drive-1', { pageId: 'nf-page', actor: credentialActor('user-1', null) });
 
       const renderInput = vi.mocked(renderPublishedPage).mock.calls.find((c) => c[0].html === '<p>custom 404</p>')?.[0];
       expect(renderInput?.faviconHref).toBe('https://cdn.example.com/assets/drive-favicon.png');
@@ -1159,13 +1161,13 @@ describe('regeneratePublishedSiteFiles', () => {
 
     it('renders a DOCUMENT page as the custom 404 (a non-canvas page makes a fine 404)', async () => {
       vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({
-        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', ownerId: 'owner-1', publishFaviconUrl: null,
+        name: 'Acme', publishSubdomain: 'acme', homePageId: null, notFoundPageId: 'nf-page', publishFaviconUrl: null,
       }));
       vi.mocked(db.query.pages.findFirst).mockResolvedValue(pageRow({
         type: 'DOCUMENT', title: 'Oops', content: '<p>document 404</p>', contentMode: 'html',
       }));
 
-      await regeneratePublishedSiteFiles('drive-1');
+      await regeneratePublishedSiteFiles('drive-1', { pageId: 'nf-page', actor: credentialActor('user-1', null) });
 
       expect(renderPublishedDocument).toHaveBeenCalledWith(expect.objectContaining({ html: '<p>document 404</p>', robots: 'noindex' }));
       const notFoundCall = vi.mocked(putPublishedSiteFile).mock.calls.find((c) => c[0].file === '404.html');

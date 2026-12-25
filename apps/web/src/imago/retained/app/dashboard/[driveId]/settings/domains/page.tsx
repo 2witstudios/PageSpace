@@ -526,7 +526,7 @@ export default function DomainsSettingsPage() {
 
       <SettingsSection
         title="Custom 404 page"
-        description="The Canvas page shown when a visitor requests a URL that doesn’t exist on this site. Falls back to a generic not-found page when unset."
+        description="The Canvas page shown when a visitor requests a URL that doesn’t exist on this site. Edits to it go live when you publish it or choose it again. Falls back to a generic not-found page when unset."
       >
         <PagePickerPopover
           driveId={driveId}

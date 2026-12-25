@@ -39,7 +39,6 @@ export type RenderDomainNotFoundOverride = (params: {
   homePageId: string | null;
   publishFaviconUrl: string | null;
   publishDefaultOgImageUrl: string | null;
-  ownerId: string;
 }) => Promise<boolean>;
 
 /** True for the three drive-level site files that must preserve their content type on copy. */
@@ -203,7 +202,6 @@ export async function mirror404ToHosts(
     homePageId: string | null;
     publishFaviconUrl: string | null;
     publishDefaultOgImageUrl: string | null;
-    ownerId: string;
   },
   renderOverride404: RenderDomainNotFoundOverride,
 ): Promise<void> {
@@ -227,7 +225,6 @@ export async function mirror404ToHosts(
             homePageId: driveCtx.homePageId,
             publishFaviconUrl: driveCtx.publishFaviconUrl,
             publishDefaultOgImageUrl: driveCtx.publishDefaultOgImageUrl,
-            ownerId: driveCtx.ownerId,
           });
           return { hostname: d.hostname, rendered };
         } catch (err) {
@@ -383,7 +380,6 @@ export async function mirrorDriveToCustomHost(
       columns: {
         publishSubdomain: true,
         homePageId: true,
-        ownerId: true,
         publishFaviconUrl: true,
         publishDefaultOgImageUrl: true,
       },
@@ -449,7 +445,6 @@ export async function mirrorDriveToCustomHost(
         homePageId: drive.homePageId,
         publishFaviconUrl: drive.publishFaviconUrl,
         publishDefaultOgImageUrl: drive.publishDefaultOgImageUrl,
-        ownerId: drive.ownerId,
       });
     } catch (err) {
       loggers.api.warn('Failed to render domain 404 override during backfill', {

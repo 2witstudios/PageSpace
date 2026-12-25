@@ -194,7 +194,10 @@ export async function PATCH(
       // than failing the request — the DB update already committed either
       // way, and the next unrelated publish/backfill re-resolves it.
       try {
-        await mirrorDriveToCustomHost(driveId, target.hostname, renderDomainNotFoundOverride);
+        // Choosing the domain's 404 page publishes it, as the person who chose it.
+        const chosen = body.data.publishNotFoundPageId;
+        const publication = chosen ? { pageId: chosen, actor: actorFromAuth(auth) } : undefined;
+        await mirrorDriveToCustomHost(driveId, target.hostname, (params) => renderDomainNotFoundOverride(params, publication));
       } catch (err) {
         loggers.api.warn('Failed to re-mirror host after landing/404 override change', {
           driveId,

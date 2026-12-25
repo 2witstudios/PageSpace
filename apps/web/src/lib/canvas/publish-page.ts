@@ -6,9 +6,10 @@ import { allocatePublishSubdomain } from '@pagespace/lib/services/drive-service'
 import { slugify } from '@pagespace/lib/utils/utils';
 import { validatePublishSubdomain, normalizeSubdomain } from '@pagespace/lib/validators/subdomain';
 import { db } from '@pagespace/db/db';
-import { eq, and, ne, inArray } from '@pagespace/db/operators';
+import { eq, and, ne, inArray, isNotNull } from '@pagespace/db/operators';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
+import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { resolvePublishedMeta } from '@pagespace/lib/canvas/resolve-published-meta';
 import { isPublishablePageType, getPublishablePageTypes } from '@pagespace/lib/content/page-types.config';
@@ -19,6 +20,7 @@ import { renderPublishedPage, renderPublishedDocument, renderPublishedCode, rend
 import { readSheetDocument } from '@pagespace/lib/sheets/store';
 import {
   buildPublishedKey,
+  buildSiteFileKey,
   putPublishedArtifact,
   putPublishedSiteFile,
   publishedArtifactExists,
@@ -36,7 +38,7 @@ import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords } 
 import { checkOrgActive } from '@pagespace/lib/organizations/status';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { publishingDecision } from '@pagespace/lib/organizations/sharing-decisions';
-import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 export { PUBLISH_HOST };
 const FAVICON_BASE_URL = 'https://pagespace.ai';
@@ -532,7 +534,7 @@ export async function publishCanvasPage(input: PublishCanvasPageInput): Promise<
   // The published page is already live and the DB is committed, so a failure to
   // refresh the crawl files must not roll back the publish — log and move on.
   // The next publish/unpublish regenerates them.
-  await regeneratePublishedSiteFiles(driveId);
+  await regeneratePublishedSiteFiles(driveId, { pageId, actor });
 
   // ------------------------------------------------------------------
   // 11. Mirror artifacts to active custom-domain host prefixes (best-effort)
@@ -682,7 +684,7 @@ export async function changePublishSubdomain(
 ): Promise<{ oldSubdomain: string | null; newSubdomain: string }> {
   const drive = await db.query.drives.findFirst({
     where: eq(drives.id, driveId),
-    columns: { id: true, publishSubdomain: true, kind: true, orgId: true },
+    columns: { id: true, publishSubdomain: true, kind: true, orgId: true, notFoundPageId: true },
   });
   if (!drive) throw new PublishError('Drive not found', 404);
   if (isHomeDrive(drive)) throw new PublishError('Cannot change subdomain of a Home drive', 403);
@@ -724,6 +726,7 @@ export async function changePublishSubdomain(
       where: eq(publishedPages.driveId, driveId),
       columns: { pageId: true },
     });
+    if (oldSubdomain) await carryNotFoundPages(driveId, drive.notFoundPageId, oldSubdomain, normalized);
     const refreshedCount = await republishDriveCanonical(driveId);
     if (refreshedCount !== publishedRows.length) {
       throw new PublishError(
@@ -758,6 +761,68 @@ export async function changePublishSubdomain(
   return { oldSubdomain, newSubdomain: normalized };
 }
 
+/** Bring the drive's published custom 404 page, and its domains' own, to a new subdomain as they are. */
+async function carryNotFoundPages(driveId: string, notFoundPageId: string | null, from: string, to: string): Promise<void> {
+  const carry = async (fromPrefix: string, toPrefix: string) => {
+    const key = buildSiteFileKey(fromPrefix, '404.html');
+    if (!(await publishedArtifactExists(key))) return false;
+    const body = readdressArtifact(await readPublishedArtifact(key), {
+      from: `https://${from}.${PUBLISH_HOST}`,
+      to: `https://${to}.${PUBLISH_HOST}`,
+    });
+    await putPublishedSiteFile({ prefix: toPrefix, file: '404.html', body });
+    return true;
+  };
+
+  // A subdomain another drive used before may still hold that drive's file.
+  if (notFoundPageId && !(await carry(from, to))) await deletePublishedArtifact(buildSiteFileKey(to, '404.html'));
+
+  const domains = await db
+    .select({ hostname: customDomains.hostname })
+    .from(customDomains)
+    .where(and(eq(customDomains.driveId, driveId), isNotNull(customDomains.publishNotFoundPageId)));
+  for (const { hostname } of domains) await carry(hostname, hostname);
+}
+
+/** Someone publishing a page: it is rendered as it is now, and its files are checked as this person. */
+export interface PagePublication {
+  pageId: string;
+  actor: AccessActor;
+}
+
+/** Whether a page chosen as a 404 page can still serve as one. */
+async function isNotFoundPageAvailable(driveId: string, pageId: string): Promise<boolean> {
+  const page = await db.query.pages.findFirst({
+    where: and(
+      eq(pages.id, pageId),
+      eq(pages.driveId, driveId),
+      eq(pages.isTrashed, false),
+      inArray(pages.type, getPublishablePageTypes()),
+    ),
+    columns: { id: true },
+  });
+  return Boolean(page);
+}
+
+/**
+ * What a prefix (subdomain or custom host) should serve as its custom 404 page: a new rendering when `publication`
+ * publishes that page, or when none has been published there yet; otherwise the published one stays as it is. An edit
+ * to the page is not on the web until someone publishes it.
+ */
+async function resolveNotFoundPage(
+  prefix: string,
+  params: Omit<Parameters<typeof renderNotFoundPageHtml>[0], 'actor'>,
+  publication: PagePublication | undefined,
+): Promise<{ kind: 'render'; html: string } | { kind: 'keep' } | { kind: 'unavailable' }> {
+  const published = publication?.pageId === params.pageId
+    ? false
+    : await publishedArtifactExists(buildSiteFileKey(prefix, '404.html'));
+  if (published) return { kind: (await isNotFoundPageAvailable(params.driveId, params.pageId)) ? 'keep' : 'unavailable' };
+  if (!publication) return { kind: 'unavailable' };
+  const html = await renderNotFoundPageHtml({ ...params, actor: publication.actor });
+  return html ? { kind: 'render', html } : { kind: 'unavailable' };
+}
+
 /**
  * Render a drive's custom 404 page (an author-chosen CANVAS page) through the
  * same asset/inter-page-link rewriting `publishCanvasPage` uses for a normal
@@ -768,10 +833,7 @@ export async function changePublishSubdomain(
  * 404 page looks consistent with the rest of the site if its link is ever
  * pasted somewhere.
  *
- * The acting user for asset-permission checks is the DRIVE OWNER, not whoever
- * triggered the regeneration (many callers — unpublish, home-page sync — have
- * no natural "current user"). The owner can always view any page in their own
- * drive, so this never under-resolves an asset the author is entitled to use.
+ * Embedded files are checked as `actor`, the person publishing the page.
  *
  * Returns null when the page is missing, trashed, not CANVAS, out of this
  * drive, or rendering throws — callers must fall back to `buildNotFoundHtml`.
@@ -783,9 +845,9 @@ async function renderNotFoundPageHtml(params: {
   homePageId: string | null;
   publishFaviconUrl: string | null;
   publishDefaultOgImageUrl: string | null;
-  ownerId: string;
+  actor: AccessActor;
 }): Promise<string | null> {
-  const { driveId, pageId, subdomain, homePageId, publishFaviconUrl, publishDefaultOgImageUrl, ownerId } = params;
+  const { driveId, pageId, subdomain, homePageId, publishFaviconUrl, publishDefaultOgImageUrl, actor } = params;
   try {
     const page = await db.query.pages.findFirst({
       where: and(
@@ -807,8 +869,7 @@ async function renderNotFoundPageHtml(params: {
       homePageId,
       currentPageId: pageId,
       currentPath: '',
-      // No natural current user here (see above): the drive owner, as a system regeneration, not a sign-in.
-      actor: automationActor(ownerId, 'publish-regeneration', inDrives(driveId)),
+      actor,
       siteMode: page.siteMode,
     });
     const { meta } = prepared;
@@ -848,11 +909,12 @@ async function renderNotFoundPageHtml(params: {
 }
 
 /**
- * Render a custom domain's own `publishNotFoundPageId` override and write it
- * directly to that host's `404.html`, bypassing the drive-wide copy.
+ * Bring a custom domain's own `publishNotFoundPageId` override to that host's
+ * `404.html`, bypassing the drive-wide copy: written when `publication`
+ * publishes it, kept as published otherwise (`resolveNotFoundPage`).
  *
- * Returns `true` when the override actually rendered and was written, `false`
- * when it couldn't (page trashed/missing/non-canvas — e.g. trashed AFTER the
+ * Returns `true` when the host serves the override, `false`
+ * when it can't (page trashed/missing/non-canvas — e.g. trashed AFTER the
  * override was set; soft-delete never clears the FK, only a hard delete does
  * via `onDelete: 'set null'`). Callers MUST fall back to mirroring the
  * drive-wide 404.html for this host when this returns `false` — leaving the
@@ -867,23 +929,23 @@ export async function renderDomainNotFoundOverride(params: {
   homePageId: string | null;
   publishFaviconUrl: string | null;
   publishDefaultOgImageUrl: string | null;
-  ownerId: string;
-}): Promise<boolean> {
+}, publication?: PagePublication): Promise<boolean> {
   const { host, ...renderParams } = params;
-  const html = await renderNotFoundPageHtml(renderParams);
-  if (!html) {
-    loggers.api.warn('Custom domain 404 override page unavailable (missing/trashed/non-canvas) — falling back to the drive-wide 404', {
+  const notFound = await resolveNotFoundPage(host, renderParams, publication);
+  if (notFound.kind === 'unavailable') {
+    loggers.api.warn('Custom domain 404 override page unavailable (missing/trashed/not published) — falling back to the drive-wide 404', {
       driveId: params.driveId,
       host,
       pageId: params.pageId,
     });
     return false;
   }
-  await putPublishedSiteFile({ prefix: host, file: '404.html', body: html });
+  if (notFound.kind === 'render') await putPublishedSiteFile({ prefix: host, file: '404.html', body: notFound.html });
   return true;
 }
 
-export async function regeneratePublishedSiteFiles(driveId: string): Promise<void> {
+/** `publication`: the page being published now, if that is why the files are regenerated. */
+export async function regeneratePublishedSiteFiles(driveId: string, publication?: PagePublication): Promise<void> {
   try {
     if (!isPublishConfigured()) return;
 
@@ -891,7 +953,6 @@ export async function regeneratePublishedSiteFiles(driveId: string): Promise<voi
       where: eq(drives.id, driveId),
       columns: {
         name: true,
-        ownerId: true,
         publishSubdomain: true,
         homePageId: true,
         notFoundPageId: true,
@@ -955,23 +1016,22 @@ export async function regeneratePublishedSiteFiles(driveId: string): Promise<voi
 
     const sitemapXml = buildSitemapXml(routes);
     const robotsTxt = buildRobotsTxt({ sitemapUrl: `${origin}/sitemap.xml` });
-    const customNotFoundHtml = drive.notFoundPageId
-      ? await renderNotFoundPageHtml({
+    const notFound = drive.notFoundPageId
+      ? await resolveNotFoundPage(subdomain, {
           driveId,
           pageId: drive.notFoundPageId,
           subdomain,
           homePageId: drive.homePageId,
           publishFaviconUrl: drive.publishFaviconUrl,
           publishDefaultOgImageUrl: drive.publishDefaultOgImageUrl,
-          ownerId: drive.ownerId,
-        })
+        }, publication)
       : null;
-    const notFoundHtml = customNotFoundHtml ?? buildNotFoundHtml({ siteName: drive.name ?? undefined });
+    const notFoundHtml = notFound?.kind === 'render' ? notFound.html : buildNotFoundHtml({ siteName: drive.name ?? undefined });
 
     await Promise.all([
       putPublishedSiteFile({ prefix: subdomain, file: 'robots.txt', body: robotsTxt }),
       putPublishedSiteFile({ prefix: subdomain, file: 'sitemap.xml', body: sitemapXml }),
-      putPublishedSiteFile({ prefix: subdomain, file: '404.html', body: notFoundHtml }),
+      ...(notFound?.kind === 'keep' ? [] : [putPublishedSiteFile({ prefix: subdomain, file: '404.html', body: notFoundHtml })]),
     ]);
 
     // Mirror the 404.html to every active custom-domain host so unknown paths
@@ -985,9 +1045,8 @@ export async function regeneratePublishedSiteFiles(driveId: string): Promise<voi
         homePageId: drive.homePageId,
         publishFaviconUrl: drive.publishFaviconUrl,
         publishDefaultOgImageUrl: drive.publishDefaultOgImageUrl,
-        ownerId: drive.ownerId,
       },
-      renderDomainNotFoundOverride,
+      (params) => renderDomainNotFoundOverride(params, publication),
     );
   } catch (err) {
     loggers.api.warn('Failed to regenerate published site files', {
