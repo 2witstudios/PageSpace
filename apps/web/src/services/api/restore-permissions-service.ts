@@ -1,8 +1,12 @@
-import { eq, and, inArray } from '@pagespace/db/operators';
-import { pagePermissions, driveMembers, driveRoles } from '@pagespace/db/schema/members';
+import { randomUUID } from 'node:crypto';
+import { eq, and, inArray, isNull, sql } from '@pagespace/db/operators';
+import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
+import { pendingInvites } from '@pagespace/db/schema/pending-invites';
+import { driveShareLinks } from '@pagespace/db/schema/share-links';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
+import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
 
 type BackupPerm = {
   pageId: string;
@@ -47,19 +51,28 @@ export function planMemberRestoreOps(
   };
 }
 
+/**
+ * A role that is in both keeps its row, so everyone who holds it keeps it: agents, API keys, invites and share links
+ * are not in a backup and could not be given their role again.
+ */
 export function planRoleRestoreOps(
   backupRoles: BackupRole[],
   currentRoles: CurrentRole[],
-): { toDelete: string[]; toInsert: BackupRole[] } {
+): { toDelete: string[]; toUpdate: BackupRole[]; toInsert: BackupRole[] } {
+  const inBackup = new Set(backupRoles.map(r => r.roleId));
+  const current = new Set(currentRoles.map(r => r.roleId));
   return {
-    toDelete: currentRoles.map(r => r.roleId),
-    toInsert: backupRoles,
+    toDelete: [...current].filter(id => !inBackup.has(id)),
+    toUpdate: backupRoles.filter(r => current.has(r.roleId)),
+    toInsert: backupRoles.filter(r => !current.has(r.roleId)),
   };
 }
 
 type PermOps = ReturnType<typeof planPermissionRestoreOps>;
 type MemberOps = ReturnType<typeof planMemberRestoreOps>;
 type RoleOps = ReturnType<typeof planRoleRestoreOps>;
+
+type Tx = Parameters<typeof revokeAgentMembershipsGrantedBy>[0];
 
 type DbLike = {
   delete: (table: unknown) => { where: (cond: unknown) => Promise<unknown> };
@@ -80,6 +93,53 @@ export type RestoreAdmission = (input: {
 
 export const admitEveryone: RestoreAdmission = async () => 'admit';
 
+/** What lost its place in the drive because the role it held is not in the backup. */
+interface ClosedWithRemovedRoles { agents: number; apiKeys: number; invites: number; shareLinks: number }
+
+/**
+ * Close what holds a role that is about to be removed. Without its role each would count as a plain member, who can
+ * view every page that isn't private. Only a MEMBER is narrowed by a custom role: an admin, and a key that acts with
+ * its owner's access, stay as they are. People are not here: their rows come from the backup.
+ */
+async function closeHoldersOf(tx: Tx, driveId: string, roleIds: string[]): Promise<ClosedWithRemovedRoles> {
+  const agents = await tx.delete(driveAgentMembers)
+    .where(and(eq(driveAgentMembers.driveId, driveId), eq(driveAgentMembers.role, 'MEMBER'), inArray(driveAgentMembers.customRoleId, roleIds)))
+    .returning({ id: driveAgentMembers.id });
+  const apiKeys = await tx.delete(mcpTokenDrives)
+    .where(and(eq(mcpTokenDrives.driveId, driveId), eq(mcpTokenDrives.role, 'MEMBER'), inArray(mcpTokenDrives.customRoleId, roleIds)))
+    .returning({ id: mcpTokenDrives.id });
+  const invites = await tx.delete(pendingInvites)
+    .where(and(eq(pendingInvites.driveId, driveId), eq(pendingInvites.role, 'MEMBER'), inArray(pendingInvites.customRoleId, roleIds), isNull(pendingInvites.consumedAt)))
+    .returning({ id: pendingInvites.id });
+  const shareLinks = await tx.update(driveShareLinks).set({ isActive: false })
+    .where(and(eq(driveShareLinks.driveId, driveId), eq(driveShareLinks.role, 'MEMBER'), inArray(driveShareLinks.customRoleId, roleIds), eq(driveShareLinks.isActive, true)))
+    .returning({ id: driveShareLinks.id });
+  return { agents: agents.length, apiKeys: apiKeys.length, invites: invites.length, shareLinks: shareLinks.length };
+}
+
+async function applyRoleRestoreOps(tx: Tx, driveId: string, { toDelete, toUpdate, toInsert }: RoleOps): Promise<ClosedWithRemovedRoles> {
+  let closed: ClosedWithRemovedRoles = { agents: 0, apiKeys: 0, invites: 0, shareLinks: 0 };
+
+  // Locks the drive's roles, so nothing can be given one of them until the restore is done.
+  if (toDelete.length + toUpdate.length > 0) await clearDefaultRole(tx, driveId);
+  if (toDelete.length > 0) {
+    closed = await closeHoldersOf(tx, driveId, toDelete);
+    await tx.delete(driveRoles).where(and(eq(driveRoles.driveId, driveId), inArray(driveRoles.id, toDelete)));
+  }
+  if (toUpdate.length > 0) {
+    // Names are unique in a drive, and two roles may have traded theirs: every role lets go of its name first.
+    await tx.update(driveRoles).set({ name: sql`${randomUUID()} || ${driveRoles.id}` })
+      .where(and(eq(driveRoles.driveId, driveId), inArray(driveRoles.id, toUpdate.map(r => r.roleId))));
+  }
+  for (const { roleId, ...values } of toUpdate) {
+    await tx.update(driveRoles).set(values as Partial<typeof driveRoles.$inferInsert>).where(and(eq(driveRoles.driveId, driveId), eq(driveRoles.id, roleId)));
+  }
+  for (const { roleId, ...values } of toInsert) {
+    await tx.insert(driveRoles).values({ ...values, id: roleId, driveId } as typeof driveRoles.$inferInsert);
+  }
+  return closed;
+}
+
 export async function applyPermRestoreOps(
   permOps: PermOps,
   memberOps: MemberOps,
@@ -87,7 +147,7 @@ export async function applyPermRestoreOps(
   driveId: string,
   tx: DbLike,
   admit: RestoreAdmission = admitEveryone,
-): Promise<{ skippedMembers: string[]; skippedPermissions: string[]; refusedByGuestPolicy: string[]; queuedForApproval: string[] }> {
+): Promise<{ skippedMembers: string[]; skippedPermissions: string[]; refusedByGuestPolicy: string[]; queuedForApproval: string[]; closedWithRemovedRoles: ClosedWithRemovedRoles }> {
   const skippedMembers: string[] = [];
   const skippedPermissions: string[] = [];
   const refusedByGuestPolicy: string[] = [];
@@ -100,7 +160,7 @@ export async function applyPermRestoreOps(
     );
   }
 
-  // 2. Delete current drive members (releases FK dep on driveRoles.customRoleId). Before the admission questions
+  // 2. Delete current drive members. Before the admission questions
   //    below, so a member row the restore removes is not taken as the person's standing on the drive.
   if (memberOps.toDelete.length > 0) {
     await tx.delete(driveMembers).where(
@@ -131,26 +191,15 @@ export async function applyPermRestoreOps(
     if (admitted.has(perm.userId)) await tx.insert(pagePermissions).values(perm);
   }
 
-  // 5. Delete current drive roles — done before inserting backup members so that
-  //    members with a customRoleId referencing restored roles can be inserted safely.
-  if (roleOps.toDelete.length > 0) {
-    await tx.delete(driveRoles).where(
-      and(eq(driveRoles.driveId, driveId), inArray(driveRoles.id, roleOps.toDelete)),
-    );
-  }
+  // 5. Put the backup's roles in place, before the members that hold them
+  const closedWithRemovedRoles = await applyRoleRestoreOps(tx as unknown as Tx, driveId, roleOps);
 
-  // 6. Insert backup roles — map roleId → id to match the live driveRoles schema
-  for (const role of roleOps.toInsert) {
-    const { roleId, ...rest } = role as { roleId: string; [key: string]: unknown };
-    await tx.insert(driveRoles).values({ id: roleId, driveId, ...rest });
-  }
-
-  // 7. Insert backup members of the admitted — roles are present now, so customRoleId FKs resolve
+  // 6. Insert backup members of the admitted — roles are present now, so customRoleId FKs resolve
   for (const member of memberOps.toInsert) {
     if (admitted.has(member.userId)) await tx.insert(driveMembers).values({ driveId, ...member });
   }
 
-  return { skippedMembers, skippedPermissions, refusedByGuestPolicy, queuedForApproval };
+  return { skippedMembers, skippedPermissions, refusedByGuestPolicy, queuedForApproval, closedWithRemovedRoles };
 }
 
 /**

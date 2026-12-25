@@ -282,6 +282,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'packages/lib/src/organizations/leave.ts#revokeOAuthFamiliesNamingDrives': notAccess('finds the OAuth grants a leave REVOKES'),
   'packages/lib/src/organizations/leave.ts#scopesNameDrive': notAccess('whether a stored grant names a drive, for the revocation above'),
   'packages/lib/src/permissions/guest-holds.ts#reinsertHeldAccess': notAccess("restores the key rows a guest hold removed when the hold is released; the rows resolve through owner-bound helpers"),
+  'apps/web/src/services/api/restore-permissions-service.ts#closeHoldersOf': notAccess('deletes the key rows whose role a restore REMOVES'),
   'packages/lib/src/organizations/leave.ts#revokeOrgDriveGrantsForMembers': notAccess('selects the key rows a leave REVOKES'),
   'packages/lib/src/permissions/guest-holds.ts#tokenOutsiders': notAccess('finds outsider key rows to put on hold (removal), never grants'),
   'packages/lib/src/permissions/guest-holds.ts#takeOutsider': notAccess("takes an outsider's key rows off the drive for a hold"),

@@ -145,6 +145,14 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
     guard: 'caller',
     by: ['apps/web/src/app/api/drives/[driveId]/backups/[backupId]/restore/route.ts#POST'],
   },
+  'apps/web/src/services/api/restore-permissions-service.ts#applyRoleRestoreOps': {
+    exempt: "the roles part of applyPermRestoreOps, which the restore route wraps in guardDriveAccess, so its effect is in the after-snapshot",
+    writes: ['insert(driveRoles)', 'update(driveRoles)'],
+  },
+  'apps/web/src/services/api/restore-permissions-service.ts#closeHoldersOf': {
+    exempt: 'closes share links whose role is being removed: only sets `isActive` to false',
+    writes: ['update(driveShareLinks)'],
+  },
   'apps/web/src/services/api/restore-pages-service.ts#applyPageRestoreOps': {
     exempt: 'overwriting a page from a backup sets `isPrivate` only to true, so it only restricts; `driveId` is never set',
     writes: ['update(pages).set({ ... })'],
