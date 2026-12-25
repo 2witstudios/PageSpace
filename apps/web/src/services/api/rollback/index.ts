@@ -67,7 +67,7 @@ export async function executeRollback(
 ): Promise<RollbackResult> {
   const execute = () => shellExecuteRollback(deps, activityId, actor, context, options)
   // A caller with a transaction already holds a slot around it.
-  return options?.tx ? execute() : withRollbackSlot(execute)
+  return options?.tx ? execute() : withRollbackSlot(actor.userId, execute)
 }
 
 /** Get version history for a page */

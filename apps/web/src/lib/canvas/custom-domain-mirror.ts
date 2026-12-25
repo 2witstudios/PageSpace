@@ -300,8 +300,10 @@ export async function deletePageFromCustomHosts(params: {
   required?: boolean;
   /** The page moved to another path: only its copies at `path` go. */
   keepRoots?: boolean;
+  /** Another page is published at `path` by now: only the roots that show this page go. */
+  keepPath?: boolean;
 }): Promise<void> {
-  const { driveId, pageId, path, isHomePage, required = false, keepRoots = false } = params;
+  const { driveId, pageId, path, isHomePage, required = false, keepRoots = false, keepPath = false } = params;
 
   try {
     if (!isPublishConfigured()) return;
@@ -311,7 +313,7 @@ export async function deletePageFromCustomHosts(params: {
 
     const deleteOps: Array<() => Promise<void>> = [];
     for (const { hostname: host, publishLandingPageId } of domains) {
-      deleteOps.push(() => deletePublishedArtifact(buildPublishedKey(host, path)));
+      if (!keepPath) deleteOps.push(() => deletePublishedArtifact(buildPublishedKey(host, path)));
       const isThisHostsRoot = publishLandingPageId ? publishLandingPageId === pageId : isHomePage;
       if (isThisHostsRoot && !keepRoots) {
         deleteOps.push(() => deletePublishedArtifact(buildPublishedKey(host, '')));

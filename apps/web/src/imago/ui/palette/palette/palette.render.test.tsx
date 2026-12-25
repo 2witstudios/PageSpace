@@ -93,16 +93,16 @@ describe('renderPalette()', () => {
         [
           [
             ['Alpha', 'true'],
-            ['All workspaces', 'false'],
+            ['All drives', 'false'],
           ],
           'Search Alpha…',
         ],
         [
           [
             ['Alpha', 'false'],
-            ['All workspaces', 'true'],
+            ['All drives', 'true'],
           ],
-          'Search all workspaces…',
+          'Search all drives…',
         ],
       ],
     });

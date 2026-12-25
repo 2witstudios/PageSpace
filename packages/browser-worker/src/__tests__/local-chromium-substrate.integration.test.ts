@@ -6,13 +6,14 @@
  */
 import { describe, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert } from './riteway.js';
 import { createTestSigner } from './support/control-signer.js';
 import { createLocalChromiumSubstrate } from '../local-chromium-substrate-adapter.js';
+import { removeProfile } from '../browser-driver-client.js';
 import { startBrowserControlWorker } from '../browser-control-worker.js';
 import type { BrowserSubstrate } from '../browser-substrate.js';
 
@@ -44,7 +45,7 @@ describe('local chromium substrate', () => {
     const profilesWhileLive = (await readdir(profileRoot)).length;
     await substrate.destroy(spec);
     const afterDestroy = { found: await substrate.find(spec), profiles: (await readdir(profileRoot)).length };
-    await rm(profileRoot, { recursive: true, force: true });
+    await removeProfile(profileRoot);
     assert({
       given: 'two concurrent provisions of one session, a tab listing, then destroy',
       should: 'start one worker, answer through send, and leave no session and no profile behind',
@@ -98,7 +99,9 @@ describe('worker idle expiry', () => {
       if ((!reachable && after === 0 && expired) || Date.now() > deadline) break;
       await new Promise((done) => setTimeout(done, 250));
     }
-    await rm(profileRoot, { recursive: true, force: true });
+    // Waits for the browser to exit, also when the poll above gave up on it.
+    await worker.close();
+    await removeProfile(profileRoot);
     assert({
       given: 'a worker with a 1.5 s idle limit that receives no instruction',
       should: 'expire on its own: profile deleted, port closed, onExpire called',

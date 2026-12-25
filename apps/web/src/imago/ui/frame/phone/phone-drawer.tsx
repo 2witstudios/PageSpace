@@ -147,7 +147,7 @@ function DrawerPanel({ stage, driveId, drive, list, onFollow, onChatPick, open, 
     switcher: switcher.dialog,
     onSearch: () => {
       close();
-      dispatch(transactions.openPalette, undefined);
+      dispatch(transactions.openPalette, scopeDriveOf(stage) === null);
     },
     recent: renderRecent({
       items: held === null ? null : heldRecent(recent.items, held),
@@ -167,15 +167,13 @@ function DrawerPanel({ stage, driveId, drive, list, onFollow, onChatPick, open, 
     settingsMenu: { open: settingsMenu.open, onToggle: settingsMenu.setOpen, ref: settingsMenu.ref },
     onDismiss: close,
     // Any link followed in the drawer closes it, the open page or screen included: tapping the
-    // item already in view changes no URL, so the route effect alone would leave it up.
-    onClickCapture: (event) => {
-      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) {
-        close();
-      }
-    },
-    // After the row has had its say, so a press it swallowed goes nowhere.
+    // item already in view changes no URL, so the route effect alone would leave it up. On the way
+    // back up, after the row has had its say: a press it swallowed (the end of a long press, which
+    // opened the row's menu) goes nowhere and leaves the drawer open under that menu.
     onClick: (event) => {
-      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) onFollow?.(followedPath(event));
+      if (!(event.target instanceof Element) || panel.current?.contains(event.target) !== true || event.target.closest('a[href]') === null) return;
+      close();
+      onFollow?.(followedPath(event));
     },
     onKeyDown: (event) => {
       const element = panel.current;

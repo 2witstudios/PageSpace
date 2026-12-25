@@ -1,5 +1,5 @@
-import type { FinishReason, ModelMessage, UIMessageChunk } from 'ai';
-import { isContextOverflowError } from './context-overflow-error';
+import { type FinishReason, type ModelMessage, type UIMessageChunk } from 'ai';
+import { candidateErrors, isContextOverflowError } from './context-overflow-error';
 import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
 
 // Envelope/framing chunk types that carry no assistant content. Everything else
@@ -140,6 +140,16 @@ function canContinueFromCompletedSteps(args: ClassifyAttemptArgs): boolean {
 }
 
 /**
+ * The provider refused the request itself as invalid: sent again unchanged, it is refused again.
+ * After SDK retries the refusal is inside a `RetryError`, whose last error comes first here. Once
+ * OpenRouter has answered 200 it reports a failure inside the stream, with the status as `code`.
+ */
+const isInvalidRequest = (error: unknown): boolean =>
+  candidateErrors(error)
+    .map(({ statusCode, code }) => statusCode ?? code)
+    .find((status) => typeof status === 'number') === 400;
+
+/**
  * Classify a single agent attempt. See the table in the plan/README for the full
  * decision matrix. Key invariant from the AI SDK: a multi-step loop can only end
  * on a `tool-calls` step when `stopWhen` matched (finish tool or step cap) or the
@@ -164,6 +174,9 @@ export function classifyAttempt(args: ClassifyAttemptArgs): AttemptOutcome {
   // failing step itself emitted nothing, continue from the completed steps. Otherwise
   // partial output is already on the wire — give up without duplicating it.
   if (args.caughtError !== undefined || args.finishReason === 'error') {
+    if (isInvalidRequest(args.caughtError)) {
+      return { kind: 'terminal', reason: 'provider-error' };
+    }
     if (!args.emittedContent) {
       return { kind: 'retry', reason: 'provider-error' };
     }

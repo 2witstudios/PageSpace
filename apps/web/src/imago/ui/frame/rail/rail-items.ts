@@ -1,5 +1,5 @@
 import type { IconName } from '../../components/icon/icon-names';
-import { hasScope, scopeDriveOf, withAllDrives } from '../drives/section-scope';
+import { scopeDriveOf, withScope } from '../drives/section-scope';
 import type { DriveTool, Section, Stage } from '../stage/stage';
 
 /** The spine's destinations; the account is reached from the avatar. */
@@ -80,10 +80,9 @@ export const railDrive = (stage: Stage, homeDriveId: string | null): string | nu
 /** Tabs for All drives can hold objects from every owning drive. */
 export const tabDriveKey = (stage: Stage): string => scopeDriveOf(stage) ?? 'all';
 
-export const railHref = (href: string | null, stage: Stage, section: Section): string | null =>
-  href !== null && hasScope(section)
-    ? withAllDrives(href, scopeDriveOf(stage) === null)
-    : href;
+/** Where a rail link goes: its own place, the drive choice kept. */
+export const railHref = (href: string | null, stage: Stage): string | null =>
+  href === null ? null : withScope(href, scopeDriveOf(stage));
 
 /** The drive's front page (the spine's Home), where a New tab opens; null with no drive. */
 export const driveHomeHref = (driveId: string | null): string | null => driveHref(driveId, '');

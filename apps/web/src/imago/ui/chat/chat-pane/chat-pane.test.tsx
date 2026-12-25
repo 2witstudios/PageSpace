@@ -24,6 +24,7 @@ vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () =>
 // The drive's tree names an agent's folder in its picker row.
 vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [{ id: 'f-launch', title: 'Launch', children: [] }] }) }));
 const toasts = vi.hoisted(() => ({ said: vi.fn() }));
+vi.mock('../../frame/drives/scope-switch', () => ({ ScopeSwitch: () => <button type="button">Drive choice</button> }));
 vi.mock('sonner', () => ({ toast: { success: toasts.said, error: toasts.said } }));
 const sourceRead = vi.hoisted(() => vi.fn());
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { sourceRead(conversationId, scope); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
@@ -50,6 +51,15 @@ describe('persistent chat orchestration', () => {
     expect(container.querySelectorAll('[data-retained-host]')).toHaveLength(1);
     expect(host.props).toMatchObject({ agentId: 'p-imago', conversationId: 'c1', name: 'Imago', resolving: false, placeholder: 'Ask anything…' });
     expect(isValidElement(host.props?.aboveComposer)).toBe(true);
+  });
+  it('says by the message box what Imago is looking at, in the chat section only', async () => {
+    const said = async (path: string) => {
+      show(path); await settle();
+      const text = mount(<>{host.props?.aboveComposer}</>).textContent ?? '';
+      unmountAll();
+      return text.includes('Imago is looking at:');
+    };
+    expect([await said('/d1?scope=all'), await said('/d1/files/p1')]).toEqual([true, false]);
   });
   it('keeps explicit history selection and the draft through object navigation', async () => {
     dispatch(transactions.openConversation, 'c2'); dispatch(transactions.setChatDraft, 'Unsent draft');

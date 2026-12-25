@@ -21,6 +21,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // The URL is the shell's only input besides the store. Next's router is the
 // seam: a navigation is a new pathname with the same layout still mounted.
 const navigation = vi.hoisted(() => ({ pathname: '/drive-1' as string | null, search: '', pushed: [] as string[] }));
+/** Its own suite proves the report; here it only has to be there. */
+vi.mock('@/imago/ui/frame/timezone-sync/timezone-sync', () => ({ TimezoneSync: () => <p data-timezone-sync="" /> }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
 vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
@@ -119,11 +121,12 @@ vi.mock('@/imago/ui/files/files-pane/files-pane', async () => {
 // suite proves it against the real hooks. Here it shows what the shell handed
 // it (the head's leading and trailing controls), the context the stage gives
 // it, and how often it mounted.
-const chatMounts = vi.hoisted(() => ({ count: 0 }));
+const chatMounts = vi.hoisted(() => ({ count: 0, turn: null as { readonly wait: () => Promise<void> } | null }));
 vi.mock('@/imago/ui/chat/chat-pane/chat-pane', async () => {
   const { useState } = await import('react');
   const { chatContextFor } = await import('../stage/stage');
   const { renderPaneHeader } = await import('../pane/pane-header');
+  const { useChatTurn } = await import('../../chat/chat-after-page');
   return {
     ChatPane: ({
       stage,
@@ -142,6 +145,7 @@ vi.mock('@/imago/ui/chat/chat-pane/chat-pane', async () => {
         chatMounts.count += 1;
         return chatMounts.count;
       });
+      chatMounts.turn = useChatTurn();
       const context = chatContextFor(stage, driveName === undefined ? {} : { drive: driveName });
       return h(
         'aside',
@@ -627,6 +631,16 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     navigation.pushed = [];
   });
 
+  test('a phone from its first render still reports its timezone', () => {
+    render('/drive-1/files');
+    assert({
+      given: 'a window that was never any wider than a phone',
+      should: 'mount what tells the server the timezone, as every other tier does',
+      actual: [container.firstElementChild?.getAttribute('data-tier'), container.querySelectorAll('[data-timezone-sync]').length],
+      expected: ['phone', 1],
+    });
+  });
+
   const opener = () => Array.from(container.querySelectorAll<HTMLElement>('[data-phone-drawer-opener]')).find(node => !node.closest('[inert]')) ?? null;
   const askOf = () => Array.from(container.querySelectorAll('a, button')).find((control) => control.textContent === 'Ask' && !control.closest('[inert]'));
   const drawer = () => container.querySelector('[role="dialog"][aria-label="Sidebar"]');
@@ -736,6 +750,31 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
       actual: [byLabel('Imago'), container.querySelector('[data-slot="object"]:not([inert]) [data-route]') !== null, askOf()?.textContent],
       expected: [null, true, 'Ask'],
     });
+  });
+
+  const waits = async () => {
+    let waiting = chatMounts.turn !== null;
+    void chatMounts.turn?.wait().then(() => { waiting = false; });
+    await act(async () => {});
+    return waiting;
+  };
+
+  test('opened on a page, the chat behind it waits until it is opened', async () => {
+    render('/drive-1/files/page-1');
+    const behind = await waits();
+    act(() => (askOf() as HTMLElement | undefined)?.click());
+    assert({ given: 'a page at 390px, then Ask', should: 'hold the messages back, then let them load', actual: [behind, await waits()], expected: [true, false] });
+  });
+
+  test('opened on the chat, nothing waits', async () => {
+    render('/drive-1');
+    assert({ given: 'the chat at 390px', should: 'load its messages at once', actual: [byLabel('Imago') !== null, chatMounts.turn], expected: [true, null] });
+  });
+
+  test('on a desktop, nothing waits', async () => {
+    setWidth(1400);
+    render('/drive-1/files/page-1');
+    assert({ given: 'a page with the chat beside it at 1400px', should: 'load its messages at once', actual: [byLabel('Imago') !== null, chatMounts.turn], expected: [true, null] });
   });
 
   test('leaving the page ends its full-screen Imago', () => {

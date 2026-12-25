@@ -8,6 +8,7 @@ import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { closingLostPages } from '@/services/api/close-role-access';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -93,7 +94,7 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid driveWidePermissions structure' }, { status: 400 });
     }
 
-    const newRole = await createDriveRole(driveId, {
+    const create = () => createDriveRole(driveId, {
       name: trimmedName,
       description,
       color,
@@ -101,6 +102,8 @@ export async function POST(
       permissions,
       driveWidePermissions: driveWidePermissions ?? null,
     });
+    // A new default role replaces the one that everyone without a role had on an organization's open drive
+    const newRole = await (isDefault ? closingLostPages(driveId, create) : create());
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -112,19 +115,18 @@ export async function POST(
 
     // Log activity for audit trail
     const actorInfo = await getActorInfo(userId);
-    // Transform RolePermissions to Record<string, boolean> for audit logging
-    const permissionsSummary = Object.entries(permissions).reduce(
-      (acc, [key, perms]) => {
-        acc[key] = perms.canView || perms.canEdit || perms.canShare;
-        return acc;
-      },
-      {} as Record<string, boolean>
-    );
     logRoleActivity(userId, 'create', {
       roleId: newRole.id,
       roleName: newRole.name,
       driveId,
-      permissions: permissionsSummary,
+      fields: {
+        name: newRole.name,
+        description: newRole.description,
+        color: newRole.color,
+        isDefault: newRole.isDefault,
+        position: newRole.position,
+      },
+      permissions: newRole.permissions,
       driveWidePermissions: driveWidePermissions ?? null,
     }, actorInfo);
 

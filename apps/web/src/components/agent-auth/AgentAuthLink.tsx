@@ -20,35 +20,21 @@ const LABELS: Record<AgentAuthMode, string> = {
 
 /**
  * The muted way in for AI agents on the human auth pages (Agent Signup Phase
- * 3, US2). Renders nothing when the door is closed for this deployment. v3 shows it
+ * 3, US2). Renders nothing when the door is closed for this deployment. It shows
  * as a short "AI agent?" beside the email link, and keeps the full label as its name.
  */
-export function AgentAuthLink({ mode, nextPath, imago = false }: { mode: AgentAuthMode; nextPath?: string; imago?: boolean }) {
+export function AgentAuthLink({ mode, nextPath }: { mode: AgentAuthMode; nextPath?: string }) {
   const open = useAgentDoorOpen();
   if (!open) return null;
-  if (imago) {
-    return (
-      <Link
-        href={agentAuthHref(mode, nextPath)}
-        data-testid={`agent-auth-link-${mode}`}
-        aria-label={LABELS[mode]}
-        className="ml-auto inline-flex min-h-7 items-center gap-1.5 rounded-sm text-[12.5px] text-muted-foreground hover:text-foreground"
-      >
-        <Bot className="size-3.5" aria-hidden="true" />
-        AI agent?
-      </Link>
-    );
-  }
   return (
-    <p className="mt-3 text-center text-xs">
-      <Link
-        href={agentAuthHref(mode, nextPath)}
-        data-testid={`agent-auth-link-${mode}`}
-        className="inline-flex items-center gap-1.5 text-muted-foreground/80 hover:text-foreground"
-      >
-        <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-        {LABELS[mode]}
-      </Link>
-    </p>
+    <Link
+      href={agentAuthHref(mode, nextPath)}
+      data-testid={`agent-auth-link-${mode}`}
+      aria-label={LABELS[mode]}
+      className="ml-auto inline-flex min-h-7 items-center gap-1.5 rounded-sm text-[12.5px] text-muted-foreground hover:text-foreground"
+    >
+      <Bot className="size-3.5" aria-hidden="true" />
+      AI agent?
+    </Link>
   );
 }

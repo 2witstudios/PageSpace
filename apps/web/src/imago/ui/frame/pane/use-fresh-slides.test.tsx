@@ -3,6 +3,7 @@ import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
+import { ResizeHandle } from '../pane-resize/resize-handle';
 import { releaseSlides, useFreshSlides } from './use-fresh-slides';
 
 /** jsdom runs no transitions: these stand in for the browser's, already part-way when first seen. */
@@ -33,7 +34,13 @@ const paint = () => {
 const Probe = ({ layout }: { readonly layout: string }) => {
   const ref = useRef<HTMLDivElement>(null);
   useFreshSlides(ref, layout);
-  return <div ref={ref}><div className="workspace-motion" /><div className="floating-sheet" /><p /></div>;
+  return (
+    <div ref={ref}>
+      <div className="workspace-motion" data-slot="object"><div className="floating-sheet" /></div>
+      <ResizeHandle column="left" width={300} edge="300px" max={480} onResize={() => {}} />
+      <p />
+    </div>
+  );
 };
 const draw = (layout: string) => act(() => root.render(<Probe layout={layout} />));
 const start = (selector: string) => {
@@ -116,6 +123,26 @@ describe('useFreshSlides', () => {
       should: 'leave them to the resize',
       actual: { released, after: state(sheet) },
       expected: { released: 'running at 0', after: 'paused at 0' },
+    });
+  });
+
+  test('the divider pressed while slides are held', () => {
+    HTMLElement.prototype.setPointerCapture = () => {};
+    const divider = (type: string) => act(() => {
+      container.querySelector('[role="separator"]')?.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0 }));
+    });
+    draw('open');
+    const sheet = start('.floating-sheet');
+    paint();
+    divider('pointerdown');
+    paint();
+    const during = state(sheet);
+    divider('pointerup');
+    assert({
+      given: 'a drag begun in the one frame of the hold',
+      should: 'keep the sheet still until the drag ends, then let it go on',
+      actual: { during, after: state(sheet) },
+      expected: { during: 'paused at 0', after: 'running at 0' },
     });
   });
 

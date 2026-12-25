@@ -16,6 +16,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
+import { orgMembers, organizations } from '@pagespace/db/schema/organizations';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import type { AuthResult } from '@/lib/auth';
@@ -99,7 +100,7 @@ import { pageWriteTools } from '@/lib/ai/tools/page-write-tools';
 const session = (userId: string): AuthResult =>
   ({ tokenType: 'session', userId, sessionId: createId(), role: 'user', tokenVersion: 0, adminRoleVersion: 0 });
 
-const created = { userIds: [] as string[], driveIds: [] as string[] };
+const created = { userIds: [] as string[], driveIds: [] as string[], orgIds: [] as string[] };
 let dbAvailable = false;
 let w: { owner: string; member: string; drive: string; root: string };
 
@@ -138,6 +139,7 @@ const trashMeanwhile = async (pageId: string) => {
 
 async function cleanup() {
   if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
+  if (created.orgIds.length) await db.delete(organizations).where(inArray(organizations.id, created.orgIds.splice(0)));
   if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds.splice(0)));
 }
 
@@ -397,7 +399,37 @@ describe('before a move to the trash', () => {
   it('answers only someone who may trash the pages', async () => {
     if (!dbAvailable) return;
     caller.auth = session(w.member);
-    expect((await check(w.root)).status).toBe(403);
+    const response = await check(w.root);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'You need delete permission to remove these pages' });
+  });
+
+  it('SEC-2 (partial) tells someone who has to sign in again for their organization, and nobody else', async () => {
+    if (!dbAvailable) return;
+    const [org] = await db.insert(organizations).values({ name: 'Org', slug: `org-${createId()}`, ownerId: w.owner, policies: { requireStrongSignIn: true } }).returning({ id: organizations.id });
+    created.orgIds.push(org.id);
+    await db.insert(orgMembers).values({ orgId: org.id, userId: w.owner, role: 'OWNER' });
+    const orgDrive = (await factories.createDrive(w.owner, { orgId: org.id })).id;
+    created.driveIds.push(orgDrive);
+    const orgPage = (await factories.createPage(orgDrive, { title: 'Plan', parentId: null })).id;
+    const signedIn = (userId: string, assurance: 'single_factor' | 'user_verified_passkey'): AuthResult =>
+      ({ ...session(userId), authentication: { authenticatedAtMs: Date.now(), assurance } });
+
+    caller.auth = signedIn(w.owner, 'single_factor');
+    const refused = await check(w.root, orgPage);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({
+      error: 'This organization requires you to sign in with a passkey to open its content.',
+      code: 'org_strong_sign_in_required',
+    });
+
+    caller.auth = signedIn(w.owner, 'user_verified_passkey');
+    expect(await read(await check(w.root, orgPage))).toEqual({ pages: false, below: false });
+
+    caller.auth = signedIn(w.member, 'single_factor');
+    const outsider = await check(orgPage);
+    expect(outsider.status).toBe(403);
+    expect(await outsider.json()).toEqual({ error: 'You need delete permission to remove these pages' });
   });
 });
 

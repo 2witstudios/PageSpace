@@ -151,7 +151,7 @@ describe('useAgentSessionChat', () => {
     renderHook(() => useAgentSessionChat({ agent, conversationId }));
 
     await waitFor(() =>
-      expect(loaders.loadAgentConversationMessages).toHaveBeenCalledWith(agent.id, conversationId),
+      expect(loaders.loadAgentConversationMessages).toHaveBeenCalledWith(agent.id, conversationId, null),
     );
     expect(
       multiplayer.calls.some(

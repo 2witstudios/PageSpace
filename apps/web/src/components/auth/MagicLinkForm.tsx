@@ -7,10 +7,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Mail, ArrowLeft, Loader2, CheckCircle } from 'lucide-react';
+import { Mail, ArrowLeft, Loader2 } from 'lucide-react';
 import { getMagicLinkPlatformFields } from '@/lib/auth/magic-link-platform-fields';
 import { useCapacitor } from '@/hooks/useCapacitor';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { cn } from '@/lib/utils';
 import { AuthStatusCard } from './AuthStatusCard';
 import { V3_QUIET_BUTTON, authControlClass, authPrimaryClass } from './auth-v3-styles';
@@ -34,8 +33,6 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
   // Resolved after mount, never during render — the shell is a `window` fact
   // the server does not have.
   const { isIOS } = useCapacitor();
-  // The v3 look is only applied when Imago is enabled; classic markup is unchanged.
-  const v3 = isV3AuthEnabled();
   const [email, setEmail] = useState('');
   const [acceptedTos, setAcceptedTos] = useState(false);
   const [formState, setFormState] = useState<FormState>('input');
@@ -213,7 +210,7 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
   }, []);
 
   // Sent state - show confirmation
-  if (formState === 'sent' && v3) {
+  if (formState === 'sent') {
     return (
       <AuthStatusCard
         icon={<Mail className="size-[22px]" />}
@@ -241,67 +238,12 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
           We sent a sign-in link to <strong className="font-semibold text-foreground">{email}</strong>
         </p>
         <p>The link expires in 5 minutes. Check your spam folder if you don&apos;t see it.</p>
-        {/* iOS only, for the reason given on the classic card below. */}
-        {isIOS && <p>Open the link on this device and it will sign you in here.</p>}
-      </AuthStatusCard>
-    );
-  }
-
-  if (formState === 'sent') {
-    return (
-      <div className="space-y-4">
-        <div className="flex flex-col items-center gap-3 py-4">
-          <div className="rounded-full bg-green-100 dark:bg-green-900/30 p-3">
-            <CheckCircle className="h-6 w-6 text-green-600 dark:text-green-400" />
-          </div>
-          <div className="text-center">
-            <h3 className="font-medium text-lg">Check your email</h3>
-            <p className="text-muted-foreground text-sm mt-1">
-              We sent a sign-in link to{' '}
-              <span className="font-medium text-foreground">{email}</span>
-            </p>
-          </div>
-        </div>
-
-        <p className="text-center text-xs text-muted-foreground">
-          The link expires in 5 minutes. Check your spam folder if you don&apos;t see it.
-        </p>
         {/* iOS only, deliberately: the promise is true exactly where the app
             can receive the link. Android registers no https intent-filter yet
             (see apps/android/README.md), so its tap opens Chrome and signs
             Chrome in — telling an Android user otherwise would be a lie. */}
-        {isIOS && (
-          <p className="text-center text-xs text-muted-foreground">
-            Open the link on this device and it will sign you in here.
-          </p>
-        )}
-
-        <div className="flex flex-col gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            disabled={cooldownSeconds > 0 || isResending}
-            onClick={handleResend}
-          >
-            {cooldownSeconds > 0 ? (
-              `Resend in ${cooldownSeconds}s`
-            ) : (
-              'Resend link'
-            )}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            className="w-full"
-            disabled={isResending}
-            onClick={handleReset}
-          >
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Try a different email
-          </Button>
-        </div>
-      </div>
+        {isIOS && <p>Open the link on this device and it will sign you in here.</p>}
+      </AuthStatusCard>
     );
   }
 
@@ -353,7 +295,7 @@ export function MagicLinkForm({ nextPath, inviteToken, onSentChange }: MagicLink
       </div>
 
       {error && (
-        <div role="alert" className={v3 ? 'text-sm text-auth-danger' : 'text-sm text-red-500 dark:text-red-400'}>
+        <div role="alert" className="text-sm text-auth-danger">
           {error}
           {retryAfterSeconds > 0 && (
             <span className="font-medium ml-1">

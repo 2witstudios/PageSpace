@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { assert } from './riteway.js';
 import { createTestSigner } from './support/control-signer.js';
 import { MAX_LOGINS_PER_CONTEXT, startBrowserControlWorker, type BrowserControlWorker, type WorkerAudit } from '../browser-control-worker.js';
-import { createBrowserDriver } from '../browser-driver-client.js';
+import { createBrowserDriver, removeProfile } from '../browser-driver-client.js';
 import type { ControlActor, ControlCommand } from '../control-instruction.js';
 import type { BrowserControlResponse, BrowserOperation } from '../browser-operation.js';
 import { sealFill, type FillSealKey } from '@pagespace/lib/agent-accounts/password/fill-seal';
@@ -175,7 +175,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await worker?.close();
   await new Promise((done) => site?.close(done));
-  await rm(profileRoot, { recursive: true, force: true });
+  await removeProfile(profileRoot);
   await rm(certDir, { recursive: true, force: true });
 });
 

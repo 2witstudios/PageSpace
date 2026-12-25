@@ -1,0 +1,1 @@
+- **Pages open with fewer requests.** A document shows its text as soon as the page arrives, where it used to ask for the page a second time first. The page list no longer asks for your permissions once per page: it asks when you open a page's permissions.

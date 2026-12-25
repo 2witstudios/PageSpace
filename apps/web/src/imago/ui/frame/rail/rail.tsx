@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { isNativeApp } from '@/lib/capacitor-bridge';
 import { ObjectMenu } from '../../components/object-menu/object-menu';
 import { objectMenuLabel } from '../../components/object-menu/object-menu-model';
+import { scopeDriveOf } from '../drives/section-scope';
 import { useObjectMenuGestures } from '../../components/object-menu/use-object-menu';
 import { MenuAnchor } from '../../components/object-menu/menu-anchor';
 import { dispatch, transactions } from '../../store/transactions';
@@ -107,9 +108,9 @@ export function Rail({ stage, layout, imagoOver = false, homeDriveId, quiet = fa
     if (more.open) focusFirstMenuItem(more.ref.current?.querySelector<HTMLElement>('[role="menu"]') ?? null);
   }, [more.open, more.ref]);
 
-  const items = railItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) }));
-  const tools = secondaryItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) }));
-  const housekeeping = moreItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) }));
+  const items = railItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage) }));
+  const tools = secondaryItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage) }));
+  const housekeeping = moreItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage) }));
   const settings = settingsItem(driveId);
 
   return renderRail({
@@ -123,7 +124,7 @@ export function Rail({ stage, layout, imagoOver = false, homeDriveId, quiet = fa
     activeAt: activeRailPlace(stage),
     unread: sectionCounts(badges),
     bell: <NotificationBell count={notifications} current={stage.section === 'notifications'} />,
-    onSearch: () => dispatch(transactions.openPalette, undefined),
+    onSearch: () => dispatch(transactions.openPalette, scopeDriveOf(stage) === null),
     onReopen,
     listShown: toggles ? !layout.listHidden : undefined,
     onNavigate: (id) => {

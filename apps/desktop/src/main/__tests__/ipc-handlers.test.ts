@@ -71,6 +71,13 @@ import { store } from '../store';
 import { getOrLoadSession } from '../auth-session';
 import { registerIPCHandlers } from '../ipc-handlers';
 import { clearAuthSession } from '../auth-storage';
+import {
+  beginBoundExchangeFlow,
+  peekAuthExchangeState,
+  peekAuthExchange,
+  clearAuthExchangeState,
+  evaluateAuthExchangeBinding,
+} from '../auth-exchange-state';
 import { withLocalBridgeLoginEnded, withLocalBridgesStopped } from '../local-bridge';
 
 // The handler persists via an `as any` cast on the store; the real type does
@@ -567,6 +574,116 @@ describe('IPC Handlers', () => {
         success: false,
         error: expect.stringContaining('not allowed'),
       });
+    });
+  });
+
+  describe('auth:begin-bound-exchange (strong binding, L9)', () => {
+    beforeEach(() => clearAuthExchangeState());
+
+    it('records a flow that requires the returned state for a trusted sender', async () => {
+      vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
+      const state = (await getRegisteredHandler('auth:begin-bound-exchange')(trustedEvent)) as string;
+      expect(state).toMatch(/^[0-9a-f]{64}$/);
+      expect(peekAuthExchange()).toEqual({ state, required: true });
+    });
+
+    it('refuses an untrusted sender', async () => {
+      vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
+      const result = await getRegisteredHandler('auth:begin-bound-exchange')(untrustedEvent);
+      expect(result).toBeNull();
+      expect(peekAuthExchange()).toBeNull();
+    });
+  });
+
+  describe('auth:open-external binds the auth-exchange flow', () => {
+    beforeEach(() => clearAuthExchangeState());
+
+    it('begins a fresh flow when none is in progress', async () => {
+      vi.mocked(shell.openExternal).mockResolvedValue(undefined);
+      expect(peekAuthExchangeState()).toBeNull();
+
+      await getRegisteredHandler('auth:open-external')(
+        {},
+        'https://accounts.google.com/o/oauth2/v2/auth?client_id=xxx',
+      );
+
+      expect(peekAuthExchangeState()).not.toBeNull();
+      // open-external's own flow is unbound (a return need not carry a state).
+      expect(peekAuthExchange()?.required).toBe(false);
+    });
+
+    it('preserves a renderer-begun bound state for the OAuth open that follows it', async () => {
+      vi.mocked(shell.openExternal).mockResolvedValue(undefined);
+      const boundState = beginBoundExchangeFlow();
+
+      await getRegisteredHandler('auth:open-external')(
+        {},
+        'https://accounts.google.com/o/oauth2/v2/auth?client_id=xxx',
+      );
+
+      expect(peekAuthExchange()).toEqual({ state: boundState, required: true });
+    });
+
+    it('does not preserve a bound state for a passkey open (begins a fresh unbound flow)', async () => {
+      vi.mocked(shell.openExternal).mockResolvedValue(undefined);
+      vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
+      const boundState = beginBoundExchangeFlow();
+
+      await getRegisteredHandler('auth:open-external')(
+        {},
+        'https://pagespace.ai/auth/passkey-external?deviceId=d&deviceName=Mac',
+      );
+
+      const after = peekAuthExchange();
+      expect(after?.required).toBe(false);
+      expect(after?.state).not.toBe(boundState);
+    });
+  });
+
+  describe('auth:open-external and the passkey return it leaves bindable', () => {
+    beforeEach(() => {
+      clearAuthExchangeState();
+      vi.mocked(shell.openExternal).mockResolvedValue(undefined);
+      vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
+    });
+
+    // Models how deep-links evaluates the returning pagespace://auth-exchange link.
+    const decideReturn = (received: string | null) => {
+      const pending = peekAuthExchange();
+      return evaluateAuthExchangeBinding(received, pending?.state ?? null, {
+        requireState: pending?.required ?? false,
+      });
+    };
+    const openExternal = (url: string) => getRegisteredHandler('auth:open-external')({}, url);
+    const PASSKEY_SIGNIN = 'https://pagespace.ai/auth/passkey-external?deviceId=d&deviceName=Mac';
+    const PASSKEY_REGISTER = 'https://pagespace.ai/auth/passkey-register-external?deviceId=d&deviceName=Mac';
+
+    it('a passkey sign-in open accepts a return that carries no state', async () => {
+      await openExternal(PASSKEY_SIGNIN);
+      expect(peekAuthExchange()?.required).toBe(false);
+      expect(decideReturn(null).accepted).toBe(true);
+    });
+
+    it('a passkey sign-in open after a bound flow still accepts a return that carries no state', async () => {
+      beginBoundExchangeFlow();
+      await openExternal(PASSKEY_SIGNIN);
+      expect(peekAuthExchange()?.required).toBe(false);
+      expect(decideReturn(null).accepted).toBe(true);
+    });
+
+    it('a passkey register open leaves a pending bound flow, and its matching return still completes', async () => {
+      const boundState = beginBoundExchangeFlow();
+      await openExternal(PASSKEY_REGISTER);
+      expect(peekAuthExchange()).toEqual({ state: boundState, required: true });
+      expect(decideReturn(boundState).accepted).toBe(true);
+    });
+
+    it('a passkey register open with nothing pending starts no flow, so an unsolicited return is refused', async () => {
+      await openExternal(PASSKEY_REGISTER);
+      expect(peekAuthExchangeState()).toBeNull();
+      const decision = decideReturn(null);
+      expect(decision.accepted).toBe(false);
+      expect(decision.reason).toBe('no-flow-in-progress');
     });
   });
 

@@ -1,0 +1,2 @@
+- **A notification from your assistant opens at its message.** Links to one message in an assistant conversation now scroll to it, also in long conversations in the Console.
+- **An organization's payment banner updates by itself.** It appears when payment lapses and goes when it is paid, without a reload.

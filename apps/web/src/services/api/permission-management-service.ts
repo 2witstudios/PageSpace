@@ -7,6 +7,7 @@ import { decryptUserRow } from '@pagespace/lib/auth/user-repository';
 import { getUserAccessLevel, isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
 import { listDriveRoles, getRoleById, updateDriveRole } from '@pagespace/lib/services/drive-role-service';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { closingLostPages } from './close-role-access';
 
 /**
  * User info for permission display
@@ -244,7 +245,7 @@ export const rolePermissionService = {
     // permissions map is current at write time — a full `permissions` replace
     // computed from the `role` read above would race a concurrent grant/revoke
     // on a different page and silently drop it.
-    await updateDriveRole(page.driveId, roleId, {
+    await closingLostPages(page.driveId, () => updateDriveRole(page.driveId, roleId, {
       permissionsPatch: {
         [pageId]: {
           canView: permissions.canView,
@@ -252,7 +253,7 @@ export const rolePermissionService = {
           canShare: permissions.canShare,
         },
       },
-    });
+    }));
     return { success: true };
   },
 
@@ -276,7 +277,7 @@ export const rolePermissionService = {
     // permissionsPatch with a `null` entry prunes just this page atomically —
     // see setRolePagePermission above for why a full `permissions` replace
     // computed from the `role` read would race a concurrent mutation.
-    await updateDriveRole(page.driveId, roleId, { permissionsPatch: { [pageId]: null } });
+    await closingLostPages(page.driveId, () => updateDriveRole(page.driveId, roleId, { permissionsPatch: { [pageId]: null } }));
     return { success: true };
   },
 };

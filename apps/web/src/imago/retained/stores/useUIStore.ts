@@ -24,12 +24,14 @@ export interface UIState {
    * under it as a popover; when null, it opens as the centred dialog. Not persisted.
    */
   quickCreateAnchor: HTMLElement | null;
+  /** The drive to create in, when the control that asked belongs to one; null goes by the address. */
+  quickCreateDriveId: string | null;
 
   // Actions
   setTreeExpanded: (nodeId: string, expanded: boolean) => void;
   setTreeScrollPosition: (position: number) => void;
   /** @see quickCreateParentOverride for parentOverride semantics */
-  openQuickCreate: (parentOverride?: string | null, anchor?: HTMLElement | null) => void;
+  openQuickCreate: (parentOverride?: string | null, anchor?: HTMLElement | null, driveId?: string) => void;
   closeQuickCreate: () => void;
 }
 
@@ -42,6 +44,7 @@ export const useUIStore = create<UIState>()(
       quickCreateOpen: false,
       quickCreateParentOverride: undefined,
       quickCreateAnchor: null,
+      quickCreateDriveId: null,
 
       // Actions
       setTreeExpanded: (nodeId: string, expanded: boolean) => {
@@ -58,12 +61,12 @@ export const useUIStore = create<UIState>()(
         set({ treeScrollPosition: position });
       },
 
-      openQuickCreate: (parentOverride?: string | null, anchor?: HTMLElement | null) => {
-        set({ quickCreateOpen: true, quickCreateParentOverride: parentOverride, quickCreateAnchor: anchor ?? null });
+      openQuickCreate: (parentOverride?: string | null, anchor?: HTMLElement | null, driveId?: string) => {
+        set({ quickCreateOpen: true, quickCreateParentOverride: parentOverride, quickCreateAnchor: anchor ?? null, quickCreateDriveId: driveId ?? null });
       },
 
       closeQuickCreate: () => {
-        set({ quickCreateOpen: false, quickCreateParentOverride: undefined, quickCreateAnchor: null });
+        set({ quickCreateOpen: false, quickCreateParentOverride: undefined, quickCreateAnchor: null, quickCreateDriveId: null });
       },
     }),
     {

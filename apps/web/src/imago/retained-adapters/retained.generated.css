@@ -1056,9 +1056,6 @@
     .bottom-6 {
       bottom: calc(var(--spacing) * 6);
     }
-    .bottom-8 {
-      bottom: calc(var(--spacing) * 8);
-    }
     .bottom-44 {
       bottom: calc(var(--spacing) * 44);
     }
@@ -4942,11 +4939,6 @@
       transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
       transition-duration: var(--tw-duration, var(--default-transition-duration));
     }
-    .transition-\[padding-bottom\] {
-      transition-property: padding-bottom;
-      transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
-      transition-duration: var(--tw-duration, var(--default-transition-duration));
-    }
     .transition-all {
       transition-property: all;
       transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
@@ -6970,16 +6962,6 @@
         }
       }
     }
-    .md\:inset-x-4 {
-      @media (width >= 48rem) {
-        inset-inline: calc(var(--spacing) * 4);
-      }
-    }
-    .md\:bottom-4 {
-      @media (width >= 48rem) {
-        bottom: calc(var(--spacing) * 4);
-      }
-    }
     .md\:ml-0 {
       @media (width >= 48rem) {
         margin-left: calc(var(--spacing) * 0);
@@ -7070,17 +7052,6 @@
         justify-content: space-between;
       }
     }
-    .md\:rounded-xl {
-      @media (width >= 48rem) {
-        border-radius: calc(var(--radius) + 4px);
-      }
-    }
-    .md\:border {
-      @media (width >= 48rem) {
-        border-style: var(--tw-border-style);
-        border-width: 1px;
-      }
-    }
     .md\:text-sm {
       @media (width >= 48rem) {
         font-size: var(--text-sm);
@@ -7168,11 +7139,6 @@
         :where(& > :not(:last-child)) {
           border-color: var(--color-gray-700);
         }
-      }
-    }
-    .dark\:border-\[var\(--separator\)\] {
-      &:is(.dark *) {
-        border-color: var(--separator);
       }
     }
     .dark\:border-amber-700 {

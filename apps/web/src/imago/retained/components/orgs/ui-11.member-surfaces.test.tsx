@@ -142,7 +142,7 @@ describe('a plain Member across every org surface', () => {
 
     // The Drives directory: open what they are on, ask to join a Restricted drive.
     const directory = wrap(<OrgDrivesDirectoryPage />);
-    expect(within(screen.getByRole('region', { name: 'Your drives' })).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/d-product');
+    expect(within(screen.getByRole('region', { name: 'Your drives' })).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/d-product?scope=drive%3Ad-product');
     expect(within(screen.getByRole('region', { name: 'Ask to join' })).getByRole('button', { name: 'Ask to join' })).toBeTruthy();
     directory.unmount();
 

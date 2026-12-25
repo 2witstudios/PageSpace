@@ -15,7 +15,7 @@ describe('route-group folders in vitest globs', () => {
   ])('%s', (config) => {
     const source = readFileSync(resolve(__dirname, '../..', config), 'utf8');
     assert({
-      given: 'a glob naming an App Router group such as (imago) or (classic)',
+      given: 'a glob naming an App Router group such as (imago) or (standalone)',
       should: 'escape its parentheses',
       actual: source.match(/'[^'\n]*\/\([a-z]+\)[^'\n]*'/g),
       expected: null,

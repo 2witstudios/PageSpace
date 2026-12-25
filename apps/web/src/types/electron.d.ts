@@ -47,6 +47,14 @@ export interface ElectronAPI {
      */
     beginExchange?: () => Promise<string | null>;
     /**
+     * Begins a desktop-initiated OAuth flow whose return deep link must carry
+     * the state this records. The renderer forwards that state to the server,
+     * which echoes it on the return, so this instance completes only the sign-in
+     * it started. Present only on shells whose `openExternal` preserves the
+     * state; absent on older shells, where the renderer forwards none.
+     */
+    beginBoundExchange?: () => Promise<string | null>;
+    /**
      * Persists the current authentication session in the native secure storage.
      */
     storeSession: (session: {

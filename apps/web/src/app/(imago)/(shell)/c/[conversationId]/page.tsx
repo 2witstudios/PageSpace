@@ -11,7 +11,7 @@ import { OpenConversation } from '@/imago/ui/tools/agents/open-conversation';
 
 type Props = {
   readonly params: Promise<{ conversationId: string }>;
-  readonly searchParams: Promise<{ drive?: string | string[]; auth?: string | string[] }>;
+  readonly searchParams: Promise<{ drive?: string | string[]; messageId?: string | string[]; auth?: string | string[] }>;
 };
 
 /**
@@ -24,6 +24,7 @@ export default async function ConversationLink({ params, searchParams }: Props):
   const viewer = await getViewer();
   const [{ conversationId }, query] = await Promise.all([params, searchParams]);
   const { drive } = query;
+  const messageId = typeof query.messageId === 'string' && isPlainId(query.messageId) ? query.messageId : null;
   const otherwise = typeof drive === 'string' && isPlainId(drive) ? `/${drive}` : '/';
   const conversation = await findOwnConversation(viewer.actor, conversationId);
   if (conversation === null) redirect(keepSignInMarker(otherwise, query));
@@ -32,7 +33,8 @@ export default async function ConversationLink({ params, searchParams }: Props):
     // No Home yet: give it here, as /d does, then load the address again in full. The shell
     // around this page was drawn without a Home, and a redirect followed inside Imago keeps it.
     await provisionHomeDriveIfNeeded(viewer.userId);
-    return <LoadInFull address={`/c/${encodeURIComponent(conversationId)}${otherwise === '/' ? '' : `?drive=${drive}`}`} />;
+    const kept = [otherwise === '/' ? '' : `drive=${drive}`, messageId === null ? '' : `messageId=${messageId}`].filter(Boolean).join('&');
+    return <LoadInFull address={`/c/${encodeURIComponent(conversationId)}${kept ? `?${kept}` : ''}`} />;
   }
   return (
     <OpenConversation
@@ -40,6 +42,7 @@ export default async function ConversationLink({ params, searchParams }: Props):
       homeDriveId={home.id}
       conversationId={conversationId}
       agent={conversation.agent}
+      messageId={messageId}
       otherwise={otherwise}
     />
   );

@@ -1,28 +1,14 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
-import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
-import { pages } from '@pagespace/db/schema/core';
-import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
-import { BUILTIN_AGENTS, type BuiltinAgentKey } from '@pagespace/lib/agents/builtin-agents';
+import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
-const AUTH_OPTIONS = { allow: ['session'] as const };
+export type { BuiltinAgentPointer } from '@/lib/agents/builtin-agent-pointers';
 
-/**
- * One built-in Imago agent as the viewer sees it. `pageId` is null when the
- * agent has not been provisioned for the viewer yet (or its page is in the
- * trash, which the next provisioning replaces). Deliberately carries no system
- * prompt or tool list: those stay server-side in the registry.
- */
-export type BuiltinAgentPointer = {
-  key: BuiltinAgentKey;
-  pageId: string | null;
-  title: string;
-};
+const AUTH_OPTIONS = { allow: ['session'] as const };
 
 /**
  * Give Imago to an account that has a Home drive but never got its agent: a
@@ -54,24 +40,13 @@ export async function GET(req: Request) {
   auditRequest(req, { eventType: 'data.read', userId, resourceType: 'builtin_agents', resourceId: 'self' });
 
   try {
-    const rows = await db
-      .select({ key: userBuiltinAgents.key, pageId: userBuiltinAgents.pageId, isTrashed: pages.isTrashed })
-      .from(userBuiltinAgents)
-      .innerJoin(pages, eq(pages.id, userBuiltinAgents.pageId))
-      .where(eq(userBuiltinAgents.userId, userId));
+    const { agents, recorded } = await readBuiltinAgents(userId);
 
-    const livePageIdByKey = new Map(rows.filter((row) => !row.isTrashed).map((row) => [row.key, row.pageId]));
-
-    if (!rows.some((row) => row.key === 'imago')) {
+    if (!recorded) {
       const pageId = await provisionMissingImago(userId);
-      if (pageId !== null) livePageIdByKey.set('imago', pageId);
+      const imago = agents.find((agent) => agent.key === 'imago');
+      if (pageId !== null && imago) imago.pageId = pageId;
     }
-
-    const agents: BuiltinAgentPointer[] = BUILTIN_AGENTS.map((agent) => ({
-      key: agent.key,
-      pageId: livePageIdByKey.get(agent.key) ?? null,
-      title: agent.title,
-    }));
 
     return NextResponse.json({ agents });
   } catch (error) {

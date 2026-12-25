@@ -1,5 +1,6 @@
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { UIMessage } from 'ai';
+import type { ChatTurn } from '@/imago/ui/chat/chat-after-page';
 import { fetchAgentConversationMessages } from '@/imago/retained/lib/ai/shared/agent-conversations';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 
@@ -48,9 +49,16 @@ const parseGlobalMessagesEnvelope = (data: unknown): GlobalMessagesEnvelope =>
  * Failure marks the entry's `loadStatus` 'error' (surfaces render a retry
  * affordance from the cache) and never clears cached messages — plus a
  * console.warn, since a swallowed load failure is a silent degradation.
+ *
+ * `turn` holds the request back, not the entry: the chat is 'loading' from the call, so live
+ * events and replies reach it meanwhile, and a newer load takes over from a waiting one.
  */
-export const loadGlobalConversationMessages = async (conversationId: string): Promise<void> => {
+export const loadGlobalConversationMessages = async (conversationId: string, turn: ChatTurn | null = null): Promise<void> => {
   const generation = conversationMessagesActions.startLoad(conversationId);
+  if (turn !== null) {
+    await turn.wait();
+    if (!conversationMessagesActions.isLoadCurrent(conversationId, generation)) return;
+  }
   try {
     const res = await fetchWithAuth(
       `/api/ai/global/${conversationId}/messages?limit=50&includeStreaming=1`,
@@ -209,8 +217,13 @@ const doRefreshConversationSnapshot = async (
 export const loadAgentConversationMessages = async (
   agentId: string,
   conversationId: string,
+  turn: ChatTurn | null = null,
 ): Promise<void> => {
   const generation = conversationMessagesActions.startLoad(conversationId);
+  if (turn !== null) {
+    await turn.wait();
+    if (!conversationMessagesActions.isLoadCurrent(conversationId, generation)) return;
+  }
   try {
     const result = await fetchAgentConversationMessages(agentId, conversationId, {
       limit: 50,

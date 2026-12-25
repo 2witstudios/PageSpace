@@ -445,7 +445,6 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await stillLive();
 
   await list.getByRole('button', { name: 'Showing Home' }).click();
-  await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
   await page.waitForURL(addressIs(imagoAllDrivesPath(homeDriveId, 'messages')));
   await list.getByRole('link', { name: 'New message' }).click();
   await page.waitForURL(addressIs(imagoDmPath('new')));
@@ -456,7 +455,6 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
 
   await navigate('Pages', imagoAllDrivesPath(homeDriveId, 'files'));
   await list.getByRole('button', { name: 'Showing all drives' }).click();
-  await page.getByRole('menuitemradio', { name: 'Home', exact: true }).click();
   await page.waitForURL(addressIs(imagoPath(homeDriveId, 'files')));
   await list.getByText('Transition notes', { exact: true }).click();
   await page.waitForURL(addressIs(filePath));

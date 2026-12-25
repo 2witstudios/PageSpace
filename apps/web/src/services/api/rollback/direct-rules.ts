@@ -5,17 +5,21 @@
 import { eq } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { findProtectedMemoryPages, MEMORY_PAGE_DELETE_ERROR, MEMORY_PAGE_MOVE_ERROR } from '@pagespace/lib/memory/memory-pages';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
+import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
 import { isValidDriveHomePage } from '@pagespace/lib/services/drive-service';
+import { validateRolePermissions } from '@pagespace/lib/services/drive-role-service';
 import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import { agentModelSaveRefusal } from '@/lib/ai/core/org-model-policy';
 import type { ActivityOperation } from '@pagespace/lib/monitoring/activity-logger';
+import { isLivePlaceInDrive, PLACEMENT_REFUSED } from '../page-placement';
 import type { RollbackDeps } from './deps';
 import { findOwnerChangeRefusal } from './drive-owner';
-import { planMemberRedo, planPermissionRedo } from './redo-plans';
+import { planMemberRedo, planPermissionRedo, planRoleRedo } from './redo-plans';
 import { rollbackWrites } from './rollback-access';
-import { planMemberRollback, planPermissionRollback } from './rollback-plans';
+import { planMemberRollback, planPermissionRollback, planRoleRollback } from './rollback-plans';
 import { buildActionTargetValues, getEffectiveOperation, isRollingBackRollback } from './target-values';
 import type { ActivityLogForRollback } from './types';
 
@@ -24,12 +28,13 @@ const DRIVE_FIELDS = new Set(['name', 'drivePrompt', 'homePageId', 'ownerId', 'i
 
 export const DRIVE_FIELD_MESSAGE = 'This drive setting cannot be changed by undoing.';
 export const DRIVE_CHANGED_MESSAGE = 'A move to another drive cannot be undone. Move the page back instead.';
-export const FOLDER_GONE_MESSAGE = 'The folder this page was in is no longer in this drive. Move the page instead.';
 export const FOLDER_BELOW_MESSAGE = 'The folder this page was in is now below the page itself. Move the page instead.';
 export const HOME_PAGE_GONE_MESSAGE = 'The former home page is in the trash or no longer in this drive. Choose a home page instead.';
 export const OWNER_MEMBERSHIP_MESSAGE = "The drive owner's membership cannot be changed.";
 export const OWNER_ROLE_MESSAGE = 'The owner role cannot be given back by undoing a change. Transfer the drive instead.';
 export const OWN_PERMISSIONS_MESSAGE = 'Cannot modify your own permissions';
+
+export const ROLE_NOT_RECORDED_MESSAGE = 'This role change was recorded without the details needed to undo it. Set the role up in the drive settings instead.';
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
 
@@ -41,7 +46,7 @@ interface BlockedWriteOptions {
   beforeGroup?: boolean;
 }
 
-async function blockedPageWrite(deps: RollbackDeps, activity: ActivityLogForRollback, options: BlockedWriteOptions): Promise<string | null> {
+async function blockedPageWrite(deps: RollbackDeps, actor: AccessActor, activity: ActivityLogForRollback, options: BlockedWriteOptions): Promise<string | null> {
   if (!activity.pageId) return null;
   const writes = rollbackWrites(activity);
   const [page] = await deps.db
@@ -60,10 +65,13 @@ async function blockedPageWrite(deps: RollbackDeps, activity: ActivityLogForRoll
     const isMemoryPage = (await findProtectedMemoryPages([activity.pageId])).size > 0;
     if (isMemoryPage) return trashes ? MEMORY_PAGE_DELETE_ERROR : MEMORY_PAGE_MOVE_ERROR;
   }
-  if (moves && typeof writes.parentId === 'string') {
-    const [parent] = await deps.db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, writes.parentId)).limit(1);
-    if (parent?.driveId !== page.driveId) return FOLDER_GONE_MESSAGE;
-    if (!options.beforeGroup && !(await validatePageMove(activity.pageId, writes.parentId, deps.db)).valid) return FOLDER_BELOW_MESSAGE;
+  if (moves) {
+    // The rule of a direct move (mayPlacePage), with the folder read in the rollback's transaction: a step before this
+    // one may just have taken it out of the trash.
+    const parentId = typeof writes.parentId === 'string' ? writes.parentId : null;
+    if (!options.beforeGroup && !(await isLivePlaceInDrive(deps.db, page.driveId, parentId))) return PLACEMENT_REFUSED;
+    if (!(await canUserEditPage(actor, parentId ?? page.driveId))) return PLACEMENT_REFUSED;
+    if (parentId !== null && !options.beforeGroup && !(await validatePageMove(activity.pageId, parentId, deps.db)).valid) return FOLDER_BELOW_MESSAGE;
   }
 
   // Only what the rollback changes is judged: an agent's undo sets every setting it logged, changed or not.
@@ -126,18 +134,32 @@ async function blockedPermissionWrite(deps: RollbackDeps, actorId: string, activ
   return drive ? homeDriveActionError(drive, 'share') : null;
 }
 
+/** Older entries only say whether a role had any access to a page: writing that back would leave the role without it. */
+function blockedRoleWrite(deps: RollbackDeps, activity: ActivityLogForRollback): string | null {
+  const now = deps.clock();
+  const plan = planOf(activity, () => planRoleRollback(activity, now), (target, operation) => planRoleRedo(activity, target, operation, now));
+  if (!plan) return ROLE_NOT_RECORDED_MESSAGE;
+  if (plan.op === 'reorder' || plan.op === 'delete-role') return null;
+  if (plan.op === 'insert-role') return validateRolePermissions(plan.values.permissions) ? null : ROLE_NOT_RECORDED_MESSAGE;
+  if (!('permissions' in plan.set)) return null;
+  const recorded = isRollingBackRollback(activity) ? [plan.set.permissions] : [plan.set.permissions, activity.newValues?.permissions];
+  return recorded.every(validateRolePermissions) ? null : ROLE_NOT_RECORDED_MESSAGE;
+}
+
 /** Why this rollback may not be written, or null when nothing stands in its way. */
-export async function findBlockedWrite(deps: RollbackDeps, actorId: string, activity: ActivityLogForRollback, options: BlockedWriteOptions = {}): Promise<string | null> {
+export async function findBlockedWrite(deps: RollbackDeps, actor: AccessActor, activity: ActivityLogForRollback, options: BlockedWriteOptions = {}): Promise<string | null> {
   switch (activity.resourceType) {
     case 'page':
     case 'agent':
-      return blockedPageWrite(deps, activity, options);
+      return blockedPageWrite(deps, actor, activity, options);
     case 'drive':
-      return blockedDriveWrite(deps, actorId, activity, options);
+      return blockedDriveWrite(deps, actor.userId, activity, options);
     case 'member':
       return blockedMemberWrite(deps, activity);
     case 'permission':
-      return blockedPermissionWrite(deps, actorId, activity);
+      return blockedPermissionWrite(deps, actor.userId, activity);
+    case 'role':
+      return blockedRoleWrite(deps, activity);
     default:
       return null;
   }

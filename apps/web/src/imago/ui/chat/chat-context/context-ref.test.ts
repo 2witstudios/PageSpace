@@ -51,6 +51,20 @@ describe('contextRefFor()', () => {
     });
   });
 
+  test('a place that shows one drive', () => {
+    assert({
+      given: 'a drive’s settings, members, workflows and trash with another choice in the app: All drives, or another drive',
+      should: 'name the drive on the screen',
+      actual: [refAt('/d/beta/settings?scope=all'), refAt('/d/beta/members?scope=drive:alpha'), refAt('/d/beta/workflows?scope=all'), refAt('/d/beta/trash?scope=drive:alpha')],
+      expected: [
+        { routeType: 'drive', driveId: 'beta' },
+        { routeType: 'drive', driveId: 'beta' },
+        { routeType: 'drive', driveId: 'beta' },
+        { routeType: 'drive', driveId: 'beta' },
+      ],
+    });
+  });
+
   test('a direct message', () => {
     assert({
       given: 'a DM open at /dm/[id]',

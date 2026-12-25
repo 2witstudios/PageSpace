@@ -1,8 +1,5 @@
-/**
- * The v3 cookie banner (C-Auth-Cookies board) renders only when Imago is enabled;
- * the classic banner classes are asserted in CookieBanner.test.tsx and must not change.
- */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+/** The look of the cookie banner (C-Auth-Cookies board); its behaviour is in CookieBanner.test.tsx. */
+import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ConsentProvider from '@/components/providers/ConsentProvider';
 import { useConsentStore } from '@/stores/useConsentStore';
@@ -19,10 +16,7 @@ function resetStore() {
 describe('cookie banner — v3 frame', () => {
   beforeEach(() => {
     resetStore();
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
   });
-  afterEach(() => vi.unstubAllEnvs());
-
   it('given no decision, shows a floating rounded dialog rather than a full-width bottom bar', async () => {
     render(<ConsentProvider />);
     const dialog = await screen.findByRole('dialog', { name: 'Cookie consent' });

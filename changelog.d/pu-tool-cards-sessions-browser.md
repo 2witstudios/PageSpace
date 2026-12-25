@@ -1,0 +1,1 @@
+- **See what the assistant did in sessions, shells, panes and the browser.** These tool calls now show the messages and replies, shell output, pane layouts, opened pages and screenshots, instead of only "Success". Text the assistant types into a web page or a shell stays hidden, because it can be a password, and so do the values in a page's form fields.

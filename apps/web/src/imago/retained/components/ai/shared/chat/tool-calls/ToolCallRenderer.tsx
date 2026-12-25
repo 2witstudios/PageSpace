@@ -6,7 +6,7 @@ import {
   ToolContent,
   ToolHeader,
 } from '@/components/ai/ui/tool';
-import { PageAgentConversationRenderer } from '@/imago/retained/components/ai/page-agents';
+import { PageAgentConversationRenderer } from '@/imago/retained/components/ai/page-agents/PageAgentConversationRenderer';
 import { AssistantEnvironmentRecovery } from './AssistantEnvironmentRecovery';
 import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
 import { EnvironmentChangeCard } from '../environment-change/EnvironmentChangeCard';

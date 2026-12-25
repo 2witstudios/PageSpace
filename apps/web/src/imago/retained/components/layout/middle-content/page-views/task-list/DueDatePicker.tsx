@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { format } from 'date-fns';
 import {
   Popover,
@@ -8,9 +9,15 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
 import { Calendar as CalendarIcon, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+// Loaded when a picker first opens: task rows sit in the chat, which every visit loads. The
+// placeholder is one month's size, so the popover does not jump.
+const Calendar = dynamic(() => import('@/components/ui/calendar').then((module) => module.Calendar), {
+  ssr: false,
+  loading: () => <div className="h-[290px] w-[250px]" aria-busy="true" />,
+});
 
 interface DueDatePickerProps {
   currentDate: string | null;

@@ -20,6 +20,14 @@ describe('resolveCustomRolePermissions', () => {
     });
   });
 
+  it.each([true, false])('gives no access, and no fallback, when the stored entry is only %s', (stored) => {
+    const role = {
+      permissions: JSON.parse(JSON.stringify({ p1: stored })),
+      driveWidePermissions: { canView: true, canEdit: true, canShare: true },
+    };
+    expect(resolveCustomRolePermissions(role, 'p1')).toEqual({ canView: false, canEdit: false, canShare: false });
+  });
+
   it('per-page entry wins over driveWidePermissions when pageId is present', () => {
     const role = {
       permissions: {

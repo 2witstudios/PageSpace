@@ -566,6 +566,7 @@
     "./integrations/oauth/oauth-handler": "./dist/integrations/oauth/oauth-handler.js",
     "./integrations/providers/builtin-providers": "./dist/integrations/providers/builtin-providers.js",
     "./integrations/converter/openapi": "./dist/integrations/converter/openapi.js",
+    "./security/secret-formats": "./dist/security/secret-formats.js",
     "./security/auth-anomaly": "./dist/security/auth-anomaly.js",
     "./security/auth-anomaly-reporter": "./dist/security/auth-anomaly-reporter.js",
     "./security/jti-revocation": "./dist/security/jti-revocation.js",
@@ -610,6 +611,7 @@
     "./auth/token-lookup": "./dist/auth/token-lookup.js",
     "./auth/token-utils": "./dist/auth/token-utils.js",
     "./auth/mcp-token-scopes": "./dist/auth/mcp-token-scopes.js",
+    "./auth/desktop-signin-claim": "./dist/auth/desktop-signin-claim.js",
     "./auth/exchange-codes": "./dist/auth/exchange-codes.js",
     "./auth/invite-token": "./dist/auth/invite-token.js",
     "./auth/passkey-register-handoff": "./dist/auth/passkey-register-handoff.js",
@@ -638,9 +640,11 @@
     "./permissions/file-access": "./dist/permissions/file-access.js",
     "./permissions/permission-mutations": "./dist/permissions/permission-mutations.js",
     "./permissions/revocation-kick": "./dist/permissions/revocation-kick.js",
+    "./permissions/open-rooms": "./dist/permissions/open-rooms.js",
     "./realtime/rooms": "./dist/realtime/rooms.js",
     "./realtime/conversation-event-names": "./dist/realtime/conversation-event-names.js",
     "./realtime/kick-client": "./dist/realtime/kick-client.js",
+    "./realtime/recheck-client": "./dist/realtime/recheck-client.js",
     "./realtime/voice-bridge-contract": "./dist/realtime/voice-bridge-contract.js",
     "./realtime/voice-events": "./dist/realtime/voice-events.js",
     "./permissions/share-link-service": "./dist/permissions/share-link-service.js",
@@ -1635,6 +1639,9 @@
       ],
       "auth/token-utils": [
         "./dist/auth/token-utils.d.ts"
+      ],
+      "auth/desktop-signin-claim": [
+        "./dist/auth/desktop-signin-claim.d.ts"
       ],
       "auth/exchange-codes": [
         "./dist/auth/exchange-codes.d.ts"

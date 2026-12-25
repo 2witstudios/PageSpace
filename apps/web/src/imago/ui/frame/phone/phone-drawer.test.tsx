@@ -16,6 +16,11 @@ vi.mock('@/imago/routing/navigation', () => ({
   useSearchParams: () => new URLSearchParams(navigation.search),
   useRouter: () => ({ push: () => {} }),
 }));
+/** The real link, saying whether its route is fetched ahead. */
+vi.mock('@/imago/routing/link', async (importActual) => {
+  const { default: Link } = await importActual<typeof import('@/imago/routing/link')>();
+  return { default: (props: import('react').ComponentProps<typeof Link>) => h(Link, { ...props, 'data-ahead': String(props.prefetch) } as typeof props) };
+});
 const counts = vi.hoisted(() => ({ badges: { dms: 2, channels: 3, files: 1, tasks: 0, calendar: 0 } as unknown, notifications: 2 }));
 vi.mock('../../messages/use-messages/use-messages', () => ({ useUnreadBadges: () => ({ badges: counts.badges }) }));
 /** What the phone frame has loaded for Recent; its own suite proves the loading. */
@@ -106,6 +111,18 @@ describe('OpenSidebar', () => {
 });
 
 describe('PhoneDrawer', () => {
+  test('which sections it fetches ahead', () => {
+    const root = render();
+    open(root);
+    const ahead = (name: string) => dialog(root)?.querySelector(`a[aria-label^="${name}"]`)?.getAttribute('data-ahead');
+    assert({
+      given: 'the open drawer',
+      should: 'fetch the everyday sections ahead, and Calendar and Console only when tapped',
+      actual: ['Chat', 'Pages', 'Messages', 'Tasks', 'Calendar', 'Console'].map(ahead),
+      expected: ['true', 'true', 'true', 'true', 'false', 'false'],
+    });
+  });
+
   test('shut until Open sidebar, then a modal dialog that takes focus', () => {
     const root = render();
     const before = dialog(root);
@@ -285,6 +302,20 @@ describe('PhoneDrawer', () => {
       should: 'close it each time and put focus back on Open sidebar',
       actual: [escaped, dialog(root), document.activeElement?.hasAttribute('data-phone-drawer-opener')],
       expected: [[null, true], null, true],
+    });
+  });
+
+  test('a press its row swallowed leaves it open', () => {
+    const root = render();
+    open(root);
+    const row = dialog(root)?.querySelector<HTMLElement>('[data-list] a');
+    row?.addEventListener('click', (event) => event.stopPropagation());
+    press(row);
+    assert({
+      given: 'the click that ends a long press, stopped by the row whose menu it opened',
+      should: 'keep the drawer open under that menu',
+      actual: getUiState().resources.phoneDrawerOpen,
+      expected: true,
     });
   });
 

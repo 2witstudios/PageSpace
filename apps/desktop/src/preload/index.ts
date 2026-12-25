@@ -64,6 +64,10 @@ contextBridge.exposeInMainWorld('electron', {
     // Begin a desktop-initiated auth flow (binds the returning
     // pagespace://auth-exchange deep link to this instance — finding L9).
     beginExchange: () => ipcRenderer.invoke('auth:begin-exchange'),
+    // Begin an OAuth flow whose return must carry the forwarded state. Present
+    // only on shells whose openExternal preserves that state, so the renderer
+    // forwards one to the server only when this exists.
+    beginBoundExchange: () => ipcRenderer.invoke('auth:begin-bound-exchange'),
     storeSession: (session: {
       sessionToken: string;
       csrfToken?: string | null;
@@ -161,6 +165,7 @@ export interface ElectronAPI {
       deviceToken?: string | null;
     } | null>;
     beginExchange: () => Promise<string | null>;
+    beginBoundExchange: () => Promise<string | null>;
     storeSession: (session: {
       sessionToken: string;
       csrfToken?: string | null;

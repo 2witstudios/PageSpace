@@ -108,7 +108,7 @@ export async function previewFromActivity(
   action: ActivityAction,
   activity: ActivityLogForRollback,
   resolvedContentSnapshot: string | null,
-  actorId: string,
+  actor: AccessActor,
   options?: { force?: boolean; undoGroupActivityIds?: string[] }
 ): Promise<ActivityActionPreview> {
   const force = options?.force ?? false;
@@ -162,7 +162,7 @@ export async function previewFromActivity(
     return basePreview({ reason: eligibility.reason });
   }
 
-  const blocked = await findBlockedWrite(deps, actorId, activity, { beforeGroup: undoGroupActivityIds.length > 1 });
+  const blocked = await findBlockedWrite(deps, actor, activity, { beforeGroup: undoGroupActivityIds.length > 1 });
   if (blocked) return basePreview({ reason: blocked });
 
   // Get current state and check for conflicts
@@ -602,6 +602,7 @@ export async function previewFromActivity(
           color: currentRole[0].color,
           isDefault: currentRole[0].isDefault,
           permissions: currentRole[0].permissions,
+          driveWidePermissions: currentRole[0].driveWidePermissions,
           position: currentRole[0].position,
         };
       }
@@ -840,5 +841,5 @@ export async function previewActivityAction(
   }
 
   const resolvedContentSnapshot = await resolveActivityContentSnapshot(deps, activity);
-  return previewFromActivity(deps, action, activity, resolvedContentSnapshot, userId, options);
+  return previewFromActivity(deps, action, activity, resolvedContentSnapshot, actor, options);
 }

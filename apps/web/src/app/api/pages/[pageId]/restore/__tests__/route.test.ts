@@ -498,14 +498,14 @@ describe('POST /api/pages/[pageId]/restore', () => {
   });
 
   describe('error handling', () => {
-    it('returns 500 with error message when an Error is thrown', async () => {
+    it('returns 500 with a fixed text when an Error is thrown', async () => {
       mockPagesFindFirst.mockRejectedValueOnce(new Error('Database error'));
 
       const response = await POST(createRequest(), mockParams);
       const body = await response.json();
 
       expect(response.status).toBe(500);
-      expect(body.error).toBe('Database error');
+      expect(body).toEqual({ error: 'Failed to restore page' });
     });
 
     it('returns generic error message for non-Error exceptions', async () => {

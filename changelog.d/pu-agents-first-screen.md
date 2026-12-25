@@ -1,0 +1,1 @@
+- **Imago’s conversations start loading sooner.** The app no longer has to ask which agent the chat is with before it can fetch them.

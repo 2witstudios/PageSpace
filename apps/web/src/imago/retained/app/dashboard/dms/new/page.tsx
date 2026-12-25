@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouteAddress } from "@/imago/ui/frame/drives/use-section-scope";
-import { scopeDriveOf, withDmScope } from "@/imago/ui/frame/drives/section-scope";
+import { scopeDriveOf, withScope } from "@/imago/ui/frame/drives/section-scope";
 import { stageFor } from "@/imago/ui/frame/stage/stage";
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { Button } from '@/components/ui/button';
@@ -65,7 +65,7 @@ export default function NewConversationPage() {
 
       // The conversation page only draws ids in the viewer's list, which has not met this one yet.
       await refresh();
-      router.push(withDmScope(`/dm/${encodeURIComponent(conversation.id)}`, scopeDriveId));
+      router.push(withScope(`/dm/${encodeURIComponent(conversation.id)}`, scopeDriveId));
     } catch (error) {
       toast.error((error as Error).message || 'Failed to start conversation');
       setIsCreating(false);
@@ -157,7 +157,7 @@ export default function NewConversationPage() {
                           className="shrink-0 whitespace-nowrap text-[12.5px] font-medium text-primary"
                           onClick={(event) => {
                             event.stopPropagation();
-                            router.push(withDmScope(`/dm/${encodeURIComponent(conversationId)}`, scopeDriveId));
+                            router.push(withScope(`/dm/${encodeURIComponent(conversationId)}`, scopeDriveId));
                           }}
                         >
                           Open chat
@@ -178,7 +178,7 @@ export default function NewConversationPage() {
               </button>{' '}
               or invite them to a drive.
             </span>
-            <Button variant="outline" onClick={() => router.push(withDmScope('/dm', scopeDriveId))} disabled={isCreating}>
+            <Button variant="outline" onClick={() => router.push(withScope('/dm', scopeDriveId))} disabled={isCreating}>
               Cancel
             </Button>
             <Button onClick={handleStartConversation} disabled={!selected || isCreating}>

@@ -26,6 +26,16 @@ describe('a compact tool call title', () => {
     expect(title('writeFile', { path: 'x', content: 'a\n' }, { success: true, created: false, diff: computeFileDiff('a', 'a\n') }).textContent).not.toContain('No change');
   });
 
+  it.each([
+    ['read_page', { title: 'password=hunter2' }], ['create_page', { name: 'password=hunter2' }], ['rename_page', { currentTitle: 'password=hunter2' }], ['rename_drive', { currentName: 'password=hunter2' }],
+    ['git_clone', { repo: 'https://me:hunter2@x.dev/a' }], ['send_channel_message', { channel: 'token=hunter2', content: 'password=hunter2' }], ['bash', { command: 'TOKEN=hunter2 ls' }], ['web_fetch', { url: 'https://x.dev/?token=hunter2' }],
+  ])('%s hides a secret in its title and summary', (toolName, input) => {
+    const compact = title(toolName, input, { success: true, message: 'password=hunter2' });
+    expect(compact.innerHTML).not.toContain('hunter2');
+    const full = render(<ToolCallRenderer part={part(toolName, input, { success: true })} />).container;
+    expect(full.querySelector('button')?.innerHTML ?? '').not.toContain('hunter2');
+  });
+
   it('trims a long command', () => {
     expect(title('bash', { command: 'x'.repeat(90) }, { success: true, exitCode: 0 }).textContent).toContain(`${'x'.repeat(30)}...`);
   });

@@ -82,11 +82,17 @@ describe('planRoleRestoreOps', () => {
     const currentRoles = [{ roleId: 'r2' }];
     const result = planRoleRestoreOps(backupRoles, currentRoles);
     expect(result.toDelete).toEqual(['r2']);
+    expect(result.toUpdate).toEqual([]);
     expect(result.toInsert).toEqual(backupRoles);
   });
 
+  it('a role in both → only updated', () => {
+    const backupRoles = [{ roleId: 'r1', name: 'Editor' }];
+    expect(planRoleRestoreOps(backupRoles, [{ roleId: 'r1' }])).toEqual({ toDelete: [], toUpdate: backupRoles, toInsert: [] });
+  });
+
   it('both empty → empty result', () => {
-    expect(planRoleRestoreOps([], [])).toEqual({ toDelete: [], toInsert: [] });
+    expect(planRoleRestoreOps([], [])).toEqual({ toDelete: [], toUpdate: [], toInsert: [] });
   });
 });
 
@@ -118,7 +124,7 @@ describe('applyPermRestoreOps', () => {
   it('member userId not found in users table → skipped, no insert, no throw', async () => {
     const permOps = { toDelete: [], toInsert: [] };
     const memberOps = { toDelete: [], toInsert: [{ userId: 'u1', role: 'MEMBER' }] };
-    const roleOps = { toDelete: [], toInsert: [] };
+    const roleOps = { toDelete: [], toUpdate: [], toInsert: [] };
     const tx = makeTx(false);
 
     const result = await applyPermRestoreOps(permOps, memberOps, roleOps, driveId, tx as never);
@@ -129,7 +135,7 @@ describe('applyPermRestoreOps', () => {
   it('all members valid → skippedMembers is empty', async () => {
     const permOps = { toDelete: [], toInsert: [] };
     const memberOps = { toDelete: [], toInsert: [{ userId: 'u1', role: 'MEMBER' }] };
-    const roleOps = { toDelete: [], toInsert: [] };
+    const roleOps = { toDelete: [], toUpdate: [], toInsert: [] };
     const tx = makeTx(true);
 
     const result = await applyPermRestoreOps(permOps, memberOps, roleOps, driveId, tx as never);
@@ -140,7 +146,7 @@ describe('applyPermRestoreOps', () => {
   it('roles inserted correctly → tx.insert called for each backup role', async () => {
     const permOps = { toDelete: [], toInsert: [] };
     const memberOps = { toDelete: [], toInsert: [] };
-    const roleOps = { toDelete: [], toInsert: [{ roleId: 'r1', name: 'Admin' }, { roleId: 'r2', name: 'Editor' }] };
+    const roleOps = { toDelete: [], toUpdate: [], toInsert: [{ roleId: 'r1', name: 'Admin' }, { roleId: 'r2', name: 'Editor' }] };
     const tx = makeTx(true);
 
     await applyPermRestoreOps(permOps, memberOps, roleOps, driveId, tx as never);
@@ -153,7 +159,7 @@ describe('applyPermRestoreOps', () => {
       toInsert: [{ pageId: 'page-a', userId: 'u1', canView: true, canEdit: false, canShare: false, canDelete: false }],
     };
     const memberOps = { toDelete: [], toInsert: [] };
-    const roleOps = { toDelete: [], toInsert: [] };
+    const roleOps = { toDelete: [], toUpdate: [], toInsert: [] };
     const tx = makeTx(true);
 
     await applyPermRestoreOps(permOps, memberOps, roleOps, driveId, tx as never);
@@ -164,7 +170,7 @@ describe('applyPermRestoreOps', () => {
   it('roles are inserted before members (FK ordering for customRoleId)', async () => {
     const permOps = { toDelete: [], toInsert: [] };
     const memberOps = { toDelete: [], toInsert: [{ userId: 'u1', role: 'MEMBER' }] };
-    const roleOps = { toDelete: [], toInsert: [{ roleId: 'r1', name: 'Admin' }] };
+    const roleOps = { toDelete: [], toUpdate: [], toInsert: [{ roleId: 'r1', name: 'Admin' }] };
     const tx = makeTx(true);
 
     await applyPermRestoreOps(permOps, memberOps, roleOps, driveId, tx as never);
@@ -190,7 +196,7 @@ describe('applyPermRestoreOps', () => {
       }],
     };
     const memberOps = { toDelete: [], toInsert: [] };
-    const roleOps = { toDelete: [], toInsert: [] };
+    const roleOps = { toDelete: [], toUpdate: [], toInsert: [] };
     const tx = makeTx(true);
 
     await applyPermRestoreOps(permOps, memberOps, roleOps, driveId, tx as never);

@@ -156,6 +156,17 @@ describe('movedAddress', () => {
     expect(movedAddress(classic)).toBeNull();
   });
 
+  it.each([
+    ['/dashboard/tasks', '?driveId=drive1', '/d/drive1/tasks'],
+    ['/dashboard/tasks', '?driveId=drive1&priority=high', '/d/drive1/tasks?priority=high'],
+    ['/dashboard/channels', '?driveId=drive1&c=conv1', '/d/drive1/messages'],
+    ['/dashboard/tasks', '?driveId=..%2Fadmin', '/account/tasks?driveId=..%2Fadmin'],
+    ['/dashboard/tasks', '?priority=high', '/account/tasks?priority=high'],
+    ['/dashboard/calendar', '?driveId=drive1', '/account/calendar?driveId=drive1'],
+  ])('given %s%s, an old bookmark of one drive\'s section or not, should open %s', (path, search, imago) => {
+    expect(movedAddress(path, search)).toBe(imago);
+  });
+
   it('given the create-organization link, should open Imago\'s organizations', () => {
     expect(movedAddress('/settings', '?createOrg=1')).toBe('/account/organizations?createOrg=1');
   });
@@ -181,7 +192,9 @@ describe('movedAddress', () => {
   it.each([
     ['/dashboard', '?c=conv1', '/c/conv1'],
     ['/dashboard/', '?c=conv1&agent=a1', '/c/conv1'],
-    ['/dashboard', '?c=conv1&messageId=m1', '/c/conv1'],
+    ['/dashboard', '?c=conv1&messageId=m1', '/c/conv1?messageId=m1'],
+    ['/dashboard/drive1', '?c=conv1&messageId=m1&auth=success', '/c/conv1?drive=drive1&messageId=m1&auth=success'],
+    ['/dashboard', '?c=conv1&messageId=a%26b', '/c/conv1'],
     ['/dashboard/drive1', '?c=conv1&welcome=true', '/c/conv1?drive=drive1'],
     ['/dashboard/drive1', '?c=conv1&auth=success', '/c/conv1?drive=drive1&auth=success'],
     ['/dashboard', '?c=conv1&auth=success', '/c/conv1?auth=success'],
@@ -233,6 +246,11 @@ describe('movedAddress never answers with an address that moves again, or anothe
     const [path, query] = (moved ?? '').split(/\?(.*)/s);
     expect(path).not.toContain('//');
     expect(movedAddress(path, query)).toBeNull();
+  });
+
+  it('given an old section with its drive in the query, should land once', () => {
+    expect(movedAddress('/dashboard/tasks', '?driveId=drive1&next=//evil.example')).toBe('/d/drive1/tasks?next=%2F%2Fevil.example');
+    expect(movedAddress('/d/drive1/tasks', '?next=%2F%2Fevil.example')).toBeNull();
   });
 });
 

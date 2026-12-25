@@ -3,6 +3,7 @@
 import Link from '@/imago/retained-adapters/link';
 import { useEffect, useState } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
+import { chooseDrive } from '@/imago/ui/frame/drives/section-scope';
 import { Folder, Loader2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -87,7 +88,7 @@ function DirectoryRowAction({ drive, onAsk }: { drive: OrgDriveDirectoryEntry; o
     case 'open':
       return (
         <Button variant="ghost" size="sm" asChild>
-          <Link href={`/dashboard/${drive.id}`}>Open</Link>
+          <Link href={chooseDrive(`/dashboard/${drive.id}`, drive.id)}>Open</Link>
         </Button>
       );
     case 'request':
