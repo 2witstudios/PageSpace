@@ -19,7 +19,8 @@ import type { DriveAccessScope } from '@pagespace/lib/permissions/org-lapse-guar
 import { guardOpenRoleFloor } from '@pagespace/lib/organizations/open-role-floor';
 import { AGENT_CONFIG_ROLLBACK_FIELDS } from './operations';
 import { isRollingBackRollback } from './target-values';
-import { ACTIVITY_NOT_FOUND, getPermittedActivity } from './permitted-activity';
+import { ACTIVITY_NOT_FOUND } from './activity-not-found';
+import { getPermittedActivity } from './permitted-activity';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import { previewFromActivity, previewActivityAction } from './preview';
 import {

@@ -4,6 +4,12 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+// Which rows a person may read has its own integration test (activity-access); here it leaves nothing out.
+vi.mock('@/lib/activities/activity-access', () => ({
+  activityAccess: vi.fn(async () => ({ rows: undefined, rowsById: undefined })),
+  ACTIVITY_FEED_COLUMNS: {},
+  toFeedEntry: (row: object) => row,
+}));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: unknown) => result && typeof result === 'object' && 'error' in result),
