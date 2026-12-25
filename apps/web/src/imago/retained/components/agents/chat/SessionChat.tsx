@@ -391,8 +391,9 @@ export function SessionChatView({
             <ConversationScrollButton className={floats ? 'bottom-[calc(var(--composer-clear)+0.5rem)] z-20' : 'bottom-6 z-10'} />
           </Conversation>
         )}
+        {/* The fade blends in sRGB: in oklab, Tailwind's default, Safari greys a fade to transparent. */}
         {floats && (
-          <div ref={composerRef} data-testid="session-chat-composer" data-clears-home-indicator="" className={cn('pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background from-50% to-transparent px-3 pt-6', composerFootClass)}>
+          <div ref={composerRef} data-testid="session-chat-composer" data-clears-home-indicator="" className={cn('pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-linear-to-t/srgb from-background from-50% to-transparent px-3 pt-6', composerFootClass)}>
             <div className={cn('pointer-events-auto space-y-1.5', column)}>{composer}</div>
           </div>
         )}
