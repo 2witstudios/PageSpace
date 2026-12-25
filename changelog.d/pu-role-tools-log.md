@@ -1,3 +1,3 @@
 - Role changes made by an AI or in the share dialog now appear in the drive's activity as role changes and can be undone.
 - Before you undo a role change, you are told when another role stops being the default, or when the drive is left without a default role.
-- A page you untick in the role editor now stays switched off for that role after you save.
+- The role editor now says when a page follows what every member may do, or what the role may do in the whole drive.
