@@ -22,6 +22,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 import { notOnImagoPage, onImagoPage } from '@/lib/ai/core/imago-chat-access';
 import { writtenByPerson } from '@/lib/ai/core/person-written';
+import { notBeforeMove } from '@pagespace/lib/agents/conversation-moves';
 import { memberDrivesReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { reserveMemoryCall, type MemoryGateRefusal } from './memory-credit';
 import { z } from 'zod';
@@ -256,7 +257,7 @@ async function gatherRecentConversations(
 
   // Page agent conversations via drive membership. A chat with Imago is on a page too, but Imago reads every drive
   // the person can open, so its chats follow the global rule above: read only when every org allows the model, and
-  // counted as belonging to no drive.
+  // counted as belonging to no drive. A chat that was moved here is read from its move on.
   if (driveIds.length > 0) {
     const pageMessages = await db
       .select({
@@ -277,7 +278,8 @@ async function gatherRecentConversations(
           writtenByPerson(),
           eq(messages.isActive, true),
           inArray(pages.driveId, driveIds),
-          gte(messages.createdAt, lookbackDate)
+          gte(messages.createdAt, lookbackDate),
+          notBeforeMove(messages.conversationId, messages.createdAt)
         )
       )
       .orderBy(desc(messages.createdAt), desc(messages.id))

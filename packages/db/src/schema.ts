@@ -54,6 +54,7 @@ export * from './schema/commands';
 export * from './schema/callable-tools';
 export * from './schema/content-tags';
 export * from './schema/ai-compaction';
+export * from './schema/conversation-moves';
 export * from './schema/custom-domains';
 export * from './schema/incidents';
 export * from './schema/data-subject-requests';
@@ -140,6 +141,7 @@ import * as commands from './schema/commands';
 import * as callableToolsSchema from './schema/callable-tools';
 import * as contentTags from './schema/content-tags';
 import * as aiCompaction from './schema/ai-compaction';
+import * as conversationMoves from './schema/conversation-moves';
 import * as customDomains from './schema/custom-domains';
 import * as incidents from './schema/incidents';
 import * as dataSubjectRequests from './schema/data-subject-requests';
@@ -227,6 +229,7 @@ export const schema = {
   ...callableToolsSchema,
   ...contentTags,
   ...aiCompaction,
+  ...conversationMoves,
   ...customDomains,
   ...incidents,
   ...dataSubjectRequests,

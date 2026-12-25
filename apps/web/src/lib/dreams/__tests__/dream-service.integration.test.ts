@@ -15,6 +15,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
+import { conversationMoves } from '@pagespace/db/schema/conversation-moves';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
@@ -801,6 +802,41 @@ describe('gatherDreamInputs', () => {
     expect(inputs.conversationsText).toContain('Summary of earlier messages: Earlier you agreed the roadmap owner is Sam.');
     expect(inputs.conversationsText).toContain('move the launch review to Friday');
     expect(inputs.conversationsText).not.toContain('salaries');
+  });
+
+  it('reads a moved chat only from its move on, without the summary of what came before', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    const moved = await talk(agent.id, user.id, new Date(Date.now() - 6 * HOUR));
+    await db.execute(
+      sql`INSERT INTO conversation_compactions (conversation_id, source, page_id, summary, compacted_up_to_created_at)
+        VALUES (${moved}, 'page', ${agent.id}, 'Earlier you agreed the roadmap owner is Sam.', ${new Date(Date.now() - HOUR)})`,
+    );
+    const gather = () => gatherDreamInputs({
+      agent: { id: agent.id, title: agent.title, driveId: drive.id, userScopedAccess: false, builtinOwnerId: null },
+      ownerId: user.id,
+      since: new Date(Date.now() - 24 * HOUR),
+      model: { provider: 'anthropic', modelId: 'anthropic/claude-sonnet-5' },
+    });
+    const lastActivity = async () => (await loadDreamCandidates()).find((c) => c.agentPageId === agent.id)?.lastAgentActivityAt ?? null;
+    expect(await gather()).toMatchObject({ conversationCount: 1 });
+    expect(await lastActivity()).not.toBeNull();
+
+    await db.insert(conversationMoves).values({
+      conversationId: moved, userId: user.id, targetPageId: agent.id, previousIsShared: false, runId: 'run',
+      movedAt: new Date(Date.now() - 4 * HOUR),
+    });
+    expect(await gather()).toMatchObject({ conversationCount: 0, conversationsText: '' });
+    expect(await lastActivity()).toBeNull();
+
+    const at = new Date(Date.now() - 2 * HOUR);
+    await factories.createChatMessage(agent.id, { conversationId: moved, userId: user.id, role: 'user', content: 'Book the room for Monday.', createdAt: at });
+    const since = await gather();
+    expect(since).toMatchObject({ conversationCount: 1, messageCount: 1 });
+    expect(since.conversationsText).toContain('Book the room for Monday.');
+    expect(since.conversationsText).not.toContain('Summary of earlier messages');
+    expect((await lastActivity())?.getTime()).toBe(at.getTime());
   });
 
   it('for Imago, leaves out activity in the drives the owner keeps Imago out of', async () => {

@@ -11,6 +11,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
+import { conversationMoves } from '@pagespace/db/schema/conversation-moves';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives } from '@pagespace/db/schema/core';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
@@ -46,7 +47,7 @@ let imagoPageId: string;
 let plainPageId: string;
 
 /** A chat of three questions and three replies: discovery needs at least three messages to run. */
-async function chat(pageId: string | null, name: string): Promise<void> {
+async function chat(pageId: string | null, name: string): Promise<string> {
   const conversationId = createId();
   await db.insert(conversations).values({ id: conversationId, userId, type: pageId ? 'page' : 'global', contextId: pageId });
   for (let i = 0; i < 3; i++) {
@@ -56,6 +57,7 @@ async function chat(pageId: string | null, name: string): Promise<void> {
       { id: createId(), conversationId, userId, role: 'assistant', content: `replied-${name}` },
     ]);
   }
+  return conversationId;
 }
 
 async function discover(): Promise<{ read: string; keyOrgIds: string[]; orgIds: string[] }> {
@@ -191,5 +193,23 @@ describe('runDiscoveryPasses (integration)', () => {
     stand.createAIProvider.mockClear();
     await chat(imagoPageId, 'imago');
     expect(await discover()).toMatchObject({ keyOrgIds: [orgId], orgIds: [] });
+  });
+
+  it('should read a moved chat only from its move on, and every other chat whole', async () => {
+    await allowOnly(null);
+    const moved = await chat(imagoPageId, 'moved');
+    await chat(imagoPageId, 'imago');
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
+    await db.update(messages).set({ createdAt: hoursAgo(5) }).where(eq(messages.conversationId, moved));
+    await db.insert(conversationMoves).values({
+      conversationId: moved, userId, targetPageId: imagoPageId, previousIsShared: false, runId: 'run', movedAt: hoursAgo(3),
+    });
+    await db.insert(messages).values({ id: createId(), conversationId: moved, userId, role: 'user', content: 'asked-since', createdAt: hoursAgo(1) });
+
+    const { read } = await discover();
+
+    expect(read).toContain('asked-since');
+    expect(read).toContain('asked-imago');
+    expect(read).not.toContain('asked-moved');
   });
 });

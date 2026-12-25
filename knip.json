@@ -133,6 +133,7 @@
         "src/schema/calendar.ts",
         "src/schema/chat.ts",
         "src/schema/commands.ts",
+        "src/schema/conversation-moves.ts",
         "src/schema/content-tags.ts",
         "src/schema/contact.ts",
         "src/schema/content-safety.ts",

@@ -39,6 +39,11 @@ import {
   type ScopedOrgWalletTable,
   type WalletRef,
 } from './lib/org-wallet-selection';
+import {
+  homeImagoPagesQuery,
+  imagoPointerSelectionWhere,
+  pageSelectionWhere,
+} from './lib/imago-page-selection';
 
 async function queryIds(
   db: DbClient,
@@ -268,6 +273,13 @@ export async function validateData(
   const pageIds = (pageRows.rows as Record<string, unknown>[]).map((r) => r.id as string);
   const pageIn = toSqlInList(pageIds);
 
+  // The Imago pages carried out of a Home drive, by the exporter's own rule (./lib/imago-page-selection.ts). `driveIn`
+  // and `pageIn` stay the member drives and their pages, as in the exporter.
+  const homeImagoPages = (await sourceDb.execute(sql.raw(homeImagoPagesQuery(userIn)))).rows as { id: string; driveId: string }[];
+  const carriedDriveIds = [...new Set([...driveIds, ...homeImagoPages.map((p) => p.driveId)])];
+  const carriedDriveIn = toSqlInList(carriedDriveIds);
+  const carriedPageIds = [...new Set([...pageIds, ...homeImagoPages.map((p) => p.id)])];
+
   // Get channel message IDs for reaction validation
   const channelMsgRows = await sourceDb.execute(
     sql.raw(`SELECT id FROM channel_messages WHERE "pageId" IN (${pageIn})`),
@@ -332,11 +344,11 @@ export async function validateData(
     ),
   )).rows as unknown as WalletRef[];
   const orgWalletScope: OrgWalletScope = {
-    driveIn,
+    driveIn: carriedDriveIn,
     allUserIn: exportedUserIn,
     orgIn: toSqlInList(orgRows.map((o) => o.id)),
     migratingOrgIn,
-    walletIn: toSqlInList(keptWalletIds(walletCandidates, { driveIds: new Set(driveIds), pageIds: new Set(pageIds) })),
+    walletIn: toSqlInList(keptWalletIds(walletCandidates, { driveIds: new Set(carriedDriveIds), pageIds: new Set(carriedPageIds) })),
   };
   const scoped = (table: ScopedOrgWalletTable, idExpr = 'id') =>
     sql.raw(`SELECT ${idExpr} AS id FROM ${table} WHERE ${orgWalletSelectionWhere(table, orgWalletScope)}`);
@@ -379,10 +391,13 @@ export async function validateData(
     // records for `agent_workspaces`.
     users: sql.raw(`SELECT id FROM users WHERE id IN (${exportedUserIn})`),
     user_profiles: sql.raw(`SELECT "userId" AS id FROM user_profiles WHERE "userId" IN (${userIn})`),
-    drives: sql.raw(`SELECT id FROM drives WHERE id IN (${driveIn})`),
+    drives: sql.raw(`SELECT id FROM drives WHERE id IN (${carriedDriveIn})`),
     drive_roles: sql.raw(`SELECT id FROM drive_roles WHERE "driveId" IN (${driveIn})`),
     drive_members: sql.raw(`SELECT id FROM drive_members WHERE "driveId" IN (${driveIn}) AND "userId" IN (${userIn})`),
-    pages: sql.raw(`SELECT id FROM pages WHERE "driveId" IN (${driveIn})`),
+    pages: sql.raw(`SELECT id FROM pages WHERE ${pageSelectionWhere(driveIn, toSqlInList(homeImagoPages.map((p) => p.id)))}`),
+    user_builtin_agents: sql.raw(
+      `SELECT id FROM user_builtin_agents WHERE ${imagoPointerSelectionWhere(userIn, toSqlInList(carriedPageIds))}`,
+    ),
     // Mirrors the exporter's tag rules exactly (tenant-export.ts): the
     // VOCABULARY travels by drive, whether or not anything still references an
     // entry; the ASSIGNMENTS are taken by page, then narrowed to those whose
@@ -423,6 +438,9 @@ export async function validateData(
     // these three can no longer disagree about what the bundle contains.
     conversations: sql.raw(
       `SELECT id FROM conversations WHERE ${conversationSelectionWhere(userIn, pageIn)}`,
+    ),
+    conversation_moves: sql.raw(
+      `SELECT "conversationId" AS id FROM conversation_moves WHERE "conversationId" IN (${convoIn})`,
     ),
     messages: sql.raw(
       `SELECT id FROM messages WHERE "conversationId" IN (${convoIn})`

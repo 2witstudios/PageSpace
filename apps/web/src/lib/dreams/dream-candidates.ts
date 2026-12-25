@@ -12,6 +12,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { messages } from '@pagespace/db/schema/conversations';
+import { notBeforeMove } from '@pagespace/lib/agents/conversation-moves';
 import { isMemoryAvailable } from '@pagespace/lib/billing/automation-preferences';
 import { resolvePersonalCapabilityTier } from '@pagespace/lib/billing/deployment-capability';
 import type { DreamCandidate } from './dream-schedule';
@@ -37,12 +38,13 @@ const lastSucceededDreamStartedAt = sql<Date | null>`(
   WHERE ad."agentPageId" = "pages"."id" AND ad."status" = 'succeeded'
 )`.mapWith(agentDreams.startedAt);
 
-/** The owner's newest message to the agent: a person talking to it, not its own replies. */
+/** The owner's newest message to the agent: a person talking to it, not its own replies, nor what a moved chat brought along. */
 const lastAgentActivityAt = sql<Date | null>`(
   SELECT max(m."createdAt") FROM "messages" m
   INNER JOIN "conversations" c ON c."id" = m."conversationId"
   WHERE c."type" = 'page' AND c."contextId" = "pages"."id" AND c."userId" = "drives"."ownerId"
     AND c."isActive" = true AND m."isActive" = true AND m."role" = 'user'
+    AND ${notBeforeMove(sql`c."id"`, sql`m."createdAt"`)}
 )`.mapWith(messages.createdAt);
 
 

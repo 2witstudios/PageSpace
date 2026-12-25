@@ -22,7 +22,9 @@
  *     which for an agent with its owner's reach also counts every org the owner is in.
  *
  * Conversations are read summary-first: a compacted conversation contributes
- * its `conversation_compactions.summary` and only the messages after it.
+ * its `conversation_compactions.summary` and only the messages after it. A chat
+ * that was moved to the agent contributes only what was written since, so not
+ * its summary, which covers what came before.
  */
 
 import { db } from '@pagespace/db/db';
@@ -33,6 +35,7 @@ import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
+import { neverMoved, notBeforeMove } from '@pagespace/lib/agents/conversation-moves';
 import { findPagesMadeAsImago } from '@pagespace/lib/agents/imago-page-origin';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
@@ -117,7 +120,7 @@ async function gatherConversations(agent: DreamAgent, ownerId: string, since: Da
       eq(conversations.isActive, true),
       // On the messages themselves, not the denormalized lastMessageAt, which older rows may lack.
       // Qualified by hand: drizzle drops the table name from an interpolated column in a single-table select.
-      sql`EXISTS (SELECT 1 FROM "messages" nm WHERE nm."conversationId" = "conversations"."id" AND nm."isActive" = true AND nm."createdAt" > ${since})`,
+      sql`EXISTS (SELECT 1 FROM "messages" nm WHERE nm."conversationId" = "conversations"."id" AND nm."isActive" = true AND nm."createdAt" > ${since} AND ${notBeforeMove(sql`nm."conversationId"`, sql`nm."createdAt"`)})`,
     ))
     .orderBy(sql`${conversations.lastMessageAt} DESC NULLS LAST`)
     .limit(MAX_CONVERSATIONS);
@@ -133,6 +136,7 @@ async function gatherConversations(agent: DreamAgent, ownerId: string, since: Da
     .where(and(
       inArray(conversationCompactions.conversationId, recent.map((c) => c.id)),
       eq(conversationCompactions.source, 'page'),
+      neverMoved(conversationCompactions.conversationId),
     ));
   const compactionOf = new Map(compactions.map((row) => [row.conversationId, row]));
 
@@ -155,6 +159,7 @@ async function gatherConversations(agent: DreamAgent, ownerId: string, since: Da
         ne(messages.status, 'streaming'),
         inArray(messages.role, ['user', 'assistant']),
         gt(messages.createdAt, after),
+        notBeforeMove(messages.conversationId, messages.createdAt),
       ))
       .orderBy(desc(messages.createdAt))
       .limit(Math.min(MAX_MESSAGES_PER_CONVERSATION, MAX_MESSAGES - messageCount));

@@ -99,7 +99,8 @@ export function conversationSelectionWhere(userInList: string, pageInList: strin
  * behind has no drive to live in on the other side, so it stays behind too and
  * its threads travel as plain history. That covers every global-assistant
  * session, because a bundle's drives come from `drive_members` and a Home drive
- * has no member row.
+ * has no member row. (A Home drive that travels for its Imago page brings no
+ * session either: `driveInList` is the member drives.)
  *
  * "Holding" is a NODE, not a column. This read `conversations."workspaceId" IS
  * NOT NULL` until that column was dropped; a thread is in a workspace exactly

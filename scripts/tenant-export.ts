@@ -53,6 +53,11 @@ import {
   type ScopedOrgWalletTable,
   type WalletRef,
 } from './lib/org-wallet-selection';
+import {
+  homeImagoPagesQuery,
+  imagoPointerSelectionWhere,
+  pageSelectionWhere,
+} from './lib/imago-page-selection';
 
 // ─── Column definitions per table ──────────────────────────────
 // The per-table column lists live in ./lib/tenant-export-columns.ts, and are
@@ -199,6 +204,9 @@ class AgentUsersNotExportableError extends Error {
  *  - `organizations`: a slug already taken in the destination would otherwise
  *    skip the org, and every org drive would then fail on its FK with a message
  *    that names the drive rather than the slug.
+ *  - `user_builtin_agents`: a destination that already has an Imago pointer for
+ *    the person would otherwise keep it, and leave the carried page and its
+ *    chats on a page nothing names.
  *  - every org and wallet table: a secondary unique key already taken in the
  *    destination (an org slug, a root wallet, a funding leg's `sourceRef`, a
  *    Stripe subscription id, a verified domain, an invitation token hash, a
@@ -209,6 +217,7 @@ class AgentUsersNotExportableError extends Error {
 export const CONFLICT_TARGETS: Partial<Record<ExportTableName, readonly string[]>> = {
   agent_workspace_nodes: ['rootId', 'id'],
   organizations: ['id'],
+  user_builtin_agents: ['id'],
   org_members: ['id'],
   org_invitations: ['id'],
   org_subscriptions: ['id'],
@@ -274,6 +283,13 @@ export async function exportData(
   const driveIn = toSqlInList(driveIds);
   const userIn = toSqlInList(userIds);
 
+  // The requested users' Imago pages that hold chats of theirs, and the Home drives those are in
+  // (./lib/imago-page-selection.ts). `driveIn` and `pageIn` stay the member drives and their pages: only the
+  // Imago page itself comes out of a Home drive.
+  const homeImagoPages = await queryRows(db, sql.raw(homeImagoPagesQuery(userIn)));
+  const carriedDriveIds = [...new Set([...driveIds, ...homeImagoPages.map((p) => p.driveId as string)])];
+  const carriedDriveIn = toSqlInList(carriedDriveIds);
+
   // 2. Query all data
   const usersData = await queryRows(db, sql.raw(
     `SELECT * FROM users WHERE id IN (${userIn})`,
@@ -284,7 +300,7 @@ export async function exportData(
   ));
 
   const drivesData = await queryRows(db, sql.raw(
-    `SELECT * FROM drives WHERE id IN (${driveIn})`,
+    `SELECT * FROM drives WHERE id IN (${carriedDriveIn})`,
   ));
 
   // The orgs the bundle carries (Spec X-3): every org a carried drive names —
@@ -304,10 +320,15 @@ export async function exportData(
   nullifyOrphanedUserRefs(driveMembersData, userIdSet, 'invitedBy');
 
   const pagesData = await queryRows(db, sql.raw(
-    `SELECT * FROM pages WHERE "driveId" IN (${driveIn})`,
+    `SELECT * FROM pages WHERE ${pageSelectionWhere(driveIn, toSqlInList(homeImagoPages.map((p) => p.id as string)))}`,
   ));
   const pageIdSet = new Set(pagesData.map((r) => r.id as string));
-  const pageIn = toSqlInList(pageIdSet);
+  const memberDriveIdSet = new Set(driveIds);
+  const pageIn = toSqlInList(pagesData.filter((p) => memberDriveIdSet.has(p.driveId as string)).map((p) => p.id as string));
+
+  const builtinAgentsData = await queryRows(db, sql.raw(
+    `SELECT * FROM user_builtin_agents WHERE ${imagoPointerSelectionWhere(userIn, toSqlInList(pageIdSet))}`,
+  ));
 
   // Null out parentId / originalParentId if they point outside exported pages
   nullifyOrphanedPageRefs(pagesData, pageIdSet, 'parentId', 'originalParentId');
@@ -347,6 +368,10 @@ export async function exportData(
     `SELECT * FROM conversations WHERE ${conversationSelectionWhere(userIn, pageIn)}`,
   ));
   const conversationIds = conversationsData.map((r) => r.id as string);
+  // Its owner is the conversation's, who is in the bundle.
+  const conversationMovesData = await queryRows(db, sql.raw(
+    `SELECT * FROM conversation_moves WHERE "conversationId" IN (${toSqlInList(conversationIds)})`,
+  ));
 
   // For channel messages from non-exported users, we need to include those user records
   const referencedUserIds = new Set(userIds);
@@ -628,10 +653,10 @@ export async function exportData(
       subjectId: w.subjectId as string | null,
       parentWalletId: w.parentWalletId as string | null,
     })),
-    { driveIds: new Set(driveIds), pageIds: pageIdSet },
+    { driveIds: new Set(carriedDriveIds), pageIds: pageIdSet },
   ));
   const orgWalletScope: OrgWalletScope = {
-    driveIn,
+    driveIn: carriedDriveIn,
     allUserIn,
     orgIn: toSqlInList(orgIdSet),
     migratingOrgIn,
@@ -671,6 +696,7 @@ export async function exportData(
   const automationSkipNoticesData = await scopedRows('automation_skip_notices', '"driveId"');
   // SPEND-3's choice travels with a carried wallet and clears otherwise.
   nullifyOrphanedRefs(conversationsData, walletIdSet, 'chosenWalletId');
+  nullifyOrphanedRefs(conversationMovesData, walletIdSet, 'previousChosenWalletId');
 
   // 3. Build SQL — one INSERT per table, in TABLE_IMPORT_ORDER, which is FK
   // order (tenant-export-columns.test.ts derives that from the schema).
@@ -682,11 +708,13 @@ export async function exportData(
     drive_roles: driveRolesData,
     drive_members: driveMembersData,
     pages: pagesData,
+    user_builtin_agents: builtinAgentsData,
     tags: tagsData,
     agent_workspaces: agentSessionsData,
     agent_workspace_shells: agentShellsData,
     agent_workspace_nodes: workspaceNodesData,
     conversations: conversationsData,
+    conversation_moves: conversationMovesData,
     messages: messagesData,
     channel_messages: channelMessagesData,
     channel_message_reactions: channelReactionsData,

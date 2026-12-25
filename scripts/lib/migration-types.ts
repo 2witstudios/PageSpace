@@ -103,6 +103,9 @@ export const TABLE_IMPORT_ORDER = [
   'drive_roles',
   'drive_members',
   'pages',
+  // Which page is a person's Imago: `pageId` FKs `pages`. Only for an Imago page the
+  // bundle carries (./imago-page-selection.ts).
+  'user_builtin_agents',
   // Before `channel_messages`: a message's `fileId` FKs `files`.
   'files',
   'file_pages',
@@ -122,6 +125,8 @@ export const TABLE_IMPORT_ORDER = [
   'agent_workspace_nodes',
   // `messages.conversationId` is a real (non-deferrable) FK onto it.
   'conversations',
+  // The record of a moved chat; its key FKs the chat.
+  'conversation_moves',
   'messages',
   'channel_messages',
   'channel_message_reactions',

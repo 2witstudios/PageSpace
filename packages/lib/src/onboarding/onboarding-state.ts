@@ -4,6 +4,7 @@ import { users } from '@pagespace/db/schema/auth'
 import { conversations } from '@pagespace/db/schema/conversations'
 import { pages } from '@pagespace/db/schema/core'
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents'
+import { neverMoved } from '../agents/conversation-moves'
 
 /**
  * First-run onboarding state: started (which conversation is the person's first,
@@ -44,7 +45,8 @@ type Executor = Pick<typeof db, 'select'>
 /**
  * Whether `conversationId` is a live conversation this person owns with their own
  * Imago. The one rule for what may be a first conversation, and for whether a
- * recorded one still counts (it stops when it is deleted, or Imago's page is).
+ * recorded one still counts (it stops when it is deleted, or Imago's page is). An older
+ * chat that was moved to Imago is not one.
  */
 async function isOwnImagoConversation(executor: Executor, userId: string, conversationId: string): Promise<boolean> {
   const [row] = await executor
@@ -60,6 +62,7 @@ async function isOwnImagoConversation(executor: Executor, userId: string, conver
       eq(userBuiltinAgents.userId, userId),
       eq(userBuiltinAgents.key, 'imago'),
       eq(pages.isTrashed, false),
+      neverMoved(conversations.id),
     ))
     .limit(1)
   return row !== undefined

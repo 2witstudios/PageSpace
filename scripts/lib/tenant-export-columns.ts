@@ -184,6 +184,13 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
     },
   },
 
+  // Carried only for an Imago page the bundle carries (./imago-page-selection.ts).
+  // `toolsVersion` travels: it is what keeps a tool the owner removed from being
+  // added to the page again.
+  user_builtin_agents: {
+    columns: ['id', 'userId', 'key', 'pageId', 'toolsVersion', 'createdAt', 'updatedAt'],
+  },
+
   // The drive-scoped tag VOCABULARY (reclaimed from the never-written 0000
   // table). `normalizedKey` is carried rather than recomputed on import: it is
   // what `UNIQUE (driveId, normalizedKey)` is taken on, and recomputing it in
@@ -306,6 +313,21 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
     // were pinned here while they still existed; migration 0256 dropped them,
     // and membership travels as a chat-bound node in `agent_workspace_nodes`,
     // which IS carried. There is no second answer left to exclude.
+  },
+
+  // Travels with its chat: `movedAt` is what tells memory and dreams which of the
+  // chat's messages are new. The exporter nulls `previousChosenWalletId` when that
+  // wallet stays behind, as it does `conversations.chosenWalletId`.
+  conversation_moves: {
+    columns: [
+      'conversationId', 'userId', 'targetPageId', 'previousContextId', 'previousIsShared',
+      'previousChosenWalletId', 'runId', 'movedAt',
+    ],
+    excluded: {
+      previousSummary: 'Says which stored summary the chat had. Summaries stay behind (`conversation_compactions`, below), so in the tenant the default, `none`, is the true answer.',
+      wakeupIds: 'Names `agent_wakeups` rows, which the bundle does not carry; empty, the default, is the true answer in the tenant.',
+      deliveryIds: 'Names `agent_message_deliveries` rows, which the bundle does not carry; empty, the default, is the true answer in the tenant.',
+    },
   },
 
   messages: {
