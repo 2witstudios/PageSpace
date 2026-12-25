@@ -134,8 +134,8 @@ describe('buildNativeExportFiles', () => {
 });
 
 describe('export schema version (agent identity additions)', () => {
-  it('given profile.accountType and agent-identity.json were added, should be bumped past 1.3.0 to 1.4.0', () => {
-    expect(EXPORT_SCHEMA_VERSION).toBe('1.4.0');
+  it('given task list titles and notification messages can be null, should be bumped past 1.4.0 to 1.5.0', () => {
+    expect(EXPORT_SCHEMA_VERSION).toBe('1.5.0');
   });
 
   it('given an agent export, should ship agent-identity.json and carry accountType agent in the portable Person', () => {

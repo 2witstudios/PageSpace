@@ -83,7 +83,7 @@ const LEDGER = new Map<string, Entry>([
   }],
   ['packages/lib/src/compliance/export/gdpr-export.ts', {
     reads: 1, decision: 'excludes',
-    reason: "A guest drive is not one of the subject's drives: every listed drive has ALL its pages exported.",
+    reason: "A guest drive is not one of the subject's drives: a listed drive has the pages the subject can open exported, and a guest is no member.",
   }],
   // ── the org-wallets resolver layer (the one role map) ─────────────────────
   ['packages/lib/src/permissions/org-drive-membership.ts', {
