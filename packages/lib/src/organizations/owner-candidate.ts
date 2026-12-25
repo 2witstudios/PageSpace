@@ -81,6 +81,19 @@ export const erasureGivenUp = () => and(
   lt(dataSubjectRequests.startedAt, retriesOver()),
 );
 
+/** Its last attempt is so recent that the queue may still retry it. */
+export const erasureTriedRecently = () => gte(dataSubjectRequests.startedAt, retriesOver());
+
+/**
+ * An erasure left between being lodged (or reopened) and being queued: the web app writes the request at every step in
+ * between, and those take seconds. A job can have been queued all the same; `claimErasure` lets only one run it.
+ */
+const QUEUEING_OVER_MS = 15 * 60 * 1000;
+export const erasureNeverQueued = () => and(
+  eq(dataSubjectRequests.requestType, 'erasure'), eq(dataSubjectRequests.status, 'pending'),
+  lt(dataSubjectRequests.updatedAt, new Date(Date.now() - QUEUEING_OVER_MS)),
+);
+
 export async function ownerHasActiveErasure(executor: Executor, userId: string): Promise<boolean> {
   await lockOwnershipSubject(executor, userId);
   const [request] = await executor.select({ id: dataSubjectRequests.id }).from(dataSubjectRequests)

@@ -98,8 +98,16 @@ The same goes for a row that is still `in_progress` 24 hours after its last atte
 started: its process died. When `forceDelete` is left out, the request keeps what was
 decided before; only an explicit `true` grants it.
 
+A row that stays `pending` was never handed to the queue, because the web app stopped
+in between. The same call queues it once it has been left alone for 15 minutes. If a
+job had been queued after all, only the first one to start runs.
+
 ### Starting a request again
 
+- If it can't be queued and no job can exist (the processor was unreachable or
+  refused), the request can be started again at once: it is `blocked` again if it was
+  blocked, otherwise `failed`. After a 5xx or a lost answer there may be a job, so a
+  request tried in the last 24 hours has to wait until they are over.
 - An explicit `forceDelete: false` never takes back a force-delete granted before.
 - The admin and the legal basis (`legalBasis`, or `admin_escalation`) are recorded on
   the request, as `requeued` in `stepResults`. The request's own `legalBasis` stays.

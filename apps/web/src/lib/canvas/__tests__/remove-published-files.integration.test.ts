@@ -736,11 +736,11 @@ describe('closing an account', () => {
       const { requestId } = await lodge();
       const failedAgo = (hours: number) => db.update(dataSubjectRequests).set({ status: 'failed', startedAt: new Date(Date.now() - hours * 60 * 60 * 1000) }).where(eq(dataSubjectRequests.id, requestId));
       await failedAgo(23);
-      expect(await dataSubjectRequestRepository.claimErasure(requestId, w.owner)).toBe(true);
+      expect(await dataSubjectRequestRepository.claimErasure(requestId, w.owner, 'job-1')).toBe(true);
       await mayDelete(requestId);
 
       await failedAgo(25);
-      expect(await dataSubjectRequestRepository.claimErasure(requestId, w.owner)).toBe(true);
+      expect(await dataSubjectRequestRepository.claimErasure(requestId, w.owner, 'job-1')).toBe(true);
       await expect(mayDelete(requestId)).rejects.toMatchObject(waits);
       expect(await job()).toBe(200);
       await mayDelete(requestId);
@@ -754,7 +754,7 @@ describe('closing an account', () => {
       await regeneratePublishedSiteFiles(w.drive);
       expect(onSite()).not.toEqual([]);
 
-      expect(await dataSubjectRequestRepository.claimErasure(requestId, w.owner)).toBe(true);
+      expect(await dataSubjectRequestRepository.claimErasure(requestId, w.owner, 'job-1')).toBe(true);
       await expect(mayDelete(requestId)).rejects.toMatchObject(waits);
       expect(await job()).toBe(200);
       expect(onSite()).toEqual([]);

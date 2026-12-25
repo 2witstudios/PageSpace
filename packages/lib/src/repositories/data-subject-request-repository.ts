@@ -16,7 +16,7 @@ import {
   type DataSubjectRequestType,
   type DataSubjectRequesterType,
 } from '@pagespace/db/schema/data-subject-requests';
-import { activeErasureForUser, erasureGivenUp, erasureUnderWay, lockOwnershipSubject } from '../organizations/owner-candidate';
+import { activeErasureForUser, erasureGivenUp, erasureNeverQueued, erasureTriedRecently, erasureUnderWay, lockOwnershipSubject } from '../organizations/owner-candidate';
 import { accountRepository } from './account-repository';
 import { currentSitesRun, drivesClearedInRun, newSitesRun } from '../compliance/erasure/cleared-sites';
 import { computeSlaDeadline } from '../compliance/dsr/sla';
@@ -89,14 +89,21 @@ export const dataSubjectRequestRepository = {
     });
   },
 
-  /** Install durable retirement exclusion under the owner writers' user-row lock before any purge. */
-  claimErasure: async (requestId: string, userId: string): Promise<boolean> => db.transaction(async (tx) => {
+  /**
+   * Install durable retirement exclusion under the owner writers' user-row lock before any purge. The first job to
+   * claim a request keeps it, retries included, so a second job for the same request does nothing.
+   */
+  claimErasure: async (requestId: string, userId: string, jobId: string): Promise<boolean> => db.transaction(async (tx) => {
     await lockOwnershipSubject(tx, userId);
-    const [request] = await tx.select({ status: dataSubjectRequests.status, underWay: sql<boolean>`coalesce(${erasureUnderWay()}, false)` }).from(dataSubjectRequests)
+    const [request] = await tx.select({ status: dataSubjectRequests.status, jobId: dataSubjectRequests.jobId, givenUp: sql<boolean>`coalesce(${erasureGivenUp()}, false)`, underWay: sql<boolean>`coalesce(${erasureUnderWay()}, false)` }).from(dataSubjectRequests)
       .where(and(eq(dataSubjectRequests.id, requestId), eq(dataSubjectRequests.userId, userId), eq(dataSubjectRequests.requestType, 'erasure'))).for('update');
     if (!request || request.status === 'completed' || request.status === 'cancelled') return false;
+    const started = request.underWay && !request.givenUp && (request.status === 'in_progress' || request.status === 'failed');
+    if (started && request.jobId !== null && request.jobId !== jobId) return false;
     await tx.update(dataSubjectRequests).set({
       status: 'in_progress',
+      jobId,
+      blockedReason: null,
       startedAt: new Date(),
       updatedAt: new Date(),
       // Blocked, given up, or never known to be queued: its drives could be published in until now.
@@ -145,11 +152,11 @@ export const dataSubjectRequestRepository = {
 
   /**
    * Transition a freshly-lodged (or admin-reopened) request to `queued` and
-   * record the jobId — but ONLY if it is still `pending`/`blocked`. This guards
-   * against a race where the durable worker has already advanced the row to
-   * `in_progress`/`completed` by the time the enqueuer writes back; without the
-   * guard we would regress a terminal state to `queued`. Returns the number of
-   * rows updated (0 means the worker already moved on).
+   * record the jobId — but ONLY if it is still `pending`. This guards against a
+   * race where the durable worker has already advanced the row (`in_progress`,
+   * `completed`, `blocked`) by the time the enqueuer writes back; without the
+   * guard we would regress it to `queued` with no job left to run it. Returns the
+   * number of rows updated (0 means the worker already moved on).
    */
   markQueued: async (id: string, jobId: string): Promise<number> => {
     const rows = await db
@@ -158,7 +165,7 @@ export const dataSubjectRequestRepository = {
       .where(
         and(
           eq(dataSubjectRequests.id, id),
-          inArray(dataSubjectRequests.status, ['pending', 'blocked'])
+          eq(dataSubjectRequests.status, 'pending')
         )
       )
       .returning({ id: dataSubjectRequests.id });
@@ -175,7 +182,7 @@ export const dataSubjectRequestRepository = {
 
   /**
    * Admin: make an erasure ready to be queued again (`pending`, as `markQueued` expects), in one conditional update: one
-   * the worker blocked, or one whose retries have run out. Null when it is neither (any more), so of two admins at once
+   * the worker blocked, one whose retries have run out, or one that was never queued. Null when it is neither (any more), so of two admins at once
    * only one queues it, and a running attempt is never doubled. `grantForceDelete` only ever adds: a force-delete
    * granted before stays granted. The drives could be published in until now, so their sites have to be cleared again.
    */
@@ -185,7 +192,8 @@ export const dataSubjectRequestRepository = {
       .update(dataSubjectRequests)
       .set({
         status: 'pending',
-        blockedReason: null,
+        // The next job's to set, see `claimErasure`.
+        jobId: null,
         ...(options.grantForceDelete ? { forceDelete: true } : {}),
         stepResults: withStepResults(newSitesRun(now), {
           step: 'requeued', status: 'ok', requeuedBy: options.admin, legalBasis: options.legalBasis, at: now.toISOString(),
@@ -195,10 +203,26 @@ export const dataSubjectRequestRepository = {
       .where(and(
         eq(dataSubjectRequests.id, id),
         eq(dataSubjectRequests.requestType, 'erasure'),
-        or(eq(dataSubjectRequests.status, 'blocked'), erasureGivenUp()),
+        or(eq(dataSubjectRequests.status, 'blocked'), erasureGivenUp(), erasureNeverQueued()),
       ))
       .returning({ forceDelete: dataSubjectRequests.forceDelete });
     return row ?? null;
+  },
+
+  /**
+   * A reopened request could not be queued and it is certain that no job exists: it can be started again at once. One
+   * tried in the last 24 hours was blocked before (nothing else is reopened that soon) and is blocked again, with its
+   * reason; as `failed` it would count as waiting for a retry.
+   */
+  markNotQueued: async (id: string, error: string): Promise<void> => {
+    await db
+      .update(dataSubjectRequests)
+      .set({
+        status: sql`case when ${erasureTriedRecently()} then 'blocked' else 'failed' end::data_subject_request_status`,
+        lastError: error,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(dataSubjectRequests.id, id), eq(dataSubjectRequests.status, 'pending')));
   },
 
   /** Append a step result to the evidence trail (immutable accumulation). */

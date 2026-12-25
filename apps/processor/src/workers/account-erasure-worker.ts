@@ -53,7 +53,7 @@ const WEB_RECORDED_STEPS: ReadonlySet<ErasureStepId> = new Set(['stripe-customer
 const ok = (detail?: string) => ({ status: 'ok' as const, detail });
 const skipped = (detail?: string) => ({ status: 'skipped' as const, detail });
 
-export async function runAccountErasureJob(data: AccountErasureJobData): Promise<void> {
+export async function runAccountErasureJob(data: AccountErasureJobData, jobId: string): Promise<void> {
   const { requestId, userId } = data;
 
   const request = await dataSubjectRequestRepository.findById(requestId);
@@ -83,8 +83,11 @@ export async function runAccountErasureJob(data: AccountErasureJobData): Promise
     return;
   }
 
-  const claimed = await dataSubjectRequestRepository.claimErasure(requestId, userId);
-  if (!claimed) return;
+  const claimed = await dataSubjectRequestRepository.claimErasure(requestId, userId, jobId);
+  if (!claimed) {
+    console.log(`[account-erasure] DSR ${requestId} is not for job ${jobId} to run; nothing to do`);
+    return;
+  }
 
   const mode = resolveDeploymentMode();
   // Read after the claim: an admin can have started the request again, with force-delete, since the read above.

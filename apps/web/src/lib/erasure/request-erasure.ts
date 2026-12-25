@@ -93,8 +93,8 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
   // they (or an admin) have requested erasure and a worker will process it.
   await endSubjectSessions(input.subjectUserId);
 
-  // Guarded pending|blocked -> queued: never regress a row the worker may have
-  // already advanced to in_progress/completed in the time since enqueue.
+  // Guarded pending -> queued: never regress a row the worker may have already
+  // advanced (in_progress, completed, blocked) in the time since enqueue.
   await dataSubjectRequestRepository.markQueued(request.id, jobId);
 
   // Last: a request that could not be queued leaves the account and its sites as they are. If the worker gets to a

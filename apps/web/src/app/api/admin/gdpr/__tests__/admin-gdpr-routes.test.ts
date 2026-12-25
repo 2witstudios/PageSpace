@@ -23,7 +23,7 @@ vi.mock('@pagespace/lib/repositories/data-subject-request-repository', () => ({
 vi.mock('@/lib/erasure/request-erasure', () => ({ lodgeAndEnqueueErasure: vi.fn(), closeOutsideAccounts: vi.fn(), endSubjectSessions: vi.fn() }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 vi.mock('@/lib/erasure/clear-sites', () => ({ clearSitesOfQueuedErasure: vi.fn() }));
-vi.mock('@/lib/erasure/enqueue', () => ({ enqueueAccountErasure: vi.fn() }));
+vi.mock('@/lib/erasure/enqueue', () => ({ enqueueAccountErasure: vi.fn(), ErasureNotQueuedError: class extends Error {} }));
 vi.mock('@pagespace/lib/compliance/erasure/pseudonymize-repository', () => ({
   pseudonymizeActivityLogsForUser: vi.fn(),
   pseudonymizeSecurityAuditLogForUser: vi.fn(),
