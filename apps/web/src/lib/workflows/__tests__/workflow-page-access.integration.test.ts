@@ -191,7 +191,7 @@ describe('the pages a run reads', () => {
     expect(await promptOf(f, f.member.id, { contextPageIds: [f.shared.id] })).not.toContain('SHARED-BODY');
   });
 
-  // Each lookup is told apart by a column only it reads.
+  // Each lookup is told apart by a column only it reads and by the page it asks for: the run's agent is looked up the same way.
   it.each<[string, string, (f: Fixture) => Given]>([
     ['context pages', 'explicitCanView', (f) => ({ contextPageIds: [f.open.id] })],
     ['instruction page', 'driveOrgVisibility', (f) => ({ instructionPageId: f.open.id })],
@@ -199,11 +199,24 @@ describe('the pages a run reads', () => {
     const f = await fixture();
     // The permission functions are built code, which loads its own copy of the database module.
     const { db: libDb } = createRequire(import.meta.url)('@pagespace/db/db') as { db: typeof db };
+    type Query = { where: (condition: unknown) => Query; toSQL: () => { params: unknown[] } };
     const select = libDb.select.bind(libDb);
     let failed = 0;
     const spy = vi.spyOn(libDb, 'select').mockImplementation(((columns: Record<string, unknown>) => {
-      if (columns && column in columns && 'isPrivate' in columns) { failed += 1; throw new Error('connection lost'); }
-      return select(columns as never);
+      const lookup = select(columns as never) as unknown as { from: (table: unknown) => Query };
+      if (!columns || !(column in columns) || !('isPrivate' in columns)) return lookup;
+      const from = lookup.from.bind(lookup);
+      lookup.from = (table) => {
+        const query = from(table);
+        const where = query.where.bind(query);
+        query.where = (condition) => {
+          const asked = where(condition);
+          if (asked.toSQL().params.flat().includes(f.open.id)) { failed += 1; throw new Error('connection lost'); }
+          return asked;
+        };
+        return query;
+      };
+      return lookup;
     }) as never);
     try {
       expect(await runOf(f, f.member.id, given(f))).toMatchObject({ success: false, error: 'connection lost' });
