@@ -318,8 +318,8 @@ export function ownRunConversationOn(context: ToolExecutionContext | undefined, 
 
 /**
  * Whether the chats of this agent are closed to the run: a built-in Imago page's chats need the whole account
- * (`imago-chat-access.ts`), and so do the Global Assistant's (`null`) for a confined run. With a `conversationId` the
- * question is about that one chat, and the run's own is open. Tools answer a closed chat exactly as they answer a page
+ * (`imago-chat-access.ts`), and so do the Global Assistant's (`null`). With a `conversationId` the question is about
+ * that one chat, and a confined run's own is open. Tools answer a closed chat exactly as they answer a page
  * or chat that is not there.
  */
 export async function isChatPageClosed(
@@ -328,8 +328,8 @@ export async function isChatPageClosed(
   conversationId?: string,
 ): Promise<boolean> {
   if (conversationId !== undefined && conversationId === ownRunConversationId(context)) return false;
-  if (pageId === null) return isConfinedRun(context);
-  return imagoChatsClosedTo(isRunLimitedToDrives(context), pageId);
+  const limited = isRunLimitedToDrives(context);
+  return pageId === null ? limited : imagoChatsClosedTo(limited, pageId);
 }
 
 function hasMcpScope(context: ToolExecutionContext): boolean {

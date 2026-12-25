@@ -88,7 +88,7 @@ import { environmentIdSchema } from '@pagespace/lib/services/sandbox/environment
 import { nameEnvironmentOnResult, type SandboxEnvironmentTarget, type SandboxResultEnvironment } from '@pagespace/lib/services/sandbox/tool-runners';
 import type { ToolExecutionContext } from '../core/types';
 import { isChatPageClosed, isConfinedRun, isRunLimitedToDrives, nullableDriveDeniedForActor, ownRunConversationId, runDriveLimit } from './actor-permissions';
-import { closedImagoChatsAmong, closedImagoPagesAmong, imagoChatsClosedTo } from '../core/imago-chat-access';
+import { closedChatsAmong, closedImagoPagesAmong, imagoChatsClosedTo } from '../core/imago-chat-access';
 import type { AgentToolSurface } from '../core/agent-tool-surface';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { toolActor } from './actor-permissions';
@@ -1014,13 +1014,12 @@ async function withoutClosedWorkers<L extends { workers: Array<{ sessionId: stri
   listings: L[],
 ): Promise<L[]> {
   const agentIds = listings.flatMap((listing) => listing.workers.flatMap((worker) => (worker.agent ? [worker.agent.agentId] : [])));
-  const closed = await closedImagoPagesAmong(isRunLimitedToDrives(context), agentIds);
-  const confined = isConfinedRun(context);
-  if (closed.size === 0 && !confined) return listings;
+  if (!isRunLimitedToDrives(context)) return listings;
+  const closed = await closedImagoPagesAmong(true, agentIds);
   const own = ownRunConversationId(context);
   return listings.map((listing) => ({
     ...listing,
-    workers: listing.workers.filter((worker) => worker.sessionId === own || (worker.agent ? !closed.has(worker.agent.agentId) : !confined)),
+    workers: listing.workers.filter((worker) => worker.sessionId === own || (worker.agent !== null && !closed.has(worker.agent.agentId))),
   }));
 }
 
@@ -1035,7 +1034,7 @@ function layoutRefusal(reason: string): Record<string, unknown> {
 /** The panes that show a chat closed to this run: `list_panes` names what they show no more than `list_sessions` does. */
 async function closedPanes(context: ToolExecutionContext | undefined, nodes: PaneGridNodeEntry[]): Promise<ReadonlySet<string>> {
   const chats = nodes.filter((node) => node.kind === 'chat' && node.targetId !== null);
-  const closed = await closedImagoChatsAmong(isRunLimitedToDrives(context), chats.map((node) => node.targetId as string), { accountWide: isConfinedRun(context) });
+  const closed = await closedChatsAmong(isRunLimitedToDrives(context), chats.map((node) => node.targetId as string));
   const own = ownRunConversationId(context);
   return new Set(chats.filter((node) => node.targetId !== own && closed.has(node.targetId as string)).map((node) => node.nodeId));
 }
@@ -1784,13 +1783,18 @@ export function createSessionTools(deps: SessionToolsDeps): {
         const agentPageId = plan.agentId ?? callerAgentPageId(context);
         const noSuchAgent = {
           success: false as const,
-          error: `There is no agent "${plan.agentId}" you can use. Call list_agents to see the available agents.`,
+          error: `There is no agent "${agentPageId}" you can use. Call list_agents to see the available agents.`,
           reason: 'agent_not_found',
         };
         if (plan.agentId !== null && !(await deps.canUseAgent(actor, plan.agentId))) return noSuchAgent;
         // Before the closed check, which also refuses Imago to such a run but could not say why.
         if (await confinedRunCannotReach(context, agentPageId)) return CONFINED_RUN_DENIAL;
-        if (plan.agentId !== null && await isChatPageClosed(context, plan.agentId)) return noSuchAgent;
+        if (await isChatPageClosed(context, agentPageId)) {
+          // With no agent at all the worker is the Global Assistant, which the dispatch refuses to a limited token.
+          return agentPageId === null
+            ? { ...noSuchAgent, error: 'A drive-scoped credential cannot start a Global Assistant worker. Pass agent (an agentId from list_agents).' }
+            : noSuchAgent;
+        }
 
         // WHAT THE WORKER WILL ACTUALLY HAVE (issue #2460).
         //

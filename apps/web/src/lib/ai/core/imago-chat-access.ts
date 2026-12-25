@@ -43,21 +43,17 @@ export function notOnImagoPage(pageId: SQLWrapper): SQL {
 }
 
 /**
- * The chats among `conversationIds` that are closed to the credential: those on a built-in Imago page, and with
- * `accountWide` also those on no page at all, the Global Assistant's.
+ * The chats among `conversationIds` that are closed to the credential: those on a built-in Imago page, and the
+ * Global Assistant's, which are on no page at all.
  */
-export async function closedImagoChatsAmong(
-  driveLimited: boolean,
-  conversationIds: string[],
-  { accountWide = false }: { accountWide?: boolean } = {},
-): Promise<ReadonlySet<string>> {
+export async function closedChatsAmong(driveLimited: boolean, conversationIds: string[]): Promise<ReadonlySet<string>> {
   if (!driveLimited || conversationIds.length === 0) return new Set();
   const rows = await db
     .select({ id: conversations.id })
     .from(conversations)
     .where(and(inArray(conversations.id, [...new Set(conversationIds)]), or(
       onImagoPage(derivedPageId()),
-      accountWide ? eq(conversations.type, 'global') : undefined,
+      eq(conversations.type, 'global'),
     )));
   return new Set(rows.map((row) => row.id));
 }

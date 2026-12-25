@@ -399,7 +399,11 @@ describe('tools', () => {
     const worker = (chats: Chats) => ({ sessionId: chats.conversationId, name: 'w', agent: { agentId: chats.pageId, title: 'x' } });
     const readTranscript = vi.fn(async () => []);
     const createWorkerSession = vi.fn(async () => ({ ok: true as const, workspaceId: 'ws' }));
+    const dispatch = vi.fn<SessionToolsDeps['dispatch']>(async () => ({ ok: true as const, waited: false as const }));
     const tools = createSessionTools({
+      newId: createId,
+      describeWorkerComputeShortfall: async () => null,
+      dispatch,
       findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
       checkWorkspaceAccess: async () => ({ allowed: true }),
       listWorkspaceWorkers: async () => ({ sandbox: 'none', workers: [imago, plain].map((c) => ({ ...worker(c), isCaller: false })), shells: [] }),
@@ -427,7 +431,10 @@ describe('tools', () => {
 
     expect(await run(tools.spawn_session, { name: 'w', prompt: 'x', agent: imago.pageId }, true))
       .toMatchObject({ success: false, reason: 'agent_not_found' });
+    // No agent at all means the Global Assistant: refused before anything is created.
+    expect(await run(tools.spawn_session, { name: 'w', prompt: 'x' }, true)).toMatchObject({ success: false, reason: 'agent_not_found' });
     expect(createWorkerSession).not.toHaveBeenCalled();
+    expect(await run(tools.spawn_session, { name: 'w', prompt: 'x' }, false)).toMatchObject({ success: true });
   });
 
   it('session tools: should hold a worker to the drives of the confined run that starts it', async () => {
@@ -594,8 +601,18 @@ describe('tools', () => {
       expect(await named(runningImago())).toEqual([plain.conversationId, imago.conversationId]);
       expect(await accepted(tools.read_session, runningImago())).toEqual([plain.conversationId, imago.conversationId]);
 
-      // The person's own chat keeps all of them.
-      expect(await accepted(tools.read_session, context(false))).toEqual(Object.keys(rows));
+      // A key limited to the drive gets the same answers, and no chat by standing in it.
+      expect(await named(context(true))).toEqual([plain.conversationId]);
+      expect(await named({ ...context(true), conversationId: 'global-worker' })).toEqual([plain.conversationId]);
+      for (const tool of [tools.read_session, tools.kill_session, tools.send_session]) {
+        expect(await accepted(tool, context(true))).toEqual([plain.conversationId]);
+      }
+
+      // The person's own chat, and a key for all drives, keep all of them.
+      for (const whole of [context(false), { ...context(false), mcpAllowedDriveIds: [], mcpTokenId: 'key' }]) {
+        expect(await named(whole)).toEqual(Object.keys(rows));
+        expect(await accepted(tools.read_session, whole)).toEqual(Object.keys(rows));
+      }
     });
 
     it('session tools: should place no worker in a workspace outside its drives, nor message one there', async () => {
@@ -645,7 +662,7 @@ describe('tools', () => {
     const tools = createSessionTools({
       findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
       checkWorkspaceAccess: async () => ({ allowed: true }),
-      readPaneGrid: async () => ({ nodes: [pane(imago, 'pane-imago'), pane(plain, 'pane-plain')] }),
+      readPaneGrid: async () => ({ nodes: [pane(imago, 'pane-imago'), pane(plain, 'pane-plain'), pane({ ...imago, conversationId: accountWide.conversationId, text: 'Global chat' }, 'pane-global')] }),
       applyLayoutCommand,
     } as Partial<SessionToolsDeps> as SessionToolsDeps);
     const inGrid = (tool: unknown, input: unknown, limited: boolean) =>
@@ -655,8 +672,10 @@ describe('tools', () => {
       });
 
     const listing = await inGrid(tools.list_panes, {}, true);
-    expect(listing).toMatchObject({ success: true, nodes: [{ nodeId: 'pane-imago', targetId: null, name: '' }, { targetId: plain.conversationId, name: plain.text }] });
-    expect(JSON.stringify(await inGrid(tools.list_panes, {}, false))).toContain(imago.conversationId);
+    expect(listing).toMatchObject({ success: true, nodes: [{ nodeId: 'pane-imago', targetId: null, name: '' }, { targetId: plain.conversationId, name: plain.text }, { nodeId: 'pane-global', targetId: null, name: '' }] });
+    const whole = JSON.stringify(await inGrid(tools.list_panes, {}, false));
+    expect(whole).toContain(imago.conversationId);
+    expect(whole).toContain(accountWide.conversationId);
 
     const pages = { presentationHost: { grid: { workspaceId: 'ws', nodeId: 'pane-plain' } } };
     const confined = JSON.stringify(await (tools.list_panes as unknown as { execute: (input: unknown, options: unknown) => Promise<unknown> }).execute({}, {
@@ -665,7 +684,9 @@ describe('tools', () => {
     expect(confined).toContain(plain.conversationId);
     expect(confined).not.toContain(imago.conversationId);
 
-    expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, true)).toMatchObject({ success: false, reason: 'unknown_node' });
+    for (const nodeId of ['pane-imago', 'pane-global']) {
+      expect(await inGrid(tools.close_pane, { nodeId }, true)).toMatchObject({ success: false, reason: 'unknown_node' });
+    }
     expect(applyLayoutCommand).not.toHaveBeenCalled();
     expect(await inGrid(tools.close_pane, { nodeId: 'pane-plain' }, true)).toMatchObject({ success: true });
     expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, false)).toMatchObject({ success: true });
