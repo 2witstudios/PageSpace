@@ -20,10 +20,15 @@ describe('what a restore took out of the drive', () => {
 describe('who did not come back', () => {
   test('notPutBackByRestore names them', () => {
     assert({
-      given: 'a restore that left two people out, one that left out nobody, and an answer without names',
-      should: 'say how many and who, or null',
-      actual: [{ notPutBackNames: ['Ana', 'Ben'] }, { notPutBackNames: [] }, {}].map(notPutBackByRestore),
-      expected: ['2 people (Ana, Ben)', null, null],
+      given: 'a restore that left two people out, one whose names could not be read, one that left out nobody, and an answer without counts',
+      should: 'say how many, and who when it is known, or null',
+      actual: [
+        { counts: { notPutBack: ['a', 'b'] }, notPutBackNames: ['Ana', 'Ben'] },
+        { counts: { notPutBack: ['a', 'b'] }, notPutBackNames: [] },
+        { counts: { notPutBack: [] }, notPutBackNames: [] },
+        {},
+      ].map(notPutBackByRestore),
+      expected: ['2 people (Ana, Ben)', '2 people', null, null],
     });
   });
 });

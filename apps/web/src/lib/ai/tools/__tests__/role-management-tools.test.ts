@@ -250,7 +250,7 @@ describe('role-management-tools', () => {
 
     it('creates a role for an admin with a valid name', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
-      mockCreateRole.mockResolvedValueOnce(makeRole({ id: 'newrole', name: 'Editors' }));
+      mockCreateRole.mockResolvedValueOnce({ role: makeRole({ id: 'newrole', name: 'Editors' }), replacedDefaultRoleId: null });
 
       const result = await roleManagementTools.create_drive_role.execute!(
         { driveId: 'drive1', name: 'Editors' },
@@ -278,7 +278,7 @@ describe('role-management-tools', () => {
       const dwp = { canView: true, canEdit: true, canShare: false };
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockCreateRole.mockImplementationOnce(async (_driveId, input) =>
-        makeRole({ id: 'r9', name: input.name, driveWidePermissions: input.driveWidePermissions ?? null })
+        ({ role: makeRole({ id: 'r9', name: input.name, driveWidePermissions: input.driveWidePermissions ?? null }), replacedDefaultRoleId: null })
       );
 
       const result = await roleManagementTools.create_drive_role.execute!(
@@ -292,7 +292,7 @@ describe('role-management-tools', () => {
 
     it('still succeeds and logs activity when the broadcast fails after the role is created', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
-      mockCreateRole.mockResolvedValueOnce(makeRole({ id: 'r11', name: 'Survivors' }));
+      mockCreateRole.mockResolvedValueOnce({ role: makeRole({ id: 'r11', name: 'Survivors' }), replacedDefaultRoleId: null });
       vi.mocked(getDriveRecipientUserIds).mockRejectedValueOnce(new Error('socket down'));
 
       const result = await roleManagementTools.create_drive_role.execute!(
@@ -306,7 +306,7 @@ describe('role-management-tools', () => {
 
     it('still succeeds when broadcastDriveEvent itself rejects', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
-      mockCreateRole.mockResolvedValueOnce(makeRole({ id: 'r12', name: 'Resilient' }));
+      mockCreateRole.mockResolvedValueOnce({ role: makeRole({ id: 'r12', name: 'Resilient' }), replacedDefaultRoleId: null });
       vi.mocked(broadcastDriveEvent).mockRejectedValueOnce(new Error('emit failed'));
 
       const result = await roleManagementTools.create_drive_role.execute!(
@@ -321,7 +321,7 @@ describe('role-management-tools', () => {
     it('defaults driveWidePermissions to null when omitted', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockCreateRole.mockImplementationOnce(async (_driveId, input) =>
-        makeRole({ id: 'r10', name: input.name, driveWidePermissions: input.driveWidePermissions ?? null })
+        ({ role: makeRole({ id: 'r10', name: input.name, driveWidePermissions: input.driveWidePermissions ?? null }), replacedDefaultRoleId: null })
       );
 
       const result = await roleManagementTools.create_drive_role.execute!(
@@ -350,6 +350,8 @@ describe('role-management-tools', () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockUpdateRole.mockResolvedValueOnce({
         role: makeRole({ name: 'Renamed' }),
+        previousRole: makeRole(),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -391,7 +393,7 @@ describe('role-management-tools', () => {
     it('deletes a role for an admin', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockGetRole.mockResolvedValueOnce(makeRole());
-      mockDeleteRole.mockResolvedValueOnce(undefined);
+      mockDeleteRole.mockResolvedValueOnce(makeRole());
 
       const result = await roleManagementTools.delete_drive_role.execute!(
         { driveId: 'drive1', roleId: 'role1' },
@@ -443,6 +445,8 @@ describe('role-management-tools', () => {
             page1: { canView: true, canEdit: true, canShare: false },
           },
         }),
+        previousRole: makeRole(),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -503,6 +507,8 @@ describe('role-management-tools', () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockUpdateRole.mockResolvedValueOnce({
         role: makeRole({ driveWidePermissions: { canView: true, canEdit: false, canShare: false } }),
+        previousRole: makeRole(),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -521,6 +527,8 @@ describe('role-management-tools', () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockUpdateRole.mockResolvedValueOnce({
         role: makeRole({ driveWidePermissions: { canView: false, canEdit: false, canShare: false } }),
+        previousRole: makeRole(),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -549,6 +557,8 @@ describe('role-management-tools', () => {
       );
       mockUpdateRole.mockResolvedValueOnce({
         role: makeRole({ permissions: { page2: { canView: true, canEdit: false, canShare: false } } }),
+        previousRole: makeRole(),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
