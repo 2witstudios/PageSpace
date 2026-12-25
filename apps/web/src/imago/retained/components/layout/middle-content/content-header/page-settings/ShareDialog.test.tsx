@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react"
+import { toast } from "sonner"
 import { ShareDialog } from "./ShareDialog"
 import { fetchWithAuth, patch } from "@/lib/auth/auth-fetch"
 import { EMPTY_PUBLISH_STATUS, usePublishStatusStore } from "@/stores/usePublishStatusStore"
@@ -91,6 +92,19 @@ describe("ShareDialog, a published page made private", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }))
     await waitFor(() => expect(screen.queryByText(/still published/)).toBeNull())
     expect(fetchWithAuth).toHaveBeenCalledWith("/api/pages/plan/publish", { method: "DELETE" })
+  })
+})
+
+describe("ShareDialog, a published page closing to the person who made it private", () => {
+  afterEach(cleanup)
+
+  it("tells them it is still published, and who can unpublish it", async () => {
+    vi.mocked(patch).mockResolvedValue({ stillPublished: [{ pageId: "plan", title: "Q4 Launch Plan", canUnpublish: false }] })
+    const warning = vi.spyOn(toast, "warning")
+    render(<ShareDialog pageId="plan" />)
+    fireEvent.click(screen.getByRole("button", { name: /Share/ }))
+    fireEvent.click(await screen.findByRole("switch", { name: "Toggle page privacy" }))
+    await waitFor(() => expect(warning).toHaveBeenCalledWith("“Q4 Launch Plan” is private, but still published.", expect.anything()))
   })
 })
 

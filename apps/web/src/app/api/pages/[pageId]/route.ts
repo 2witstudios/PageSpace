@@ -207,7 +207,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ pageId
     // A page made private stays published until someone unpublishes it: say so in the answer.
     const stillPublished = isPrivateUpdate === true && previousIsPrivate === false
       ? await findStillPublished([pageId], {
-          canView: (id) => canPrincipalViewPage(auth, id),
+          // This answer carries the page itself; the caller is told even when making it private closed it to them.
+          canView: async () => true,
           canEdit: (id) => canPrincipalEditPage(auth, id),
         })
       : [];

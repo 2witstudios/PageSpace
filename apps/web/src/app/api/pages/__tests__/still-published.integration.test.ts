@@ -13,7 +13,7 @@ import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { pagePermissions } from '@pagespace/db/schema/members';
+import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import type { AuthResult } from '@/lib/auth';
@@ -158,6 +158,16 @@ describe('making a page private', () => {
     await publish(w.root);
     expect((await setPrivate(w.root, true)).stillPublished).toEqual([{ pageId: w.root, title: 'Root', canUnpublish: true }]);
     expect(await publishedCount()).toBe(1);
+  });
+
+  it('says so to someone the page closes to when it becomes private', async () => {
+    if (!dbAvailable) return;
+    await publish(w.root);
+    const rights = { canView: true, canEdit: true, canShare: true };
+    const [role] = await db.insert(driveRoles).values({ driveId: w.drive, name: 'Editors', permissions: {}, driveWidePermissions: rights }).returning({ id: driveRoles.id });
+    await db.update(driveMembers).set({ customRoleId: role.id }).where(eq(driveMembers.userId, w.member));
+    caller.auth = session(w.member);
+    expect((await setPrivate(w.root, true)).stillPublished).toEqual([{ pageId: w.root, title: 'Root', canUnpublish: false }]);
   });
 
   it('says nothing for a page that is not published, or is made visible again', async () => {
