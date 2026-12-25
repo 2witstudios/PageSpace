@@ -2,8 +2,9 @@
  * What no undo or redo may write, whoever asks: the rules the direct routes apply after deciding access, asked of the
  * fields a rollback is about to set. Previews ask once; an execution asks again inside the transaction that writes.
  */
-import { eq } from '@pagespace/db/operators';
+import { and, eq, ne } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
+import { driveRoles } from '@pagespace/db/schema/members';
 import { findProtectedMemoryPages, MEMORY_PAGE_DELETE_ERROR, MEMORY_PAGE_MOVE_ERROR } from '@pagespace/lib/memory/memory-pages';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { countRoleHolders } from '@pagespace/lib/permissions/role-holders';
@@ -36,6 +37,7 @@ export const OWNER_MEMBERSHIP_MESSAGE = "The drive owner's membership cannot be 
 export const OWNER_ROLE_MESSAGE = 'The owner role cannot be given back by undoing a change. Transfer the drive instead.';
 export const OWN_PERMISSIONS_MESSAGE = 'Cannot modify your own permissions';
 
+export const ROLE_NAME_TAKEN_MESSAGE = 'Another role in this drive has this name now. Rename that role first.';
 export const ROLE_NOT_RECORDED_MESSAGE = 'This role change was recorded without the details needed to undo it. Set the role up in the drive settings instead.';
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
@@ -137,8 +139,9 @@ async function blockedPermissionWrite(deps: RollbackDeps, actorId: string, activ
 }
 
 /**
- * Older entries only say whether a role had any access to a page: writing that back would leave the role without it. A
- * role in use is not deleted; before a group, a later step may still take it from its holders, so the executor asks.
+ * Older entries only say whether a role had any access to a page: writing that back would leave the role without it. And
+ * they don't say what a deleted role allowed on the whole drive. A role in use is not deleted; before a group, a later
+ * step may still take it from its holders, so the executor asks.
  */
 async function blockedRoleWrite(deps: RollbackDeps, activity: ActivityLogForRollback, options: BlockedWriteOptions): Promise<string | null> {
   const now = deps.clock();
@@ -148,10 +151,19 @@ async function blockedRoleWrite(deps: RollbackDeps, activity: ActivityLogForRoll
   if (plan.op === 'delete-role') {
     return options.beforeGroup ? null : roleInUseMessage(await countRoleHolders(deps.db, plan.roleId));
   }
-  if (plan.op === 'insert-role') return validateRolePermissions(plan.values.permissions) ? null : ROLE_NOT_RECORDED_MESSAGE;
-  if (!('permissions' in plan.set)) return null;
-  const recorded = isRollingBackRollback(activity) ? [plan.set.permissions] : [plan.set.permissions, activity.newValues?.permissions];
-  return recorded.every(validateRolePermissions) ? null : ROLE_NOT_RECORDED_MESSAGE;
+  if (plan.op === 'insert-role') {
+    const recorded = 'driveWidePermissions' in (activity.previousValues ?? {}) && validateRolePermissions(plan.values.permissions);
+    if (!recorded) return ROLE_NOT_RECORDED_MESSAGE;
+  } else if ('permissions' in plan.set) {
+    const recorded = isRollingBackRollback(activity) ? [plan.set.permissions] : [plan.set.permissions, activity.newValues?.permissions];
+    if (!recorded.every(validateRolePermissions)) return ROLE_NOT_RECORDED_MESSAGE;
+  }
+
+  const [name, roleId] = plan.op === 'insert-role' ? [plan.values.name, plan.values.id] : [plan.set.name, plan.roleId];
+  if (options.beforeGroup || typeof name !== 'string' || !activity.driveId) return null;
+  const taken = await deps.db.select({ id: driveRoles.id }).from(driveRoles)
+    .where(and(eq(driveRoles.driveId, activity.driveId), eq(driveRoles.name, name), ne(driveRoles.id, roleId))).limit(1);
+  return taken.length > 0 ? ROLE_NAME_TAKEN_MESSAGE : null;
 }
 
 /** Why this rollback may not be written, or null when nothing stands in its way. */

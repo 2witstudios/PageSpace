@@ -42,8 +42,10 @@ export function removedByRestore(answer: unknown): string | null {
   return describeHeldRoles((answer as { counts?: { removedRoles?: HeldRole[] } } | null)?.counts?.removedRoles ?? []);
 }
 
-/** Who did not get their membership back in a restore, like "2 people (Ana, Ben)", or null when everyone did. */
+/** Who did not get their membership back in a restore, like "2 people (Ana, Ben)", or null when everyone did. The names can be missing. */
 export function notPutBackByRestore(answer: unknown): string | null {
-  const names = (answer as { notPutBackNames?: string[] } | null)?.notPutBackNames ?? [];
-  return names.length > 0 ? `${describeRoleHolders({ people: names.length })} (${names.join(', ')})` : null;
+  const { counts, notPutBackNames: names = [] } = (answer ?? {}) as { counts?: { notPutBack?: string[] }; notPutBackNames?: string[] };
+  const people = counts?.notPutBack?.length ?? 0;
+  if (people === 0) return null;
+  return names.length > 0 ? `${describeRoleHolders({ people })} (${names.join(', ')})` : describeRoleHolders({ people });
 }

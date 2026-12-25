@@ -363,7 +363,7 @@ describe('drive-role-service', () => {
       const tx = makeTx([{ id: 'r1', position: 0 }, { id: 'r2', position: 1 }], [], [newRole]);
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(tx));
 
-      const result = await createDriveRole('drive-1', { name: 'New Role', permissions: {} });
+      const { role: result } = await createDriveRole('drive-1', { name: 'New Role', permissions: {} });
       expect(result).toEqual(newRole);
     });
 
@@ -371,18 +371,19 @@ describe('drive-role-service', () => {
       const tx = makeTx([], [], [{ id: 'r1', position: 0 }]);
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(tx));
 
-      const result = await createDriveRole('drive-1', { name: 'First', permissions: {} });
+      const { role: result } = await createDriveRole('drive-1', { name: 'First', permissions: {} });
       expect(result.position).toBe(0);
     });
 
     it('should unset other defaults when isDefault', async () => {
       // isDefault takes the ordered drive-wide lock (see makeTx / updateDriveRole
       // tests below) before the unset-defaults write and the insert.
-      const tx = makeTx([], [undefined], [{ id: 'r1', isDefault: true }]);
+      const tx = makeTx([{ id: 'r0', position: 0, isDefault: true }], [undefined], [{ id: 'r1', isDefault: true }]);
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(tx));
 
-      const result = await createDriveRole('drive-1', { name: 'Default', isDefault: true, permissions: {} });
+      const { role: result, replacedDefaultRoleId } = await createDriveRole('drive-1', { name: 'Default', isDefault: true, permissions: {} });
       expect(result.isDefault).toBe(true);
+      expect(replacedDefaultRoleId).toBe('r0');
       expect(tx.orderByMock).toHaveBeenCalledTimes(1);
     });
 
@@ -406,7 +407,7 @@ describe('drive-role-service', () => {
       const tx = makeTx([], [], [{ id: 'r1', driveWidePermissions: null }]);
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(tx));
 
-      const result = await createDriveRole('drive-1', { name: 'X', permissions: {}, driveWidePermissions: null });
+      const { role: result } = await createDriveRole('drive-1', { name: 'X', permissions: {}, driveWidePermissions: null });
       expect(result.driveWidePermissions).toBeNull();
     });
   });
@@ -554,19 +555,22 @@ describe('drive-role-service', () => {
       await expect(deleteDriveRole('drive-1', 'r-x')).rejects.toThrow('Role not found');
     });
 
-    it('should delete existing role without throwing', async () => {
-      mockDb.query.driveRoles.findFirst.mockResolvedValueOnce({ id: 'r1' });
-      mockDb.delete.mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+    it.each([
+      ['return the role as it was when it was deleted', [{ id: 'r1', name: 'Latest' }]],
+      ['throw when another request deleted it first', []],
+    ])('should %s', async (_what, deleted) => {
+      mockDb.query.driveRoles.findFirst.mockResolvedValueOnce({ id: 'r1', name: 'Earlier' });
+      mockDb.delete.mockReturnValue({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue(deleted) })) });
       // The delete runs in a transaction (the POL-6 floor guard judges the drive after it).
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(mockDb));
-
-      // void function — verifying it resolves without error is the contract
-      await expect(deleteDriveRole('drive-1', 'r1')).resolves.toBeUndefined();
+      const result = deleteDriveRole('drive-1', 'r1');
+      if (deleted.length > 0) await expect(result).resolves.toEqual(deleted[0]);
+      else await expect(result).rejects.toThrow('Role not found');
     });
 
     it('should keep a role in use unless that was confirmed', async () => {
       mockDb.query.driveRoles.findFirst.mockResolvedValue({ id: 'r1' });
-      const where = vi.fn().mockResolvedValue(undefined);
+      const where = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'r1' }]) }));
       mockDb.delete.mockReturnValue({ where });
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(mockDb));
       mockAssertRoleUnused.mockRejectedValueOnce(new Error('in use'));

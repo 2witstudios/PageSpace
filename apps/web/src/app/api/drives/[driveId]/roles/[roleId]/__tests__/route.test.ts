@@ -318,6 +318,8 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       );
       vi.mocked(updateDriveRole).mockResolvedValue({
         role: createRoleFixture({ id: mockRoleId, name: 'Updated', driveId: mockDriveId }),
+        previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -380,6 +382,8 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       );
       vi.mocked(updateDriveRole).mockResolvedValue({
         role: createRoleFixture({ id: mockRoleId, name: 'Updated', driveId: mockDriveId }),
+        previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -454,6 +458,8 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       );
       vi.mocked(updateDriveRole).mockResolvedValue({
         role: createRoleFixture({ id: mockRoleId, name: 'Updated', driveId: mockDriveId }),
+        previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -490,6 +496,8 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       }));
       vi.mocked(updateDriveRole).mockResolvedValue({
         role: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
+        previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
     });
@@ -627,7 +635,7 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(getRoleById).mockResolvedValue(
         createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId })
       );
-      vi.mocked(updateDriveRole).mockResolvedValue({ role: updatedRole, wasDefault: false });
+      vi.mocked(updateDriveRole).mockResolvedValue({ role: updatedRole, previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }), replacedDefaultRoleId: null, wasDefault: false });
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles/${mockRoleId}`, {
         method: 'PATCH',
@@ -743,7 +751,7 @@ describe('DELETE /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(getRoleById).mockResolvedValue(
         createRoleFixture({ id: mockRoleId, name: 'ToDelete', driveId: mockDriveId })
       );
-      vi.mocked(deleteDriveRole).mockResolvedValue(undefined);
+      vi.mocked(deleteDriveRole).mockResolvedValue(createRoleFixture({ id: mockRoleId, name: 'ToDelete', driveId: mockDriveId }));
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles/${mockRoleId}`, {
         method: 'DELETE',
@@ -799,7 +807,7 @@ describe('DELETE /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(getRoleById).mockResolvedValue(
         createRoleFixture({ id: mockRoleId, name: 'ToDelete', driveId: mockDriveId })
       );
-      vi.mocked(deleteDriveRole).mockResolvedValue(undefined);
+      vi.mocked(deleteDriveRole).mockResolvedValue(createRoleFixture({ id: mockRoleId, name: 'ToDelete', driveId: mockDriveId }));
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles/${mockRoleId}`, {
         method: 'DELETE',
@@ -819,7 +827,7 @@ describe('DELETE /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(getRoleById).mockResolvedValue(
         createRoleFixture({ id: mockRoleId, name: 'ToDelete', driveId: mockDriveId })
       );
-      vi.mocked(deleteDriveRole).mockResolvedValue(undefined);
+      vi.mocked(deleteDriveRole).mockResolvedValue(createRoleFixture({ id: mockRoleId, name: 'ToDelete', driveId: mockDriveId }));
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles/${mockRoleId}`, {
         method: 'DELETE',
@@ -856,7 +864,7 @@ describe('DELETE /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(getRoleById).mockResolvedValue(
         createRoleFixture({ id: mockRoleId, name: 'ToDelete', driveId: mockDriveId })
       );
-      vi.mocked(deleteDriveRole).mockResolvedValue(undefined);
+      vi.mocked(deleteDriveRole).mockResolvedValue(createRoleFixture({ id: mockRoleId, name: 'ToDelete', driveId: mockDriveId }));
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles/${mockRoleId}`, {
         method: 'DELETE',

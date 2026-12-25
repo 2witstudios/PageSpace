@@ -208,10 +208,16 @@ export async function POST(
       details: { operation: 'restore_backup', backupId, removedRoles: counts.removedRoles, notPutBack: counts.notPutBack },
     });
 
+    // The restore is done by now: names that can't be read must not make it look failed.
+    const notPutBackNames = await namesOf(counts.notPutBack).catch((error: unknown) => {
+      loggers.api.error('Could not read who a restore did not put back', error as Error);
+      return [];
+    });
+
     return NextResponse.json({
       preRestoreBackupId: snapshot.preRestoreBackupId,
       counts,
-      notPutBackNames: await namesOf(counts.notPutBack),
+      notPutBackNames,
       ...trashedSiteFields(site),
     });
   } catch (error) {

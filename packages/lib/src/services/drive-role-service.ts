@@ -283,7 +283,7 @@ export async function clearDefaultRole(tx: Pick<Tx, 'select' | 'update'>, driveI
 }
 
 /**
- * Create a new role for a drive.
+ * Create a new role for a drive. `replacedDefaultRoleId` names the role that was the default until now.
  *
  * Runs inside a transaction: when `isDefault` is set, the drive-wide "unset
  * other defaults" write takes the ordered drive-wide lock (see
@@ -293,7 +293,7 @@ export async function clearDefaultRole(tx: Pick<Tx, 'select' | 'update'>, driveI
 export async function createDriveRole(
   driveId: string,
   input: CreateRoleInput
-): Promise<DriveRole> {
+): Promise<{ role: DriveRole; replacedDefaultRoleId: string | null }> {
   if (!validateDriveWidePermissions(input.driveWidePermissions)) {
     throw new Error('Invalid driveWidePermissions structure');
   }
@@ -331,7 +331,7 @@ export async function createDriveRole(
       updatedAt: new Date(),
     }).returning();
 
-    return newRole as DriveRole;
+    return { role: newRole as DriveRole, replacedDefaultRoleId: input.isDefault ? existingRoles.find((role) => role.isDefault)?.id ?? null : null };
   }));
 }
 
@@ -357,7 +357,7 @@ export async function updateDriveRole(
   driveId: string,
   roleId: string,
   input: UpdateRoleInput
-): Promise<{ role: DriveRole; wasDefault: boolean }> {
+): Promise<{ role: DriveRole; previousRole: DriveRole; replacedDefaultRoleId: string | null; wasDefault: boolean }> {
   if (input.driveWidePermissions !== undefined && !validateDriveWidePermissions(input.driveWidePermissions)) {
     throw new Error('Invalid driveWidePermissions structure');
   }
@@ -370,11 +370,13 @@ export async function updateDriveRole(
   // drive's org is lapsed the write may not give a role's holders more (nor move them to a wider default).
   return guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
     let existingRole: typeof driveRoles.$inferSelect | undefined;
+    let replacedDefaultRoleId: string | null = null;
     if (input.isDefault) {
       // Setting a default updates every role row in the drive, so acquire the
       // ordered drive-wide lock (see lockDriveRolesInOrder).
       const lockedRoles = await lockDriveRolesInOrder(tx, driveId);
       existingRole = lockedRoles.find((role) => role.id === roleId);
+      if (!existingRole?.isDefault) replacedDefaultRoleId = lockedRoles.find((role) => role.isDefault)?.id ?? null;
     } else {
       [existingRole] = await tx
         .select()
@@ -417,6 +419,8 @@ export async function updateDriveRole(
 
     return {
       role: updatedRole as DriveRole,
+      previousRole: existingRole as DriveRole,
+      replacedDefaultRoleId,
       wasDefault: existingRole.isDefault,
     };
   }));
@@ -424,13 +428,13 @@ export async function updateDriveRole(
 
 /**
  * Delete a role. Whoever holds it is a normal member afterwards, so a role in use is refused (RoleInUseError) unless
- * that was `confirmed`.
+ * that was `confirmed`. Returns the role as it was when it was deleted.
  */
 export async function deleteDriveRole(
   driveId: string,
   roleId: string,
   { confirmed = false }: { confirmed?: boolean } = {}
-): Promise<void> {
+): Promise<DriveRole> {
   // Verify role exists
   const existingRole = await db.query.driveRoles.findFirst({
     where: and(
@@ -445,10 +449,14 @@ export async function deleteDriveRole(
 
   // POL-6: deleting an Open org drive's default leaves its members on the plain MEMBER role, which is below an
   // edit floor; judged on the state after the delete.
-  await guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
+  const [deletedRole] = await guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
     if (!confirmed) await assertRoleUnused(tx, roleId);
-    await tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId)));
+    return tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId))).returning();
   }));
+  if (!deletedRole) {
+    throw new Error('Role not found');
+  }
+  return deletedRole as DriveRole;
 }
 
 /**

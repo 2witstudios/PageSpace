@@ -44,6 +44,8 @@ import { POST } from '../route';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
 import { db } from '@pagespace/db/db';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+import { namesOf } from '@/services/api/restore-removed-roles';
 import { runPreRestoreSnapshot } from '@/services/api/restore-backup-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -177,6 +179,15 @@ describe('POST /api/drives/[driveId]/backups/[backupId]/restore', () => {
     const res = await POST(makeRequest(driveId, backupId), makeParams(driveId, backupId));
     const body = await res.json();
     expect(body.counts.skippedPermissions).toEqual(['u-ghost']);
+  });
+
+  it('answers a finished restore without names when they cannot be read', async () => {
+    vi.mocked(db.transaction).mockResolvedValue({ ...successTxResult, notPutBack: ['u-1'] } as never);
+    vi.mocked(namesOf).mockRejectedValueOnce(new Error('unreadable'));
+    const res = await POST(makeRequest(driveId, backupId), makeParams(driveId, backupId));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ counts: { notPutBack: ['u-1'] }, notPutBackNames: [] });
+    expect(loggers.api.error).toHaveBeenCalledTimes(1);
   });
 
   it('calls auditRequest with operation: restore_backup on success', async () => {
