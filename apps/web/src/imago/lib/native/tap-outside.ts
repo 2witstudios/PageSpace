@@ -47,9 +47,12 @@ export const followTapsOutside = (): (() => void) => {
 
   const onTouchStart = (event: TouchEvent) => {
     forget();
+    // Read once: a handler that stops the next pointerdown would leave this one's answer standing.
+    const isPrevented = isPressPrevented;
+    isPressPrevented = false;
     const { activeElement } = document;
     const [touch] = event.touches;
-    if (isPressPrevented || event.touches.length !== 1 || touch === undefined || !(event.target instanceof Element)) return;
+    if (isPrevented || event.touches.length !== 1 || touch === undefined || !(event.target instanceof Element)) return;
     if (!(activeElement instanceof HTMLElement) || !activeElement.matches(EDITABLE) || isPartOfTyping(event.target, activeElement)) return;
     tap = { field: activeElement, target: event.target, x: touch.clientX, y: touch.clientY, at: event.timeStamp };
   };

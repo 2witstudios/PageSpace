@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import '@/imago/retained/test/setup';
+import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { UIMessage } from 'ai';
@@ -45,6 +46,7 @@ vi.mock('@/imago/retained/components/ai/shared', async (importOriginal) => {
 });
 
 const virtualizedMessageListSpy = vi.fn();
+const scrollToIndex = vi.fn();
 
 vi.mock('@/imago/retained/components/ai/shared/chat', () => ({
   VirtualizedMessageList: (props: {
@@ -52,13 +54,16 @@ vi.mock('@/imago/retained/components/ai/shared/chat', () => ({
     renderMessage: (m: UIMessage) => React.ReactNode;
     onScrollNearTop?: () => void;
     isLoadingOlder?: boolean;
+    ref?: React.Ref<unknown>;
   }) => {
+    React.useImperativeHandle(props.ref, () => ({ scrollToIndex }));
     virtualizedMessageListSpy(props);
     return <div data-testid="virtualized-branch">{props.messages.map(props.renderMessage)}</div>;
   },
   UndoAiChangesDialog: () => null,
 }));
 
+import { REVEAL_MESSAGE_EVENT } from '@/hooks/useScrollToMessage';
 import { SidebarMessagesContent } from '@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab';
 
 const userMessage = (id: string, text: string): UIMessage => ({
@@ -215,6 +220,13 @@ describe('SidebarMessagesContent — virtualization forced by hasMoreOlder (PR 6
     expect(screen.getByTestId('virtualized-branch')).toBeDefined();
     expect(virtualizedMessageListSpy).toHaveBeenCalledTimes(1);
     expect(virtualizedMessageListSpy.mock.calls[0][0].onScrollNearTop).toBe(onScrollNearTop);
+  });
+
+  it('scrolls a long conversation to the message a link points at', () => {
+    const messages = Array.from({ length: 40 }, (_, i) => userMessage(`m-${i}`, 'x'));
+    render(<SidebarMessagesContent {...baseProps} messages={messages} remoteStreams={[]} />);
+    window.dispatchEvent(new CustomEvent(REVEAL_MESSAGE_EVENT, { detail: { messageId: 'm-7' } }));
+    expect(scrollToIndex.mock.calls).toEqual([[7, { align: 'center' }]]);
   });
 
   it('given fewer messages than the virtualization threshold and hasMoreOlder=false, should use the regular (non-virtualized) branch', () => {

@@ -553,6 +553,9 @@ function drop(workspaceId: string): void {
   });
 }
 
+/** A write with no answer by then is retried as it is, so the queue, and its editing mark, cannot wait for good. */
+const WRITE_TIMEOUT_MS = 30_000;
+
 function nodesUrl(workspaceId: string): string {
   return `/api/agent-workspaces/${encodeURIComponent(workspaceId)}/nodes`;
 }
@@ -580,6 +583,7 @@ async function pump(workspaceId: string): Promise<void> {
     response = await fetchWithAuth(nodesUrl(workspaceId), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
       body: JSON.stringify({
         baseRev: useAgentWorkspaceStore.getState().sync[workspaceId]?.rev ?? sync.rev,
         put: write.put,

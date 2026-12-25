@@ -16,7 +16,7 @@ import '@/imago/retained/test/setup';
  * assertions read is the optimistic apply — what the user sees the instant they
  * click, before any server has answered.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { useAgentWorkspaceStore, __resetWorkspaceQueuesForTests } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
 import type { WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import type { WorkspaceNodeSnapshotResponse } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
@@ -548,6 +548,31 @@ describe('the wire', () => {
 });
 
 describe('the editing-store registration', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('should send a write that is never answered again, and not hold its mark for good', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    });
+    mockFetchWithAuth.mockImplementation((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('timed out')));
+    }));
+    store().hydrateFromServer(WS, snapshot(1, [root, pane('p1', WS, 0, 'c1')]));
+    store().splitPane(WS, 'p1', 'row');
+    await vi.advanceTimersByTimeAsync(40_000);
+    const writes = mockFetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => init.body);
+    expect(writes.length).toBeGreaterThan(1);
+    expect(new Set(writes).size).toBe(1);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(useEditingStore.getState().isAnyActive()).toBe(false);
+  });
+
   it('should register while a write is unacked and release when the queue drains', async () => {
     mockFetchWithAuth.mockImplementationOnce(async () =>
       jsonResponse(200, snapshot(2, [root, pane('p1', WS, 0, 'c1')])),

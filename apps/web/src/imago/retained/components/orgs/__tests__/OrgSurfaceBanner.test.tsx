@@ -21,7 +21,7 @@ vi.mock('@/hooks/useDrive', () => ({ useDriveStore: (select: (s: { drives: typeo
 vi.mock('@/hooks/useMyOrganizations', () => ({
   useMyOrganizations: () => ({ refresh: vi.fn(), orgById: (id: string | null | undefined) => (id && mocks.memberOf.includes(id) ? { id } : null) }),
 }));
-vi.mock('@/imago/retained/hooks/useOrgs', () => ({ useOrg: mocks.useOrg }));
+vi.mock('@/imago/retained/hooks/useOrgs', () => ({ useOrg: mocks.useOrg, useOrgRealtime: vi.fn() }));
 
 import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBanner';
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSWRConfig } from 'swr';
 import { claimPastConversation } from '@/imago/retained/components/agents/claim-past-conversation';
 import { openWithoutSession } from '@/imago/retained/components/agents/open-without-session';
+import { revealMessage } from '@/hooks/useScrollToMessage';
 import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
 import { imagoHref } from '@/imago/retained-adapters/navigation';
 import type { ConversationAgent } from '@/imago/lib/own-conversation';
@@ -17,10 +18,12 @@ import { renderEmptyState, renderLoadingState } from '../../frame/edge-state/edg
  * a new one. Home's Console with All drives, since a session can live in any drive or in none.
  * With no session to be had it opens as the Console's own list would open it then.
  */
-export function OpenConversation({ homeDriveId, conversationId, agent, otherwise }: {
+export function OpenConversation({ homeDriveId, conversationId, agent, messageId = null, otherwise }: {
   readonly homeDriveId: string;
   readonly conversationId: string;
   readonly agent: ConversationAgent | null;
+  /** The message the link points at. This page is gone by the time the chat has drawn it. */
+  readonly messageId?: string | null;
   /** Where to go when the conversation is no longer there. */
   readonly otherwise: string;
 }): ReactNode {
@@ -38,6 +41,7 @@ export function OpenConversation({ homeDriveId, conversationId, agent, otherwise
     if (!mounted.current) return;
     switch (outcome.kind) {
       case 'opened': {
+        if (messageId !== null) revealMessage(messageId);
         const query = new URLSearchParams({ workspace: outcome.sessionId, c: conversationId });
         if (agent !== null) query.set('agent', agent.pageId);
         return router.replace(withAllDrives(`/${encodeURIComponent(homeDriveId)}/agents?${query}`, true));
@@ -51,10 +55,11 @@ export function OpenConversation({ homeDriveId, conversationId, agent, otherwise
           agent === null ? { kind: 'global', conversationId, driveId: null } : { kind: 'page', conversationId, ...agent },
           outcome.refusal,
         );
+        if (messageId !== null && href !== null) revealMessage(messageId);
         return router.replace(href === null ? otherwise : imagoHref(href));
       }
     }
-  }, [agent, conversationId, homeDriveId, mutate, otherwise, router]);
+  }, [agent, conversationId, homeDriveId, messageId, mutate, otherwise, router]);
 
   // Once per visit: a second claim would race the first for the same conversation.
   const asked = useRef(false);
