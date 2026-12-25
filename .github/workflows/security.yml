@@ -502,6 +502,8 @@ jobs:
 
   static-analysis:
     name: Static Security Analysis
+    # On a PR and on master ci.yml's lint job runs these same two commands on the same commit.
+    if: ${{ github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/master') }}
     runs-on: ubuntu-latest
 
     steps:

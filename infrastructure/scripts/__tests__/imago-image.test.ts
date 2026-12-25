@@ -159,7 +159,7 @@ describe('test.yml after pu/imago merges (IMG-10.7)', () => {
   const workflow = readWorkflow('test.yml');
 
   it('should name no branch that is deleted at the final merge', () => {
-    expect(workflow.on.push?.branches).not.toContain('pu/imago');
+    expect(readWorkflow('test-scope.yml').on.push?.branches).not.toContain('pu/imago');
     expect(workflow.on.pull_request?.branches).not.toContain('pu/imago');
   });
 

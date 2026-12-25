@@ -9,6 +9,7 @@
     "build": {
       "dependsOn": ["^build", "^db:generate"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "env": ["SKIP_BUILD_CHECKS"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },
     "lint": {

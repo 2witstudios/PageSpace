@@ -19,6 +19,8 @@ export type BackupPageRow = {
   position: number | null;
   isTrashed: boolean;
   trashedAt: Date | null;
+  /** Null when the backup doesn't record it. */
+  isPrivate: boolean | null;
   pageVersionId: string | null;
   contentRef: string | null;
   stateHash: string | null;
@@ -110,6 +112,7 @@ export async function fetchAndComputeRestoreDiff(
       position: driveBackupPages.position,
       isTrashed: driveBackupPages.isTrashed,
       trashedAt: driveBackupPages.trashedAt,
+      isPrivate: driveBackupPages.isPrivate,
       pageVersionId: driveBackupPages.pageVersionId,
       contentRef: pageVersions.contentRef,
       stateHash: pageVersions.stateHash,

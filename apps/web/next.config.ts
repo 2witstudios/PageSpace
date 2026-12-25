@@ -130,9 +130,14 @@ if (process.env.TURBOPACK) {
   copyStaticAssets(path.join(__dirname, distDir));
 }
 
+const skipBuildChecks = process.env.SKIP_BUILD_CHECKS === "1";
+
 // Named export so tests can assert on rewrites()/redirects() without going
 // through withSentryConfig's wrapping.
 export const nextConfig: NextConfig = {
+  // Only CI's e2e build sets this: the lint job runs the same type check and lint on the commit.
+  typescript: { ignoreBuildErrors: skipBuildChecks },
+  eslint: { ignoreDuringBuilds: skipBuildChecks },
   output: "standalone",
   distDir,
   outputFileTracingRoot: path.join(__dirname, "../.."),
