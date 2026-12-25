@@ -337,7 +337,7 @@ describe('POST /api/drives/[driveId]/domains/[domainId]/cert/refresh', () => {
 
       await POST(makeReq(), ctx());
 
-      expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function));
+      await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function), { retryWhenBusy: true }));
     });
 
     it('regenerates site files before mirroring when domain becomes active', async () => {
@@ -355,7 +355,7 @@ describe('POST /api/drives/[driveId]/domains/[domainId]/cert/refresh', () => {
 
       await POST(makeReq(), ctx());
 
-      expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function));
+      await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function), { retryWhenBusy: true }));
     });
 
     it('does NOT trigger mirrorDriveToCustomHost when already-active domain is re-checked', async () => {

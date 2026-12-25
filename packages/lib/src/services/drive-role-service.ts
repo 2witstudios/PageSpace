@@ -13,6 +13,7 @@ import { driveRoles, driveMembers } from '@pagespace/db/schema/members';
 import type { PagePerm } from '../permissions/membership-queries';
 import { computeReorderPlan, lockedBatchReorder } from './reorder';
 import { loadEffectiveDriveMembership } from '../permissions/org-drive-membership';
+import { assertRoleUnused } from '../permissions/role-holders';
 import { isDriveLead } from '../permissions/drive-relationship';
 import { guardOpenRoleFloor } from '../organizations/open-role-floor';
 import { guardDriveAccess, type DriveAccessScope } from '../permissions/org-lapse-guard';
@@ -26,6 +27,8 @@ const ROLE_WRITE_SCOPE: DriveAccessScope = { grants: false };
 
 // POL-6: a role write that leaves an Open org drive's default below the org floor throws this.
 export { OpenRoleFloorError } from '../organizations/open-role-floor';
+// Deleting a role that someone holds throws this, unless it was confirmed.
+export { RoleInUseError } from '../permissions/role-holders';
 
 // Re-export canonical type so callers can import from one place
 export type { PagePerm };
@@ -249,7 +252,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * a row the other needs — a Postgres deadlock. Funneling every drive-wide
  * writer through this single id-ordered acquisition serializes them instead.
  */
-async function lockDriveRolesInOrder(tx: Pick<Tx, 'select'>, driveId: string) {
+export async function lockDriveRolesInOrder(tx: Pick<Tx, 'select'>, driveId: string) {
   return tx
     .select()
     .from(driveRoles)
@@ -280,7 +283,7 @@ export async function clearDefaultRole(tx: Pick<Tx, 'select' | 'update'>, driveI
 }
 
 /**
- * Create a new role for a drive.
+ * Create a new role for a drive. `replacedDefaultRoleId` names the role that was the default until now.
  *
  * Runs inside a transaction: when `isDefault` is set, the drive-wide "unset
  * other defaults" write takes the ordered drive-wide lock (see
@@ -290,7 +293,7 @@ export async function clearDefaultRole(tx: Pick<Tx, 'select' | 'update'>, driveI
 export async function createDriveRole(
   driveId: string,
   input: CreateRoleInput
-): Promise<DriveRole> {
+): Promise<{ role: DriveRole; replacedDefaultRoleId: string | null }> {
   if (!validateDriveWidePermissions(input.driveWidePermissions)) {
     throw new Error('Invalid driveWidePermissions structure');
   }
@@ -328,7 +331,7 @@ export async function createDriveRole(
       updatedAt: new Date(),
     }).returning();
 
-    return newRole as DriveRole;
+    return { role: newRole as DriveRole, replacedDefaultRoleId: input.isDefault ? existingRoles.find((role) => role.isDefault)?.id ?? null : null };
   }));
 }
 
@@ -354,7 +357,7 @@ export async function updateDriveRole(
   driveId: string,
   roleId: string,
   input: UpdateRoleInput
-): Promise<{ role: DriveRole; wasDefault: boolean }> {
+): Promise<{ role: DriveRole; previousRole: DriveRole; replacedDefaultRoleId: string | null; wasDefault: boolean }> {
   if (input.driveWidePermissions !== undefined && !validateDriveWidePermissions(input.driveWidePermissions)) {
     throw new Error('Invalid driveWidePermissions structure');
   }
@@ -367,11 +370,13 @@ export async function updateDriveRole(
   // drive's org is lapsed the write may not give a role's holders more (nor move them to a wider default).
   return guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
     let existingRole: typeof driveRoles.$inferSelect | undefined;
+    let replacedDefaultRoleId: string | null = null;
     if (input.isDefault) {
       // Setting a default updates every role row in the drive, so acquire the
       // ordered drive-wide lock (see lockDriveRolesInOrder).
       const lockedRoles = await lockDriveRolesInOrder(tx, driveId);
       existingRole = lockedRoles.find((role) => role.id === roleId);
+      if (!existingRole?.isDefault) replacedDefaultRoleId = lockedRoles.find((role) => role.isDefault)?.id ?? null;
     } else {
       [existingRole] = await tx
         .select()
@@ -394,7 +399,7 @@ export async function updateDriveRole(
 
     const resolvedPermissions = input.permissionsPatch !== undefined
       ? mergeRolePermissionsPatch(existingRole.permissions as RolePermissions, input.permissionsPatch)
-      : input.permissions;
+      : input.permissions && { ...entriesWithoutPermissions(existingRole.permissions), ...input.permissions };
 
     const [updatedRole] = await tx.update(driveRoles)
       .set({
@@ -414,18 +419,22 @@ export async function updateDriveRole(
 
     return {
       role: updatedRole as DriveRole,
+      previousRole: existingRole as DriveRole,
+      replacedDefaultRoleId,
       wasDefault: existingRole.isDefault,
     };
   }));
 }
 
 /**
- * Delete a role
+ * Delete a role. Whoever holds it is a normal member afterwards, so a role in use is refused (RoleInUseError) unless
+ * that was `confirmed`. Returns the role as it was when it was deleted.
  */
 export async function deleteDriveRole(
   driveId: string,
-  roleId: string
-): Promise<void> {
+  roleId: string,
+  { confirmed = false }: { confirmed?: boolean } = {}
+): Promise<DriveRole> {
   // Verify role exists
   const existingRole = await db.query.driveRoles.findFirst({
     where: and(
@@ -440,8 +449,14 @@ export async function deleteDriveRole(
 
   // POL-6: deleting an Open org drive's default leaves its members on the plain MEMBER role, which is below an
   // edit floor; judged on the state after the delete.
-  await guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, () =>
-    tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId)))));
+  const [deletedRole] = await guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
+    if (!confirmed) await assertRoleUnused(tx, roleId);
+    return tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId))).returning();
+  }));
+  if (!deletedRole) {
+    throw new Error('Role not found');
+  }
+  return deletedRole as DriveRole;
 }
 
 /**
@@ -516,6 +531,14 @@ export function validateRolePermissions(permissions: unknown): permissions is Ro
   }
 
   return true;
+}
+
+/**
+ * Entries that name a page without saying what the role may do there (stored as only true or false). They give no access;
+ * without them the page would fall back to the drive-wide permissions. So a full save keeps those it does not mention.
+ */
+function entriesWithoutPermissions(permissions: RolePermissions): RolePermissions {
+  return Object.fromEntries(Object.entries(permissions).filter(([pageId, entry]) => !validateRolePermissions({ [pageId]: entry })));
 }
 
 /**

@@ -64,7 +64,7 @@ describe('CI coverage topology', () => {
   test('retains processor and all integration checks once, even when coverage fails', () => {
     const expected: [typeof packages, string[]][] = [
       [packages, ['Run processor tests with coverage (Node 22)', 'Run backfill script tests', 'Run infrastructure tests', 'Check evidence manifest']],
-      [integration, ['Run packages/db integration suites', 'Run packages/lib integration suites', 'Run Imago integration suites', 'Run Infisical store adapter integration suite']],
+      [integration, ['Run packages/db integration suites', 'Run packages/lib integration suites', 'Run apps/realtime integration suites', 'Run Imago integration suites', 'Run Infisical store adapter integration suite']],
     ];
     for (const [job, names] of expected) {
       for (const name of names) {

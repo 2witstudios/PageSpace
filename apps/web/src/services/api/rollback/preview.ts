@@ -25,7 +25,13 @@ import {
   isRollingBackRollback,
 } from './target-values';
 import { REDO_ALLOW_MISSING_TARGET, ROLLBACK_ALLOW_MISSING_TARGET } from './operations';
-import { buildPreview, evaluateEligibility, evaluateCreateNoOp } from './preview-eligibility';
+import {
+  buildPreview,
+  evaluateEligibility,
+  evaluateCreateNoOp,
+  isRoleChangeRecordedAsDrive,
+  ROLE_CHANGE_AS_DRIVE_MESSAGE,
+} from './preview-eligibility';
 import { pickConversationTable } from './page-mutation-plan';
 import { ACTIVITY_NOT_FOUND } from './activity-not-found';
 import { getPermittedActivity } from './permitted-activity';
@@ -280,6 +286,9 @@ export async function previewFromActivity(
       warnings.push('This resource has been modified since this change. Recent changes will be overwritten.');
     }
   } else if (activity.resourceType === 'drive' && activity.driveId) {
+    // A redo still puts back a drive that such an undo moved to the trash
+    if (!rollingBackRollback && isRoleChangeRecordedAsDrive(activity)) return basePreview({ reason: ROLE_CHANGE_AS_DRIVE_MESSAGE });
+
     const currentDrive = await deps.db
       .select()
       .from(drives)

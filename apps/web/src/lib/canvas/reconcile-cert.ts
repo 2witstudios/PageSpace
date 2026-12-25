@@ -105,6 +105,28 @@ export interface CertReconcileOptions {
   allowFailureTransition?: boolean;
 }
 
+/** Bring a drive's site to a domain that has just become active. Never throws. */
+async function adoptActiveHost({ driveId, hostname }: CertReconcileDomain): Promise<void> {
+  try {
+    await regeneratePublishedSiteFiles(driveId);
+  } catch (err) {
+    loggers.api.warn('Failed to regenerate site files after cert activation', {
+      driveId,
+      hostname,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  try {
+    await mirrorDriveToCustomHost(driveId, hostname, renderDomainNotFoundOverride, { retryWhenBusy: true });
+  } catch (err) {
+    loggers.api.warn('Failed to re-mirror artifacts after cert activation', {
+      driveId,
+      hostname,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 /**
  * Advance a custom domain's TLS cert state by one step, shared by the explicit
  * "Check SSL" route and the lazy reconcile on the domains-list GET.
@@ -206,26 +228,10 @@ export async function reconcileCustomDomainCert(
   await db.update(customDomains).set({ status: nextStatus }).where(eq(customDomains.id, domain.id));
 
   // On the freshly-active transition, regenerate site files so the now-active
-  // custom host is adopted as canonical/primary. Best-effort: a failure here
+  // custom host is adopted as canonical/primary. Not awaited: it waits for the
+  // drive's site lock, and the domain list must not. Best-effort: a failure
   // does not roll back the committed status.
-  if (nextStatus === 'active' && domain.status !== 'active') {
-    try {
-      await regeneratePublishedSiteFiles(domain.driveId);
-    } catch (err) {
-      loggers.api.warn('Failed to regenerate site files after cert activation', {
-        driveId: domain.driveId,
-        hostname: domain.hostname,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-    mirrorDriveToCustomHost(domain.driveId, domain.hostname, renderDomainNotFoundOverride).catch((err) => {
-      loggers.api.warn('Failed to re-mirror artifacts after cert activation', {
-        driveId: domain.driveId,
-        hostname: domain.hostname,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
-  }
+  if (nextStatus === 'active' && domain.status !== 'active') void adoptActiveHost(domain);
 
   // On any → cert_failed outcome, purge the mirrored prefix so stale content is
   // not served until the cert recovers. Idempotent: a no-op when nothing remains.

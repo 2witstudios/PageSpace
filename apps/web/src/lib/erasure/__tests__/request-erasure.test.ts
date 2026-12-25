@@ -19,7 +19,7 @@ vi.mock('@pagespace/lib/repositories/data-subject-request-repository', () => ({
   },
 }));
 vi.mock('@/lib/stripe/client', () => ({ stripe: { customers: { del: vi.fn() } } }));
-vi.mock('../clear-sites', () => ({ clearSitesAtLodging: vi.fn() }));
+vi.mock('../clear-sites', () => ({ clearSitesOfQueuedErasure: vi.fn() }));
 vi.mock('../enqueue', () => ({ enqueueAccountErasure: vi.fn() }));
 vi.mock('@pagespace/lib/auth/apple/revoke-apple-tokens', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@pagespace/lib/auth/apple/revoke-apple-tokens')>();
@@ -31,7 +31,7 @@ import { db } from '@pagespace/db/db';
 import { isCloud } from '@pagespace/lib/deployment-mode';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
 import { stripe } from '@/lib/stripe/client';
-import { clearSitesAtLodging } from '../clear-sites';
+import { clearSitesOfQueuedErasure } from '../clear-sites';
 import { enqueueAccountErasure } from '../enqueue';
 import { revokeAndDiscardAppleTokens } from '@pagespace/lib/auth/apple/revoke-apple-tokens';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -66,10 +66,16 @@ const baseInput = {
 };
 
 describe('lodgeAndEnqueueErasure', () => {
-  it('clears the published sites once the request exists, before it is queued', async () => {
+  it('clears the published sites once the request is queued', async () => {
     await lodgeAndEnqueueErasure({ ...baseInput, forceDelete: true });
-    expect(clearSitesAtLodging).toHaveBeenCalledWith('dsr_1', 'u1', { forceDelete: true });
-    expect(vi.mocked(clearSitesAtLodging).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(enqueueAccountErasure).mock.invocationCallOrder[0]);
+    expect(clearSitesOfQueuedErasure).toHaveBeenCalledWith('dsr_1');
+    expect(vi.mocked(clearSitesOfQueuedErasure).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(repo.markQueued).mock.invocationCallOrder[0]);
+  });
+
+  it('leaves the published sites alone when the request cannot be queued', async () => {
+    vi.mocked(enqueueAccountErasure).mockRejectedValue(new Error('processor down'));
+    await expect(lodgeAndEnqueueErasure(baseInput)).rejects.toThrow('processor down');
+    expect(clearSitesOfQueuedErasure).not.toHaveBeenCalled();
   });
 
   it('should create the DSR first, enqueue, then mark it queued with the jobId', async () => {
@@ -87,6 +93,7 @@ describe('lodgeAndEnqueueErasure', () => {
       jobId: 'job_1',
       slaDeadline: new Date('2026-03-01T00:00:00.000Z'),
       appleSignIn: 'none',
+      stripeCustomer: 'skipped',
     });
   });
 

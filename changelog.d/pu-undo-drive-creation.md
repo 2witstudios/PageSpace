@@ -1,0 +1,1 @@
+- Undoing a role change made by an AI no longer moves the drive to the trash.

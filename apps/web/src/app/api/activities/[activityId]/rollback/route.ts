@@ -117,8 +117,8 @@ export async function POST(
       message: result.message,
     });
     return NextResponse.json(
-      { error: result.message, warnings: result.warnings, result },
-      { status: 400 }
+      { error: result.message, ...(result.code && { code: result.code }), warnings: result.warnings, result },
+      { status: result.code ? 402 : 400 }
     );
   }
 

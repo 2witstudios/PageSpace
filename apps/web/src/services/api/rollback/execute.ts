@@ -15,8 +15,9 @@ import type { ActivityAction, ActivityActionResult, ActivityActionPreview } from
 import type { DeferredWorkflowTrigger, ActivityOperation } from '@pagespace/lib/monitoring/activity-logger';
 import type { RollbackContext } from '@pagespace/lib/permissions/rollback-permissions';
 import { withTx, type RollbackDeps, type PageUpdateContext, type PageMutationMeta } from './deps';
-import type { DriveAccessScope } from '@pagespace/lib/permissions/org-lapse-guard';
+import { isOrgLapsedError, type DriveAccessScope } from '@pagespace/lib/permissions/org-lapse-guard';
 import { guardOpenRoleFloor } from '@pagespace/lib/organizations/open-role-floor';
+import type { ORG_LAPSED_CODE } from '@pagespace/lib/organizations/status';
 import { AGENT_CONFIG_ROLLBACK_FIELDS } from './operations';
 import { isRollingBackRollback } from './target-values';
 import { ACTIVITY_NOT_FOUND } from './activity-not-found';
@@ -53,6 +54,8 @@ import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
  */
 export interface RollbackResult extends ActivityActionResult {
   success: boolean;
+  /** Set when it was refused because the subscription of the drive's organization has ended. */
+  code?: typeof ORG_LAPSED_CODE;
   rollbackActivityId?: string;
   restoredValues?: Record<string, unknown>;
   deferredWorkflowTrigger?: DeferredWorkflowTrigger;
@@ -399,6 +402,7 @@ export async function executeRollback(
       success: false,
       action,
       status: 'failed',
+      ...(isOrgLapsedError(error) && { code: error.code }),
       message: shownRollbackError(error),
       warnings,
       changesApplied: [],

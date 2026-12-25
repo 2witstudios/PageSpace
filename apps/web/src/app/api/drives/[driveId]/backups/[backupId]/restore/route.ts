@@ -24,6 +24,8 @@ import {
   revokeAgentGrantsOfRemovedMembers,
 } from '@/services/api/restore-permissions-service';
 import { closeLostAccessAfterRestore } from '@/services/api/rollback/close-lost-access';
+import { RemovedRolesInUseError, findRemovedRolesInUse, namesOf } from '@/services/api/restore-removed-roles';
+import { ROLE_IN_USE_CODE } from '@pagespace/lib/permissions/role-holders-core';
 import { runPreRestoreSnapshot } from '@/services/api/restore-backup-service';
 import { guardDriveAccess, isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
@@ -31,6 +33,7 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 
+// ?confirmed=true: the person has seen who holds the roles that are not in the backup. Without it, 409 with the counts.
 export async function POST(
   request: Request,
   context: { params: Promise<{ driveId: string; backupId: string }> },
@@ -60,6 +63,12 @@ export async function POST(
     // 3. Backup must be ready
     if (backup.status !== 'ready') {
       return NextResponse.json({ error: 'Backup is not in a ready state' }, { status: 409 });
+    }
+
+    const confirmed = new URL(request.url).searchParams.get('confirmed') === 'true';
+    if (!confirmed) {
+      const inUse = await findRemovedRolesInUse(db, driveId, backupId);
+      if (inUse.length > 0) throw new RemovedRolesInUseError(inUse);
     }
 
     // 4. Pre-restore snapshot (outside transaction — must survive even if restore rolls back)
@@ -166,16 +175,13 @@ export async function POST(
       // [D-OW-33] while the drive's org is lapsed a restore may only restrict: if putting the backup's members, grants
       // and roles back gives anyone more than they hold now, guardDriveAccess refuses (OrgLapsedError) and the whole
       // restore rolls back (402).
-      const { skippedMembers, skippedPermissions, refusedByGuestPolicy, queuedForApproval, closedWithRemovedRoles } = await guardDriveAccess(tx, driveId, {}, (sp) =>
-        guardOpenRoleFloor(sp, driveId, () => applyPermRestoreOps(
-          permOps,
-          memberOps,
-          roleOps,
-          driveId,
-          sp as never,
-          admit,
-        )));
-      await revokeAgentGrantsOfRemovedMembers(tx, driveId, memberOps, skippedMembers);
+      const { removedRoles, skippedMembers, skippedPermissions, refusedByGuestPolicy, queuedForApproval, notPutBack } = await guardDriveAccess(tx, driveId, {}, (sp) =>
+        guardOpenRoleFloor(sp, driveId, async () => {
+          const held = await findRemovedRolesInUse(sp, driveId, backupId, { lock: true });
+          if (held.length > 0 && !confirmed) throw new RemovedRolesInUseError(held);
+          return { removedRoles: held, ...(await applyPermRestoreOps(permOps, memberOps, roleOps, driveId, sp as never, admit)) };
+        }));
+      await revokeAgentGrantsOfRemovedMembers(tx, driveId, memberOps, skippedMembers, notPutBack);
 
       return {
         pagesCreated: diff.toCreate.length,
@@ -185,7 +191,8 @@ export async function POST(
         skippedPermissions,
         refusedByGuestPolicy,
         queuedForApproval,
-        closedWithRemovedRoles,
+        removedRoles,
+        notPutBack,
       };
     });
 
@@ -204,15 +211,25 @@ export async function POST(
       userId: auth.userId,
       resourceType: 'drive',
       resourceId: driveId,
-      details: { operation: 'restore_backup', backupId, closedWithRemovedRoles: counts.closedWithRemovedRoles },
+      details: { operation: 'restore_backup', backupId, removedRoles: counts.removedRoles, notPutBack: counts.notPutBack },
+    });
+
+    // The restore is done by now: names that can't be read must not make it look failed.
+    const notPutBackNames = await namesOf(counts.notPutBack).catch((error: unknown) => {
+      loggers.api.error('Could not read who a restore did not put back', error as Error);
+      return [];
     });
 
     return NextResponse.json({
       preRestoreBackupId: snapshot.preRestoreBackupId,
       counts,
+      notPutBackNames,
       ...trashedSiteFields(site),
     });
   } catch (error) {
+    if (error instanceof RemovedRolesInUseError) {
+      return NextResponse.json({ error: error.message, code: ROLE_IN_USE_CODE, roles: error.roles }, { status: 409 });
+    }
     if (isOrgLapsedError(error)) return orgLapsedResponse();
     if (error instanceof OpenRoleFloorError) {
       return NextResponse.json({ error: error.message, code: error.code, policy: error.policy }, { status: error.status });

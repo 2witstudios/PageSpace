@@ -167,6 +167,16 @@ export async function getUserDrivePermissions(
   return resolveDrivePermissions(actor.userId, driveId, options);
 }
 
+export interface BatchPermissionOptions {
+  /** Throw when the check fails, instead of answering no access. */
+  throwOnError?: boolean;
+  /**
+   * Answer for a page in the trash as for a live one, which is what getUserAccessLevel does. For moving, restoring or
+   * deleting a tree, where the trash counts. Without it a page in the trash gets no access.
+   */
+  trashedToo?: boolean;
+}
+
 /**
  * Batch page permissions for the actor: an entry for every requested id, all-false where the actor has no
  * access (including pages in an org drive whose sign-in policy the actor's credential fails).
@@ -178,10 +188,10 @@ export async function getBatchPagePermissions(
   actor: AccessActor,
   pageIds: string[],
   expectedDriveByPage?: ReadonlyMap<string, string>,
-  { throwOnError = false }: { throwOnError?: boolean } = {},
+  { throwOnError = false, trashedToo = false }: BatchPermissionOptions = {},
 ): Promise<Map<string, PermissionLevel>> {
   const allowed = await filterResourcesForActor(actor, pageIds, expectedDriveByPage);
-  const results = await resolveBatchPagePermissions(actor.userId, pageIds.filter((id) => allowed.has(id)), expectedDriveByPage, { audit: true, throwOnError });
+  const results = await resolveBatchPagePermissions(actor.userId, pageIds.filter((id) => allowed.has(id)), expectedDriveByPage, { audit: true, throwOnError, trashedToo });
   for (const pageId of pageIds) {
     if (!allowed.has(pageId)) results.set(pageId, { canView: false, canEdit: false, canShare: false, canDelete: false });
   }
@@ -1363,8 +1373,8 @@ async function fetchRolePermissionsById(
  * on pageId.
  *
  * Returns an entry for every `pageId` in input — pages the user cannot access
- * (including non-existent, trashed, or expired-grant pages) are represented
- * with all four flags set to `false`. Callers can therefore read
+ * (including non-existent or expired-grant pages, and trashed ones unless
+ * `trashedToo` is set) are represented with all four flags set to `false`. Callers can therefore read
  * `map.get(pageId)?.canView` without conditional-path handling for missing
  * entries.
  */
@@ -1373,7 +1383,7 @@ async function resolveBatchPagePermissions(
   pageIds: string[],
   expectedDriveByPage?: ReadonlyMap<string, string>,
   // The user's own request (search hits, badges, batch checks): org power used here is audited.
-  options: ResolveMembershipsOptions & { throwOnError?: boolean } = { audit: true },
+  options: ResolveMembershipsOptions & BatchPermissionOptions = { audit: true },
 ): Promise<Map<string, PermissionLevel>> {
   const results = new Map<string, PermissionLevel>();
 
@@ -1445,7 +1455,7 @@ async function resolveBatchPagePermissions(
     );
 
     for (const row of effectiveRows) {
-      const resolved = resolvePagePermissionRow(row, userId);
+      const resolved = resolvePagePermissionRow(options.trashedToo ? { ...row, isTrashed: false } : row, userId);
       if (resolved) {
         results.set(row.pageId, resolved);
       }

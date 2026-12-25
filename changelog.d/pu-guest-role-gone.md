@@ -1,0 +1,1 @@
+- Approving a waiting guest whose custom role was deleted says so, and is refused when nothing is left to give them. Turning guests back on says how many came back with less for the same reason.

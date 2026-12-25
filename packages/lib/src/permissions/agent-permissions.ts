@@ -3,7 +3,7 @@ import { eq, and, inArray } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { resolveRolePermissions } from './resolve-role-permissions';
-import { fetchCustomRolePermissions, resolveCustomRolePermissions } from './membership-queries';
+import { fetchCustomRolePermissions, resolveCustomRolePermissions, type CustomRolePerms, type PagePerm } from './membership-queries';
 import type { PermissionLevel, PageWithPermissions } from './permissions';
 import { getDrivePolicies } from '../organizations/policy-reader';
 import { crossDriveAgentsDecision } from '../organizations/org-action-decisions';
@@ -46,14 +46,50 @@ export async function getAgentAccessLevel(
   agentPageId: string,
   targetPageId: string,
 ): Promise<PermissionLevel | null> {
-  const { driveId, isPrivate, type: pageType } = await fetchPageDriveAndPrivacy(targetPageId);
+  const { driveId, isPrivate, type } = await fetchPageDriveAndPrivacy(targetPageId);
+  const access = await fetchAgentDriveAccess(agentPageId, driveId);
+  return access && decideAgentAccess(access, { id: targetPageId, isPrivate, type });
+}
+
+/** getAgentAccessLevel for many pages at once, the trash included. A page it leaves out gets no access. */
+export async function getAgentBatchPagePermissions(
+  agentPageId: string,
+  pageIds: string[],
+): Promise<Map<string, PermissionLevel>> {
+  const results = new Map<string, PermissionLevel>();
+  if (pageIds.length === 0) return results;
+  const targets = await db
+    .select({ id: pages.id, driveId: pages.driveId, isPrivate: pages.isPrivate, type: pages.type })
+    .from(pages)
+    .where(inArray(pages.id, pageIds));
+  const driveIds = [...new Set(targets.map(({ driveId }) => driveId))];
+  const accessByDrive = new Map(
+    await Promise.all(driveIds.map(async (driveId) => [driveId, await fetchAgentDriveAccess(agentPageId, driveId)] as const)),
+  );
+  for (const target of targets) {
+    const access = accessByDrive.get(target.driveId);
+    const level = access ? decideAgentAccess(access, target) : null;
+    if (level) results.set(target.id, level);
+  }
+  return results;
+}
+
+interface AgentDriveAccess {
+  membership: Pick<typeof driveAgentMembers.$inferSelect, 'role'>;
+  role: { permissions: CustomRolePerms; driveWidePermissions: PagePerm | null } | null;
+}
+
+async function fetchAgentDriveAccess(agentPageId: string, driveId: string): Promise<AgentDriveAccess | null> {
   const membership = await fetchAgentMembership(agentPageId, driveId);
   if (!membership) return null;
+  const role = membership.customRoleId ? await fetchCustomRolePermissions(membership.customRoleId, driveId) : null;
+  return { membership, role };
+}
 
-  const role = membership.customRoleId
-    ? await fetchCustomRolePermissions(membership.customRoleId, driveId)
-    : null;
-
+function decideAgentAccess(
+  { membership, role }: AgentDriveAccess,
+  { id: targetPageId, isPrivate, type: pageType }: { id: string; isPrivate: boolean; type: string | null },
+): PermissionLevel | null {
   // Mirror user-side membership semantics: a plain MEMBER (no resolvable custom
   // role) sees only non-private pages, so an agent never out-reads the member who
   // granted it. ADMIN/OWNER and explicit custom-role grants keep the same parity

@@ -67,7 +67,7 @@ beforeEach(async () => {
   vi.stubEnv('INTERNAL_REALTIME_URL', REALTIME);
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
-    if (!url.startsWith(REALTIME)) throw new Error(`Unexpected request to ${url}`);
+    if (new URL(url).origin !== REALTIME) throw new Error(`Unexpected request to ${url}`);
     if (realtimeStatus === 200) await realtime.receive(url.slice(REALTIME.length), JSON.parse(String(init?.body)));
     return Response.json({ success: true, kickedCount: 0, rooms: [] }, { status: realtimeStatus });
   }));
@@ -100,7 +100,7 @@ const withPagesOpen = <A extends unknown[]>(change: (...args: A) => Promise<Resp
 };
 const patchMember = withPagesOpen((body: object) => changeMember(request('PATCH', { permissions: [], ...body }), { params: Promise.resolve({ driveId, userId: personId }) }));
 const patchRole = withPagesOpen((roleId: string, body: object) => changeRole(request('PATCH', body), { params: Promise.resolve({ driveId, roleId }) }));
-const removeRole = withPagesOpen((roleId: string) => deleteRole(request('DELETE'), { params: Promise.resolve({ driveId, roleId }) }));
+const removeRole = withPagesOpen((roleId: string) => deleteRole(new Request('http://localhost/api/x?confirmed=true', { method: 'DELETE', headers }), { params: Promise.resolve({ driveId, roleId }) }));
 const onPage = () => ({ params: Promise.resolve({ pageId: privatePageId }) });
 /** Run one of the AI role tools as the owner. */
 const tool = async (name: 'set_role_page_permissions' | 'remove_role_page_permissions' | 'set_role_drive_wide_permissions' | 'update_drive_role' | 'delete_drive_role', input: object): Promise<Response> => {
@@ -198,13 +198,18 @@ describe('a custom role', () => {
     ['that the share dialog takes off a page', withPagesOpen(() => removePageRole(request('DELETE', { roleId }), onPage()))],
     ['that an AI tool hides a page from', () => tool('set_role_page_permissions', { roleId, pageId: privatePageId, ...HIDDEN })],
     ['that an AI tool takes off a page', () => tool('remove_role_page_permissions', { roleId, pageId: privatePageId })],
-    ['that an AI tool deletes', () => tool('delete_drive_role', { roleId })],
   ])('%s should close the page only for those who had it through the role', async (_name, change) => {
     expect((await change()).status).toBe(200);
     expect(kickedFrom(privatePageId)).toEqual([personId]);
     expect(kickedFrom(conversationRoom(conversationId))).toEqual([personId]);
     // One request, however many pages closed
     expect(realtime.rechecks).toEqual([driveId]);
+  });
+
+  it('that is in use should close nothing when an AI tool or an undo would delete it', async () => {
+    expect((await tool('delete_drive_role', { roleId })).status).toBe(500);
+    expect((await undo({ resourceId: roleId, operation: 'create', previousValues: null, newValues: { permissions: { [privatePageId]: VIEW } } })).status).toBe(400);
+    expect(kicks()).toEqual([]);
   });
 
   it('that gets another name should close nothing', async () => {
@@ -214,7 +219,6 @@ describe('a custom role', () => {
 
   it.each<[string, () => Row]>([
     ['a change that named a page', () => ({ previousValues: { permissions: {} }, newValues: { permissions: { [privatePageId]: VIEW } } })],
-    ['its creation', () => ({ operation: 'create', previousValues: null, newValues: { permissions: { [privatePageId]: VIEW } } })],
   ])('should close the page when %s is undone', async (_name, row) => {
     expect((await undo({ resourceId: roleId, ...row() })).status).toBe(200);
     expect(kickedFrom(privatePageId)).toContain(personId);
@@ -264,10 +268,12 @@ describe('a custom role that hides the whole drive', () => {
 });
 
 describe("another default role on an organization's open drive", () => {
-  it.each<[string, () => Promise<Response>]>([
+  it.each<[string, (former: string) => Promise<Response>]>([
     ['is created', withPagesOpen(() => createRole(request('POST', { name: 'New default', isDefault: true, permissions: {} }), { params: Promise.resolve({ driveId }) }))],
     ['is chosen', async () => patchRole(await role({}), { isDefault: true })],
     ['comes back by an undo', async () => undo({ resourceId: await role({}), previousValues: { isDefault: true }, newValues: { isDefault: false } })],
+    ['is the one from before, after an undo', async (former) => undo({ resourceId: former, previousValues: { isDefault: false }, newValues: { isDefault: true }, metadata: { replacedDefaultRoleId: await role({}) } })],
+    ['is none at all, after an undo', (former) => undo({ resourceId: former, previousValues: { isDefault: false }, newValues: { isDefault: true } })],
   ])('should close what the former one named for people without a role of their own, when it %s', async (_name, change) => {
     const orgId = createId();
     await db.insert(organizations).values({ id: orgId, name: 'An org', slug: `o-${createId()}`, ownerId });
@@ -276,7 +282,7 @@ describe("another default role on an organization's open drive", () => {
     await db.update(drives).set({ orgId, orgVisibility: 'OPEN' }).where(eq(drives.id, driveId));
     const former = await role({ [privatePageId]: VIEW });
     await db.update(driveRoles).set({ isDefault: true }).where(eq(driveRoles.id, former));
-    expect((await change()).ok).toBe(true);
+    expect((await change(former)).ok).toBe(true);
     expect(kickedFrom(privatePageId)).toEqual([personId]);
     expect(kickedFrom(openPageId)).toEqual([]);
   });

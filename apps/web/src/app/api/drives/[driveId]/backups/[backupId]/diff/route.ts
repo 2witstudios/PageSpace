@@ -4,6 +4,7 @@ import { db } from '@pagespace/db/db';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 
 import { fetchAndComputeRestoreDiff } from '@/services/api/restore-diff-service';
+import { findRemovedRolesInUse, isOpenOrgDrive } from '@/services/api/restore-removed-roles';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -30,7 +31,11 @@ export async function GET(
       return NextResponse.json({ error: 'Backup not found' }, { status: 400 });
     }
 
-    return NextResponse.json({ diff: result.diff });
+    return NextResponse.json({
+      diff: result.diff,
+      removedRoles: await findRemovedRolesInUse(db, driveId, backupId),
+      openToOrg: await isOpenOrgDrive(driveId),
+    });
   } catch (error) {
     loggers.api.error('Error computing restore diff', error as Error);
     return NextResponse.json({ error: 'Failed to compute diff' }, { status: 500 });

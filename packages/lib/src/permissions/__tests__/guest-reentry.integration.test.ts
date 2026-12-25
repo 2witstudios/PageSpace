@@ -129,6 +129,7 @@ afterAll(async () => {
 const setGuests = async (guests: 'off' | 'approve' | 'on') => {
   const r = await updateOrgPolicies({ orgId: w.orgId, actorId: w.owner, actorAuthentication: null, patch: { guests } });
   if (!r.ok) throw new Error(`guests ${guests} refused`);
+  return r;
 };
 const EDIT = { canView: true, canEdit: true, canShare: false, canDelete: false };
 const holds = (state: 'suspended' | 'pending_approval', userId = w.outsider) =>
@@ -250,8 +251,10 @@ describe('restoring parked access never wedges', () => {
     await db.delete(driveRoles).where(eq(driveRoles.id, role.id));
     await db.delete(users).where(eq(users.id, w.sharer));
 
-    await setGuests('on');
+    const on = await setGuests('on');
 
+    // The answer names the one who came back with less.
+    expect(on.restored.filter((item) => item.roleGone).map((item) => item.userId)).toEqual([roleless]);
     expect(await db.select({ userId: driveMembers.userId, invitedBy: driveMembers.invitedBy }).from(driveMembers).where(inArray(driveMembers.userId, [w.outsider, roleless]))).toEqual([{ userId: w.outsider, invitedBy: null }]);
   });
 
