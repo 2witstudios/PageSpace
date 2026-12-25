@@ -124,8 +124,8 @@ vi.mock('@pagespace/db/schema/auth', () => ({
 }));
 
 // Its behaviour is covered by ../../../__tests__/role-change-live-access.integration.test.ts
-vi.mock('@/services/api/close-role-access', () => ({
-  closeAfterMemberChange: vi.fn(async () => {}),
+vi.mock('@pagespace/lib/realtime/recheck-client', () => ({
+  recheckDriveRooms: vi.fn(async () => {}),
 }));
 
 vi.mock('@/lib/auth', () => ({

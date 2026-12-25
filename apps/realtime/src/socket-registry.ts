@@ -142,6 +142,12 @@ export class SocketRegistry {
     return sockets ? Array.from(sockets) : [];
   }
 
+  /** Every room with someone in it, and who is in it. */
+  getPeopleByRoom(): Map<string, Set<string>> {
+    return new Map([...this.roomToSockets].map(([room, sockets]) =>
+      [room, new Set([...sockets].flatMap((socketId) => this.socketToUser.get(socketId) ?? []))]));
+  }
+
   /**
    * Get sockets for a specific user that are in a specific room
    * Used to kick a user from a specific drive/page

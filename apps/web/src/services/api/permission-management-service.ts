@@ -245,7 +245,7 @@ export const rolePermissionService = {
     // permissions map is current at write time — a full `permissions` replace
     // computed from the `role` read above would race a concurrent grant/revoke
     // on a different page and silently drop it.
-    await closingLostPages(page.driveId, roleId, () => updateDriveRole(page.driveId, roleId, {
+    await closingLostPages(page.driveId, () => updateDriveRole(page.driveId, roleId, {
       permissionsPatch: {
         [pageId]: {
           canView: permissions.canView,
@@ -277,7 +277,7 @@ export const rolePermissionService = {
     // permissionsPatch with a `null` entry prunes just this page atomically —
     // see setRolePagePermission above for why a full `permissions` replace
     // computed from the `role` read would race a concurrent mutation.
-    await closingLostPages(page.driveId, roleId, () => updateDriveRole(page.driveId, roleId, { permissionsPatch: { [pageId]: null } }));
+    await closingLostPages(page.driveId, () => updateDriveRole(page.driveId, roleId, { permissionsPatch: { [pageId]: null } }));
     return { success: true };
   },
 };
