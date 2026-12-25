@@ -13,6 +13,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 // ── Mocks (before imports) ──────────────────────────────────────────────
 
+// Covered against a real database in app/api/pages/__tests__/imago-page.integration.test.ts.
+vi.mock('@pagespace/lib/agents/imago-page-care', () => ({ IMAGO_PAGE_MOVE_ERROR: 'imago', wouldTakeImagoOutOfHome: vi.fn(async () => false) }));
 // Real refusal string kept, so a reworded constant cannot pass silently.
 vi.mock('@pagespace/lib/memory/memory-pages', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@pagespace/lib/memory/memory-pages')>();

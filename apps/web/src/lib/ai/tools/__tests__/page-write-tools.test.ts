@@ -179,6 +179,13 @@ vi.mock('@/services/api/page-cross-drive-move-service', () => ({
   movePagesToDrive: vi.fn(),
 }));
 
+// Covered against a real database in app/api/pages/__tests__/imago-page.integration.test.ts.
+vi.mock('@pagespace/lib/agents/imago-page-care', () => ({
+  IMAGO_PAGE_DELETE_ERROR: 'imago',
+  IMAGO_PAGE_MOVE_ERROR: 'imago',
+  findBuiltinImagoPages: vi.fn(async () => new Set()),
+  wouldTakeImagoOutOfHome: vi.fn(async () => false),
+}));
 // Keep the REAL refusal strings — the tests assert the agent is told the actual
 // user-facing reason, so a reworded constant must not silently keep passing.
 vi.mock('@pagespace/lib/memory/memory-pages', async (importOriginal) => {

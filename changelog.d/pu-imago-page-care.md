@@ -1,0 +1,1 @@
+- **Imago stays in Home.** Imago's page can't be deleted or moved out of your Home drive, and restoring an older Home backup leaves it in place. You can still move it anywhere within Home. If its page ever has to be replaced, your chats and scheduled wakeups come along.

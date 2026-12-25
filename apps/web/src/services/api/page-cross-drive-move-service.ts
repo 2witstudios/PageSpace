@@ -38,6 +38,7 @@ import { unpublishPage } from '@/lib/canvas/unpublish-page';
 import { regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
 import { audit } from '@pagespace/lib/audit/audit-log';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
+import { IMAGO_PAGE_MOVE_ERROR, wouldTakeImagoOutOfHome } from '@pagespace/lib/agents/imago-page-care';
 import {
   findProtectedMemoryPages,
   MEMORY_PAGE_MOVE_ERROR,
@@ -125,6 +126,7 @@ export type CrossDriveMoveFailureCode =
   | 'DESCENDANT_FORBIDDEN'
   | 'CIRCULAR_REFERENCE'
   | 'MEMORY_PAGE_PROTECTED'
+  | 'IMAGO_PAGE_PROTECTED'
   | 'SUBTREE_TOO_DEEP'
   // [D-OW-33] ruling P2-4: a page leaving a lapsed org's drive widens its audience (and writes read-only content).
   | 'ORG_LAPSED'
@@ -170,18 +172,22 @@ class PageSubtreeTooDeepError extends Error {}
 /** Internal signal: the caller may not edit every page below the moved ones. The whole move rolls back. */
 class DescendantForbiddenError extends Error {}
 
+/** Internal signal: Imago is among the pages below the moved ones and would leave Home. The whole move rolls back. */
+class ImagoLeavesHomeError extends Error {}
+
 /**
  * The pages below a moved page change drive with it, trash included, so the caller needs edit on each, and delete on a
  * channel. Asked twice inside the transaction: before the first write, so a refused move locks no page, and again of
  * the pages it moved. The authorizer reads on another connection, which still sees them in their old drive, so a page
  * moved in, or one whose access changed, before this point counts.
  */
-async function assertMayMoveDescendants(tx: Tx, authorize: CrossDriveMoveAuthorizer, pageIds: string[]): Promise<void> {
+async function assertMayMoveDescendants(tx: Tx, authorize: CrossDriveMoveAuthorizer, pageIds: string[], targetDriveId: string): Promise<void> {
   if (pageIds.length === 0) return;
   const permissions = await authorize.treePermissions(pageIds);
   if (pageIds.some((id) => !permissions.get(id)?.canEdit)) throw new DescendantForbiddenError();
   const channels = await tx.select({ id: pages.id }).from(pages).where(and(inArray(pages.id, pageIds), eq(pages.type, PageType.CHANNEL)));
   if (channels.some(({ id }) => !permissions.get(id)?.canDelete)) throw new DescendantForbiddenError();
+  if (await wouldTakeImagoOutOfHome(pageIds, targetDriveId, tx)) throw new ImagoLeavesHomeError();
 }
 
 function fail(
@@ -332,6 +338,10 @@ export async function movePagesToDrive(
   if (protectedIds.size > 0) {
     return fail('MEMORY_PAGE_PROTECTED', 403, MEMORY_PAGE_MOVE_ERROR);
   }
+  // Imago may move within Home, or back into it, but not out.
+  if (await wouldTakeImagoOutOfHome(pageIds, targetDriveId)) {
+    return fail('IMAGO_PAGE_PROTECTED', 403, IMAGO_PAGE_MOVE_ERROR);
+  }
 
   if (targetParentId) {
     for (const pageId of pageIds) {
@@ -371,7 +381,7 @@ export async function movePagesToDrive(
         if (sourceDriveId !== targetDriveId && (await checkDriveMayLoosen(tx, sourceDriveId, true))) throw new OrgLapsedError();
       }
       const cascadeRoots = sourcePages.filter((page) => page.driveId !== targetDriveId).map((page) => page.id);
-      if (cascadeRoots.length > 0) await assertMayMoveDescendants(tx, authorize, await walkDescendants(tx, cascadeRoots));
+      if (cascadeRoots.length > 0) await assertMayMoveDescendants(tx, authorize, await walkDescendants(tx, cascadeRoots), targetDriveId);
 
       for (const page of sourcePages) {
         affectedDriveIds.add(page.driveId);
@@ -418,7 +428,7 @@ export async function movePagesToDrive(
         movedDescendants = await walkDescendants(tx, cascadeRoots, (pageIds) =>
           tx.update(pages).set({ driveId: targetDriveId, defaultEnvId: null }).where(inArray(pages.id, pageIds)));
         descendantCount = movedDescendants.length;
-        await assertMayMoveDescendants(tx, authorize, movedDescendants);
+        await assertMayMoveDescendants(tx, authorize, movedDescendants, targetDriveId);
 
         // The roots' membership change is handled by syncTaskItemOnMove above, but a
         // descendant's parentId never changes, so no membership event fires for it even
@@ -489,6 +499,7 @@ export async function movePagesToDrive(
     if (error instanceof DescendantForbiddenError) {
       return fail('DESCENDANT_FORBIDDEN', 403, 'Some pages below this one can only be moved by a drive admin');
     }
+    if (error instanceof ImagoLeavesHomeError) return fail('IMAGO_PAGE_PROTECTED', 403, IMAGO_PAGE_MOVE_ERROR);
     if (isOrgLapsedError(error)) return fail('ORG_LAPSED', 402, error.message);
     if (error instanceof OrgModelPolicyError) return { success: false, code: 'ORG_POLICY', status: error.refusal.status, message: error.message, policy: error.refusal.policy };
     throw error;

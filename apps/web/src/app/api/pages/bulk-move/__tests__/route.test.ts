@@ -58,6 +58,8 @@ vi.mock('@pagespace/lib/permissions/permissions', () => ({
     canUserEditPage: vi.fn().mockResolvedValue(true),
 }));
 
+// Covered against a real database in app/api/pages/__tests__/imago-page.integration.test.ts.
+vi.mock('@pagespace/lib/agents/imago-page-care', () => ({ IMAGO_PAGE_MOVE_ERROR: 'imago', wouldTakeImagoOutOfHome: vi.fn(async () => false) }));
 // The cross-drive service consults the memory-page guard, which resolves
 // through @pagespace/lib's BUILT dist — whose `@pagespace/db/db` import this
 // file's db mock does not intercept. Left unmocked this route test would reach
