@@ -29,6 +29,7 @@ vi.mock('@pagespace/lib/services/page-content-store', async (importOriginal) => 
   writePageContent: vi.fn(async (content: string, format: string) => ({ ref: `${format}:test-${content.length}`, size: content.length, compressed: false, storedSize: content.length, compressionRatio: 1 })),
 }));
 
+import { createPageVersion } from '@pagespace/lib/services/page-version-service';
 import { withRollbackSlot } from '@/services/api/rollback-slots';
 import { POST as aiUndo } from '@/app/api/ai/chat/messages/[messageId]/undo/route';
 import { POST as rollback } from '../rollback/route';
@@ -106,6 +107,34 @@ it('should answer that it is busy when no turn comes, change nothing, and work a
 
   release();
   await holding;
+  expect((await rollback(post({ context: 'page' }), params)).status).toBe(200);
+  expect(await titlesNow()).toEqual(['before']);
+}, 60_000);
+
+it('should answer a database error in plain words, change nothing, and work again afterwards', async () => {
+  const { activityId } = await rename();
+  const conversationId = createId();
+  const messageId = createId();
+  await db.insert(conversations).values({ id: conversationId, userId, type: 'global' });
+  // Sent before the rename, so undoing the message undoes the rename too
+  await db.insert(messages).values({ id: messageId, conversationId, userId, role: 'user', content: 'Hello', createdAt: new Date(Date.now() - 60_000) });
+  await db.update(activityLogs).set({ isAiGenerated: true, aiConversationId: conversationId }).where(eq(activityLogs.id, activityId));
+  const params = { params: Promise.resolve({ activityId }) };
+  const cause = Object.assign(new Error('deadlock detected'), { code: '40P01' });
+
+  for (const undo of [
+    () => rollback(post({ context: 'page' }), params),
+    () => rollbackToPoint(post({ context: 'user_dashboard' }), params),
+    () => aiUndo(post({ mode: 'messages_and_changes' }), { params: Promise.resolve({ messageId }) }),
+  ]) {
+    vi.mocked(createPageVersion).mockRejectedValueOnce(new Error('Failed query: update "pages" params: after', { cause }));
+    const answer = await undo();
+    expect(answer.ok).toBe(false);
+    const body = JSON.stringify(await answer.json());
+    expect(body).toContain('Something went wrong and nothing was changed. Try again in a moment.');
+    expect(body).not.toMatch(/deadlock|Failed query|params:/);
+    expect(await titlesNow()).toEqual(['after']);
+  }
   expect((await rollback(post({ context: 'page' }), params)).status).toBe(200);
   expect(await titlesNow()).toEqual(['before']);
 }, 60_000);

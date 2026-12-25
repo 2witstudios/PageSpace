@@ -142,9 +142,11 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
     // their own download asks the sign-in gate first (credentialExportGate).
     expect(importersOf('loadUserDriveRelationships', /drive-relationship-loader$/)).toEqual([
       'apps/web/src/app/api/account/handle-drive/route.ts',
+      'apps/web/src/services/api/rollback/drive-owner.ts',
       'packages/lib/src/compliance/export/export-page-access.ts',
       'packages/lib/src/compliance/export/gdpr-export.ts',
       'packages/lib/src/permissions/spend-standing.ts',
+      'packages/lib/src/services/personal-drive-transfer.ts',
     ]);
     // An admin viewing the grants a member holds: a fact about the member, not the admin opening content.
     expect(importersOf('getGrantedAccessLevel', /permissions\/permissions$/)).toEqual([

@@ -12,6 +12,7 @@ import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import { agentModelSaveRefusal } from '@/lib/ai/core/org-model-policy';
 import type { ActivityOperation } from '@pagespace/lib/monitoring/activity-logger';
 import type { RollbackDeps } from './deps';
+import { findOwnerChangeRefusal } from './drive-owner';
 import { planMemberRedo, planPermissionRedo } from './redo-plans';
 import { rollbackWrites } from './rollback-access';
 import { planMemberRollback, planPermissionRollback } from './rollback-plans';
@@ -75,7 +76,7 @@ async function blockedPageWrite(deps: RollbackDeps, activity: ActivityLogForRoll
   return null;
 }
 
-async function blockedDriveWrite(deps: RollbackDeps, activity: ActivityLogForRollback, options: BlockedWriteOptions): Promise<string | null> {
+async function blockedDriveWrite(deps: RollbackDeps, actorId: string, activity: ActivityLogForRollback, options: BlockedWriteOptions): Promise<string | null> {
   if (!activity.driveId) return null;
   const writes = rollbackWrites(activity);
   const [drive] = await deps.db.select().from(drives).where(eq(drives.id, activity.driveId)).limit(1);
@@ -84,6 +85,8 @@ async function blockedDriveWrite(deps: RollbackDeps, activity: ActivityLogForRol
   if ('name' in writes && writes.name !== drive.name) return homeDriveActionError(drive, 'rename');
   if (!options.beforeGroup && typeof writes.homePageId === 'string' && writes.homePageId !== drive.homePageId
     && !(await isValidDriveHomePage(drive.id, writes.homePageId, deps.db))) return HOME_PAGE_GONE_MESSAGE;
+  const ownerRefusal = options.beforeGroup ? null : await findOwnerChangeRefusal(deps, actorId, drive, writes);
+  if (ownerRefusal) return ownerRefusal;
   if (writes.isTrashed === true) return homeDriveActionError(drive, 'trash');
   if (writes.isTrashed === false && drive.isTrashed) return homeDriveActionError(drive, 'restore');
   return null;
@@ -130,7 +133,7 @@ export async function findBlockedWrite(deps: RollbackDeps, actorId: string, acti
     case 'agent':
       return blockedPageWrite(deps, activity, options);
     case 'drive':
-      return blockedDriveWrite(deps, activity, options);
+      return blockedDriveWrite(deps, actorId, activity, options);
     case 'member':
       return blockedMemberWrite(deps, activity);
     case 'permission':

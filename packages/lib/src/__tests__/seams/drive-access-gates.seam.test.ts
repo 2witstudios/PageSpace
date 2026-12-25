@@ -122,7 +122,8 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     resolveActor: { ownerCompares: 2, reason: NOT_A_DRIVE('builtinOwnerId identifies a built-in agent; mismatched callers become nobody, while user-scoped drive/page reach remains credential-aware') },
   },
   'apps/web/src/services/api/rollback/drive-owner.ts': {
-    applyDriveOwnerChange: { ownerCompares: 4, reason: 'rollback writer compares the restored owner and calls transferDriveOwnership; executeRollback wraps access changes in guardDriveAccess' },
+    applyDriveOwnerChange: { ownerCompares: 4, reason: 'rollback writer compares the restored owner and calls the direct transfers (transferPersonalDriveInTx, changeOrgDriveLeadInTx), which decide; executeRollback wraps access changes in guardDriveAccess' },
+    findOwnerChangeRefusal: { ownerCompares: 1, reason: 'asks whether the rollback changes the owner at all; the standing is decided by mayGetPersonalDriveBack and decideChangeOrgDriveLead' },
   },
   'packages/lib/src/agents/imago-drive-access.ts': {
     setImagoDriveAccess: { ownerCompares: 1, reason: 'refuses disabling Imago on the caller-owned Home drive after credential-aware getUserDriveAccess; only narrows' },
@@ -322,7 +323,7 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     getDriveOwnerAsMember: { ownerCompares: 1, reason: "joins the drive lead's user row to show the owner at the top of the member list (display)" },
   },
   'packages/lib/src/services/drive-service.ts': {
-    transferDriveOwnership: { ownerCompares: 1, reason: 'ownership writer uses the old owner as a compare-and-set predicate; account handover excludes org drives under lock, rollback/redo use guardDriveAccess' },
+    transferDriveOwnership: { ownerCompares: 1, reason: 'ownership writer uses the old owner as a compare-and-set predicate; its caller transferPersonalDriveInTx excludes org drives under lock' },
     getHomeDrive: { ownerCompares: 1, reason: "looks up the user's own HOME drive (never an org drive)" },
     listAccessibleDrivesWithOrgs: {
       ownerCompares: 2,

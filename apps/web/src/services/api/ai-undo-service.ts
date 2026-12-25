@@ -9,6 +9,7 @@
 
 import { db } from '@pagespace/db/db'
 import { RollbackBusyError, withRollbackSlot } from '@/services/api/rollback-slots';
+import { shownRollbackError } from '@/services/api/rollback/shown-error';
 import { eq, and, gte, lt, ne, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -349,7 +350,7 @@ export async function previewAiUndo(
         }
       } catch (error) {
         preview = fallbackPreview('Preview failed');
-        warnings.push(`Failed to preview ${activity.operation} on ${resourceTitle || activity.resourceType}: ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to preview ${activity.operation} on ${resourceTitle || activity.resourceType}: ${shownRollbackError(error)}`);
       }
 
       loggers.api.debug('[AiUndo:Preview] Activity eligibility result', {
@@ -685,7 +686,7 @@ export async function executeAiUndo(
       success: false,
       messagesDeleted: 0,
       activitiesRolledBack: 0,
-      errors: [...errors, error instanceof Error ? error.message : 'Unknown error'],
+      errors: [...errors, shownRollbackError(error)],
     };
   }
 }

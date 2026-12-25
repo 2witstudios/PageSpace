@@ -245,16 +245,16 @@ describe('undoing a lead change made when someone left', () => {
     operation: 'ownership_transfer', resourceType: 'drive', resourceId: w.orgDrive, driveId: w.orgDrive,
     previousValues: { ownerId: fromUserId }, newValues: { ownerId: w.owner },
   });
-  const ctx = { userId: w?.owner ?? 'x', changeGroupId: 'g', changeGroupType: 'user' as const, source: 'restore' as const, metadata: {} };
+  const ctx = () => ({ userId: w.owner, changeGroupId: 'g', changeGroupType: 'user' as const, source: 'restore' as const, metadata: {} });
 
   it('POL-2 (partial) X-6 (partial) a former member is never restored as an org drive\'s lead: the rollback is refused and nothing changes', async () => {
-    await expect(inTx((d) => rollbackDriveChange(d, transfer(w.outsider), ctx as never))).rejects.toThrow(/no longer a member/);
+    await expect(inTx((d) => rollbackDriveChange(d, transfer(w.outsider), ctx()))).rejects.toThrow(/no longer a member/);
     const [drive] = await db.select({ ownerId: drives.ownerId }).from(drives).where(eq(drives.id, w.orgDrive));
     expect(drive.ownerId).toBe(w.owner);
   });
 
   it('POL-2 (partial) a lead who is still an org member can be restored', async () => {
-    await inTx((d) => rollbackDriveChange(d, transfer(w.member), ctx as never));
+    await inTx((d) => rollbackDriveChange(d, transfer(w.member), ctx()));
     const [drive] = await db.select({ ownerId: drives.ownerId }).from(drives).where(eq(drives.id, w.orgDrive));
     expect(drive.ownerId).toBe(w.member);
   });

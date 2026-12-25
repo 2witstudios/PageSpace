@@ -7,6 +7,7 @@
 
 import { db } from '@pagespace/db/db'
 import { RollbackBusyError, withRollbackSlot } from '@/services/api/rollback-slots';
+import { shownRollbackError } from '@/services/api/rollback/shown-error';
 import { eq, and, gte, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -400,7 +401,7 @@ export async function executeRollbackToPoint(
     return {
       success: false,
       activitiesRolledBack: 0,
-      errors: [...errors, error instanceof Error ? error.message : 'Unknown error'],
+      errors: [...errors, shownRollbackError(error)],
     };
   }
 }
