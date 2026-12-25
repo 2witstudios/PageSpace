@@ -228,6 +228,7 @@ export async function listDriveMembers(driveId: string): Promise<MemberWithDetai
     JOIN pages p ON pp."pageId" = p.id
     WHERE p."driveId" = ${driveId}
       AND pp."userId" IN (${idList})
+      AND (pp."expiresAt" IS NULL OR pp."expiresAt" > (now() at time zone 'utc'))
     GROUP BY pp."userId"
   `);
 

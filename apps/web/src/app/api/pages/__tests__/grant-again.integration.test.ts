@@ -19,11 +19,12 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
 
 import { EnforcedAuthContext } from '@pagespace/lib/permissions/enforced-context';
-import { grantPagePermission } from '@pagespace/lib/permissions/permission-mutations';
+import { grantPagePermission, revokePagePermission } from '@pagespace/lib/permissions/permission-mutations';
 import { createPageShareLink, redeemPageShareLink } from '@pagespace/lib/permissions/share-link-service';
 import { getMemberPermissions, updateMemberAccess } from '@pagespace/lib/services/drive-member-service';
 import { driveInviteRepository } from '@/lib/repositories/drive-invite-repository';
 import { pageInviteRepository } from '@/lib/repositories/page-invite-repository';
+import { permissionManagementService } from '@/services/api/permission-management-service';
 import type { ActivityLogForRollback } from '@/services/api/rollback-service';
 import { defaultRollbackDeps } from '@/services/api/rollback/deps';
 import { redoPermissionChange } from '@/services/api/rollback/redo-executors';
@@ -154,6 +155,46 @@ describe('a grant that still runs', () => {
     await held(null);
     await share();
     expect(await grants()).toMatchObject([{ ...VIEW, expiresAt: null }]);
+  });
+});
+
+describe('the right to share a page', () => {
+  /** `other` gives the page to a third person, and takes it from them. */
+  const passOn = async () => {
+    const third = (await factories.createUser()).id;
+    created.userIds.push(third);
+    const target = { pageId: w.page, targetUserId: third };
+    const given = await grantPagePermission(as(w.other), { ...target, permissions: VIEW });
+    await db.insert(pagePermissions).values({ pageId: w.page, userId: third, ...VIEW }).onConflictDoNothing();
+    return { given, taken: await revokePagePermission(as(w.other), target) };
+  };
+  const REFUSED = { ok: false, error: { code: 'PAGE_NOT_ACCESSIBLE' } };
+
+  it.each([['of someone outside the drive', false], ['of a member of the drive', true]])('lasts until its end date: %s', async (_who, member) => {
+    if (!dbAvailable) return;
+    if (member) await joinDrive();
+    await held(PAST);
+    expect(await passOn()).toMatchObject({ given: REFUSED, taken: REFUSED });
+  });
+
+  it.each([['with an end date to come', FUTURE], ['without an end date', null]])('is there while the grant runs: %s', async (_when, expiresAt) => {
+    if (!dbAvailable) return;
+    await held(expiresAt);
+    expect(await passOn()).toMatchObject({ given: { ok: true }, taken: { ok: true, data: { revoked: true } } });
+  });
+});
+
+describe('the people a page is shared with', () => {
+  it('are those whose grant runs, a denial among them', async () => {
+    if (!dbAvailable) return;
+    const [ended, denied] = [(await factories.createUser()).id, (await factories.createUser()).id];
+    created.userIds.push(ended, denied);
+    await factories.createPagePermission(w.page, ended, { ...ALL, expiresAt: PAST });
+    await factories.createPagePermission(w.page, denied, { canView: false, canEdit: false, canShare: false, canDelete: false });
+    await held(FUTURE);
+    const listed = await permissionManagementService.getPagePermissions(w.page);
+    if (!listed.success) throw new Error(listed.error);
+    expect(listed.permissions.map(({ userId }) => userId).sort()).toEqual([w.other, denied].sort());
   });
 });
 

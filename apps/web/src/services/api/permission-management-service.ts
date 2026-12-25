@@ -5,6 +5,7 @@ import { pages } from '@pagespace/db/schema/core'
 import { pagePermissions } from '@pagespace/db/schema/members';
 import { decryptUserRow } from '@pagespace/lib/auth/user-repository';
 import { getUserAccessLevel, isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
+import { grantRuns } from '@pagespace/lib/permissions/page-grant-end';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { listDriveRoles, getRoleById, updateDriveRole, type UpdateRoleInput } from '@pagespace/lib/services/drive-role-service';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
@@ -100,7 +101,7 @@ export const permissionManagementService = {
   },
 
   /**
-   * Get all permissions for a page
+   * Get all permissions for a page: the grants that still run, denials included
    */
   async getPagePermissions(pageId: string): Promise<GetPermissionsResult> {
     const pageWithDrive = await db.query.pages.findFirst({
@@ -139,7 +140,7 @@ export const permissionManagementService = {
     })
     .from(pagePermissions)
     .leftJoin(users, eq(pagePermissions.userId, users.id))
-    .where(eq(pagePermissions.pageId, pageId));
+    .where(and(eq(pagePermissions.pageId, pageId), grantRuns()));
 
     return {
       success: true,

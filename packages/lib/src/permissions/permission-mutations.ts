@@ -22,7 +22,7 @@ import { kickForPagePermissionRevocation } from './revocation-kick';
 import { loadEffectiveDriveMembership } from './org-drive-membership';
 import { decideOrgDriveAdmission } from './guest-admission';
 import { requestGuestApproval } from './guest-holds';
-import { dropEndedGrant, grantHasEnded } from './page-grant-end';
+import { dropEndedGrant, grantHasEnded, grantRuns } from './page-grant-end';
 import { GUESTS_HELD_MESSAGE, GUESTS_OFF_MESSAGE, pageGrantWidensAccess } from '../organizations/sharing-decisions';
 import { ORG_LAPSED_MESSAGE } from '../organizations/status-core';
 import { checkDriveMayLoosen } from './org-lapse-guard';
@@ -176,14 +176,15 @@ async function getPageIfCanShare(
     };
   }
 
-  // Check if user has explicit share permission on the page
+  // Check if user has explicit share permission on the page, from a grant that still runs
   const sharePermission = await db
     .select({ canShare: pagePermissions.canShare })
     .from(pagePermissions)
     .where(
       and(
         eq(pagePermissions.pageId, pageId),
-        eq(pagePermissions.userId, userId)
+        eq(pagePermissions.userId, userId),
+        grantRuns()
       )
     )
     .limit(1);

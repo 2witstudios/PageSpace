@@ -106,6 +106,38 @@ describe('drive Members labels and page-link guests (real Postgres)', () => {
     expect(pia.pages).toEqual([{ pageId: expect.any(String), title: 'Roadmap', role: 'view', expiresAt: null }]);
   });
 
+  it('UI-5 (partial) a page-link guest lists and counts only the grants that run: one that has ended is not current access', async () => {
+    if (!ok) return;
+    const brief = await factories.createPage(ids.driveId, { title: 'Brief' });
+    const plan = await factories.createPage(ids.driveId, { title: 'Plan' });
+    const later = new Date('2031-01-01T00:00:00.000Z');
+    const held = { userId: ids.users[3], canView: true, canEdit: false, canShare: false };
+    await db.insert(pagePermissions).values([{ ...held, pageId: brief.id, expiresAt: new Date('2020-01-01T00:00:00.000Z') }, { ...held, pageId: plan.id, expiresAt: later }]);
+    try {
+      const [pia] = await listDrivePageLinkGuests(ids.driveId);
+      expect(pia.pages.map(({ title, expiresAt }) => ({ title, expiresAt }))).toEqual([{ title: 'Plan', expiresAt: later }, { title: 'Roadmap', expiresAt: null }]);
+      expect(pia.pageGrantCount).toBe(2);
+      await db.update(pagePermissions).set({ expiresAt: new Date('2020-01-01T00:00:00.000Z') }).where(eq(pagePermissions.userId, held.userId));
+      expect(await listDrivePageLinkGuests(ids.driveId)).toEqual([]);
+    } finally {
+      await db.delete(pages).where(inArray(pages.id, [brief.id, plan.id]));
+      await db.update(pagePermissions).set({ expiresAt: null }).where(eq(pagePermissions.userId, held.userId));
+    }
+  });
+
+  it('a member is counted with the page grants that run, not with one that has ended', async () => {
+    if (!ok) return;
+    const [marcusId, brief, plan] = [ids.users[1], await factories.createPage(ids.driveId), await factories.createPage(ids.driveId)];
+    const held = { userId: marcusId, canView: true, canEdit: true, canShare: false };
+    await db.insert(pagePermissions).values([{ ...held, pageId: brief.id, expiresAt: new Date('2020-01-01T00:00:00.000Z') }, { ...held, pageId: plan.id, expiresAt: new Date('2031-01-01T00:00:00.000Z') }]);
+    try {
+      const marcus = (await listDriveMembers(ids.driveId)).find((m) => m.userId === marcusId);
+      expect(marcus?.permissionCounts).toEqual({ view: 1, edit: 1, share: 0 });
+    } finally {
+      await db.delete(pages).where(inArray(pages.id, [brief.id, plan.id]));
+    }
+  });
+
   it('UI-5 (partial) the page-link guest list is gated to the lead and admins: a GUEST-role member is neither, so the members route answers it []', async () => {
     if (!ok) return;
     const piaId = ids.users[3];
