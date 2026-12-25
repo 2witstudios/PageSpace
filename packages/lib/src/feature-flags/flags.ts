@@ -10,6 +10,8 @@ export type FeatureFlagDefinition = {
   readonly description: string;
   /** false = the flag is off on-prem whatever an admin sets (the feature reaches an external service). */
   readonly availableOnPrem: boolean;
+  /** Whether the flag is on for everyone while no admin has set it. An admin's off always wins. */
+  readonly onWhenUnset: boolean;
 };
 
 export const FEATURE_FLAGS: Readonly<Record<FeatureFlagKey, FeatureFlagDefinition>> = {
@@ -18,24 +20,28 @@ export const FEATURE_FLAGS: Readonly<Record<FeatureFlagKey, FeatureFlagDefinitio
     description:
       "A new chat with Imago is made on the person's own Imago page, wherever they start it: it is paid from their Home and uses their account's model. Chats that already exist stay where they are. Turning it off applies to the next new chat.",
     availableOnPrem: true,
+    onWhenUnset: true,
   },
   byok_model_key: {
     label: 'Bring your own OpenRouter key',
     description:
       "Lets a person add their own OpenRouter API key in Settings → AI. Their own model calls then run on their key through the credential plane (PageSpace never holds it) and are not charged PageSpace credits. Calls an org pays for always use PageSpace's key.",
     availableOnPrem: false,
+    onWhenUnset: false,
   },
   first_conversation: {
     label: 'First conversation',
     description:
       "New people start by talking to Imago instead of the welcome pop-up, and get a \"How to build here\" page instead of the Getting Started folder. To see it on an account that has already started, turn it on for that person, then use Start again.",
     availableOnPrem: true,
+    onWhenUnset: false,
   },
   skill_router: {
     label: 'Skill router (live test)',
     description:
       "For the people named here, a decision model (TypeSafe Jev, through OpenRouter with zero data retention) reads each chat message and adds the matching skill playbooks to it. Turning it on for everyone sends everyone's messages to that model.",
     availableOnPrem: false,
+    onWhenUnset: false,
   },
 };
 

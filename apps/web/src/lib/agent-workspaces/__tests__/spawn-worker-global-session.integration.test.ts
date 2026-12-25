@@ -39,6 +39,7 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { agentWorkspaceNodes } from '@pagespace/db/schema/agent-workspace-nodes';
 import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { factories } from '@pagespace/db/test/factories';
+import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import {
   buildSessionToolsDeps,
@@ -126,7 +127,8 @@ describe('spawn_session from the global assistant (issue #2335)', () => {
       .from(conversations)
       .where(eq(conversations.id, workerConversationId));
     expect(worker).toBeDefined();
-    expect(worker.type).toBe('global');
+    const imago = (await readBuiltinAgents(owner.id)).agents.find((agent) => agent.key === 'imago');
+    expect(worker).toMatchObject({ type: 'page', contextId: imago!.pageId });
     // MEMBERSHIP IS THE NODE. `conversations.workspaceId` is not written by
     // anything on this branch, so asserting it here would only ever have
     // compared two nulls.

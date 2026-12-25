@@ -1,0 +1,1 @@
+- **New chats with Imago are on your Imago page.** Wherever you start one, from the Console, in a drive's workspace or by having Imago start a helper, it is listed in Imago's history and paid from your Home. Chats you already have stay where they are.

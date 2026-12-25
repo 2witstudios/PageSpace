@@ -9,6 +9,11 @@ describe('decideFeatureFlag', () => {
     expect(decideFeatureFlag(base)).toBe(false);
   });
 
+  it('given a flag that is on until an admin sets it, should be on unset and off once either row says so', () => {
+    const unset = { ...base, flag: 'assistant_page_chats' as const };
+    expect([decideFeatureFlag(unset), decideFeatureFlag({ ...unset, enabledByDefault: false }), decideFeatureFlag({ ...unset, userOverride: false })]).toEqual([true, false, false]);
+  });
+
   it('given a per-user override, should win over the default either way', () => {
     const actual = [
       decideFeatureFlag({ ...base, enabledByDefault: false, userOverride: true }),

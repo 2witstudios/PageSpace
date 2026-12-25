@@ -7,7 +7,7 @@ import { and, eq } from '@pagespace/db/operators';
 import { featureFlags, featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { getDeploymentMode, type DeploymentMode } from '../deployment-mode';
 import type { FeatureFlagKey } from './flags';
-import { FEATURE_FLAG_KEYS } from './flags';
+import { FEATURE_FLAG_KEYS, FEATURE_FLAGS } from './flags';
 import { decideFeatureFlag } from './decide-feature-flag';
 
 export type FeatureFlagDatabase = Pick<typeof defaultDb, 'select' | 'insert' | 'delete'>;
@@ -45,7 +45,7 @@ export function createFeatureFlagRepository({ db = defaultDb, deploymentMode = g
       ]);
       return FEATURE_FLAG_KEYS.map((key) => {
         const row = rows.find((candidate) => candidate.key === key);
-        return { key, enabledByDefault: row?.enabledByDefault ?? false, updatedAt: row?.updatedAt ?? null, userOverrideCount: overrides.filter((override) => override.flagKey === key).length };
+        return { key, enabledByDefault: row?.enabledByDefault ?? FEATURE_FLAGS[key].onWhenUnset, updatedAt: row?.updatedAt ?? null, userOverrideCount: overrides.filter((override) => override.flagKey === key).length };
       });
     },
 

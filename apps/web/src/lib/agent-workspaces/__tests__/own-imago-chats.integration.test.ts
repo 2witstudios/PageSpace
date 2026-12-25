@@ -188,6 +188,7 @@ describe.each(KINDS)('%s', { timeout: 20_000 }, (kind) => {
   });
 
   it('may join a workspace of a drive Imago is kept out of, and do nothing there', async () => {
+    await setting(kind === KINDS[1]);
     await storeImagoDriveChoice(db, world.person.id, world.drive.id, false);
     const workspaceId = await workspaceOf(world.person.id);
     const actor = actorOf(world.person.id);

@@ -31,14 +31,14 @@ afterEach(async () => {
 });
 
 describe('pageForNewAssistantChat', () => {
-  it('answers the Imago page only while the setting is on', async () => {
+  it('answers the Imago page unless the setting is turned off', async () => {
     await home();
     const { agents } = await provisioning.provisionImagoAgents(userId);
-    expect(await ask()).toBeNull();
-    await setting(true);
     expect(await ask()).toBe(agents.imago);
     await setting(false);
     expect(await ask()).toBeNull();
+    await setting(true);
+    expect(await ask()).toBe(agents.imago);
   });
 
   it('counts a setting that cannot be read as off, and makes no page', async () => {
@@ -94,11 +94,12 @@ describe('pageForNewAssistantChat', () => {
 });
 
 describe('driveForNewAssistantChat', () => {
-  it('answers Home while the setting is on, with or without a page yet, and makes no page', async () => {
+  it('answers Home unless the setting is turned off, with or without a page yet, and makes no page', async () => {
     const { id } = await home();
+    expect(await driveForNewAssistantChat(userId)).toBe(id);
+    await setting(false);
     expect(await driveForNewAssistantChat(userId)).toBeNull();
     await setting(true);
-    expect(await driveForNewAssistantChat(userId)).toBe(id);
     expect(await recorded()).toBeNull();
     await provisioning.provisionImagoAgents(userId);
     expect(await driveForNewAssistantChat(userId)).toBe(id);

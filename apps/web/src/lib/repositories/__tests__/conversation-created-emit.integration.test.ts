@@ -69,6 +69,7 @@ import { userSessionsRoom, pageRoom } from '@pagespace/lib/realtime/rooms';
 import type { ConversationDirectoryPayload } from '@/lib/websocket/conversation-events';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
+import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
 import {
@@ -404,19 +405,20 @@ describe('conversation:created is genuinely EMITTED by every creation path (real
       .from(conversations)
       .where(eq(conversations.id, workerConversationId));
 
-    // A global worker funnels through resolveOrCreateConversation, so the birth
-    // event is global-scoped — and names no workspace at all, because creation
-    // and membership are two writes and only the second one knows one.
+    // The worker is on its owner's Imago page, so the birth event is page-scoped — and
+    // names no workspace at all, because creation and membership are two writes and only
+    // the second one knows one.
+    expect(row.contextId).toBe((await readBuiltinAgents(owner.id)).agents.find((agent) => agent.key === 'imago')!.pageId);
     expect(captured.payload).toEqual({
       conversationId: workerConversationId,
       rev: 0,
-      scope: { kind: 'global', ownerId: owner.id },
+      scope: { kind: 'page', pageId: row.contextId },
       triggeredBy: { userId: owner.id, browserSessionId: 'server' },
       conversation: {
         id: workerConversationId,
         title: 'spawned worker',
-        type: 'global',
-        contextId: null,
+        type: 'page',
+        contextId: row.contextId,
         isShared: false,
         createdAt: row.createdAt.toISOString(),
         lastMessageAt: null,
