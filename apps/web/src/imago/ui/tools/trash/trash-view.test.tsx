@@ -42,6 +42,8 @@ const TREE: TrashPage[] = [
   }),
 ];
 
+const RESTORED = 'Page restored successfully. 2 pages below it stayed in the trash.';
+
 /** apps/web's trash routes over a little state: a restore or a delete changes what the next GET answers. */
 const server = (overrides: Record<string, FakeRoute> = {}) => {
   let trash: readonly TrashPage[] = TREE;
@@ -52,7 +54,7 @@ const server = (overrides: Record<string, FakeRoute> = {}) => {
     'GET /api/drives': () => Response.json([{ id: 'd1', name: 'Studio', kind: 'STANDARD' }]),
     'POST /api/pages/b1/restore': () => {
       trash = withoutPage(trash, 'b1');
-      return Response.json({ success: true });
+      return Response.json({ message: RESTORED });
     },
     'DELETE /api/trash/f1': () => {
       trash = withoutPage(trash, 'f1');
@@ -161,6 +163,23 @@ describe('TrashView', () => {
       should: 'POST pages/[pageId]/restore once and remove the row',
       actual: [web.writes().map((request) => `${request.method} ${request.url}`), rowOf(root, 'launch-banner@2x.png')],
       expected: [['POST /api/pages/b1/restore'], undefined],
+    });
+  });
+
+  test('shows what the server says about the restore until the next action', async () => {
+    const { root } = await open(server());
+    const status = () => root.querySelector('p[role="status"]')?.textContent;
+    click(buttonIn(rowOf(root, 'launch-banner@2x.png')!, 'Restore')!);
+    await settle(() => {
+      if (!status()) throw new Error('no message yet');
+    });
+    const shown = status();
+    click(root.querySelector<HTMLButtonElement>('[aria-label="Delete Old pricing draft forever"]')!);
+    assert({
+      given: 'a restore that left pages in the trash, then Delete forever opened on another row',
+      should: 'show the message of the server, then clear it',
+      actual: [shown, status()],
+      expected: [RESTORED, undefined],
     });
   });
 

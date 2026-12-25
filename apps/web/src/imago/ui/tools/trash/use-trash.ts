@@ -21,9 +21,10 @@ export const useTrash = (driveId: string) => {
   const retry = useCallback(() => void mutate(), [mutate]);
 
   const restore = useCallback(
-    async (pageId: string): Promise<void> => {
-      await restorePage(client, pageId);
+    async (pageId: string): Promise<string> => {
+      const { message } = await restorePage(client, pageId);
       await mutate((current: readonly TrashPage[] | undefined) => (current ? withoutPage(current, pageId) : current));
+      return message;
     },
     [client, mutate],
   );

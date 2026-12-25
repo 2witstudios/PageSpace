@@ -279,9 +279,9 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const handleRestore = async () => {
     const toastId = toast.loading("Restoring page...");
     try {
-      await post(`/api/pages/${item.id}/restore`);
+      const { message } = await post<{ message: string }>(`/api/pages/${item.id}/restore`);
       await mutate();
-      toast.success("Page restored.", { id: toastId });
+      toast.success(message, { id: toastId });
     } catch {
       toast.error("Error restoring page.", { id: toastId });
     }

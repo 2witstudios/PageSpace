@@ -59,6 +59,7 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [actionFailed, setActionFailed] = useState(false);
+  const [restoredMessage, setRestoredMessage] = useState<string | null>(null);
 
   if (error !== undefined && error !== null) {
     if (error instanceof ApiError && error.status === 403) {
@@ -78,12 +79,13 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
   const now = new Date();
 
   /** Runs a restore or a permanent delete once: the row is taken out when the server agrees. */
-  const act = async (pageId: string, write: (id: string) => Promise<void>): Promise<void> => {
+  const act = async (pageId: string, write: (id: string) => Promise<string | void>): Promise<void> => {
     if (pendingId !== null) return;
     setPendingId(pageId);
     setActionFailed(false);
+    setRestoredMessage(null);
     try {
-      await write(pageId);
+      setRestoredMessage((await write(pageId)) ?? null);
       setConfirmingId(null);
     } catch {
       setActionFailed(true);
@@ -178,6 +180,7 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
                           'aria-label': `Delete ${row.title} forever`,
                           onClick: () => {
                             setActionFailed(false);
+                            setRestoredMessage(null);
                             setConfirmingId(row.id);
                           },
                           children: 'Delete forever',
@@ -217,6 +220,11 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
             children: 'Delete forever',
           })}
         </div>
+      )}
+      {restoredMessage === null ? null : (
+        <p role="status" className="m-0 text-sm text-ink-muted">
+          {restoredMessage}
+        </p>
       )}
       {actionFailed ? (
         <p role="alert" className="m-0 text-sm text-status-danger">

@@ -23,6 +23,12 @@ vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({
 vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', () => ({
   DeletePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Trash dialog</p> : null),
 }));
+const { postMock, toastSuccess } = vi.hoisted(() => ({ postMock: vi.fn(), toastSuccess: vi.fn() }));
+vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/auth-fetch')>()),
+  post: postMock,
+}));
+vi.mock('sonner', () => ({ toast: { loading: () => 'toast-1', success: toastSuccess, error: vi.fn() } }));
 
 afterEach(cleanup);
 
@@ -126,5 +132,17 @@ describe('PageTreeItem keyboard (IMX-6.7)', () => {
     show({ isActive: true });
     fireEvent.keyDown(link('Roadmap'), { key: 'F2' });
     expect(screen.queryByText('Rename dialog')).toBeNull();
+  });
+});
+
+describe('PageTreeItem restore', () => {
+  it('shows what the server says about the restore', async () => {
+    const message = 'Page restored successfully. 2 pages below it stayed in the trash.';
+    postMock.mockResolvedValue({ message });
+    show({ isTrashView: true });
+    fireEvent.keyDown(link('Roadmap'), { key: 'F10', shiftKey: true });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Restore' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(message, { id: 'toast-1' }));
+    expect(postMock).toHaveBeenCalledWith('/api/pages/page-1/restore');
   });
 });
