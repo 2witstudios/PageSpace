@@ -66,10 +66,16 @@ const baseInput = {
 };
 
 describe('lodgeAndEnqueueErasure', () => {
-  it('clears the published sites once the request exists, before it is queued', async () => {
+  it('clears the published sites once the request is queued', async () => {
     await lodgeAndEnqueueErasure({ ...baseInput, forceDelete: true });
     expect(clearSitesAtLodging).toHaveBeenCalledWith('dsr_1', 'u1', { forceDelete: true });
-    expect(vi.mocked(clearSitesAtLodging).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(enqueueAccountErasure).mock.invocationCallOrder[0]);
+    expect(vi.mocked(clearSitesAtLodging).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(repo.markQueued).mock.invocationCallOrder[0]);
+  });
+
+  it('leaves the published sites alone when the request cannot be queued', async () => {
+    vi.mocked(enqueueAccountErasure).mockRejectedValue(new Error('processor down'));
+    await expect(lodgeAndEnqueueErasure(baseInput)).rejects.toThrow('processor down');
+    expect(clearSitesAtLodging).not.toHaveBeenCalled();
   });
 
   it('should create the DSR first, enqueue, then mark it queued with the jobId', async () => {

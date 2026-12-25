@@ -14,7 +14,7 @@ export interface ErasureSitesOutcome {
 /**
  * Take the published sites off the web of the drives that an account erasure deletes. The erasure worker runs in the
  * processor, which has no access to the publish bucket: it refuses to delete a drive that still has published pages
- * and tries again later. The sites are cleared here instead, when the request is lodged, and again by the scheduled
+ * and tries again later. The sites are cleared here instead, once the request is queued, and again by the scheduled
  * job for whatever was published, created or left behind since.
  *
  * Clears nothing for an erasure that would be refused: an organization's Owner, or drives with other members and no

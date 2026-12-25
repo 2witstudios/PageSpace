@@ -43,10 +43,11 @@ export interface LodgeErasureResult {
  * SLA even if downstream steps fail. Stripe deletion runs here (its SDK lives in
  * the web app, not the processor) as a best-effort step recorded on the row,
  * and so does Sign in with Apple token revocation (the processor holds no
- * ENCRYPTION_KEY to decrypt the stored token) and taking the subject's published
- * sites off the web (the processor has no access to the publish bucket);
+ * ENCRYPTION_KEY to decrypt the stored token);
  * the user's sessions are invalidated immediately by bumping tokenVersion; the
- * heavy, irreversible erasure runs asynchronously in the processor worker.
+ * heavy, irreversible erasure runs asynchronously in the processor worker. Once
+ * it is queued, the subject's published sites are taken off the web here (the
+ * processor has no access to the publish bucket).
  */
 export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<LodgeErasureResult> {
   const now = new Date();
@@ -93,8 +94,6 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
 
   const appleSignIn = await revokeAppleSignIn(request.id, input);
 
-  await clearSitesAtLodging(request.id, input.subjectUserId, { forceDelete: input.forceDelete });
-
   let jobId: string;
   try {
     jobId = await enqueueAccountErasure({
@@ -129,6 +128,10 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
   // Guarded pending|blocked -> queued: never regress a row the worker may have
   // already advanced to in_progress/completed in the time since enqueue.
   await dataSubjectRequestRepository.markQueued(request.id, jobId);
+
+  // Last: a request that could not be queued leaves the account and its sites as they are. If the worker gets to a
+  // drive first, it refuses to delete it while pages are published and tries again.
+  await clearSitesAtLodging(request.id, input.subjectUserId, { forceDelete: input.forceDelete });
 
   return { requestId: request.id, jobId, slaDeadline: request.slaDeadline, appleSignIn };
 }

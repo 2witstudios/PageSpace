@@ -94,7 +94,13 @@ vi.mock('@/lib/drives/drive-trash-sites', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/drives/drive-trash-sites')>();
   return { ...original, purgeDriveSites: async (driveId: string) => { await original.purgeDriveSites(driveId); await afterClearing.run?.(); } };
 });
-vi.mock('@/lib/erasure/enqueue', () => ({ enqueueAccountErasure: async () => 'job-1' }));
+const queue = vi.hoisted(() => ({ down: false }));
+vi.mock('@/lib/erasure/enqueue', () => ({
+  enqueueAccountErasure: async () => {
+    if (queue.down) throw new Error('processor down');
+    return 'job-1';
+  },
+}));
 vi.mock('@pagespace/lib/services/page-content-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/services/page-content-store')>()),
   writePageContent: async () => ({ ref: 'test', size: 0 }),
@@ -517,6 +523,19 @@ describe('closing an account', () => {
     await accountRepository.deleteUser(w.owner);
     expect(await pageRow(w.other)).toBeUndefined();
     vi.unstubAllEnvs();
+  });
+
+  it('leaves the site up when the request cannot be queued, also at the next run of the job', async () => {
+    queue.down = true;
+    try {
+      await expect(lodge()).rejects.toThrow('processor down');
+    } finally {
+      queue.down = false;
+    }
+    expect(files('other')).toHaveLength(2);
+    expect(await job()).toBe(200);
+    expect(files('other')).toHaveLength(2);
+    await publishOther();
   });
 
   it('keeps the drive and the account while a page is published, until the next run of the job', async () => {

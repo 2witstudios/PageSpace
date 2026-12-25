@@ -124,12 +124,25 @@ describe('POST /api/admin/gdpr/erasure (force-delete escalation)', () => {
     expect(body.requestId).toBe('dsr_blocked');
     expect(dataSubjectRequestRepository.setForceDelete).toHaveBeenCalledWith('dsr_blocked');
     expect(clearSitesAtLodging).toHaveBeenCalledWith('dsr_blocked', expect.any(String), { forceDelete: true });
+    expect(vi.mocked(clearSitesAtLodging).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(dataSubjectRequestRepository.markQueued).mock.invocationCallOrder[0]);
     expect(enqueueAccountErasure).toHaveBeenCalledWith(
       expect.objectContaining({ requestId: 'dsr_blocked', userId: 'u1', caller: expect.objectContaining({ userId: 'admin_1' }) })
     );
     expect(dataSubjectRequestRepository.markQueued).toHaveBeenCalledWith('dsr_blocked', 'job_2');
     // Must NOT create a brand-new request for the blocked one.
     expect(lodgeAndEnqueueErasure).not.toHaveBeenCalled();
+  });
+
+  it('given a blocked request that cannot be queued again, should leave the published sites alone', async () => {
+    vi.mocked(dataSubjectRequestRepository.findActiveErasureForUser).mockResolvedValue({
+      id: 'dsr_blocked', status: 'blocked',
+    } as never);
+    vi.mocked(enqueueAccountErasure).mockRejectedValueOnce(new Error('processor down'));
+
+    const res = await post(erasurePost, { userId: 'u1', confirmation: 'ERASE u1' });
+    expect(res.status).toBe(500);
+    expect(dataSubjectRequestRepository.markFailed).toHaveBeenCalledWith('dsr_blocked', expect.stringContaining('processor down'));
+    expect(clearSitesAtLodging).not.toHaveBeenCalled();
   });
 
   it('given a non-blocked active request, should report it unchanged (202, no requeue)', async () => {

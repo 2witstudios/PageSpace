@@ -67,7 +67,6 @@ export const POST = withAdminAuth(async (admin, request) => {
     // genuinely in flight, so report them unchanged.
     if (existing.status === 'blocked') {
       await dataSubjectRequestRepository.setForceDelete(existing.id);
-      await clearSitesAtLodging(existing.id, userId, { forceDelete: true });
       try {
         const jobId = await enqueueAccountErasure({
           requestId: existing.id,
@@ -75,6 +74,7 @@ export const POST = withAdminAuth(async (admin, request) => {
           caller: actorFromVerifiedUser(admin),
         });
         await dataSubjectRequestRepository.markQueued(existing.id, jobId);
+        await clearSitesAtLodging(existing.id, userId, { forceDelete: true });
         loggers.auth.info(
           `Admin ${admin.id} re-queued blocked erasure ${existing.id} for ${userId} with force-delete`
         );
