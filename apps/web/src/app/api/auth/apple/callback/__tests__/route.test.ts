@@ -990,13 +990,13 @@ describe('POST /api/auth/apple/callback', () => {
       );
     });
 
-    it('redirects with an error when a desktop return carries no deviceId', async () => {
+    it('sends a desktop return with no deviceId back to the app via the auth-error deep link (303), not the browser', async () => {
       const state = createSignedState({ returnUrl: '/d', platform: 'desktop' });
 
       const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
 
       expect(response.status).toBe(303);
-      expect(response.headers.get('Location')).toContain('/auth/signin?error=oauth_error');
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
     });
 
     it('sends a desktop nonce mismatch back to the app via the auth-error deep link (303), not the browser', async () => {
@@ -1177,6 +1177,91 @@ describe('POST /api/auth/apple/callback', () => {
           details: expect.objectContaining({ reason: 'apple_oauth_rejected' }),
         })
       );
+    });
+  });
+
+  describe('desktop failure returns go through the auth-error deep link', () => {
+    const desktopState = () =>
+      createSignedState({ returnUrl: '/d', platform: 'desktop', deviceId: 'desktop-dev-123' });
+
+    it('sends a rate-limited desktop return to the app (auth-error, error=rate_limit)', async () => {
+      vi.mocked(checkDistributedRateLimit).mockResolvedValue({
+        allowed: false,
+        attemptsRemaining: 0,
+        retryAfter: 60,
+      });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=rate_limit');
+    });
+
+    it('sends a desktop return to the app when APPLE_SERVICE_ID is missing (auth-error)', async () => {
+      delete process.env.APPLE_SERVICE_ID;
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+    });
+
+    it('sends a desktop return to the app when the ID token fails verification (auth-error)', async () => {
+      vi.mocked(verifyAppleIdToken).mockResolvedValue({ success: false, error: 'bad token' } as never);
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+    });
+
+    it('sends a desktop return to the app when Apple returns no email (auth-error)', async () => {
+      vi.mocked(verifyAppleIdToken).mockResolvedValue({
+        success: true,
+        nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
+        // @ts-expect-error - partial mock data
+        userInfo: { providerId: 'apple-sub-123', email: '', emailVerified: true },
+      });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+    });
+
+    it('sends a Coder desktop failure back to the Coder app', async () => {
+      vi.mocked(verifyAppleIdToken).mockResolvedValue({ success: false, error: 'bad token' } as never);
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+        shell: 'coder',
+      });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace-coder://auth-error?error=oauth_error');
+    });
+
+    it('still shows the browser page for the same failure on a web return', async () => {
+      vi.mocked(verifyAppleIdToken).mockResolvedValue({ success: false, error: 'bad token' } as never);
+      const state = createSignedState({ returnUrl: '/d', platform: 'web' });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=oauth_error');
+    });
+  });
+
+  describe('desktop login activity', () => {
+    it('records the login once on a successful desktop return', async () => {
+      const state = createSignedState({ returnUrl: '/d', platform: 'desktop', deviceId: 'desktop-dev-123' });
+
+      await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+
+      expect(trackAuthEvent).toHaveBeenCalledTimes(1);
     });
   });
 

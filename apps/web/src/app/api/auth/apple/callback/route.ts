@@ -70,9 +70,13 @@ function signinRetryUrl(
  * the person on a browser page. 303 because Apple's callback is a POST. Returns
  * null for non-desktop platforms, so the caller falls back to its web redirect.
  */
-function desktopAuthErrorResponse(platform: string, shell: unknown): NextResponse | null {
+function desktopAuthErrorResponse(
+  platform: string,
+  shell: unknown,
+  errorCode: string = 'oauth_error',
+): NextResponse | null {
   if (platform !== 'desktop') return null;
-  return NextResponse.redirect(`${desktopDeepLink(shell, 'auth-error')}?error=oauth_error`, {
+  return NextResponse.redirect(`${desktopDeepLink(shell, 'auth-error')}?error=${errorCode}`, {
     status: 303,
   });
 }
@@ -182,7 +186,10 @@ export async function POST(req: Request) {
       DISTRIBUTED_RATE_LIMITS.LOGIN
     );
     if (!ipRateLimit.allowed) {
-      return NextResponse.redirect(new URL('/auth/signin?error=rate_limit', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell, 'rate_limit') ??
+        NextResponse.redirect(new URL('/auth/signin?error=rate_limit', baseUrl), { status: 303 })
+      );
     }
 
     // Verify the ID token with Apple. This callback finishes web sign-ins only,
@@ -190,7 +197,10 @@ export async function POST(req: Request) {
     // native client is not accepted here.
     if (!process.env.APPLE_SERVICE_ID) {
       loggers.auth.error('Apple callback missing APPLE_SERVICE_ID');
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+      );
     }
     const verificationResult = await verifyAppleIdToken(idToken, {
       audiences: [process.env.APPLE_SERVICE_ID],
@@ -200,7 +210,10 @@ export async function POST(req: Request) {
       loggers.auth.error('Apple ID token verification failed', {
         error: verificationResult.error,
       });
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+      );
     }
 
     // Tie the returned token to the sign-in that started it: Apple echoed the
@@ -252,7 +265,10 @@ export async function POST(req: Request) {
 
     if (!email) {
       loggers.auth.error('Missing required email from Apple');
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+      );
     }
 
     // Parse user info (Apple only sends this on first authorization)
@@ -458,7 +474,10 @@ export async function POST(req: Request) {
           userId: user.id,
           email: maskEmail(user.email),
         });
-        return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+        return (
+          desktopAuthErrorResponse(platform, verifiedState.shell) ??
+          NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+        );
       }
 
       const { deviceToken: deviceTokenValue } = await validateOrCreateDeviceToken({
@@ -471,14 +490,6 @@ export async function POST(req: Request) {
         deviceName: deviceName || req.headers.get('user-agent') || 'Desktop App',
         userAgent: req.headers.get('user-agent') || undefined,
         ipAddress: clientIP !== 'unknown' ? clientIP : undefined,
-      });
-
-      trackAuthEvent(user.id, 'login', {
-        email: maskEmail(email),
-        ip: clientIP,
-        provider: 'apple-oauth',
-        platform: 'desktop',
-        userAgent: req.headers.get('user-agent'),
       });
 
       const csrfToken = generateCSRFToken(sessionClaims.sessionId);

@@ -1,0 +1,1 @@
+- A sign-in that fails in the desktop app now returns to the app with a message, instead of leaving a page open in the browser.
