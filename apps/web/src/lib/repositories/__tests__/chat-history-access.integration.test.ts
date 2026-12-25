@@ -328,4 +328,62 @@ describe('agent mentions in a channel', () => {
     expect(bens[0]).not.toContain('EARLIER TURN');
     expect(await db.select({ id: messages.id }).from(messages).where(and(eq(messages.conversationId, existing), eq(messages.userId, f.ben.id)))).toEqual([]);
   });
+
+  const ownConversations = async (channelId: string, userId: string) =>
+    (await db.select({ id: conversations.id, isActive: conversations.isActive }).from(conversations)
+      .where(and(like(conversations.id, `channel:${channelId}:%`), eq(conversations.userId, userId)))).sort((a, b) => a.id.localeCompare(b.id));
+
+  it('uses only a conversation that belongs to the sender', async () => {
+    const { id } = await channel();
+    const base = `channel:${id}:agent:${f.agent.id}`;
+    const others = [base, `${base}:user:${f.ben.id}`];
+    await db.insert(conversations).values(others.map((conversationId) => (
+      { id: conversationId, userId: f.ana.id, type: 'page' as const, contextId: f.agent.id, isShared: true, updatedAt: new Date() })));
+    await db.insert(messages).values(others.map((conversationId) => (
+      { id: createId(), conversationId, userId: f.ana.id, role: 'user' as const, content: 'ANOTHER PERSON\'S TURN' })));
+
+    for (let turn = 0; turn < 2; turn += 1) {
+      const prompts = await mention(id, f.ben.id);
+      expect(prompts).toHaveLength(1);
+      expect(prompts[0]).not.toContain('ANOTHER PERSON');
+    }
+    for (const conversationId of others) expect(await messageCount(conversationId)).toBe(1);
+    const bens = await ownConversations(id, f.ben.id);
+    expect(bens).toHaveLength(1);
+    expect(await messageCount(bens[0].id)).toBe(4);
+  });
+
+  it('starts a fresh conversation after a deleted one, and goes on with it', async () => {
+    const { id } = await channel();
+    await mention(id, f.ben.id);
+    const [first] = await ownConversations(id, f.ben.id);
+    await conversationRepository.softDeleteConversation(f.agent.id, first.id);
+
+    for (let turn = 0; turn < 3; turn += 1) expect(await mention(id, f.ben.id)).toHaveLength(1);
+    const rows = await ownConversations(id, f.ben.id);
+    expect(rows.map((row) => row.isActive)).toEqual([false, true]);
+    expect(await messageCount(first.id)).toBe(2);
+    expect(await messageCount(rows[1].id)).toBe(6);
+
+    // Cleanup removes deleted conversations for good; the one in use is still found.
+    await db.delete(conversations).where(eq(conversations.id, first.id));
+    await mention(id, f.ben.id);
+    expect((await ownConversations(id, f.ben.id)).map((row) => row.id)).toEqual([rows[1].id]);
+    expect(await messageCount(rows[1].id)).toBe(8);
+  });
+
+  it('two mentions at once by one person share one conversation', async () => {
+    const { id } = await channel();
+    const twice = () => Promise.all([mention(id, f.ben.id), mention(id, f.ben.id)]);
+    await twice();
+    const [first, ...more] = await ownConversations(id, f.ben.id);
+    expect(more).toEqual([]);
+    expect(await messageCount(first.id)).toBe(4);
+
+    await conversationRepository.softDeleteConversation(f.agent.id, first.id);
+    await twice();
+    const rows = await ownConversations(id, f.ben.id);
+    expect(rows).toHaveLength(2);
+    expect(await messageCount(rows[1].id)).toBe(4);
+  });
 });

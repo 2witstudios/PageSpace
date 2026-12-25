@@ -508,19 +508,25 @@ function mentionActor(params: Pick<TriggerMentionedAgentResponsesParams, 'sender
   return params.sender;
 }
 
+/** How many of a sender's own mention conversations to look through before starting an unlinked one. */
+const MAX_OWN_MENTION_CONVERSATIONS = 50;
+
 /**
- * The conversation a sender's mentions of `agentId` in this channel continue. Each sender has their own: a
- * conversation is its owner's, and `executeAskAgent` continues only one its actor may open. The channel's older
- * single conversation goes on for a sender who may open it. When the sender's own cannot be opened either (the
- * agent's organization refuses this sign-in), the reply starts a new one.
+ * The conversation a sender's mentions of `agentId` in this channel continue. Each sender has their own, so only an
+ * active one that belongs to the sender is used: the channel's older single conversation for the person who owns it,
+ * else the sender's per-person one. Ids are numbered (`…:user:<id>`, then `:2`, `:3`), so when one was deleted, or is
+ * somebody else's, the next free one is used and later mentions, two at the same moment included, find it again.
+ * When the sender's own can't be opened (the agent's organization refuses this sign-in), the reply starts a new one.
  */
 async function mentionConversationIdFor(sender: AccessActor, channelId: string, agentId: string): Promise<string> {
   const channelConversationId = `channel:${channelId}:agent:${agentId}`;
-  const channelConversation = await conversationRepository.getConversation(channelConversationId);
-  if (channelConversation && await canAccessConversation(sender, channelConversation)) return channelConversationId;
-  const ownConversationId = `${channelConversationId}:user:${sender.userId}`;
-  const own = await conversationRepository.getConversation(ownConversationId);
-  return !own || await canAccessConversation(sender, own) ? ownConversationId : createId();
+  const ownId = `${channelConversationId}:user:${sender.userId}`;
+  const ownIds = Array.from({ length: MAX_OWN_MENTION_CONVERSATIONS }, (_, i) => (i === 0 ? ownId : `${ownId}:${i + 1}`));
+  const candidateIds = [channelConversationId, ...ownIds];
+  const existing = new Map((await conversationRepository.getConversations(candidateIds)).map((row) => [row.id, row]));
+  const current = candidateIds.map((id) => existing.get(id)).find((row) => row?.isActive && row.userId === sender.userId);
+  if (current) return await canAccessConversation(sender, current) ? current.id : createId();
+  return ownIds.find((id) => !existing.has(id)) ?? createId();
 }
 
 /**

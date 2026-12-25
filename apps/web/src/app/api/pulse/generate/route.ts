@@ -18,7 +18,7 @@ import { directMessages, dmConversations } from '@pagespace/db/schema/social'
 import { pulseSummaries } from '@pagespace/db/schema/dashboard';
 import { userAutomationPreferences } from '@pagespace/db/schema/automation-preferences';
 import { resolvePulseEnabled } from '@pagespace/lib/billing/automation-preferences';
-import { readReusablePulseSummaries } from '../source-admission';
+import { readReusablePulseSummaries, REUSABLE_SUMMARY } from '../source-admission';
 import { fetchCalendarContext, pulseSourceOrgIds } from '../calendar-context';
 import {
   groupActivitiesForDiff,
@@ -831,6 +831,7 @@ What would be genuinely useful or interesting to say right now? Maybe it's an ob
       type: 'on_demand',
       orgIds: contributingOrgIds,
       contextData: {
+        ...REUSABLE_SUMMARY,
         workspace: contextData.workspace,
         workingOn: contextData.activitySummary.slice(0, 5).map(a => ({
           person: a.person,

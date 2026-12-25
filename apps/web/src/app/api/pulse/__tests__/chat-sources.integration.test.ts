@@ -11,11 +11,12 @@ import { factories } from '@pagespace/db/test/factories';
 import { users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
+import { pulseSummaries } from '@pagespace/db/schema/dashboard';
 import { creditHolds } from '@pagespace/db/schema/credits';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 
-const state = vi.hoisted(() => ({ userId: '', prompt: '' }));
+const state = vi.hoisted(() => ({ userId: '', prompt: '', reply: 'Summary' }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(async () => ({ userId: state.userId, authentication: null, tokenType: 'session' })),
   isAuthError: () => false,
@@ -30,7 +31,7 @@ vi.mock('ai', async (importOriginal) => ({
   ...(await importOriginal<typeof import('ai')>()),
   generateText: vi.fn(async (input: { messages: readonly { content: string }[] }) => {
     state.prompt = input.messages.map((message) => message.content).join('\n');
-    return { text: 'Summary', usage: { inputTokens: 1, outputTokens: 1 }, steps: [] };
+    return { text: state.reply, usage: { inputTokens: 1, outputTokens: 1 }, steps: [] };
   }),
 }));
 vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
@@ -51,6 +52,7 @@ async function chat(agentId: string, ownerId: string, authorId: string, content:
 
 beforeEach(async () => {
   state.prompt = '';
+  state.reply = 'Summary';
   vi.stubEnv('OPENROUTER_DEFAULT_API_KEY', 'fake-isolated-test-key');
   vi.stubEnv('OPENROUTER_BASE_URL', 'http://127.0.0.1:1');
   const [ana, ben] = [await factories.createUser(), await factories.createUser()];
@@ -85,5 +87,37 @@ describe('Pulse chat sources', () => {
     expect(state.prompt).toContain('ANA-SHARED');
     expect(state.prompt).toContain('IN-BENS-CHAT');
     expect(state.prompt).not.toContain('ANA-PRIVATE');
+  });
+
+  it.each([['on demand', generate], ['on schedule', scheduled]])('%s, offers the next summary only those marked reusable', async (_name, run) => {
+    const now = Date.now();
+    const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000);
+    // More unmarked rows than the query's limit, and newer than the marked one.
+    const stored = [
+      { summary: 'MARKED-SUMMARY', contextData: { reusable: true }, minutesAgo: 700 },
+      ...Array.from({ length: 6 }, (_, i) => ({ summary: 'UNMARKED-SUMMARY', contextData: i % 2 ? null : {}, minutesAgo: 600 - i })),
+    ];
+    await db.insert(pulseSummaries).values(stored.map(({ minutesAgo, contextData, ...row }) => ({
+      ...row, contextData: contextData as typeof pulseSummaries.$inferInsert['contextData'], userId: state.userId, type: 'scheduled' as const,
+      generatedAt: at(minutesAgo), periodStart: at(minutesAgo), periodEnd: at(minutesAgo), expiresAt: new Date(now + 86_400_000),
+    })));
+    const before = await db.select().from(pulseSummaries).where(eq(pulseSummaries.userId, state.userId)).orderBy(pulseSummaries.id);
+
+    expect((await run(post())).status).toBe(200);
+    expect(state.prompt).toContain('MARKED-SUMMARY');
+    expect(state.prompt).not.toContain('UNMARKED-SUMMARY');
+
+    const after = await db.select().from(pulseSummaries).where(eq(pulseSummaries.userId, state.userId)).orderBy(pulseSummaries.id);
+    const written = after.filter((row) => !before.some(({ id }) => id === row.id));
+    expect(after.filter((row) => !written.includes(row))).toEqual(before);
+    expect(written.map((row) => row.contextData?.reusable)).toEqual([true]);
+  });
+
+  it('a summary written now is offered to the next one', async () => {
+    state.reply = 'FIRST-SUMMARY';
+    expect((await generate(post())).status).toBe(200);
+    expect(state.prompt).not.toContain('FIRST-SUMMARY');
+    expect((await generate(post())).status).toBe(200);
+    expect(state.prompt).toContain('FIRST-SUMMARY');
   });
 });
