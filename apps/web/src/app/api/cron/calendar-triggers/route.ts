@@ -6,6 +6,7 @@ import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { executeCalendarTrigger } from '@/lib/workflows/calendar-trigger-executor';
+import { STUCK_RUN_ERROR } from '@/lib/workflows/core/stuck-run';
 import { refillEventTrigger } from '@/lib/workflows/calendar-trigger-helpers';
 import type { WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
       .set({
         status: 'error',
         endedAt: now,
-        error: 'Workflow run timed out (stuck in running state)',
+        error: STUCK_RUN_ERROR,
       })
       .where(and(
         eq(workflowRuns.status, 'running'),

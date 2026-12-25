@@ -52,15 +52,33 @@ const isRefusal = (reason: string): reason is InferenceRefusal['reason'] => Obje
 export function byokRefusalMessage(error: unknown): string | null {
   const { lastError, responseBody } = (error ?? {}) as { lastError?: unknown; responseBody?: unknown };
   if (lastError !== undefined) return byokRefusalMessage(lastError);
+  const reason = byokReason(responseBody);
+  if (reason === null) return null;
+  return reason === 'byok_unavailable' ? BYOK_UNAVAILABLE_MESSAGE : BYOK_REFUSALS[reason].message;
+}
+
+/** The reason in an answer byokErrorResponse wrote; null for any other body. */
+function byokReason(responseBody: unknown): InferenceRefusal['reason'] | 'byok_unavailable' | null {
   if (typeof responseBody !== 'string') return null;
   try {
     const reason: unknown = JSON.parse(responseBody)?.error?.metadata?.byok;
-    if (reason === 'byok_unavailable') return BYOK_UNAVAILABLE_MESSAGE;
-    return typeof reason === 'string' && isRefusal(reason) ? BYOK_REFUSALS[reason].message : null;
+    return typeof reason === 'string' && (reason === 'byok_unavailable' || isRefusal(reason)) ? reason : null;
   } catch {
     // Not ours: byokErrorResponse always answers JSON.
     return null;
   }
+}
+
+/**
+ * Whether a failed model call certainly cost nothing: every attempt was refused before the model ran, by us or by a
+ * 4xx from OpenRouter (a wrong key, no credit, an unknown model). A timeout, a 5xx or a lost answer may have been billed.
+ */
+export function refusedBeforeModel(error: unknown): boolean {
+  const { errors, statusCode, responseBody } = (error ?? {}) as { errors?: unknown; statusCode?: unknown; responseBody?: unknown };
+  if (Array.isArray(errors)) return errors.length > 0 && errors.every(refusedBeforeModel);
+  const reason = byokReason(responseBody);
+  if (reason !== null) return reason !== 'outcome_unknown';
+  return typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500 && statusCode !== 408;
 }
 
 async function bodyText(input: FetchInput, init: RequestInit | undefined): Promise<string | null> {

@@ -195,6 +195,32 @@ describe('runCompaction', () => {
       expect(mockUpsertState).not.toHaveBeenCalled();
     });
 
+    describe('on the person\'s own key', () => {
+      const condensed = { text: 'x'.repeat(40000), usage: { inputTokens: 100, outputTokens: 8000 } } as never;
+      const recorded = () => mockTrackUsage.mock.calls.map(([call]) => [call.keySource, call.success, call.totalTokens ?? (call.inputTokens ?? 0) + (call.outputTokens ?? 0)]);
+      beforeEach(() => {
+        mockCreateAIProvider.mockResolvedValue({ model: {} as never, provider: 'openrouter', modelName: 'openai/gpt-5.4-nano', keySource: 'user_key' });
+      });
+
+      it('a pass that failed but may have been billed is recorded without tokens', async () => {
+        mockGenerateText.mockRejectedValue(new Error('socket closed'));
+        await runCompaction(BASE_PARAMS);
+        expect(recorded()).toEqual([['user_key', false, 0]]);
+      });
+
+      it('a pass refused before the model records nothing', async () => {
+        mockGenerateText.mockRejectedValue(Object.assign(new Error('No'), { statusCode: 401 }));
+        await runCompaction(BASE_PARAMS);
+        expect(recorded()).toEqual([]);
+      });
+
+      it('a re-condense that fails records the first pass, and itself without tokens', async () => {
+        mockGenerateText.mockResolvedValueOnce(condensed).mockRejectedValueOnce(new Error('socket closed'));
+        await runCompaction(BASE_PARAMS);
+        expect(recorded()).toEqual([['user_key', true, 8100], ['user_key', false, 0]]);
+      });
+    });
+
     it('a gate that cannot be checked calls no model and persists nothing', async () => {
       mockGate.mockRejectedValue(new Error('db down'));
       await expect(runCompaction(BASE_PARAMS)).resolves.toBeUndefined();

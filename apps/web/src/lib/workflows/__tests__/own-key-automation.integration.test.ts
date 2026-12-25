@@ -29,7 +29,7 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
 
 import { createId } from '@paralleldrive/cuid2';
 import { db, pool } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
+import { and, eq } from '@pagespace/db/operators';
 import type { TenantId } from '@pagespace/db/schema/agent-accounts';
 import { users } from '@pagespace/db/schema/auth';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
@@ -37,6 +37,7 @@ import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
+import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { pageWebhooks } from '@pagespace/db/schema/page-webhooks';
 import { wallets } from '@pagespace/db/schema/wallets';
@@ -52,10 +53,14 @@ import { startOfUtcDay } from '@pagespace/lib/billing/credit-gate';
 import { CREDIT_HOLD_ESTIMATE_CENTS, WEBHOOK_DAILY_EXPOSURE_CAP_CENTS } from '@pagespace/lib/billing/credit-pricing';
 import { dollarsFromCents } from '@pagespace/lib/billing/money-model';
 import { AUTOMATION_UNRESERVED_ERROR } from '@pagespace/lib/permissions/automation-ownership';
+import '@/lib/ai/core/ai-tools';
+import type { ToolExecutionContext } from '@/lib/ai/core/types';
+import { executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
 import { executeWebhookTrigger } from '@/lib/integrations/zoom/webhook-trigger-executor';
 import { executePageWebhookTrigger } from '@/lib/webhooks/page-webhook-trigger-executor';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { executeCalendarTrigger } from '../calendar-trigger-executor';
+import { STUCK_RUN_ERROR } from '../core/stuck-run';
 import { creditAdmission } from '../workflow-credit-gate';
 import { executeWorkflow, type WorkflowExecutionInput, type WorkflowExecutionResult } from '../workflow-executor';
 
@@ -248,10 +253,131 @@ describe('the daily limit on page webhook runs that use the owner\'s own key', (
     expect(await webhook()).toMatchObject(refused);
   });
 
-  it('should count the estimate for a finished run that recorded no call, and only for page webhooks', async () => {
+  it('should share one limit between two webhooks of the same owner', async () => {
+    await spent(roomFor(1));
+    const usage = { inputTokens: 5_000_000, outputTokens: 500_000 };
+    generateTextMock.mockResolvedValue({ ...(await generateTextMock()), totalUsage: usage });
+    generateTextMock.mockClear();
+    expect(await webhook()).toMatchObject({ success: true });
+    expect(await webhook()).toMatchObject(refused);
+    expect(generateTextMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a run that crosses midnight', () => {
+    const midnight = () => startOfUtcDay(new Date()).getTime();
+    const crossing = async (run: Partial<typeof workflowRuns.$inferInsert>) => {
+      const row = await workflow();
+      await db.insert(workflowRuns).values({ workflowId: row.id, sourceTable: 'webhookTriggers', startedAt: new Date(midnight() - 60_000), ...run });
+      return { source: 'workflow', automationRef: `workflow:${row.id}` } as const;
+    };
+
+    it('should count its estimate today while it goes on', async () => {
+      await crossing({ status: 'running' });
+      await spent(roomFor(1));
+      expect(await webhook()).toMatchObject(refused);
+    });
+
+    it('should count today what it recorded today', async () => {
+      const call = await crossing({ status: 'success', endedAt: new Date(midnight() + 2) });
+      await spent(1, { ...call, timestamp: new Date(midnight() + 1) });
+      await spent(roomFor(1));
+      expect(await webhook()).toMatchObject(refused);
+    });
+
+    it('should leave with yesterday what it recorded yesterday', async () => {
+      const call = await crossing({ status: 'success', endedAt: new Date(midnight() + 2) });
+      await spent(WEBHOOK_DAILY_EXPOSURE_CAP_CENTS, { ...call, timestamp: new Date(midnight() - 1_000) });
+      await spent(roomFor(1));
+      expect(await webhook()).toMatchObject({ success: true });
+    });
+
+    it('should count its estimate today when it was cut off', async () => {
+      await crossing({ status: 'error', error: STUCK_RUN_ERROR, endedAt: new Date(midnight() + 2) });
+      await spent(roomFor(1));
+      expect(await webhook()).toMatchObject(refused);
+    });
+  });
+
+  const answered = (statusCode: number) => Object.assign(new Error('refused'), { statusCode, responseBody: '{"error":{"message":"refused"}}' });
+  const usageRows = () => db.select().from(aiUsageLogs).where(and(eq(aiUsageLogs.userId, userId), eq(aiUsageLogs.source, 'workflow')));
+
+  it('should not count runs refused before the model, so a fixed key works at once', async () => {
+    await spent(roomFor(1));
+    const works = await generateTextMock();
+    generateTextMock.mockRejectedValue(answered(401));
+    for (let i = 0; i < 3; i += 1) expect(await webhook()).toMatchObject({ success: false, error: expect.not.stringContaining('daily_cap_exceeded') });
+    expect(await usageRows()).toEqual([]);
+
+    generateTextMock.mockResolvedValue(works);
+    expect(await webhook()).toMatchObject({ success: true });
+  });
+
+  it('should count the estimate for a call that failed but may have been billed', async () => {
+    await spent(roomFor(1));
+    generateTextMock.mockRejectedValue(answered(502));
+    expect(await webhook()).toMatchObject({ success: false });
+    expect(await usageRows()).toMatchObject([{ keySource: 'user_key', success: false, totalTokens: 0 }]);
+    expect(await webhook()).toMatchObject(refused);
+    await expectNothingCharged();
+  });
+
+  const round = { usage: { inputTokens: 10_000, outputTokens: 1_000 } };
+  const failsAfterTwoRounds = (error: Error) => async ({ onStepFinish }: { onStepFinish: (step: typeof round) => void }) => {
+    onStepFinish(round);
+    onStepFinish(round);
+    throw error;
+  };
+  const twoRounds = { keySource: 'user_key', success: false, inputTokens: 20_000, outputTokens: 2_000 };
+  const callWithoutTokens = { keySource: 'user_key', success: false, totalTokens: 0 };
+  const byTokens = <T extends { totalTokens: number | null }>(rows: T[]) => [...rows].sort((a, b) => (b.totalTokens ?? 0) - (a.totalTokens ?? 0));
+
+  it('should count the rounds a run finished before it was refused, by their cost', async () => {
+    generateTextMock.mockImplementation(failsAfterTwoRounds(answered(401)));
+    expect(await webhook()).toMatchObject({ success: false });
+    const rows = await usageRows();
+    expect(rows).toMatchObject([twoRounds]);
+    expect(rows[0].cost).toBeGreaterThan(0);
+    await expectNothingCharged();
+  });
+
+  it.each([['a 502', answered(502)], ['a 408', answered(408)], ['a lost answer', new Error('socket closed')]])('should count the estimate for the last call as well when it ended in %s', async (_name, error) => {
+    await spent(roomFor(1));
+    generateTextMock.mockImplementation(failsAfterTwoRounds(error));
+    expect(await webhook()).toMatchObject({ success: false });
+    expect(byTokens(await usageRows())).toMatchObject([twoRounds, callWithoutTokens]);
+    expect(await webhook()).toMatchObject(refused);
+    await expectNothingCharged();
+  });
+
+  it('should count what a consulted agent spent before it failed, while the run goes on and succeeds', async () => {
+    await spent(roomFor(1));
+    const helper = await factories.createPage(driveId, { title: 'Helper', type: 'AI_CHAT', aiProvider: 'anthropic', aiModel: 'anthropic/claude-haiku-5.5', enabledTools: ['read_page'] });
+    // The run's agent reaches the helper as a member of their drive
+    await db.insert(driveAgentMembers).values({ driveId, agentPageId: agentId, role: 'MEMBER', addedBy: userId });
+    const answer = await generateTextMock();
+    generateTextMock.mockClear();
+    let consulted: unknown;
+    generateTextMock
+      .mockImplementationOnce(async ({ experimental_context }: { experimental_context: ToolExecutionContext }) => {
+        consulted = await executeAskAgent({ agentPath: '/Helper', agentId: helper.id, question: 'What failed?' }, { toolCallId: 'ask', messages: [], experimental_context });
+        return answer;
+      })
+      .mockImplementationOnce(failsAfterTwoRounds(answered(502)));
+
+    expect(await webhook()).toMatchObject({ success: true });
+    expect(consulted).toMatchObject({ success: false, error: expect.stringContaining('refused') });
+    expect(generateTextMock).toHaveBeenCalledTimes(2);
+    const rows = await db.select().from(aiUsageLogs).where(and(eq(aiUsageLogs.userId, userId), eq(aiUsageLogs.source, 'page_agent')));
+    const automationRef = expect.stringMatching(/^workflow:/);
+    expect(byTokens(rows)).toMatchObject([{ ...twoRounds, automationRef }, { ...callWithoutTokens, automationRef }]);
+    expect(await webhook()).toMatchObject(refused);
+    await expectNothingCharged();
+  });
+
+  it('should count the estimate for a run that was cut off, and only for page webhooks', async () => {
     await spent(roomFor(1));
     const row = await workflow();
-    const [ended] = await db.insert(workflowRuns).values({ workflowId: row.id, sourceTable: 'cron', status: 'error', startedAt: new Date(), endedAt: new Date() }).returning();
+    const [ended] = await db.insert(workflowRuns).values({ workflowId: row.id, sourceTable: 'cron', status: 'error', error: STUCK_RUN_ERROR, startedAt: new Date(), endedAt: new Date() }).returning();
     expect(await webhook()).toMatchObject({ success: true });
 
     await db.delete(aiUsageLogs).where(eq(aiUsageLogs.userId, userId));

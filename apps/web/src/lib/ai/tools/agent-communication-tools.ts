@@ -3,7 +3,7 @@ import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { finishTool, FINISH_TOOL_NAME } from './finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { z } from 'zod';
-import { generateText, UIMessage, type ToolSet } from 'ai';
+import { generateText, UIMessage, type LanguageModelUsage, type ToolSet } from 'ai';
 import { db } from '@pagespace/db/db'
 import { eq, and, inArray, ne, sql } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core';
@@ -29,6 +29,7 @@ import { conversationRepository } from '@/lib/repositories/conversation-reposito
 import { DEFAULT_PROVIDER, DEFAULT_MODEL, AI_PROVIDERS, getModelDisplayName } from '@/lib/ai/core/ai-providers-config';
 import type { ModelKeySource } from '@/lib/ai/core/model-key-source';
 import { BYOK_KEY_MISMATCH_MESSAGE } from '@/lib/ai/core/byok-responses';
+import { recordFailedOwnKeyCall } from '@/lib/ai/core/own-key-failed-call';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { createId } from '@paralleldrive/cuid2';
@@ -942,6 +943,26 @@ export async function executeAskAgent(
         }
 
         // 11. Process with target agent's configuration (ephemeral - no persistence)
+        const usageOf = {
+          keySource: askKeySource,
+          // The consumer the turn's gate bound (a manual Run's presser), else the caller (review #2817 P2-3).
+          userId: billedUserId,
+          provider: resolvedProvider,
+          model: resolvedModelName,
+          source: 'page_agent' as const,
+          conversationId: activeConversationId,
+          pageId: agentId,
+          // SPEND-7: attributed to the drive of the session the call runs in (its spend target's),
+          // not the drive the agent page lives in; a call with no drive session names none.
+          driveId: spendDriveId(askSpend) ?? undefined,
+          walletId: settleWalletId,
+          // WAL-6b: the hold records the turn's fallback origin; carried too for a hold-less settle.
+          fallbackFromWalletId: spendFallbackFromWalletId(askSpend),
+          // SPEND-10: a consultation inside an automation run is that automation's spend.
+          automationRef: executionContext?.creditSpend?.automationRef,
+          metadata: { feature: 'ask_agent', agentCallDepth: callDepth + 1 },
+        };
+        const rounds: LanguageModelUsage[] = [];
         const thinkingGuard = createThinkingGuard();
         let response: Awaited<ReturnType<typeof generateText>>;
         try {
@@ -962,7 +983,8 @@ export async function executeAskAgent(
                   ...forceReplyStep(steps, FINISH_TOOL_NAME),
                 }),
                 maxRetries: 3,
-                onStepFinish: ({ toolCalls }) => {
+                onStepFinish: ({ toolCalls, usage }) => {
+                  rounds.push(usage);
                   if (toolCalls?.length > 0) {
                     loggers.ai.debug('Sub-agent tool execution:', {
                       agentId,
@@ -981,6 +1003,7 @@ export async function executeAskAgent(
         } catch (error) {
           // Nothing reached the settle: free the reservation now rather than at its TTL.
           if (holdId) await releaseHold(holdId);
+          await recordFailedOwnKeyCall({ call: usageOf, rounds, failed: { error } });
           throw error;
         }
 
@@ -1005,28 +1028,12 @@ export async function executeAskAgent(
         // it runs in, not the drive the agent lives in); a flat-rate provider takes no hold and
         // settles nothing.
         await AIMonitoring.trackUsage({
-          keySource: askKeySource,
-          // The consumer the turn's gate bound (a manual Run's presser), else the caller (review #2817 P2-3).
-          userId: billedUserId,
-          provider: resolvedProvider,
-          model: resolvedModelName,
-          source: 'page_agent',
+          ...usageOf,
           inputTokens: response.totalUsage?.inputTokens,
           outputTokens: response.totalUsage?.outputTokens,
           totalTokens: response.totalUsage?.totalTokens,
-          conversationId: activeConversationId,
-          pageId: agentId,
-          // SPEND-7: attributed to the drive of the session the call runs in (its spend target's),
-          // not the drive the agent page lives in; a call with no drive session names none.
-          driveId: spendDriveId(askSpend) ?? undefined,
           holdId,
-          walletId: settleWalletId,
-          // WAL-6b: the hold records the turn's fallback origin; carried too for a hold-less settle.
-          fallbackFromWalletId: spendFallbackFromWalletId(askSpend),
-          // SPEND-10: a consultation inside an automation run is that automation's spend.
-          automationRef: executionContext?.creditSpend?.automationRef,
           success: true,
-          metadata: { feature: 'ask_agent', agentCallDepth: callDepth + 1 },
         });
 
         // 12. Extract response text with error checking

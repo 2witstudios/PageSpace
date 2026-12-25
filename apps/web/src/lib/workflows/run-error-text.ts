@@ -5,6 +5,7 @@ import { webhookFireErrorText } from '@pagespace/lib/services/page-webhook-core'
 import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
 import { BYOK_REFUSALS } from '@/lib/ai/core/plane-inference-fetch';
 import { MODEL_ENTITLEMENT_MESSAGES } from '@/lib/ai/core/model-entitlement-messages';
+import { STUCK_RUN_ERROR } from './core/stuck-run';
 
 const FAILED = "This run didn't finish because something went wrong.";
 const SKIPPED = 'This run was skipped.';
@@ -40,7 +41,7 @@ const KNOWN: ReadonlyMap<string, string> = new Map([
   ['Workflow has ai steps but no effective agent page', 'It has a step for an agent, but no agent is chosen.'],
   ['ai step has no agentPageId (step or workflow)', 'It has a step for an agent, but no agent is chosen.'],
   ['Agent page is not an AI_CHAT type', 'The page chosen as its agent is not an agent.'],
-  ['Workflow run timed out (stuck in running state)', 'It took too long and was stopped.'],
+  [STUCK_RUN_ERROR, 'It took too long and was stopped.'],
   [`AI provider error: ${PROVIDER_REFUSED}`, PROVIDER_REFUSED],
   [`AI provider error: ${MODEL_REFUSED}`, MODEL_REFUSED],
   [`AI provider error: ${BYOK_UNAVAILABLE_MESSAGE}`, KEY_UNUSABLE],

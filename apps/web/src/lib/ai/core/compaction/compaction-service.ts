@@ -14,6 +14,7 @@ import { callAdmission } from '@pagespace/lib/billing/call-admission';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { spendDriveId, type SpendTarget } from '@pagespace/lib/billing/spend-target';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
+import { recordFailedOwnKeyCall } from '@/lib/ai/core/own-key-failed-call';
 import { gateUserCall } from '@/lib/ai/core/user-credit-hold';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { getState, upsertState } from './compaction-repository';
@@ -191,6 +192,17 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
       walletId = gate.walletId;
     }
 
+    const usageOf = {
+      keySource: providerResult.keySource,
+      userId: billedUserId,
+      provider: runProvider,
+      model: runModel,
+      conversationId,
+      pageId: pageId ?? undefined,
+      source: 'compaction' as const,
+      walletId,
+      automationRef: params.automationRef,
+    };
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
     let settled = false;
@@ -202,18 +214,10 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
       settled = true;
       holdHandedOff = true;
       await AIMonitoring.trackUsage({
-        keySource: providerResult.keySource,
-        userId: billedUserId,
-        provider: runProvider,
-        model: runModel,
+        ...usageOf,
         inputTokens: totalInputTokens,
         outputTokens: totalOutputTokens,
-        conversationId,
-        pageId: pageId ?? undefined,
-        source: 'compaction',
         holdId,
-        walletId,
-        automationRef: params.automationRef,
         success: true,
       });
     };
@@ -244,6 +248,7 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
     } catch (err) {
       // A pass that was paid for before a later one failed still settles; nothing persists.
       if (totalInputTokens + totalOutputTokens > 0) await settle();
+      await recordFailedOwnKeyCall({ call: usageOf, rounds: [], failed: { error: err } });
       throw err;
     }
 

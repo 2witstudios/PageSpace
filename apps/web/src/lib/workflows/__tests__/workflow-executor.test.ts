@@ -1271,6 +1271,17 @@ describe('executeWorkflow', () => {
       expect(release).toHaveBeenCalledTimes(1);
     });
 
+    test('a run on PageSpace\'s key that fails after some rounds records no usage of its own, so nothing new is charged', async () => {
+      setupSelectChain([mockAgent], [mockDrive]);
+      vi.mocked(generateText).mockImplementation((async ({ onStepFinish }: { onStepFinish: (step: unknown) => void }) => {
+        onStepFinish({ usage: { inputTokens: 900, outputTokens: 600 } });
+        throw new Error('Agent crashed');
+      }) as never);
+
+      expect((await executeWorkflow(createInputFixture())).success).toBe(false);
+      expect(AIMonitoring.trackUsage).not.toHaveBeenCalled();
+    });
+
     test('SPEND-6 (partial) an admitted run settles its usage on the wallet the gate reserved on, and its tools spend the same drive wallet', async () => {
       setupSelectChain([mockAgent], [mockDrive]);
       const creditSpend = { spend: { kind: 'automation' as const, driveId: 'drive_1' }, walletId: 'w_product' };
