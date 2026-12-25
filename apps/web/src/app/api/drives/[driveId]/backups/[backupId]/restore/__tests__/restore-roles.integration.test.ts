@@ -245,6 +245,16 @@ describe('a role that is not in the backup', () => {
     expect(await backups()).toBe(before);
   });
 
+  it('should be shown in the order of the drive settings', async () => {
+    const taken = await backup();
+    for (const [id, position] of [['b', 0], ['c', 1], ['a', 2]] as const) {
+      const roleId = `${id}${createId()}`;
+      await db.insert(driveRoles).values({ id: roleId, driveId, name: id, permissions: {}, position });
+      await db.insert(driveMembers).values({ driveId, userId: await newUser(), role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+    }
+    expect((await send(taken, false)).shown.map(({ name }: { name: string }) => name)).toEqual(['b', 'c', 'a']);
+  });
+
   it('should be removed without asking when nobody holds it', async () => {
     const taken = await backup();
     await role();
