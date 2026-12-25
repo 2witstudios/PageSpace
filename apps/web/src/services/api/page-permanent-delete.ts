@@ -2,6 +2,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray, isNotNull, lt, sql } from '@pagespace/db/operators';
 import { favorites, pages } from '@pagespace/db/schema/core';
 import { pagePermissions } from '@pagespace/db/schema/members';
+import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { findProtectedMemoryPages } from '@pagespace/lib/memory/memory-pages';
 import { deleteConversationsForPages, type DbHandle } from '@pagespace/lib/repositories/conversation-cleanup';
@@ -17,6 +18,15 @@ export const PERMANENT_DELETE_REFUSED = 'Some pages below this one can only be d
 export class PermanentDeleteForbiddenError extends Error {
   constructor() {
     super(PERMANENT_DELETE_REFUSED);
+  }
+}
+
+export const STILL_PUBLISHED = "The published copy couldn't be removed, so the page is still in the trash. Try again in a moment.";
+
+/** A page's public files are still there, so its row, which says where they are, has to stay. Nothing is deleted. */
+export class StillPublishedError extends Error {
+  constructor() {
+    super(STILL_PUBLISHED);
   }
 }
 
@@ -125,12 +135,20 @@ async function eraseRows(tx: DbHandle, ids: string[]): Promise<void> {
   await tx.delete(pages).where(inArray(pages.id, ids));
 }
 
+/** The pages among these with a published copy. With their rows locked, none can be published after this. */
+async function publishedAmong(tx: DbHandle, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await tx.select({ pageId: publishedPages.pageId }).from(publishedPages).where(inArray(publishedPages.pageId, ids));
+  return new Set(rows.map((row) => row.pageId));
+}
+
 export interface MovedPage { id: string; title: string; driveId: string; parentId: string | null }
 
 /**
  * Erase the approved pages with their conversations. A page that stays moves to the nearest live page above, because
  * the page it was in is gone. The tree is read again under lock, so a page restored since the approval stays, and
- * one that arrived in the trash since refuses the whole.
+ * one that arrived in the trash since refuses the whole. The caller has removed the public files
+ * (`removePublishedFiles`); a page published again since refuses the whole too.
  */
 export async function erasePageTree(
   tx: DbHandle,
@@ -147,6 +165,8 @@ export async function erasePageTree(
   );
   const ids = [...erase];
   if (ids.some((id) => !approval.erase.has(id))) throw new PermanentDeleteForbiddenError();
+
+  if ((await publishedAmong(tx, ids)).size > 0) throw new StillPublishedError();
 
   const fileIds = await filesOf(tx, ids);
   const triggers: DeferredWorkflowTrigger[] = [];
@@ -174,22 +194,34 @@ export async function erasePageTree(
   return { kept: movedPages, triggers, fileIds };
 }
 
-/**
- * The scheduled purge: erase the pages that went to the trash before the cutoff, and only those. No person asks for
- * it, so there is no access to check. A page below that isn't being purged stays and moves to the nearest live page
- * above; a memory page below a purged page stays too. Returns how many pages were erased.
- */
-export async function purgeExpiredTrashedPages(olderThan: Date): Promise<number> {
-  const expired = and(eq(pages.isTrashed, true), isNotNull(pages.trashedAt), lt(pages.trashedAt, olderThan));
-  const memory = await findProtectedMemoryPages((await db.select({ id: pages.id }).from(pages).where(expired)).map((row) => row.id));
+const expiredBefore = (olderThan: Date) => and(eq(pages.isTrashed, true), isNotNull(pages.trashedAt), lt(pages.trashedAt, olderThan));
 
+/** What the scheduled purge erases of the pages past the cutoff: all but a memory page below another one of them. */
+async function purgeable<T extends Pick<PageRow, 'id' | 'parentId'>>(rows: T[]): Promise<T[]> {
+  const ids = new Set(rows.map((row) => row.id));
+  const memory = await findProtectedMemoryPages([...ids]);
+  return rows.filter((row) => !(memory.has(row.id) && row.parentId !== null && ids.has(row.parentId)));
+}
+
+/** The pages `purgeExpiredTrashedPages` would erase for this cutoff, to remove their public files first. */
+export async function listExpiredTrashedPageIds(olderThan: Date): Promise<string[]> {
+  const rows = await db.select({ id: pages.id, parentId: pages.parentId }).from(pages).where(expiredBefore(olderThan));
+  return (await purgeable(rows)).map((row) => row.id);
+}
+
+/**
+ * The scheduled purge: erase the listed pages (`listExpiredTrashedPageIds`) that are still past the cutoff.
+ * No person asks for it, so there is no access to check. A page below that isn't being purged stays and moves to the
+ * nearest live page above; a memory page below a purged page stays too. So does a page that is still published: its
+ * row says where the public file is, and the next run tries it again. Returns how many pages were erased.
+ */
+export async function purgeExpiredTrashedPages(olderThan: Date, listed: readonly string[]): Promise<number> {
+  if (listed.length === 0) return 0;
   return db.transaction(async (tx) => {
     // Under lock, so a page restored meanwhile is not among them.
-    const rows = await tx.select(columns).from(pages).where(expired).for('update');
-    const expiredIds = new Set(rows.map((row) => row.id));
-    const ids = rows
-      .filter((row) => !(memory.has(row.id) && row.parentId !== null && expiredIds.has(row.parentId)))
-      .map((row) => row.id);
+    const rows = await tx.select(columns).from(pages).where(and(expiredBefore(olderThan), inArray(pages.id, [...listed]))).for('update');
+    const published = await publishedAmong(tx, rows.map((row) => row.id));
+    const ids = rows.map((row) => row.id).filter((id) => !published.has(id));
     if (ids.length === 0) return 0;
 
     const erased = new Set(ids);

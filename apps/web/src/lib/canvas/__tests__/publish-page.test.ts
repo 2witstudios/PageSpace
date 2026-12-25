@@ -96,6 +96,7 @@ vi.mock('../custom-domain-mirror', () => ({
 // SEAT-9 and POL-4: publishing from an org drive asks the org's billing status and its publishing policy.
 const checkOrgActive = vi.hoisted(() => vi.fn());
 const getOrgPolicies = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/lib/organizations/published-visibility', () => ({ isDriveClosing: async () => false, PUBLISH_CLOSING: '' }));
 vi.mock('@pagespace/lib/organizations/status', () => ({ checkOrgActive }));
 vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getOrgPolicies }));
 

@@ -13,6 +13,7 @@
     "census": "bun --tsconfig-override scripts/tsconfig.census.json scripts/collab-content-census.ts",
     "backfill:content-mode": "bun scripts/backfill-mislabelled-content-mode.ts",
     "backfill:stranded-publishes": "bun --conditions react-server --tsconfig-override scripts/tsconfig.census.json scripts/backfill-stranded-publishes.ts",
+    "list:unowned-published-files": "bun --conditions react-server --tsconfig-override scripts/tsconfig.census.json scripts/list-unowned-published-files.ts",
     "test": "node scripts/run-tests.mjs",
     "test:classic": "vitest run",
     "test:imago": "vitest run --config vitest.imago.config.ts",

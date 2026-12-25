@@ -416,6 +416,8 @@
     "./organizations/org-drive-ownership": "./dist/organizations/org-drive-ownership.js",
     "./services/drive-guards": "./dist/services/drive-guards.js",
     "./services/drive-member-service": "./dist/services/drive-member-service.js",
+    "./repositories/still-published": "./dist/repositories/still-published.js",
+    "./services/drive-site-removal-client": "./dist/services/drive-site-removal-client.js",
     "./services/org-membership-sync": "./dist/services/org-membership-sync.js",
     "./services/drive-transition-invalidation": "./dist/services/drive-transition-invalidation.js",
     "./services/org-membership-sync-core": "./dist/services/org-membership-sync-core.js",
@@ -1188,6 +1190,12 @@
       ],
       "services/drive-member-service": [
         "./dist/services/drive-member-service.d.ts"
+      ],
+      "repositories/still-published": [
+        "./dist/repositories/still-published.d.ts"
+      ],
+      "services/drive-site-removal-client": [
+        "./dist/services/drive-site-removal-client.d.ts"
       ],
       "services/calendar-event-drive-service": [
         "./dist/services/calendar-event-drive-service.d.ts"

@@ -4,6 +4,7 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
+import { resolvePrefixOwner } from '@pagespace/lib/organizations/published-visibility';
 import { deletePageFromCustomHosts } from '@/lib/canvas/custom-domain-mirror';
 import { clearPublishedHomeRoot, regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
 
@@ -18,6 +19,12 @@ export interface UnpublishPageOptions {
    * regenerates once per drive itself.
    */
   regenerateSiteFiles?: boolean;
+  /**
+   * Also throw, with the row still in place, when a copy on a custom domain
+   * could not be removed (default false: logged only). For a caller about to
+   * delete the page, after which nothing says where that copy is.
+   */
+  requireCustomHosts?: boolean;
 }
 
 /**
@@ -42,7 +49,7 @@ export async function unpublishPage(pageId: string, options: UnpublishPageOption
 
   if (!row) return { unpublished: false };
 
-  await takeDown(db, pageId, row);
+  await takeDown(db, pageId, row, options.requireCustomHosts);
 
   // Rebuild the drive's sitemap so it no longer advertises the route we just
   // removed (and refresh robots/404 alongside it). Best-effort — the page is
@@ -115,21 +122,30 @@ interface PublishRow {
 }
 
 /** Remove the artifact, root mirror, custom-domain copies and the row. */
-async function takeDown(executor: Executor, pageId: string, row: PublishRow): Promise<void> {
+async function takeDown(executor: Executor, pageId: string, row: PublishRow, requireCustomHosts = false): Promise<void> {
   // If this page is serving the drive's root it was also mirrored there. Clear
   // that mirror BEFORE deleting the DB row so a failed root delete surfaces as
   // an error with the row still present — i.e. the unpublish is retryable and
   // never reports success while the page is still publicly reachable at the root.
-  const isHomePage = await servesDriveRoot(executor, row.driveId, pageId);
-  const { deletePublishedArtifact } = await import('@/lib/canvas/published-storage');
-  await deletePublishedArtifact(row.artifactKey);
+  const site = await executor.query.drives.findFirst({
+    where: eq(drives.id, row.driveId),
+    columns: { homePageId: true, publishSubdomain: true },
+  });
+  const isHomePage = site ? await servesDriveRoot(executor, row.driveId, site.homePageId, pageId) : false;
+  const { buildPublishedKey, deletePublishedArtifact } = await import('@/lib/canvas/published-storage');
+  // The record can name an address the drive doesn't have (any more). Another drive's file may be there by now.
+  const recordedOwner = await resolvePrefixOwner(row.artifactKey.split('/')[1] ?? '', executor);
+  if (!recordedOwner || recordedOwner.driveId === row.driveId) await deletePublishedArtifact(row.artifactKey);
+  // Then the page is served from the drive's present address too.
+  const presentKey = site?.publishSubdomain ? buildPublishedKey(site.publishSubdomain, row.path) : null;
+  if (presentKey && presentKey !== row.artifactKey) await deletePublishedArtifact(presentKey);
   if (isHomePage) {
     await clearPublishedHomeRoot(row.driveId);
   }
   // Remove the page artifact (and root mirror) from every active custom-domain
-  // host prefix before deleting the DB row. Best-effort: failures are logged
-  // internally and do not block the unpublish.
-  await deletePageFromCustomHosts({ driveId: row.driveId, pageId, path: row.path, isHomePage });
+  // host prefix before deleting the DB row. Failures are logged internally and
+  // do not block the unpublish, unless the caller requires these copies gone.
+  await deletePageFromCustomHosts({ driveId: row.driveId, pageId, path: row.path, isHomePage, required: requireCustomHosts });
   await executor.delete(publishedPages).where(eq(publishedPages.pageId, pageId));
 }
 
@@ -146,13 +162,8 @@ async function takeDown(executor: Executor, pageId: string, row: PublishRow): Pr
  * any more that the page was the home page. A drive that has since been given
  * a different home page keeps its root.
  */
-async function servesDriveRoot(executor: Executor, driveId: string, pageId: string): Promise<boolean> {
-  const drv = await executor.query.drives.findFirst({
-    where: eq(drives.id, driveId),
-    columns: { homePageId: true },
-  });
-  if (!drv) return false;
-  if (drv.homePageId) return drv.homePageId === pageId;
+async function servesDriveRoot(executor: Executor, driveId: string, homePageId: string | null, pageId: string): Promise<boolean> {
+  if (homePageId) return homePageId === pageId;
 
   const page = await executor.query.pages.findFirst({
     where: eq(pages.id, pageId),

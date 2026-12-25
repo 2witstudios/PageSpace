@@ -16,7 +16,7 @@ import {
   type DataSubjectRequestType,
   type DataSubjectRequesterType,
 } from '@pagespace/db/schema/data-subject-requests';
-import { activeErasureForUser, lockOwnershipSubject } from '../organizations/owner-candidate';
+import { activeErasureForUser, erasureUnderWay, lockOwnershipSubject } from '../organizations/owner-candidate';
 import { accountRepository } from './account-repository';
 import { computeSlaDeadline } from '../compliance/dsr/sla';
 
@@ -89,6 +89,15 @@ export const dataSubjectRequestRepository = {
       where: activeErasureForUser(userId),
     });
     return row ?? null;
+  },
+
+  /** Every erasure waiting to run, running or being retried. */
+  listErasuresUnderWay: async (): Promise<Array<{ userId: string; forceDelete: boolean }>> => {
+    const rows = await db
+      .select({ userId: dataSubjectRequests.userId, forceDelete: dataSubjectRequests.forceDelete })
+      .from(dataSubjectRequests)
+      .where(erasureUnderWay);
+    return rows.flatMap(({ userId, forceDelete }) => (userId ? [{ userId, forceDelete }] : []));
   },
 
   updateStatus: async (

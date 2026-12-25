@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   releaseDriveHold: vi.fn(),
   isDriveSiteHeld: vi.fn(),
   listDrivePublishPrefixes: vi.fn(),
+  listOutlyingPublishedFiles: vi.fn(),
   deleteDriveTrashHold: vi.fn(),
   clearPublishedPrefix: vi.fn(),
   isPublishConfigured: vi.fn(),
@@ -12,18 +13,26 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('server-only', () => ({}));
+// No published pages here; the records are covered in lib/canvas/__tests__/remove-published-files.integration.test.ts.
+vi.mock('@pagespace/db/db', () => {
+  const where = () => Object.assign(Promise.resolve([]), { limit: async () => [] });
+  return { db: { select: () => ({ from: () => ({ where }) }), delete: () => ({ where: async () => undefined }) } };
+});
 vi.mock('@pagespace/lib/organizations/published-visibility', () => ({
   parkDriveSites: mocks.parkDriveSites,
   releaseDriveHold: mocks.releaseDriveHold,
   isDriveSiteHeld: mocks.isDriveSiteHeld,
   listDrivePublishPrefixes: mocks.listDrivePublishPrefixes,
+  listOutlyingPublishedFiles: mocks.listOutlyingPublishedFiles,
   deleteDriveTrashHold: mocks.deleteDriveTrashHold,
 }));
 vi.mock('@/lib/canvas/published-storage', () => ({
   clearPublishedPrefix: mocks.clearPublishedPrefix,
   createPublishedObjectStoreOrEmpty: () => ({ store: true }),
   isPublishConfigured: mocks.isPublishConfigured,
+  deletePublishedArtifact: vi.fn(),
 }));
+vi.mock('@/lib/canvas/unpublish-page', () => ({ unpublishPage: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { api: { error: mocks.logError } } }));
 
 import { bringRestoredDriveSitesBack, purgeDriveSites, takeTrashedDriveSitesOffline } from '../drive-trash-sites';
@@ -31,6 +40,7 @@ import { bringRestoredDriveSitesBack, purgeDriveSites, takeTrashedDriveSitesOffl
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.isPublishConfigured.mockReturnValue(true);
+  mocks.listOutlyingPublishedFiles.mockResolvedValue([]);
 });
 
 describe('takeTrashedDriveSitesOffline', () => {
@@ -94,7 +104,7 @@ describe('purgeDriveSites', () => {
     await expect(purgeDriveSites('d1')).rejects.toThrow('bucket down');
   });
 
-  it('does nothing where publishing is not configured', async () => {
+  it('touches no storage where publishing is not configured', async () => {
     mocks.isPublishConfigured.mockReturnValue(false);
     await purgeDriveSites('d1');
     expect(mocks.listDrivePublishPrefixes).not.toHaveBeenCalled();

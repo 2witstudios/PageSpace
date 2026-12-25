@@ -56,6 +56,13 @@ export const activeErasureForUser = (userId: string) => and(
     and(eq(dataSubjectRequests.status, 'failed'), isNotNull(dataSubjectRequests.startedAt))),
 );
 
+/** An erasure that is waiting to run, running or being retried. A blocked one deletes nothing until an admin decides. */
+export const erasureUnderWay = and(
+  eq(dataSubjectRequests.requestType, 'erasure'),
+  or(inArray(dataSubjectRequests.status, ['pending', 'queued', 'in_progress']),
+    and(eq(dataSubjectRequests.status, 'failed'), isNotNull(dataSubjectRequests.startedAt))),
+);
+
 export async function ownerHasActiveErasure(executor: Executor, userId: string): Promise<boolean> {
   await lockOwnershipSubject(executor, userId);
   const [request] = await executor.select({ id: dataSubjectRequests.id }).from(dataSubjectRequests)

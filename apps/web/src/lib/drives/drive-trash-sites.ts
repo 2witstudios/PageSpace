@@ -1,14 +1,20 @@
 import 'server-only';
 
+import { db } from '@pagespace/db/db';
+import { and, eq, inArray, sql } from '@pagespace/db/operators';
+import { pages } from '@pagespace/db/schema/core';
+import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import {
   deleteDriveTrashHold,
   isDriveSiteHeld,
   listDrivePublishPrefixes,
+  listOutlyingPublishedFiles,
   parkDriveSites,
   releaseDriveHold,
 } from '@pagespace/lib/organizations/published-visibility';
-import { clearPublishedPrefix, createPublishedObjectStoreOrEmpty, isPublishConfigured } from '@/lib/canvas/published-storage';
+import { clearPublishedPrefix, createPublishedObjectStoreOrEmpty, deletePublishedArtifact, isPublishConfigured } from '@/lib/canvas/published-storage';
+import { unpublishPage } from '@/lib/canvas/unpublish-page';
 
 /**
  * What trashing, restoring and permanently deleting a drive do to its published sites.
@@ -85,12 +91,36 @@ export async function bringRestoredDriveSitesBack(driveId: string): Promise<Rest
  * `deleteDriveTrashHold` in the same transaction that deletes the drive. Throws on a storage failure so the delete is
  * refused and can be retried, rather than leaving a parked copy that the reconcile sweep would restore onto
  * whichever drive next claims the subdomain or domain.
+ *
+ * Covers the drive's published pages stored elsewhere too: at an earlier address, or on another drive's site.
+ *
+ * Once the files are gone, so are the drive's `published_pages` records: a record means there are files. A page
+ * published again meanwhile keeps its record, and this throws.
  */
 export async function purgeDriveSites(driveId: string): Promise<void> {
-  if (!isPublishConfigured()) return;
-  for (const prefix of await listDrivePublishPrefixes(driveId)) {
-    await clearPublishedPrefix(prefix);
+  // As text: a JS date would drop the microseconds.
+  const version = sql<string>`${publishedPages.id} || ' ' || ${publishedPages.updatedAt}::text`;
+  const before = await db.select({ version }).from(publishedPages).where(eq(publishedPages.driveId, driveId));
+
+  if (isPublishConfigured()) {
+    for (const file of await listOutlyingPublishedFiles(driveId)) {
+      if (file.onOtherDriveSite) await unpublishPage(file.pageId, { requireCustomHosts: true });
+      else await deletePublishedArtifact(file.artifactKey);
+    }
+    for (const prefix of await listDrivePublishPrefixes(driveId)) {
+      await clearPublishedPrefix(prefix);
+    }
+  } else {
+    // No bucket, so no files: a page of this drive published on another drive's site has only its record.
+    const own = db.select({ id: pages.id }).from(pages).where(eq(pages.driveId, driveId));
+    await db.delete(publishedPages).where(inArray(publishedPages.pageId, own));
   }
+
+  if (before.length > 0) {
+    await db.delete(publishedPages).where(and(eq(publishedPages.driveId, driveId), inArray(version, before.map((row) => row.version))));
+  }
+  const [left] = await db.select({ id: publishedPages.id }).from(publishedPages).where(eq(publishedPages.driveId, driveId)).limit(1);
+  if (left) throw new Error('A page of this drive was published while its site was being cleared');
 }
 
 // Re-exported so the permanent-delete route takes everything about a drive's sites from this one module.
