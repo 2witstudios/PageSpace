@@ -9,11 +9,13 @@
 // socket.io reconnects on its own only after transport failures. When
 // realtime's middleware refuses the token, or the token fetch itself fails,
 // the socket stops; this client retries it with backoff, and the retry
-// fetches a new token through `auth` again.
+// fetches a new token through `auth` again. The same goes for a connection
+// realtime closes because its session ended.
 
 import { io, type ManagerOptions, type SocketOptions } from 'socket.io-client';
 import { getBrowserApiClient } from '@/imago/api/client';
 import { ApiError } from '@/imago/api/errors';
+import { SESSION_ENDED_EVENT } from '@pagespace/lib/realtime/session-ended';
 import { fetchSocketToken } from './socket-token';
 
 /** The part of a socket.io Socket imago uses; tests stand a fake in for it. */
@@ -104,6 +106,11 @@ export function createRealtimeClient({
 
     socket.on('connect', () => {
       retryDelay = RETRY_DELAY_MS;
+    });
+    // The session this connection was made from has ended, and realtime closes it. The browser may hold a newer one
+    // (it signed in again); if not, the token fetch finds that out and leaves for sign-in.
+    socket.on(SESSION_ENDED_EVENT, () => {
+      if (current === socket) retryLater(socket);
     });
     // Transport errors are socket.io's to retry; a refused origin is a
     // configuration error that retrying cannot fix.

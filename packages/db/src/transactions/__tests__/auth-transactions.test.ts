@@ -413,6 +413,7 @@ describe('atomicValidateOrCreateDeviceToken', () => {
     getTokenPrefix,
     generateDeviceToken,
     validateOpaqueToken,
+    isSharedDeviceId: () => false,
   };
 
   beforeEach(() => {
@@ -695,7 +696,8 @@ describe('atomicValidateOrCreateDeviceToken', () => {
 });
 
 describe('atomicValidateOrCreateDeviceToken for a calling session', () => {
-  const utilities = { hashToken, getTokenPrefix, generateDeviceToken, validateOpaqueToken };
+  const isSharedDeviceId = (id: string | null) => id === 'unknown';
+  const utilities = { hashToken, getTokenPrefix, generateDeviceToken, validateOpaqueToken, isSharedDeviceId };
   const issue = () => atomicValidateOrCreateDeviceToken({
     providedDeviceToken: null, userId: 'user-1', deviceId: 'dev-1', platform: 'web', tokenVersion: 1, callingSessionId: 'session-1',
   }, utilities);
@@ -711,9 +713,17 @@ describe('atomicValidateOrCreateDeviceToken for a calling session', () => {
   });
 
   it('issues the token while that session is live', async () => {
-    for (let i = 0; i < 4; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
-    mockExecute.mockResolvedValueOnce({ rows: [{}] });
+    for (let i = 0; i < 5; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
+    mockExecute.mockResolvedValueOnce({ rows: [{ device_id: 'dev-2' }] });
     expect((await issue()).isNew).toBe(true);
+    expect(mockExecute).toHaveBeenCalledTimes(6);
+  });
+
+  it('writes the device to a session that names none', async () => {
+    for (let i = 0; i < 5; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
+    mockExecute.mockResolvedValueOnce({ rows: [{ device_id: null }] });
+    await issue();
+    expect(mockExecute).toHaveBeenCalledTimes(7);
   });
 });
 
@@ -727,6 +737,7 @@ describe('type exports', () => {
     const result: AtomicDeviceTokenResult = {
       deviceToken: 'test',
       deviceTokenRecordId: 'id',
+      deviceId: 'dev-1',
       isNew: true,
     };
     expect(result.isNew).toBe(true);

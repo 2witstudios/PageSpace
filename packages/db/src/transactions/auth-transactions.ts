@@ -49,6 +49,8 @@ export interface DeviceRotationResult {
 export interface AtomicDeviceTokenResult {
   deviceToken: string;
   deviceTokenRecordId: string;
+  /** The device the token is for. With a calling session it may be another one than was asked for. */
+  deviceId: string;
   isNew: boolean;
 }
 
@@ -277,12 +279,70 @@ export async function atomicDeviceTokenRotation(
   });
 }
 
+/**
+ * Whether this is one of the two refusals below. By name: the thrower and the one who asks may each have loaded this
+ * module, and then `instanceof` misses.
+ */
+export function isDeviceTokenRefusal(error: unknown, name: 'CallingSessionEndedError' | 'DeviceIdInUseError'): boolean {
+  return error instanceof Error && error.name === name;
+}
+
 /** The session a device token was asked for with has ended; no token was issued. */
 export class CallingSessionEndedError extends Error {
   constructor() {
     super('The calling session has ended');
     this.name = 'CallingSessionEndedError';
   }
+}
+
+/** The calling session stands on another device, and the id it asks for is in use; no token was issued. */
+export class DeviceIdInUseError extends Error {
+  constructor() {
+    super('The device id is in use');
+    this.name = 'DeviceIdInUseError';
+  }
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Which device a session that asks for a browser's token gets one for. A session that names a device never gets a
+ * token for another one that is in use: an id is no secret, and proves nothing about who asks.
+ *
+ * - It names no device: the one asked for.
+ * - It names one, and the browser asks for another as its storage was cleared: the one named. The caller tells the
+ *   browser, which goes on under that id, so no row is left behind.
+ * - It names a desktop or phone, as an emailed link asked for there was opened in this browser: the one asked for,
+ *   while nothing uses it. The browser must not become that other device.
+ *
+ * Call with the person's row locked.
+ */
+async function deviceForSession(tx: Tx, { userId, sessionId, asked, isSharedDeviceId }: {
+  userId: string;
+  sessionId: string;
+  asked: string;
+  isSharedDeviceId: (deviceId: string | null) => boolean;
+}): Promise<string> {
+  const { rows } = await tx.execute(sql`SELECT device_id FROM sessions WHERE id = ${sessionId} AND user_id = ${userId}`);
+  const named = (rows[0]?.device_id ?? null) as string | null;
+  if (named === null || named === asked || isSharedDeviceId(named)) return asked;
+
+  const isUsed = async (deviceId: string, by: 'native' | 'anything') => {
+    const found = await tx.execute(sql`
+      SELECT 1 FROM device_tokens
+      WHERE "userId" = ${userId} AND "deviceId" = ${deviceId} AND "revokedAt" IS NULL
+        AND (${by === 'anything'} OR platform <> 'web')
+      UNION ALL
+      SELECT 1 FROM sessions
+      WHERE ${by === 'anything'} AND user_id = ${userId} AND device_id = ${deviceId}
+        AND revoked_at IS NULL AND expires_at > ${new Date().toISOString()}
+      LIMIT 1
+    `);
+    return found.rows.length > 0;
+  };
+  if (!(await isUsed(named, 'native'))) return named;
+  if (await isUsed(asked, 'anything')) throw new DeviceIdInUseError();
+  return asked;
 }
 
 /**
@@ -312,28 +372,33 @@ export async function atomicValidateOrCreateDeviceToken(params: {
   deviceName?: string;
   userAgent?: string;
   ipAddress?: string;
-  /** When given, the token is issued only if this session is still live as the transaction commits. */
+  /**
+   * When given, the token is issued only if this session is still live as the transaction commits, for the device
+   * `deviceForSession` says. A session that names no device yet gets that one, so signing the device out ends it. A
+   * provided token that is still good is kept as it is.
+   */
   callingSessionId?: string;
 }, utilities: {
   hashToken: (token: string) => string;
   getTokenPrefix: (token: string) => string;
   generateDeviceToken: () => string;
   validateOpaqueToken: (token: string) => boolean;
+  isSharedDeviceId: (deviceId: string | null) => boolean;
 }): Promise<AtomicDeviceTokenResult> {
   const {
     providedDeviceToken,
     userId,
-    deviceId,
     platform,
     tokenVersion,
     deviceName,
     userAgent,
     ipAddress,
+    callingSessionId,
   } = params;
 
-  const { hashToken, getTokenPrefix, generateDeviceToken, validateOpaqueToken } = utilities;
+  const { hashToken, getTokenPrefix, generateDeviceToken, validateOpaqueToken, isSharedDeviceId } = utilities;
 
-  const issue = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<AtomicDeviceTokenResult> => {
+  const issue = async (tx: Tx): Promise<AtomicDeviceTokenResult> => {
     // Lock user row to serialize device token creation per user
     // This prevents race conditions where two requests create duplicate tokens.
     // Before any token row, on every path: a session stored for a device takes them in this order too.
@@ -342,7 +407,7 @@ export async function atomicValidateOrCreateDeviceToken(params: {
     `);
 
     // If a device token was provided, try to validate it first
-    if (providedDeviceToken && !params.authenticatedAt) {
+    if (providedDeviceToken && (!params.authenticatedAt || callingSessionId)) {
       // Validate opaque token format (ps_dev_*)
       if (validateOpaqueToken(providedDeviceToken)) {
         // Token format is valid, check DB record with lock
@@ -368,7 +433,7 @@ export async function atomicValidateOrCreateDeviceToken(params: {
         // SECURITY: Validate DB record matches expected claims
         if (existing &&
             existing.userId === userId &&
-            existing.deviceId === deviceId &&
+            existing.deviceId === params.deviceId &&
             existing.platform === platform &&
             existing.tokenVersion === tokenVersion && // Enforce tokenVersion
             (!existing.expiresAt || new Date(existing.expiresAt) > new Date())) {
@@ -378,11 +443,16 @@ export async function atomicValidateOrCreateDeviceToken(params: {
           return {
             deviceToken: providedDeviceToken,
             deviceTokenRecordId: existing.id,
+            deviceId: existing.deviceId,
             isNew: false,
           };
         }
       }
     }
+
+    const deviceId = callingSessionId
+      ? await deviceForSession(tx, { userId, sessionId: callingSessionId, asked: params.deviceId, isSharedDeviceId })
+      : params.deviceId;
 
     // Check for existing active token for this device (with lock held)
     const existingActiveResult = await tx.execute(sql`
@@ -417,6 +487,7 @@ export async function atomicValidateOrCreateDeviceToken(params: {
       return {
         deviceToken: regeneratedToken,
         deviceTokenRecordId: existingActive.id,
+        deviceId,
         isNew: false,
       };
     }
@@ -485,23 +556,34 @@ export async function atomicValidateOrCreateDeviceToken(params: {
     return {
       deviceToken: newToken,
       deviceTokenRecordId: newId,
+      deviceId,
       isNew: true,
     };
   };
 
   return db.transaction(async (tx) => {
     const issued = await issue(tx);
-    if (params.callingSessionId) {
+    if (callingSessionId) {
       // After the token's row, the order signing out takes them in. Throwing undoes the token.
       const { rows } = await tx.execute(sql`
-        SELECT 1 FROM sessions
-        WHERE id = ${params.callingSessionId}
+        SELECT device_id FROM sessions
+        WHERE id = ${callingSessionId}
           AND user_id = ${userId}
           AND revoked_at IS NULL
           AND expires_at > ${new Date().toISOString()}
-        FOR SHARE
+        FOR UPDATE
       `);
       if (rows.length === 0) throw new CallingSessionEndedError();
+      const named = rows[0].device_id as string | null;
+      if (named === null || (named !== issued.deviceId && isSharedDeviceId(named))) {
+        // With the socket tokens already made from it (`insertSessionFrom`), which carry its device too.
+        await tx.execute(sql`
+          UPDATE sessions SET device_id = ${issued.deviceId}
+          WHERE user_id = ${userId}
+            AND device_id IS NOT DISTINCT FROM ${named}
+            AND (id = ${callingSessionId} OR (resource_type = 'session' AND resource_id = ${callingSessionId}))
+        `);
+      }
     }
     return issued;
   });

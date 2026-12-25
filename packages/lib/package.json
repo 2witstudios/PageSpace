@@ -609,6 +609,7 @@
     "./auth/authentication-evidence": "./dist/auth/authentication-evidence.js",
     "./auth/reauthentication": "./dist/auth/reauthentication.js",
     "./auth/session-service": "./dist/auth/session-service.js",
+    "./auth/ended-sessions": "./dist/auth/ended-sessions.js",
     "./auth/token-lookup": "./dist/auth/token-lookup.js",
     "./auth/token-utils": "./dist/auth/token-utils.js",
     "./auth/mcp-token-scopes": "./dist/auth/mcp-token-scopes.js",
@@ -647,6 +648,7 @@
     "./realtime/rooms": "./dist/realtime/rooms.js",
     "./realtime/conversation-event-names": "./dist/realtime/conversation-event-names.js",
     "./realtime/kick-client": "./dist/realtime/kick-client.js",
+    "./realtime/session-ended": "./dist/realtime/session-ended.js",
     "./realtime/recheck-client": "./dist/realtime/recheck-client.js",
     "./realtime/voice-bridge-contract": "./dist/realtime/voice-bridge-contract.js",
     "./realtime/voice-events": "./dist/realtime/voice-events.js",
@@ -1633,6 +1635,9 @@
       ],
       "auth/reauthentication": [
         "./dist/auth/reauthentication.d.ts"
+      ],
+      "auth/ended-sessions": [
+        "./dist/auth/ended-sessions.d.ts"
       ],
       "auth/session-service": [
         "./dist/auth/session-service.d.ts"

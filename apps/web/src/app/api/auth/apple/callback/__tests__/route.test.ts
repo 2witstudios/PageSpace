@@ -96,6 +96,7 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
 vi.mock('@pagespace/lib/auth/device-auth-utils', () => ({
   validateOrCreateDeviceToken: vi.fn().mockResolvedValue({
       deviceToken: 'mock-device-token',
+      deviceId: 'device-1',
     }),
 }));
 

@@ -18,7 +18,7 @@ vi.mock('@pagespace/lib/auth/csrf-utils', () => ({
 }));
 
 vi.mock('@pagespace/lib/auth/device-auth-utils', () => ({
-  validateOrCreateDeviceToken: vi.fn().mockResolvedValue({ deviceToken: 'mock-device-token' }),
+  validateOrCreateDeviceToken: vi.fn().mockResolvedValue({ deviceToken: 'mock-device-token', deviceId: 'device-1' }),
 }));
 
 vi.mock('@/lib/repositories/auth-repository', () => ({

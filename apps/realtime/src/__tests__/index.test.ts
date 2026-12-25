@@ -238,6 +238,16 @@ const mockHandleKickRequest = vi.fn().mockReturnValue({
   body: { success: true, kickedCount: 0, rooms: [] },
 });
 
+const mockCloseEndedSessions = vi.fn().mockResolvedValue(0);
+const mockStartSessionSweep = vi.fn();
+vi.mock('../ended-sessions', () => ({
+  closeEndedSessions: (...args: unknown[]) => mockCloseEndedSessions(...args),
+  startSessionSweep: (...args: unknown[]) => mockStartSessionSweep(...args),
+}));
+vi.mock('@pagespace/lib/auth/ended-sessions', () => ({
+  heldSessionOf: ({ sessionId, userId }: { sessionId: string; userId: string }) => ({ sessionId, userId }),
+}));
+
 vi.mock('../kick-handler', () => ({
   handleKickRequest: mockHandleKickRequest,
 }));
@@ -510,6 +520,10 @@ describe('index.ts module loading', () => {
 
   it('should register Socket.IO middleware', () => {
     expect(capturedIoUseCallback).not.toBeNull();
+  });
+
+  it('should look for ended sessions once in a while', () => {
+    expect(mockStartSessionSweep).toHaveBeenCalledWith(mockIo);
   });
 
   it('should register Socket.IO connection handler', () => {
@@ -958,6 +972,7 @@ describe('Socket.IO middleware - auth', () => {
     await capturedIoUseCallback!(socket, next);
 
     expect(sessionService.validateSession).toHaveBeenCalledWith('ps_sock_validtoken123', { expectedType: 'socket' });
+    expect(socket.data).toMatchObject({ session: { sessionId: 'sock-1', userId: 'user-from-sock-token' } });
     expect(next).toHaveBeenCalledWith(/* no error */);
     expect(next.mock.calls[0]).toHaveLength(0);
   });
@@ -1319,6 +1334,13 @@ describe('Socket.IO connection handler', () => {
     // Directory plane (SSoT Phase 2): the user's own sessions room is auto-joined.
     expect(socket.join).toHaveBeenCalledWith('user:user-conn-1:sessions');
     expect(mockSocketRegistry.trackRoomJoin).toHaveBeenCalledWith('socket-conn-1', 'notifications:user-conn-1');
+  });
+
+  it('given a session that may have ended since the handshake, should look at it once the socket can be found', () => {
+    const socket = createMockSocket({ id: 'socket-conn-2' });
+    capturedIoConnectionCallback!(socket);
+    expect(mockCloseEndedSessions.mock.calls).toEqual([[mockIo, ['socket-conn-2']]]);
+    expect(mockSocketRegistry.registerSocket.mock.invocationCallOrder[0]).toBeLessThan(mockCloseEndedSessions.mock.invocationCallOrder[0]);
   });
 
   it('given no user on socket, should not register or join rooms', () => {

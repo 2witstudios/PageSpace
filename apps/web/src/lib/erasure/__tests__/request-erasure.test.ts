@@ -20,6 +20,7 @@ vi.mock('@pagespace/lib/repositories/data-subject-request-repository', () => ({
 }));
 vi.mock('@/lib/stripe/client', () => ({ stripe: { customers: { del: vi.fn() } } }));
 vi.mock('../clear-sites', () => ({ clearSitesOfQueuedErasure: vi.fn() }));
+vi.mock('@pagespace/lib/realtime/kick-client', () => ({ closeConnectionsOfEndedSessions: vi.fn() }));
 vi.mock('../enqueue', () => ({ enqueueAccountErasure: vi.fn() }));
 vi.mock('@pagespace/lib/auth/apple/revoke-apple-tokens', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@pagespace/lib/auth/apple/revoke-apple-tokens')>();
@@ -28,6 +29,7 @@ vi.mock('@pagespace/lib/auth/apple/revoke-apple-tokens', async (importOriginal) 
 
 import { lodgeAndEnqueueErasure } from '../request-erasure';
 import { db } from '@pagespace/db/db';
+import { closeConnectionsOfEndedSessions } from '@pagespace/lib/realtime/kick-client';
 import { isCloud } from '@pagespace/lib/deployment-mode';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
 import { stripe } from '@/lib/stripe/client';
@@ -100,6 +102,7 @@ describe('lodgeAndEnqueueErasure', () => {
   it('should bump the subject tokenVersion to lock sessions immediately', async () => {
     await lodgeAndEnqueueErasure(baseInput);
     expect(db.update).toHaveBeenCalled();
+    expect(vi.mocked(closeConnectionsOfEndedSessions).mock.calls).toEqual([['u1']]);
   });
 
   it('given non-cloud, should record stripe step as skipped (no Stripe call)', async () => {

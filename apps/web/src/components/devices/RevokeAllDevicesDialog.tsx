@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
+import { keepDeviceId } from '@/lib/analytics/device-fingerprint';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 
@@ -58,6 +59,7 @@ export function RevokeAllDevicesDialog({
       // Update device token if a new one was returned (due to rotation)
       if (data.deviceToken && typeof localStorage !== 'undefined') {
         localStorage.setItem('deviceToken', data.deviceToken);
+        keepDeviceId(data.deviceId);
       }
 
       toast.success('All other devices have been logged out');

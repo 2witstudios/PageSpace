@@ -12,7 +12,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, isNull, sql } from '@pagespace/db/operators';
 import { deviceTokens, users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
-import { atomicDeviceTokenRotation, CallingSessionEndedError } from '@pagespace/db/transactions/auth-transactions';
+import { atomicDeviceTokenRotation, CallingSessionEndedError, DeviceIdInUseError } from '@pagespace/db/transactions/auth-transactions';
 import { createDeviceTokenRecord, generateDeviceToken, signOutDevice, validateOrCreateDeviceToken } from '../device-auth-utils';
 import { reauthenticateSession } from '../reauthentication';
 import { sessionRepository } from '../session-repository';
@@ -130,6 +130,18 @@ describe('a device signed out while its session is refreshed', () => {
     await signOutDevice({ deviceToken: rotation.newToken! });
     await createDeviceTokenRecord(userId, deviceId, 'ios', 0, { authentication: null });
     expect(await signOutDevice({ deviceToken: rotation.newToken! })).toEqual(NOTHING);
+    expect((await live(deviceId)).tokens).toBe(1);
+  });
+
+  it('signs out by the row of its token, also one a refresh has just replaced, and not by one signed out before', async () => {
+    const { deviceId, id, token } = await device();
+    const rotation = await rotate(token);
+    await refresh(deviceId, rotation.deviceTokenId!);
+    expect(await signOutDevice({ deviceTokenId: id })).toEqual({ tokens: 1, sessions: 1 });
+    expect(await live(deviceId)).toEqual(NOTHING);
+
+    await createDeviceTokenRecord(userId, deviceId, 'ios', 0, { authentication: null });
+    expect(await signOutDevice({ deviceTokenId: rotation.deviceTokenId! })).toEqual(NOTHING);
     expect((await live(deviceId)).tokens).toBe(1);
   });
 
@@ -259,6 +271,49 @@ describe('a device registered from a session', () => {
     const fresh = createId();
     await expect(register(fresh, sessionId)).rejects.toBeInstanceOf(CallingSessionEndedError);
     expect(await live(fresh)).toEqual(NOTHING);
+  });
+
+  it('gives a session that named no device, and its socket tokens, that device: signing it out ends them', async () => {
+    const deviceId = createId();
+    const sessionId = await signIn();
+    const [socket, other] = [await socketToken(sessionId), await signIn()];
+    await register(deviceId, sessionId);
+    expect(await live(deviceId)).toEqual({ tokens: 1, sessions: 2 });
+    await signOutDevice({ userId, deviceId });
+    expect(await live(deviceId)).toEqual(NOTHING);
+    expect(await isUsable(socket)).toBe(false);
+    expect(await db.select().from(sessions).where(eq(sessions.id, other))).toMatchObject([{ deviceId: null, revokedAt: null }]);
+  });
+
+  it('registers the device a session already names instead of another one, leaving no row for that', async () => {
+    const { deviceId, id } = await device('web');
+    const [asked, sessionId] = [createId(), await signIn(deviceId)];
+    expect(await register(asked, sessionId)).toMatchObject({ deviceId, deviceTokenRecordId: id });
+    expect(await live(deviceId)).toEqual({ tokens: 1, sessions: 1 });
+    expect(await live(asked)).toEqual(NOTHING);
+  });
+
+  it('takes an id that devices share for no device', async () => {
+    const [deviceId, sessionId] = [createId(), await signIn('unknown')];
+    expect(await register(deviceId, sessionId)).toMatchObject({ deviceId });
+    expect(await live(deviceId)).toEqual({ tokens: 1, sessions: 1 });
+  });
+
+  it('registers a browser that signed in for a phone under its own id, unless that is in use', async () => {
+    const phone = await device('ios');
+    const sessionId = await signIn(phone.deviceId);
+    const own = createId();
+    expect(await register(own, sessionId)).toMatchObject({ deviceId: own });
+    expect(await live(phone.deviceId)).toEqual({ tokens: 1, sessions: 1 });
+
+    const [browser, signedIn] = [await device('web'), createId()];
+    await signIn(signedIn);
+    for (const used of [browser.deviceId, signedIn]) {
+      const before = await live(used);
+      await expect(register(used, sessionId)).rejects.toBeInstanceOf(DeviceIdInUseError);
+      expect(await live(used)).toEqual(before);
+    }
+    expect((await db.select().from(deviceTokens).where(eq(deviceTokens.id, browser.id)))[0].tokenHash).toBe(hashToken(browser.token));
   });
 
   it('loses its token again when registering came first', async () => {

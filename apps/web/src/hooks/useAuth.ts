@@ -9,7 +9,7 @@ import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useTokenRefresh } from './useTokenRefresh';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
 import { setAppNavigator } from '@/lib/navigation/app-navigator';
-import { getOrCreateDeviceId, getDeviceName } from '@/lib/analytics';
+import { getOrCreateDeviceId, getDeviceName, keepDeviceId } from '@/lib/analytics';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
 // Module-level flag to prevent concurrent lazy device registration attempts
@@ -205,6 +205,9 @@ export function useAuth(): {
     return new URLSearchParams(window.location.search).get('auth') === 'success';
   });
 
+  // Unlike the state above, this stays for as long as the hook lives.
+  const [hasJustSignedIn] = useState(isOAuthSuccess);
+
   // Capture device token from cookie (set by OAuth/signup redirect) and persist to localStorage
   useEffect(() => takeDeviceTokenHandoff(), []);
 
@@ -216,8 +219,10 @@ export function useAuth(): {
     if (window.electron?.isDesktop) return;
     if (deviceRegistrationInFlight) return;
 
+    // A magic link signs in without knowing the device. So right after a sign-in a browser that holds a token asks as
+    // well: the token stays, and the new session learns its device.
     const existingToken = localStorage.getItem('deviceToken');
-    if (existingToken) return;
+    if (existingToken && !hasJustSignedIn) return;
 
     deviceRegistrationInFlight = true;
 
@@ -230,9 +235,11 @@ export function useAuth(): {
         const deviceId = getOrCreateDeviceId();
         const deviceName = getDeviceName();
 
-        const data = await post<{ deviceToken?: string }>('/api/auth/device/register', { deviceId, deviceName });
-        if (data?.deviceToken) {
+        const data = await post<{ deviceToken?: string; deviceId?: string }>('/api/auth/device/register', { deviceId, deviceName });
+        // Not over one that a refresh stored meanwhile.
+        if (data?.deviceToken && localStorage.getItem('deviceToken') === existingToken) {
           localStorage.setItem('deviceToken', data.deviceToken);
+          keepDeviceId(data.deviceId);
           console.log('[AUTH_HOOK] Device registered via lazy registration');
         }
       } catch (error) {
@@ -243,7 +250,7 @@ export function useAuth(): {
     };
 
     void registerDevice();
-  }, [isAuthenticated, hasHydrated]);
+  }, [isAuthenticated, hasHydrated, hasJustSignedIn]);
 
   // Initial auth check - simplified with store-level deduplication
   // Desktop OAuth now uses secure exchange codes handled in Electron main process

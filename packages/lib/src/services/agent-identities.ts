@@ -32,6 +32,7 @@ import {
 } from '../auth/agent/signup-budget';
 import { provisionHomeDriveIfNeeded } from '../onboarding/home-drive';
 import { loggers } from '../logging/logger-config';
+import { closeConnectionsOfEndedSessions } from '../realtime/kick-client';
 import { redactDbError, type RedactedDbError } from '../logging/db-error-redaction';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -401,7 +402,7 @@ async function killAgentCredentials(tx: Tx, userId: string, now: Date): Promise<
 export async function rotateAgentSecret(input: { userId: string; revokeTokens: boolean; now?: Date }): Promise<RotateAgentSecretResult> {
   const minted = mintAgentSecret();
 
-  return guardStore('rotate_secret', () => db.transaction(async (tx) => {
+  const rotated = await guardStore('rotate_secret', () => db.transaction(async (tx): Promise<RotateAgentSecretResult> => {
     const [updated] = await tx
       .update(agentIdentities)
       .set({
@@ -422,6 +423,8 @@ export async function rotateAgentSecret(input: { userId: string; revokeTokens: b
       data: { secret: minted.secret, secretPrefix: minted.prefix, secretVersion: updated.secretVersion },
     } as const;
   }));
+  if (rotated.ok && input.revokeTokens) void closeConnectionsOfEndedSessions(input.userId);
+  return rotated;
 }
 
 /**
@@ -432,7 +435,7 @@ export async function rotateAgentSecret(input: { userId: string; revokeTokens: b
  * no-op that reports `revoked: false`.
  */
 export async function revokeAgent(input: { userId: string; now: Date }): Promise<{ revoked: boolean }> {
-  return guardStore('revoke_agent', () => db.transaction(async (tx) => {
+  const result = await guardStore('revoke_agent', () => db.transaction(async (tx) => {
     const updated = await tx
       .update(agentIdentities)
       .set({ revokedAt: input.now })
@@ -443,6 +446,8 @@ export async function revokeAgent(input: { userId: string; now: Date }): Promise
     await killAgentCredentials(tx, input.userId, input.now);
     return { revoked: true };
   }));
+  if (result.revoked) void closeConnectionsOfEndedSessions(input.userId);
+  return result;
 }
 
 export interface AgentIdentitySummary {

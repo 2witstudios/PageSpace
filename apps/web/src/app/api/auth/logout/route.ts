@@ -1,5 +1,6 @@
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { signOutDevice } from '@pagespace/lib/auth/device-auth-utils';
+import { closeConnectionsOfEndedSessions } from '@pagespace/lib/realtime/kick-client';
 import { planLogoutDeviceRevocation } from '@pagespace/lib/auth/token-lifecycle-policy';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -88,6 +89,9 @@ export async function POST(req: Request) {
       });
     }
   }
+
+  // After the device's token is gone too, so another tab that hears of it cannot refresh its way back in.
+  if (userId && sessionRevokeSucceeded) void closeConnectionsOfEndedSessions(userId);
 
   // Only emit session audit/track events after a successful session revoke
   if (userId && sessionRevokeSucceeded) {

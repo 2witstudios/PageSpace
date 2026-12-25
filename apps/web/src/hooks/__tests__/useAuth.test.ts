@@ -142,6 +142,7 @@ vi.mock('@/lib/auth/auth-fetch', () => ({
 vi.mock('@/lib/analytics', () => ({
   getOrCreateDeviceId: () => mockGetOrCreateDeviceId(),
   getDeviceName: () => mockGetDeviceName(),
+  keepDeviceId: vi.fn(),
 }));
 
 vi.mock('@/hooks/useTokenRefresh', () => ({

@@ -2,6 +2,7 @@ import { db } from '@pagespace/db/db';
 import { eq, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { closeConnectionsOfEndedSessions } from '@pagespace/lib/realtime/kick-client';
 import { isCloud } from '@pagespace/lib/deployment-mode';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
 import type { DataSubjectRequesterType, DataSubjectRequestStepResult } from '@pagespace/db/schema/data-subject-requests';
@@ -145,6 +146,7 @@ export async function endSubjectSessions(userId: string): Promise<void> {
       .update(users)
       .set({ tokenVersion: sql`${users.tokenVersion} + 1` })
       .where(eq(users.id, userId));
+    void closeConnectionsOfEndedSessions(userId);
   } catch (error) {
     loggers.auth.error('Could not bump tokenVersion during erasure lodge:', error as Error);
   }

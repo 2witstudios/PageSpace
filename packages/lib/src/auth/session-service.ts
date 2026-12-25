@@ -4,6 +4,7 @@ import { hashToken } from './token-utils';
 import { IDLE_TIMEOUT_MS } from './constants';
 import { CALLING_SESSION_RESOURCE, sessionRepository } from './session-repository';
 import { loggers } from '../logging/logger-config';
+import { closeConnectionsOfEndedSessions } from '../realtime/kick-client';
 import { type AccessActor, credentialActor } from '../permissions/access-actor';
 
 const SESSION_CLEANUP_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -379,7 +380,9 @@ export class SessionService {
   }
 
   async revokeAllUserSessions(userId: string, reason: string): Promise<number> {
-    return sessionRepository.revokeAllForUser(userId, reason);
+    const count = await sessionRepository.revokeAllForUser(userId, reason);
+    void closeConnectionsOfEndedSessions(userId);
+    return count;
   }
 
   /**

@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const mockLogger = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
 
 vi.mock('../../logging/logger-config', () => ({
-  loggers: { realtime: mockLogger },
+  loggers: { realtime: mockLogger, auth: mockLogger },
 }));
 vi.mock('../../auth/broadcast-auth', () => ({
   createSignedBroadcastHeaders: vi.fn(() => ({
@@ -19,7 +19,7 @@ vi.mock('../../auth/broadcast-auth', () => ({
   })),
 }));
 
-import { kickUserFromRooms, type KickPayload } from '../kick-client';
+import { closeConnectionsOfEndedSessions, kickUserFromRooms, type KickPayload } from '../kick-client';
 
 const payload: KickPayload = {
   userId: 'user1',
@@ -40,6 +40,30 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.INTERNAL_REALTIME_URL;
+});
+
+describe('closeConnectionsOfEndedSessions', () => {
+  it('POSTs a signed kick that names the person and no room', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    await closeConnectionsOfEndedSessions('user1');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://realtime.test/api/kick');
+    expect(init).toMatchObject({ method: 'POST', headers: { 'X-Broadcast-Signature': 't=1,v1=sig' } });
+    expect(JSON.parse(init.body)).toEqual({ userId: 'user1', reason: 'session_revoked' });
+  });
+
+  it('sends nothing when INTERNAL_REALTIME_URL is not configured', async () => {
+    delete process.env.INTERNAL_REALTIME_URL;
+    await closeConnectionsOfEndedSessions('user1');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('never throws, and logs, when realtime refuses it or cannot be reached', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 400 }).mockRejectedValueOnce('unreachable');
+    await closeConnectionsOfEndedSessions('user1');
+    await closeConnectionsOfEndedSessions('user1');
+    expect(mockLogger.error).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('kickUserFromRooms', () => {
