@@ -118,8 +118,20 @@ export async function hasAgentDriveMembership(agentPageId: string, driveId: stri
 
 /** Whether an agent page is in a drive now: the page lives there, or the agent has a membership there that counts. */
 export async function isAgentInDrive(agentPageId: string, driveId: string): Promise<boolean> {
-  const [page] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, agentPageId)).limit(1);
-  return page !== undefined && (page.driveId === driveId || await hasAgentDriveMembership(agentPageId, driveId));
+  return (await agentsInDrive([agentPageId], driveId)).has(agentPageId);
+}
+
+/** isAgentInDrive for many agents at once: those of `agentPageIds` that are in the drive now. */
+export async function agentsInDrive(agentPageIds: readonly string[], driveId: string): Promise<Set<string>> {
+  if (agentPageIds.length === 0) return new Set();
+  const rows = await db
+    .select({ id: pages.id, homeDriveId: pages.driveId, membershipId: driveAgentMembers.id })
+    .from(pages)
+    .leftJoin(driveAgentMembers, and(eq(driveAgentMembers.agentPageId, pages.id), eq(driveAgentMembers.driveId, driveId)))
+    .where(inArray(pages.id, [...agentPageIds]));
+  const visitors = rows.filter((row) => row.homeDriveId !== driveId && row.membershipId !== null);
+  const visitorsCount = visitors.length > 0 && crossDriveAgentsDecision((await getDrivePolicies(driveId))?.policies ?? null).ok;
+  return new Set([...rows.filter((row) => row.homeDriveId === driveId), ...(visitorsCount ? visitors : [])].map((row) => row.id));
 }
 
 /**

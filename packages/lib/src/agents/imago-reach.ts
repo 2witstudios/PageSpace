@@ -59,6 +59,20 @@ export async function imagoExcludedDriveIds(
   return new Set(rows.map((row) => row.driveId));
 }
 
+/** Those of `userIds` who keep Imago out of `driveId`: the same choice as `imagoExcludedDriveIds`, asked for many users. */
+export async function usersKeepingImagoOut(driveId: string, userIds: readonly string[]): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const rows = await db
+    .select({ userId: imagoDriveAccess.userId })
+    .from(imagoDriveAccess)
+    .where(and(
+      eq(imagoDriveAccess.driveId, driveId),
+      eq(imagoDriveAccess.enabled, false),
+      inArray(imagoDriveAccess.userId, [...new Set(userIds)]),
+    ));
+  return new Set(rows.map((row) => row.userId));
+}
+
 /**
  * Store the user's Imago choice for a drive. Inside the caller's transaction,
  * which should hold `lockImagoUser`.

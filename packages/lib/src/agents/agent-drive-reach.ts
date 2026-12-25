@@ -1,9 +1,12 @@
 /**
  * An agent page's reach moves with it: its membership of the drive it leaves ends, with its use of that drive's
- * connections, and it is a member of the drive it goes to. Memberships of other drives, and people's own connections, stay.
+ * connections, and it is a member of the drive it goes to. What it has set up for later goes with it. Memberships of other
+ * drives, people's own connections, and its watches, which name the drive they watch, stay.
  */
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
+import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
+import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { integrationConnections, integrationToolGrants } from '@pagespace/db/schema/integrations';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
@@ -70,6 +73,11 @@ export async function moveAgentReach(tx: Tx, agents: readonly AgentPlace[], to: 
       await tx.insert(driveAgentMembers)
         .values(ids.map((agentPageId) => ({ driveId: to.driveId, agentPageId, role: 'MEMBER' as const, addedBy: to.addedBy })))
         .onConflictDoNothing({ target: [driveAgentMembers.driveId, driveAgentMembers.agentPageId] });
+      // A timed wakeup and a delivery name the agent's own drive, and would be deleted with the old one.
+      await tx.update(agentWakeups).set({ driveId: to.driveId })
+        .where(and(inArray(agentWakeups.agentPageId, ids), eq(agentWakeups.kind, 'at')));
+      await tx.update(agentMessageDeliveries).set({ driveId: to.driveId })
+        .where(inArray(agentMessageDeliveries.agentPageId, ids));
     }
   }
   return ended;

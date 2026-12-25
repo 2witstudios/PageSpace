@@ -28,6 +28,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { WAKEUP_LIMITS, decideWatchFireWindow } from './wakeup-policy';
 import { composeWakeupTurn } from './wakeup-message';
 import { ownImagoPageOf } from '@/lib/ai/chat-pipeline/imago-page-turn';
+import { watchBar } from './watching-agents';
 import { dispatchWakeupTurn, type WakeupDispatcher } from './wakeup-dispatch';
 
 const logger = loggers.ai.child({ module: 'agent-wakeups' });
@@ -410,6 +411,10 @@ async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps):
   }
 
   if (wakeup.kind === 'watch' && wakeup.claimedChanges.length === 0 && wakeup.claimedOverflow === 0) {
+    return { kind: 'skipped' };
+  }
+  // The agent may have left the drive, or Imago been turned off there, since the changes were collected: they are dropped, and the watch stays.
+  if (wakeup.kind === 'watch' && wakeup.driveId && (await watchBar({ agentPageId, userId: wakeup.userId }, wakeup.driveId))) {
     return { kind: 'skipped' };
   }
 

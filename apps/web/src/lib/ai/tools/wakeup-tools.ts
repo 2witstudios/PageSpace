@@ -22,11 +22,21 @@ import {
   listWakeups,
   loadBoundConversation,
 } from '@/lib/wakeups/wakeup-service';
+import { watchBar, type WatchBar } from '@/lib/wakeups/watching-agents';
+import { agentsCanBeAddedTo } from '@pagespace/lib/agents/agent-drive-reach';
 
 const logger = loggers.ai.child({ module: 'wakeup-tools' });
 
 type Refusal = { success: false; error: string };
 const refusal = (error: string): Refusal => ({ success: false, error });
+
+/** What a barred agent is told, with a way out only where there is one. */
+async function barText(bar: WatchBar, driveId: string): Promise<string> {
+  if (bar === 'imago-off') return 'The user has turned Imago off in the drive of those pages, so you cannot watch them.';
+  if (bar === 'not-their-imago') return 'An Imago works only for the person it belongs to, so it cannot watch pages for this user.';
+  const outside = 'This agent is not in the drive of those pages.';
+  return (await agentsCanBeAddedTo([driveId])) ? `${outside} Someone who manages that drive can add it there; then watch them.` : outside;
+}
 
 /** The agent this turn speaks for: an AI_CHAT page, or null for the global assistant. */
 function agentOf(ctx: ToolExecutionContext): string | null {
@@ -160,11 +170,14 @@ Give exactly one of pageIds, folderIds (everything inside those folders, at any 
       }
       const drives = new Set(rows.map((row) => row.driveId));
       if (drives.size !== 1) return refusal('All watched targets must be in one drive. Create one watch per drive.');
+      const [driveId] = drives;
+      const bar = await watchBar(binding.value, driveId);
+      if (bar) return refusal(await barText(bar, driveId));
 
       const titles = ids.map((id) => byId.get(id)?.title ?? id);
       const created = await createWatch({
         ...binding.value,
-        driveId: [...drives][0],
+        driveId,
         prompt,
         expiresAt: expiry.value,
         createdBy: 'agent',
