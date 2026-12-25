@@ -22,6 +22,22 @@ capture_migration_diagnostics() {
           exit_event: ((.request.MonitorEvent.exit_event // .request.exit_event) | exit_fields)}]}
     ' "$MACHINE_JSON" > "$DIAGNOSTICS_DIR/events.json" || rm -f "$DIAGNOSTICS_DIR/events.json"
   fi
+  if [ -n "$MACHINE_ID" ] && [ "${PRINT_MOVE_CHATS:-}" = "true" ]; then
+    # Fly's log arrives a little after the machine stops. Only a name and a number, the id of the
+    # run or one word gets through: this output is public.
+    local counts=""
+    for _ in 1 2 3 4 5 6; do
+      counts="$(timeout 30 flyctl logs --instance "$MACHINE_ID" --app "${MIGRATION_APP:-pagespace-web}" --no-tail 2>/dev/null |
+        grep -oE 'MOVE-CHATS (count [a-z_]+ [0-9]+|run [a-z0-9]{20,32}|result [a-z]+)\b')"
+      case "$counts" in *"MOVE-CHATS result "*) break ;; esac
+      sleep 5
+    done
+    if [ -n "$counts" ]; then
+      echo "$counts"
+    else
+      echo "No counts in the machine's log. Run verify to see where things stand." >&2
+    fi
+  fi
   if [ -n "$MACHINE_ID" ]; then
     # Logs can contain credentials unknown to this runner (inherited app secrets).
     # Keep only diagnostic vocabulary, never arbitrary message text or config.

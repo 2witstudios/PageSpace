@@ -1,0 +1,76 @@
+name: Move chats
+
+# Started by a person, never by a push or a schedule, and approved in the fly-production environment.
+# Runs scripts/move-global-conversations.ts from the image that was deployed last. The log is public:
+# it shows counts and the id of the run.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'dry-run and verify only read'
+        type: choice
+        options: [dry-run, move, verify, revert]
+        default: dry-run
+      confirm:
+        description: 'For move and revert: type that word again'
+        type: string
+        default: ''
+      limit:
+        description: 'Stop after this many chats (empty: all)'
+        type: string
+        default: ''
+      run_id:
+        description: 'For revert: the id the move printed'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+
+# The group of a deploy to production, so that the two wait for each other.
+concurrency:
+  group: deploy-fly-refs/heads/master
+  cancel-in-progress: false
+
+jobs:
+  move-chats:
+    name: ${{ inputs.action }}
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: fly-production
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Log in to Fly registry
+        run: flyctl auth docker
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run on a one-off machine
+        run: |
+          DEPLOYED_SHA="$(scripts/deploy/resolve-migration-baseline.sh)"
+          scripts/deploy/move-chats.sh "sha-$DEPLOYED_SHA"
+        env:
+          ACTION: ${{ inputs.action }}
+          CONFIRM: ${{ inputs.confirm }}
+          LIMIT: ${{ inputs.limit }}
+          RUN_ID: ${{ inputs.run_id }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_NO_UPDATE_CHECK: "true"
+          GH_TOKEN: ${{ github.token }}
