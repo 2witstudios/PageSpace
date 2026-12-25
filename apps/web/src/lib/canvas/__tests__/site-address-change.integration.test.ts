@@ -354,6 +354,23 @@ describe('publishing one page twice at once', () => {
   });
 });
 
+describe('publishing a page that is now in another drive', () => {
+  it('serves it there only, at the same path', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishLandingPageId: w.about });
+    await mirrorDriveToCustomHost(w.drive, hostname);
+    expect(at(hostname, 'about')).toBeDefined();
+    const other = (await factories.createDrive(w.owner, { publishSubdomain: w.to })).id;
+    created.driveIds.push(other);
+    await db.update(pages).set({ driveId: other }).where(eq(pages.id, w.about));
+
+    await publishCanvasPage({ pageId: w.about, driveId: other, actor: credentialActor(w.owner, null), path: 'about' });
+    expect(at(w.to, 'about')).toBeDefined();
+    expect([at(w.from, 'about'), at(hostname, 'about'), at(hostname)]).toEqual([undefined, undefined, undefined]);
+    expect(at(hostname, 'home')).toContain('Published home');
+  });
+});
+
 describe('a new main domain', () => {
   it('counts only the pages it could update', async () => {
     bucket.objects.delete(`published/${w.from}/about/index.html`);

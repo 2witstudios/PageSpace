@@ -547,9 +547,11 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     if (previous?.artifactKey && previous.artifactKey !== key) {
       await deleteOldCopy(previous.artifactKey, pageId, subdomain);
     }
-    if (previous && previous.path !== path) {
-      // Step 11 writes the roots again, so they stay up in between.
-      await deletePageFromCustomHosts({ driveId: previous.driveId, pageId, path: previous.path, isHomePage: false, keepRoots: true });
+    if (previous && (previous.path !== path || previous.driveId !== driveId)) {
+      // Step 11 writes this drive's roots again, so they stay up in between. In a drive the page has left they go.
+      await deletePageFromCustomHosts({
+        driveId: previous.driveId, pageId, path: previous.path, isHomePage: false, keepRoots: previous.driveId === driveId,
+      });
     }
 
     // ------------------------------------------------------------------
