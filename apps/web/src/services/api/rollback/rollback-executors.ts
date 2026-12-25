@@ -22,7 +22,6 @@ import {
 } from './rollback-plans';
 import type { RollbackDeps, PageUpdateContext, PageChangeResult } from './deps';
 import type { ReentryDecision } from '@pagespace/lib/permissions/guest-holds';
-import { assertRestoredLeadEligible } from './lead-eligibility';
 import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
 
@@ -152,8 +151,7 @@ export async function rollbackDriveChange(
     return { trashed: true, driveId: activity.driveId, pagesTrashed: true };
   }
 
-  await assertRestoredLeadEligible(deps, activity.driveId, plan.updateData);
-  const fields = await applyDriveOwnerChange(deps, activity.driveId, plan.updateData);
+  const fields = await applyDriveOwnerChange(deps, activity.driveId, plan.updateData, pageUpdateContext);
   await deps.db
     .update(drives)
     .set({ ...fields, updatedAt: deps.clock() })

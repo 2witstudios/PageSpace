@@ -1,0 +1,1 @@
+- **Undoing a drive transfer works like the transfer itself.** The person getting the drive back must be an admin of it, or a member of the organization that owns it, and a personal drive's storage moves with it.

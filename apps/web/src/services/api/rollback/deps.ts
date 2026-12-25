@@ -105,6 +105,8 @@ export interface PageUpdateContext {
   changeGroupType: ChangeGroupType;
   source: PageVersionSource;
   metadata?: Record<string, unknown>;
+  /** Hand over what may only happen once the write has committed (events, live updates). */
+  afterCommit?: (effect: () => Promise<void>) => void;
 }
 
 export interface PageUpdateWithRevisionOptions {

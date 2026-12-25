@@ -14,6 +14,8 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
+import { securityAuditLog } from '@pagespace/db/schema/security-audit';
+import { files } from '@pagespace/db/schema/storage';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -695,6 +697,65 @@ describe('undo and redo keep the rules of the direct routes', () => {
     expect(await driveNow()).toMatchObject({ name: 'Home', isTrashed: false });
     await expectApplied(owner, await change({ ...drive, updatedFields: ['drivePrompt'], previousValues: { drivePrompt: 'before' }, newValues: { drivePrompt: 'after' } }), 'drive');
     expect((await driveNow()).drivePrompt).toBe('before');
+  });
+
+  describe('handing a drive back', () => {
+    const transfer = (from: Person, to: Person): Row => ({ operation: 'ownership_transfer', resourceType: 'drive', resourceId: driveId, pageId: null, updatedFields: ['ownerId'], previousValues: { ownerId: from.id }, newValues: { ownerId: to.id } });
+    const usedBytes = async (who: Person) => Math.round((await db.select({ used: users.storageUsedBytes }).from(users).where(eq(users.id, who.id)))[0].used ?? 0);
+
+    it('should go only to an admin of a personal drive', async () => {
+      const id = await change(transfer(member, owner));
+      await expectBlocked(owner, id, 'drive', 'The person this drive would go back to must be an admin of it. Add them as an admin first.');
+      await db.update(driveMembers).set({ role: 'ADMIN', acceptedAt: null }).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, member.id)));
+      await expectBlocked(owner, id, 'drive', 'The person this drive would go back to must be an admin of it. Add them as an admin first.');
+      expect((await driveNow()).ownerId).toBe(owner.id);
+    });
+
+    it("should move a personal drive's stored bytes with its owner", async () => {
+      await db.insert(files).values({ id: createId(), driveId, createdBy: editor.id, sizeBytes: 5000, storagePath: createId() });
+      await db.update(users).set({ storageUsedBytes: 5000 }).where(eq(users.id, owner.id));
+      await expectApplied(owner, await change(transfer(admin, owner)), 'drive');
+      expect((await driveNow()).ownerId).toBe(admin.id);
+      expect([await usedBytes(owner), await usedBytes(admin)]).toEqual([0, 5000]);
+    });
+
+    it("should follow the rules of an organization's lead change", async () => {
+      const orgId = createId();
+      await db.insert(organizations).values({ id: orgId, name: 'Marker org', slug: `mo-${createId()}`, ownerId: admin.id });
+      await db.insert(orgMembers).values([{ orgId, userId: admin.id, role: 'OWNER' }, { orgId, userId: owner.id, role: 'MEMBER' }, { orgId, userId: editor.id, role: 'MEMBER' }]);
+      await factories.createOrgSubscription(orgId, { status: 'active' });
+      await db.update(drives).set({ orgId, orgVisibility: 'OPEN' }).where(eq(drives.id, driveId));
+      await factories.createDriveMember(driveId, owner.id, { role: 'OWNER', acceptedAt: new Date() });
+      await db.insert(files).values({ id: createId(), driveId, createdBy: editor.id, sizeBytes: 5000, storagePath: createId() });
+
+      await expectBlocked(owner, await change(transfer(outsider, owner)), 'drive', 'This drive belongs to an organization, and the person it would hand back to is no longer a member of it, so they cannot lead it again.');
+      await expectRefused(editor, await change(transfer(editor, owner)), 'drive');
+
+      const logged = async () => (await db.select({ id: activityLogs.id }).from(activityLogs).where(eq(activityLogs.driveId, driveId))).length;
+      const id = await change(transfer(editor, owner));
+      const before = await logged();
+      await expectApplied(owner, id, 'drive');
+      expect((await driveNow()).ownerId).toBe(editor.id);
+      // The former lead stays as the organization's member, not through a leftover owner row; no bytes move between people
+      expect(await memberRow(owner.id)).toMatchObject({ role: 'MEMBER', source: 'org' });
+      expect([await usedBytes(owner), await usedBytes(editor)]).toEqual([0, 0]);
+      expect(await logged()).toBe(before + 1);
+      // The organization's audit event is delivered once the undo has committed
+      await vi.waitFor(async () => {
+        const events = await db.select({ userId: securityAuditLog.userId }).from(securityAuditLog)
+          .where(and(eq(securityAuditLog.eventType, 'org.drive.lead_changed'), eq(securityAuditLog.resourceId, driveId)));
+        expect(events).toEqual([{ userId: owner.id }]);
+      }, { timeout: 5000 });
+    });
+
+    it('should leave a drive in the trash with its lead', async () => {
+      const orgId = createId();
+      await db.insert(organizations).values({ id: orgId, name: 'Marker org', slug: `mo-${createId()}`, ownerId: owner.id });
+      await db.insert(orgMembers).values([{ orgId, userId: owner.id, role: 'OWNER' }, { orgId, userId: admin.id, role: 'MEMBER' }]);
+      await factories.createOrgSubscription(orgId, { status: 'active' });
+      await db.update(drives).set({ orgId, orgVisibility: 'OPEN', isTrashed: true }).where(eq(drives.id, driveId));
+      await expectBlocked(owner, await change(transfer(admin, owner)), 'drive', 'Restore this drive from trash before changing its lead.');
+    });
   });
 
   it('should set only the drive settings that are known to be undoable', async () => {
