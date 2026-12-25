@@ -157,6 +157,30 @@ export async function closedCalls(calls: readonly EarlierCall[], run: ModelRunFi
   return named.map((own) => own.some((id) => unreadable.has(id)));
 }
 
+/** The entries of a stored `toolCalls` or `toolResults` column, a list or the JSON of one; null when it is neither. */
+function storedEntries(stored: unknown): unknown[] | null {
+  if (stored === null || stored === undefined || stored === '') return [];
+  if (typeof stored !== 'string') return Array.isArray(stored) ? stored : null;
+  try {
+    return storedEntries(JSON.parse(stored) ?? []);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the run's model may not be shown a call these messages stored; true when a column cannot be read. */
+export async function anyStoredCallClosed(
+  rows: ReadonlyArray<{ toolCalls: unknown; toolResults: unknown }>,
+  run: ModelRunFields,
+): Promise<boolean> {
+  const calls: EarlierCall[] = [];
+  for (const entries of rows.flatMap((row) => [storedEntries(row.toolCalls), storedEntries(row.toolResults)])) {
+    if (entries === null) return true;
+    calls.push(...entries.map((entry) => ({ toolName: String((entry as { toolName?: unknown } | null)?.toolName ?? ''), content: entry })));
+  }
+  return (await closedCalls(calls, run)).includes(true);
+}
+
 type ToolPart = UIMessage['parts'][number] & { toolName?: string; input?: unknown; output?: unknown; errorText?: unknown };
 
 const isToolPart = (part: UIMessage['parts'][number]): part is ToolPart =>

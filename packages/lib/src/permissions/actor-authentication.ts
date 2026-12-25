@@ -1,3 +1,4 @@
+import { db } from '@pagespace/db/db';
 import { getDriveAuthenticationPolicies, getDrivePolicies, getOrgPolicies, getResourceDriveIds } from '../organizations/policy-reader';
 import { decideOrgAuthentication, policyInForce, type OrgAuthenticationDecision } from '../organizations/authentication-policy-core';
 import {
@@ -56,19 +57,19 @@ export async function dropWithheldDerivedPages(actor: AccessActor, pageIds: read
   return pageIds.filter((id) => !withheld.has(id));
 }
 
-export async function checkActorDriveAuthentication(actor: AccessActor, driveId: string): Promise<ActorGateDecision> {
+export async function checkActorDriveAuthentication(actor: AccessActor, driveId: string, executor: typeof db = db): Promise<ActorGateDecision> {
   if (actor.via === 'automation') return decideActorAuthentication({ actor, driveId, policy: null, nowMs: Date.now() });
-  const policies = await getDriveAuthenticationPolicies([driveId]);
+  const policies = await getDriveAuthenticationPolicies([driveId], executor);
   return decideActorAuthentication({ actor, driveId, policy: policies.get(driveId) ?? null, nowMs: Date.now() });
 }
 
-export async function checkActorResourceAuthentication(actor: AccessActor, resourceId: string): Promise<ActorGateDecision> {
+export async function checkActorResourceAuthentication(actor: AccessActor, resourceId: string, executor: typeof db = db): Promise<ActorGateDecision> {
   if (actor.via === 'automation' && actor.scope.kind === 'held-drives') return { allowed: true };
-  const driveOf = await getResourceDriveIds([resourceId]);
-  const driveDecision = await checkActorDriveAuthentication(actor, driveOf.get(resourceId) ?? resourceId);
+  const driveOf = await getResourceDriveIds([resourceId], executor);
+  const driveDecision = await checkActorDriveAuthentication(actor, driveOf.get(resourceId) ?? resourceId, executor);
   if (!driveDecision.allowed) return driveDecision;
   // A page restating org-derived content (a memory page, D-OW-62) also needs every contributing org's admission.
-  const refusal = (await refusedDerivedPages(actor, [resourceId])).get(resourceId);
+  const refusal = (await refusedDerivedPages(actor, [resourceId], executor)).get(resourceId);
   return refusal ? { allowed: false, code: refusal.code } : driveDecision;
 }
 

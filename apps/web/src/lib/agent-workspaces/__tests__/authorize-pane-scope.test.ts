@@ -10,7 +10,7 @@
  * because the row a bad bind leaves behind outlives the request that made it.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { authorizePaneScope, type PaneScopeAuthorityDeps } from '../authorize-pane-scope';
+import { authorizePaneScope, authorizePaneTargets, type PaneScopeAuthorityDeps } from '../authorize-pane-scope';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 const VIEWER = 'viewer-1';
@@ -22,6 +22,7 @@ const deps = (overrides: Partial<PaneScopeAuthorityDeps> = {}): PaneScopeAuthori
   findShellWorkspace: vi.fn(async () => null),
   canViewPage: vi.fn(async () => false),
   canOpenWorkspace: vi.fn(async () => true),
+  passesSignInPolicy: vi.fn(async () => true),
   ...overrides,
 });
 
@@ -155,5 +156,24 @@ describe('ports scopes', () => {
     expect(await authorizePaneScope({ viewer: credentialActor(VIEWER, null), workspaceId: WORKSPACE, scope: scopeOf('ports', WORKSPACE) }, d)).toBe(true);
     // A ports pane must not point at some other session's sandbox.
     expect(await authorizePaneScope({ viewer: credentialActor(VIEWER, null), workspaceId: WORKSPACE, scope: scopeOf('ports', OTHER_WORKSPACE) }, d)).toBe(false);
+  });
+});
+
+describe('several targets in one write', () => {
+  const chat = async (id: string) => ({ userId: id === 'theirs' ? 'someone-else' : VIEWER, isShared: false, type: 'global', contextId: null, workspaceId: null });
+  const authorize = (d: PaneScopeAuthorityDeps, ids: string[]) =>
+    authorizePaneTargets({ viewer: credentialActor(VIEWER, null), workspaceId: WORKSPACE, targets: ids.map((id) => scopeOf('chat', id)) }, d);
+
+  it('asks once whether the workspace may be opened, and for each chat whether it may be shown', async () => {
+    const d = deps({ findConversation: vi.fn(chat) });
+    expect(await authorize(d, ['one', 'two', 'three'])).toBe(true);
+    expect(d.canOpenWorkspace).toHaveBeenCalledTimes(1);
+    expect(await authorize(d, ['one', 'theirs'])).toBe(false);
+  });
+
+  it('REFUSES them all when the workspace may not be opened, and asks again on the next write', async () => {
+    const d = deps({ findConversation: vi.fn(chat), canOpenWorkspace: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true) });
+    expect(await authorize(d, ['one', 'two'])).toBe(false);
+    expect(await authorize(d, ['one', 'two'])).toBe(true);
   });
 });

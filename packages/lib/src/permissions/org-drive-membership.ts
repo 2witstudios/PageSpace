@@ -38,7 +38,7 @@ export async function loadEffectiveDriveMembership(
   drive: MembershipDrive,
   options: ResolveMembershipsOptions = { audit: true },
 ): Promise<EffectiveDriveMembership | null> {
-  const rows = await db
+  const rows = await (options.executor ?? db)
     .select({ role: driveMembers.role, customRoleId: driveMembers.customRoleId, source: driveMembers.source })
     .from(driveMembers)
     .where(and(

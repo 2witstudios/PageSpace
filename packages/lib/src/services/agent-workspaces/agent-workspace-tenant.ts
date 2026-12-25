@@ -53,25 +53,28 @@ export async function resolveSessionTenantId(session: {
 /**
  * The requester's relationship to a drive: its owner, an accepted member, or
  * neither. The ONE membership read both access checks (main + end) share.
+ * A caller that holds locks reads through its own transaction, and so waits for no second connection.
  */
 export async function resolveDriveMembership({
   actor,
   driveId,
+  executor = db,
 }: {
   actor: AccessActor;
   driveId: string;
+  executor?: typeof db;
 }): Promise<DriveMembership> {
-  const drive = await db.query.drives.findFirst({
+  const drive = await executor.query.drives.findFirst({
     where: eq(drives.id, driveId),
     columns: { ownerId: true, orgId: true, orgVisibility: true },
   });
   if (!drive) return 'none';
   // SEC-2/3: a credential the drive's org refuses holds no relationship to it, lead or not.
-  if (!(await checkActorDriveAuthentication(actor, driveId)).allowed) return 'none';
+  if (!(await checkActorDriveAuthentication(actor, driveId, executor)).allowed) return 'none';
   const { userId } = actor;
   if (isDriveLead(userId, drive)) return 'owner';
   // The shared org-aware membership (accepted rows, org Owner/Admin power, implicit Open membership).
-  const membership = await loadEffectiveDriveMembership(userId, { id: driveId, ...drive });
+  const membership = await loadEffectiveDriveMembership(userId, { id: driveId, ...drive }, { audit: true, executor });
   if (!membership) return 'none';
   // ADMIN is surfaced distinctly because the END decision requires drive
   // delete authority (owner/admin) — plain members may not tear down another

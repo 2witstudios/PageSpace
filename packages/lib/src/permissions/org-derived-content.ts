@@ -1,3 +1,4 @@
+import { db } from '@pagespace/db/db';
 import { decideOrgAuthentication, type OrgAuthenticationDecision } from '../organizations/authentication-policy-core';
 import { getDerivedPageOrgIds, getOrgPolicies, getResourceDriveIds, listOrgIdsOfDrives } from '../organizations/policy-reader';
 import type { AccessActor, OrgAuthenticationDenialCode } from './access-actor';
@@ -31,12 +32,12 @@ export function decideDerivedContentAccess(
  * damaged value refuses, as for any org drive). Derived content is served to a credential; an automation reading it
  * back is confined by its own scope elsewhere, so it is admitted here.
  */
-export async function checkDerivedContentAccess(actor: AccessActor, orgIds: readonly string[]): Promise<DerivedContentAccess> {
+export async function checkDerivedContentAccess(actor: AccessActor, orgIds: readonly string[], executor: typeof db = db): Promise<DerivedContentAccess> {
   const unique = [...new Set(orgIds)];
   if (unique.length === 0 || actor.via === 'automation') return { allowed: true };
   const nowMs = Date.now();
   const decisions = await Promise.all(unique.map(async (orgId) => {
-    const { requireStrongSignIn, maximumSessionAgeMinutes } = await getOrgPolicies(orgId);
+    const { requireStrongSignIn, maximumSessionAgeMinutes } = await getOrgPolicies(orgId, executor);
     return { orgId, decision: decideOrgAuthentication({ policy: { requireStrongSignIn, maximumSessionAgeMinutes }, authentication: actor.authentication, nowMs }) };
   }));
   return decideDerivedContentAccess(decisions);
@@ -67,14 +68,14 @@ export type DerivedContentRefusal = Extract<DerivedContentAccess, { readonly all
  * so the page is withheld wherever it would be read. Pages sharing the same contributing orgs are decided once. An
  * automation is judged by its scope alone: nothing is withheld from it here.
  */
-export async function refusedDerivedPages(actor: AccessActor, pageIds: readonly string[]): Promise<Map<string, DerivedContentRefusal>> {
+export async function refusedDerivedPages(actor: AccessActor, pageIds: readonly string[], executor: typeof db = db): Promise<Map<string, DerivedContentRefusal>> {
   const refused = new Map<string, DerivedContentRefusal>();
   if (pageIds.length === 0 || actor.via === 'automation') return refused;
-  const derived = await getDerivedPageOrgIds(pageIds);
+  const derived = await getDerivedPageOrgIds(pageIds, executor);
   const decided = new Map<string, DerivedContentAccess>();
   for (const [pageId, orgIds] of derived) {
     const key = orgIds.join(',');
-    const access = decided.get(key) ?? (await checkDerivedContentAccess(actor, orgIds));
+    const access = decided.get(key) ?? (await checkDerivedContentAccess(actor, orgIds, executor));
     decided.set(key, access);
     if (!access.allowed) refused.set(pageId, access);
   }
