@@ -772,6 +772,16 @@ export const conversationRepository = {
     return result[0] || null;
   },
 
+  /** `userId`'s own conversation, unless they deleted it; null also when it is someone else's. */
+  async getOwnActiveConversation(userId: string, conversationId: string): Promise<typeof conversations.$inferSelect | null> {
+    const [row] = await db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId), eq(conversations.isActive, true)))
+      .limit(1);
+    return row ?? null;
+  },
+
   /** The conversations rows that exist among `conversationIds`, in no particular order. */
   async getConversations(conversationIds: string[]): Promise<(typeof conversations.$inferSelect)[]> {
     return db.select().from(conversations).where(inArray(conversations.id, conversationIds)).limit(conversationIds.length);

@@ -87,7 +87,7 @@ const fetcher = async (url: string) => {
  */
 export function useAiUsage(conversationId: string | null | undefined, refreshInterval = 0) {
   const swrKey = conversationId
-    ? `/api/ai/global/${encodeURIComponent(conversationId)}/usage`
+    ? `/api/ai/conversations/${encodeURIComponent(conversationId)}/usage`
     : null;
 
   const { data, error, mutate } = useSWR<AiUsageResponse>(

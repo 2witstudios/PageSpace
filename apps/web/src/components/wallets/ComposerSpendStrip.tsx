@@ -5,6 +5,7 @@ import { composerStripModel } from '@pagespace/lib/billing/spend-surface';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useConversationSpend } from '@/hooks/useConversationSpend';
 import type { SpendContext } from '@/stores/useSpendContextStore';
+import { PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 import { cn } from '@/lib/utils';
 import { SpendSourceIcon } from './SpendSourceIcon';
 import { SpendSourceOptionsPanel } from './SpendSourcePopover';
@@ -16,10 +17,12 @@ import { SpendSourceOptionsPanel } from './SpendSourcePopover';
  * Renders nothing with one source, or once the conversation has messages.
  * It reads and writes exactly the conversation it is given (its surface's), never the header's.
  */
-export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolving = false, retry, hasMessages, persistentBelowLg = false, className }: SpendContext & {
+export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolving = false, retry, isOutdated = false, hasMessages, persistentBelowLg = false, className }: SpendContext & {
   hasMessages: boolean;
   /** The drive's read failed: asks again. While `isResolving`, nothing is read or named. */
   retry?: () => void;
+  /** This page is outdated: the strip asks for a reload, and sending stays paused. */
+  isOutdated?: boolean;
   /**
    * Keep the strip after the first message below lg. For a surface that covers the header chip
    * there (the right sidebar is a modal sheet below lg), so the source stays switchable from
@@ -36,9 +39,9 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolv
   // must see, not silence — a hidden strip used to leave Send enabled on an undisclosed
   // wallet. Pending names what is being resolved; a failed preview offers the retry. The
   // composer's readiness gate reads the same preview, so sending stays paused meanwhile.
-  if (!spend || !strip) {
-    if (!driveId && !payerDriveId && !isResolving) return null; // single-source context: nothing to disclose
-    if (error || retry) {
+  if (isOutdated || !spend || !strip) {
+    if (!driveId && !payerDriveId && !isResolving && !isOutdated) return null; // single-source context: nothing to disclose
+    if (!isOutdated && (error || retry)) {
       return (
         <div
           data-testid="composer-spend-strip-error"
@@ -51,13 +54,13 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolv
         </div>
       );
     }
-    if (isPending || isResolving) {
+    if (isPending || isResolving || isOutdated) {
       return (
         <div
           data-testid="composer-spend-strip-pending"
           className={cn('flex items-center gap-2 rounded-lg border bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground', stayBelowLg && 'lg:hidden', className)}
         >
-          <span className="min-w-0 flex-1 truncate">Resolving who pays…</span>
+          <span className="min-w-0 flex-1 truncate">{isOutdated ? PAGE_OUTDATED_MESSAGE : 'Resolving who pays…'}</span>
         </div>
       );
     }

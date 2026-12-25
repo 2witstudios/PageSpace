@@ -1,0 +1,1 @@
+- **A conversation list that can't be loaded says so.** The History tab of an agent pane used to show "No conversations yet" then. It now says that the list couldn't be loaded, or asks you to reload when PageSpace has been updated.

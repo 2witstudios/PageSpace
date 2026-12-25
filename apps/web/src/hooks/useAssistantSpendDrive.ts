@@ -5,6 +5,7 @@ import type { Socket } from 'socket.io-client';
 import useSWR from 'swr';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
+import { notePageOutdated, useIsPageOutdated } from '@/lib/ai/shared/page-outdated';
 import { SPEND_PREFERENCES_EVENT } from './useConversationSpend';
 
 const LOCATION_PATH = '/api/ai/global/location';
@@ -21,7 +22,10 @@ export function assistantLocationKey(contextRef: ContextRef | null): string | nu
 
 const fetcher = async (url: string): Promise<{ driveId: string | null }> => {
   const response = await fetchWithAuth(url);
-  if (!response.ok) throw new Error(`Failed to fetch: ${response.status}`);
+  if (!response.ok) {
+    notePageOutdated(response.status);
+    throw new Error(`Failed to fetch: ${response.status}`);
+  }
   return response.json();
 };
 
@@ -31,6 +35,8 @@ export interface AssistantSpendDrive {
   isResolving: boolean;
   /** Set only when the read failed: asks again. */
   retry?: () => void;
+  /** This page is outdated, so the drive stays unknown until it is reloaded. */
+  isOutdated?: true;
 }
 
 /**
@@ -41,6 +47,7 @@ export interface AssistantSpendDrive {
  */
 export function useAssistantSpendDrive(contextRef: ContextRef | null, socket: Pick<Socket, 'on' | 'off'> | null): AssistantSpendDrive {
   const key = assistantLocationKey(contextRef);
+  const isPageOutdated = useIsPageOutdated();
   const { data, error, isValidating, mutate } = useSWR(key, fetcher, { revalidateOnFocus: false });
 
   // The person let the assistant into a drive, or kept it out, in any of their windows.
@@ -52,6 +59,8 @@ export function useAssistantSpendDrive(contextRef: ContextRef | null, socket: Pi
   }, [socket, key, mutate]);
 
   if (key === null) return { driveId: null, isResolving: false };
+  // Asking again cannot help, and an answer from before may no longer hold.
+  if (isPageOutdated) return { driveId: null, isResolving: true, isOutdated: true };
   if (error && !isValidating) return { driveId: null, isResolving: true, retry: () => void mutate() };
   // SWR keeps the last answer while it reads again; it must not authorize a message meanwhile.
   if (error || isValidating || !data) return { driveId: null, isResolving: true };

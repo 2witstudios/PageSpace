@@ -136,8 +136,8 @@ export interface SessionChatViewProps {
    * view cannot silently reintroduce the unscoped-picker bug.
    */
   commandDriveId: string | null;
-  /** `isResolving`: the drive is not known yet, so no source is named and sending waits. `retry`: that read failed. */
-  spendScope?: { driveId: string | null; isGlobal: boolean; isResolving?: boolean; retry?: () => void };
+  /** `isResolving`: the drive is not known yet, so no source is named and sending waits. `retry`: that read failed. `isOutdated`: only a reload helps. */
+  spendScope?: { driveId: string | null; isGlobal: boolean; isResolving?: boolean; retry?: () => void; isOutdated?: boolean };
   /** In a global chat, where the person is: a side question spends there, as a typed message does. */
   contextRef?: ContextRef;
   context: 'page' | 'console';
@@ -210,7 +210,7 @@ export function SessionChatView({
   // While the drive itself is being found nothing can be read yet; `retry` says that finding it failed.
   const sendGate = useSendGate(
     isResolvingSpend || paysInDrive ? conversationId : null,
-    isResolvingSpend ? { spend: null, isPending: spendScope?.retry === undefined, error: null } : spendPreview,
+    isResolvingSpend ? { spend: null, isPending: spendScope?.retry === undefined && !spendScope?.isOutdated, error: null } : spendPreview,
   );
 
   const handleSendClick = useCallback(async () => {
