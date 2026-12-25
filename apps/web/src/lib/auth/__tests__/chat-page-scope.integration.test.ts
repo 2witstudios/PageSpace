@@ -22,7 +22,7 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
-import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { automationActor, credentialActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { sessionRepository } from '@/lib/repositories/session-repository';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
@@ -294,6 +294,20 @@ describe('a completion that names a conversation of another page', () => {
       expect(await stored()).toHaveLength(before.length);
       await db.delete(conversations).where(eq(conversations.id, id));
     });
+
+    it('should refuse a client thread no agent has yet when it was opened in a drive the key cannot use', async () => {
+      const other = await factories.createDrive(userId);
+      const unclaimed = createId();
+      await db.insert(conversations).values({ id: unclaimed, userId, type: 'client', contextId: other.id });
+      const before = await stored();
+
+      expect((await ask(unclaimed, history)).status).toBe(403);
+      expect((await db.select().from(conversations).where(eq(conversations.id, unclaimed)))[0].agentPageId).toBeNull();
+      expect(await stored()).toHaveLength(before.length);
+      expect((await ask(unclaimed, history, accountKey)).status).not.toBe(403);
+
+      await db.delete(conversations).where(eq(conversations.id, unclaimed));
+    });
   });
 });
 
@@ -412,6 +426,51 @@ describe('tools', () => {
     expect(await run(tools.spawn_session, { name: 'w', prompt: 'x', agent: imago.pageId }, true))
       .toMatchObject({ success: false, reason: 'agent_not_found' });
     expect(createWorkerSession).not.toHaveBeenCalled();
+  });
+
+  it('session tools: should hold a worker to the drives of the confined run that starts it', async () => {
+    const dispatch = vi.fn<SessionToolsDeps['dispatch']>(async () => ({ ok: true as const, waited: false as const }));
+    const createWorkerSession = vi.fn(async () => ({ ok: true as const, workspaceId: 'ws' }));
+    const pageOf: Record<string, string | null> = { [plain.conversationId]: plain.pageId, [imago.conversationId]: imago.pageId, whole: null };
+    const tools = createSessionTools({
+      newId: createId,
+      findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
+      checkWorkspaceAccess: async () => ({ allowed: true }),
+      findWorker: async (conversationId) => ({
+        conversationId, ownerId: userId, agentPageId: pageOf[conversationId], name: 'w',
+        workspaceId: 'ws', isClosed: false, isShared: false, workspaceOwnerId: userId, workspaceDriveId: homeId,
+      }),
+      countOpenConversations: async () => 0,
+      canUseAgent: async () => true,
+      describeAgentToolSurface: async () => ({ configured: null, granted: [], blocked: [], conditional: [], deferred: [], notes: [] }),
+      describeWorkerComputeShortfall: async () => null,
+      createWorkerSession,
+      dispatch,
+    } as Partial<SessionToolsDeps> as SessionToolsDeps);
+    const as = (tool: unknown, input: unknown, over: Partial<ToolExecutionContext>) =>
+      (tool as { execute: (input: unknown, options: unknown) => Promise<Record<string, unknown>> })
+        .execute(input, { toolCallId: '1', messages: [], experimental_context: { ...context(false), ...over } });
+    const confined = (...driveIds: string[]) => ({ accessActor: automationActor(userId, 'workflow:cron', inDrives(...driveIds)) });
+    const spawn = { name: 'w', prompt: 'x', agent: plain.pageId };
+
+    expect(await as(tools.spawn_session, spawn, confined(homeId))).toMatchObject({ success: true });
+    expect(await as(tools.send_session, { sessionId: plain.conversationId, input: 'x' }, confined(homeId))).toMatchObject({ success: true });
+    expect(dispatch.mock.calls.map(([input]) => input.scope)).toEqual([{ allowedDriveIds: [homeId] }, { allowedDriveIds: [homeId] }]);
+
+    dispatch.mockClear();
+    createWorkerSession.mockClear();
+    const denied = { success: false, reason: 'confined_run' };
+    expect(await as(tools.spawn_session, { ...spawn, agent: imago.pageId }, confined(homeId))).toMatchObject(denied);
+    expect(await as(tools.spawn_session, { name: 'w', prompt: 'x' }, confined(homeId))).toMatchObject(denied);
+    expect(await as(tools.spawn_session, spawn, confined())).toMatchObject(denied);
+    for (const sessionId of [imago.conversationId, 'whole']) {
+      expect(await as(tools.send_session, { sessionId, input: 'x' }, confined(homeId))).toMatchObject(denied);
+    }
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(createWorkerSession).not.toHaveBeenCalled();
+
+    expect(await as(tools.spawn_session, { ...spawn, agent: imago.pageId }, {})).toMatchObject({ success: true });
+    expect(dispatch.mock.calls[0][0].scope).toEqual({ allowedDriveIds: [] });
   });
 
   it('pane tools: should neither name nor close an Imago chat for the limited run', async () => {

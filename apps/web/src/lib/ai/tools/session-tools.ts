@@ -88,7 +88,7 @@ import { environmentIdSchema } from '@pagespace/lib/services/sandbox/environment
 import { nameEnvironmentOnResult, type SandboxEnvironmentTarget, type SandboxResultEnvironment } from '@pagespace/lib/services/sandbox/tool-runners';
 import type { ToolExecutionContext } from '../core/types';
 import { isChatPageClosed, isMcpScoped, nullableDriveDeniedForActor } from './actor-permissions';
-import { closedImagoChatsAmong, closedImagoPagesAmong } from '../core/imago-chat-access';
+import { closedImagoChatsAmong, closedImagoPagesAmong, imagoChatsClosedTo } from '../core/imago-chat-access';
 import type { AgentToolSurface } from '../core/agent-tool-surface';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { toolActor } from './actor-permissions';
@@ -1045,15 +1045,42 @@ async function closedPanes(context: ToolExecutionContext | undefined, nodes: Pan
  * downstream (`getAllowedDriveIds`). Reading it from the context at the call
  * site rather than inside the runtime keeps the ceiling flowing through the
  * same seam the rest of the tool family's authorization does.
+ *
+ * A scheduled or triggered run has no token, but it is confined to its drives
+ * all the same, and that is the ceiling its worker gets.
  */
 function readDispatchScope(
   context: ToolExecutionContext | undefined,
 ): { allowedDriveIds: string[]; mcpTokenId?: string } {
   return {
-    allowedDriveIds: context?.mcpAllowedDriveIds ?? [],
+    allowedDriveIds: confinedRunDrives(context) ?? context?.mcpAllowedDriveIds ?? [],
     ...(context?.mcpTokenId ? { mcpTokenId: context.mcpTokenId } : {}),
   };
 }
+
+/** The drives a scheduled or triggered run is confined to, or null for a run that is not confined. */
+function confinedRunDrives(context: ToolExecutionContext | undefined): string[] | null {
+  const actor = context?.accessActor;
+  if (actor?.via !== 'automation' || actor.scope.kind !== 'drives') return null;
+  return actor.scope.driveIds.filter((driveId) => isDriveWithinCredentialScope(context?.mcpAllowedDriveIds, driveId));
+}
+
+/**
+ * Whether a confined run may not start or message this worker, because the worker could not be held to the run's
+ * drives: the Global Assistant and Imago work with the whole account. No drives at all counts too, since an empty
+ * ceiling reads as none.
+ */
+async function confinedRunCannotReach(context: ToolExecutionContext | undefined, agentPageId: string | null): Promise<boolean> {
+  const drives = confinedRunDrives(context);
+  if (drives === null) return false;
+  return drives.length === 0 || agentPageId === null || imagoChatsClosedTo(true, agentPageId);
+}
+
+const CONFINED_RUN_DENIAL = {
+  success: false as const,
+  error: 'A scheduled or triggered run works only in its own drives, so it cannot start or message a worker that works with the whole account (the Global Assistant or Imago). Use another agent.',
+  reason: 'confined_run',
+};
 
 /** The caller's OWN agent page — what a spawn without `agent` inherits, and what shells anchor to. */
 function callerAgentPageId(context: ToolExecutionContext | undefined): string | null {
@@ -1765,6 +1792,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
             reason: 'agent_not_found',
           };
         }
+        if (await confinedRunCannotReach(context, agentPageId)) return CONFINED_RUN_DENIAL;
 
         // WHAT THE WORKER WILL ACTUALLY HAVE (issue #2460).
         //
@@ -1967,6 +1995,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
 
         const opened = await openAddressableSession(context, conversationId);
         if (!opened.ok) return opened.error;
+        if (await confinedRunCannotReach(context, opened.row.agentPageId)) return CONFINED_RUN_DENIAL;
 
         const dispatched = await deps.dispatch({
           conversationId,
