@@ -203,6 +203,48 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
     expect(runGlobalChatTurn).not.toHaveBeenCalled();
   });
 
+  describe('a turn on /api/ai/chat that names no page, for a chat on an Imago page', () => {
+    const MINE = { id: 'conv-1', type: 'page', contextId: 'my-imago', userId: 'user-1', isActive: true };
+    const send = (extra: Record<string, unknown> = {}) => handle(post({ messages: [USER], conversationId: 'conv-1', ...extra }), { surface: 'page-chat' });
+    const pageTurn = () => runPageChatTurn.mock.calls[0][0] as { body: Record<string, unknown>; answerChannelId?: string };
+
+    it('is a page turn there, with the same body and answer channel as by the global URL', async () => {
+      getConversation.mockResolvedValue(MINE);
+      expect(await (await send({ isReadOnly: true, pageContext: { pageId: 'claimed' } })).text()).toBe('page');
+      expect(runGlobalChatTurn).not.toHaveBeenCalled();
+      expect(pageTurn().body).toEqual({ isReadOnly: true, chatId: 'my-imago', conversationId: 'conv-1' });
+      expect(pageTurn().answerChannelId).toBe('user:user-1:global');
+    });
+
+    it('is refused for a key, like a global chat', async () => {
+      getConversation.mockResolvedValue(MINE);
+      authenticateRequestWithOptions
+        .mockResolvedValueOnce(MCP_AUTH)
+        .mockResolvedValueOnce({ error: new Response('refused', { status: 401 }) });
+      expect((await send()).status).toBe(401);
+      expect(runPageChatTurn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another page', { ...MINE, contextId: 'my-agent' }],
+      ["someone else's Imago page", { ...MINE, contextId: 'their-imago' }],
+      ['my Imago page, but someone else\'s chat', { ...MINE, userId: 'user-2' }],
+      ['my Imago page, but deleted', { ...MINE, isActive: false }],
+    ])('names no page when the chat is on %s, whoever the body claims to be', async (_label, row) => {
+      getConversation.mockResolvedValue(row);
+      await send({ userId: 'user-2', actingUserId: 'user-2' });
+      expect(runGlobalChatTurn).not.toHaveBeenCalled();
+      expect(pageTurn().body.chatId).toBeUndefined();
+    });
+
+    it('names no page when the lookup of the page fails', async () => {
+      getConversation.mockResolvedValue(MINE);
+      findOwnImagoHomeDriveId.mockRejectedValueOnce(new Error('connection reset'));
+      await send();
+      expect(pageTurn().body.chatId).toBeUndefined();
+    });
+  });
+
   /**
    * SELECTION IS OWNER-SCOPED, so the two branches refuse identically (review
    * finding — MINOR 3).

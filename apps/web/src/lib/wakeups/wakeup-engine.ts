@@ -27,6 +27,7 @@ import { automationActor, inDrives } from '@pagespace/lib/permissions/access-act
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { WAKEUP_LIMITS, decideWatchFireWindow } from './wakeup-policy';
 import { composeWakeupTurn } from './wakeup-message';
+import { ownImagoPageOf } from '@/lib/ai/chat-pipeline/imago-page-turn';
 import { dispatchWakeupTurn, type WakeupDispatcher } from './wakeup-dispatch';
 
 const logger = loggers.ai.child({ module: 'agent-wakeups' });
@@ -373,9 +374,11 @@ async function deliverOne(
   return settle(wakeup, outcome, now);
 }
 
+const AGENT_GONE: Outcome = { kind: 'revoked', error: 'The agent was deleted or is no longer an agent.' };
+
 async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps): Promise<Outcome> {
   const [conversation] = await db
-    .select({ userId: conversations.userId, isActive: conversations.isActive })
+    .select({ userId: conversations.userId, isActive: conversations.isActive, type: conversations.type })
     .from(conversations)
     .where(eq(conversations.id, wakeup.conversationId))
     .limit(1);
@@ -386,16 +389,21 @@ async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps):
     return { kind: 'revoked', error: 'The conversation no longer belongs to the person who scheduled this wakeup.' };
   }
 
-  if (wakeup.agentPageId) {
+  // A row that names no page can belong to a chat that is on the person's own Imago page.
+  const isOnPage = conversation.type === 'page';
+  const agentPageId = wakeup.agentPageId ?? (isOnPage ? await ownImagoPageOf(wakeup.userId, wakeup.conversationId) : null);
+  if (agentPageId === null && isOnPage) return AGENT_GONE;
+
+  if (agentPageId) {
     const [agent] = await db
       .select({ driveId: pages.driveId, isTrashed: pages.isTrashed, type: pages.type })
       .from(pages)
-      .where(eq(pages.id, wakeup.agentPageId))
+      .where(eq(pages.id, agentPageId))
       .limit(1);
     if (!agent || agent.isTrashed || agent.type !== 'AI_CHAT') {
-      return { kind: 'revoked', error: 'The agent was deleted or is no longer an agent.' };
+      return AGENT_GONE;
     }
-    const allowed = await deps.canViewAgent({ userId: wakeup.userId, agentPageId: wakeup.agentPageId, agentDriveId: agent.driveId });
+    const allowed = await deps.canViewAgent({ userId: wakeup.userId, agentPageId, agentDriveId: agent.driveId });
     if (!allowed) {
       return { kind: 'revoked', error: 'The owner can no longer open this agent, so the wakeup was not delivered.' };
     }
@@ -420,7 +428,7 @@ async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps):
   const result = await deps.dispatch({
     actingUserId: wakeup.userId,
     conversationId: wakeup.conversationId,
-    agentPageId: wakeup.agentPageId,
+    agentPageId,
     messageId: wakeup.deliveryMessageId,
     turn,
   });

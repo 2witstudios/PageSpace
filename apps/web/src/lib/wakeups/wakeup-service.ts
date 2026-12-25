@@ -24,6 +24,7 @@ import {
   type BoundConversation,
   type Decision,
 } from './wakeup-policy';
+import { ownedAgent, type OwnedAgent } from './assistant-agent';
 import type { WakeupListItem } from './wakeup-shared';
 
 /** Statuses that hold a slot under the cap and show in the Scheduled UI. */
@@ -57,18 +58,18 @@ export async function loadBoundConversation(conversationId: string): Promise<Bou
   };
 }
 
-async function lockOwnerAgent(tx: Executor, userId: string, agentPageId: string | null): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`agent_wakeups:${userId}:${agentPageId ?? 'global'}`}))`);
+async function lockOwnerAgent(tx: Executor, userId: string, agent: OwnedAgent): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`agent_wakeups:${userId}:${agent.key}`}))`);
 }
 
-async function countLive(tx: Executor, userId: string, agentPageId: string | null): Promise<number> {
+async function countLive(tx: Executor, userId: string, agent: OwnedAgent): Promise<number> {
   const [row] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(agentWakeups)
     .where(
       and(
         eq(agentWakeups.userId, userId),
-        agentPageId === null ? sql`${agentWakeups.agentPageId} IS NULL` : eq(agentWakeups.agentPageId, agentPageId),
+        agent.rows,
         inArray(agentWakeups.status, [...LIVE_STATUSES]),
       ),
     );
@@ -106,8 +107,9 @@ export async function createWakeup(input: CreateWakeupInput): Promise<Decision<A
   if (!time.ok) return time;
 
   return db.transaction(async (tx) => {
-    await lockOwnerAgent(tx, input.userId, input.agentPageId);
-    const cap = decidePendingCap(await countLive(tx, input.userId, input.agentPageId));
+    const agent = await ownedAgent(input.userId, input.agentPageId, tx);
+    await lockOwnerAgent(tx, input.userId, agent);
+    const cap = decidePendingCap(await countLive(tx, input.userId, agent));
     if (!cap.ok) return cap;
     const [row] = await tx
       .insert(agentWakeups)
@@ -144,8 +146,9 @@ export async function createWatch(input: CreateWatchInput): Promise<Decision<Age
   const prompt = decidePrompt(input.prompt);
   if (!prompt.ok) return prompt;
   return db.transaction(async (tx) => {
-    await lockOwnerAgent(tx, input.userId, input.agentPageId);
-    const cap = decidePendingCap(await countLive(tx, input.userId, input.agentPageId));
+    const agent = await ownedAgent(input.userId, input.agentPageId, tx);
+    await lockOwnerAgent(tx, input.userId, agent);
+    const cap = decidePendingCap(await countLive(tx, input.userId, agent));
     if (!cap.ok) return cap;
     const [row] = await tx
       .insert(agentWakeups)
@@ -176,9 +179,8 @@ export interface ListWakeupsFilter {
 export async function listWakeups(filter: ListWakeupsFilter): Promise<WakeupListItem[]> {
   const conditions = [eq(agentWakeups.userId, filter.userId), inArray(agentWakeups.status, [...LIVE_STATUSES])];
   if (filter.agentPageId !== undefined) {
-    conditions.push(
-      filter.agentPageId === null ? sql`${agentWakeups.agentPageId} IS NULL` : eq(agentWakeups.agentPageId, filter.agentPageId),
-    );
+    const { rows } = await ownedAgent(filter.userId, filter.agentPageId);
+    if (rows) conditions.push(rows);
   }
   if (filter.conversationId) conditions.push(eq(agentWakeups.conversationId, filter.conversationId));
 
@@ -240,14 +242,13 @@ export type CancelOutcome = { cancelled: true; wakeup: AgentWakeup } | { cancell
 export async function cancelWakeup(input: {
   userId: string;
   wakeupId: string;
-  /** When set (a tool call), only this agent's rows; null = the global assistant's. */
+  /** When set (a tool call), only this agent's rows; null = the assistant's. */
   agentPageId?: string | null;
 }): Promise<CancelOutcome> {
   const owned = [eq(agentWakeups.id, input.wakeupId), eq(agentWakeups.userId, input.userId)];
   if (input.agentPageId !== undefined) {
-    owned.push(
-      input.agentPageId === null ? sql`${agentWakeups.agentPageId} IS NULL` : eq(agentWakeups.agentPageId, input.agentPageId),
-    );
+    const { rows } = await ownedAgent(input.userId, input.agentPageId);
+    if (rows) owned.push(rows);
   }
   const [row] = await db
     .update(agentWakeups)

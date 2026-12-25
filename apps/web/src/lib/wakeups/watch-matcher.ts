@@ -29,6 +29,7 @@ import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { setActivityTriggerHook, type WorkflowTriggerEvent } from '@pagespace/lib/monitoring/activity-logger';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { findAssistantPageId } from './assistant-agent';
 import { WAKEUP_LIMITS } from './wakeup-policy';
 import { flattenUntrusted } from './wakeup-shared';
 
@@ -130,6 +131,13 @@ export async function matchActivityToWatches(event: WorkflowTriggerEvent, overri
     return actingAgent;
   };
 
+  const assistantPageIds = new Map<string, Promise<string | null>>();
+  const assistantPageId = (userId: string) => {
+    const known = assistantPageIds.get(userId) ?? findAssistantPageId(userId);
+    assistantPageIds.set(userId, known);
+    return known;
+  };
+
   const change: AgentWatchChange = {
     at: now.toISOString(),
     // Untrusted (written by other people): flattened and capped before it is stored.
@@ -142,7 +150,7 @@ export async function matchActivityToWatches(event: WorkflowTriggerEvent, overri
   let buffered = 0;
   for (const watch of candidates) {
     if (!(await targets(watch.watch, pageId, ancestors))) continue;
-    if (await isOwnChange(watch, event, changeAgent)) continue;
+    if (await isOwnChange(watch, event, changeAgent, assistantPageId)) continue;
     if (!(await deps.ownerCanView({ userId: watch.userId, driveId: event.driveId, pageId }))) continue;
     await bufferChange(watch.id, change, now);
     buffered += 1;
@@ -155,14 +163,19 @@ async function isOwnChange(
   watch: CandidateWatch,
   event: WorkflowTriggerEvent,
   changeAgent: () => Promise<{ agentPageId: string | null; type: string; userId: string } | null>,
+  assistantPageId: (userId: string) => Promise<string | null>,
 ): Promise<boolean> {
   if (!event.isAiGenerated || !event.aiConversationId) return false;
   if (event.aiConversationId === watch.conversationId) return true;
   const agent = await changeAgent();
   if (!agent) return false;
-  if (watch.agentPageId) return agent.agentPageId === watch.agentPageId;
-  // A global-assistant watch: the same person's global assistant.
-  return agent.type === 'global' && agent.userId === watch.userId;
+  if (watch.agentPageId && agent.agentPageId === watch.agentPageId) return true;
+  // The same person's assistant is one agent in both kinds of chat (`assistant-agent.ts`).
+  if (agent.userId !== watch.userId) return false;
+  const pageId = await assistantPageId(watch.userId);
+  const isAssistantWatch = watch.agentPageId === null || watch.agentPageId === pageId;
+  const isAssistantChange = agent.type === 'global' || (pageId !== null && agent.agentPageId === pageId);
+  return isAssistantWatch && isAssistantChange;
 }
 
 async function bufferChange(watchId: string, change: AgentWatchChange, now: Date): Promise<void> {

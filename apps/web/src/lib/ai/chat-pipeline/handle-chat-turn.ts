@@ -131,7 +131,7 @@ import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { runPageChatTurn } from './page-chat-turn';
 import { runGlobalChatTurn } from './global-chat-turn';
-import { globalUrlConversationId, ownImagoPageOf, toImagoPageBody } from './imago-page-turn';
+import { globalUrlConversationId, ownImagoPageOf, ownImagoPageOfChat, toImagoPageBody } from './imago-page-turn';
 import { createTurnTimer, endTurnAfter, type TurnTimer } from '@/lib/ai/core/turn-timing';
 import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from './chat-body-limit';
 import { readBytesWithCap } from '@/lib/http/read-body-with-cap';
@@ -408,6 +408,23 @@ async function selectAndRunTurn({
     return NextResponse.json({ error: 'queued_by_another_account' }, { status: 409 });
   }
 
+  /** A chat on the person's own Imago page, from a sender that does not name the page. */
+  const runOnImagoPage = (imagoPageId: string, conversationId: string) => {
+    timer.annotate({ strategy: 'page' });
+    return runPageChatTurn({
+      request,
+      auth,
+      browserSessionId,
+      body: toImagoPageBody(body, imagoPageId, conversationId),
+      intent,
+      timer,
+      callerKeySource,
+      messageSource,
+      // The sender follows its replies on this channel.
+      answerChannelId: globalChannelId(auth.userId),
+    });
+  };
+
   if (!isPageSurface) {
     // A chat on the person's own Imago page is a page turn, whichever URL it came by. If the lookup fails, the
     // global strategy answers: it re-reads the row and refuses a chat that is not a global one. `locationContext` is
@@ -420,21 +437,7 @@ async function selectAndRunTurn({
       });
       return null;
     });
-    if (imagoPageId) {
-      timer.annotate({ strategy: 'page' });
-      return runPageChatTurn({
-        request,
-        auth,
-        browserSessionId,
-        body: toImagoPageBody(body, imagoPageId, conversationId),
-        intent,
-        timer,
-        callerKeySource,
-        messageSource,
-        // The sender follows its replies on this channel.
-        answerChannelId: globalChannelId(auth.userId),
-      });
-    }
+    if (imagoPageId) return runOnImagoPage(imagoPageId, conversationId);
 
     timer.annotate({ strategy: 'global' });
     return runGlobalChatTurn({
@@ -456,8 +459,9 @@ async function selectAndRunTurn({
   //    with no extra read and no change of any kind.
   //
   //    A request with NO `chatId` used to be a flat 400. It still is, UNLESS
-  //    the `conversationId` it carries resolves to an existing global-assistant
-  //    conversation, in which case this URL runs the global strategy. That is
+  //    the `conversationId` it carries resolves to the person's existing
+  //    global-assistant conversation, in which case this URL runs the global
+  //    strategy, or to their chat on their own Imago page, a page turn there. That is
   //    the whole widening, and it is what lets server-side dispatch stop
   //    branching on `agentPageId` to pick a URL.
   //
@@ -473,15 +477,17 @@ async function selectAndRunTurn({
         ? body.conversationId
         : undefined;
     if (conversationId) {
-      const conversation = await conversationRepository
-        .getConversation(conversationId)
-        .catch((error: unknown) => {
-          loggers.ai.warn('AI Chat API: could not resolve conversation for strategy selection', {
-            conversationId,
-            error: error instanceof Error ? error.message : 'unknown',
-          });
-          return null;
+      const unresolved = (error: unknown) => {
+        loggers.ai.warn('AI Chat API: could not resolve conversation for strategy selection', {
+          conversationId,
+          error: error instanceof Error ? error.message : 'unknown',
         });
+        return null;
+      };
+      const conversation = await conversationRepository.getConversation(conversationId).catch(unresolved);
+      // The person's chat on their own Imago page: a page turn, as from the global URL. A wakeup or a dispatched
+      // message that was recorded with no page arrives this way.
+      const imagoPageId = 'locationContext' in body ? null : await ownImagoPageOfChat(auth.userId, conversation).catch(unresolved);
       // OWNERSHIP IS PART OF THE SELECTION, not because the global strategy
       // needs it — `resolveOrCreateConversation` re-enforces owner + type +
       // isActive independently — but because WITHOUT it the two branches
@@ -494,7 +500,7 @@ async function selectAndRunTurn({
       // and cuid2 ids are not enumerable, but this codebase refuses uniformly
       // across "forbidden" and "does not exist" everywhere else it decides
       // anything (`authorize-pane-scope.ts`), and the row is already in hand.
-      if (conversation && conversation.type === 'global' && conversation.userId === auth.userId) {
+      if (imagoPageId !== null || (conversation && conversation.type === 'global' && conversation.userId === auth.userId)) {
         // An MCP token has never been able to drive the global assistant, and
         // this entry must not become the door that lets it. Re-running the
         // session-only options produces the SAME refusal the global URL would
@@ -514,6 +520,7 @@ async function selectAndRunTurn({
             return sessionOnly.error;
           }
         }
+        if (imagoPageId !== null) return runOnImagoPage(imagoPageId, conversationId);
         timer.annotate({ strategy: 'global' });
         return runGlobalChatTurn({
           request,

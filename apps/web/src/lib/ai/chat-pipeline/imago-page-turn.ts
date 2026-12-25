@@ -20,7 +20,13 @@ export function globalUrlConversationId(body: { conversationId?: unknown }, urlC
 /** The page `conversationId` is on, when it is `userId`'s active chat on their own Imago page; else null. */
 export async function ownImagoPageOf(userId: string, conversationId: string): Promise<string | null> {
   if (!conversationId) return null;
-  const conversation = await conversationRepository.getConversation(conversationId);
+  return ownImagoPageOfChat(userId, await conversationRepository.getConversation(conversationId));
+}
+
+type ChatRow = Awaited<ReturnType<typeof conversationRepository.getConversation>>;
+
+/** The same answer for a chat already read. */
+export async function ownImagoPageOfChat(userId: string, conversation: ChatRow): Promise<string | null> {
   if (
     !conversation || conversation.type !== 'page' || !conversation.contextId
     || conversation.userId !== userId || !conversation.isActive
