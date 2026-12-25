@@ -542,6 +542,18 @@ export const searchTools = {
           ]
         };
       } catch (error) {
+        if (error instanceof PatternSearchError) {
+          return {
+            success: true,
+            searchedDrive: { id: driveId },
+            scopeSource,
+            pattern,
+            results: [],
+            totalResults: 0,
+            summary: error.message,
+            nextSteps: error.nextSteps,
+          };
+        }
         console.error('Error in glob search:', error);
         throw new Error(`Glob search failed: ${error instanceof Error ? error.message : String(error)}`);
       }

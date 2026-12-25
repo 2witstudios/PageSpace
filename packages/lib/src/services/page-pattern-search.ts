@@ -7,14 +7,9 @@ import { sql, type SQL } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { inIds } from '../db/in-ids';
 import { sheetCellsMatchRegex } from '../sheets/search-sql';
+import { PatternSearchError } from './pattern-search-error';
 
-/** Why a pattern search has no answer: every search gives it as an empty result with this message and these steps. */
-export class PatternSearchError extends Error {
-  constructor(message: string, readonly nextSteps: string[]) {
-    super(message);
-    this.name = new.target.name;
-  }
-}
+export { PatternSearchError };
 
 export class PatternTimeoutError extends PatternSearchError {
   constructor() {

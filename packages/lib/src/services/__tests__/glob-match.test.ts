@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { credentialActor } from '../../permissions/access-actor';
 import { globSearchPages } from '../drive-search-service';
-import { globMatcher } from '../glob-match';
+import { PathSearchTimeoutError, globMatcher } from '../glob-match';
 
 /** The same rules written as a RegExp: the reference the matcher is compared with, on short texts only. */
 const reference = (glob: string) => new RegExp(
@@ -49,6 +49,22 @@ describe('globMatcher', () => {
     expect(globMatcher(`${'*a'.repeat(200)}b`)(title)).toBe(false);
     expect(globMatcher(`${'*a'.repeat(200)}*`)(title)).toBe(true);
   }, 2_000);
+});
+
+describe('the time limit of a search', () => {
+  const pattern = `*${'a'.repeat(498)}b`;
+
+  it('ends the work on one very long title', () => {
+    expect(() => globMatcher(pattern, 20)('a'.repeat(2_000_000))).toThrow(PathSearchTimeoutError);
+  });
+
+  it('covers all the titles of the search together', () => {
+    const matches = globMatcher(pattern, 200);
+    const title = 'a'.repeat(1_000);
+
+    expect(matches(title)).toBe(false);
+    expect(() => { for (let i = 0; i < 1_000_000; i += 1) matches(title); }).toThrow(PathSearchTimeoutError);
+  });
 });
 
 describe('globSearchPages', () => {
