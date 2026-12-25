@@ -92,6 +92,9 @@ vi.mock('../actor-permissions', () => ({
   resolveActingAgentId: vi.fn(async () => undefined),
   drivesOfActingAgent: vi.fn(async (_ctx: unknown, driveIds: string[]) => driveIds),
   driveDeniedByAppToken: mockDriveDeniedByAppToken,
+  confinedRunDrives: vi.fn(() => null),
+  isMcpScoped: vi.fn(() => false),
+  nullableDriveDeniedForActor: vi.fn(async () => false),
 }));
 vi.mock('@/lib/websocket/calendar-events', () => ({ broadcastCalendarEvent: mockBroadcastCalendarEvent }));
 vi.mock('@/lib/websocket', () => ({ broadcastTaskEvent: mockBroadcastTaskEvent }));

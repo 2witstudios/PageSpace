@@ -8,17 +8,20 @@ import { calendarEventDrives, calendarEvents, eventAttendees } from '@pagespace/
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { driveAgentMembers } from '@pagespace/db/schema/members';
+import { driveAgentMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { automationActor, credentialActor, HELD_DRIVES, inDrives } from '@pagespace/lib/permissions/access-actor';
+import { getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { pageSpaceTools } from '../../core/ai-tools';
 import type { ToolExecutionContext } from '../../core/types';
 
 const HOUR = 3_600_000;
 const START = new Date('2027-03-01T09:00:00.000Z');
+/** An event in no drive, to create. */
+const PERSONAL = { title: 'Made', startAt: START.toISOString(), endAt: new Date(START.getTime() + HOUR).toISOString() };
 const RANGE = { startDate: '2027-03-01T00:00:00.000Z', endDate: '2027-03-02T00:00:00.000Z' };
 
 const seeded = { users: [] as string[], drives: [] as string[], orgs: [] as string[] };
@@ -275,12 +278,13 @@ describe('an organization that turns agents from other drives off', () => {
     await db.insert(organizations).values({ id: orgId, name: 'Org', slug: `org-${orgId}`, ownerId: w.host });
     await db.insert(orgMembers).values([{ orgId, userId: w.host, role: 'OWNER' }, { orgId, userId: w.person, role: 'MEMBER' }]);
     await factories.createOrgSubscription(orgId, { status: 'active' });
-    const orgDrive = await drive(w.host, 'Org drive', [], { orgId, orgVisibility: 'OPEN' });
+    const orgDrive = await drive(w.host, 'Org drive', [], { orgId, orgVisibility: 'OPEN', drivePrompt: 'Org drive rules' });
     await joinDrive(orgDrive);
+    await db.update(driveAgentMembers).set({ includeContext: true }).where(eq(driveAgentMembers.driveId, orgDrive));
     // An agent without a membership row still has its home drive.
     await db.delete(driveAgentMembers).where(and(eq(driveAgentMembers.agentPageId, w.agent), eq(driveAgentMembers.driveId, w.own)));
     const eventId = await event(orgDrive, 'Board', { createdById: w.host });
-    const named = async () => [(await run('list_drives', {})).text, (await run('get_calendar_event', { eventId })).text, (await run('list_calendar_events', RANGE)).text];
+    const named = async () => [(await run('list_drives', {})).text, (await run('get_calendar_event', { eventId })).text, (await run('list_calendar_events', RANGE)).text, JSON.stringify(await getAgentContextDrives(w.agent))];
 
     for (const text of await named()) expect(text).toContain('Org drive');
     await db.update(organizations).set({ policies: { crossDriveAgents: false } }).where(eq(organizations.id, orgId));
@@ -289,128 +293,199 @@ describe('an organization that turns agents from other drives off', () => {
   });
 });
 
+describe('someone else\'s Imago', () => {
+  it('should have none of the events in no drive of the person who asks it', async () => {
+    await db.insert(userBuiltinAgents).values({ userId: w.host, key: 'imago', pageId: w.agent });
+    const eventId = await event(null, 'Dentist');
+    expect((await run('list_calendar_events', RANGE)).text).not.toContain('Dentist');
+    for (const tool of ['get_calendar_event', 'update_calendar_event', 'delete_calendar_event'] as const) {
+      expect((await run(tool, { eventId, title: 'Doctor' })).answer, tool).toEqual({ success: false, error: 'Event not found.' });
+    }
+    expect((await run('create_calendar_event', PERSONAL)).answer.success).toBe(false);
+  });
+});
+
 describe('a run limited to drives', () => {
   const slots = { ...RANGE, durationMinutes: 480 };
-  const confined = (triggeredByEventId?: string): Partial<ToolExecutionContext> =>
-    ({ accessActor: automationActor(w.person, 'workflow:test', inDrives(w.own)), triggeredByEventId });
-  const LIMITS: Array<[string, () => Partial<ToolExecutionContext>, boolean]> = [
-    ['a drive-limited key', () => ({ mcpAllowedDriveIds: [w.own] }), true],
-    ['a confined run', confined, true],
-    ['a normal session', () => ({}), false],
-    ['an automation with every drive', () => ({ accessActor: automationActor(w.person, 'test', HELD_DRIVES) }), false],
+  const NOT_FOUND = /^(Event|Calendar event) not found\.$/;
+  const confined = (...driveIds: string[]): Partial<ToolExecutionContext> => ({ accessActor: automationActor(w.person, 'workflow:test', inDrives(...driveIds)) });
+  const key = (): Partial<ToolExecutionContext> => ({ mcpAllowedDriveIds: [w.own] });
+  const LIMITS: Array<[string, () => Partial<ToolExecutionContext>, RegExp | null]> = [
+    ['a drive-limited key', key, /^(This access is limited to drives and cannot (modify|reach) personal events\.|You do not have (permission to view|access to) this event\.)$/],
+    ['a confined run', () => confined(w.own), NOT_FOUND],
+    ['a normal session', () => ({}), null],
+    ['an automation with every drive', () => ({ accessActor: automationActor(w.person, 'test', HELD_DRIVES) }), null],
   ];
 
-  describe.each(LIMITS)('%s', (_name, limits, refused) => {
-    it.each(['agent', 'person'] as const)(`should${refused ? ' not' : ''} open or change the person's event in no drive (as %s)`, async (by) => {
+  describe.each(LIMITS)('%s', (_name, limits, refusal) => {
+    it.each(['agent', 'person'] as const)(`should${refusal ? ' not' : ''} open or change the person's event in no drive (as %s)`, async (by) => {
       const eventId = await event(null, 'Dentist');
+      const trigger = { calendarEventId: eventId, agentPageId: w.agent, prompt: 'Go' };
+      const sharing = { eventId, driveId: w.own };
       const calls: Array<[ToolName, object]> = [
         ['get_calendar_event', { eventId }],
         ['list_event_drives', { eventId }],
         ['update_calendar_event', { eventId, title: 'Doctor' }],
+        ...(refusal ? [
+          ['invite_calendar_attendees', { eventId, userIds: [w.guest] }],
+          ['share_event_with_drive', sharing],
+          ['unshare_event_from_drive', sharing],
+        ] as Array<[ToolName, object]> : []),
+        ['delete_calendar_trigger', trigger],
         ['delete_calendar_event', { eventId }],
       ];
+      // An event in no drive cannot carry a trigger: only a caller it is open to is told so.
+      expect((await run('set_calendar_trigger', trigger, by, limits())).answer.error).toMatch(refusal ? NOT_FOUND : /has no drive/);
       for (const [tool, input] of calls) {
         const { answer, text } = await run(tool, input, by, limits());
-        expect(answer.success, tool).toBe(!refused);
-        if (refused) expect(text, tool).not.toContain('Dentist');
-      }
-      for (const [tool, input] of [
-        ['invite_calendar_attendees', { eventId, userIds: [w.guest] }],
-        ['share_event_with_drive', { eventId, driveId: w.own }],
-        ['unshare_event_from_drive', { eventId, driveId: w.own }],
-      ] as Array<[ToolName, object]>) {
-        if (refused) expect((await run(tool, input, by, limits())).answer.success, tool).toBe(false);
+        expect(answer.success, tool).toBe(!refusal);
+        if (!refusal) continue;
+        expect(answer.error, tool).toMatch(tool === 'delete_calendar_trigger' ? NOT_FOUND : refusal);
+        expect(text, tool).not.toContain('Dentist');
       }
       const [row] = await db.select().from(calendarEvents).where(eq(calendarEvents.id, eventId));
-      expect(row).toMatchObject(refused ? { title: 'Dentist', isTrashed: false } : { title: 'Doctor', isTrashed: true });
+      expect(row).toMatchObject(refusal ? { title: 'Dentist', isTrashed: false } : { title: 'Doctor', isTrashed: true });
     });
   });
 
   it('should keep the person\'s events from a confined run in lists, free time and RSVP, and leave a key its own', async () => {
     const eventId = await event(null, 'Dentist');
     await attend(eventId);
-    const key = { mcpAllowedDriveIds: [w.own] };
-    const answers = async (limits: Partial<ToolExecutionContext>) => ({
-      listed: (await run('list_calendar_events', RANGE, 'person', limits)).text.includes('Dentist'),
-      busy: (await run('check_calendar_availability', slots, 'person', limits)).text.includes('"busyEventsCount":1'),
-      rsvp: (await run('rsvp_calendar_event', { eventId, status: 'TENTATIVE' }, 'person', limits)).answer.success,
+    const answers = async (limits: Partial<ToolExecutionContext>) => {
+      const list = (await run('list_calendar_events', RANGE, 'person', limits)).text;
+      const free = (await run('check_calendar_availability', slots, 'person', limits)).text;
+      return {
+        listed: list.includes('Dentist'),
+        included: list.includes('"includePersonal":true'),
+        busy: free.includes('"busyEventsCount":1'),
+        noted: [list, free].map((text) => text.includes('Personal events are not included.')),
+        rsvp: (await run('rsvp_calendar_event', { eventId, status: 'TENTATIVE' }, 'person', limits)).answer.success,
+      };
+    };
+    const open = { listed: true, included: true, busy: true, noted: [false, false], rsvp: true };
+    expect(await answers(confined(w.own))).toEqual({ listed: false, included: false, busy: false, noted: [true, true], rsvp: false });
+    expect(await answers(key())).toEqual(open);
+    expect(await answers({})).toEqual(open);
+  });
+
+  it('should create an event in a drive only, and leave a key the person\'s own calendar', async () => {
+    expect((await run('create_calendar_event', PERSONAL, 'agent', confined(w.own))).answer).toEqual({ success: false, error: expect.stringContaining('Pass a driveId') });
+    expect((await run('create_calendar_event', { ...PERSONAL, driveId: w.own }, 'agent', confined(w.own))).answer.success).toBe(true);
+    expect((await run('create_calendar_event', PERSONAL, 'agent', key())).answer.success).toBe(true);
+  });
+
+  it.each([['a confined run', () => confined(w.own)], ['a drive-limited key', key]])('should keep RSVP, attendees and the count of busy events of another drive from %s', async (_name, limits) => {
+    await joinDrive(w.other);
+    const eventId = await event(w.other, 'Elsewhere');
+    await attend(eventId);
+    await attend(eventId, w.guest);
+    const calls: Array<[ToolName, object]> = [
+      ['rsvp_calendar_event', { eventId, status: 'DECLINED' }],
+      ['remove_calendar_attendee', { eventId, targetUserId: w.guest }],
+    ];
+    for (const [tool, input] of calls) {
+      const { answer, text } = await run(tool, input, 'agent', limits());
+      expect(answer.success, tool).toBe(false);
+      expect(text, tool).not.toContain('Elsewhere');
+    }
+    expect((await run('check_calendar_availability', slots, 'agent', limits())).text).toContain('"busyEventsCount":0');
+    const attendees = await db.select().from(eventAttendees).where(eq(eventAttendees.eventId, eventId));
+    expect(attendees.map(({ status }) => status)).toEqual(['PENDING', 'PENDING']);
+    for (const [tool, input] of calls) expect((await run(tool, input)).answer.success, tool).toBe(true);
+  });
+
+  describe('started by an event', () => {
+    const started = (eventId: string) => ({ ...confined(w.other, w.own), triggeredByEventId: eventId });
+
+    it('should let an agent from another drive read that event and change its details, and no other event', async () => {
+      const own = await event(w.other, 'Starts the run');
+      const sibling = await event(w.other, 'Another');
+      await attend(own, w.guest);
+      const call = async (tool: ToolName, input: object) => (await run(tool, input, 'agent', started(own))).answer.success;
+
+      expect(await call('get_calendar_event', { eventId: own })).toBe(true);
+      expect(await call('update_calendar_event', { eventId: own, title: 'Started', description: 'Done', location: 'Here', startAt: '2027-03-01T08:00:00.000Z' })).toBe(true);
+      expect(await call('update_calendar_event', { eventId: own, title: 'Hidden', visibility: 'PRIVATE' })).toBe(false);
+      expect(await call('update_calendar_event', { eventId: own, title: 'Hidden', agentTrigger: null })).toBe(false);
+      expect(await call('delete_calendar_event', { eventId: own })).toBe(false);
+      expect(await call('invite_calendar_attendees', { eventId: own, userIds: [w.guest] })).toBe(false);
+      expect(await call('get_calendar_event', { eventId: sibling })).toBe(false);
+      expect(await call('update_calendar_event', { eventId: sibling, description: 'Done' })).toBe(false);
+      const [row] = await db.select().from(calendarEvents).where(eq(calendarEvents.id, own));
+      expect(row).toMatchObject({ title: 'Started', visibility: 'DRIVE', isTrashed: false });
     });
-    expect(await answers(confined())).toEqual({ listed: false, busy: false, rsvp: false });
-    expect(await answers(key)).toEqual({ listed: true, busy: true, rsvp: true });
-    expect(await answers({})).toEqual({ listed: true, busy: true, rsvp: true });
-  });
 
-  it('should read and update the event that started it, and only that one, for an agent from another drive', async () => {
-    const own = await event(w.other, 'Starts the run');
-    const sibling = await event(w.other, 'Another');
-    const limits = { accessActor: automationActor(w.person, 'workflow:calendarTriggers', inDrives(w.other, w.own)), triggeredByEventId: own };
-    const call = async (tool: ToolName, input: object) => (await run(tool, input, 'agent', limits)).answer.success;
-
-    expect(await call('get_calendar_event', { eventId: own })).toBe(true);
-    expect(await call('update_calendar_event', { eventId: own, description: 'Done' })).toBe(true);
-    expect(await call('delete_calendar_event', { eventId: own })).toBe(false);
-    expect(await call('invite_calendar_attendees', { eventId: own, userIds: [w.guest] })).toBe(false);
-    expect(await call('get_calendar_event', { eventId: sibling })).toBe(false);
-    expect(await call('update_calendar_event', { eventId: sibling, description: 'Done' })).toBe(false);
-  });
-
-  it('should read and update the event that started it when that one is in no drive', async () => {
-    const own = await event(null, 'Starts the run');
-    await attend(own);
-    const call = async (tool: ToolName, input: object) => (await run(tool, input, 'agent', confined(own))).answer.success;
-    expect(await call('get_calendar_event', { eventId: own })).toBe(true);
-    expect(await call('update_calendar_event', { eventId: own, description: 'Done' })).toBe(true);
-    expect(await call('rsvp_calendar_event', { eventId: own, status: 'TENTATIVE' })).toBe(false);
-    expect(await call('delete_calendar_event', { eventId: own })).toBe(false);
+    it('should leave an agent of the event\'s drive its usual rights', async () => {
+      await joinDrive(w.other);
+      const own = await event(w.other, 'Starts the run');
+      for (const input of [{ visibility: 'PRIVATE' }, { agentTrigger: null }]) {
+        expect((await run('update_calendar_event', { eventId: own, ...input }, 'agent', started(own))).answer).toMatchObject({ success: true });
+      }
+      expect((await run('delete_calendar_event', { eventId: own }, 'agent', started(own))).answer).toMatchObject({ success: true });
+    });
   });
 
   describe('of an agent in a Home', () => {
-    const home = (ownerId: string) => drive(ownerId, 'Home', [], { kind: 'HOME' });
-    const agentIn = async (driveId: string) => {
-      w.agent = (await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Briefing' })).id;
+    const agentIn = async (ownerId: string, overrides: object = { kind: 'HOME' }) => {
+      const home = await drive(ownerId, 'Home', [], overrides);
+      w.agent = (await factories.createPage(home, { type: 'AI_CHAT', title: 'Briefing' })).id;
+      return home;
     };
-    /** What a scheduled run of a workflow in `driveId` does with the person's event in no drive. */
-    const reach = async (driveId: string, limits: Partial<ToolExecutionContext> = {}) => {
+    const share = (userId: string, expiresAt: Date | null = null) => db.insert(pagePermissions).values({ pageId: w.agent, userId, canView: true, expiresAt });
+    /** What the run does with the person's event in no drive. */
+    const reach = async (limits: Partial<ToolExecutionContext>) => {
       const eventId = await event(null, 'Dentist');
       await attend(eventId);
-      const scheduled = { accessActor: automationActor(w.person, 'workflow:test', inDrives(driveId, w.own)), ...limits };
-      const ok = async (tool: ToolName, input: object) => (await run(tool, input, 'agent', scheduled)).answer.success;
-      const listed = (await run('list_calendar_events', RANGE, 'agent', scheduled)).text.includes('Dentist');
-      const busy = (await run('check_calendar_availability', slots, 'agent', scheduled)).text.includes('"busyEventsCount":1');
+      const ok = async (tool: ToolName, input: object) => (await run(tool, input, 'agent', limits)).answer.success;
       return {
-        listed, busy,
+        list: (await run('list_calendar_events', RANGE, 'agent', limits)).text.includes('Dentist'),
+        busy: (await run('check_calendar_availability', slots, 'agent', limits)).text.includes('"busyEventsCount":1'),
         get: await ok('get_calendar_event', { eventId }),
         rsvp: await ok('rsvp_calendar_event', { eventId, status: 'TENTATIVE' }),
         update: await ok('update_calendar_event', { eventId, title: 'Doctor' }),
-        invite: await ok('invite_calendar_attendees', { eventId, userIds: [w.guest] }),
-        uninvite: await ok('remove_calendar_attendee', { eventId, targetUserId: w.guest }),
+        untrigger: await ok('delete_calendar_trigger', { calendarEventId: eventId }),
         remove: await ok('delete_calendar_event', { eventId }),
-        create: await ok('create_calendar_event', { title: 'Made', startAt: START.toISOString(), endAt: new Date(START.getTime() + HOUR).toISOString() }),
+        create: await ok('create_calendar_event', PERSONAL),
       };
     };
-    const all = (value: boolean) => ({ listed: value, busy: value, get: value, rsvp: value, update: value, invite: value, uninvite: value, remove: value });
+    const all = (value: boolean) => ({ list: value, busy: value, get: value, rsvp: value, update: value, untrigger: value, remove: value, create: value });
 
-    it.each([['their Imago', imago], ['a page agent', async () => undefined]])('should have the person\'s events in a scheduled run of %s in their Home', async (_name, become) => {
-      const own = await home(w.person);
-      await agentIn(own);
+    const OPEN: Array<[string, () => Promise<unknown>]> = [
+      ['an agent', async () => undefined],
+      ['their Imago', imago],
+      ['an agent whose only other grant has ended', () => share(w.guest, new Date(Date.now() - HOUR))],
+      ['an agent with a grant of their own', () => share(w.person)],
+    ];
+    it.each(OPEN)('should have the person\'s events for %s in their Home', async (_name, become) => {
+      const home = await agentIn(w.person);
       await become();
-      expect(await reach(own)).toEqual({ ...all(true), create: true });
+      expect(await reach(confined(home))).toEqual(all(true));
     });
 
-    it('should not have them for an agent of a shared drive in a workflow in the person\'s Home', async () => {
-      expect(await reach(await home(w.person))).toEqual({ ...all(false), create: true });
-    });
-
-    it('should not have them for an agent in another person\'s Home', async () => {
-      const theirs = await home(w.host);
-      await agentIn(theirs);
-      expect(await reach(theirs)).toEqual({ ...all(false), create: true });
+    const CLOSED: Array<[string, () => Promise<Partial<ToolExecutionContext>>]> = [
+      ['that also works in another drive', async () => confined(w.other, await agentIn(w.person))],
+      ['in another person\'s Home', async () => confined(await agentIn(w.host))],
+      ['in a drive that is only named Home', async () => confined(await agentIn(w.person, {}))],
+      ['that someone else holds a grant on', async () => {
+        const home = await agentIn(w.person);
+        await share(w.guest);
+        return confined(home);
+      }],
+      ['consulted by an agent of another drive', async () => {
+        const asking = w.agent;
+        const home = await agentIn(w.person);
+        const consulted = { currentAgentId: w.agent, agentCallDepth: 1 };
+        w.agent = asking;
+        return { ...confined(home), ...consulted };
+      }],
+    ];
+    it.each(CLOSED)('should not have them for an agent %s', async (_name, limits) => {
+      expect(await reach(await limits())).toEqual(all(false));
     });
 
     it('should still be limited by a key', async () => {
-      const own = await home(w.person);
-      await agentIn(own);
-      expect(await reach(own, { mcpAllowedDriveIds: [own] })).toMatchObject({ listed: true, busy: true, rsvp: true, get: false, update: false, invite: false, remove: false });
+      const home = await agentIn(w.person);
+      expect(await reach({ ...confined(home), mcpAllowedDriveIds: [home] })).toEqual({ ...all(false), list: true, busy: true, rsvp: true, create: true });
     });
   });
 });

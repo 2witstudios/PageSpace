@@ -23,7 +23,7 @@ import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import type { ToolExecutionContext } from '../core/types';
 import { isChatPageClosed, driveDeniedByAppToken, toolActor } from './actor-permissions';
-import { agentIsInDrive, agentMayChangeEvent, agentMayLinkPage, canViewCalendarPage, isClosedPersonalEvent, isOwnRunEvent, isPersonalEventClosedToRun } from './calendar-agent-drives';
+import { agentIsInDrive, agentMayChangeEvent, agentMayLinkPage, canViewCalendarPage, isClosedToKey, isOwnRunEvent, missesPersonalEvents } from './calendar-agent-drives';
 import { normalizeTimezone, formatDateInTimezone, parseDateTime } from '../core/timestamp-utils';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { OrgLapsedError, checkCalendarVisibilityMayLoosen, checkDriveMayLoosen } from '@pagespace/lib/permissions/org-lapse-guard';
@@ -156,6 +156,10 @@ export const calendarWriteTools = {
             success: false,
             error: 'End date must be after start date.',
           };
+        }
+
+        if (!driveId && (await missesPersonalEvents(ctx as ToolExecutionContext))) {
+          return { success: false, error: 'This run does not work with personal events. Pass a driveId to create the event in a drive.' };
         }
 
         // Validate drive access if driveId is provided
@@ -476,7 +480,8 @@ export const calendarWriteTools = {
           where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         });
 
-        if (!event || !(isOwnRunEvent(ctx as ToolExecutionContext, event) || (await agentMayChangeEvent(ctx as ToolExecutionContext, event)))) {
+        const mayChange = !!event && (await agentMayChangeEvent(ctx as ToolExecutionContext, event));
+        if (!event || !(mayChange || isOwnRunEvent(ctx as ToolExecutionContext, event))) {
           return {
             success: false,
             error: 'Event not found.',
@@ -488,9 +493,9 @@ export const calendarWriteTools = {
         if (event.driveId && await driveDeniedByAppToken(ctx as ToolExecutionContext, event.driveId, 'edit')) {
           return { success: false, error: 'This token does not have access to this event’s drive.' };
         }
-        // A run limited to drives has no identity power over the owner's PERSONAL
+        // A drive-limited key has no identity power over the owner's PERSONAL
         // (drive-less) events — it belongs to a workspace, not to all of you.
-        if ((await isClosedPersonalEvent(ctx as ToolExecutionContext, event)) && !isOwnRunEvent(ctx as ToolExecutionContext, event)) {
+        if (isClosedToKey(ctx as ToolExecutionContext, event)) {
           return { success: false, error: 'This access is limited to drives and cannot modify personal events.' };
         }
 
@@ -501,6 +506,11 @@ export const calendarWriteTools = {
             success: false,
             error: editCheck.reason || 'You cannot edit this event.',
           };
+        }
+
+        // Reached only as the event that started the run: its details, not who sees it or what it starts.
+        if (!mayChange && (agentTrigger !== undefined || (visibility !== undefined && visibility !== event.visibility))) {
+          return { success: false, error: 'This run cannot change the visibility or the agent trigger of this event.' };
         }
 
         if (pageId && !(await agentMayLinkPage(ctx as ToolExecutionContext, pageId))) {
@@ -725,9 +735,9 @@ export const calendarWriteTools = {
         if (event.driveId && await driveDeniedByAppToken(ctx as ToolExecutionContext, event.driveId, 'edit')) {
           return { success: false, error: 'This token does not have access to this event’s drive.' };
         }
-        // A run limited to drives has no identity power over the owner's PERSONAL
+        // A drive-limited key has no identity power over the owner's PERSONAL
         // (drive-less) events — it belongs to a workspace, not to all of you.
-        if (await isClosedPersonalEvent(ctx as ToolExecutionContext, event)) {
+        if (isClosedToKey(ctx as ToolExecutionContext, event)) {
           return { success: false, error: 'This access is limited to drives and cannot modify personal events.' };
         }
 
@@ -857,11 +867,16 @@ export const calendarWriteTools = {
           where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         });
 
-        if (!event || (await isPersonalEventClosedToRun(ctx as ToolExecutionContext, event)) || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) {
+        if (!event || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) {
           return {
             success: false,
             error: 'Event not found.',
           };
+        }
+
+        // The same ceiling as on the other writes: the event's home drive.
+        if (event.driveId && await driveDeniedByAppToken(ctx as ToolExecutionContext, event.driveId, 'view')) {
+          return { success: false, error: 'This token does not have access to this event’s drive.' };
         }
 
         // Verify user is an attendee
@@ -969,7 +984,7 @@ export const calendarWriteTools = {
         if (context && event.driveId && await driveDeniedByAppToken(context, event.driveId, 'edit')) {
           return { success: false, error: 'Event is outside the scope of your access token.' };
         }
-        if (context && (await isClosedPersonalEvent(context, event))) {
+        if (context && isClosedToKey(context, event)) {
           return { success: false, error: 'This access is limited to drives and cannot reach personal events.' };
         }
 
@@ -1114,11 +1129,16 @@ export const calendarWriteTools = {
           where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         });
 
-        if (!event || (await isPersonalEventClosedToRun(ctx as ToolExecutionContext, event)) || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) {
+        if (!event || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) {
           return {
             success: false,
             error: 'Event not found.',
           };
+        }
+
+        // The same ceiling as on the other writes: the event's home drive.
+        if (event.driveId && await driveDeniedByAppToken(ctx as ToolExecutionContext, event.driveId, 'edit')) {
+          return { success: false, error: 'This token does not have access to this event’s drive.' };
         }
 
         // Check permissions
@@ -1227,7 +1247,7 @@ export const calendarWriteTools = {
       if (context && event.driveId && await driveDeniedByAppToken(context, event.driveId, 'edit')) {
         return { success: false, error: 'Event is outside the scope of your access token.' };
       }
-      if (context && (await isClosedPersonalEvent(context, event))) {
+      if (context && isClosedToKey(context, event)) {
         return { success: false, error: 'This access is limited to drives and cannot reach personal events.' };
       }
       if (context && await driveDeniedByAppToken(context, driveId, 'edit')) {
@@ -1282,7 +1302,7 @@ export const calendarWriteTools = {
       if (context && event.driveId && await driveDeniedByAppToken(context, event.driveId, 'edit')) {
         return { success: false, error: 'Event is outside the scope of your access token.' };
       }
-      if (context && (await isClosedPersonalEvent(context, event))) {
+      if (context && isClosedToKey(context, event)) {
         return { success: false, error: 'This access is limited to drives and cannot reach personal events.' };
       }
 

@@ -24,6 +24,9 @@ vi.mock('@pagespace/db/db', () => {
 const checkDriveMayLoosen = vi.hoisted(() => vi.fn(async (_tx?: unknown, _driveId?: unknown, _loosens?: unknown): Promise<unknown> => null));
 vi.mock('../../permissions/org-lapse-guard', () => ({ checkDriveMayLoosen }));
 vi.mock('../../organizations/policy-reader', () => ({ getDrivePolicies: vi.fn() }));
+// The drives an agent belongs to under the org's policy are proven in agent-permissions.test.ts.
+const filterAgentDriveIds = vi.hoisted(() => vi.fn(async (_agentPageId: string, driveIds: string[]) => driveIds));
+vi.mock('../../permissions/agent-permissions', () => ({ filterAgentDriveIds }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((_a: unknown, _b: unknown) => 'eq'),
   and: vi.fn((...args: unknown[]) => ({ and: args })),
@@ -683,6 +686,19 @@ describe('getAgentContextDrives', () => {
     expect(eq).toHaveBeenCalledWith(driveAgentMembers.agentPageId, AGENT);
     expect(eq).toHaveBeenCalledWith(driveAgentMembers.includeContext, true);
     expect(ne).toHaveBeenCalledWith(driveAgentMembers.driveId, 'home_drive');
+  });
+
+  it('POL-9 leaves out a drive the agent no longer belongs to under its org\'s policy', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(stubSelect([{ driveId: 'home_drive' }]))
+      .mockReturnValueOnce(stubJoinSelect([
+        { driveId: DRIVE, driveName: 'Marketing', drivePrompt: 'Be casual.' },
+        { driveId: 'closed', driveName: 'Closed', drivePrompt: 'Be formal.' },
+      ]));
+    filterAgentDriveIds.mockResolvedValueOnce([DRIVE]);
+
+    expect((await getAgentContextDrives(AGENT)).map((drive) => drive.driveId)).toEqual([DRIVE]);
+    expect(filterAgentDriveIds).toHaveBeenCalledWith(AGENT, [DRIVE, 'closed']);
   });
 
   it('drops rows with an empty or whitespace-only drivePrompt', async () => {

@@ -5,7 +5,7 @@ import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { resolveRolePermissions } from './resolve-role-permissions';
 import { fetchCustomRolePermissions, resolveCustomRolePermissions, type CustomRolePerms, type PagePerm } from './membership-queries';
 import type { PermissionLevel, PageWithPermissions } from './permissions';
-import { getDrivePolicies } from '../organizations/policy-reader';
+import { getDrivePolicies, getPoliciesOfDrives } from '../organizations/policy-reader';
 import { crossDriveAgentsDecision } from '../organizations/org-action-decisions';
 
 /**
@@ -124,8 +124,14 @@ export async function filterAgentDriveIds(agentPageId: string, driveIds: string[
   if (driveIds.length === 0) return [];
   const [agent] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, agentPageId)).limit(1);
   if (!agent) return [];
-  const belongs = await Promise.all(driveIds.map(async (id) => id === agent.driveId || (await hasAgentDriveMembership(agentPageId, id))));
-  return driveIds.filter((_, i) => belongs[i]);
+  const others = driveIds.filter((id) => id !== agent.driveId);
+  const memberships = others.length === 0 ? [] : await db
+    .select({ driveId: driveAgentMembers.driveId })
+    .from(driveAgentMembers)
+    .where(and(eq(driveAgentMembers.agentPageId, agentPageId), inArray(driveAgentMembers.driveId, others)));
+  const policies = memberships.length === 0 ? null : await getPoliciesOfDrives(memberships.map(({ driveId }) => driveId));
+  const open = new Set(memberships.flatMap(({ driveId }) => (crossDriveAgentsDecision(policies?.get(driveId) ?? null).ok ? [driveId] : [])));
+  return driveIds.filter((id) => id === agent.driveId || open.has(id));
 }
 
 /**

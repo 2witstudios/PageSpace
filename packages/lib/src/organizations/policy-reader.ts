@@ -122,29 +122,37 @@ export async function lockOrgsOfDrivesForShare(executor: Tx, input: { driveIds: 
 }
 
 /**
- * SEC-2/3: the sign-in policy governing each drive, for many drives in one read per chunk: null for a drive no org
+ * `getDrivePolicies` for many drives, in one read per chunk: the policies of each drive's org, null for a drive no org
  * governs (a personal drive) and for an id that is no drive (the caller's own not-found handling stands). Every id
- * asked for gets an answer. The keys parse as getOrgPolicies parses them, so a damaged value reads as its strictest.
+ * asked for gets an answer.
  */
-export async function getDriveAuthenticationPolicies(
-  driveIds: readonly string[],
-  executor: Executor = db,
-): Promise<Map<string, OrgAuthenticationPolicy | null>> {
+export async function getPoliciesOfDrives(driveIds: readonly string[], executor: Executor = db): Promise<Map<string, OrgPolicies | null>> {
   const unique = [...new Set(driveIds)];
-  const out = new Map<string, OrgAuthenticationPolicy | null>(unique.map((id) => [id, null]));
+  const out = new Map<string, OrgPolicies | null>(unique.map((id) => [id, null]));
   for (let i = 0; i < unique.length; i += ORG_ID_CHUNK) {
     const rows = await executor
       .select({ driveId: drives.id, orgId: drives.orgId, policies: organizations.policies })
       .from(drives)
       .leftJoin(organizations, eq(organizations.id, drives.orgId))
       .where(inArray(drives.id, unique.slice(i, i + ORG_ID_CHUNK)));
-    for (const row of rows) {
-      if (!row.orgId) continue;
-      const { requireStrongSignIn, maximumSessionAgeMinutes } = parseOrgPolicies(row.policies);
-      out.set(row.driveId, { requireStrongSignIn, maximumSessionAgeMinutes });
-    }
+    for (const row of rows) if (row.orgId) out.set(row.driveId, parseOrgPolicies(row.policies));
   }
   return out;
+}
+
+/**
+ * SEC-2/3: the sign-in policy governing each drive (`getPoliciesOfDrives`). The keys parse as getOrgPolicies parses
+ * them, so a damaged value reads as its strictest.
+ */
+export async function getDriveAuthenticationPolicies(
+  driveIds: readonly string[],
+  executor: Executor = db,
+): Promise<Map<string, OrgAuthenticationPolicy | null>> {
+  const governing = await getPoliciesOfDrives(driveIds, executor);
+  return new Map([...governing].map(([driveId, policies]) => [
+    driveId,
+    policies && { requireStrongSignIn: policies.requireStrongSignIn, maximumSessionAgeMinutes: policies.maximumSessionAgeMinutes },
+  ]));
 }
 
 /**

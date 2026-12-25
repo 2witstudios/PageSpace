@@ -25,7 +25,7 @@ import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { broadcastTaskEvent } from '@/lib/websocket';
 import type { ToolExecutionContext } from '../core/types';
 import { canActorManageDrive, driveDeniedByAppToken, canActorEditPage, canActorViewPage, isChatPageClosed, resolveActingAgentId, toolActor } from './actor-permissions';
-import { agentIsInDrive, agentMayChangeEvent, canViewCalendarPage } from './calendar-agent-drives';
+import { agentIsInDrive, agentMayChangeEvent, canViewCalendarPage, isClosedToKey } from './calendar-agent-drives';
 import { parseDateTime, normalizeTimezone } from '../core/timestamp-utils';
 import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-triggers';
 
@@ -106,7 +106,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
         const event = await db.query.calendarEvents.findFirst({
           where: and(eq(calendarEvents.id, calendarEventId), eq(calendarEvents.isTrashed, false)),
         });
-        if (!event || !(await agentMayChangeEvent(ctx, event))) return { success: false, error: 'Calendar event not found.' };
+        if (!event || isClosedToKey(ctx, event) || !(await agentMayChangeEvent(ctx, event))) return { success: false, error: 'Calendar event not found.' };
 
         if (!event.driveId) {
           return { success: false, error: 'Agent triggers require a drive event. This event has no drive.' };
@@ -240,7 +240,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
       const event = await db.query.calendarEvents.findFirst({
         where: and(eq(calendarEvents.id, calendarEventId), eq(calendarEvents.isTrashed, false)),
       });
-      if (!event || !(await agentMayChangeEvent(ctx, event))) return { success: false, error: 'Calendar event not found.' };
+      if (!event || isClosedToKey(ctx, event) || !(await agentMayChangeEvent(ctx, event))) return { success: false, error: 'Calendar event not found.' };
 
       if (event.driveId && await driveDeniedByAppToken(ctx, event.driveId, 'edit')) {
         return { success: false, error: 'This token does not have access to this event\'s drive.' };

@@ -275,7 +275,7 @@ export function isMcpScoped(context: ToolExecutionContext): boolean {
 }
 
 /** The drives a scheduled or triggered run is confined to, or null for a run that is not confined. */
-function confinedRunDrives(context: ToolExecutionContext | undefined): readonly string[] | null {
+export function confinedRunDrives(context: ToolExecutionContext | undefined): readonly string[] | null {
   const actor = context?.accessActor;
   return actor?.via === 'automation' && actor.scope.kind === 'drives' ? actor.scope.driveIds : null;
 }
