@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { AccountDeletedView } from '../AccountDeletedView';
 
-describe('AccountDeletedView — v3 (Imago enabled)', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
+describe('AccountDeletedView', () => {
   it('given a deletion, should show the board copy as the page h1 with the sign-in link', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<AccountDeletedView showAppleSignInSteps={false} />);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Your account is being deleted' })).toBeInTheDocument();
@@ -17,7 +14,6 @@ describe('AccountDeletedView — v3 (Imago enabled)', () => {
   });
 
   it('given Apple revocation needs the user, should show the "One more step" copy with the steps', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<AccountDeletedView showAppleSignInSteps={true} />);
 
     expect(

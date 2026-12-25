@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Agent Signup Phase 3 (US2): "Sign up as an AI agent" after the magic-link
- * toggle on /auth/signup, only when the server says the door is open.
+ * Agent Signup Phase 3 (US2): "Sign up as an AI agent" after the email-link
+ * button on /auth/signup, only when the server says the door is open.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { AgentDoorProvider } from '@/components/agent-auth/AgentDoorContext';
 
@@ -29,14 +29,11 @@ vi.mock('@/components/auth', async (importOriginal) => ({
 import { SignUpClient } from '../SignUpClient';
 
 describe('SignUpClient — agent link', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it.each([['classic', 'false', 'Or sign up with email link'], ['v3', 'true', 'Sign up with an email link']])('given the %s page and an open door, should show the link after the magic-link toggle, carrying next', (_label, v3, toggleName) => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', v3);
+  it('given an open door, should show the link after the email-link button, carrying next', () => {
     render(<AgentDoorProvider open><SignUpClient returnUrl="/dashboard/d1" /></AgentDoorProvider>);
     const link = screen.getByRole('link', { name: 'Sign up as an AI agent' });
     expect(link).toHaveAttribute('href', '/auth/agent?mode=signup&next=%2Fdashboard%2Fd1');
-    const toggle = screen.getByRole('button', { name: toggleName });
+    const toggle = screen.getByRole('button', { name: 'Sign up with an email link' });
     expect(toggle.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

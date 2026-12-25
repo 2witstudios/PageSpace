@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { post } from '@/lib/auth/auth-fetch';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import {
   V3_BODY,
   V3_ERROR_TEXT,
@@ -48,9 +47,6 @@ export function ClaimFlow({ initialUserCode }: ClaimFlowProps) {
   const [step, setStep] = useState<Step>({ name: 'entry' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const v3 = isV3AuthEnabled();
-  // Classic mode: the page renders the h1; v3: this flow is the page heading.
-  const Heading = v3 ? 'h1' : 'h2';
 
   async function verify() {
     setIsSubmitting(true);
@@ -89,22 +85,20 @@ export function ClaimFlow({ initialUserCode }: ClaimFlowProps) {
       ? `You now own ${step.agentName}. Its AI usage is billed to you from now on. Manage it in Settings → Agents.`
       : 'The agent was not claimed. You may close this window.';
     return (
-      <div className={v3 ? undefined : 'mt-8'}>
-        <Heading className={v3 ? V3_HEADING : 'text-lg font-semibold'}>{heading}</Heading>
-        <p className={v3 ? V3_BODY : 'mt-2 text-sm'}>{message}</p>
+      <div>
+        <h1 className={V3_HEADING}>{heading}</h1>
+        <p className={V3_BODY}>{message}</p>
       </div>
     );
   }
 
   if (step.name === 'consent') {
     const { data } = step;
-    const rowClass = v3
-      ? 'flex justify-between gap-4 px-3.5 py-3 text-[13.5px] text-foreground'
-      : 'flex justify-between gap-4 px-3 py-2 text-sm';
+    const rowClass = 'flex justify-between gap-4 px-3.5 py-3 text-[13.5px] text-foreground';
     return (
-      <div className={v3 ? undefined : 'mt-8'}>
-        <Heading className={v3 ? V3_HEADING : 'text-lg font-semibold'}>Claim this agent</Heading>
-        <dl className={v3 ? 'mt-6 overflow-hidden rounded-xl border border-border bg-background divide-y' : 'mt-4 rounded border divide-y'}>
+      <div>
+        <h1 className={V3_HEADING}>Claim this agent</h1>
+        <dl className="mt-6 overflow-hidden rounded-xl border border-border bg-background divide-y">
           <div className={rowClass}>
             <dt className="shrink-0 text-muted-foreground">Name</dt>
             <dd className="font-medium">{data.agent.name}</dd>
@@ -118,18 +112,18 @@ export function ClaimFlow({ initialUserCode }: ClaimFlowProps) {
             <dd>{data.agent.source ?? 'Not stated'}</dd>
           </div>
         </dl>
-        <p className={v3 ? V3_BODY : 'mt-4 text-sm'}>
+        <p className={V3_BODY}>
           <strong>You will pay for its AI usage.</strong> Once you claim it, every AI call this agent makes is billed to
           your account at your plan. The agent keeps its own identity, drives and keys; you can revoke or unlink it any
           time from Settings → Agents.
         </p>
-        {error && <p className={v3 ? V3_ERROR_TEXT : 'mt-3 text-sm text-destructive'}>{error}</p>}
-        <div className={v3 ? 'mt-6 flex flex-col gap-3' : 'mt-6 flex gap-3'}>
+        {error && <p className={V3_ERROR_TEXT}>{error}</p>}
+        <div className="mt-6 flex flex-col gap-3">
           <button
             type="button"
             disabled={isSubmitting}
             onClick={() => decide('approve', data)}
-            className={v3 ? V3_PRIMARY_BUTTON : 'flex-1 rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'}
+            className={V3_PRIMARY_BUTTON}
           >
             Claim and pay
           </button>
@@ -137,7 +131,7 @@ export function ClaimFlow({ initialUserCode }: ClaimFlowProps) {
             type="button"
             disabled={isSubmitting}
             onClick={() => decide('deny', data)}
-            className={v3 ? V3_SECONDARY_BUTTON : 'flex-1 rounded border px-4 py-2 text-sm font-medium disabled:opacity-50'}
+            className={V3_SECONDARY_BUTTON}
           >
             Deny
           </button>
@@ -147,14 +141,10 @@ export function ClaimFlow({ initialUserCode }: ClaimFlowProps) {
   }
 
   return (
-    <div className={v3 ? 'flex flex-col' : 'mt-8'}>
-      {v3 && (
-        <>
-          <h1 className={V3_HEADING}>Claim an agent</h1>
-          <p className={V3_BODY}>Enter the code your AI agent gave you. You will be asked to confirm before anything changes.</p>
-        </>
-      )}
-      <label htmlFor="claim-user-code" className={v3 ? 'mt-6 block text-sm font-medium' : 'block text-sm font-medium'}>
+    <div className="flex flex-col">
+      <h1 className={V3_HEADING}>Claim an agent</h1>
+      <p className={V3_BODY}>Enter the code your AI agent gave you. You will be asked to confirm before anything changes.</p>
+      <label htmlFor="claim-user-code" className="mt-6 block text-sm font-medium">
         Agent code
       </label>
       <input
@@ -165,16 +155,14 @@ export function ClaimFlow({ initialUserCode }: ClaimFlowProps) {
         value={userCode}
         onChange={(e) => setUserCode(e.target.value)}
         placeholder="XXXX-XXXX"
-        className={v3
-          ? "mt-2 h-10 w-full rounded-[10px] border border-border bg-background px-3 font-mono text-sm uppercase tracking-[0.08em]"
-          : 'mt-2 w-full rounded border px-3 py-2 text-sm'}
+        className="mt-2 h-10 w-full rounded-[10px] border border-border bg-background px-3 font-mono text-sm uppercase tracking-[0.08em]"
       />
-      {error && <p role="alert" className={v3 ? V3_ERROR_TEXT : 'mt-3 text-sm text-destructive'}>{error}</p>}
+      {error && <p role="alert" className={V3_ERROR_TEXT}>{error}</p>}
       <button
         type="button"
         disabled={isSubmitting || userCode.trim().length === 0}
         onClick={verify}
-        className={v3 ? `mt-6 ${V3_PRIMARY_BUTTON}` : 'mt-4 w-full rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'}
+        className={`mt-6 ${V3_PRIMARY_BUTTON}`}
       >
         Continue
       </button>

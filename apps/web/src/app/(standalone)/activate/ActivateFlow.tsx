@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { post } from '@/lib/auth/auth-fetch';
 import { attemptStepUp, readStepUpTokenFromHash, stripStepUpTokenFromHash } from '@/lib/auth/step-up-ceremony';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { ConsentScopeCard } from '@/components/auth/ConsentScopeCard';
 import {
   V3_BODY,
@@ -128,23 +127,11 @@ export function ActivateFlow({ initialUserCode }: ActivateFlowProps) {
     }
   }
 
-  const v3 = isV3AuthEnabled();
-
-  if (stepUpStatus === 'awaiting_email' && v3) {
+  if (stepUpStatus === 'awaiting_email') {
     return (
       <div>
         <h1 className={V3_HEADING}>Check your email</h1>
         <p className={V3_BODY} role="status">
-          Check your email for a confirmation link to finish approving this request.
-        </p>
-      </div>
-    );
-  }
-
-  if (stepUpStatus === 'awaiting_email') {
-    return (
-      <div className="mt-8">
-        <p className="text-sm text-muted-foreground" role="status">
           Check your email for a confirmation link to finish approving this request.
         </p>
       </div>
@@ -156,17 +143,10 @@ export function ActivateFlow({ initialUserCode }: ActivateFlowProps) {
     const message = connected
       ? 'Device connected. You may return to your terminal.'
       : 'Access denied. You may close this window.';
-    if (v3) {
-      return (
-        <div>
-          <h1 className={V3_HEADING}>{connected ? 'Device connected' : 'Access denied'}</h1>
-          <p className={V3_BODY}>{message}</p>
-        </div>
-      );
-    }
     return (
-      <div className="mt-8">
-        <p className="text-sm">{message}</p>
+      <div>
+        <h1 className={V3_HEADING}>{connected ? 'Device connected' : 'Access denied'}</h1>
+        <p className={V3_BODY}>{message}</p>
       </div>
     );
   }
@@ -179,90 +159,35 @@ export function ActivateFlow({ initialUserCode }: ActivateFlowProps) {
         title={`${data.clientName} is requesting access`}
         firstParty={data.firstParty}
         scopeDescriptions={data.scopeDescriptions}
-        headingLevel={v3 ? 1 : 2}
       >
-        {error && <p className={v3 ? V3_ERROR_TEXT : 'mt-3 text-sm text-destructive'}>{error}</p>}
-        {v3 ? (
-          <div className="mt-6 flex flex-col gap-3">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => decide('approve', data)}
-              className={V3_PRIMARY_BUTTON}
-            >
-              {approveLabel}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => decide('deny', data)}
-              className={V3_SECONDARY_BUTTON}
-            >
-              Deny
-            </button>
-          </div>
-        ) : (
-          <div className="mt-6 flex gap-3">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => decide('approve', data)}
-              className="flex-1 rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-            >
-              {approveLabel}
-            </button>
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => decide('deny', data)}
-              className="flex-1 rounded border px-4 py-2 text-sm font-medium disabled:opacity-50"
-            >
-              Deny
-            </button>
-          </div>
-        )}
+        {error && <p className={V3_ERROR_TEXT}>{error}</p>}
+        <div className="mt-6 flex flex-col gap-3">
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => decide('approve', data)}
+            className={V3_PRIMARY_BUTTON}
+          >
+            {approveLabel}
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => decide('deny', data)}
+            className={V3_SECONDARY_BUTTON}
+          >
+            Deny
+          </button>
+        </div>
       </ConsentScopeCard>
     );
   }
 
-  if (v3) {
-    return (
-      <div className="flex flex-col">
-        <h1 className={V3_HEADING}>Activate a device</h1>
-        <p className={V3_BODY}>Enter the code shown on your device to connect it to your PageSpace account.</p>
-        <label htmlFor="user-code" className="mt-6 block text-sm font-medium text-foreground">
-          Device code
-        </label>
-        <input
-          id="user-code"
-          type="text"
-          autoCapitalize="characters"
-          autoComplete="off"
-          value={userCode}
-          onChange={(e) => setUserCode(e.target.value)}
-          placeholder="XXXX-XXXX"
-          className="mt-2 h-10 w-full rounded-[10px] border border-border bg-background px-3 font-mono text-sm uppercase tracking-[0.08em] text-foreground"
-        />
-        {error && (
-          <p role="alert" className={V3_ERROR_TEXT}>
-            {error}
-          </p>
-        )}
-        <button
-          type="button"
-          disabled={isSubmitting || userCode.trim().length === 0}
-          onClick={verify}
-          className={`mt-6 ${V3_PRIMARY_BUTTON}`}
-        >
-          Continue
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div className="mt-8">
-      <label htmlFor="user-code" className="block text-sm font-medium">
+    <div className="flex flex-col">
+      <h1 className={V3_HEADING}>Activate a device</h1>
+      <p className={V3_BODY}>Enter the code shown on your device to connect it to your PageSpace account.</p>
+      <label htmlFor="user-code" className="mt-6 block text-sm font-medium text-foreground">
         Device code
       </label>
       <input
@@ -273,14 +198,18 @@ export function ActivateFlow({ initialUserCode }: ActivateFlowProps) {
         value={userCode}
         onChange={(e) => setUserCode(e.target.value)}
         placeholder="XXXX-XXXX"
-        className="mt-2 w-full rounded border px-3 py-2 text-sm"
+        className="mt-2 h-10 w-full rounded-[10px] border border-border bg-background px-3 font-mono text-sm uppercase tracking-[0.08em] text-foreground"
       />
-      {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className={V3_ERROR_TEXT}>
+          {error}
+        </p>
+      )}
       <button
         type="button"
         disabled={isSubmitting || userCode.trim().length === 0}
         onClick={verify}
-        className="mt-4 w-full rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+        className={`mt-6 ${V3_PRIMARY_BUTTON}`}
       >
         Continue
       </button>

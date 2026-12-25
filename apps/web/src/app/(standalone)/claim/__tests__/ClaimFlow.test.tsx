@@ -5,7 +5,7 @@
  * human will pay for its AI usage → approve/deny → done. Every step re-hits the
  * server; nothing here is trusted client state.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -31,15 +31,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-describe.each([['classic', 'false'], ['v3', 'true']])('ClaimFlow (%s)', (_label, v3) => {
-  beforeEach(() => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', v3);
-  });
-
+describe('ClaimFlow', () => {
   it('given a valid code, should name the agent and say the human will pay for its AI usage', async () => {
     postMock.mockImplementation((url: string) => {
       if (url === '/api/agent/claim/verify') return Promise.resolve(VERIFY);

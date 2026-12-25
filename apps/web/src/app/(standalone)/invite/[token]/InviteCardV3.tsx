@@ -59,8 +59,7 @@ const ICON_INVALID = (
 );
 
 /**
- * v3 invite card for /invite/[token]. Renders inside AuthLayout (AuthFrame) only when
- * Imago is enabled. Consumes the same resolution the classic page uses.
+ * The invite card for /invite/[token]. Renders inside AuthLayout (AuthFrame).
  */
 export function InviteCardV3({ resolution, token }: InviteCardV3Props) {
   if (!resolution.ok) {

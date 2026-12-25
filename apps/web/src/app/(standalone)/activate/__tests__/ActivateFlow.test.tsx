@@ -85,7 +85,7 @@ describe('ActivateFlow — step-up on credential-escalating grants', () => {
     await userEvent.click(screen.getByRole('button', { name: /^allow$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/device connected/i)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Device connected' })).toBeInTheDocument();
     });
 
     expect(startAuthentication).toHaveBeenCalledTimes(2);
@@ -111,7 +111,7 @@ describe('ActivateFlow — step-up on credential-escalating grants', () => {
     await userEvent.click(screen.getByRole('button', { name: /allow/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/device connected/i)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Device connected' })).toBeInTheDocument();
     });
 
     // Bound to the tuple the decision route recomputes server-side.
@@ -137,7 +137,7 @@ describe('ActivateFlow — step-up on credential-escalating grants', () => {
     await userEvent.click(screen.getByRole('button', { name: /allow/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/device connected/i)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Device connected' })).toBeInTheDocument();
     });
 
     expect(startAuthentication).not.toHaveBeenCalled();
@@ -158,7 +158,7 @@ describe('ActivateFlow — step-up on credential-escalating grants', () => {
     await userEvent.click(screen.getByRole('button', { name: /deny/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/access denied/i)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
     });
 
     expect(startAuthentication).not.toHaveBeenCalled();

@@ -5,12 +5,9 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { landSignedIn } from '@/lib/imago/land-signed-in';
 import { FullPageLink } from '@/components/auth/FullPageLink';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/hooks/useAuth';
 import { useCSRFToken } from '@/hooks/useCSRFToken';
 import type { ShareTokenInfo } from '@pagespace/lib/permissions/share-link-service';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import {
   V3_PRIMARY_BUTTON,
   V3_SECONDARY_BUTTON,
@@ -83,7 +80,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
   const joining = authLoading || (isAuthenticated && (csrfLoading || isPending) && !error);
   const driveName = info.driveName ?? 'workspace';
 
-  if (joining && isV3AuthEnabled()) {
+  if (joining) {
     return (
       <div className="space-y-4">
         <p className={V3_BODY}>
@@ -96,7 +93,7 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
     );
   }
 
-  if (!isAuthenticated && isV3AuthEnabled()) {
+  if (!isAuthenticated) {
     return (
       <div>
         <h1 className={V3_HEADING}>
@@ -128,95 +125,13 @@ export function DriveShareAccept({ token, info }: DriveShareAcceptProps) {
     );
   }
 
-  if (joining) {
-    return (
-      <div className="text-center space-y-4">
-        <p className="text-sm text-muted-foreground">
-          Joining{' '}
-          <span className="font-medium text-gray-900 dark:text-gray-100">
-            {info.driveName ?? 'workspace'}
-          </span>
-          …
-        </p>
-        <div className="flex justify-center">
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        </div>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return (
-      <div className="space-y-6">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-            Join{' '}
-            <span className="text-blue-600 dark:text-blue-400">
-              {info.driveName ?? 'this workspace'}
-            </span>
-          </h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            <span className="font-medium text-gray-900 dark:text-gray-100">{info.creatorName}</span>
-            {' '}shared an invite link.{' '}
-            You&apos;ll join as a{' '}
-            <Badge variant="secondary" className="text-xs">
-              {info.role ?? 'Member'}
-            </Badge>
-            .
-          </p>
-        </div>
-
-        <Button className="w-full" onClick={() => router.push(`/auth/signin?next=${encodeURIComponent(`/s/${token}`)}`)}>
-          Sign in to join
-        </Button>
-
-        <p className="text-center text-sm text-muted-foreground">
-          New to PageSpace?{' '}
-          <Link
-            href={`/auth/signup?next=${encodeURIComponent(`/s/${token}`)}`}
-            className="font-medium text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300"
-          >
-            Create an account
-          </Link>
-        </p>
-
-        <div className="text-center">
-          <Link
-            href="/d"
-            className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            Not now
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  if ((csrfError || error) && isV3AuthEnabled()) {
+  if (csrfError || error) {
     return (
       <div>
         <h1 className={V3_HEADING}>Something went wrong</h1>
         <p className={V3_BODY} role="alert">{error ?? 'Something went wrong. Please try again.'}</p>
         <FullPageLink href="/d" className={`${V3_SECONDARY_BUTTON} mt-6`}>
           Go to dashboard
-        </FullPageLink>
-      </div>
-    );
-  }
-
-  if (csrfError || error) {
-    return (
-      <div className="text-center space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-            Something went wrong
-          </h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            {error ?? 'Something went wrong. Please try again.'}
-          </p>
-        </div>
-        <FullPageLink href="/d">
-          <Button variant="outline" className="w-full">Go to dashboard</Button>
         </FullPageLink>
       </div>
     );

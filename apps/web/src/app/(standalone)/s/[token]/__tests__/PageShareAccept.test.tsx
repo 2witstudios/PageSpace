@@ -70,7 +70,7 @@ describe('PageShareAccept', () => {
 
     expect(pushMock).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /sign in to continue/i })).toBeInTheDocument();
-    expect(screen.getByText(/you're invited/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'You’re invited' })).toBeInTheDocument();
   });
 
   it('Given unauthenticated user clicks Sign in to continue, should redirect to signin with next param', async () => {

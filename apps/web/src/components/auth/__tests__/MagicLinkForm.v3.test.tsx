@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -49,15 +49,7 @@ async function submitValidForm() {
   await userEvent.click(screen.getByRole('button', { name: /sign-in link/i }));
 }
 
-describe('MagicLinkForm — v3 (Imago enabled)', () => {
-  beforeEach(() => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
+describe('MagicLinkForm', () => {
   it('given a successful send, should show "Check your email" as the page h1 with the cooldown resend and "Try a different email"', async () => {
     mockSendResponse(jsonResponse(200, { message: 'sent' }));
     render(<MagicLinkForm />);

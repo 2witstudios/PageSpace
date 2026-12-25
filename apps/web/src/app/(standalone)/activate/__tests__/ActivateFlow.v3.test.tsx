@@ -3,7 +3,7 @@
  * The v3 (Imago-enabled) device-flow screens: entry, invalid code, consent card,
  * connected and denied. Logic is covered by ActivateFlow.test.tsx.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -33,11 +33,6 @@ const VERIFY = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
 });
 
 describe('ActivateFlow — v3 screens', () => {

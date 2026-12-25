@@ -1,0 +1,1 @@
+- **Self-host:** `NEXT_PUBLIC_IMAGO_V3_AUTH` no longer does anything. Sign-in, sign-up, invitations, share links and the other signed-out pages always have the Imago look, which was already the default. You can delete it from your `.env`.

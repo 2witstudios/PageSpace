@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { post } from '@/lib/auth/auth-fetch';
 import { attemptStepUp, readStepUpTokenFromHash, stripStepUpTokenFromHash } from '@/lib/auth/step-up-ceremony';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { V3_ERROR_TEXT, V3_FINE_PRINT, V3_PRIMARY_BUTTON, V3_SECONDARY_BUTTON, V3_STATUS_TEXT } from '@/components/auth/auth-v3-styles';
 import { buildConsentActionBinding } from './consent-step-up';
 
@@ -122,56 +121,25 @@ export function ConsentActions(props: ConsentActionsProps) {
     }
   }
 
-  const v3 = isV3AuthEnabled();
-
   if (stepUpStatus === 'awaiting_email') {
     return (
       <div className="mt-8">
-        <p className={v3 ? V3_STATUS_TEXT : 'text-sm text-muted-foreground'} role="status">
+        <p className={V3_STATUS_TEXT} role="status">
           Check your email for a confirmation link to finish approving this request.
         </p>
       </div>
     );
   }
 
-  if (v3) {
-    return (
-      <div className="mt-6">
-        {error && <p role="alert" className={V3_ERROR_TEXT}>{error}</p>}
-        <div className="flex flex-col gap-3">
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => decide('approve')}
-            className={V3_PRIMARY_BUTTON}
-          >
-            {stepUpStatus === 'in_progress' ? 'Confirming…' : 'Allow'}
-          </button>
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => decide('deny')}
-            className={V3_SECONDARY_BUTTON}
-          >
-            Deny
-          </button>
-        </div>
-        <p className={V3_FINE_PRINT}>
-          Allow needs a fresh confirmation of who you are; denying never does. Redirects to {props.redirectUri}.
-        </p>
-      </div>
-    );
-  }
-
   return (
-    <div className="mt-8">
-      {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
-      <div className="flex gap-3">
+    <div className="mt-6">
+      {error && <p role="alert" className={V3_ERROR_TEXT}>{error}</p>}
+      <div className="flex flex-col gap-3">
         <button
           type="button"
           disabled={isSubmitting}
           onClick={() => decide('approve')}
-          className="flex-1 rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          className={V3_PRIMARY_BUTTON}
         >
           {stepUpStatus === 'in_progress' ? 'Confirming…' : 'Allow'}
         </button>
@@ -179,11 +147,14 @@ export function ConsentActions(props: ConsentActionsProps) {
           type="button"
           disabled={isSubmitting}
           onClick={() => decide('deny')}
-          className="flex-1 rounded border px-4 py-2 text-sm font-medium disabled:opacity-50"
+          className={V3_SECONDARY_BUTTON}
         >
           Deny
         </button>
       </div>
+      <p className={V3_FINE_PRINT}>
+        Allow needs a fresh confirmation of who you are; denying never does. Redirects to {props.redirectUri}.
+      </p>
     </div>
   );
 }

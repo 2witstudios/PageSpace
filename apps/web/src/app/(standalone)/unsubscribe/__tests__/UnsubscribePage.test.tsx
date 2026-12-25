@@ -41,7 +41,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -91,8 +90,7 @@ describe('UnsubscribePage', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/notifications/unsubscribe/tok-1', { method: 'POST' });
   });
 
-  it('given the v3 look and Imago served, should render the v3 copy and point preferences at /imago/account/notifications', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('given a preferences address, should point preferences at /imago/account/notifications', () => {
     render(<UnsubscribePage preferencesHref="/imago/account/notifications" />);
     expect(screen.getByRole('link', { name: 'Keep them, manage preferences' })).toHaveAttribute(
       'href',

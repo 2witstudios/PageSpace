@@ -60,7 +60,7 @@ vi.mock('@/components/auth', async (importOriginal) => ({
 import SignInPage from '../page';
 
 const BANNER = /Google sign-in is blocked/i;
-const EMAIL_LINK_BUTTON = /use a magic link/i;
+const EMAIL_LINK_BUTTON = /email me a sign-in link/i;
 
 describe('sign-in page — in-app browser warning', () => {
   beforeEach(() => {

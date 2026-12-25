@@ -25,7 +25,6 @@ const UnsubscribeSuccessPage = ({ preferencesHref = '/account/notifications' }: 
 );
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   searchParamsState.type = 'PAGE_SHARED';
 });
 
@@ -41,15 +40,13 @@ describe('UnsubscribeSuccessPage', () => {
     expect(screen.getByText(label, { selector: 'strong' })).toBeInTheDocument();
   });
 
-  it('given Imago is off, should link both actions to the classic settings and dashboard', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
+  it('should link the preferences and the way back to PageSpace', () => {
     render(<UnsubscribeSuccessPage />);
     expect(screen.getByRole('link', { name: 'Manage All Preferences' })).toHaveAttribute('href', '/account/notifications');
     expect(screen.getByRole('link', { name: 'Return to PageSpace' })).toHaveAttribute('href', '/d');
   });
 
-  it('given the v3 look and Imago served, should point Manage All Preferences at /imago/account/notifications', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('given a preferences address, should point Manage All Preferences at /imago/account/notifications', () => {
     render(<UnsubscribeSuccessPage preferencesHref="/imago/account/notifications" />);
     expect(screen.getByRole('link', { name: 'Manage All Preferences' })).toHaveAttribute(
       'href',

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 
 vi.mock('next/navigation', () => ({
@@ -46,11 +46,8 @@ const driveInvite = {
   isExistingUser: false,
 };
 
-describe('SignUpClient — v3 (Imago enabled)', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
+describe('SignUpClient', () => {
   it('given a direct visit, should show "Get on the same page." as the h1 and no invite banner', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<SignUpClient />);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Get on the same page.' })).toBeInTheDocument();
@@ -58,7 +55,6 @@ describe('SignUpClient — v3 (Imago enabled)', () => {
   });
 
   it('given a direct visit, should match sign-in: left-aligned heading, 42px provider buttons and one legal line', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<SignUpClient />);
 
     const heading = screen.getByRole('heading', { level: 1 });
@@ -72,7 +68,6 @@ describe('SignUpClient — v3 (Imago enabled)', () => {
   });
 
   it('given a drive invite, should show the joining banner with the curly apostrophe', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     render(<SignUpClient inviteToken="ps_invite_x" inviteContext={driveInvite} />);
 
     const banner = screen.getByText(/you’re joining/i).closest('p');

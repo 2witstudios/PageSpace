@@ -184,9 +184,9 @@ agents shipped need the agent backfill in step 3, which `migrate` now runs.
      [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
   4. Start: `docker compose up -d --remove-orphans`
   5. Check it, signed out: `curl -sI http://localhost:3000/d` redirects to sign-in
-  - If your `.env` sets `NEXT_PUBLIC_IMAGO_V3_AUTH`, your value still wins; remove
-    it to get the default. `IMAGO_ENABLED`, `WEB_IMAGO_ENABLED` and
-    `NEXT_PUBLIC_IMAGO_ENABLED` do nothing: delete them.
+  - `NEXT_PUBLIC_IMAGO_V3_AUTH`, `IMAGO_ENABLED`, `WEB_IMAGO_ENABLED` and
+    `NEXT_PUBLIC_IMAGO_ENABLED` do nothing: delete them from your `.env`. Sign-in
+    and the other signed-out pages have one look, the Imago one, whatever they say.
 - **There is no staying on classic:** `IMAGO_ENABLED=false` no longer does that.
 - **Desktop app:** it follows the server it is connected to, with no update.
 

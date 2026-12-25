@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
 
@@ -29,13 +29,8 @@ beforeEach(() => {
   delete swrState.error;
 });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 describe('ProvisioningStatusPage', () => {
-  it('given the tenant is provisioning and Imago is on, should say so with the host and the 3s polling line', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('given the tenant is provisioning, should say so with the host and the 3s polling line', async () => {
     swrState.data = { slug: 'studio', status: 'provisioning' };
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Setting up your environment' })).toBeInTheDocument();
@@ -64,8 +59,7 @@ describe('ProvisioningStatusPage', () => {
     expect(await screen.findByRole('heading', { name: 'Unable to check provisioning status' })).toBeInTheDocument();
   });
 
-  it('given Imago is on, should render the v3 active card with the URL line', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('given an active tenant, should render the card with the URL line', async () => {
     swrState.data = { slug: 'studio', status: 'active' };
     renderPage();
     expect(await screen.findByText('https://studio.pagespace.ai')).toBeInTheDocument();
