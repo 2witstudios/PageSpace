@@ -11,16 +11,18 @@ import {
   createDriveRole,
   updateDriveRole,
   deleteDriveRole,
+  type DriveRole,
   type DriveRoleAccessInfo,
+  type UpdateRoleInput,
 } from '@pagespace/lib/services/drive-role-service';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
-import { logDriveActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import type { ToolExecutionContext } from '../core/types';
 import { driveDeniedByAppToken } from './actor-permissions';
 import { getAiContextWithActor } from './task-helpers';
 import { toolActor } from '@/lib/ai/tools/actor-permissions';
 import { closingLostPages } from '@/services/api/close-role-access';
+import { logRoleCreated, logRoleDeleted, logRoleUpdated } from '@/services/api/log-role-change';
 
 const driveIdSchema = z.string().regex(/^[a-z][a-z0-9]{1,31}$/, 'Invalid drive ID format');
 
@@ -51,13 +53,8 @@ async function requireDriveAdmin(
   return { ok: true, access: { ...access, drive: access.drive } };
 }
 
-async function logAndBroadcastRoleChange(
-  context: ToolExecutionContext,
-  driveId: string,
-  driveName: string,
-  action: 'create' | 'update' | 'delete',
-  roleName: string
-): Promise<void> {
+/** The write has been made: tell the drive. */
+async function announceRoleChange(driveId: string): Promise<void> {
   // Broadcast is best-effort: the mutation has already committed, so a socket
   // failure must not surface as a tool error (mirrors the role API routes).
   try {
@@ -66,8 +63,14 @@ async function logAndBroadcastRoleChange(
   } catch (broadcastError) {
     console.error('Failed to broadcast role change event for drive', driveId, broadcastError);
   }
-  logDriveActivity(context.userId, action, { id: driveId, name: `${driveName} — role "${roleName}"` },
-    await getAiContextWithActor(context));
+}
+
+/** Update a role, and close what its holders can no longer view. */
+async function changeRole(context: ToolExecutionContext, driveId: string, roleId: string, input: UpdateRoleInput): Promise<DriveRole> {
+  const log = logRoleUpdated(context.userId, input, await getAiContextWithActor(context));
+  const { role } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, input, log));
+  await announceRoleChange(driveId);
+  return role;
 }
 
 export const roleManagementTools = {
@@ -182,15 +185,15 @@ export const roleManagementTools = {
       if (!gate.ok) return gate.error;
 
       try {
+        const log = logRoleCreated(userId, await getAiContextWithActor(context as ToolExecutionContext));
         const { role } = await createDriveRole(driveId, {
           name,
           description: description ?? null,
           color: color ?? null,
           permissions: {},
           driveWidePermissions: driveWidePermissions ?? null,
-        });
-
-        await logAndBroadcastRoleChange(context as ToolExecutionContext, driveId, gate.access.drive.name, 'create', role.name);
+        }, log);
+        await announceRoleChange(driveId);
 
         return {
           success: true,
@@ -234,14 +237,12 @@ export const roleManagementTools = {
       if (!gate.ok) return gate.error;
 
       try {
-        const { role } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, {
+        const role = await changeRole(context as ToolExecutionContext, driveId, roleId, {
           ...(name !== undefined && { name }),
           ...(description !== undefined && { description }),
           ...(color !== undefined && { color }),
           ...(driveWidePermissions !== undefined && { driveWidePermissions }),
-        }));
-
-        await logAndBroadcastRoleChange(context as ToolExecutionContext, driveId, gate.access.drive.name, 'update', role.name);
+        });
 
         return {
           success: true,
@@ -277,15 +278,13 @@ export const roleManagementTools = {
       if (!gate.ok) return gate.error;
 
       try {
-        const role = await getRoleById(driveId, roleId);
-        const roleName = role?.name ?? roleId;
-        await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId));
-
-        await logAndBroadcastRoleChange(context as ToolExecutionContext, driveId, gate.access.drive.name, 'delete', roleName);
+        const log = logRoleDeleted(userId, await getAiContextWithActor(context as ToolExecutionContext));
+        const role = await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId, { log }));
+        await announceRoleChange(driveId);
 
         return {
           success: true,
-          summary: `Deleted role "${roleName}" from "${gate.access.drive.name}"`,
+          summary: `Deleted role "${role.name}" from "${gate.access.drive.name}"`,
           stats: { driveName: gate.access.drive.name },
           nextSteps: ['Use list_drive_roles to see remaining roles'],
         };
@@ -325,11 +324,9 @@ export const roleManagementTools = {
         // permissions map is current at write time — a full `permissions`
         // replace computed from the `role` read above would race a concurrent
         // grant/revoke on a different page and silently drop it.
-        const { role: updatedRole } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, {
+        const updatedRole = await changeRole(context as ToolExecutionContext, driveId, roleId, {
           permissionsPatch: { [pageId]: { canView, canEdit, canShare } },
-        }));
-
-        await logAndBroadcastRoleChange(context as ToolExecutionContext, driveId, gate.access.drive.name, 'update', role.name);
+        });
 
         return {
           success: true,
@@ -360,11 +357,9 @@ export const roleManagementTools = {
       if (!gate.ok) return gate.error;
 
       try {
-        const { role } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, {
+        const role = await changeRole(context as ToolExecutionContext, driveId, roleId, {
           driveWidePermissions: { canView, canEdit, canShare },
-        }));
-
-        await logAndBroadcastRoleChange(context as ToolExecutionContext, driveId, gate.access.drive.name, 'update', role.name);
+        });
 
         return {
           success: true,
@@ -412,11 +407,9 @@ export const roleManagementTools = {
         // permissionsPatch with a `null` entry prunes just this page atomically
         // — see set_role_page_permissions above for why a full `permissions`
         // replace computed from the `role` read would race a concurrent mutation.
-        const { role: updatedRole } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, {
+        const updatedRole = await changeRole(context as ToolExecutionContext, driveId, roleId, {
           permissionsPatch: { [pageId]: null },
-        }));
-
-        await logAndBroadcastRoleChange(context as ToolExecutionContext, driveId, gate.access.drive.name, 'update', role.name);
+        });
 
         return {
           success: true,

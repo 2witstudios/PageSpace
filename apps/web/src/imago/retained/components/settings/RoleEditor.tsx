@@ -10,7 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
 import { post, patch } from '@/lib/auth/auth-fetch';
 import { ROLE_COLORS } from '@/lib/utils';
-import { PermissionsGrid } from '@/imago/retained/components/members/PermissionsGrid';
+import { PermissionsGrid, type PageNode } from '@/imago/retained/components/members/PermissionsGrid';
 import { useDriveStore } from '@/hooks/useDrive';
 import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/hooks/useOrgLapsed';
 import { roleGrantWidens } from '@pagespace/lib/organizations/loosening-core';
@@ -51,7 +51,22 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
   const [driveWidePerms, setDriveWidePerms] = useState<{ canView: boolean; canEdit: boolean; canShare: boolean } | null>(
     role?.driveWidePermissions ?? null
   );
+  // As it was opened: the list hands over a new object for the same role when it loads again
+  const [opened] = useState(role);
   const [saving, setSaving] = useState(false);
+  // When drive-wide access is active, retain all-false entries as explicit denials —
+  // the permission resolver uses canView:false entries to remove pages from the drive-wide grant.
+  // A page the role already listed stays listed too: without an entry it opens as for every member.
+  const staysListed = (pageId: string, perms: { canView: boolean; canEdit: boolean; canShare: boolean }): boolean =>
+    perms.canView || perms.canEdit || perms.canShare || !!driveWidePerms || opened?.permissions?.[pageId] !== undefined;
+  /** What decides about a page the role does not list after a save. Unticked without such a note means closed. */
+  const unlistedNote = ({ id, isPrivate }: PageNode): string | null => {
+    const perms = permissions.get(id);
+    if (perms !== undefined && staysListed(id, perms)) return null;
+    // Neither what every member may do nor the role's permissions for the whole drive reach a private page
+    if (isPrivate) return 'Private';
+    return driveWidePerms ? 'As in the whole drive' : 'As every member';
+  };
   const driveOrgId = useDriveStore((state) => state.drives.find((drive) => drive.id === driveId)?.orgId ?? null);
   const lapsed = useOrgLapsed(driveOrgId);
   const editedGrant = { permissions: Object.fromEntries(permissions), driveWidePermissions: driveWidePerms };
@@ -100,13 +115,9 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
     try {
       const permissionsObj: Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }> = {};
       permissions.forEach((perms, pageId) => {
-        // When drive-wide access is active, retain all-false entries as explicit denials —
-        // the permission resolver uses canView:false entries to remove pages from the drive-wide grant.
-        // An entry nobody touched stays too: it may hide a page that every member can open.
-        const untouched = perms === role?.permissions?.[pageId];
         // The server keeps stored entries without permissions; it does not take them back.
         if (typeof perms !== 'object') return;
-        if (perms.canView || perms.canEdit || perms.canShare || driveWidePerms || untouched) {
+        if (staysListed(pageId, perms)) {
           permissionsObj[pageId] = perms;
         }
       });
@@ -231,6 +242,7 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
           driveId={driveId}
           permissions={permissions}
           onChange={handlePermissionChange}
+          unlistedNote={unlistedNote}
         />
       </div>
 

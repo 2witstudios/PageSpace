@@ -138,7 +138,7 @@ export const ROLE_CHANGE_AS_DRIVE_MESSAGE = 'This change was made to a role, not
 const CREATION_LOGGED_WITHIN_MS = 60_000;
 
 /**
- * The AI's role tools record a role change as a change of its drive. Undoing it as one would change the drive. Told apart
+ * The AI's role tools used to record a role change as a change of its drive. Undoing it as one would change the drive. Told apart
  * by the title they give it; as a title can be removed later, also by a creation logged long after the drive was made.
  */
 export const isRoleChangeRecordedAsDrive = (

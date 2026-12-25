@@ -1,8 +1,6 @@
 /**
- * Undoing the entry that the AI's tools leave for a role never moves the drive to the trash, on any undo route. Real Postgres, session, route, tools and log.
+ * Undoing an entry that the AI's tools used to leave for a role never moves the drive to the trash, on any undo route. Real Postgres, session, route, tools and log.
  */
-// First: the tools and what they use load each other
-import '@/lib/ai/core/ai-tools';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -17,9 +15,7 @@ import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
-import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { driveTools } from '@/lib/ai/tools/drive-tools';
-import { roleManagementTools } from '@/lib/ai/tools/role-management-tools';
 import { ROLE_CHANGE_AS_DRIVE_MESSAGE } from '@/services/api/rollback/preview-eligibility';
 import { defaultRollbackDeps } from '@/services/api/rollback/deps';
 import { rollbackDriveChange } from '@/services/api/rollback/rollback-executors';
@@ -75,15 +71,6 @@ afterAll(async () => {
   await db.delete(users).where(inArray(users.id, seeded));
 });
 
-const logged = () => db.select().from(activityLogs).where(eq(activityLogs.userId, ownerId));
-/** Have the AI create a role, and wait for its entry. */
-async function createRole(): Promise<string> {
-  const context = { userId: ownerId, accessActor: credentialActor(ownerId, null), conversationId } as unknown as ToolExecutionContext;
-  const execute = roleManagementTools.create_drive_role.execute as unknown as (input: object, options: object) => Promise<{ success: boolean }>;
-  expect(await execute({ driveId, name: 'Readers' }, { toolCallId: createId(), messages: [], experimental_context: context })).toMatchObject({ success: true });
-  await vi.waitFor(async () => expect(await logged()).toHaveLength(1));
-  return (await logged())[0].id;
-}
 async function entry(row: Partial<typeof activityLogs.$inferInsert>): Promise<string> {
   const id = createId();
   await db.insert(activityLogs).values({
@@ -93,6 +80,7 @@ async function entry(row: Partial<typeof activityLogs.$inferInsert>): Promise<st
   return id;
 }
 
+const logged = () => db.select().from(activityLogs).where(eq(activityLogs.userId, ownerId));
 const post = (body: object) => new Request('http://localhost/api/x', { method: 'POST', headers, body: JSON.stringify(body) });
 const params = (activityId: string) => ({ params: Promise.resolve({ activityId }) });
 const undoOne = (id: string, force: boolean) => rollback(post({ context: 'drive', force }), params(id));
@@ -108,7 +96,7 @@ const inTrash = async () => ({
 
 describe.each(routes)('%s', (_name, undo) => {
   it.each([false, true])('should leave the drive alone when the AI created a role in it (force: %s)', async (force) => {
-    const response = await undo(await createRole(), force);
+    const response = await undo(await entry({ resourceTitle: 'A drive — role "Readers"' }), force);
     expect(response.ok).toBe(false);
     expect(JSON.stringify(await response.json())).toContain(ROLE_CHANGE_AS_DRIVE_MESSAGE);
     expect(await inTrash()).toEqual({ drive: false, page: false });
@@ -116,9 +104,7 @@ describe.each(routes)('%s', (_name, undo) => {
 
   it.each([false, true])('should leave the drive alone when the title of that entry was removed since (force: %s)', async (force) => {
     await db.update(drives).set({ createdAt: new Date(Date.now() - 3_600_000) }).where(eq(drives.id, driveId));
-    const id = await createRole();
-    await db.update(activityLogs).set({ resourceTitle: null }).where(eq(activityLogs.id, id));
-    const response = await undo(id, force);
+    const response = await undo(await entry({ resourceTitle: null }), force);
     expect(response.ok).toBe(false);
     expect(JSON.stringify(await response.json())).toContain(ROLE_CHANGE_AS_DRIVE_MESSAGE);
     expect(await inTrash()).toEqual({ drive: false, page: false });

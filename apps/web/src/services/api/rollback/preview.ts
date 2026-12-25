@@ -14,7 +14,7 @@ import { PageType } from '@pagespace/lib/utils/enums';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import type { ActivityAction, ActivityActionPreview } from '@/types/activity-actions';
-import type { ActivityResourceType } from '@pagespace/lib/monitoring/activity-logger';
+import type { ActivityOperation, ActivityResourceType } from '@pagespace/lib/monitoring/activity-logger';
 import type { RollbackContext } from '@pagespace/lib/permissions/rollback-permissions';
 import { findBlockedWrite } from './direct-rules';
 import { getConflictFields, classifyUndoGroupConflict, isNoOpChange } from './conflict';
@@ -33,6 +33,9 @@ import {
   ROLE_CHANGE_AS_DRIVE_MESSAGE,
 } from './preview-eligibility';
 import { pickConversationTable } from './page-mutation-plan';
+import { defaultRoleWarnings } from './default-role';
+import { planRoleRedo } from './redo-plans';
+import { planRoleRollback } from './rollback-plans';
 import { ACTIVITY_NOT_FOUND } from './activity-not-found';
 import { getPermittedActivity } from './permitted-activity';
 import { resolveActivityContentSnapshot } from './content-snapshot';
@@ -103,6 +106,15 @@ async function resolveConflictFields(
   }
 
   return resolved;
+}
+
+/** What the executor will do to the role; null when it will refuse, for a reason of its own. `redoOf` is the operation a redo applies again. */
+function rolePlanOf(activity: ActivityLogForRollback, target: Record<string, unknown> | null, redoOf: ActivityOperation | null, now: Date) {
+  try {
+    return redoOf ? planRoleRedo(activity, target, redoOf, now) : planRoleRollback(activity, now);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -688,6 +700,9 @@ export async function previewFromActivity(
         }
       }
     }
+    const plan = rolePlanOf(activity, targetValues, rollingBackRollback ? effectiveOperation : null, deps.clock());
+    if (plan?.op === 'insert-role' && !rollingBackRollback) warnings.push('Whoever had this role when it was deleted does not get it back.');
+    if (plan) warnings.push(...await defaultRoleWarnings(deps, activity, plan, undoGroupActivityIds));
   } else if (activity.resourceType === 'agent' && activity.pageId) {
     const currentAgent = await deps.db
       .select({

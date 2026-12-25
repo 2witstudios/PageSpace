@@ -282,6 +282,27 @@ export async function clearDefaultRole(tx: Pick<Tx, 'select' | 'update'>, driveI
   await unsetOtherDefaultRoles(tx, driveId);
 }
 
+/** Writes the log entry of a role change with the change's own transaction, and returns what to do once that has committed. */
+export type RoleLog<T> = (tx: typeof db, result: T) => Promise<(() => void) | undefined>;
+type UpdatedRole = { role: DriveRole; previousRole: DriveRole; replacedDefaultRoleId: string | null; wasDefault: boolean };
+
+/**
+ * Write a role under both guards. The entry comes last, once neither refuses, while the drive's roles are still locked:
+ * entries are in the order of the changes, and there is none without the other. The log is locked from then until the
+ * commit, so `log` must do nothing but write.
+ */
+async function writeRole<T>(driveId: string, log: RoleLog<T> | undefined, write: (tx: Tx) => Promise<T>): Promise<T> {
+  const guarded = (executor: Pick<Tx, 'transaction'>) =>
+    guardDriveAccess(executor as typeof db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, () => write(tx)));
+  if (!log) return guarded(db);
+  const { result, committed } = await db.transaction(async (tx) => {
+    const result = await guarded(tx);
+    return { result, committed: await log(tx as unknown as typeof db, result) };
+  });
+  committed?.();
+  return result;
+}
+
 /**
  * Create a new role for a drive. `replacedDefaultRoleId` names the role that was the default until now.
  *
@@ -292,7 +313,8 @@ export async function clearDefaultRole(tx: Pick<Tx, 'select' | 'update'>, driveI
  */
 export async function createDriveRole(
   driveId: string,
-  input: CreateRoleInput
+  input: CreateRoleInput,
+  log?: RoleLog<{ role: DriveRole; replacedDefaultRoleId: string | null }>
 ): Promise<{ role: DriveRole; replacedDefaultRoleId: string | null }> {
   if (!validateDriveWidePermissions(input.driveWidePermissions)) {
     throw new Error('Invalid driveWidePermissions structure');
@@ -300,7 +322,7 @@ export async function createDriveRole(
 
   // POL-6: judged on the drive's state after the write (open-role-floor.ts). [D-OW-33] guardDriveAccess: while the
   // drive's org is lapsed the write may not give a role's holders more (nor move them to a wider default).
-  return guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
+  return writeRole(driveId, log, async (tx) => {
     // Read existing roles for the position computation; when creating as
     // default this doubles as the ordered drive-wide lock acquisition.
     const existingRoles = input.isDefault
@@ -332,7 +354,7 @@ export async function createDriveRole(
     }).returning();
 
     return { role: newRole as DriveRole, replacedDefaultRoleId: input.isDefault ? existingRoles.find((role) => role.isDefault)?.id ?? null : null };
-  }));
+  });
 }
 
 /**
@@ -356,8 +378,9 @@ export async function createDriveRole(
 export async function updateDriveRole(
   driveId: string,
   roleId: string,
-  input: UpdateRoleInput
-): Promise<{ role: DriveRole; previousRole: DriveRole; replacedDefaultRoleId: string | null; wasDefault: boolean }> {
+  input: UpdateRoleInput,
+  log?: RoleLog<UpdatedRole>
+): Promise<UpdatedRole> {
   if (input.driveWidePermissions !== undefined && !validateDriveWidePermissions(input.driveWidePermissions)) {
     throw new Error('Invalid driveWidePermissions structure');
   }
@@ -368,7 +391,7 @@ export async function updateDriveRole(
 
   // POL-6: judged on the drive's state after the write (open-role-floor.ts). [D-OW-33] guardDriveAccess: while the
   // drive's org is lapsed the write may not give a role's holders more (nor move them to a wider default).
-  return guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
+  return writeRole(driveId, log, async (tx) => {
     let existingRole: typeof driveRoles.$inferSelect | undefined;
     let replacedDefaultRoleId: string | null = null;
     if (input.isDefault) {
@@ -423,7 +446,7 @@ export async function updateDriveRole(
       replacedDefaultRoleId,
       wasDefault: existingRole.isDefault,
     };
-  }));
+  });
 }
 
 /**
@@ -433,7 +456,7 @@ export async function updateDriveRole(
 export async function deleteDriveRole(
   driveId: string,
   roleId: string,
-  { confirmed = false }: { confirmed?: boolean } = {}
+  { confirmed = false, log }: { confirmed?: boolean; log?: RoleLog<DriveRole> } = {}
 ): Promise<DriveRole> {
   // Verify role exists
   const existingRole = await db.query.driveRoles.findFirst({
@@ -449,14 +472,14 @@ export async function deleteDriveRole(
 
   // POL-6: deleting an Open org drive's default leaves its members on the plain MEMBER role, which is below an
   // edit floor; judged on the state after the delete.
-  const [deletedRole] = await guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
+  return writeRole(driveId, log, async (tx) => {
     if (!confirmed) await assertRoleUnused(tx, roleId);
-    return tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId))).returning();
-  }));
-  if (!deletedRole) {
-    throw new Error('Role not found');
-  }
-  return deletedRole as DriveRole;
+    const [deletedRole] = await tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId))).returning();
+    if (!deletedRole) {
+      throw new Error('Role not found');
+    }
+    return deletedRole as DriveRole;
+  });
 }
 
 /**

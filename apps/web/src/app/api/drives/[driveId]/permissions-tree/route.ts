@@ -16,6 +16,7 @@ interface PageNode {
   title: string;
   type: string;
   position: number;
+  isPrivate?: boolean;
   children: PageNode[];
   currentPermissions?: {
     canView: boolean;
@@ -62,6 +63,7 @@ export async function GET(
       parentId: pages.parentId,
       position: pages.position,
       isTrashed: pages.isTrashed,
+      isPrivate: pages.isPrivate,
     })
     .from(pages)
     .where(and(
@@ -95,6 +97,7 @@ export async function GET(
           title: page.title,
           type: page.type,
           position: page.position,
+          isPrivate: page.isPrivate,
           children: buildTree(page.id),
           currentPermissions: existingPermissions.get(page.id) || {
             canView: false,

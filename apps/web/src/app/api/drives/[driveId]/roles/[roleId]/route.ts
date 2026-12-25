@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log'
-import { checkDriveAccessForRoles, getRoleById, roleNotFoundMessage, updateDriveRole, deleteDriveRole, validateRolePermissions, validateRolePermissionsPatch, OpenRoleFloorError, RoleInUseError, type DriveRole } from '@pagespace/lib/services/drive-role-service';
+import { checkDriveAccessForRoles, getRoleById, roleNotFoundMessage, updateDriveRole, deleteDriveRole, validateRolePermissions, validateRolePermissionsPatch, OpenRoleFloorError, RoleInUseError, type UpdateRoleInput } from '@pagespace/lib/services/drive-role-service';
 import { ROLE_IN_USE_CODE } from '@pagespace/lib/permissions/role-holders-core';
-import { getActorInfo, logRoleActivity } from '@pagespace/lib/monitoring/activity-logger';
+import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
+import { logRoleDeleted, logRoleUpdated } from '@/services/api/log-role-change';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
@@ -123,7 +124,7 @@ export async function PATCH(
     // merges it against the role row it locks inside its transaction. Merging
     // here against the unlocked `existingRole` read above would reintroduce
     // the read-modify-write race the patch input exists to prevent.
-    const update = () => updateDriveRole(driveId, roleId, {
+    const input: UpdateRoleInput = {
       name,
       description,
       color,
@@ -131,8 +132,11 @@ export async function PATCH(
       permissions,
       ...(permissionsPatch !== undefined && { permissionsPatch }),
       ...(driveWidePermissions !== undefined && { driveWidePermissions }),
-    });
-    const { role: updatedRole, previousRole, replacedDefaultRoleId } = await (accessMayChange ? closingLostPages(driveId, update) : update());
+    };
+    const log = logRoleUpdated(userId, input, await getActorInfo(userId));
+    const update = () => updateDriveRole(driveId, roleId, input, log);
+    const updated = await (accessMayChange ? closingLostPages(driveId, update) : update());
+    const updatedRole = updated.role;
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -141,32 +145,6 @@ export async function PATCH(
     } catch (broadcastError) {
       console.error('Failed to broadcast role update event for drive', driveId, broadcastError);
     }
-
-    // Log activity for audit trail
-    const actorInfo = await getActorInfo(userId);
-    const pickSet = (role: DriveRole) => ({
-      ...(name !== undefined && { name: role.name }),
-      ...(description !== undefined && { description: role.description }),
-      ...(color !== undefined && { color: role.color }),
-      ...(isDefault !== undefined && { isDefault: role.isDefault }),
-    });
-    logRoleActivity(userId, 'update', {
-      roleId,
-      roleName: updatedRole.name,
-      driveId,
-      replacedDefaultRoleId,
-      // Only what this change set: undoing it writes these back
-      fields: pickSet(updatedRole),
-      previousFields: pickSet(previousRole),
-      ...((permissions !== undefined || permissionsPatch !== undefined) && {
-        permissions: updatedRole.permissions,
-        previousPermissions: previousRole.permissions,
-      }),
-      ...(driveWidePermissions !== undefined && {
-        driveWidePermissions: driveWidePermissions ?? null,
-        previousDriveWidePermissions: previousRole.driveWidePermissions ?? null,
-      }),
-    }, actorInfo);
 
     auditRequest(request, { eventType: 'authz.role.assigned', userId, resourceType: 'drive', resourceId: driveId, details: { roleId, operation: 'update' } });
 
@@ -220,7 +198,8 @@ export async function DELETE(
     }
 
     const confirmed = new URL(request.url).searchParams.get('confirmed') === 'true';
-    const deletedRole = await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId, { confirmed }));
+    const log = logRoleDeleted(userId, await getActorInfo(userId));
+    await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId, { confirmed, log }));
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -229,23 +208,6 @@ export async function DELETE(
     } catch (broadcastError) {
       console.error('Failed to broadcast role delete event for drive', driveId, broadcastError);
     }
-
-    // Log activity for audit trail
-    const actorInfo = await getActorInfo(userId);
-    logRoleActivity(userId, 'delete', {
-      roleId,
-      roleName: deletedRole.name,
-      driveId,
-      previousFields: {
-        name: deletedRole.name,
-        description: deletedRole.description,
-        color: deletedRole.color,
-        isDefault: deletedRole.isDefault,
-        position: deletedRole.position,
-      },
-      previousPermissions: deletedRole.permissions,
-      previousDriveWidePermissions: deletedRole.driveWidePermissions ?? null,
-    }, actorInfo);
 
     auditRequest(request, { eventType: 'authz.role.removed', userId, resourceType: 'drive', resourceId: driveId, details: { roleId } });
 
