@@ -43,6 +43,7 @@ const show = (overrides: Partial<PageTreeItemProps> = {}) => {
   const moves: [string, 'up' | 'down'][] = [];
   const props: PageTreeItemProps = {
     item,
+    driveId: 'drive-1',
     depth: 0,
     isActive: false,
     isOver: false,
@@ -150,6 +151,7 @@ const pageOf = (id: string, title: string, children: TreePage[] = []) =>
 
 const rowProps = (overrides: Partial<PageTreeItemProps>): PageTreeItemProps => ({
   item,
+  driveId: 'drive-1',
   depth: 0,
   isActive: false,
   isOver: false,
