@@ -1,0 +1,1 @@
+- **Imago's scheduled wakeups are one list.** Wakeups you ask Imago for show together and share one limit, whichever of your Imago chats they were made in.
