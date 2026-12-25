@@ -24,6 +24,7 @@ const bucket = vi.hoisted(() => {
     objects,
     afterRead: null as null | (() => Promise<void>),
     failPut: null as null | ((key: string) => boolean),
+    afterPut: null as null | (() => Promise<void>),
     /** The same bucket, as holds move sites within it. */
     store: {
       listKeys: async (prefix: string) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
@@ -55,6 +56,9 @@ vi.mock('../published-storage', async () => {
       if (bucket.failPut?.(keyOf(p.subdomain, p.path))) throw new Error('storage is down');
       await writable(keyOf(p.subdomain, p.path));
       bucket.objects.set(keyOf(p.subdomain, p.path), p.html);
+      const then = bucket.afterPut;
+      bucket.afterPut = null;
+      await then?.();
     },
     putPublishedSiteFile: async (p: { prefix: string; file: string; body: string }) => {
       await writable(`published/${p.prefix}/${p.file}`);
@@ -105,6 +109,7 @@ beforeEach(async () => {
   bucket.objects.clear();
   bucket.afterRead = null;
   bucket.failPut = null;
+  bucket.afterPut = null;
   const owner = (await factories.createUser()).id;
   created.userIds.push(owner);
   const tag = createId().slice(0, 10);
@@ -377,6 +382,72 @@ describe('publishing a page that is now in another drive', () => {
     expect(at(next, 'about')).toBeUndefined();
     expect(at(w.to, 'about')).toBeDefined();
     expect(await row(w.about)).toMatchObject({ driveId: other, artifactKey: `published/${w.to}/about/index.html` });
+  });
+
+  /** The page moved to another drive, its takedown having failed, with a custom domain on the drive it left. */
+  const moved = async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishLandingPageId: w.about });
+    await mirrorDriveToCustomHost(w.drive, hostname);
+    const other = (await factories.createDrive(w.owner, { publishSubdomain: w.to })).id;
+    created.driveIds.push(other);
+    await db.update(pages).set({ driveId: other }).where(eq(pages.id, w.about));
+    const actor = credentialActor(w.owner, null);
+    return { hostname, other, publish: (driveId: string, pageId = w.about) => publishCanvasPage({ pageId, driveId, actor, path: 'about' }) };
+  };
+
+  it('keeps the copies of a page published at the freed path meanwhile', async () => {
+    const { hostname, other, publish } = await moved();
+    const next = (await factories.createPage(w.drive, { title: 'Next', type: 'CANVAS', content: '<p>Next about</p>' })).id;
+    bucket.afterPut = async () => { await publish(w.drive, next); };
+    await publish(other);
+
+    expect([at(w.from, 'about'), at(hostname, 'about')]).toEqual([expect.stringContaining('Next about'), expect.stringContaining('Next about')]);
+    // The root still showed the page that left.
+    expect(at(hostname)).toBeUndefined();
+    expect(at(w.to, 'about')).toBeDefined();
+  });
+
+  it('keeps the root of a domain that has another landing page by now', async () => {
+    const { hostname, other, publish } = await moved();
+    bucket.afterPut = async () => {
+      await db.update(customDomains).set({ publishLandingPageId: w.home }).where(eq(customDomains.hostname, hostname));
+      await mirrorDriveToCustomHost(w.drive, hostname);
+    };
+    await publish(other);
+
+    expect(at(hostname)).toContain('Published home');
+    expect(at(hostname, 'about')).toBeUndefined();
+  });
+
+  it('keeps the page where it is when it goes back to the earlier drive', async () => {
+    const { hostname, other, publish } = await moved();
+    await publish(other);
+    await db.update(pages).set({ driveId: w.drive }).where(eq(pages.id, w.about));
+    await publish(w.drive);
+
+    expect([at(w.from, 'about'), at(hostname, 'about'), at(hostname)]).not.toContain(undefined);
+    expect(at(w.to, 'about')).toBeUndefined();
+    expect((await row(w.about)).driveId).toBe(w.drive);
+  });
+
+  it('takes the page out of the earlier drive\'s sitemap', async () => {
+    const { other, publish } = await moved();
+    expect(bucket.objects.get(`published/${w.from}/sitemap.xml`)).toContain('/about');
+    await publish(other);
+    expect(bucket.objects.get(`published/${w.from}/sitemap.xml`)).not.toContain('/about');
+  });
+
+  it('finishes when two pages change places', async () => {
+    const { other, publish } = await moved();
+    const back = (await factories.createPage(other, { title: 'Back', type: 'CANVAS', content: '<p>Back</p>' })).id;
+    const actor = credentialActor(w.owner, null);
+    await publishCanvasPage({ pageId: back, driveId: other, actor, path: 'back' });
+    await db.update(pages).set({ driveId: w.drive }).where(eq(pages.id, back));
+    await Promise.all([publish(other), publishCanvasPage({ pageId: back, driveId: w.drive, actor, path: 'back' })]);
+
+    expect([at(w.to, 'about'), at(w.from, 'back')]).not.toContain(undefined);
+    expect([at(w.from, 'about'), at(w.to, 'back')]).toEqual([undefined, undefined]);
   });
 });
 

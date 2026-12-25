@@ -1,1 +1,1 @@
-- A page you publish again after moving it to another drive stays on that drive's site when the earlier drive's address changes.
+- A page you publish again after moving it to another drive is served from that drive only. The earlier drive's sitemap no longer lists it, and changing that drive's address no longer brings it back.
