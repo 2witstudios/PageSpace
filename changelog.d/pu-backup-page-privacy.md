@@ -1,0 +1,1 @@
+- **Restoring a drive backup keeps private pages private.** If an older backup doesn't say whether a page was private, a page the restore brings back is private until you open it up.
