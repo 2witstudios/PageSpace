@@ -1,2 +1,2 @@
 - **A published site keeps what you published when its address changes.** Changing the subdomain or main domain updates the links; later edits stay unpublished until you publish them.
-- **A custom 404 page changes when you publish it or choose it again,** and includes the files that you can open.
+- **A custom 404 page changes when you update or publish it,** and includes the files that you can open.

@@ -72,6 +72,18 @@ export function CanvasHomePageSettingsSection({ pageId }: CanvasHomePageSettings
     }
   };
 
+  /** Choosing the page again puts its current content on the site. */
+  const handleNotFoundUpdate = async () => {
+    if (!driveId) return;
+    const toastId = toast.loading('Updating 404 page…');
+    try {
+      await patch(`/api/drives/${driveId}`, { notFoundPageId: pageId });
+      toast.success('404 page updated.', { id: toastId });
+    } catch {
+      toast.error('Error updating 404 page.', { id: toastId });
+    }
+  };
+
   if (!drive) {
     return <p className="text-sm text-muted-foreground">Loading…</p>;
   }
@@ -106,13 +118,20 @@ export function CanvasHomePageSettingsSection({ pageId }: CanvasHomePageSettings
           <div className="min-w-0">
             <div className="font-medium text-sm">404 page</div>
             <p className="text-xs text-muted-foreground">
-              {isNotFoundPage ? 'Shown for any unknown URL on this drive\'s published site. Edits go live when you publish this page.' : 'Falls back to the generic branded 404 page.'}
+              {isNotFoundPage ? 'Shown for any unknown URL on this drive\'s published site. Edits go live when you update it here or publish this page.' : 'Falls back to the generic branded 404 page.'}
             </p>
           </div>
         </div>
-        <Button variant={isNotFoundPage ? 'outline' : 'default'} size="sm" onClick={handleNotFoundToggle}>
-          {isNotFoundPage ? 'Remove' : 'Set as 404 page'}
-        </Button>
+        <div className="flex flex-shrink-0 items-center gap-2">
+          {isNotFoundPage && (
+            <Button size="sm" onClick={handleNotFoundUpdate} aria-label="Update 404 page">
+              Update
+            </Button>
+          )}
+          <Button variant={isNotFoundPage ? 'outline' : 'default'} size="sm" onClick={handleNotFoundToggle}>
+            {isNotFoundPage ? 'Remove' : 'Set as 404 page'}
+          </Button>
+        </div>
       </div>
     </div>
   );
