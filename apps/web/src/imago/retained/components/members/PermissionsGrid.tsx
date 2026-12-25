@@ -35,6 +35,8 @@ interface PermissionsGridProps {
   /** For a page with settings of its own: the text of the control that removes them, which calls `onUnlist`. */
   unlistLabel?: (page: PageNode) => string | null;
   onUnlist?: (pageId: string) => void;
+  /** What "Apply to children" does with each page below `parentId`. Without it, the same as ticking the page. */
+  onApply?: (pageId: string, perms: { canView: boolean; canEdit: boolean; canShare: boolean }, parentId: string) => void;
   /** What "Clear" does with a page. Without it, nothing is ticked for the page any more. */
   onClear?: (pageId: string) => void;
   /** Told the page tree once it loads, so a caller can name the pages it changed. */
@@ -51,7 +53,7 @@ export interface PermissionsGridRef {
 }
 
 export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridProps>(function PermissionsGrid(
-  { driveId, userId, permissions, onChange, readOnlyDriveRoot = false, unlistedNote, unlistLabel, onUnlist, onClear, onTreeLoaded },
+  { driveId, userId, permissions, onChange, readOnlyDriveRoot = false, unlistedNote, unlistLabel, onUnlist, onApply, onClear, onTreeLoaded },
   ref
 ) {
   const [pages, setPages] = useState<PageNode[]>([]);
@@ -172,7 +174,8 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
   const applyToChildren = (pageId: string, perms: { canView: boolean; canEdit: boolean; canShare: boolean }) => {
     const applyRecursively = (nodes: PageNode[]) => {
       nodes.forEach(node => {
-        onChange(node.id, { ...perms });
+        if (onApply) onApply(node.id, { ...perms }, pageId);
+        else onChange(node.id, { ...perms });
         if (node.children && node.children.length > 0) {
           applyRecursively(node.children);
         }
