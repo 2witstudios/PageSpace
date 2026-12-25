@@ -1,6 +1,6 @@
 # Universal Commands — UX Specification (Phase 0)
 
-> The `(classic)` files named here were deleted in IMX-4.3. Their screens are in `apps/web/src/imago/retained/app/`.
+> The `(classic)` files named here were deleted in IMX-4.3. Their screens are in `apps/web/src/components/screens/`.
 
 **Status:** Locked behavior contract. Every UI phase (picker, settings, transcripts, execution) builds against this document; acceptance criteria below become test specs.
 

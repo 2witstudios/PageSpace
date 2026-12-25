@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
-import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
+import { useCalendarFilterStore } from '@/stores/useCalendarFilterStore';
 import { getUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 import { CalendarPane, syncedLabel } from './calendar-pane';

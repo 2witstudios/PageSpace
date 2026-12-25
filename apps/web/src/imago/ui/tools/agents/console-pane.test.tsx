@@ -9,8 +9,8 @@ import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({
   RetainedSurface: ({ children }: { children: ReactNode }) => <div data-retained="">{children}</div>,
 }));
-vi.mock('@/imago/retained/components/layout/left-sidebar/AgentsSidebar', async () => {
-  const { useAgentSurfaceStore: store } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
+vi.mock('@/components/layout/left-sidebar/AgentsSidebar', async () => {
+  const { useAgentSurfaceStore: store } = await import('@/stores/agents/useAgentSurfaceStore');
   return {
     default: () => (
       <div data-agents-sidebar="">
@@ -22,7 +22,7 @@ vi.mock('@/imago/retained/components/layout/left-sidebar/AgentsSidebar', async (
   };
 });
 
-vi.mock('@/imago/retained/components/agents/AgentsPastConversationsList', () => ({
+vi.mock('@/components/agents/AgentsPastConversationsList', () => ({
   default: ({ driveId }: { driveId?: string }) => <div data-past={driveId ?? 'all'} />,
 }));
 const address = vi.hoisted(() => ({ search: '' }));
@@ -32,7 +32,7 @@ vi.mock('@/imago/routing/navigation', async (original) => ({
 }));
 
 const { ConsolePane } = await import('./console-pane');
-const { useAgentSurfaceStore } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
+const { useAgentSurfaceStore } = await import('@/stores/agents/useAgentSurfaceStore');
 const { getUiState } = await import('../../store/store');
 const { dispatch, transactions } = await import('../../store/transactions');
 

@@ -1,5 +1,5 @@
 import { getViewer } from '@/imago/lib/auth/get-viewer';
-import { OwnedAgentsPanel } from '@/imago/retained/components/settings/agents/OwnedAgentsPanel';
+import { OwnedAgentsPanel } from '@/components/settings/agents/OwnedAgentsPanel';
 import { SettingsScreen } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 /** The AI agents with their own PageSpace account that the viewer claimed (ADR 0008). Not the Agents console. */

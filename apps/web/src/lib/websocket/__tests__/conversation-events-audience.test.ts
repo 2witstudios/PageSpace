@@ -503,8 +503,8 @@ describe('broadcast emit-site registry (repo-wide source scan)', () => {
 describe('every conversation event a client can receive is subscribed', () => {
   const WEB_SRC = path.resolve(__dirname, '../../..');
   const LISTENER_FILES = [
-    'imago/retained/hooks/useConversationSubscription.ts',
-    'imago/retained/lib/realtime/session-directory-listener.ts',
+    'hooks/useConversationSubscription.ts',
+    'lib/realtime/session-directory-listener.ts',
   ];
 
   const subscribedNames = (): Set<string> => {

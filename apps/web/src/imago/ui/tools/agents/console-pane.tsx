@@ -4,12 +4,12 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { renderToolPane, type ToolPaneProps } from '../../frame/tool-pane/tool-pane.render';
 import { uncoverStage } from '@/imago/retained-adapters/open-in-imago-chat';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
-import AgentsPastConversationsList from '@/imago/retained/components/agents/AgentsPastConversationsList';
-import AgentsSidebar from '@/imago/retained/components/layout/left-sidebar/AgentsSidebar';
-import { ALL_DRIVES } from '@/imago/retained/lib/dashboard/focus';
+import AgentsPastConversationsList from '@/components/agents/AgentsPastConversationsList';
+import AgentsSidebar from '@/components/layout/left-sidebar/AgentsSidebar';
+import { ALL_DRIVES } from '@/lib/dashboard/focus';
 import { parseAgentSelection } from '@/lib/agents/agent-selection';
 import { useSearchParams } from '@/imago/routing/navigation';
-import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
+import { useAgentSurfaceStore } from '@/stores/agents/useAgentSurfaceStore';
 import { dispatch, transactions } from '../../store/transactions';
 
 /** On a phone the Console's screen and the drawer over it each show the pane, on one shared store. */

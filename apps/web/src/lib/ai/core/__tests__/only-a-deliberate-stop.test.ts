@@ -197,7 +197,7 @@ describe('only a deliberate stop should stop it', () => {
   });
 
   it('useStopStream routes to that path and nowhere else', () => {
-    const raw = readFileSync(join(WEB_SRC, 'imago/retained/hooks/useStopStream.ts'), 'utf8');
+    const raw = readFileSync(join(WEB_SRC, 'hooks/useStopStream.ts'), 'utf8');
     // Comment-stripped, because the file explains AT LENGTH what `rawStop` was and why it is
     // gone — and an explanation of a deleted mechanism is exactly what we want to keep.
     const source = raw

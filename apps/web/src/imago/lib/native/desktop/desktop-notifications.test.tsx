@@ -17,8 +17,8 @@ const spies = vi.hoisted(() => ({
 const dismissed = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { dismiss: dismissed } }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: spies.push }) }));
-vi.mock('@/imago/retained/hooks/useToastPreferences', () => ({ useToastPreferences: () => spies.preference }));
-vi.mock('@/imago/retained/stores/useNotificationStore', () => {
+vi.mock('@/hooks/useToastPreferences', () => ({ useToastPreferences: () => spies.preference }));
+vi.mock('@/stores/useNotificationStore', () => {
   const state = () => ({ handleNotificationRead: spies.read, notifications: spies.stored });
   return { useNotificationStore: Object.assign((select: (value: ReturnType<typeof state>) => unknown) => select(state()), { getState: state }) };
 });

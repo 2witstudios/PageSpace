@@ -91,7 +91,7 @@
       "status": "proven",
       "evidence": [
         {
-          "file": "apps/web/src/imago/retained/lib/realtime/__tests__/session-directory-listener.test.ts",
+          "file": "apps/web/src/lib/realtime/__tests__/session-directory-listener.test.ts",
           "name": "should re-read the session listings — the payload no longer says which one to patch",
           "suite": "web-unit"
         },
@@ -155,12 +155,12 @@
       "status": "proven",
       "evidence": [
         {
-          "file": "apps/web/src/imago/retained/lib/realtime/__tests__/conversation-convergence.property.test.ts",
+          "file": "apps/web/src/lib/realtime/__tests__/conversation-convergence.property.test.ts",
           "name": "given any adversarial delivery schedule, should equal DB truth after the watermark check",
           "suite": "web-unit"
         },
         {
-          "file": "apps/web/src/imago/retained/lib/realtime/__tests__/conversation-convergence.property.test.ts",
+          "file": "apps/web/src/lib/realtime/__tests__/conversation-convergence.property.test.ts",
           "name": "given a duplicated delivery of every event, should be indistinguishable from delivering each once",
           "suite": "web-unit"
         },
@@ -175,7 +175,7 @@
           "suite": "web-unit"
         },
         {
-          "file": "apps/web/src/imago/retained/stores/conversationMessages/__tests__/outOfOrderReplayConvergence.test.ts",
+          "file": "apps/web/src/stores/conversationMessages/__tests__/outOfOrderReplayConvergence.test.ts",
           "name": "given update@3 delivered before update@2, with the rev-2 event landing while the gap-heal GET is in flight, should converge on rev 3 with the rev-3 content",
           "suite": "web-unit"
         }

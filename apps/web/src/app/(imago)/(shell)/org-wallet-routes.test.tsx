@@ -10,9 +10,9 @@ describe('organization and wallet native destinations', () => {
 
 const getViewer = vi.hoisted(() => vi.fn());
 vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer }));
-vi.mock('@/imago/retained/app/settings/usage/wallets/page', () => ({ default: () => null }));
-vi.mock('@/imago/retained/app/dashboard/[driveId]/settings/wallet/page', () => ({ default: () => null }));
-vi.mock('@/imago/retained/components/orgs/AccountOrganizationsSection', () => ({ AccountOrganizationsSection: () => null }));
+vi.mock('@/components/screens/settings/usage/wallets/page', () => ({ default: () => null }));
+vi.mock('@/components/screens/dashboard/[driveId]/settings/wallet/page', () => ({ default: () => null }));
+vi.mock('@/components/orgs/AccountOrganizationsSection', () => ({ AccountOrganizationsSection: () => null }));
 const entrypoints = [
   () => import('./account/wallets/page'),
   () => import('./account/organizations/page'),

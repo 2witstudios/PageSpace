@@ -76,11 +76,11 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     DELETE: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('account-scoped revoke on the caller\u2019s own machine') },
     loadForOwner: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('only the machine owner answers a frozen request on it') },
   },
-  'apps/web/src/imago/retained/components/settings/EnvironmentEditor.tsx': {
+  'apps/web/src/components/settings/EnvironmentEditor.tsx': {
     EnvironmentEditor: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: shows the owner-only machine settings; routes re-check') },
     ownerDisplayName: { ownerCompares: 2, reason: LOCAL_MACHINE_OWNER('display: names the machine owner from the member list') },
   },
-  'apps/web/src/imago/retained/components/settings/EnvironmentsManager.tsx': {
+  'apps/web/src/components/settings/EnvironmentsManager.tsx': {
     EnvironmentsManager: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('client display: marks the viewer\u2019s own machines') },
   },
   'apps/web/src/app/api/internal/env-bridge/pty/open/route.ts': {
@@ -103,13 +103,13 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     setLocalEnvAgentExceptions: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('owner-only per-agent exceptions ([D-6], LEN-13)') },
   },
   // Retained Imago surfaces keep the same API authorization boundaries as their web counterparts.
-  'apps/web/src/imago/retained/app/dashboard/[driveId]/members/[userId]/page.tsx': {
+  'apps/web/src/components/screens/dashboard/[driveId]/members/[userId]/page.tsx': {
     MemberSettingsPage: { ownerCompares: 1, reason: "client display hides role controls on the lead's own member row; member routes re-check authority" },
   },
-  'apps/web/src/imago/retained/components/shared/PageWebhooksDialog.tsx': {
+  'apps/web/src/components/shared/PageWebhooksDialog.tsx': {
     PageWebhooksDialogImpl: { ownerCompares: 2, reason: NOT_A_DRIVE('revealed.ownerId binds a revealed webhook secret to its account') },
   },
-  'apps/web/src/imago/retained/hooks/usePermissions.ts': {
+  'apps/web/src/hooks/usePermissions.ts': {
     usePermissions: { ownerCompares: 1, reason: 'client isOwner display flag; permissions and writes are independently enforced by API routes' },
   },
   'apps/web/src/imago/ui/settings/account-trash/account-trash-model.ts': {

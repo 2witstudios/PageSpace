@@ -31,10 +31,10 @@ vi.mock('@/imago/retained-adapters/retained-provider', async () => {
   const { createElement } = await import('react');
   return { RetainedSurface: ({ children }: { readonly children: unknown }) => createElement('div', null, children as never) };
 });
-vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({ RenameDialog: () => null }));
-vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', () => ({ DeletePageDialog: () => null }));
-vi.mock('@/imago/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
-vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
+vi.mock('@/components/dialogs/RenameDialog', () => ({ RenameDialog: () => null }));
+vi.mock('@/components/dialogs/DeletePageDialog', () => ({ DeletePageDialog: () => null }));
+vi.mock('@/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
+vi.mock('@/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
 const uploads = vi.hoisted(() => ({ sent: [] as string[] }));
 vi.mock('@/lib/upload/orchestrator', () => ({
   uploadFileToS3: async (file: File) => {

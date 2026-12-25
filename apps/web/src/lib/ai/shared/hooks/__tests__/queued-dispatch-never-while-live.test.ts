@@ -25,7 +25,7 @@ import { join, relative } from 'node:path';
 
 const WEB_SRC = join(import.meta.dirname, '../../../../..');
 
-const DRAIN_HOOKS = ['imago/retained/lib/ai/shared/hooks/useQueuedSends.ts'];
+const DRAIN_HOOKS = ['lib/ai/shared/hooks/useQueuedSends.ts'];
 
 const isComment = (line: string): boolean =>
   line.startsWith('//') || line.startsWith('*') || line.startsWith('/*');
@@ -83,12 +83,12 @@ describe('queued dispatch never while live', () => {
   it('shiftQueuedSend has no callers outside the store, the facade, and the end-event drain', () => {
     const ALLOWED = new Set([
       'stores/conversationMessages/applyQueuedSends.ts',
-      'imago/retained/stores/conversationMessages/__tests__/queuedSends.test.ts',
-      'imago/retained/lib/ai/shared/hooks/__tests__/useQueuedSends.test.tsx',
+      'stores/conversationMessages/__tests__/queuedSends.test.ts',
+      'lib/ai/shared/hooks/__tests__/useQueuedSends.test.tsx',
       'lib/ai/shared/hooks/__tests__/queued-dispatch-never-while-live.test.ts',
-      'imago/retained/stores/useConversationMessagesStore.ts',
-      'imago/retained/hooks/conversationMessagesActions.ts',
-      'imago/retained/lib/ai/shared/hooks/useQueuedSends.ts',
+      'stores/useConversationMessagesStore.ts',
+      'hooks/conversationMessagesActions.ts',
+      'lib/ai/shared/hooks/useQueuedSends.ts',
     ]);
 
     const offenders: string[] = [];

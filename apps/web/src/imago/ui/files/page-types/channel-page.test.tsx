@@ -20,7 +20,7 @@ vi.mock('next/dynamic', async () => {
   };
 });
 
-vi.mock('@/imago/retained/components/shared/PageWebhooksDialog', async () => {
+vi.mock('@/components/shared/PageWebhooksDialog', async () => {
   const { createElement: h } = await import('react');
   return {
     useCanManagePageWebhooks: () => access.webhooks,

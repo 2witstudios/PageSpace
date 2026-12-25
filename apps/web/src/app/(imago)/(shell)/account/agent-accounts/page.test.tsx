@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
-import RetainedPage from '@/imago/retained/app/settings/agent-accounts/page';
+import RetainedPage from '@/components/screens/settings/agent-accounts/page';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
 import Page from './page';
 
 vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer: vi.fn() }));
-vi.mock('@/imago/retained/app/settings/agent-accounts/page', () => ({ default: function AgentAccountsSettings() { return null; } }));
+vi.mock('@/components/screens/settings/agent-accounts/page', () => ({ default: function AgentAccountsSettings() { return null; } }));
 
 beforeEach(() => vi.resetAllMocks());
 

@@ -9,7 +9,7 @@ import { fakeWeb } from '../../test-support/fake-web';
 type FakeDrive = { id: string; isOwned: boolean; role: string };
 const drives = vi.hoisted(() => ({ answer: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: drives.answer }));
-vi.mock('@/imago/retained/components/settings/EnvironmentsManager', () => ({
+vi.mock('@/components/settings/EnvironmentsManager', () => ({
   EnvironmentsManager: ({ driveId, canAdminister }: { driveId: string; canAdminister: boolean }) => (
     <p>{`environments of ${driveId}, administer ${canAdminister}`}</p>
   ),

@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
+import { getEffectiveBinding } from '@/stores/useHotkeyStore';
 
 /** Presses Find in Page (⌘F on a Mac, Ctrl-F elsewhere) and says whether the page took the key from the browser. */
 export const pressFind = (target: EventTarget = document.body): boolean => {

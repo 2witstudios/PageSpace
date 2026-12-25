@@ -13,7 +13,6 @@ same-origin E2E proxy with realtime, mock OpenRouter and mock S3. Imago was
 enabled only in that test runtime. Native wrappers and owner Android files were
 untouched. Runtime credentials are not included in this record.
 
-`reuse-source-manifest.json` records the classic source closure and master base;
 `reuse-inventory.md` maps features to native routes and maintained boundaries.
 `evidence/*.png` are interim local captures, not exact-final-SHA visual approval.
 CI uploaded fresh reuse screenshots as `imago-reuse-evidence` until the Imago C v3 redesign removed the per-screen and visual specs; their user stories returned in the rebuilt `36-imago-reuse.spec.ts`, which the Test Suite workflow runs (each shard uploads its report and traces as `playwright-report-<shard>`).

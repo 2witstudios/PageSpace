@@ -23,10 +23,6 @@ const SURFACES = [
   'app/(standalone)/s',
   'app/(standalone)/unsubscribe',
   'app/(standalone)/unsubscribe-success',
-  // Imago's copies of the above. It has no signed-out page of its own.
-  'imago/retained/components/auth',
-  'imago/retained/components/agent-auth',
-  'imago/retained/components/account',
 ];
 
 function sources(dir: string): string[] {

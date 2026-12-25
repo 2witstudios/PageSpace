@@ -4,8 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '../../test-support/dom';
-import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
-import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
+import { useNotificationStore } from '@/stores/useNotificationStore';
+import type { StoredNotification } from '@/lib/notifications/notification-groups';
 import { NotificationBell } from './notification-bell';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());

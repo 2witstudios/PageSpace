@@ -25,27 +25,27 @@ import type { PageTypeProps } from './shared';
 const mount = (node: ReactNode) => mountBare(<RealtimeProvider client={fakeRealtime().client}>{node}</RealtimeProvider>);
 
 const sendTurn = vi.hoisted(() => vi.fn(async (_id: string, _text: string, _files?: FileUIPart[]) => true));
-vi.mock('@/imago/retained/components/agents/chat/useAgentSessionChat', () => ({
+vi.mock('@/components/agents/chat/useAgentSessionChat', () => ({
   useAgentSessionChat: ({ conversationId }: { conversationId: string }) => ({
     messages: [], remoteStreams: [], messagesLoadStatus: 'loaded',
     handleSend: (text: string, files?: FileUIPart[]) => sendTurn(conversationId, text, files),
   }),
 }));
-vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
+vi.mock('@/components/layout/right-sidebar/ai-assistant/SidebarChatTab', () => ({
   SidebarMessagesContent: () => null,
 }));
-vi.mock('@/imago/retained/components/ai/shared/chat', () => ({ UndoAiChangesDialog: () => null }));
-vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => null }));
+vi.mock('@/components/ai/shared/chat', () => ({ UndoAiChangesDialog: () => null }));
+vi.mock('@/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => null }));
 vi.mock('@/imago/retained-adapters/running-call', () => ({ CallBarInChat: () => null }));
-vi.mock('@/imago/retained/components/agents/chat/ImagoVoiceCallToggle', () => ({ ImagoVoiceCallToggle: () => null }));
-vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => null }));
+vi.mock('@/components/agents/chat/ImagoVoiceCallToggle', () => ({ ImagoVoiceCallToggle: () => null }));
+vi.mock('@/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => null }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/imago/retained-adapters/agent-settings', () => ({ AgentSettings: () => null }));
 vi.mock('@/imago/ui/chat/chips-row/chips-row', () => ({ ChipsRow: () => null }));
 vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: async () => Response.json({}),
 }));
-vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
 vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
 vi.mock('@/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: { options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'w-d1' } }, isPending: false }),

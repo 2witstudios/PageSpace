@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '@/imago/retained/test/setup';
+import '@/test/imago-setup';
 import { useEffect, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';

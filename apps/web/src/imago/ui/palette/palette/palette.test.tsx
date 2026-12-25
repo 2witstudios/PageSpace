@@ -10,7 +10,7 @@ import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { click, mount, press, typeInto, unmountAll } from '../../test-support/dom';
 import { fakeWeb, type FakeRoute } from '../../test-support/fake-web';
-import { useHotkeyStore } from '@/imago/retained/stores/useHotkeyStore';
+import { useHotkeyStore } from '@/stores/useHotkeyStore';
 
 /** What the palette asked the server for its search; Imago's id, read for its orb, is not part of it. */
 const searches = (web: ReturnType<typeof fakeWeb>): string[] =>

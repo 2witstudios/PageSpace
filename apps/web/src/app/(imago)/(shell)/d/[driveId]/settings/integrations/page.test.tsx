@@ -6,7 +6,7 @@ const spies = vi.hoisted(() => ({ isOnPrem: vi.fn(), getViewer: vi.fn() }));
 
 vi.mock('@pagespace/lib/deployment-mode', () => ({ isOnPrem: spies.isOnPrem }));
 vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer: spies.getViewer }));
-vi.mock('@/imago/retained/app/dashboard/[driveId]/settings/integrations/page', () => ({
+vi.mock('@/components/screens/dashboard/[driveId]/settings/integrations/page', () => ({
   default: () => <p>integrations screen</p>,
 }));
 

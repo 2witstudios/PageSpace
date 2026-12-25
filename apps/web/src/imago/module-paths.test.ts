@@ -3,12 +3,16 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Every module path named under `src/imago` must lead to a file. The type check catches an import of
+ * Every module path named under these folders must lead to a file. The type check catches an import of
  * a missing module, but a `vi.mock` path is only a string: once its file is deleted, the mock
- * silently replaces nothing. That happens easily while retained copies are folded into the originals.
+ * silently replaces nothing.
  */
 const IMAGO = import.meta.dirname;
 const SRC = resolve(IMAGO, '..');
+/** Imago, and the shared folders its features live in. */
+const FOLDERS = ['imago', 'components', 'contexts', 'hooks', 'lib', 'services', 'stores', 'test'].map((folder) => join(SRC, folder));
+/** Its probe strings name modules that do not exist. */
+const PROBES = [import.meta.filename, join(SRC, 'lib/imago/__tests__/old-addresses.guard.test.ts')];
 const SUFFIXES = ['', '.ts', '.tsx', '.js', '.mjs', '.d.ts', '/index.ts', '/index.tsx'];
 
 const NAMED_MODULE =
@@ -19,10 +23,12 @@ const namedModules = (source: string): string[] => [...source.matchAll(NAMED_MOD
 function leadsToFile(specifier: string, fromDir: string): boolean {
   const path = specifier.split('?')[0];
   const target = path.startsWith('@/') ? join(SRC, path.slice(2)) : resolve(fromDir, path);
+  // The CLI's own spelling: a `.js` path that names a `.ts` file.
+  if (target.endsWith('.js') && existsSync(`${target.slice(0, -3)}.ts`)) return true;
   return SUFFIXES.some((suffix) => existsSync(target + suffix) && statSync(target + suffix).isFile());
 }
 
-describe('module paths under src/imago', () => {
+describe('module paths under src', () => {
   it('reads the paths out of imports and mocks', () => {
     const source = [
       "import { a } from '@/a';",
@@ -39,17 +45,16 @@ describe('module paths under src/imago', () => {
   it('tells a missing file from one that exists', () => {
     expect(leadsToFile('@/imago/app-config.test', IMAGO)).toBe(true);
     expect(leadsToFile('./app-config.test', IMAGO)).toBe(true);
-    expect(leadsToFile('@/imago/retained/no-such-module', IMAGO)).toBe(false);
+    expect(leadsToFile('@/imago/no-such-module', IMAGO)).toBe(false);
   });
 
   it('all lead to a file', () => {
-    const missing = readdirSync(IMAGO, { recursive: true, encoding: 'utf8' })
-      .filter((file) => /\.tsx?$/.test(file) && file !== relative(IMAGO, import.meta.filename))
-      .flatMap((file) => {
-        const path = join(IMAGO, file);
+    const missing = FOLDERS.flatMap((folder) => readdirSync(folder, { recursive: true, encoding: 'utf8' }).map((file) => join(folder, file)))
+      .filter((path) => /\.tsx?$/.test(path) && !PROBES.includes(path))
+      .flatMap((path) => {
         return namedModules(readFileSync(path, 'utf8'))
           .filter((specifier) => !leadsToFile(specifier, dirname(path)))
-          .map((specifier) => `${file}: ${specifier}`);
+          .map((specifier) => `${relative(SRC, path)}: ${specifier}`);
       });
     expect(missing).toEqual([]);
   });

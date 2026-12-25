@@ -18,24 +18,24 @@ vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ push: (path: string) => navigation.pushed.push(path), replace: (path: string) => navigation.replaced.push(path) }),
 }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
-vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
-vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
+vi.mock('@/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
+vi.mock('@/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
 vi.mock('@/imago/retained-adapters/running-call', () => ({ CallBarElsewhere: () => null }));
 vi.mock('@/imago/ui/components/theme-switcher/theme-switcher', () => ({ ThemeSwitcher: () => null }));
 vi.mock('@/imago/ui/components/text-size-switcher/text-size-switcher', () => ({ TextSizeSwitcher: () => null }));
-vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({ default: () => null }));
+vi.mock('@/components/layout/navbar/DriveSwitcherDialog', () => ({ default: () => null }));
 // The drive list the panes read: both drives, page creation allowed.
 vi.mock('@/hooks/useDrive', () => {
   const state = { drives: [{ id: 'home-1', name: 'Home' }, { id: 'drive-1', name: 'Alpha' }], fetchDrives: async () => {} };
   return { useDriveStore: <T,>(selector: (value: typeof state) => T): T => selector(state) };
 });
 // Classic's page tree: one row linking into the drive it was given.
-vi.mock('@/imago/retained/components/layout/left-sidebar/page-tree/PageTree', () => ({
+vi.mock('@/components/layout/left-sidebar/page-tree/PageTree', () => ({
   default: ({ driveId }: { driveId: string }) => h('a', { href: `/${driveId}/files/tree-page`, 'data-tree': driveId }, 'Tree page'),
 }));
 // Classic's agents sidebar: a session row that selects through the agent surface store, as its rows do.
-vi.mock('@/imago/retained/components/layout/left-sidebar/AgentsSidebar', async () => {
-  const { useAgentSurfaceStore } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
+vi.mock('@/components/layout/left-sidebar/AgentsSidebar', async () => {
+  const { useAgentSurfaceStore } = await import('@/stores/agents/useAgentSurfaceStore');
   return { default: () => h('button', { type: 'button', 'aria-label': 'Session s1', onClick: () => useAgentSurfaceStore.getState().selectSession('s1') }) };
 });
 vi.mock('@/imago/ui/chat/chat-pane/chat-pane', () => ({ ChatPane: ({ leading }: { leading?: ReactNode }) => h('aside', { 'aria-label': 'Imago' }, leading) }));
@@ -49,7 +49,7 @@ vi.mock('@/imago/ui/frame/phone/phone-ask', async () => {
 });
 
 const { Shell } = await import('./shell');
-const { useAgentSurfaceStore } = await import('@/imago/retained/stores/agents/useAgentSurfaceStore');
+const { useAgentSurfaceStore } = await import('@/stores/agents/useAgentSurfaceStore');
 
 let root: Root | null = null;
 let container: HTMLElement;

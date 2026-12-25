@@ -2,9 +2,9 @@
 
 import { toast } from 'sonner';
 import { useSocketEvent } from '@/imago/realtime/realtime-provider';
-import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
+import { useToastPreferences } from '@/hooks/useToastPreferences';
 import { isDesktopPlatform } from '@/lib/desktop-auth';
-import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
+import type { StoredNotification } from '@/lib/notifications/notification-groups';
 import { isToastEligible } from '@/lib/notifications/toast-eligible-types';
 import { useOpenNotification } from '@/imago/lib/notifications/open-notification';
 

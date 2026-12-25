@@ -38,15 +38,13 @@ css = css.replace('@import "tailwindcss";', '@import "tailwindcss" source(none);
 // @source paths relative to the stylesheet itself, so the committed source CSS names no machine's
 // checkout: Tailwind and the lint's better-tailwindcss both resolve them against this file.
 const fromSource = (dir) => path.relative(path.dirname(source), path.join(appRoot, dir)).split(path.sep).join('/') || '.';
-css += `\n@source "${fromSource('src/imago/retained')}";\n@source "${fromSource('src/imago/retained-adapters')}";\n`;
+css += `\n@source "${fromSource('src/imago/retained-adapters')}";\n`;
 // Tests are not the product: a class named only in a test (`m-500` from a fixture id) must not
 // ship in the stylesheet.
-for (const dir of ['src/imago/retained', 'src/imago/retained-adapters']) {
-  css += `@source not "${fromSource(dir)}/**/__tests__/**";\n@source not "${fromSource(dir)}/**/*.test.*";\n`;
-}
-// A retained copy that matched its original is gone, and Imago renders the original (IMX-3). Its
-// classes still have to be in this sheet, so every original Imago's code reaches is scanned too:
-// found by following imports, so no fold can leave a control unstyled.
+const adapters = fromSource('src/imago/retained-adapters');
+css += `@source not "${adapters}/**/__tests__/**";\n@source not "${adapters}/**/*.test.*";\n`;
+// The features themselves live in src/components and beside it. Every file there that Imago's code
+// reaches is scanned, found by following imports, so no control is left unstyled.
 const srcRoot = path.join(appRoot, 'src');
 const imagoRoots = [path.join(srcRoot, 'imago'), path.join(srcRoot, 'app/(imago)')];
 const isTest = (file) => /\.test\.|[\\/]__tests__[\\/]/.test(file);

@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from '@/imago/routing/navigation';
 import { useSWRConfig } from 'swr';
 import { useCapacitor } from '@/hooks/useCapacitor';
-import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
+import { useNotificationStore } from '@/stores/useNotificationStore';
 import { NOTIFICATION_COUNT } from '@/imago/ui/frame/rail/notification-count';
 import { openDestination } from './open-destination';
 import { resolvePushDestination } from './push-destination';

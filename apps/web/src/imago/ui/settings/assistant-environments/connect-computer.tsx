@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { desktopPairingUnavailable, LOCAL_ENV_CLI_SETUP } from '@pagespace/lib/env-bridge/desktop-pairing-client';
 import type { Drive } from '@pagespace/lib/types';
 import { fetchJSON } from '@/lib/auth/auth-fetch';
-import { computerSetupUrl } from '@/imago/retained/lib/open-computer-setup';
+import { computerSetupUrl } from '@/lib/open-computer-setup';
 import { Button } from '@/components/ui/button';
 
 export function ConnectComputer({ homeDriveId }: { homeDriveId: string }) {

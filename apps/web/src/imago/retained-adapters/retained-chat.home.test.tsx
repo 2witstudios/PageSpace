@@ -20,20 +20,20 @@ const home = vi.hoisted(() => ({
   } as ComposedLine,
 }));
 
-vi.mock('@/imago/retained/hooks/useHomeSignals', () => ({ useHomeSignals: () => ({ line: home.line, isLoading: false }) }));
-vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
+vi.mock('@/hooks/useHomeSignals', () => ({ useHomeSignals: () => ({ line: home.line, isLoading: false }) }));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
 // JOURNEYS-2's first-send readiness reads the drive's spend preview; the shell fixtures test
 // the home chrome, so hand them the resolved preview (the normal state).
 vi.mock('@/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: null, isPending: false, error: null, isLoading: false, choose: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined) }),
   useDriveSpend: () => ({ spend: { driveId: 'd1', options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'w-d1' } }, isPending: false, error: null, isLoading: false, refresh: vi.fn(async () => undefined) }),
 }));
-vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => <div data-empty-messages="" /> }));
+vi.mock('@/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => <div data-empty-messages="" /> }));
 vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('./chat-attachments', () => ({ useChatAttachments: () => ({ attachments: [], getFilesForSend: () => [], addFiles: vi.fn(), removeFile: vi.fn() }) }));
-vi.mock('@/imago/retained/components/ai/chat/input', () => ({ ChatInput: () => <textarea data-composer="" /> }));
-vi.mock('@/imago/retained/components/agents/chat/SessionChat', () => ({ default: () => <div data-session="" /> }));
-vi.mock('@/imago/retained/components/agents/chat/AssistantSessionChat', () => ({ default: () => <div data-global-assistant="" /> }));
+vi.mock('@/components/ai/chat/input', () => ({ ChatInput: () => <textarea data-composer="" /> }));
+vi.mock('@/components/agents/chat/SessionChat', () => ({ default: () => <div data-session="" /> }));
+vi.mock('@/components/agents/chat/AssistantSessionChat', () => ({ default: () => <div data-global-assistant="" /> }));
 const { RetainedChat } = await import('./retained-chat');
 
 beforeEach(() => { setUiState(createInitialState()); useRetainedChatSelection.getState().select(null); });

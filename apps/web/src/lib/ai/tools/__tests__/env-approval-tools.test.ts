@@ -61,11 +61,11 @@ describe('the wire contract is shared with Imago (LEN-40)', () => {
 describe('not ask_user — pinned by reading the source', () => {
   it('env-approval-tools.ts and the card never import the ask_user tool module', () => {
     expect(read('lib/ai/tools/env-approval-tools.ts')).not.toMatch(/ask-user-tools/);
-    expect(read('imago/retained/components/ai/shared/chat/env-approval/EnvApprovalCard.tsx')).not.toMatch(/ask-user-tools|ASK_USER_TOOL_NAME|askUser/);
+    expect(read('components/ai/shared/chat/env-approval/EnvApprovalCard.tsx')).not.toMatch(/ask-user-tools|ASK_USER_TOOL_NAME|askUser/);
   });
 
   it('the card renders the FROZEN request fetched from the approvals route, never the tool input', () => {
-    const card = read('imago/retained/components/ai/shared/chat/env-approval/EnvApprovalCard.tsx');
+    const card = read('components/ai/shared/chat/env-approval/EnvApprovalCard.tsx');
     expect(card).toMatch(/\/api\/env-bridge\/approvals\//);
     for (const field of ['principal', 'op', 'command', 'cwd', 'paths', 'env', 'limits']) expect(card, field).toContain(`'${field}'`);
   });

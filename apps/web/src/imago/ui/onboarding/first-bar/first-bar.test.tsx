@@ -11,7 +11,7 @@ import { getUiState, setUiState } from '../../store/store';
 import { dispatch, transactions } from '../../store/transactions';
 
 const thread = vi.hoisted(() => ({ entries: [] as { message: unknown; mode: string }[] }));
-vi.mock('@/imago/retained/hooks/useRenderedMessages', () => ({ useRenderedMessages: () => thread.entries }));
+vi.mock('@/hooks/useRenderedMessages', () => ({ useRenderedMessages: () => thread.entries }));
 vi.mock('../../metal/agent-orb/agent-orb', () => ({ AgentOrb: ({ agentId }: { agentId: string }) => <i data-agent-orb={agentId} /> }));
 const device = vi.hoisted(() => ({ phone: false }));
 vi.mock('../../frame/viewport/use-viewport-tier', () => ({ usePhone: () => device.phone, useViewportTier: () => (device.phone ? 'phone' : 'desktop') }));

@@ -22,7 +22,7 @@ import { drivePageHref } from '../recents/recents';
 import { pageKey, usePage } from '../page-object/page-object';
 import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { addFavorite, downloadExport, removeFavorite, setHomePage, setPageProtected } from './page-actions-api';
-import { isContentMode } from '@/imago/retained/components/layout/middle-content/content-header/useContentModeConversion';
+import { isContentMode } from '@/components/layout/middle-content/content-header/useContentModeConversion';
 import type { PageToolAction, PageToolsMenu } from '../page-tools/page-tools';
 import {
   exportLabel,

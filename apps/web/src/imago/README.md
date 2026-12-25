@@ -25,8 +25,8 @@ Run `bun run dev` and open `http://localhost:3000/d`.
   back. Lint rejects `next/link` and those `next/navigation` exports here.
 - **Styling is token-locked.** Lint allows only the Tailwind classes that `src/app/(imago)/globals.css`
   defines. Class strings live in `*-class.ts` modules with exact-string tests.
-- `retained/` holds copies of the old interface's screens, and `retained-adapters/` what binds them to Imago.
-  They fold back into the originals in IMX-3.4 to 3.9: add no new copies.
+- The features Imago took over from the old interface live in `src/components` and the folders beside it (their
+  screens in `src/components/screens`). `retained-adapters/` binds them to Imago.
   `retained-adapters/retained.generated.css` scopes `src/app/globals.css` to `.retained-ui`; `bun run
   styles:retained` rebuilds it (dev and build run it for you).
 

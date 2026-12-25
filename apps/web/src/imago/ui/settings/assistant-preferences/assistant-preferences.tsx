@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { ProviderModelSelector } from '@/imago/retained/components/ai/chat/input/ProviderModelSelector';
+import { ProviderModelSelector } from '@/components/ai/chat/input/ProviderModelSelector';
 import { ImageGenerationSetting } from './image-generation-setting';
 import { Switch } from '@/components/ui/switch';
 import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';

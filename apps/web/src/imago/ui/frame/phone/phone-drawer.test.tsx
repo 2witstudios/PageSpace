@@ -28,7 +28,7 @@ const recent = vi.hoisted(() => ({ value: { items: [], ready: true, chatId: null
 vi.mock('./recent/use-recent', () => ({ useRecent: () => recent.value }));
 vi.mock('../rail/notification-count', () => ({ useNotificationCount: () => counts.notifications }));
 vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: () => null }) }));
-vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
+vi.mock('@/components/layout/navbar/DriveSwitcherDialog', () => ({
   default: ({ open }: { open: boolean }) => (open ? h('div', { role: 'dialog', 'aria-label': 'Switch drive' }) : null),
 }));
 // The account menu loads the profile and credits; its own suites prove it. Here it only has to be in the footer.

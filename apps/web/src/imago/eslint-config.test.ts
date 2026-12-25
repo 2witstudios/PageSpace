@@ -188,9 +188,18 @@ describe('Imago ESLint: Imago’s own paths', () => {
     });
 
     assert({
-      given: 'a classic module importing them',
+      given: 'a shared module importing them, in each folder Imago’s features live in',
+      should: 'report both in every one',
+      actual: await Promise.all(
+        ['components', 'contexts', 'hooks', 'lib', 'services', 'stores', 'test', 'types'].map((folder) => restrictedImports(code, `src/${folder}/probe.ts`)),
+      ),
+      expected: Array(8).fill(2),
+    });
+
+    assert({
+      given: 'a signed-out page importing them',
       should: 'report nothing',
-      actual: await restrictedImports(code, 'src/components/probe.ts'),
+      actual: await restrictedImports(code, 'src/app/(standalone)/probe.ts'),
       expected: 0,
     });
   });

@@ -1,11 +1,11 @@
 'use client';
 
-import { AiUsageMonitor } from '@/imago/retained/components/ai/shared/AiUsageMonitor';
-import { PlanChip } from '@/imago/retained/components/ai/shared/PlanChip';
-import { TasksDropdown } from '@/imago/retained/components/ai/shared/TasksDropdown';
+import { AiUsageMonitor } from '@/components/ai/shared/AiUsageMonitor';
+import { PlanChip } from '@/components/ai/shared/PlanChip';
+import { TasksDropdown } from '@/components/ai/shared/TasksDropdown';
 import { PendingWakeupsChip } from '@/components/ai/shared/wakeups/PendingWakeupsChip';
 import { useDisplayPreferences } from '@/hooks/useDisplayPreferences';
-import { useRenderedMessages } from '@/imago/retained/hooks/useRenderedMessages';
+import { useRenderedMessages } from '@/hooks/useRenderedMessages';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 
 /**

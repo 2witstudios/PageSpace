@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '@/imago/retained/test/setup';
+import '@/test/imago-setup';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { assert } from 'riteway/vitest';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';

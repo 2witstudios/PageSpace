@@ -19,8 +19,8 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => h('div', { 'data-retained-org-surface': '' }, children) }));
-vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => h('div', { 'data-org-reauth-prompt': '' }) }));
-vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => h('div', { 'data-org-lapse-banner': '' }) }));
+vi.mock('@/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => h('div', { 'data-org-reauth-prompt': '' }) }));
+vi.mock('@/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => h('div', { 'data-org-lapse-banner': '' }) }));
 vi.mock('@/imago/retained-adapters/running-call', () => ({ CallBarElsewhere: () => null }));
 // The card's own suite proves when it shows; here it only has to be mounted once by the shell.
 vi.mock('../switch-notice/switch-notice', () => ({ SwitchNotice: () => h('div', { 'data-switch-notice-slot': '' }) }));
@@ -47,7 +47,7 @@ vi.mock('@/imago/ui/components/text-size-switcher/text-size-switcher', () => ({
 
 // The drive switcher is apps/web's dialog on the retained stores; its own suite
 // (and the brand chip's) proves it. Here it only has to open from the tile.
-vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
+vi.mock('@/components/layout/navbar/DriveSwitcherDialog', () => ({
   default: ({ open }: { open: boolean }) => (open ? h('div', { role: 'dialog', 'aria-label': 'Switch drive' }) : null),
 }));
 

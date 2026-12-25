@@ -1,8 +1,8 @@
 'use client';
 import { History, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/imago/retained/components/ui/sheet';
-import SidebarActivityTab from '@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab';
+import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import SidebarActivityTab from '@/components/layout/right-sidebar/ai-assistant/SidebarActivityTab';
 
 export type PageHistoryProps = {
   readonly pageId: string;

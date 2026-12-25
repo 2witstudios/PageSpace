@@ -12,7 +12,7 @@ const form = vi.hoisted(() => ({
   discardChanges: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/components/ai/page-agents/PageAgentSettingsTab', async () => {
+vi.mock('@/components/ai/page-agents/PageAgentSettingsTab', async () => {
   const { forwardRef, useEffect, useImperativeHandle, createElement: h } = await import('react');
   const Tab = forwardRef<unknown, { category?: string; onDirtyChange?: (dirty: boolean) => void }>((props, ref) => {
     useImperativeHandle(ref, () => ({ submitForm: form.submitForm, discardChanges: form.discardChanges, isSaving: false }));
@@ -25,7 +25,7 @@ vi.mock('@/imago/retained/components/ai/page-agents/PageAgentSettingsTab', async
   return { default: Tab };
 });
 
-vi.mock('@/imago/retained/components/ai/page-agents/AgentScheduledPanel', async () => {
+vi.mock('@/components/ai/page-agents/AgentScheduledPanel', async () => {
   const { createElement: h } = await import('react');
   return {
     AgentScheduledPanel: (props: { pageId: string; onOpenConversation?: (id: string) => void }) =>
@@ -33,7 +33,7 @@ vi.mock('@/imago/retained/components/ai/page-agents/AgentScheduledPanel', async 
   };
 });
 
-vi.mock('@/imago/retained/hooks/usePermissions', () => ({
+vi.mock('@/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canEdit: form.canEdit } }),
 }));
 
@@ -41,7 +41,7 @@ vi.mock('@/lib/ai/shared/hooks/useAgentConfig', () => ({
   useAgentConfig: () => ({ config: { systemPrompt: '', enabledTools: [] }, setConfig: () => undefined, revalidate: () => undefined }),
 }));
 
-vi.mock('@/imago/retained/lib/ai/shared/hooks/useProviderSettings', () => ({
+vi.mock('@/lib/ai/shared/hooks/useProviderSettings', () => ({
   useProviderSettings: () => ({
     selectedProvider: 'anthropic',
     selectedModel: 'claude',

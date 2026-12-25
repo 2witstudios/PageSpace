@@ -3,8 +3,8 @@
 import { useCallback } from 'react';
 import { useSWRConfig } from 'swr';
 import { useRouter } from '@/imago/routing/navigation';
-import { notificationDestination, type StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
-import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
+import { notificationDestination, type StoredNotification } from '@/lib/notifications/notification-groups';
+import { useNotificationStore } from '@/stores/useNotificationStore';
 import { NOTIFICATION_COUNT } from '@/imago/ui/frame/rail/notification-count';
 import { openDestination } from '../native/push/open-destination';
 

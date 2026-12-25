@@ -4,11 +4,11 @@ import dynamic from 'next/dynamic';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { renderIconButton } from '@/imago/ui/components/icon-button/icon-button.render';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import type { SheetToolsControls } from '@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView';
+import type { SheetToolsControls } from '@/components/layout/middle-content/page-views/sheet/SheetView';
 import { FindStrip, useFindShortcut } from './find-in-page';
 import { SaveStatus, useFreshPageForView, type PageTypeProps } from './shared';
 
-const SheetView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView'), { ssr: false });
+const SheetView = dynamic(() => import('@/components/layout/middle-content/page-views/sheet/SheetView'), { ssr: false });
 
 /**
  * The sheet's Page tools strip (C-Files-Sheet): size, Undo, Redo and save status. The

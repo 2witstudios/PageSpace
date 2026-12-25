@@ -764,9 +764,8 @@
   "ignoreExportsUsedInFile": true,
   "includeEntryExports": false,
   "ignoreIssues": {
-    "apps/web/src/imago/retained/**": [
-      "exports",
-      "types"
+    "apps/web/src/components/{BackupDiffPreview,tasks/TaskFilterSheet}.tsx": [
+      "exports"
     ],
     "apps/web/src/imago/retained-adapters/{ui-contracts,tool-metadata}.ts": [
       "exports",

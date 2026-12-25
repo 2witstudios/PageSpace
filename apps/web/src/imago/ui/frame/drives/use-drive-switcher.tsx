@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import DriveSwitcherDialog from '@/imago/retained/components/layout/navbar/DriveSwitcherDialog';
+import DriveSwitcherDialog from '@/components/layout/navbar/DriveSwitcherDialog';
 
 export type DriveSwitcher = {
   readonly open: boolean;

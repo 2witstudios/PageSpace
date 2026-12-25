@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { useRenderedMessages } from '@/imago/retained/hooks/useRenderedMessages';
+import { useRenderedMessages } from '@/hooks/useRenderedMessages';
 import { Button } from '@/components/ui/button';
 import { focusComposerAtEnd } from '../../chat/chat-pane/focus-composer';
 import { usePhone } from '../../frame/viewport/use-viewport-tier';

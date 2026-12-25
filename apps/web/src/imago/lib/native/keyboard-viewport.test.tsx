@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { useMobileKeyboard } from '@/imago/retained/hooks/useMobileKeyboard';
-import { useEnterToSend } from '@/imago/retained/hooks/useEnterToSend';
-import { getVisibleViewport } from '@/imago/retained/services/positioningService';
+import { useMobileKeyboard } from '@/hooks/useMobileKeyboard';
+import { useEnterToSend } from '@/hooks/useEnterToSend';
+import { getVisibleViewport } from '@/services/positioningService';
 import { useKeyboardFrame } from '@/imago/ui/frame/viewport/use-keyboard-frame';
 import { clipToKeyboard, KEYBOARD_MOVE_MS } from './keyboard-viewport';
 

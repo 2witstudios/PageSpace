@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { FindBar } from '@/imago/retained/components/find/FindBar';
+import { FindBar } from '@/components/find/FindBar';
 import { useFindStore } from '@/stores/useFindStore';
 import { useFindKey } from '@/imago/ui/frame/hotkeys/use-find-key';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';

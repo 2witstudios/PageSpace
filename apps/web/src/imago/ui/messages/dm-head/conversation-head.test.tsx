@@ -6,7 +6,7 @@ import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { ConversationHead } from './conversation-head';
 
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/dm/conversation', useSearchParams: () => new URLSearchParams() }));
-vi.mock('@/imago/retained/components/moderation/UserSafetyMenu', async () => {
+vi.mock('@/components/moderation/UserSafetyMenu', async () => {
   const { createElement: h } = await import('react');
   return { UserSafetyMenu: (props: { triggerLabel?: string }) => h('button', { type: 'button', 'aria-label': props.triggerLabel }) };
 });

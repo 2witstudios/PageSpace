@@ -1,5 +1,5 @@
 import { cn } from '../../cn';
-import type { LastRunTone } from '../../../retained/components/workflows/workflow-view-model';
+import type { LastRunTone } from '@/components/workflows/workflow-view-model';
 
 /* A workflow row (the sidebar row of tasks-pane-class.ts): two lines, the name and its last-run
    badge, then the kind and trigger. The selected row takes the soft accent tint. */

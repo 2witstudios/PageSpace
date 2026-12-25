@@ -6,7 +6,7 @@ import { usePathname } from '@/imago/routing/navigation';
 import { stageFor } from '../../frame/stage/stage';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
-import SidebarActivityTab from '@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab';
+import SidebarActivityTab from '@/components/layout/right-sidebar/ai-assistant/SidebarActivityTab';
 import { renderIcon } from '../../components/icon/icon.render';
 import { headControlClass } from '../../frame/controls/controls-class';
 import { dispatch, transactions } from '../../store/transactions';

@@ -1,5 +1,5 @@
 import { getViewer } from '@/imago/lib/auth/get-viewer';
-import DM from '@/imago/retained/app/dashboard/dms/[conversationId]/page';
+import DM from '@/components/screens/dashboard/dms/[conversationId]/page';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { ConversationObject } from '@/imago/ui/messages/conversation-object/conversation-object';
 

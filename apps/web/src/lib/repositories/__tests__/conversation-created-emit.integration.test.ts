@@ -4,7 +4,7 @@
  *
  * The CLIENT half — a `conversation:created` frame arriving on the directory
  * socket inserts the row into the session directory — is proven by
- * `apps/web/src/imago/retained/lib/realtime/__tests__/session-directory-listener.test.ts`.
+ * `apps/web/src/lib/realtime/__tests__/session-directory-listener.test.ts`.
  * Nothing proved the SERVER half: that a conversation actually coming into
  * existence puts that frame on the wire, in the right room, with the right
  * payload. `chat-mutation-matrix.integration.test.ts` stubs the whole

@@ -99,8 +99,8 @@ One PR per phase, against master; there is no integration branch.
 
 No work deepens the separation:
 
-- **No new retained copies**, and no tenant imago service. One exception (IMX-4.5): drive Environments and Claimed agents had no Imago screen when classic stopped being reachable, so their components were copied rather than lost; `docs/imago/reuse-inventory.md` lists them, and phase 3 folds them back with the rest.
-- **A change to a retained feature is made in the `apps/web` original and re-copied**, never in the copy alone, until phase 3 deletes the copy.
+- **No copies**, and no tenant imago service. Phase 3 folded the copies back: each feature has one version, in `apps/web/src/components` and the folders beside it (`docs/imago/reuse-inventory.md`).
+- **A change to a feature is made there**, for every screen that uses it.
 - **Nothing new links into classic.** New Imago surfaces are built in Imago, not as deep links to `/dashboard`.
 
 ## 9. Open questions (not decided here)

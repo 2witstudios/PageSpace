@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
-import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
+import { RenameDialog } from '@/components/dialogs/RenameDialog';
 import {
   AlertDialog,
   AlertDialogAction,

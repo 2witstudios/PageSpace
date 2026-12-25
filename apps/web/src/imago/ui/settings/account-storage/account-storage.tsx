@@ -11,8 +11,8 @@ import useSWR from 'swr';
 import { toast } from 'sonner';
 import { formatDollars } from '@pagespace/lib/billing/money-model';
 import { ApiRequestError, fetchWithAuth, post } from '@/lib/auth/auth-fetch';
-import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
-import { StorageAddonDialog, type StorageAddonState } from '@/imago/retained/components/billing/StorageAddonDialog';
+import { useBillingVisibility } from '@/hooks/useBillingVisibility';
+import { StorageAddonDialog, type StorageAddonState } from '@/components/billing/StorageAddonDialog';
 import { SettingsGroup, SettingsRow, SettingsScreen, SettingsSection } from '../settings-screen/settings-screen';
 import { bytesLabel, STORAGE_INFO, storageOf, type StorageFile, type StorageType, type StorageView } from './account-storage-model';
 

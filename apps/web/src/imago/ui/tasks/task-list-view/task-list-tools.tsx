@@ -7,10 +7,10 @@
 
 import { useState, type ReactNode } from 'react';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
-import { StatusConfigManager } from '@/imago/retained/components/layout/middle-content/page-views/task-list/StatusConfigManager';
-import { TaskListWorkflowsDialog } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TaskListWorkflowsDialog';
+import { StatusConfigManager } from '@/components/layout/middle-content/page-views/task-list/StatusConfigManager';
+import { TaskListWorkflowsDialog } from '@/components/layout/middle-content/page-views/task-list/TaskListWorkflowsDialog';
 import type { TaskStatusConfig } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
-import { canManageDrive } from '@/imago/retained/hooks/usePermissions';
+import { canManageDrive } from '@/hooks/usePermissions';
 import { useDriveStore } from '@/hooks/useDrive';
 import { IconButton } from '../../components/icon-button/icon-button';
 import type { TaskStatus } from '../task-model/task';

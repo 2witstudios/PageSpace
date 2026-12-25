@@ -19,7 +19,7 @@ vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => at.path.split('?')[0],
   useSearchParams: () => new URLSearchParams(at.path.split('?')[1]),
 }));
-vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({ default: ({ open }: { open: boolean }) => (open ? <div data-picker="" /> : null) }));
+vi.mock('@/components/layout/navbar/DriveSwitcherDialog', () => ({ default: ({ open }: { open: boolean }) => (open ? <div data-picker="" /> : null) }));
 
 beforeEach(() => {
   push.mockClear();

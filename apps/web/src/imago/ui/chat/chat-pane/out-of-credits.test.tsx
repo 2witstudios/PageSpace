@@ -12,7 +12,7 @@ const cause = (code: AIErrorCause['code'], message = ''): AIErrorCause => ({ cod
 
 const billing = vi.hoisted(() => ({ channel: 'stripe' as 'stripe' | 'apple' | 'none' }));
 
-vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
+vi.mock('@/hooks/useBillingVisibility', () => ({
   useBillingVisibility: () => ({
     channel: billing.channel,
     showBilling: billing.channel === 'stripe',
@@ -20,7 +20,7 @@ vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   }),
 }));
 
-vi.mock('@/imago/retained/components/billing/BuyCreditsButton', () => ({
+vi.mock('@/components/billing/BuyCreditsButton', () => ({
   BuyCreditsButton: () => <button type="button">Buy credits</button>,
 }));
 

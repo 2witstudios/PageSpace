@@ -17,8 +17,8 @@ vi.mock('@/imago/routing/navigation', () => ({
   useRouter: () => ({ push: (path: string) => navigation.pushed.push(path) }),
 }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => children }));
-vi.mock('@/imago/retained/components/common/PageViewers', () => ({ PageViewers: () => h('span', { title: 'Dana is here' }, 'DA') }));
-vi.mock('@/imago/retained/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
+vi.mock('@/components/common/PageViewers', () => ({ PageViewers: () => h('span', { title: 'Dana is here' }, 'DA') }));
+vi.mock('@/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
 const trail = vi.hoisted(() => ({ value: [{ id: 'launch', title: 'Launch' }, { id: 'plan', title: 'Q4 Launch Plan' }] as { id: string; title: string }[] | undefined }));
 vi.mock('@/imago/ui/tasks/use-tasks/use-tasks', () => ({ usePageTrail: () => ({ trail: trail.value }) }));
 const dialogs = vi.hoisted(() => ({ shown: [] as (string | null)[], addChild: 0 }));

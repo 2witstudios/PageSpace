@@ -3,7 +3,7 @@ import { assert } from 'riteway/vitest';
 
 const getViewer = vi.hoisted(() => vi.fn());
 vi.mock('@/imago/lib/auth/get-viewer', () => ({ getViewer }));
-vi.mock('@/imago/retained/components/notifications/notifications-page', () => ({ default: function NotificationsPage() { return null; } }));
+vi.mock('@/components/notifications/notifications-page', () => ({ default: function NotificationsPage() { return null; } }));
 
 const { default: Page } = await import('./page');
 

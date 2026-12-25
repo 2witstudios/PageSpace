@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The first message of a chat, with the real composer, spend preview and Send button: the preview
 // is read again on every wallet and credit event, and a Send during that read must not be lost.
-import '@/imago/retained/test/setup';
+import '@/test/imago-setup';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -27,17 +27,17 @@ vi.mock('@/lib/auth/auth-fetch', async importOriginal => ({ ...await importOrigi
 vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (select: (state: { socket: unknown }) => unknown) => select({ socket }),
 }));
-vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
-vi.mock('@/imago/retained/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => null }));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
+vi.mock('@/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesArea: () => null }));
 vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/imago/retained/components/ai/chat/input/ChatTextarea', () => ({
+vi.mock('@/components/ai/chat/input/ChatTextarea', () => ({
   ChatTextarea: ({ value, onChange, onSend, inputLabel }: { value: string; onChange: (value: string) => void; onSend: () => void; inputLabel?: string }) =>
     <textarea aria-label={inputLabel} value={value} onChange={event => onChange(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') onSend(); }} />,
 }));
-vi.mock('@/imago/retained/components/agents/chat/SessionChat', () => ({
+vi.mock('@/components/agents/chat/SessionChat', () => ({
   default: ({ conversationId, initialSend }: { conversationId: string; initialSend?: { text: string } }) => <div data-testid="session" data-conversation={conversationId}>{initialSend?.text}</div>,
 }));
-vi.mock('@/imago/retained/components/agents/chat/AssistantSessionChat', () => ({ default: () => null }));
+vi.mock('@/components/agents/chat/AssistantSessionChat', () => ({ default: () => null }));
 const { RetainedChat } = await import('./retained-chat');
 
 const source = (walletId: string) => Response.json({ driveId: 'd1', options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId, fallbackApplied: false, fallbackFrom: null } });

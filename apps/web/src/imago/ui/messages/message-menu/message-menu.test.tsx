@@ -21,7 +21,7 @@ vi.mock('swr', () => ({
   useSWRConfig: () => ({ mutate: state.mutate }),
 }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
-vi.mock('@/imago/retained/components/moderation/UserSafetyMenu', () => ({
+vi.mock('@/components/moderation/UserSafetyMenu', () => ({
   UserSafetyDialogs: ({ dialog, displayName, onBlocked }: { dialog: string | null; displayName: string; onBlocked: () => void }) =>
     dialog === null ? null : (
       <div role="dialog" aria-label={`${dialog} ${displayName}`}>
