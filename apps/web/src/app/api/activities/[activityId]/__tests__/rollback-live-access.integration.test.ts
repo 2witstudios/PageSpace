@@ -1,6 +1,6 @@
 /**
  * An undo that takes access away closes live access as the direct change does, on all three undo routes. Real Postgres,
- * sessions, routes and permission checks; only the calls to the realtime server are caught.
+ * sessions, routes and permission checks; the realtime server is a stand-in that runs the real check of open rooms.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
@@ -16,6 +16,7 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { createFakeRealtime } from '@/test/fake-realtime';
 
 // Page writes snapshot content to object storage (no credentials here): only the storage calls are stubbed.
 vi.mock('@pagespace/lib/services/page-version-service', async (importOriginal) => ({
@@ -34,8 +35,7 @@ import { POST as rollbackToPoint } from '../rollback-to-point/route';
 type Row = Partial<typeof activityLogs.$inferInsert>;
 const REALTIME = 'http://realtime.test';
 const seeded: string[] = [];
-/** What was sent to the realtime server. */
-let sent: { path: string; body: Record<string, unknown> }[];
+let realtime: ReturnType<typeof createFakeRealtime>;
 let ownerId: string;
 /** A drive member, and one who has a permission of their own on the page. */
 let memberId: string;
@@ -69,12 +69,12 @@ beforeEach(async () => {
     cookie: `${COOKIE_CONFIG.session.name}=${token}`, 'content-type': 'application/json',
     'x-csrf-token': generateCSRFToken(claims!.sessionId), origin: process.env.WEB_APP_URL ?? 'http://localhost',
   };
-  sent = [];
+  realtime = createFakeRealtime();
   vi.stubEnv('INTERNAL_REALTIME_URL', REALTIME);
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith(REALTIME)) throw new Error(`Unexpected request to ${url}`);
-    sent.push({ path: url.slice(REALTIME.length), body: JSON.parse(String(init?.body)) });
+    await realtime.receive(url.slice(REALTIME.length), JSON.parse(String(init?.body)));
     return Response.json({ success: true, kickedCount: 0, rooms: [] });
   }));
 });
@@ -88,13 +88,14 @@ afterAll(async () => {
   await db.delete(users).where(inArray(users.id, seeded));
 });
 
-/** A change the owner had an AI make, so that every route can undo it. */
+/** A change the owner had an AI make, so that every route can undo it. Everyone has open what they can view after it. */
 async function change(row: Row): Promise<string> {
   const id = createId();
   await db.insert(activityLogs).values({
     id, userId: ownerId, actorEmail: 'actor@example.com', operation: 'update', resourceType: 'page', resourceId: pageId, resourceTitle: 'A page',
     driveId, pageId, isAiGenerated: true, aiConversationId: conversationId, ...row,
   });
+  await realtime.openAll([driveId], seeded);
   return id;
 }
 const post = (body: object) => new Request('http://localhost/api/x', { method: 'POST', headers, body: JSON.stringify(body) });
@@ -105,12 +106,8 @@ const routes: [string, (activityId: string) => Promise<Response>][] = [
   ['an AI undo', () => aiUndo(post({ mode: 'messages_and_changes' }), { params: Promise.resolve({ messageId }) })],
 ];
 
-const kicks = () => sent.filter(({ path }) => path === '/api/kick').map(({ body }) => body);
-const kickedFrom = (room: string) => [...new Set(kicks().filter(({ roomPattern }) => roomPattern === room).map(({ userId }) => userId))];
-/** Who was told to reload the drive's page tree. */
-const reloads = () => sent
-  .filter(({ path, body }) => path === '/api/broadcast' && body.event === 'page:updated' && /^user:/.test(String(body.channelId)))
-  .map(({ body }) => body.channelId);
+const kicks = () => realtime.kicks;
+const kickedFrom = (room: string) => realtime.kickedFrom(room);
 
 const isPrivate = (from: boolean, to: boolean, seconds = 2): Row => ({ updatedFields: ['isPrivate'], previousValues: { isPrivate: from }, newValues: { isPrivate: to }, timestamp: new Date(Date.now() - seconds * 1000) });
 const grant = (userId: string): Row => ({ operation: 'permission_grant', resourceType: 'permission', previousValues: null, newValues: { canView: true }, metadata: { targetUserId: userId } });
@@ -121,16 +118,14 @@ describe.each(routes)('%s that takes access away', (_name, undo) => {
     await db.update(pages).set({ isPrivate: false }).where(eq(pages.id, pageId));
     expect((await undo(await change(isPrivate(true, false)))).status).toBe(200);
     expect(kickedFrom(pageId)).toEqual([memberId]);
-    expect(kicks().every(({ reason }) => reason === 'page_private')).toBe(true);
-    expect(reloads()).toEqual([`user:${memberId}:drives`]);
+    expect(realtime.rechecks).toEqual([driveId]);
   });
 
   it('should close a page for the person whose permission ends', async () => {
     expect((await undo(await change(grant(guestId)))).status).toBe(200);
     expect(await db.select().from(pagePermissions).where(eq(pagePermissions.pageId, pageId))).toEqual([]);
     expect(kickedFrom(pageId)).toEqual([guestId]);
-    expect(kicks().every(({ reason }) => reason === 'permission_revoked')).toBe(true);
-    expect(reloads()).toEqual([`user:${guestId}:drives`]);
+    expect(realtime.rechecks).toEqual([driveId]);
   });
 
   it("should close the drive for a member who is removed", async () => {
@@ -144,7 +139,6 @@ describe.each(routes)('%s that takes access away', (_name, undo) => {
     await db.update(pages).set({ isPrivate: false }).where(eq(pages.id, pageId));
     expect((await undo(await change(grant(guestId)))).status).toBe(200);
     expect(kicks()).toEqual([]);
-    expect(reloads()).toEqual([]);
   });
 
   it('should close nothing when it fails', async () => {
@@ -166,6 +160,10 @@ it('should judge a group by where it ends', async () => {
   // Public, then private: undoing both ends where it began, private
   const first = await change(isPrivate(true, false, 5));
   await change(isPrivate(false, true, 2));
+  // Someone still has it open from when it was public
+  await db.update(pages).set({ isPrivate: false }).where(eq(pages.id, pageId));
+  await realtime.openAll([driveId], seeded);
+  await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, pageId));
   expect((await rollbackToPoint(post({ context: 'drive' }), params(first))).status).toBe(200);
   expect((await db.select({ isPrivate: pages.isPrivate }).from(pages).where(eq(pages.id, pageId)))[0].isPrivate).toBe(true);
   expect(kickedFrom(pageId)).toEqual([memberId]);

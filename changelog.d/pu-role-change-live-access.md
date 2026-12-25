@@ -1,0 +1,1 @@
+- **A role change takes effect right away on open pages.** Pages that someone can no longer view after a change of their role, or of the role itself, close for them, also when the change is undone.

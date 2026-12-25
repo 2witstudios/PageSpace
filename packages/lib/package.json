@@ -418,6 +418,8 @@
     "./organizations/org-drive-ownership": "./dist/organizations/org-drive-ownership.js",
     "./services/drive-guards": "./dist/services/drive-guards.js",
     "./services/drive-member-service": "./dist/services/drive-member-service.js",
+    "./repositories/still-published": "./dist/repositories/still-published.js",
+    "./services/drive-site-removal-client": "./dist/services/drive-site-removal-client.js",
     "./services/org-membership-sync": "./dist/services/org-membership-sync.js",
     "./services/drive-transition-invalidation": "./dist/services/drive-transition-invalidation.js",
     "./services/org-membership-sync-core": "./dist/services/org-membership-sync-core.js",
@@ -640,9 +642,11 @@
     "./permissions/file-access": "./dist/permissions/file-access.js",
     "./permissions/permission-mutations": "./dist/permissions/permission-mutations.js",
     "./permissions/revocation-kick": "./dist/permissions/revocation-kick.js",
+    "./permissions/open-rooms": "./dist/permissions/open-rooms.js",
     "./realtime/rooms": "./dist/realtime/rooms.js",
     "./realtime/conversation-event-names": "./dist/realtime/conversation-event-names.js",
     "./realtime/kick-client": "./dist/realtime/kick-client.js",
+    "./realtime/recheck-client": "./dist/realtime/recheck-client.js",
     "./realtime/voice-bridge-contract": "./dist/realtime/voice-bridge-contract.js",
     "./realtime/voice-events": "./dist/realtime/voice-events.js",
     "./permissions/share-link-service": "./dist/permissions/share-link-service.js",
@@ -1201,6 +1205,12 @@
       ],
       "services/drive-member-service": [
         "./dist/services/drive-member-service.d.ts"
+      ],
+      "repositories/still-published": [
+        "./dist/repositories/still-published.d.ts"
+      ],
+      "services/drive-site-removal-client": [
+        "./dist/services/drive-site-removal-client.d.ts"
       ],
       "services/calendar-event-drive-service": [
         "./dist/services/calendar-event-drive-service.d.ts"

@@ -940,10 +940,12 @@ describe('activity-logger', () => {
     });
 
     it('should log role create with permissions', async () => {
-      logRoleActivity('u1', 'create', { roleId: 'r1', driveId: 'd1', permissions: { canEdit: true }, previousPermissions: { canEdit: false } }, { actorEmail: 'a@b.com' });
+      const permissions = { p1: { canView: true, canEdit: true, canShare: false } };
+      const previousPermissions = { p1: { canView: true, canEdit: false, canShare: false } };
+      logRoleActivity('u1', 'create', { roleId: 'r1', driveId: 'd1', permissions, previousPermissions }, { actorEmail: 'a@b.com' });
       await flush();
-      expect(capturedState.insertValues?.newValues).toEqual({ permissions: { canEdit: true } });
-      expect(capturedState.insertValues?.previousValues).toEqual({ permissions: { canEdit: false } });
+      expect(capturedState.insertValues?.newValues).toEqual({ permissions });
+      expect(capturedState.insertValues?.previousValues).toEqual({ permissions: previousPermissions });
     });
 
     it('should use driveId as resourceId for role_reorder', async () => {
@@ -954,9 +956,10 @@ describe('activity-logger', () => {
 
     it('should include driveWidePermissions in newValues when passed on create', async () => {
       const dwp = { canView: true, canEdit: false, canShare: false };
-      logRoleActivity('u1', 'create', { roleId: 'r1', driveId: 'd1', permissions: { p1: true }, driveWidePermissions: dwp }, { actorEmail: 'a@b.com' });
+      const permissions = { p1: { canView: true, canEdit: true, canShare: false } };
+      logRoleActivity('u1', 'create', { roleId: 'r1', driveId: 'd1', permissions, driveWidePermissions: dwp }, { actorEmail: 'a@b.com' });
       await flush();
-      expect(capturedState.insertValues?.newValues).toEqual({ permissions: { p1: true }, driveWidePermissions: dwp });
+      expect(capturedState.insertValues?.newValues).toEqual({ permissions, driveWidePermissions: dwp });
     });
 
     it('should include previousDriveWidePermissions in previousValues when passed on update', async () => {

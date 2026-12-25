@@ -27,6 +27,12 @@ import { POST as rollbackToPoint } from '@/app/api/activities/[activityId]/rollb
 import { POST as createRole } from '../roles/route';
 import { DELETE as deleteRole } from '../roles/[roleId]/route';
 
+const recheckDriveRooms = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@pagespace/lib/realtime/recheck-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/realtime/recheck-client')>()),
+  recheckDriveRooms,
+}));
+
 const VIEW = { canView: true, canEdit: false, canShare: false };
 const NONE = { canView: false, canEdit: false, canShare: false };
 const NOBODY = { people: 0, agents: 0, apiKeys: 0, invites: 0, shareLinks: 0 };
@@ -130,6 +136,16 @@ describe('deleting a role in the drive settings', () => {
     expect((await remove(roleId, '?confirmed=true')).status).toBe(200);
 
     expect([await exists(roleId), await canViewHidden(userId)]).toEqual([false, true]);
+  });
+
+  it('should have open pages checked again only once it is deleted, not when it is refused', async () => {
+    const roleId = await role();
+    await person(member(roleId));
+    recheckDriveRooms.mockClear();
+    expect((await remove(roleId)).status).toBe(409);
+    expect(recheckDriveRooms).not.toHaveBeenCalled();
+    expect((await remove(roleId, '?confirmed=true')).status).toBe(200);
+    expect(recheckDriveRooms).toHaveBeenCalledWith(driveId);
   });
 
   it('should delete it right away when nobody would be affected', async () => {

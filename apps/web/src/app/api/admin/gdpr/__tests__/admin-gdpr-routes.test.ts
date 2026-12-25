@@ -21,6 +21,7 @@ vi.mock('@pagespace/lib/repositories/data-subject-request-repository', () => ({
   },
 }));
 vi.mock('@/lib/erasure/request-erasure', () => ({ lodgeAndEnqueueErasure: vi.fn() }));
+vi.mock('@/lib/erasure/clear-sites', () => ({ clearSitesAtLodging: vi.fn() }));
 vi.mock('@/lib/erasure/enqueue', () => ({ enqueueAccountErasure: vi.fn() }));
 vi.mock('@pagespace/lib/compliance/erasure/pseudonymize-repository', () => ({
   pseudonymizeActivityLogsForUser: vi.fn(),
@@ -39,6 +40,7 @@ import { POST as pseudoPost } from '../pseudonymize/route';
 import { accountRepository } from '@pagespace/lib/repositories/account-repository';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
 import { lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
+import { clearSitesAtLodging } from '@/lib/erasure/clear-sites';
 import { enqueueAccountErasure } from '@/lib/erasure/enqueue';
 import { pseudonymizeActivityLogsForUser, pseudonymizeSecurityAuditLogForUser } from '@pagespace/lib/compliance/erasure/pseudonymize-repository';
 import { resolveSecurityAuditErasureTargets } from '@pagespace/lib/compliance/erasure/pseudonymize-targets';
@@ -121,6 +123,7 @@ describe('POST /api/admin/gdpr/erasure (force-delete escalation)', () => {
     expect(res.status).toBe(202);
     expect(body.requestId).toBe('dsr_blocked');
     expect(dataSubjectRequestRepository.setForceDelete).toHaveBeenCalledWith('dsr_blocked');
+    expect(clearSitesAtLodging).toHaveBeenCalledWith('dsr_blocked', expect.any(String), { forceDelete: true });
     expect(enqueueAccountErasure).toHaveBeenCalledWith(
       expect.objectContaining({ requestId: 'dsr_blocked', userId: 'u1', caller: expect.objectContaining({ userId: 'admin_1' }) })
     );

@@ -249,6 +249,17 @@ describe('QueueManager', () => {
       })).rejects.toThrow('Failed to queue job on ingest-file');
     });
 
+    it('gives account-erasure retries that outlast the web app job it waits for (every ten minutes)', async () => {
+      const qm = new QueueManager();
+      await qm.initialize();
+      await qm.addJob('account-erasure', { requestId: 'dsr-1', userId: 'user-1' });
+      expect(mockBossSend).toHaveBeenCalledWith(
+        'account-erasure',
+        expect.anything(),
+        expect.objectContaining({ retryLimit: 10, retryDelay: 60, retryBackoff: true }),
+      );
+    });
+
     it('gives email-broadcast a retry policy that outlasts the one-hour email rate limiter', async () => {
       const qm = new QueueManager();
       await qm.initialize();

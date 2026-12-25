@@ -2,6 +2,7 @@ import { withAdminAuth } from '@/lib/auth/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { accountRepository } from '@pagespace/lib/repositories/account-repository';
+import { removeDriveSitesViaWeb } from '@pagespace/lib/services/drive-site-removal-client';
 import { activityLogRepository } from '@pagespace/lib/repositories/activity-log-repository';
 import { revokeUserIntegrationTokens } from '@pagespace/lib/compliance/erasure/revoke-integration-tokens';
 import { revokeAndDiscardAppleTokens, appleSignInDeletionOutcome, type AppleRevocationSummary } from '@pagespace/lib/auth/apple/revoke-apple-tokens';
@@ -66,7 +67,10 @@ export const DELETE = withAdminAuth<DataRouteContext>(
       }
 
       // Atomically check for multi-member drives and delete solo ones
-      const { multiMemberDriveNames } = await accountRepository.checkAndDeleteSoloDrives(userId);
+      const { multiMemberDriveNames } = await accountRepository.checkAndDeleteSoloDrives(
+        userId,
+        (driveId) => removeDriveSitesViaWeb(driveId, adminUser.id),
+      );
       if (multiMemberDriveNames.length > 0) {
         return Response.json(
           {
@@ -120,7 +124,8 @@ export const DELETE = withAdminAuth<DataRouteContext>(
         loggers.api.error('Admin DSAR: Could not revoke Apple tokens:', error as Error);
       }
 
-      // Delete user record
+      // Delete user record. Its cascade takes any drive created since the check above, so that drive's files go first.
+      for (const drive of await accountRepository.getOwnedDrives(userId)) await removeDriveSitesViaWeb(drive.id, adminUser.id);
       await accountRepository.deleteUser(userId);
 
       // Delete Stripe customer AFTER user deletion (Art. 17 GDPR — #910)

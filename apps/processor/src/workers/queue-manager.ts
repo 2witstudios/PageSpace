@@ -425,6 +425,10 @@ export class QueueManager {
         ? { retryLimit: 10, retryDelay: 60, retryBackoff: true, expireInSeconds: 6 * 60 * 60 }
         : queue === 'app-build'
         ? { retryLimit: 2, retryDelay: 60, expireInSeconds: 45 * 60 }
+        : queue === 'account-erasure'
+        // An erasure waits for the web app's ten-minutely job to clear its published sites, so the retries (hours,
+        // with backoff) have to outlast several of its runs.
+        ? { retryLimit: 10, retryDelay: 60, retryBackoff: true }
         : { retryLimit: 3, retryDelay: 5 };
 
     // Caller options win over the per-queue defaults (a caller that passes
