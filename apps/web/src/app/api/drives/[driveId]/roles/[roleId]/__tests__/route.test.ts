@@ -480,7 +480,7 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
         color: '#ff0000',
         isDefault: true,
         permissions: undefined,
-      });
+      }, expect.any(Function));
     });
   });
 
@@ -534,7 +534,7 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
         permissionsPatch: {
           page_2: { canView: true, canEdit: false, canShare: false },
         },
-      }));
+      }), expect.any(Function));
       const call = vi.mocked(updateDriveRole).mock.calls[0][2];
       expect(call.permissions).toBeUndefined();
     });
@@ -563,7 +563,7 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       expect(response.status).toBe(200);
       expect(updateDriveRole).toHaveBeenCalledWith(mockDriveId, mockRoleId, expect.objectContaining({
         permissionsPatch: { page_1: null },
-      }));
+      }), expect.any(Function));
     });
 
     it('rejects a request specifying both permissions and permissionsPatch', async () => {
@@ -834,7 +834,7 @@ describe('DELETE /api/drives/[driveId]/roles/[roleId]', () => {
       });
       await DELETE(request, createContext(mockDriveId, mockRoleId));
 
-      expect(deleteDriveRole).toHaveBeenCalledWith(mockDriveId, mockRoleId, { confirmed: false });
+      expect(deleteDriveRole).toHaveBeenCalledWith(mockDriveId, mockRoleId, { confirmed: false, log: expect.any(Function) });
     });
   });
 
