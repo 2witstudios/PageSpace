@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-/** The bridge the desktop shell exposes on window (see retained/types/electron.d.ts). */
+/** The bridge the desktop shell exposes on window (see src/types/electron.d.ts). */
 type DesktopWindow = { readonly electron?: { readonly isDesktop?: boolean } };
 
 /** Whether the page runs inside the Electron desktop app. */

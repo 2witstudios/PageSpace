@@ -28,6 +28,7 @@ import useSWR from 'swr';
 import { toast } from 'sonner';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
 import { post, patch, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { mayKeepFor } from '@/lib/auth/current-person';
 import { refetchNotificationsIfMarkedRead } from '@/imago/retained/stores/useNotificationStore';
 import { Check, MessageSquareText, X } from 'lucide-react';
 import MessageQuoteBlock from '@/imago/retained/components/messages/MessageQuoteBlock';
@@ -523,6 +524,8 @@ export default function InboxDMPage() {
       toast.error('Failed to send message');
       console.error('Error sending message:', error);
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      // Someone else's field now.
+      if (!mayKeepFor(user.id)) return;
       setInputValue(content);
       // Put the files back too — the composer cleared them on send, and they
       // would otherwise have to be picked and re-uploaded.

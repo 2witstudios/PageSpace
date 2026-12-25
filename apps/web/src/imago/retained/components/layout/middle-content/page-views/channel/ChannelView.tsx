@@ -35,6 +35,7 @@ import { normalizeCommandExecutionList } from '@/imago/retained/lib/commands/exe
 import type { QuotedMessageSnapshot } from '@pagespace/lib/services/quote-enrichment';
 import { buildThreadPreview } from '@pagespace/lib/services/preview';
 import { post, del, patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { mayKeepFor } from '@/lib/auth/current-person';
 import { useSocketStore } from '@/stores/useSocketStore';
 import { refetchNotificationsIfMarkedRead } from '@/imago/retained/stores/useNotificationStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
@@ -445,6 +446,8 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       console.error('Error sending message:', error);
       toast.error('Failed to send message. Please try again.');
+      // Someone else's field now.
+      if (!mayKeepFor(user.id)) return;
       // Put the files back too. They are already in S3, but the composer
       // cleared on send, so without this a failed ten-photo send would make the
       // user pick and re-upload all ten.
