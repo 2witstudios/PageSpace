@@ -42,7 +42,7 @@ import * as v1One from '@/app/api/v1/conversations/[id]/route';
 import * as activityFeed from '@/app/api/activities/route';
 // After the routes: a tool module imported first would enter the tool registry's import cycle half way.
 import { activityTools } from '@/lib/ai/tools/activity-tools';
-import { executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
+import { agentCommunicationTools, executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
 import { pageReadTools } from '@/lib/ai/tools/page-read-tools';
 import { searchTools } from '@/lib/ai/tools/search-tools';
 import { createSessionTools, type SessionToolsDeps } from '@/lib/ai/tools/session-tools';
@@ -58,6 +58,7 @@ let imago: Chats;
 let plain: Chats;
 /** A page that was made as an Imago agent and has no `user_builtin_agents` row any more. */
 let former: Chats;
+let accountWide: { conversationId: string; messageId: string };
 
 async function mintKey(scope: string[]): Promise<string> {
   const token = `mcp_${randomBytes(24).toString('hex')}`;
@@ -103,6 +104,9 @@ beforeAll(async () => {
     resourceId: old.id, resourceTitle: 'Imago Planner', driveId: homeId, pageId: old.id, changeGroupId: createId(), changeGroupType: 'system',
   });
   former = await seedChats(old.id, 'marker-former');
+  accountWide = { conversationId: createId(), messageId: createId() };
+  await db.insert(conversations).values({ id: accountWide.conversationId, userId, type: 'global' });
+  await db.insert(messages).values({ id: accountWide.messageId, conversationId: accountWide.conversationId, userId, role: 'user', content: 'x' });
   driveKey = await mintKey([homeId]);
   accountKey = await mintKey([]);
   const session = await sessionService.createSession({ userId, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
@@ -167,6 +171,22 @@ describe('routes, with a key limited to the drive the page sits in', () => {
   it.each(Object.entries({ ...READS, 'read a client thread': V1_READ, ...WRITES }))('%s: should refuse on a former Imago page', async (_name, door) => {
     const response = await door(former, bearer(driveKey));
     expect(response.status, await response.clone().text()).toBe(403);
+  });
+
+  it('undo: should refuse on an account-wide chat, to preview and to run', async () => {
+    const target = params({ messageId: accountWide.messageId });
+    for (const response of [
+      await undo.GET(request('/x', bearer(driveKey)), target),
+      await undo.POST(request('/x', bearer(driveKey), 'POST', { mode: 'messages_only' }), target),
+    ]) {
+      expect(response.status).toBe(403);
+      expect((await response.json()).code).toBe('token_scope_refused');
+    }
+    const [message] = await db.select().from(messages).where(eq(messages.id, accountWide.messageId));
+    expect(message.isActive).toBe(true);
+    for (const headers of [bearer(accountKey), { cookie }]) {
+      expect((await undo.GET(request('/x', headers), target)).status).toBe(200);
+    }
   });
 
   it('should have changed nothing', async () => {
@@ -340,6 +360,15 @@ describe('tools', () => {
     expect(limited).toContain(plain.activityId);
     expect(limited).not.toContain(imago.activityId);
     expect(await activity(false)).toContain(imago.activityId);
+  });
+
+  it('list_agents: should say nothing about Imago\'s chats to the limited run only', async () => {
+    const withHistory = async (limited: boolean) => {
+      const { agents } = await run(agentCommunicationTools.list_agents, { driveId: homeId, includeSystemPrompt: false, includeTools: false }, limited);
+      return (agents as { id: string; hasConversationHistory: boolean }[]).filter((agent) => agent.hasConversationHistory).map((agent) => agent.id).sort();
+    };
+    expect(await withHistory(true)).toEqual([plain.pageId]);
+    expect(await withHistory(false)).toEqual([plain.pageId, imago.pageId, former.pageId].sort());
   });
 
   it('ask_agent: should answer the limited run as if there were no such agent', async () => {

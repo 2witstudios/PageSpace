@@ -16,6 +16,7 @@ import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/mode
 import { runCompaction } from '@/lib/ai/core/compaction/compaction-service';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
+import { closedImagoPagesAmong } from '@/lib/ai/core/imago-chat-access';
 import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope, isChatPageClosed, isMcpScoped, resolveActingAgentId, toolActor } from './actor-permissions';
 import { listAgentDrives, getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { listAccessibleDrives } from '@pagespace/lib/services/drive-service';
@@ -211,19 +212,21 @@ async function viewableParent(context: ToolExecutionContext, parentId: string | 
   return parent;
 }
 
-/** Set `hasConversationHistory` on the agents that have messages in a conversation the actor can open. */
+/** Set `hasConversationHistory` on the agents that have messages in a conversation the actor, and its credential, can open. */
 async function markConversationHistory(context: ToolExecutionContext, agents: { id: string; hasConversationHistory: boolean }[]) {
-  if (agents.length === 0) return;
+  const closed = await closedImagoPagesAmong(isMcpScoped(context), agents.map((agent) => agent.id));
+  const open = agents.filter((agent) => !closed.has(agent.id));
+  if (open.length === 0) return;
   const rows = await db
     .selectDistinct({ agentId: conversationsTable.contextId })
     .from(conversationsTable)
     .innerJoin(unifiedMessages, eq(unifiedMessages.conversationId, conversationsTable.id))
     .where(await accessibleConversations(toolActor(context), and(
       eq(conversationsTable.type, 'page'),
-      inArray(conversationsTable.contextId, agents.map((agent) => agent.id)),
+      inArray(conversationsTable.contextId, open.map((agent) => agent.id)),
     )!));
   const withHistory = new Set(rows.map((row) => row.agentId));
-  for (const agent of agents) agent.hasConversationHistory = withHistory.has(agent.id);
+  for (const agent of open) agent.hasConversationHistory = withHistory.has(agent.id);
 }
 
 export const agentCommunicationTools = {
