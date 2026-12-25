@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log'
-import { checkDriveAccessForRoles, getRoleById, roleNotFoundMessage, updateDriveRole, deleteDriveRole, validateRolePermissions, validateRolePermissionsPatch, OpenRoleFloorError, type DriveRole } from '@pagespace/lib/services/drive-role-service';
+import { checkDriveAccessForRoles, getRoleById, roleNotFoundMessage, updateDriveRole, deleteDriveRole, validateRolePermissions, validateRolePermissionsPatch, OpenRoleFloorError, RoleInUseError, type DriveRole } from '@pagespace/lib/services/drive-role-service';
+import { ROLE_IN_USE_CODE } from '@pagespace/lib/permissions/role-holders-core';
 import { getActorInfo, logRoleActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
@@ -131,7 +132,7 @@ export async function PATCH(
       ...(permissionsPatch !== undefined && { permissionsPatch }),
       ...(driveWidePermissions !== undefined && { driveWidePermissions }),
     });
-    const { role: updatedRole } = await (accessMayChange ? closingLostPages(driveId, update) : update());
+    const { role: updatedRole, previousRole, replacedDefaultRoleId } = await (accessMayChange ? closingLostPages(driveId, update) : update());
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -153,16 +154,17 @@ export async function PATCH(
       roleId,
       roleName: updatedRole.name,
       driveId,
+      replacedDefaultRoleId,
       // Only what this change set: undoing it writes these back
       fields: pickSet(updatedRole),
-      previousFields: pickSet(existingRole),
+      previousFields: pickSet(previousRole),
       ...((permissions !== undefined || permissionsPatch !== undefined) && {
         permissions: updatedRole.permissions,
-        previousPermissions: existingRole.permissions,
+        previousPermissions: previousRole.permissions,
       }),
       ...(driveWidePermissions !== undefined && {
         driveWidePermissions: driveWidePermissions ?? null,
-        previousDriveWidePermissions: existingRole.driveWidePermissions ?? null,
+        previousDriveWidePermissions: previousRole.driveWidePermissions ?? null,
       }),
     }, actorInfo);
 
@@ -183,7 +185,8 @@ export async function PATCH(
   }
 }
 
-// DELETE /api/drives/[driveId]/roles/[roleId] - Delete a role
+// DELETE /api/drives/[driveId]/roles/[roleId] - Delete a role. One in use is refused (409, with who holds it) unless
+// ?confirmed=true: its holders become normal members.
 export async function DELETE(
   request: Request,
   context: { params: Promise<{ driveId: string; roleId: string }> }
@@ -216,7 +219,8 @@ export async function DELETE(
       return NextResponse.json({ error: roleNotFoundMessage(roleId) }, { status: 404 });
     }
 
-    await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId));
+    const confirmed = new URL(request.url).searchParams.get('confirmed') === 'true';
+    const deletedRole = await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId, { confirmed }));
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -230,23 +234,30 @@ export async function DELETE(
     const actorInfo = await getActorInfo(userId);
     logRoleActivity(userId, 'delete', {
       roleId,
-      roleName: existingRole.name,
+      roleName: deletedRole.name,
       driveId,
       previousFields: {
-        name: existingRole.name,
-        description: existingRole.description,
-        color: existingRole.color,
-        isDefault: existingRole.isDefault,
-        position: existingRole.position,
+        name: deletedRole.name,
+        description: deletedRole.description,
+        color: deletedRole.color,
+        isDefault: deletedRole.isDefault,
+        position: deletedRole.position,
       },
-      previousPermissions: existingRole.permissions,
-      previousDriveWidePermissions: existingRole.driveWidePermissions ?? null,
+      previousPermissions: deletedRole.permissions,
+      previousDriveWidePermissions: deletedRole.driveWidePermissions ?? null,
     }, actorInfo);
 
     auditRequest(request, { eventType: 'authz.role.removed', userId, resourceType: 'drive', resourceId: driveId, details: { roleId } });
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof RoleInUseError) {
+      return NextResponse.json({ error: error.message, code: ROLE_IN_USE_CODE, holders: error.holders }, { status: 409 });
+    }
+    // Someone else deleted it first
+    if (error instanceof Error && error.message === 'Role not found') {
+      return NextResponse.json({ error: 'Role not found' }, { status: 404 });
+    }
     console.error('Error deleting role:', error);
     // [D-OW-33] the write would give a role's holders more while the drive's org is lapsed.
     if (isOrgLapsedError(error)) return orgLapsedResponse();

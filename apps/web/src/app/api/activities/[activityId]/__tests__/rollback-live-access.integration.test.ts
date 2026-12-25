@@ -73,7 +73,7 @@ beforeEach(async () => {
   vi.stubEnv('INTERNAL_REALTIME_URL', REALTIME);
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
-    if (!url.startsWith(REALTIME)) throw new Error(`Unexpected request to ${url}`);
+    if (new URL(url).origin !== REALTIME) throw new Error(`Unexpected request to ${url}`);
     await realtime.receive(url.slice(REALTIME.length), JSON.parse(String(init?.body)));
     return Response.json({ success: true, kickedCount: 0, rooms: [] });
   }));

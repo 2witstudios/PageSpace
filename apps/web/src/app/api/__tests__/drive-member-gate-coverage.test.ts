@@ -132,6 +132,10 @@ const EXEMPT = new Map<string, Exemption>([
     ormReads: 2,
     reason: 'Both ungated reads find an outsider\'s rows (pending included, on purpose) to TAKE THEM OUT of the live tables: memberOutsiders lists the outsiders of an org\'s drives, and takeOutsider reads one person\'s row to snapshot it into org_guest_holds (parked, or queued for approval) before deleting it. Writers that REMOVE access, inside the transaction that changed the policy or brought the access in; they grant nothing. The admission read (admitReentry) and the page-move exemption in grantOutsiders are gated: only an accepted, non-GUEST row counts as an admitted guest.',
   }],
+  ['packages/lib/src/permissions/role-holders.ts', {
+    ormReads: 2,
+    reason: 'countRoleHolders and listPeopleWithRoles name everyone given a custom role, pending rows included on purpose: they would come in without the role once it is gone. The callers only refuse to delete the role, ask first, or hold back a membership from a backup. Neither grants anything.',
+  }],
   ['packages/lib/src/permissions/lock-actor-access.ts', {
     ormReads: 1,
     reason: 'lockActorAccess holds the person\'s own row, pending or not, until a rollback\'s transaction ends. It returns nothing and grants nothing: the gated permission check right after it decides.',

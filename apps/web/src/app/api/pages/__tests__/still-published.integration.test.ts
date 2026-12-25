@@ -101,7 +101,7 @@ import { POST as restore } from '../[pageId]/restore/route';
 import { DELETE as unpublish, POST as publishPage } from '../[pageId]/publish/route';
 import { DELETE as deleteTask } from '../[pageId]/tasks/[taskId]/route';
 import { mirrorDriveToCustomHost } from '@/lib/canvas/custom-domain-mirror';
-import { notFoundFileSource, recordNotFoundFile } from '@/lib/canvas/not-found-files';
+import { notFoundFileSource } from '@/lib/canvas/not-found-files';
 import { regeneratePublishedSiteFiles, renderDomainNotFoundBy, renderDomainNotFoundOverride, republishDriveCanonical } from '@/lib/canvas/publish-page';
 import { withSiteLock } from '@/lib/canvas/site-lock';
 import { actorFromAuth } from '@/lib/auth/request-actor';
@@ -458,8 +458,10 @@ describe('a 404 page a domain chose before it was active', () => {
   it('changes nothing when a domain that is serving is verified again', async () => {
     if (!dbAvailable) return;
     const { host, id } = await chosen('verified');
-    await recordNotFoundFile(w.drive, host, null);
+    await regeneratePublishedSiteFiles(w.drive);
+    const asked = siteLock.asked;
     await verify(id);
+    await vi.waitFor(() => expect(siteLock.asked).toBeGreaterThan(asked));
     await withSiteLock(w.drive, async () => undefined);
     expect(bucket.notFound.has(host)).toBe(false);
     expect(await listed()).toMatchObject({ notFoundPageWaiting: true });

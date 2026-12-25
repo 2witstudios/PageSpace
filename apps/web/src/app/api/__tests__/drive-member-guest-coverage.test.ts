@@ -57,6 +57,10 @@ const LEDGER = new Map<string, Entry>([
     reads: 1, decision: 'neutral',
     reason: "listSpriteEnvsInUserDrives builds the global assistant's CANDIDATE cloud environments; a GUEST row can make a candidate but grants nothing, because every candidate is put to the actor-aware canRunCode for its own drive (which reads a GUEST row as no edit access) before it is listed or reached.",
   }],
+  ['packages/lib/src/permissions/role-holders.ts', {
+    reads: 2, decision: 'neutral',
+    reason: "countRoleHolders and listPeopleWithRoles read only rows with role = 'MEMBER' that have the custom role, so a GUEST row is never among them. They are asked before a role is deleted or a backup restored, and grant nothing.",
+  }],
   ['packages/lib/src/permissions/lock-actor-access.ts', {
     reads: 1, decision: 'neutral',
     reason: "lockActorAccess holds the person's own row, whatever its role, until a rollback's transaction ends. It returns nothing: the permission check right after it reads a GUEST row as none.",

@@ -103,10 +103,10 @@ describe('PageObjectMenu (IMX-6.1, 6.3)', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('opens the create palette for Add child page', () => {
+  it('opens the create palette in the row’s drive for Add child page', () => {
     renderRow();
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Plan' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add child page' }));
-    expect(state.openQuickCreate).toHaveBeenCalledWith('plan');
+    expect(state.openQuickCreate).toHaveBeenCalledWith('plan', 'd1');
   });
 });

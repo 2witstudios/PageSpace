@@ -1,0 +1,1 @@
+- Moving, restoring or permanently deleting a page with many pages below it is faster.

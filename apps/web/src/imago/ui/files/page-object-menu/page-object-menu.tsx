@@ -26,7 +26,7 @@ function EngagedPageMenu({ driveId, pageId, title, open, setOpen }: Engaged) {
   const tools = usePageTools(pageId);
   const [dialog, setDialog] = useState<PageActionDialog | null>(null);
   const onDialog = (next: PageActionDialog) => {
-    if (next === 'add-child') openAddChild(pageId);
+    if (next === 'add-child') openAddChild(pageId, driveId);
     else setDialog(next);
   };
   return (

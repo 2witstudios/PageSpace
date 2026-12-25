@@ -108,14 +108,13 @@ async function restoreTree(
  */
 export async function restorePageTree(params: {
   pageId: string;
-  /** Asked page by page: the batch permission read answers no for every page in the trash. */
-  mayDelete: (pageId: string) => Promise<boolean>;
+  /** What the caller may do on these pages, all of them in the trash. A page it leaves out stays there. */
+  treePermissions: (pageIds: string[]) => Promise<ReadonlyMap<string, { canDelete: boolean }>>;
   context: PageMutationContext;
 }): Promise<{ restored: string[]; leftInTrash: number }> {
-  const deletable = new Set<string>();
-  for (const id of await trashedPagesBelow(db, params.pageId)) {
-    if (await params.mayDelete(id)) deletable.add(id);
-  }
+  const below = await trashedPagesBelow(db, params.pageId);
+  const permissions = below.length > 0 ? await params.treePermissions(below) : new Map<string, { canDelete: boolean }>();
+  const deletable = new Set(below.filter((id) => permissions.get(id)?.canDelete));
   const { triggers, restored, leftInTrash } = await db.transaction((tx) =>
     restoreTree(params.pageId, tx as unknown as typeof db, deletable, params.context));
   for (const trigger of triggers) trigger();

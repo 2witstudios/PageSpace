@@ -575,6 +575,15 @@ jobs:
           bun run --filter '@pagespace/lib' test:integration --
           --reporter=default --reporter=json --outputFile.json=test-results/vitest-integration-results.json
 
+      # Excluded from realtime's default vitest config, because they need a live Postgres.
+      - name: Run apps/realtime integration suites
+        if: ${{ !cancelled() && steps.node22.outcome == 'success' }}
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pagespace_test
+        run: >-
+          bun run --filter 'realtime' test:integration --
+          --reporter=default --reporter=json --outputFile.json=test-results/vitest-integration-results.json
+
       # Imago's getViewer() (apps/web/src/imago) is proven against the real session-service and
       # Postgres (revoked, expired and replayed tokens), so it lives outside the
       # hermetic unit run like the packages above.
