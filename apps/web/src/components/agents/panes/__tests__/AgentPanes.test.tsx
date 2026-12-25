@@ -71,8 +71,16 @@ vi.mock('@/hooks/page-agents/usePageAgents', () => ({
   usePageAgents: () => ({ agentsByDrive: [], ...mockUsePageAgents() }),
 }));
 
+const mockImagoPageId = vi.hoisted(() => vi.fn((): string | null => null));
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/ui/chat/use-chat-data/use-chat-data')>()),
+  useImagoPageId: () => mockImagoPageId(),
+}));
+
 vi.mock('@/components/agents/panes/PaneChat', () => ({
-  default: ({ conversationId }: { conversationId: string }) => <div data-testid="pane-chat">{conversationId}</div>,
+  default: ({ conversationId, agentUnnamed }: { conversationId: string; agentUnnamed?: boolean }) => (
+    <div data-testid="pane-chat" data-unnamed={String(agentUnnamed === true)}>{conversationId}</div>
+  ),
 }));
 vi.mock('@/components/agents/shell/Shell', () => ({
   default: ({ shellId }: { shellId: string }) => <div data-testid="pane-shell">{shellId}</div>,
@@ -88,14 +96,17 @@ vi.mock('@/components/ai/page-agents', () => ({
     onSelectConversation,
     onCreateNew,
     onDeleteConversation,
+    onToggleShare,
   }: {
     conversations: Array<{ id: string; title: string | null; sessionId: string | null }>;
     onSelectConversation: (id: string) => void;
     onCreateNew: () => void;
     onDeleteConversation: (id: string) => void;
+    onToggleShare?: unknown;
   }) => (
     <div data-testid="pane-history-tab">
       {conversations.length} conversations
+      {onToggleShare === undefined ? null : <span>can share</span>}
       <button onClick={() => onCreateNew()}>create-new-from-history</button>
       {conversations.map((c) => (
         <div key={c.id}>
@@ -1708,5 +1719,41 @@ describe('AgentPanes — keyboard activation', () => {
       pickerBody.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     });
     await waitFor(() => expect(useAgentWorkspaceStore.getState().workspaces[WS]?.activeNodeId).toBe('n1'));
+  });
+});
+
+describe('AgentPanes — a chat whose agent is not named to the viewer', () => {
+  const seatChat = (target: Partial<WorkspaceNodeTarget>) =>
+    seat([rootNode, chatNode('n1', WS, 0, 'conv-1')], [{ ...CONV_1_TARGET, ...target }]);
+
+  it('shows a neutral name and the title, and offers no agent, history or new chat', async () => {
+    seatChat({ agentPageId: null, agentUnnamed: true, title: 'Their chat' });
+    renderPanes({ initialConversation: null });
+    expect(await screen.findByText('Agent — Their chat')).toBeDefined();
+    expect(screen.getByTestId('pane-chat').dataset.unnamed).toBe('true');
+    expect(screen.queryByText('Imago')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'History' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /new conversation/i })).toBeNull();
+  });
+
+  it('keeps the controls on the viewer\'s own Imago chat', async () => {
+    seatChat({ agentPageId: null });
+    renderPanes({ initialConversation: null });
+    expect(await screen.findByRole('tab', { name: 'History' })).toBeDefined();
+    expect(screen.getByTestId('pane-chat').dataset.unnamed).toBe('false');
+    expect(screen.getByRole('button', { name: /new conversation/i })).toBeDefined();
+  });
+
+  it('offers sharing in the history of an agent, and not in the history of the built-in Imago page', async () => {
+    const user = userEvent.setup();
+    for (const [imagoPageId, offered] of [['another-page', true], ['agent-1', false]] as const) {
+      mockImagoPageId.mockReturnValue(imagoPageId);
+      seatChat({});
+      const view = renderPanes({ initialConversation: null });
+      await user.click(await screen.findByRole('tab', { name: 'History' }));
+      await screen.findByTestId('pane-history-tab');
+      expect(screen.queryByText('can share') !== null).toBe(offered);
+      view.unmount();
+    }
   });
 });

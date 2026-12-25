@@ -212,11 +212,11 @@ export interface WorkspaceNodeTarget {
    * derivation is one shared call to `conversationPageId`, the rule five call
    * sites had each re-spelled before it existed.
    *
-   * It rides the same gate the title does. A target the viewer may not read has
-   * no entry at all, so this can never say which agent owns a thread they could
-   * not otherwise name.
+   * Named by `namedAgentPage`: to the thread's owner, and to anyone who may view the agent's page.
    */
   agentPageId: string | null;
+  /** Someone else's thread whose agent is not named to this viewer; see `NamedAgentPage`. */
+  agentUnnamed?: true;
 }
 
 /**

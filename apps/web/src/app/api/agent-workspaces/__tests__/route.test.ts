@@ -273,7 +273,7 @@ describe('GET /api/agent-workspaces', () => {
     expect(mockListSessions).toHaveBeenCalledWith({ ownerId: 'user-1' });
     // ONE bulk call each, however many sessions — the poll must not be 1+3N.
     expect(mockListSessionConversationsBulk).toHaveBeenCalledTimes(1);
-    expect(mockListSessionConversationsBulk).toHaveBeenCalledWith(['ses-1']);
+    expect(mockListSessionConversationsBulk).toHaveBeenCalledWith(['ses-1'], expect.objectContaining({ userId: 'user-1' }));
     expect(mockListShellsBulk).toHaveBeenCalledWith(['ses-1']);
     // The tree is a permissioned join (security review HIGH 1) — the bulk read
     // names the viewer it is resolving titles for.

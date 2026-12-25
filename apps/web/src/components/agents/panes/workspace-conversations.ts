@@ -1,5 +1,8 @@
 import type { ScopedMutator } from 'swr';
 
+/** What a thread's agent is called where its name is not known, or not told to this viewer. */
+export const UNNAMED_AGENT_LABEL = 'Agent';
+
 /**
  * One of a session's OPEN (not-yet-closed) conversation listings — the shape
  * shared by the pane grid's pure decisions:
@@ -16,6 +19,7 @@ import type { ScopedMutator } from 'swr';
 export interface SessionConversationSummary {
   conversationId: string;
   agentPageId: string | null;
+  agentUnnamed?: true;
   /** ISO timestamp, or null for a conversation with no messages yet. */
   lastMessageAt: string | null;
 }
@@ -58,12 +62,14 @@ export function mostRecentlyActive<T extends { lastMessageAt: string | null }>(l
  * The most-recently-active listing among `listings` for `agentPageId`, or
  * `undefined` when none is open — the focus-or-mint question
  * `select-pane-agent.ts` asks before deciding to mint a fresh conversation.
+ * A thread whose agent is not named to this viewer matches no agent, the
+ * assistant included.
  */
-export function findOpenForAgent<T extends { agentPageId: string | null; lastMessageAt: string | null }>(
+export function findOpenForAgent<T extends { agentPageId: string | null; agentUnnamed?: true; lastMessageAt: string | null }>(
   listings: readonly T[],
   agentPageId: string | null,
 ): T | undefined {
-  const matches = listings.filter((listing) => listing.agentPageId === agentPageId);
+  const matches = listings.filter((listing) => !listing.agentUnnamed && listing.agentPageId === agentPageId);
   return matches.length === 0 ? undefined : mostRecentlyActive(matches);
 }
 

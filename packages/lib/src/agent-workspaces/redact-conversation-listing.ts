@@ -11,10 +11,14 @@
  *
  *  - The workspace's OWNER sees every title in their own workspace, unchanged.
  *  - Any other viewer sees a conversation's title only when the thread is
- *    their own or deliberately shared (`conversations.isShared`); everything
- *    else keeps its ROW (agent id + activity time — the orchestration signal
- *    "something is running here" is the listing's point) but its title reads
- *    as the fixed {@link PRIVATE_THREAD_REDACTION} marker.
+ *    their own, or shared (`conversations.isShared`) on a page they may view:
+ *    the rule of `decideConversationAccess` (permissions/conversation-access),
+ *    written out here to keep this module free of IO; a test holds them equal.
+ *    Everything else keeps its ROW (its activity time is the orchestration
+ *    signal) but its title reads as the fixed {@link PRIVATE_THREAD_REDACTION}
+ *    marker.
+ *  - The AGENT is named separately, by {@link namedAgentPage}: to the thread's
+ *    own owner, and to anyone who may view the agent's page.
  *
  * PURE and single-sourced on purpose: every listing surface that maps
  * session conversations for a viewer (`listWorkspaceWorkers` /
@@ -44,6 +48,8 @@ export interface ConversationTitleRedactionInput {
     ownerId: string;
     /** The thread was deliberately shared (`conversations.isShared`). */
     isShared: boolean;
+    /** The viewer may view the page this thread is shared through. False when it has none. */
+    viewerCanViewPage: boolean;
     title: string | null;
   };
 }
@@ -75,10 +81,9 @@ export function redactConversationTitleForViewer({
  * two rules would have disagreed — an agent shown `(private thread)` for a row
  * it could nonetheless message. One function, one answer.
  *
- * Three ways to qualify, unchanged from the redaction rule this came out of:
- * you own the workspace, you own the thread, or the thread was DELIBERATELY
- * shared (`conversations.isShared`). Fails CLOSED: an empty viewer id matches no
- * owner, so an unidentified viewer sees only explicitly shared threads.
+ * Three ways to qualify: you own the workspace, you own the thread, or the
+ * thread is shared on a page you may view. Fails CLOSED: an empty viewer id
+ * matches no owner.
  */
 export function isConversationVisibleToViewer({
   viewerId,
@@ -87,5 +92,34 @@ export function isConversationVisibleToViewer({
 }: ConversationTitleRedactionInput): boolean {
   const viewerIsWorkspaceOwner = viewerId.length > 0 && viewerId === workspaceOwnerId;
   const viewerOwnsThread = viewerId.length > 0 && viewerId === conversation.ownerId;
-  return viewerIsWorkspaceOwner || viewerOwnsThread || conversation.isShared;
+  return viewerIsWorkspaceOwner || viewerOwnsThread || (conversation.isShared && conversation.viewerCanViewPage);
+}
+
+/** Which agent a listing may name for one conversation. */
+export interface NamedAgentPage {
+  agentPageId: string | null;
+  /**
+   * Someone else's thread whose agent is not named here. Set the same way for a thread that has
+   * no agent page, so the two read alike. Absent on the viewer's own threads, where a null
+   * `agentPageId` still means the assistant.
+   */
+  agentUnnamed?: true;
+}
+
+/** The agent page of a thread, for its owner and for anyone who may view that page; unnamed for the rest. */
+export function namedAgentPage({
+  viewerId,
+  ownerId,
+  agentPageId,
+  viewablePageIds,
+}: {
+  viewerId: string;
+  ownerId: string;
+  agentPageId: string | null;
+  viewablePageIds: ReadonlySet<string>;
+}): NamedAgentPage {
+  if (viewerId.length > 0 && viewerId === ownerId) return { agentPageId };
+  return agentPageId !== null && viewablePageIds.has(agentPageId)
+    ? { agentPageId }
+    : { agentPageId: null, agentUnnamed: true };
 }

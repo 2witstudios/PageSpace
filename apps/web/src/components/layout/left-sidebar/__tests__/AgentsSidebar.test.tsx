@@ -160,7 +160,7 @@ interface SessionFixture {
   envId?: string | null;
   name: string;
   sandboxStatus: 'none' | 'starting' | 'running' | 'ended';
-  conversations: { conversationId: string; title: string | null; agentPageId: string | null }[];
+  conversations: { conversationId: string; title: string | null; agentPageId: string | null; agentUnnamed?: true }[];
   shells: { shellId: string; name: string }[];
   /**
    * THE TREE, exactly as the route serves it. The sidebar seats this into
@@ -441,6 +441,25 @@ describe('AgentsSidebar', () => {
 
       expect(screen.getByText('Researcher — First chat')).toBeDefined();
       expect(screen.getByText('Researcher — Second chat')).toBeDefined();
+    });
+
+    test('gives a chat whose agent is not named a neutral name, and keeps Imago for the own one', async () => {
+      respondWithSessions([
+        {
+          ...SESSION,
+          conversations: [
+            { conversationId: 'conv-1', title: 'Theirs', agentPageId: null, agentUnnamed: true },
+            { conversationId: 'conv-2', title: 'Mine', agentPageId: null },
+          ],
+        },
+      ]);
+      const user = userEvent.setup();
+      renderSidebar();
+
+      await user.click(await screen.findByLabelText(/expand api refactor/i));
+
+      expect(screen.getByText('Agent — Theirs')).toBeDefined();
+      expect(screen.getByText('Imago — Mine')).toBeDefined();
     });
 
     test('renders a thread that has NO node, alongside the ones that do', async () => {

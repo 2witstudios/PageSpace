@@ -48,7 +48,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { conversations, messages as globalMessages } from '@pagespace/db/schema/conversations';
 import { agentWorkspaceNodes } from '@pagespace/db/schema/agent-workspace-nodes';
 import { findChatMembership } from '@pagespace/lib/services/agent-workspaces/workspace-membership-store';
-import { canUserViewPage, getDriveIdsForUser } from '@pagespace/lib/permissions/permissions';
+import { canUserViewPage, getDriveIdsForUser, getUserAccessLevel } from '@pagespace/lib/permissions/permissions';
 import {
   canRunCodeForSession,
   resolveDriveMembership,
@@ -60,7 +60,7 @@ import {
   nextUniqueSessionName,
 } from '@pagespace/lib/agent-workspaces/session-contract';
 import { decideAgentSessionAccess } from '@pagespace/lib/agent-workspaces/decide-workspace-access';
-import { redactConversationTitleForViewer } from '@pagespace/lib/agent-workspaces/redact-conversation-listing';
+import { namedAgentPage, redactConversationTitleForViewer } from '@pagespace/lib/agent-workspaces/redact-conversation-listing';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { audit } from '@pagespace/lib/audit/audit-log';
 import {
@@ -126,6 +126,7 @@ import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } f
 import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel } from '@pagespace/lib/services/sandbox/environment-directory';
 import { DENIAL_MESSAGES, localRefusalToToolDenial, nameEnvironmentOnResult, type SandboxActorContext, type SandboxEnvironmentTarget } from '@pagespace/lib/services/sandbox/tool-runners';
 import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
+import { viewableAgentPages, viewerCanViewPageOf } from '@/lib/agent-workspaces/viewable-agent-pages';
 import { derivedCredentialEvidence, type AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { AGENT_CALLER } from '@/lib/monitoring/conversation-use';
 
@@ -367,11 +368,11 @@ export async function dispatchThroughChatPipeline(input: {
 async function listWorkspaceWorkers({
   workspaceId,
   callerConversationId,
-  callerUserId,
+  actor,
 }: {
   workspaceId: string;
   callerConversationId: string;
-  callerUserId: string;
+  actor: AccessActor;
 }): Promise<SessionWorkspaceListing> {
   const store = await getAgentSessionStore();
   const [row, workerRows, shells] = await Promise.all([
@@ -420,7 +421,12 @@ async function listWorkspaceWorkers({
   const ownFacts = row?.envId && shells.length > 0 ? await findSessionEnvironmentFacts(row.envId) : null;
   const environment = { id: callerConversationId, label: ownFacts ? sessionEnvironmentLabel(ownFacts) : OWN_SANDBOX_LABEL };
 
-  const asksFirst = env?.substrate === 'local' && shells.length > 0 && (await assistantIsAskedFirst(callerUserId, callerConversationId, env.id));
+  const asksFirst = env?.substrate === 'local' && shells.length > 0 && (await assistantIsAskedFirst(actor.userId, callerConversationId, env.id));
+
+  const viewablePageIds = await viewableAgentPages(
+    actor,
+    workerRows.map((worker) => ({ ownerId: worker.ownerId, agentPageId: conversationPageId({ type: worker.type, contextId: worker.agentPageId }) })),
+  );
 
   return {
     sandbox: row ? deriveSandboxStatus(row, env) : 'none',
@@ -428,16 +434,26 @@ async function listWorkspaceWorkers({
       sessionId: worker.conversationId,
       name:
         redactConversationTitleForViewer({
-          viewerId: callerUserId,
+          viewerId: actor.userId,
           // A vanished workspace row (FK-nulled edge) has no owner to grant
           // through — the empty id matches nobody, so the rule fails CLOSED.
           workspaceOwnerId: row?.ownerId ?? '',
-          conversation: { ownerId: worker.ownerId, isShared: worker.isShared, title: worker.title },
+          conversation: {
+            ownerId: worker.ownerId,
+            isShared: worker.isShared,
+            viewerCanViewPage: viewerCanViewPageOf({ type: worker.type, contextId: worker.agentPageId }, viewablePageIds),
+            title: worker.title,
+          },
         }) ?? '',
-      agent:
-        worker.type === 'page' && worker.agentPageId !== null
-          ? { agentId: worker.agentPageId, title: worker.agentTitle ?? '' }
-          : null,
+      agent: listedAgent(
+        namedAgentPage({
+          viewerId: actor.userId,
+          ownerId: worker.ownerId,
+          agentPageId: conversationPageId({ type: worker.type, contextId: worker.agentPageId }),
+          viewablePageIds,
+        }).agentPageId,
+        worker.agentTitle,
+      ),
       isCaller: worker.conversationId === callerConversationId,
     })),
     shells: shells.map((shell) => ({
@@ -528,7 +544,7 @@ async function listOwnWorkspaces({
   const sessions = await filterAssistantWorkspaces(actor, callerConversationId, ordinarilyVisible);
   if (sessions.length === 0) return [];
 
-  const workersBySession = await listSessionConversationsBulk(sessions.map((s) => s.workspaceId));
+  const workersBySession = await listSessionConversationsBulk(sessions.map((s) => s.workspaceId), actor);
   const agentTitles = await resolveAgentTitles(workersBySession);
 
   return sessions.map((session) => ({
@@ -539,12 +555,14 @@ async function listOwnWorkspaces({
     workers: (workersBySession.get(session.workspaceId) ?? []).map((worker) => ({
       sessionId: worker.conversationId,
       name: worker.title ?? '',
-      agent:
-        worker.agentPageId !== null
-          ? { agentId: worker.agentPageId, title: agentTitles.get(worker.agentPageId) ?? '' }
-          : null,
+      agent: listedAgent(worker.agentPageId, worker.agentPageId === null ? null : agentTitles.get(worker.agentPageId)),
     })),
   }));
+}
+
+/** The agent of a listed worker; null when it has none, or none this caller may be told. */
+function listedAgent(agentId: string | null, title: string | null | undefined): { agentId: string; title: string } | null {
+  return agentId === null ? null : { agentId, title: title ?? '' };
 }
 
 /** The one batched agent-label lookup both cross-workspace listings share. */
@@ -601,7 +619,7 @@ const MAX_MEMBER_VISIBLE_WORKSPACES = 100;
  * every other listing, with titles routed through the ONE redaction rule
  * (`redactConversationTitleForViewer`): the caller sees their own and
  * deliberately-shared titles; another member's private thread keeps its row
- * (agent + activity — the orchestration signal) as `(private thread)`, and is
+ * (activity — the orchestration signal) as `(private thread)`, and is
  * not addressable by the verbs either — same predicate, one answer.
  * Bounded by {@link MAX_MEMBER_VISIBLE_WORKSPACES} (see its doc).
  */
@@ -661,7 +679,7 @@ async function listSharedWorkspaces({
     .slice(0, MAX_MEMBER_VISIBLE_WORKSPACES);
   if (shared.length === 0) return [];
 
-  const workersBySession = await listSessionConversationsBulk(shared.map((s) => s.workspaceId));
+  const workersBySession = await listSessionConversationsBulk(shared.map((s) => s.workspaceId), actor);
   const agentTitles = await resolveAgentTitles(workersBySession);
 
   return shared.map((session) => ({
@@ -677,12 +695,14 @@ async function listSharedWorkspaces({
         redactConversationTitleForViewer({
           viewerId: userId,
           workspaceOwnerId: session.ownerId,
-          conversation: { ownerId: worker.ownerId, isShared: worker.isShared, title: worker.title },
+          conversation: {
+            ownerId: worker.ownerId,
+            isShared: worker.isShared,
+            viewerCanViewPage: worker.viewerCanViewPage,
+            title: worker.title,
+          },
         }) ?? '',
-      agent:
-        worker.agentPageId !== null
-          ? { agentId: worker.agentPageId, title: agentTitles.get(worker.agentPageId) ?? '' }
-          : null,
+      agent: listedAgent(worker.agentPageId, worker.agentPageId === null ? null : agentTitles.get(worker.agentPageId)),
       lastActiveAt: worker.lastMessageAt?.toISOString() ?? null,
     })),
   }));
@@ -1330,7 +1350,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     listOwnWorkspaces,
     listSharedWorkspaces,
 
-    findWorker: async (conversationId) => {
+    findWorker: async (conversationId, actor) => {
       // The wire's "sessionId" is the WORKER's conversation id (what spawn
       // returned) — resolve the conversation, not a workspace row.
       const conversation = await conversationRepository.getConversation(conversationId);
@@ -1372,6 +1392,11 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         // re-read at the gate so the verbs and the listing weigh the same
         // values, not merely the same rule.
         isShared: conversation.isShared,
+        // Asked only where it can decide something: a shared page chat of someone else.
+        viewerCanViewPage:
+          conversation.isShared && conversation.userId !== actor.userId && conversation.type === 'page' && conversation.contextId !== null
+            ? (await getUserAccessLevel(actor, conversation.contextId)) !== null
+            : false,
         ...(membership
           ? await describeWorkspace(membership.workspaceId)
           : { workspaceOwnerId: null, workspaceDriveId: null }),

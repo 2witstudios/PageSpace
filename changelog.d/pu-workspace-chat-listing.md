@@ -1,0 +1,2 @@
+- **Agent workspaces:** the list of chats in a shared workspace now follows the same rule as the rest of PageSpace. A shared chat opens for people who can view its agent's page, and the agent is named to the same people. Everyone else sees the chat as "Agent". Your own chats always show their agent.
+- **Imago:** the Shared switch is gone from the history of your own Imago page, which only you can open.

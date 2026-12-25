@@ -210,6 +210,9 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   },
   // ── apps/web: client components (the API enforces) ──────────────────────
   // ── apps/web: lib and services ───────────────────────────────────────────
+  'apps/web/src/lib/agent-workspaces/viewable-agent-pages.ts': {
+    viewableAgentPages: { ownerCompares: 1, reason: NOT_A_DRIVE("ownerId is a conversation thread's owner") },
+  },
   'apps/web/src/lib/agent-workspaces/agent-workspaces-runtime.ts': {
     mayHostOwnImago: { ownerCompares: 1, reason: NOT_A_DRIVE("only the workspace owner may attach their own built-in assistant across drives; actual target access is checked separately") },
     endSession: { ownerCompares: 1, reason: NOT_A_DRIVE('ownerId is an optional agent-workspace owner filter compared with undefined') },
@@ -274,6 +277,7 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   },
   'packages/lib/src/agent-workspaces/redact-conversation-listing.ts': {
     isConversationVisibleToViewer: { ownerCompares: 2, reason: NOT_A_DRIVE("workspaceOwnerId and conversation.ownerId are an agent workspace's and a conversation thread's owners") },
+    namedAgentPage: { ownerCompares: 1, reason: NOT_A_DRIVE("ownerId is a conversation thread's owner") },
   },
   'packages/lib/src/compliance/export/gdpr-export.ts': {
     collectUserDrives: { ownerCompares: 1, reads: 1, reason: "GDPR subject-access export of the subject's OWN drives and accepted membership rows, each resolved through loadUserDriveRelationships" },

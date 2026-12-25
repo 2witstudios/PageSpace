@@ -94,6 +94,8 @@ import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-creat
 import { countOpenConversations } from '@/lib/agent-workspaces/conversation-cap';
 import { ConversationUnavailableError, createConversationInSessionWith } from '@/lib/agent-workspaces/create-conversation-in-workspace';
 import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
+import { namedAgentPage } from '@pagespace/lib/agent-workspaces/redact-conversation-listing';
+import { viewableAgentPages, viewerCanViewPageOf } from './viewable-agent-pages';
 import { createId } from '@paralleldrive/cuid2';
 import { admit, expel } from '@pagespace/lib/agent-workspaces/workspace-membership';
 import { resolveLiveSandboxId } from '@pagespace/lib/services/agent-workspaces/workspace-status';
@@ -1559,8 +1561,10 @@ export async function moveConversationToEnvironment(input: {
 export interface SessionConversationEntry {
   conversationId: string;
   title: string | null;
-  /** The thread's agent page (`contextId` for a page chat), or null for a global-assistant thread. */
+  /** The thread's agent page, as `namedAgentPage` names it to the viewer. Null for the viewer's own assistant thread. */
   agentPageId: string | null;
+  /** Someone else's thread whose agent is not named to this viewer. */
+  agentUnnamed?: true;
   lastMessageAt: Date | null;
   /**
    * The thread's own owner (`conversations.userId`) and deliberate-share flag
@@ -1571,6 +1575,8 @@ export interface SessionConversationEntry {
    */
   ownerId: string;
   isShared: boolean;
+  /** The viewer may view the page this thread is shared through; the third fact the title rule weighs. */
+  viewerCanViewPage: boolean;
   /**
    * The NODE that makes this thread a member — its address in the workspace's
    * tree, and the successor to the `pane.paneId` the deleted annotation used to
@@ -1601,9 +1607,9 @@ export interface SessionConversationEntry {
  * queries live: the SESSION'S OWNER sees every conversation's title in their
  * own session (shared-workspace semantics — one shared sandbox by design).
  * A viewer who does NOT own the session sees a title only for threads that
- * are their own or deliberately shared (`conversations.isShared`); every
- * other row survives with its agent and activity time but its title replaced
- * by the fixed `(private thread)` marker. The mechanism is ONE pure function
+ * are their own, or shared on a page they may view; every other row survives
+ * with its activity time but its title replaced by the fixed
+ * `(private thread)` marker. The agent is named by `namedAgentPage`. The mechanism is ONE pure function
  * — `redactConversationTitleForViewer`
  * (`@pagespace/lib/agent-workspaces/redact-conversation-listing`) — which every
  * viewer-facing mapping of these rows must route titles through (today: the
@@ -1617,6 +1623,7 @@ export interface SessionConversationEntry {
  */
 export async function listSessionConversationsBulk(
   workspaceIds: string[],
+  viewer: AccessActor,
 ): Promise<Map<string, SessionConversationEntry[]>> {
   const grouped = new Map<string, SessionConversationEntry[]>();
   if (workspaceIds.length === 0) return grouped;
@@ -1684,12 +1691,22 @@ export async function listSessionConversationsBulk(
     .from(rankedConversations)
     .where(sql`${rankedConversations.rowNumber} <= ${MAX_SESSION_CONVERSATIONS}`);
 
+  const viewablePageIds = await viewableAgentPages(
+    viewer,
+    rows.map((row) => ({ ownerId: row.ownerId, agentPageId: conversationPageId(row) })),
+  );
   for (const row of rows) {
     const bucket = grouped.get(row.workspaceId) ?? [];
     bucket.push({
       conversationId: row.conversationId,
       title: row.title,
-      agentPageId: conversationPageId(row),
+      ...namedAgentPage({
+        viewerId: viewer.userId,
+        ownerId: row.ownerId,
+        agentPageId: conversationPageId(row),
+        viewablePageIds,
+      }),
+      viewerCanViewPage: viewerCanViewPageOf(row, viewablePageIds),
       lastMessageAt: row.lastMessageAt,
       ownerId: row.ownerId,
       isShared: row.isShared,

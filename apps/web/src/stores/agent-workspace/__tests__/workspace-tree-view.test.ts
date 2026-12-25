@@ -54,13 +54,14 @@ function makeTree(
 
 function chatTarget(
   conversationId: string,
-  { agentPageId = null, lastMessageAt = null, title = 'Thread' }: Partial<{
+  { agentPageId = null, lastMessageAt = null, title = 'Thread', agentUnnamed }: Partial<{
     agentPageId: string | null;
     lastMessageAt: string | null;
     title: string;
+    agentUnnamed: true;
   }> = {},
 ): WorkspaceTree['targets'][number] {
-  return { id: conversationId, kind: 'chat', title, lastMessageAt, agentPageId };
+  return { id: conversationId, kind: 'chat', title, lastMessageAt, agentPageId, ...(agentUnnamed && { agentUnnamed }) };
 }
 
 describe('gridPanesOf', () => {
@@ -259,6 +260,13 @@ describe('conversationDirectoryOf', () => {
     const directory = conversationDirectoryOf(tree);
     expect(directory?.resolved.map((member) => member.conversationId)).toEqual(['c1']);
     expect(directory?.resolved.some((member) => member.agentPageId === null)).toBe(false);
+  });
+
+  it('should keep a thread whose agent is not named as a known member, marked so it matches no agent', () => {
+    const tree = makeTree([root, chat('p1', WS, 0, 'c1')], [chatTarget('c1', { agentPageId: null, agentUnnamed: true })]);
+    const directory = conversationDirectoryOf(tree);
+    expect(directory?.hasUnresolved).toBe(false);
+    expect(directory?.resolved).toEqual([expect.objectContaining({ conversationId: 'c1', agentPageId: null, agentUnnamed: true })]);
   });
 
   it('should report unresolved facts exactly when a chat node has no target entry', () => {

@@ -51,7 +51,7 @@ function makeDeps(over: Partial<SessionToolsDeps> = {}): SessionToolsDeps {
       name: 'worker',
       workspaceId: WORKSPACE_ID,
       isClosed: false,
-      isShared: false,
+      isShared: false, viewerCanViewPage: false,
       workspaceOwnerId: null,
       workspaceDriveId: null,
     })),
@@ -160,12 +160,12 @@ describe('list_sessions', () => {
     });
     // Review H2b's pin: the listing is resolved from the caller's workspace,
     // and every worker id it returns is a conversation id — the exact address
-    // send_session/read_session/kill_session take. The caller's user id rides
+    // send_session/read_session/kill_session take. The caller rides
     // along as the VIEWER for the shared-workspace title redaction rule.
     expect(deps.listWorkspaceWorkers).toHaveBeenCalledWith({
       workspaceId: WORKSPACE_ID,
       callerConversationId: CALLER_CONVERSATION,
-      callerUserId: USER_ID,
+      actor: expect.objectContaining({ userId: USER_ID }),
     });
     // The caller's own workspace is excluded from BOTH cross-workspace lists
     // — it is already the top-level detail view (and a caller spawned into a
@@ -415,7 +415,7 @@ describe('send_session', () => {
         name: '',
         workspaceId: WORKSPACE_ID,
         isClosed: false,
-        isShared: false,
+        isShared: false, viewerCanViewPage: false,
         workspaceOwnerId: null,
         workspaceDriveId: null,
       })),
@@ -457,7 +457,7 @@ describe('cross-member reach: a drive member addresses another member\'s worker'
     // DELIBERATELY SHARED by its owner. Drive membership opens the workspace;
     // this flag is what opens the thread. Without it the rows below are
     // unreachable — pinned by the last two tests in this block.
-    isShared: true,
+    isShared: true, viewerCanViewPage: true,
     workspaceOwnerId: 'other-member',
     workspaceDriveId: null,
   };
@@ -603,7 +603,7 @@ describe('cross-member reach: a drive member addresses another member\'s worker'
     const deps = reachableForeignDeps({
       findWorker: vi.fn(async () => ({
         ...FOREIGN_WORKER,
-        isShared: false,
+        isShared: false, viewerCanViewPage: false,
         workspaceOwnerId: USER_ID,
         workspaceDriveId: null,
       })),
@@ -641,7 +641,7 @@ describe('worker verbs are RESOURCE-addressed — REACH is the gate, the calling
     name: 'worker elsewhere',
     workspaceId: 'another-of-my-workspaces',
     isClosed: false,
-    isShared: false,
+    isShared: false, viewerCanViewPage: false,
     workspaceOwnerId: null,
     workspaceDriveId: null,
   };
@@ -1012,7 +1012,7 @@ describe('a drive-scoped credential is held to its ceiling, whoever owns the wor
       name: 'worker',
       workspaceId: WORKSPACE_ID,
       isClosed: false,
-      isShared: false,
+      isShared: false, viewerCanViewPage: false,
       workspaceOwnerId: USER_ID,
       workspaceDriveId: driveId,
       ...over,

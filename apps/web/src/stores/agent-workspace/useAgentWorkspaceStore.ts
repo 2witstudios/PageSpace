@@ -446,7 +446,8 @@ function sameTargetList(left: readonly WorkspaceNodeTarget[], right: readonly Wo
       target.kind === other.kind &&
       target.title === other.title &&
       target.lastMessageAt === other.lastMessageAt &&
-      target.agentPageId === other.agentPageId
+      target.agentPageId === other.agentPageId &&
+      target.agentUnnamed === other.agentUnnamed
     );
   });
 }

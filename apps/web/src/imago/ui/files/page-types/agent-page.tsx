@@ -140,11 +140,14 @@ function AgentViewsStrip({
 /** The History tab: the agent's conversations, their Shared switch and delete, over the classic list. */
 function AgentHistory({
   pageId,
+  canShare,
   currentConversationId,
   onOpen,
   onDeleted,
 }: {
   readonly pageId: string;
+  /** False on the person's own Imago page: nobody else can open it, so sharing there has nothing to do. */
+  readonly canShare: boolean;
   readonly currentConversationId: string | null;
   readonly onOpen: (conversationId: string) => void;
   readonly onDeleted: (conversationId: string) => void;
@@ -181,7 +184,7 @@ function AgentHistory({
         currentConversationId={currentConversationId}
         onSelectConversation={onOpen}
         onDeleteConversation={(conversationId) => void remove(conversationId).catch(reportFailure)}
-        onToggleShare={(conversationId, isShared) => void toggleShare(conversationId, isShared).catch(reportFailure)}
+        onToggleShare={canShare ? (conversationId, isShared) => void toggleShare(conversationId, isShared).catch(reportFailure) : undefined}
         isLoading={isLoading}
       />
     </div>
@@ -293,7 +296,7 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
         )}
       </IsolatedChatComposer>
       {view === 'history' && (
-        <AgentHistory pageId={pageId} currentConversationId={conversationId} onOpen={openConversation} onDeleted={deleted} />
+        <AgentHistory pageId={pageId} canShare={!isAssistant} currentConversationId={conversationId} onOpen={openConversation} onDeleted={deleted} />
       )}
       {view === 'settings' && builtin.agents === undefined && (
         <p className="p-4 text-sm text-ink-muted" role="status">
