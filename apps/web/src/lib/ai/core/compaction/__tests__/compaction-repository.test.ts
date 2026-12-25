@@ -64,7 +64,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   selectChain.from.mockReturnValue(selectChain);
   // `getState` awaits the where itself; a first insert goes on to lock the chat's row.
-  selectChain.where.mockReturnValue(Object.assign(Promise.resolve([]), { for: selectChain.for }));
+  selectChain.where.mockReturnValue(Object.assign(Promise.resolve([]), { for: selectChain.for, orderBy: () => ({ for: selectChain.for }) }));
   selectChain.for.mockResolvedValue([{ id: 'conv-1' }]);
   insertChain.values.mockReturnValue(insertChain);
   insertChain.onConflictDoNothing.mockResolvedValue({ rowCount: 1 });

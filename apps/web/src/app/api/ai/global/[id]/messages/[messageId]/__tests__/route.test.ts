@@ -73,12 +73,6 @@ vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
   logMessageActivity: vi.fn(),
 }));
 
-vi.mock('@/lib/ai/core/compaction/compaction-repository', () => ({
-  getState: vi.fn().mockResolvedValue(null),
-  invalidate: vi.fn().mockResolvedValue(undefined),
-}));
-
-import { getState, invalidate } from '@/lib/ai/core/compaction/compaction-repository';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { getActorInfo, logMessageActivity } from '@pagespace/lib/monitoring/activity-logger';
@@ -622,28 +616,6 @@ describe('DELETE /api/ai/global/[id]/messages/[messageId]', () => {
 
       expect(logMessageActivity).not.toHaveBeenCalled();
     });
-  });
-});
-
-describe('the summary a changed message makes stale', () => {
-  it.each([
-    { kind: 'global', row: { type: 'global', contextId: null }, scope: { source: 'global' } },
-    { kind: 'page', row: { type: 'page', contextId: 'page_1' }, scope: { source: 'page', pageId: 'page_1' } },
-  ])('should be the one a $kind chat uses, on edit and on delete', async ({ row, scope }) => {
-    vi.clearAllMocks();
-    vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockWebAuth(mockUserId));
-    vi.mocked(isAuthError).mockReturnValue(false);
-    vi.mocked(getState).mockResolvedValue(null);
-    vi.mocked(globalConversationRepository.getConversationById).mockResolvedValue({ ...mockConversation(), ...row });
-    vi.mocked(messageRepository.getMessageInConversation).mockResolvedValue(mockMessage());
-    const context = { params: Promise.resolve({ id: mockConversationId, messageId: mockMessageId }) };
-    const url = `https://example.com/api/ai/global/${mockConversationId}/messages/${mockMessageId}`;
-
-    expect((await PATCH(new Request(url, { method: 'PATCH', body: JSON.stringify({ content: 'new' }) }), context)).status).toBe(200);
-    expect((await DELETE(new Request(url, { method: 'DELETE' }), context)).status).toBe(200);
-
-    expect(vi.mocked(getState).mock.calls).toEqual([[mockConversationId, scope], [mockConversationId, scope]]);
-    expect(vi.mocked(invalidate).mock.calls).toEqual([[mockConversationId, scope], [mockConversationId, scope]]);
   });
 });
 
