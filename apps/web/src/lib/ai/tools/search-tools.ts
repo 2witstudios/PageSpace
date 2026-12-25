@@ -8,6 +8,7 @@ import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchRegex, sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
+import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from '@pagespace/lib/services/glob-match';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { getActorAccessiblePagesInDrive, canActorAccessDrive, toolActor } from './actor-permissions';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
@@ -435,6 +436,10 @@ export const searchTools = {
       const { driveId, scopeSource } = resolveDriveScope(driveIdArg, context as ToolExecutionContext);
 
       try {
+        if (pattern.length > MAX_GLOB_PATTERN_LENGTH) {
+          throw new Error(`Pattern too long (max ${MAX_GLOB_PATTERN_LENGTH} characters)`);
+        }
+
         if (!await canActorAccessDrive(context as ToolExecutionContext, driveId)) {
           throw new Error('You don\'t have access to this drive');
         }
@@ -486,16 +491,7 @@ export const searchTools = {
           pageMap.set(page.id, page);
         }
 
-        // Convert glob pattern to regex
-        const globToRegex = (glob: string): RegExp => {
-          const escaped = glob
-            .replace(/[.+^${}()|[\]\\]/g, '\\$&') // Escape regex special chars except * and ?
-            .replace(/\*/g, '.*')  // * matches any characters
-            .replace(/\?/g, '.');   // ? matches single character
-          return new RegExp(`^${escaped}$`, 'i');
-        };
-
-        const pathRegex = globToRegex(pattern);
+        const matches = globMatcher(pattern);
 
         // Second pass: build paths and check pattern
         for (const page of allPages) {
@@ -508,13 +504,13 @@ export const searchTools = {
           const semanticPath = `/${drive.slug || driveId}/${displayPath(titles)}`;
 
           // Check if path matches pattern
-          if (pathRegex.test(fullPath) || pathRegex.test(page.title)) {
+          if (matches(fullPath) || matches(page.title)) {
             results.push({
               pageId: page.id,
               title: page.title,
               type: page.type,
               semanticPath,
-              matchedOn: pathRegex.test(fullPath) ? 'path' : 'title',
+              matchedOn: matches(fullPath) ? 'path' : 'title',
             });
 
             if (results.length >= maxResults) break;

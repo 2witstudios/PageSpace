@@ -348,6 +348,11 @@ describe('search-tools', () => {
       expect(mockEq).toHaveBeenCalledWith(pages.excludeFromSearch, false);
     });
 
+    it('glob_search refuses a pattern over 500 characters', async () => {
+      await expect(searchTools.glob_search.execute!({ driveId: 'drive-1', pattern: 'a'.repeat(501), maxResults: 10 }, createAuthContext()))
+        .rejects.toThrow('Pattern too long (max 500 characters)');
+    });
+
     it('glob_search filters out pages marked excludeFromSearch', async () => {
       mockSelectWhere
         .mockReturnValueOnce(chainable([{ slug: 'test-drive', name: 'Test Drive' }]))
