@@ -38,7 +38,40 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
           </section>
 
           <section className="mb-8">
-            <h2 className="text-2xl font-semibold mb-4">3. Analytics</h2>
+            <h2 className="text-2xl font-semibold mb-4">3. Every Cookie We Set</h2>
+            <p className="mb-4">
+              This covers our public site and the app. The site our own staff sign in to is not included.
+            </p>
+            <p className="mb-4">Signing in and staying signed in:</p>
+            <ul className="list-disc pl-6 mb-4">
+              <li><code>session</code>: keeps you signed in. 7 days in a browser and in the phone apps, 90 days in the desktop app.</li>
+              <li><code>ps_logged_in</code>: says only that you are signed in, so our public pages can show it. 7 days.</li>
+              <li><code>login_csrf</code>: protects the sign-in form. 5 minutes.</li>
+              <li><code>csrf_token</code>: hands your browser the token that protects your requests, just after some kinds of sign-in. 1 minute.</li>
+              <li><code>__Host-oauth_login_nonce_google</code>, <code>__Host-oauth_login_nonce_apple</code> and <code>__Host-oauth_login_nonce_google-one-tap</code>: tie a Google or Apple sign-in to the browser that started it. 10 minutes.</li>
+              <li><code>ps_device_token</code>: hands your browser its sign-in credential for this device after a Google or Apple sign-in. Removed once read, and after 1 minute at most.</li>
+              <li><code>ps_agent_account_oauth</code>: ties connecting a Google account for an agent to the browser that started it. 10 minutes.</li>
+              <li><code>__Host-ps_preview</code>: lets you open a preview of an app you are building, on the preview&#39;s own address. 10 minutes. The app in the preview can set cookies of its own there.</li>
+            </ul>
+            <p className="mb-4">Remembering your choices and where you were:</p>
+            <ul className="list-disc pl-6 mb-4">
+              <li><code>ps_consent</code>: your cookie choices. 1 year.</li>
+              <li><code>theme</code>: light, dark or your system&#39;s setting. 1 year.</li>
+              <li><code>imago-text-size</code>: your text size. 1 year.</li>
+              <li><code>imago-tier</code>: whether this browser last showed the phone or the desktop layout, so the right one appears first. 1 year.</li>
+              <li><code>activeConversationId</code> and <code>activeAgentId</code>: the chat and the agent you last had open. 30 days, or until someone else signs in here.</li>
+            </ul>
+            <p className="mb-4">
+              Two services we load can set cookies of their own. Stripe, our payment provider, uses
+              cookies to run its payment form and to prevent fraud
+              (see <a href="https://stripe.com/legal/cookies-policy" className="text-primary hover:underline">Stripe&#39;s cookie policy</a>).
+              Google sets <code>g_state</code> to remember that you closed its one-tap sign-in, and only
+              if you allow Preferences (below).
+            </p>
+          </section>
+
+          <section className="mb-8">
+            <h2 className="text-2xl font-semibold mb-4">4. Analytics</h2>
             <p className="mb-4">
               With your consent, we use a first-party, self-hosted usage tracker — not a third-party
               analytics SDK — to understand how the product is used (e.g. feature usage, page views).
@@ -47,14 +80,9 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
               disabled entirely on self-hosted (on-premises) deployments.
             </p>
             <p className="mb-4">
-              The same choice covers session replay in the browser. If you allow analytics, our
-              error-monitoring provider Sentry records how pages change and are used in a sample of
-              visits and in visits that hit an error. Text, form fields and labels are masked and images
-              and other media are blocked before a recording leaves your browser. The addresses of
-              pages, links and requests are included. While it runs, Sentry keeps the recording&#39;s
-              identifier in your browser&#39;s session storage (<code>sentryReplaySession</code>).
-              Nothing is recorded before you allow it, and withdrawing stops it. The iPhone and
-              Android apps never record.
+              The same choice would cover session replay, a recording of how pages are used. Session
+              replay is currently switched off: nothing is recorded, and nothing is stored in your
+              browser for it.
             </p>
             <p className="mb-4">
               The tracker sends a small, fixed set of events to our own <code>/api/track</code>
@@ -78,21 +106,13 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
               removed when you revoke the device or delete your account.
             </p>
             <p className="mb-4">
-              The complete list of first-party browser storage we use is: the session cookie,{" "}
-              <code>ps_consent</code>, <code>login_csrf</code>, <code>theme</code>,{" "}
-              <code>imago-text-size</code> (your text-size choice), and <code>imago-tier</code>{" "}
-              (whether this browser last showed the phone or the desktop layout, so the right one
-              appears first), all cookies;
-              and <code>deviceToken</code> (a per-device sign-in credential used to refresh your
-              session) and <code>browser_device_id</code> (above) in local storage — both strictly
-              necessary. If you allow analytics, <code>sentryReplaySession</code> (above) is kept in
-              session storage. <code>ps_consent</code>, <code>theme</code>,{" "}
-              <code>imago-text-size</code> and <code>imago-tier</code> each expire after 1 year.
+              Also in local storage, <code>deviceToken</code> is a per-device sign-in credential used
+              to refresh your session, and is strictly necessary.
             </p>
           </section>
 
           <section className="mb-8">
-            <h2 className="text-2xl font-semibold mb-4">4. Preferences</h2>
+            <h2 className="text-2xl font-semibold mb-4">5. Preferences</h2>
             <p className="mb-4">
               With your consent, this category enables optional third-party sign-in convenience
               features — currently, Google Identity Services (used for the &quot;Sign in with Google&quot;
@@ -102,7 +122,7 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
           </section>
 
           <section className="mb-8">
-            <h2 className="text-2xl font-semibold mb-4">5. No Third-Party Advertising Cookies</h2>
+            <h2 className="text-2xl font-semibold mb-4">6. No Third-Party Advertising Cookies</h2>
             <p className="mb-4">
               PageSpace does not use third-party advertising or cross-site tracking cookies, and we do
               not sell your data to advertisers.
@@ -110,7 +130,7 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
           </section>
 
           <section className="mb-8">
-            <h2 className="text-2xl font-semibold mb-4">6. Managing Your Preferences</h2>
+            <h2 className="text-2xl font-semibold mb-4">7. Managing Your Preferences</h2>
             <p className="mb-4">
               You can accept all cookies, reject all optional cookies, or customize your choices for
               Analytics and Preferences at any time using the cookie consent banner shown on your
@@ -120,7 +140,7 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
           </section>
 
           <section className="mb-8">
-            <h2 className="text-2xl font-semibold mb-4">7. Changes to This Policy</h2>
+            <h2 className="text-2xl font-semibold mb-4">8. Changes to This Policy</h2>
             <p className="mb-4">
               We may update this Cookie Policy from time to time. We will notify you of any changes by
               posting the new policy on this page and updating the &quot;Last updated&quot; date.
@@ -128,7 +148,7 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
           </section>
 
           <section className="mb-8">
-            <h2 className="text-2xl font-semibold mb-4">8. Contact Us</h2>
+            <h2 className="text-2xl font-semibold mb-4">9. Contact Us</h2>
             <p className="mb-4">
               If you have questions about this Cookie Policy, please contact us at{" "}
               <strong>hello@pagespace.ai</strong>.
