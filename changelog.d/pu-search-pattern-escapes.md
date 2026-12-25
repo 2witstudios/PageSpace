@@ -1,0 +1,1 @@
+- A pattern search finds escaped punctuation such as `v1\.2` or `\(`, and `` marks a word boundary.

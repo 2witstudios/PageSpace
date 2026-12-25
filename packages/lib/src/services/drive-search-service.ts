@@ -15,7 +15,7 @@ import { getUserAccessiblePagesInDrive, getUserDriveAccess } from '../permission
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from './glob-match';
 import type { AccessActor } from '../permissions/access-actor';
 import { inIds } from '../db/in-ids';
-import { PatternTimeoutError, pagesMatchPattern, withPatternTimeout } from './page-pattern-search';
+import { PatternTimeoutError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from './page-pattern-search';
 import { ancestorTitles, displayPath, searchablePath } from '../content/ancestor-path';
 
 // ============================================================================
@@ -354,8 +354,7 @@ export async function regexSearchPages(
     };
   }
 
-  // Create regex for PostgreSQL - escape backslashes but preserve regex shortcuts
-  const pgPattern = pattern.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
+  const pgPattern = toPostgresPattern(pattern);
 
   // Named in the query, so LIMIT counts only pages the caller can view.
   const viewable = options.viewablePageIds ?? new Set(await getUserAccessiblePagesInDrive(actor, driveId));

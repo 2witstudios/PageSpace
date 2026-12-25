@@ -8,6 +8,25 @@ import { pages } from '@pagespace/db/schema/core';
 import { inIds } from '../db/in-ids';
 import { sheetCellsMatchRegex } from '../sheets/search-sql';
 
+/**
+ * A pattern as a person or an agent types it, as Postgres reads it: escaped punctuation, `\d`, `\w`, `\s` and the like
+ * mean the same in both, and a word boundary is `\y` there (`\Y` for `\B`). Inside brackets `\b` is a backspace in
+ * both. Any other escape is read as a backslash and the character; back-references too, which have no bound on their
+ * cost.
+ */
+export function toPostgresPattern(pattern: string): string {
+  let inBrackets = false;
+  return pattern.replace(/\\[\s\S]|\\$|[[\]]/g, (token) => {
+    if (token === '[' || token === ']') {
+      inBrackets = token === '[';
+      return token;
+    }
+    if (!inBrackets && token === '\\b') return '\\y';
+    if (!inBrackets && token === '\\B') return '\\Y';
+    return /^\\(?:[!-/:-@[-`{-~\s]|[dDwWsSbntrvfAZ])$/.test(token) ? token : `\\${token}`;
+  });
+}
+
 export type PatternSearchIn = 'content' | 'title' | 'both';
 
 /**

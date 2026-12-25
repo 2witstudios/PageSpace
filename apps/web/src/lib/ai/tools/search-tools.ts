@@ -7,7 +7,7 @@ import { inIds } from '@pagespace/lib/db/in-ids';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
-import { PatternTimeoutError, pageLinesMatchingPattern, pagesMatchPattern, withPatternTimeout, type PageMatchingLines } from '@pagespace/lib/services/page-pattern-search';
+import { PatternTimeoutError, pageLinesMatchingPattern, pagesMatchPattern, toPostgresPattern, withPatternTimeout, type PageMatchingLines } from '@pagespace/lib/services/page-pattern-search';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from '@pagespace/lib/services/glob-match';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -83,8 +83,7 @@ export const searchTools = {
         const pageMap = new Map(accessiblePages.map(p => [p.id, p]));
         const isAccessible = inIds(pages.id, pageMap.keys());
 
-        // Create regex for PostgreSQL - escape backslashes but preserve regex shortcuts
-        const pgPattern = pattern.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
+        const pgPattern = toPostgresPattern(pattern);
 
         const whereConditions = and(
           eq(pages.driveId, driveId),
@@ -596,7 +595,7 @@ export const searchTools = {
           // Build search conditions
           let searchWhereConditions;
           if (searchType === 'regex') {
-            const pgPattern = searchQuery.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
+            const pgPattern = toPostgresPattern(searchQuery);
             searchWhereConditions = and(
               eq(pages.driveId, drive.id),
               eq(pages.isTrashed, false),

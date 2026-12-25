@@ -5,7 +5,7 @@ import { eq, and, sql, inArray } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage } from '@pagespace/lib/sheets/store';
-import { PatternTimeoutError, pagesMatchPattern, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
+import { PatternTimeoutError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { loggers } from '@pagespace/lib/logging/logger-config'
@@ -98,7 +98,7 @@ export async function GET(request: Request) {
     const driveIds = accessibleDrives.map((drive) => drive.id);
     // Named in the query, so the caps count only pages this principal can view.
     const viewablePageIds = await viewablePageIdsInDrives(auth, driveIds);
-    const regexPattern = searchQuery.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
+    const regexPattern = toPostgresPattern(searchQuery);
     const searchPattern = `%${searchQuery}%`;
     // Sheets match on their rows as well as the column, which is empty for any
     // materialised sheet — without this every spreadsheet drops out of
