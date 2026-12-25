@@ -8,6 +8,7 @@ import { createEmptySheet, serializeSheetContent } from '@pagespace/lib/sheets/s
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb } from '../../test-support/fake-web';
+import { PageTextShownProvider } from '../../chat/chat-after-page';
 import { PageObject } from '../page-object/page-object';
 import { CanvasPage } from './canvas-page';
 import { CodePage } from './code-page';
@@ -48,7 +49,16 @@ vi.mock('@/imago/retained/hooks/useSocket', () => {
   return { useSocket: () => fake };
 });
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
-vi.mock('@/imago/retained/components/editors/RichEditor', () => ({ default: ({ value }: { value: string }) => <div data-text="">{value}</div> }));
+vi.mock('@/imago/retained/components/editors/RichEditor', async () => {
+  const { useEffect } = await import('react');
+  const editor = { isDestroyed: true, isFocused: false, on: () => {}, off: () => {} };
+  return {
+    default: ({ value, onEditorChange }: { value: string; onEditorChange?: (made: object) => void }) => {
+      useEffect(() => onEditorChange?.(editor), [onEditorChange]);
+      return <div data-text="">{value}</div>;
+    },
+  };
+});
 vi.mock('@/imago/retained/components/editors/MonacoEditor', () => ({ default: () => null }));
 vi.mock('@/imago/retained/components/layout/middle-content/content-header/PublishControls', () => ({ default: () => null }));
 vi.mock('@/imago/retained-adapters/navigation', async (original) => ({
@@ -73,6 +83,9 @@ const VIEWS = { DOCUMENT: DocumentPage, CODE: CodePage, CANVAS: CanvasPage, SHEE
 const pageOf = (type: string) => ({ id: 'p1', title: 'Notes', type, driveId: 'd1' }) as unknown as TreePage;
 
 let show: (shown: boolean) => void = () => {};
+/** What the text on screen was each time the view said it is showing. */
+const told: (string | null)[] = [];
+const onText = (): void => { told.push(drawn(document.body)); };
 /** The page in the app's one cache, which outlives it: `show` closes and reopens it. */
 function App({ client, type }: { readonly client: ReturnType<typeof fakeWeb>['client']; readonly type: keyof typeof VIEWS }) {
   const View = VIEWS[type];
@@ -80,7 +93,9 @@ function App({ client, type }: { readonly client: ReturnType<typeof fakeWeb>['cl
   show = setShown;
   return (
     <ImagoSWRProvider client={client}>
-      {shown ? <PageObject driveId="d1" pageId="p1"><View page={pageOf(type)} driveId="d1" pageId="p1" /></PageObject> : null}
+      <PageTextShownProvider value={onText}>
+        {shown ? <PageObject driveId="d1" pageId="p1"><View page={pageOf(type)} driveId="d1" pageId="p1" /></PageObject> : null}
+      </PageTextShownProvider>
     </ImagoSWRProvider>
   );
 }
@@ -105,6 +120,7 @@ afterEach(() => {
   unmountAll();
   vi.unstubAllGlobals();
   socket.heard.clear();
+  told.length = 0;
 });
 
 describe('opening a document', () => {
@@ -118,6 +134,15 @@ describe('opening a document', () => {
       actual: [server.asked, useDocumentManagerStore.getState().getDocument('p1')?.contentRevision],
       expected: [1, 1],
     });
+  });
+
+  test('its text on screen', async () => {
+    const root = open();
+    await settle(() => server.asked === 1);
+    const before = [...told];
+    code.arrive();
+    await settle(() => told.length > 0);
+    assert({ given: 'a document whose view is still to come', should: 'say its text is showing once it is, and only once', actual: [before, told, drawn(root)], expected: [[], ['<p>first</p>'], '<p>first</p>'] });
   });
 
   test('a change while the view loads', async () => {
