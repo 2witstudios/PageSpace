@@ -10,7 +10,8 @@ import { eq, and } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
-import { CONTEXT_PAGES_REFUSED, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
+import { CONTEXT_PAGES_REFUSED, MAX_CONTEXT_PAGES, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
+import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definition';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
 import { AUTOMATION_OWNER_LEFT_CODE } from '@pagespace/lib/permissions/automation-ownership';
@@ -106,13 +107,13 @@ export async function PATCH(
       .from(pages)
       .where(and(eq(pages.id, data.agentPageId), eq(pages.driveId, workflow.driveId), eq(pages.isTrashed, false)));
 
-    if (!agent || agent.type !== 'AI_CHAT') {
+    if (!agent || agent.type !== 'AI_CHAT' || !(await canPrincipalViewPage(auth, agent.id))) {
       return NextResponse.json({ error: 'Invalid agent page' }, { status: 400 });
     }
   }
 
   // If changing the instruction page, validate it exists, is not trashed, and is in the same drive
-  if (data.instructionPageId) {
+  if (data.instructionPageId && data.instructionPageId !== workflow.instructionPageId) {
     const [instructionPage] = await db
       .select()
       .from(pages)
@@ -121,6 +122,12 @@ export async function PATCH(
     if (!instructionPage || !(await canPrincipalViewPage(auth, instructionPage.id))) {
       return NextResponse.json({ error: 'Instruction page not found in this drive' }, { status: 400 });
     }
+  }
+
+  // A workflow saved with more pages than the limit stays editable: only a list that grows past the limit is refused.
+  const contextPageLimit = Math.max(MAX_CONTEXT_PAGES, workflow.contextPageIds?.length ?? 0);
+  if (data.contextPageIds && data.contextPageIds.length > contextPageLimit) {
+    return NextResponse.json({ error: `A workflow accepts at most ${MAX_CONTEXT_PAGES} context pages` }, { status: 400 });
   }
 
   // The form sends the whole list back, so pages already on the workflow are left to the run's own check: one that
@@ -137,6 +144,7 @@ export async function PATCH(
     const stepsResult = await validateStepsForApi(data.steps, {
       driveId: workflow.driveId,
       workflowAgentPageId: data.agentPageId ?? workflow.agentPageId,
+      canViewPage: (id) => canPrincipalViewPage(auth, id),
     });
     if (!stepsResult.ok) {
       return NextResponse.json({ error: stepsResult.error }, { status: 400 });
@@ -180,10 +188,12 @@ export async function PATCH(
   const isEnabled = data.isEnabled ?? workflow.isEnabled;
   const nextRunAt = isEnabled ? getNextRunDate(cronExpr, effectiveTimezone) : null;
 
-  const [updated] = await db
-    .update(workflows)
-    .set({
+  // Whoever changes what the run does becomes the person it runs as (run-definition.ts).
+  const [updated] = await db.transaction(async (tx) => {
+    const current = await lockWorkflowForEdit(tx, workflowId);
+    return tx.update(workflows).set({
       ...data,
+      ...(current && editTakesOver(current, data) ? { createdBy: auth.userId } : {}),
       // Persist the CANONICAL zone this request validated, not the raw field —
       // `...data` would spread a space-padded or whitespace-only string past the
       // validation above and straight into the column. The cron runner hands
@@ -193,9 +203,8 @@ export async function PATCH(
       timezone: data.timezone === undefined ? undefined : effectiveTimezone,
       nextRunAt,
       updatedAt: new Date(),
-    })
-    .where(eq(workflows.id, workflowId))
-    .returning();
+    }).where(eq(workflows.id, workflowId)).returning();
+  });
 
   auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'workflow', resourceId: workflowId, details: { updatedFields: Object.keys(data) } });
 

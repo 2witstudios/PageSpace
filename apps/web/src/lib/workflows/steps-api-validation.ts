@@ -6,6 +6,7 @@ import type { WorkflowStep } from '@pagespace/db/schema/workflows';
 import { MAX_WORKFLOW_STEPS } from './core/step-plan';
 import { validateSteps, stepsRequirePayload } from './core/step-validation';
 import { applyImplicitStepArgs } from './core/implicit-step-args';
+import type { CanViewPage } from './agent-trigger-shared';
 
 /**
  * Request-shape schema for workflow steps (create + update routes). Structural
@@ -41,12 +42,12 @@ export type StepsApiValidation =
  * Save-time validation for an explicit step chain: pure core checks
  * (allowlist, $payload path syntax, full schema parse when ref-free, ai-step
  * agent presence) plus the drive-scoped AI_CHAT check for every effective
- * agent page. Returns warnings for legal-but-suspicious configs — currently
+ * agent page, which must be one the person saving can view. Returns warnings for legal-but-suspicious configs — currently
  * cron/manual runs of chains that reference the trigger payload.
  */
 export async function validateStepsForApi(
   steps: WorkflowStep[],
-  options: { driveId: string; workflowAgentPageId: string | null }
+  options: { driveId: string; workflowAgentPageId: string | null; canViewPage: CanViewPage }
 ): Promise<StepsApiValidation> {
   // Lazy import: the tool registry's module graph is heavy (every tool module
   // loads at import time) and API routes must not pay it — same pattern as
@@ -92,7 +93,7 @@ export async function validateStepsForApi(
     const found = new Map(agentPages.map((page) => [page.id, page.type]));
     for (const id of agentIds) {
       const type = found.get(id);
-      if (!type) {
+      if (!type || !(await options.canViewPage(id))) {
         return { ok: false, error: `ai step agent page ${id} not found in this drive` };
       }
       if (type !== 'AI_CHAT') {

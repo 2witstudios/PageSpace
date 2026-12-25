@@ -161,6 +161,7 @@ const makeAuthorizer = (overrides: Record<string, unknown> = {}) => ({
   isDriveInScope: vi.fn().mockReturnValue(true),
   canAdministerDrive: vi.fn().mockResolvedValue(true),
   canEditPage: vi.fn().mockResolvedValue(true),
+  canDeletePage: vi.fn().mockResolvedValue(true),
   ...overrides,
 });
 
@@ -195,6 +196,8 @@ function setupSuccessScenario() {
   mockTransaction.mockImplementation(async (fn: (t: unknown) => Promise<void>) => {
     await fn({
       update: txUpdate,
+      // The channels among the moved descendants; none here.
+      select: () => ({ from: () => ({ where: async () => [] }) }),
       query: {
         pages: { findMany: txQueryPagesFindMany, findFirst: txQueryPagesFindFirst },
         drives: { findFirst: txQueryDrivesFindFirst },

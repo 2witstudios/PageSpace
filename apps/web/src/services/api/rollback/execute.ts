@@ -21,6 +21,10 @@ import { AGENT_CONFIG_ROLLBACK_FIELDS } from './operations';
 import { isRollingBackRollback } from './target-values';
 import { ACTIVITY_NOT_FOUND } from './activity-not-found';
 import { getPermittedActivity } from './permitted-activity';
+import { checkRollbackAccess } from './rollback-access';
+import { lockOwnerChange } from './drive-owner';
+import { findBlockedWrite } from './direct-rules';
+import { shownRollbackError } from './shown-error';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import { previewFromActivity, previewActivityAction } from './preview';
 import {
@@ -91,6 +95,18 @@ async function accessDriveId(deps: RollbackDeps, activity: { driveId: string | n
   return row?.driveId ?? null;
 }
 
+const notAvailable = (): RollbackResult => ({
+  success: false,
+  action: 'rollback',
+  status: 'failed',
+  message: ACTIVITY_NOT_FOUND,
+  warnings: [],
+  changesApplied: [],
+});
+
+/** The person's access ended between the first check and the write. */
+class AccessEndedError extends Error {}
+
 export async function executeRollback(
   deps: RollbackDeps,
   activityId: string,
@@ -109,18 +125,11 @@ export async function executeRollback(
   const activity = await getPermittedActivity(deps, activityId, actor, context);
   if (!activity) {
     deps.logger.debug('[Rollback:Execute] Aborting - activity not available', { activityId });
-    return {
-      success: false,
-      action,
-      status: 'failed',
-      message: ACTIVITY_NOT_FOUND,
-      warnings: [],
-      changesApplied: [],
-    };
+    return notAvailable();
   }
 
   const resolvedContentSnapshot = await resolveActivityContentSnapshot(deps, activity);
-  const preview = await previewFromActivity(deps, action, activity, resolvedContentSnapshot, { force, undoGroupActivityIds });
+  const preview = await previewFromActivity(deps, action, activity, resolvedContentSnapshot, userId, { force, undoGroupActivityIds });
 
   if (!preview.canExecute) {
     deps.logger.debug('[Rollback:Execute] Aborting - preview check failed', {
@@ -143,16 +152,25 @@ export async function executeRollback(
   /** Run a write in the caller's transaction, or in one of its own when there is none. */
   const inTransaction = <T>(run: (d: RollbackDeps) => Promise<T>): Promise<T> =>
     tx ? run(txDeps) : deps.db.transaction((t) => run(withTx(deps, t as unknown as typeof db)));
+  /** The access check and the direct routes' rules once more, inside the transaction that writes and right before it does. */
+  const checked = <T>(run: (d: RollbackDeps) => Promise<T>) => async (d: RollbackDeps): Promise<T> => {
+    await d.lockActorAccess(d.db, userId, activity);
+    const { canRollback } = await checkRollbackAccess(actor, activity, context, { audit: true }, d.canUserRollback);
+    if (!canRollback) throw new AccessEndedError();
+    const blocked = await findBlockedWrite(d, userId, activity);
+    if (blocked) throw new Error(blocked);
+    return run(d);
+  };
   /**
    * [D-OW-33] Run an access write (member, permission, role, drive) under the lapse guard: in a savepoint of the
    * caller's transaction (or a transaction of its own), undone with OrgLapsedError when it gave anyone more on the
    * drive while the drive's org is lapsed. Restoring LESS access (undoing a grant, re-removing a member) still applies.
    * `scope` narrows what the snapshots read (one person for a member or grant change, one page for a page change).
    */
-  const guardedAccessWrite = <T>(driveId: string | null, scope: DriveAccessScope, run: (d: RollbackDeps) => Promise<T>): Promise<T> =>
+  const guardedAccessWrite = <T>(driveId: string | null, scope: DriveAccessScope, run: (d: RollbackDeps) => Promise<T>, within: RollbackDeps = txDeps): Promise<T> =>
     driveId === null
-      ? inTransaction(run)
-      : deps.guardDriveAccess(tx ?? deps.db, driveId, scope, (t) => run(withTx(deps, t)));
+      ? inTransaction(checked(run))
+      : deps.guardDriveAccess(within.db, driveId, scope, (t) => checked(run)(withTx(deps, t)));
   const changeGroupId = deps.genChangeGroupId();
   const changeGroupType = deps.inferChangeGroupType({ isAiGenerated: false });
 
@@ -171,6 +189,7 @@ export async function executeRollback(
     ? activity.rollbackSourceOperation as ActivityOperation
     : activity.operation as ActivityOperation;
 
+  const committedEffects: Array<() => Promise<void>> = [];
   const pageUpdateContext: PageUpdateContext = {
     userId,
     changeGroupId,
@@ -182,6 +201,7 @@ export async function executeRollback(
       rollbackSourceOperation: effectiveSourceOperation,
       rollbackSourceTimestamp: activity.timestamp,
     },
+    afterCommit: (effect) => { committedEffects.push(effect); },
   };
 
   try {
@@ -212,9 +232,12 @@ export async function executeRollback(
       }
 
       case 'drive':
-        restoredValues = await guardedAccessWrite(activity.driveId, {}, (d) => rollingBackRollback
-          ? redoDriveChange(d, activity, preview.targetValues, effectiveSourceOperation, pageUpdateContext)
-          : rollbackDriveChange(d, activity, pageUpdateContext));
+        restoredValues = await inTransaction(async (outer) => {
+          await lockOwnerChange(outer, userId, activity);
+          return guardedAccessWrite(activity.driveId, {}, (d) => rollingBackRollback
+            ? redoDriveChange(d, activity, preview.targetValues, effectiveSourceOperation, pageUpdateContext)
+            : rollbackDriveChange(d, activity, pageUpdateContext), outer);
+        });
         break;
 
       case 'permission':
@@ -225,9 +248,9 @@ export async function executeRollback(
         break;
 
       case 'agent': {
-        const result = rollingBackRollback
-          ? await redoAgentConfigChange(txDeps, activity, preview.targetValues, pageUpdateContext, AGENT_CONFIG_ROLLBACK_FIELDS)
-          : await rollbackAgentConfigChange(txDeps, activity, pageUpdateContext, AGENT_CONFIG_ROLLBACK_FIELDS);
+        const result = await inTransaction(checked((d) => rollingBackRollback
+          ? redoAgentConfigChange(d, activity, preview.targetValues, pageUpdateContext, AGENT_CONFIG_ROLLBACK_FIELDS)
+          : rollbackAgentConfigChange(d, activity, pageUpdateContext, AGENT_CONFIG_ROLLBACK_FIELDS)));
         restoredValues = result.restoredValues;
         pageMutationMeta = result.pageMutationMeta;
         break;
@@ -253,9 +276,9 @@ export async function executeRollback(
       }
 
       case 'message':
-        restoredValues = rollingBackRollback
-          ? await redoMessageChange(txDeps, activity, preview.targetValues, effectiveSourceOperation)
-          : await rollbackMessageChange(txDeps, activity);
+        restoredValues = await inTransaction(checked((d) => rollingBackRollback
+          ? redoMessageChange(d, activity, preview.targetValues, effectiveSourceOperation)
+          : rollbackMessageChange(d, activity)));
         break;
 
       case 'conversation':
@@ -338,6 +361,9 @@ export async function executeRollback(
     const mentionsResult = pageMutationMeta?.mentionsResult;
     const deferredWorkflowTrigger = () => {
       fireWorkflows?.();
+      for (const effect of committedEffects) {
+        effect().catch((error: unknown) => deps.logger.error('[Rollback:Execute] After-commit step failed', error as Error));
+      }
       // Whether to notify depends on who can open the page as committed (fire-and-forget)
       if (!mentionsResult?.mentionedByUserId) return;
       for (const targetUserId of mentionsResult.newlyMentionedUserIds) {
@@ -359,6 +385,7 @@ export async function executeRollback(
       deferredWorkflowTrigger,
     };
   } catch (error) {
+    if (error instanceof AccessEndedError) return notAvailable();
     deps.logger.error('[RollbackService] Error executing rollback', {
       activityId,
       userId,
@@ -369,7 +396,7 @@ export async function executeRollback(
       success: false,
       action,
       status: 'failed',
-      message: error instanceof Error ? error.message : 'Failed to execute rollback',
+      message: shownRollbackError(error),
       warnings,
       changesApplied: [],
     };

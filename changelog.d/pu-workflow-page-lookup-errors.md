@@ -1,0 +1,1 @@
+- **An automation stops when its pages can't be checked.** If a temporary problem keeps an automation from checking its instruction page or context pages, the run now ends with an error instead of going on without them.

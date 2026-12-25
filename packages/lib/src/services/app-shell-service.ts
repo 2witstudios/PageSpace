@@ -51,6 +51,7 @@ import { decryptUserRow } from '../auth/user-repository';
 import { listMemberDrives, type MemberDrive } from '../permissions/member-drives';
 import { isGuestRole } from '../permissions/guest-role';
 import type { AccessActor } from '../permissions/access-actor';
+import { getUserAccessiblePagesInDrive } from '../permissions/permissions';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -214,7 +215,8 @@ async function fetchDriveMembers(
   }));
 }
 
-async function fetchDriveTree(tx: Tx, driveId: string): Promise<PageTreeNode[]> {
+/** The drive's live pages the caller can view. One below a page they can't view is listed at the root. */
+async function fetchDriveTree(tx: Tx, driveId: string, viewable: ReadonlySet<string>): Promise<PageTreeNode[]> {
   const rows = await tx
     .select({
       id: pages.id,
@@ -227,11 +229,11 @@ async function fetchDriveTree(tx: Tx, driveId: string): Promise<PageTreeNode[]> 
     .where(and(eq(pages.driveId, driveId), eq(pages.isTrashed, false)))
     .orderBy(asc(pages.position));
 
-  return rows.map((row) => ({
+  return rows.filter((row) => viewable.has(row.id)).map((row) => ({
     id: row.id,
     title: row.title,
     type: row.type as PageType,
-    parentId: row.parentId,
+    parentId: row.parentId !== null && viewable.has(row.parentId) ? row.parentId : null,
     position: row.position,
   }));
 }
@@ -244,6 +246,9 @@ export async function loadAppShell(
   if (!userId) {
     throw new Error('loadAppShell: userId is required');
   }
+
+  // Read before the transaction, which would otherwise hold its connection while this waits for another.
+  const viewable = new Set(context.activeDriveId ? await getUserAccessiblePagesInDrive(actor, context.activeDriveId) : []);
 
   return await db.transaction(async (tx) => {
     const user = await fetchUser(tx, userId);
@@ -262,7 +267,7 @@ export async function loadAppShell(
 
     let activeDrive: AppShell['activeDrive'];
     if (context.activeDriveId && driveIdSet.has(context.activeDriveId)) {
-      const tree = await fetchDriveTree(tx, context.activeDriveId);
+      const tree = await fetchDriveTree(tx, context.activeDriveId, viewable);
       activeDrive = { driveId: context.activeDriveId, tree };
     }
 

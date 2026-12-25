@@ -8,12 +8,12 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { users, mcpTokens } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { driveRoles, mcpTokenDrives } from '@pagespace/db/schema/members';
+import { driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
 import type { AuthResult } from '@/lib/auth';
 
 const caller = vi.hoisted(() => ({ auth: null as unknown }));
@@ -182,5 +182,66 @@ describe('moving a page to another drive', () => {
     await canEdit(child);
     await toolMove();
     expect(await titlesIn(w.own)).toEqual(['Child title', 'Root']);
+  });
+
+  describe('with a channel in it', () => {
+    const toolMove = (pageId: string) => pageWriteTools.move_page.execute!(
+      { title: 'Page', pageId, targetDriveId: w.own, position: 1 },
+      { toolCallId: 'call', messages: [], experimental_context: { userId: w.member, accessActor: credentialActor(w.member, null) } as ToolExecutionContext },
+    );
+    const byRoute = async (pageId: string) => (await move({ pageIds: [pageId] })).status === 200;
+    const byTool = async (pageId: string) => {
+      try {
+        await toolMove(pageId);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const canDelete = (pageId: string) => factories.createPagePermission(pageId, w.member, { canView: true, canEdit: true, canDelete: true });
+
+    it.each([['the route', byRoute], ['move_page', byTool]])('%s needs delete on a channel that leaves its drive', async (_name, moves) => {
+      if (!dbAvailable) return;
+      const channel = await page('general', null, { type: 'CHANNEL' });
+      expect(await moves(channel)).toBe(false);
+      expect(await titlesIn(w.own)).toEqual([]);
+
+      await canDelete(channel);
+      expect(await moves(channel)).toBe(true);
+      expect(await titlesIn(w.own)).toEqual(['general']);
+    });
+
+    it.each([['the route', byRoute], ['move_page', byTool]])('%s needs delete on a channel below the moved page, in the trash or not', async (_name, moves) => {
+      if (!dbAvailable) return;
+      const live = await page('general', w.root, { type: 'CHANNEL' });
+      const old = await page('old', w.root, { type: 'CHANNEL', isTrashed: true });
+      await canEdit(old);
+      expect(await moves(w.root)).toBe(false);
+      await canDelete(live);
+      expect(await moves(w.root)).toBe(false);
+      expect(await titlesIn(w.own)).toEqual([]);
+
+      await db.delete(pagePermissions).where(eq(pagePermissions.pageId, old));
+      await canDelete(old);
+      expect(await moves(w.root)).toBe(true);
+      expect(await titlesIn(w.own)).toEqual(['Root', 'general', 'old']);
+    });
+
+    it('a channel that stays in its drive needs no delete access', async () => {
+      if (!dbAvailable) return;
+      await db.update(driveMembers).set({ role: 'ADMIN' }).where(and(eq(driveMembers.driveId, w.team), eq(driveMembers.userId, w.member)));
+      const channel = await page('general', null, { type: 'CHANNEL' });
+      expect((await move({ pageIds: [channel], targetDriveId: w.team, targetParentId: w.root })).status).toBe(200);
+    });
+
+    it('a drive admin moves a channel out', async () => {
+      if (!dbAvailable) return;
+      const target = (await factories.createDrive(w.owner)).id;
+      created.driveIds.push(target);
+      await page('general', w.root, { type: 'CHANNEL' });
+      caller.auth = session(w.owner);
+      expect((await move({ targetDriveId: target })).status).toBe(200);
+      expect(await titlesIn(target)).toEqual(['Root', 'general']);
+    });
   });
 });

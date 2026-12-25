@@ -6,6 +6,9 @@ vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
 }));
+vi.mock('@/lib/auth/viewable-pages', () => ({
+  viewableByPrincipal: () => async (pageIds: string[]) => new Set(pageIds),
+}));
 vi.mock('@pagespace/lib/services/drive-member-service', () => ({
   checkDriveAccess: vi.fn(),
 }));

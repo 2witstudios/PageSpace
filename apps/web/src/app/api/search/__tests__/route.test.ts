@@ -8,7 +8,7 @@ vi.mock('@/lib/auth', () => ({
 }));
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
   explainSignInRefusal: vi.fn().mockResolvedValue(null),
-  getBatchPagePermissions: vi.fn().mockResolvedValue(new Map()),
+  getUserAccessiblePagesInDrive: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@pagespace/lib/auth/user-repository', () => ({
   decryptUserRows: vi.fn((rows: unknown[]) => Promise.resolve(rows)),

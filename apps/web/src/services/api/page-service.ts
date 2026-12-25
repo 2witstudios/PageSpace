@@ -5,7 +5,7 @@ import { eq, and, asc, desc, isNull } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { pages, drives } from '@pagespace/db/schema/core';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
-import { canUserViewPage, canUserEditPage, canUserDeletePage } from '@pagespace/lib/permissions/permissions'
+import { canUserViewPage, canUserEditPage, canUserDeletePage, getBatchPagePermissions } from '@pagespace/lib/permissions/permissions'
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger'
 import { detectPageContentFormat } from '@pagespace/lib/content/page-content-format'
@@ -23,7 +23,9 @@ import { createId } from '@paralleldrive/cuid2';
 import { applyPageMutation, OrgModelPolicyError, PageRevisionMismatchError, type PageMutationContext } from './page-mutation-service';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { readSheetDocument } from '@pagespace/lib/sheets/store';
-import { ensureTaskItemForPage, ensureTaskListForPage } from './task-sync-service';
+import { ensureTaskItemForPage, ensureTaskListForPage, syncTaskItemOnMove } from './task-sync-service';
+import { PLACEMENT_REFUSED, isLivePlaceInDrive, mayPlacePage } from './page-placement';
+import { DescendantDeleteForbiddenError, approveTrashTree, trashPageOnly, trashTree, type DeletablePages } from './page-trash-tree';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
@@ -268,55 +270,6 @@ export interface UpdatePageOptions {
   childPermissions?: PagePermissionsLookup;
 }
 
-type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type DatabaseType = typeof db;
-
-/**
- * Recursively trash a page and all its children
- */
-async function recursivelyTrash(
-  pageId: string,
-  tx: TransactionType | DatabaseType,
-  context: PageMutationContext
-): Promise<DeferredWorkflowTrigger[]> {
-  const triggers: DeferredWorkflowTrigger[] = [];
-  const children = await tx.select({ id: pages.id }).from(pages).where(eq(pages.parentId, pageId));
-
-  for (const child of children) {
-    // `parentId` is user-editable, so a memory page can be moved under an
-    // ordinary page and would otherwise be swept up by that page's cascade —
-    // deleting a profile as a side effect of deleting something else. The
-    // top-level guard in `trashPage` only sees the page it was asked about.
-    if (await isProtectedMemoryPage(child.id)) continue;
-
-    const childTriggers = await recursivelyTrash(child.id, tx, context);
-    triggers.push(...childTriggers);
-  }
-
-  const [pageRecord] = await tx
-    .select({ revision: pages.revision })
-    .from(pages)
-    .where(eq(pages.id, pageId))
-    .limit(1);
-
-  if (!pageRecord) {
-    return triggers;
-  }
-
-  const result = await applyPageMutation({
-    pageId,
-    operation: 'trash',
-    updates: { isTrashed: true, trashedAt: new Date() },
-    updatedFields: ['isTrashed', 'trashedAt'],
-    expectedRevision: pageRecord.revision,
-    context,
-    tx,
-  });
-  if (result.deferredTrigger) triggers.push(result.deferredTrigger);
-
-  return triggers;
-}
-
 /** A page's children as the page tree lists them, without their content. No lookup, no children. */
 async function listChildren(pageId: string, childPermissions: PagePermissionsLookup | undefined): Promise<ChildPageData[]> {
   if (!childPermissions) return [];
@@ -437,9 +390,9 @@ export const pageService = {
     options?: UpdatePageOptions
   ): Promise<UpdatePageResult> {
     const userId = actor.userId;
+    const authorizeEdit = options?.authorizeEdit ?? ((id: string) => canUserEditPage(actor, id));
     // Check authorization (can be skipped by callers that have already verified a sufficient permission)
     if (!options?.skipPermissionCheck) {
-      const authorizeEdit = options?.authorizeEdit ?? ((id: string) => canUserEditPage(actor, id));
       const canEdit = await authorizeEdit(pageId);
       if (!canEdit) {
         return { success: false, error: 'You need edit permission to modify this page', status: 403 };
@@ -454,6 +407,19 @@ export const pageService = {
       // CONTENT is untouched — only relocation is refused.
       if (await isProtectedMemoryPage(pageId)) {
         return { success: false, error: MEMORY_PAGE_MOVE_ERROR, status: 403 };
+      }
+
+      const current = await db.query.pages.findFirst({
+        where: eq(pages.id, pageId),
+        columns: { driveId: true, parentId: true },
+      });
+      // Sending back the parent the page already has is not a move.
+      if (
+        current &&
+        current.parentId !== updates.parentId &&
+        !(await mayPlacePage({ driveId: current.driveId, parentId: updates.parentId }, authorizeEdit))
+      ) {
+        return { success: false, error: PLACEMENT_REFUSED, status: 400 };
       }
 
       const validation = await validatePageMove(pageId, updates.parentId);
@@ -510,7 +476,7 @@ export const pageService = {
         // would read N and write N+1, and the activity chain would hold two entries claiming the same place.
         const result = await db.transaction(async (tx) => {
           const [current] = await tx.select({
-            isPrivate: pages.isPrivate, aiProvider: pages.aiProvider, aiModel: pages.aiModel,
+            driveId: pages.driveId, parentId: pages.parentId, type: pages.type, isPrivate: pages.isPrivate, aiProvider: pages.aiProvider, aiModel: pages.aiModel,
           }).from(pages).where(eq(pages.id, pageId)).for('update');
           if (current && (processedUpdates.aiProvider !== undefined || processedUpdates.aiModel !== undefined)) {
             const invalid = validateAgentModelSelection(
@@ -518,6 +484,15 @@ export const pageService = {
               processedUpdates.aiModel ?? current.aiModel,
             );
             if (invalid) return { invalid };
+          }
+          // The page or the folder may have changed drive, or gone to the trash, since the check above.
+          if (
+            current &&
+            processedUpdates.parentId !== undefined &&
+            current.parentId !== processedUpdates.parentId &&
+            !(await isLivePlaceInDrive(tx, current.driveId, processedUpdates.parentId))
+          ) {
+            return { invalid: PLACEMENT_REFUSED };
           }
           // [D-OW-33] making a page readable by the whole drive loosens access: judged against the locked row, so a
           // concurrent "make private" cannot slip between the check and the write. Refused (OrgLapsedError) only
@@ -530,6 +505,15 @@ export const pageService = {
             throw new OrgLapsedError();
           }
           const mutationResult = await applyPageMutation({ ...mutation, tx: tx as unknown as typeof db });
+          if (current && processedUpdates.parentId !== undefined) {
+            await syncTaskItemOnMove(tx, {
+              movedPageId: pageId,
+              movedPageType: current.type,
+              oldParentId: current.parentId,
+              newParentId: processedUpdates.parentId,
+              userId,
+            });
+          }
           const stored = await tx.query.pages.findFirst({ where: eq(pages.id, pageId) });
           if (stored) {
             // A save acknowledges the body and lock written by THIS transaction.
@@ -613,7 +597,13 @@ export const pageService = {
   async trashPage(
     pageId: string,
     actor: AccessActor,
-    options: { trashChildren: boolean; metadata?: Record<string, unknown>; authorizeDelete?: (pageId: string) => Promise<boolean> },
+    options: {
+      trashChildren: boolean;
+      metadata?: Record<string, unknown>;
+      authorizeDelete?: (pageId: string) => Promise<boolean>;
+      /** Which of the pages below may be deleted, in one read; asked only with trashChildren. */
+      deletablePages?: DeletablePages;
+    },
   ): Promise<TrashPageResult> {
     const userId = actor.userId;
     // Check authorization — injectable for scoped MCP tokens (canPrincipalDeletePage).
@@ -645,6 +635,11 @@ export const pageService = {
       return { success: false, error: 'Page not found', status: 404 };
     }
 
+    const deletablePages = options.deletablePages ?? (async (ids: string[]) => {
+      const permissions = await getBatchPagePermissions(actor, ids);
+      return new Set(ids.filter((id) => permissions.get(id)?.canDelete));
+    });
+
     const actorInfo = await getActorInfo(userId);
     const changeGroupId = createChangeGroupId();
     const changeGroupType = inferChangeGroupType({ isAiGenerated: false });
@@ -658,44 +653,20 @@ export const pageService = {
     };
 
     const deferredTriggers: DeferredWorkflowTrigger[] = [];
-    await db.transaction(async (tx) => {
-      if (options.trashChildren) {
-        const triggers = await recursivelyTrash(pageId, tx, mutationContext);
-        deferredTriggers.push(...triggers);
-      } else {
-        const children = await tx
-          .select({ id: pages.id, revision: pages.revision })
-          .from(pages)
-          .where(eq(pages.parentId, pageId));
-
-        for (const child of children) {
-          const result = await applyPageMutation({
-            pageId: child.id,
-            operation: 'move',
-            updates: {
-              parentId: pageInfo.parentId,
-              originalParentId: pageId,
-            },
-            updatedFields: ['parentId', 'originalParentId'],
-            expectedRevision: child.revision,
-            context: mutationContext,
-            tx,
-          });
-          if (result.deferredTrigger) deferredTriggers.push(result.deferredTrigger);
+    try {
+      const approval = options.trashChildren ? await approveTrashTree([pageId], deletablePages) : null;
+      await db.transaction(async (tx) => {
+        if (approval) {
+          const { triggers } = await trashTree(pageId, tx, approval, mutationContext);
+          deferredTriggers.push(...triggers);
+        } else {
+          deferredTriggers.push(...(await trashPageOnly(pageInfo, tx, mutationContext)));
         }
-
-        const result = await applyPageMutation({
-          pageId,
-          operation: 'trash',
-          updates: { isTrashed: true, trashedAt: new Date() },
-          updatedFields: ['isTrashed', 'trashedAt'],
-          expectedRevision: pageInfo.revision,
-          context: mutationContext,
-          tx,
-        });
-        if (result.deferredTrigger) deferredTriggers.push(result.deferredTrigger);
-      }
-    });
+      });
+    } catch (error) {
+      if (error instanceof DescendantDeleteForbiddenError) return { success: false, error: error.message, status: 403 };
+      throw error;
+    }
     for (const t of deferredTriggers) t();
 
     return {

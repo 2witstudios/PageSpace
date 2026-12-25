@@ -4,11 +4,12 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { canActorEditPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
+import { approveTrashTree, trashPageOnly, trashTree } from '@/services/api/page-trash-tree';
+import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
   MEMORY_PAGE_MOVE_ERROR,
-  findProtectedMemoryPages,
 } from '@pagespace/lib/memory/memory-pages';
 import { movePagesToDrive } from '@/services/api/page-cross-drive-move-service';
 import { syncPublishedHomeRoot } from '@/lib/canvas/publish-page';
@@ -272,8 +273,7 @@ async function trashPage(
       throw new Error('Insufficient permissions to trash this page and its children');
     }
   } else {
-    const canEdit = await canActorEditPage(context as ToolExecutionContext, page.id);
-    if (!canEdit) {
+    if (!(await canActorDeletePage(context, page.id))) {
       throw new Error('Insufficient permissions to trash this page');
     }
   }
@@ -296,58 +296,17 @@ async function trashPage(
   });
 
   if (withChildren) {
-    // Use repository seam for recursive child lookup
-    const childPageIds = await pageRepository.getChildIds(page.driveId, page.id);
-    const protectedChildIds = await findProtectedMemoryPages(childPageIds);
-    childrenCount = childPageIds.length - protectedChildIds.size;
-    const allPageIds = [page.id, ...childPageIds];
-
-    for (const targetId of allPageIds) {
-      // This branch recurses independently of pageService.recursivelyTrash, so
-      // it needs its own guard: the check at the top of this function only saw
-      // the page the agent named, not what is underneath it.
-      if (protectedChildIds.has(targetId)) {
-        continue;
-      }
-
-      const targetPage = targetId === page.id ? page : await pageRepository.findById(targetId);
-      if (!targetPage) {
-        continue;
-      }
-
-      await applyPageMutation({
-        pageId: targetPage.id,
-        operation: 'trash',
-        updates: { isTrashed: true, trashedAt: new Date() },
-        updatedFields: ['isTrashed', 'trashedAt'],
-        expectedRevision: typeof targetPage.revision === 'number' ? targetPage.revision : undefined,
-        context: baseContext,
-      });
-    }
-  } else {
-    // Re-home live children to the grandparent before trashing the parent, mirroring
-    // pageService.trashPage's move-children-up branch. Without this, the children would
-    // be stranded under a trashed parent and surface as bogus top-level sidebar items.
-    const children = await pageRepository.getDirectChildren(page.driveId, page.id);
-    for (const child of children) {
-      await applyPageMutation({
-        pageId: child.id,
-        operation: 'move',
-        updates: { parentId: page.parentId, originalParentId: page.id },
-        updatedFields: ['parentId', 'originalParentId'],
-        expectedRevision: typeof child.revision === 'number' ? child.revision : undefined,
-        context: baseContext,
-      });
-    }
-
-    await applyPageMutation({
-      pageId: page.id,
-      operation: 'trash',
-      updates: { isTrashed: true, trashedAt: new Date() },
-      updatedFields: ['isTrashed', 'trashedAt'],
-      expectedRevision: typeof page.revision === 'number' ? page.revision : undefined,
-      context: baseContext,
+    const approval = await approveTrashTree([page.id], async (ids) => {
+      const deletable = new Set<string>();
+      for (const id of ids) if (await canActorDeletePage(context, id)) deletable.add(id);
+      return deletable;
     });
+    const { triggers, trashedBelow } = await db.transaction((tx) => trashTree(page.id, tx, approval, baseContext));
+    for (const trigger of triggers) trigger();
+    childrenCount = trashedBelow;
+  } else {
+    const triggers = await db.transaction((tx) => trashPageOnly(page, tx, baseContext));
+    for (const trigger of triggers) trigger();
   }
 
   await broadcastPageEvent(
@@ -408,12 +367,12 @@ async function trashDrive(
   return { id: drive.id, name: drive.name, slug: drive.slug };
 }
 
-// Helper: Restore a page from trash
+// Helper: Restore a page from trash, with the pages below it that the actor may delete
 async function restorePage(
   userId: string,
   pageId: string,
   context: ToolExecutionContext
-): Promise<{ id: string; title: string; type: string; driveId: string; parentId: string | null }> {
+): Promise<{ id: string; title: string; type: string; driveId: string; parentId: string | null; leftInTrash: number }> {
   // Use repository seam for trashed page lookup
   const trashedPage = await pageRepository.findTrashedById(pageId);
 
@@ -421,21 +380,19 @@ async function restorePage(
     throw new Error(`Trashed page with ID "${pageId}" not found`);
   }
 
-  const canEdit = await canActorEditPage(context as ToolExecutionContext, trashedPage.id);
-  if (!canEdit) {
+  // The same permission as trashing it, and as the restore route.
+  if (!(await canActorDeletePage(context, trashedPage.id))) {
     throw new Error('Insufficient permissions to restore this page');
   }
 
   const mutationContext = await buildAiMutationContext(context, {
     metadata: { restoreSource: 'trash' },
+    changeGroupId: createChangeGroupId(),
   });
 
-  await applyPageMutation({
+  const { leftInTrash } = await restorePageTree({
     pageId: trashedPage.id,
-    operation: 'restore',
-    updates: { isTrashed: false, trashedAt: null },
-    updatedFields: ['isTrashed', 'trashedAt'],
-    expectedRevision: typeof trashedPage.revision === 'number' ? trashedPage.revision : undefined,
+    mayDelete: (id) => canActorDeletePage(context, id),
     context: mutationContext,
   });
 
@@ -446,7 +403,7 @@ async function restorePage(
     })
   );
 
-  return { id: trashedPage.id, title: trashedPage.title, type: trashedPage.type, driveId: trashedPage.driveId, parentId: trashedPage.parentId };
+  return { id: trashedPage.id, title: trashedPage.title, type: trashedPage.type, driveId: trashedPage.driveId, parentId: trashedPage.parentId, leftInTrash };
 }
 
 // Helper: Restore a drive from trash
@@ -607,7 +564,7 @@ async function moveWithinDrive(params: {
 
 /**
  * Cross-drive move. Bar mirrors POST /api/pages/bulk-move: edit access on the
- * SOURCE page plus owner/admin on the DESTINATION drive — deliberately NOT
+ * SOURCE page (delete, for a channel) plus owner/admin on the DESTINATION drive — deliberately NOT
  * owner/admin on the source, so this grants the agent exactly what the user can
  * already do through the Move dialog and nothing more.
  *
@@ -648,6 +605,7 @@ async function moveAcrossDrives(params: {
       // OWNER/ADMIN — and pull a whole subtree in on that weaker authority.
       canAdministerDrive: (driveId) => canActorAdministerDrive(context, driveId),
       canEditPage: (movedPageId) => canActorEditPage(context, movedPageId),
+      canDeletePage: (movedPageId) => canActorDeletePage(context, movedPageId),
     },
     activity: {
       isAiGenerated: true,
@@ -672,12 +630,12 @@ async function moveAcrossDrives(params: {
 
   // Both the source and destination trees changed — broadcasting only to the
   // destination would leave a ghost row in the source drive's sidebar.
+  // The page is in the destination now, so the source drive's event names no page: it reaches everyone there.
   for (const driveId of result.affectedDriveIds) {
     await broadcastPageEvent(
-      createPageEventPayload(driveId, page.id, 'moved', {
-        parentId: newParentId ?? null,
-        title: page.title,
-      })
+      driveId === targetDriveId
+        ? createPageEventPayload(driveId, page.id, 'moved', { parentId: newParentId ?? null, title: page.title })
+        : createPageEventPayload(driveId, '', 'moved')
     );
   }
 
@@ -1304,7 +1262,7 @@ export const pageWriteTools = {
    * Restore a page from trash
    */
   restore_page: tool({
-    description: 'Restore a trashed page back to its original location.',
+    description: 'Restore a trashed page back to its original location, with the trashed pages below it that you may delete.',
     inputSchema: z.object({
       id: z.string().describe('The unique ID of the page to restore'),
     }),
@@ -1323,7 +1281,8 @@ export const pageWriteTools = {
           id: page.id,
           title: page.title,
           pageType: page.type,
-          message: `Successfully restored "${page.title}" from trash`,
+          leftInTrash: page.leftInTrash,
+          message: `Successfully restored "${page.title}" from trash.${leftInTrashText(page.leftInTrash)}`,
         };
       } catch (error) {
         pageWriteLogger.error('Failed to restore page', error instanceof Error ? error : undefined, {

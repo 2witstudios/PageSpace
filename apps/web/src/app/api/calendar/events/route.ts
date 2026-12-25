@@ -617,14 +617,6 @@ export async function POST(request: Request) {
         if (!(err instanceof AgentTriggerInputError)) throw err;
         return NextResponse.json({ error: err.message }, { status: 400 });
       }
-
-      const canViewAgent = await canPrincipalViewPage(auth, agentPageId);
-      if (!canViewAgent) {
-        return NextResponse.json(
-          { error: 'Agent not found in this drive' },
-          { status: 400 }
-        );
-      }
     }
 
     // Validate attendees constraints

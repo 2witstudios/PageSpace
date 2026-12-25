@@ -872,7 +872,7 @@ export const conversationRepository = {
     userId: string,
     agentId: string,
     title: string
-  ): Promise<{ id: string; title: string | null }> {
+  ): Promise<{ id: string; title: string | null; isShared: boolean }> {
     const [result] = await db
       .insert(conversations)
       .values({
@@ -898,7 +898,7 @@ export const conversationRepository = {
     if (result) {
       emitConversationLifecycle('updated', { ...result, rev: Number(result.rev) }, undefined, { title });
     }
-    return result ? { id: result.id, title: result.title } : result;
+    return result ? { id: result.id, title: result.title, isShared: result.isShared } : result;
   },
 
   /**

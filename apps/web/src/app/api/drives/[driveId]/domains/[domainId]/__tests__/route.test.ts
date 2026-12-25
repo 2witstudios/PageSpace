@@ -9,11 +9,13 @@ vi.mock('server-only', () => ({}));
 const authenticateRequestWithOptions = vi.fn();
 const checkMCPDriveScope = vi.fn();
 const isPrincipalDriveOwnerOrAdmin = vi.fn();
+const canPrincipalViewPage = vi.fn();
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: (...args: unknown[]) => authenticateRequestWithOptions(...args),
   isAuthError: (result: unknown) => typeof result === 'object' && result !== null && 'error' in result,
   checkMCPDriveScope: (...args: unknown[]) => checkMCPDriveScope(...args),
   isPrincipalDriveOwnerOrAdmin: (...args: unknown[]) => isPrincipalDriveOwnerOrAdmin(...args),
+  canPrincipalViewPage: (...args: unknown[]) => canPrincipalViewPage(...args),
 }));
 
 const auditRequest = vi.fn();
@@ -95,6 +97,7 @@ beforeEach(() => {
   authenticateRequestWithOptions.mockResolvedValue(mockAuth);
   checkMCPDriveScope.mockReturnValue(null);
   isPrincipalDriveOwnerOrAdmin.mockResolvedValue(true);
+  canPrincipalViewPage.mockResolvedValue(true);
   isValidDriveNotFoundPage.mockResolvedValue(true);
 });
 
@@ -256,14 +259,14 @@ describe('PATCH /api/drives/[driveId]/domains/[domainId] (set primary)', () => {
   it('re-renders published pages and audits on success', async () => {
     findFirst.mockResolvedValue({ id: DOMAIN_ID, hostname: 'acme.com', status: 'active' });
     wireTransaction({ id: DOMAIN_ID, driveId: DRIVE_ID, hostname: 'acme.com', status: 'active', isPrimary: true });
-    // Two pages were re-rendered (each refreshes site files internally), so the
+    // Two pages were updated (which refreshes the site files too), so the
     // route must NOT redundantly regenerate them again.
     republishDriveCanonical.mockResolvedValueOnce(2);
 
     await PATCH(makePatchReq(), ctx());
     await Promise.resolve();
 
-    expect(republishDriveCanonical).toHaveBeenCalledWith(DRIVE_ID, expect.objectContaining({ userId: USER_ID }));
+    expect(republishDriveCanonical).toHaveBeenCalledWith(DRIVE_ID);
     expect(regeneratePublishedSiteFiles).not.toHaveBeenCalled();
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       eventType: 'data.write',
@@ -343,6 +346,19 @@ describe('PATCH /api/drives/[driveId]/domains/[domainId] (landing/404 page overr
     const res = await PATCH(makePatchReq({ publishNotFoundPageId: 'page-404' }), ctx());
     expect(res.status).toBe(400);
     expect(dbUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each(['publishLandingPageId', 'publishNotFoundPageId'])('%s takes a page the person choosing can open', async (field) => {
+    findFirst.mockResolvedValue({ id: DOMAIN_ID, hostname: 'acme.com', status: 'active' });
+    canPrincipalViewPage.mockResolvedValue(false);
+
+    const res = await PATCH(makePatchReq({ isPrimary: true, [field]: 'page-1' }), ctx());
+
+    expect(res.status).toBe(400);
+    expect(canPrincipalViewPage).toHaveBeenCalledWith(mockAuth, 'page-1');
+    expect(dbTransaction).not.toHaveBeenCalled();
+    expect(dbUpdate).not.toHaveBeenCalled();
+    expect(mirrorDriveToCustomHost).not.toHaveBeenCalled();
   });
 
   it('does not require the domain to be active (unlike isPrimary)', async () => {

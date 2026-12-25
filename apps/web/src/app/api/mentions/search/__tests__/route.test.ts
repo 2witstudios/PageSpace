@@ -28,7 +28,6 @@ vi.mock('next/server', () => {
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
   explainSignInRefusal: vi.fn().mockResolvedValue(null),
-  getUserAccessLevel: vi.fn(),
   getUserDriveAccess: vi.fn(),
   getDriveIdsForUser: vi.fn(),
 }));
@@ -51,6 +50,8 @@ vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
 }));
+
+vi.mock('@/lib/auth/viewable-pages', () => ({ viewablePageIdsInDrives: vi.fn() }));
 
 vi.mock('@pagespace/lib/services/drive-member-service', () => ({
   getDriveRecipientUserIds: vi.fn(),
@@ -76,8 +77,9 @@ vi.mock('@pagespace/db/db', () => ({
 // Import after all mocks are set up
 import { NextResponse } from 'next/server';
 import { GET } from '../route';
-import { getUserAccessLevel, getUserDriveAccess, getDriveIdsForUser } from '@pagespace/lib/permissions/permissions';
+import { getUserDriveAccess, getDriveIdsForUser } from '@pagespace/lib/permissions/permissions';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { viewablePageIdsInDrives } from '@/lib/auth/viewable-pages';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { findGuestAgentMembers } from '@/lib/mentions/guest-agent-members';
 import { db } from '@pagespace/db/db';
@@ -116,6 +118,7 @@ describe('GET /api/mentions/search', () => {
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockWebAuth(mockUserId));
     vi.mocked(isAuthError).mockReturnValue(false);
     vi.mocked(findGuestAgentMembers).mockResolvedValue([]);
+    vi.mocked(viewablePageIdsInDrives).mockResolvedValue([]);
 
     // Default mock for db.select chain
     const selectChain = {
@@ -305,17 +308,14 @@ describe('GET /api/mentions/search', () => {
   });
 
   describe('page-level permission filtering', () => {
-    it('should call getUserAccessLevel for each page to verify view permission', async () => {
+    it("should ask for the requester's viewable pages of the searched drive", async () => {
       vi.mocked(getUserDriveAccess).mockResolvedValue(true);
-      vi.mocked(getUserAccessLevel).mockResolvedValue(null); // No page permission
+      vi.mocked(getDriveRecipientUserIds).mockResolvedValue([mockUserId]);
 
       const request = new Request(`https://example.com/api/mentions/search?q=test&driveId=${mockDriveId}&types=page`);
       await GET(request);
 
-      // Drive access is checked first
-      expect(getUserDriveAccess).toHaveBeenCalledWith(expect.objectContaining({ userId: mockUserId }), mockDriveId);
-      // Note: getUserAccessLevel would be called for each page result from DB
-      // The exact calls depend on DB mock behavior
+      expect(viewablePageIdsInDrives).toHaveBeenCalledWith(expect.objectContaining({ userId: mockUserId }), [mockDriveId]);
     });
 
     it('should verify that drive access check happens before page queries', async () => {
@@ -326,8 +326,7 @@ describe('GET /api/mentions/search', () => {
 
       // Should return 403 immediately without page-level checks
       expect(response.status).toBe(403);
-      // getUserAccessLevel should NOT be called since drive access was denied
-      expect(getUserAccessLevel).not.toHaveBeenCalled();
+      expect(viewablePageIdsInDrives).not.toHaveBeenCalled();
     });
   });
 
@@ -339,7 +338,6 @@ describe('GET /api/mentions/search', () => {
   describe('pageType / imageOnly filters', () => {
     beforeEach(() => {
       vi.mocked(getUserDriveAccess).mockResolvedValue(true);
-      vi.mocked(getUserAccessLevel).mockResolvedValue('VIEW' as never);
       vi.mocked(getDriveRecipientUserIds).mockResolvedValue([mockUserId]);
     });
 
@@ -449,7 +447,7 @@ describe('GET /api/mentions/search', () => {
     // `.where()` resolves to `rows` when awaited directly (the drives/users
     // lookups) AND still chains `.orderBy()/.limit()` (the page query).
     function stubPages(rows: Array<{ id: string; title: string; type: string; driveId: string; mimeType: null }>) {
-      const tail = { orderBy: vi.fn().mockReturnThis(), offset: vi.fn().mockReturnThis(), limit: vi.fn().mockResolvedValue(rows) };
+      const tail = { orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockResolvedValue(rows) };
       const selectChain = {
         from: vi.fn().mockReturnThis(),
         where: vi.fn().mockImplementation(() => Object.assign(Promise.resolve(rows), tail)),
@@ -459,7 +457,6 @@ describe('GET /api/mentions/search', () => {
 
     beforeEach(() => {
       vi.mocked(getUserDriveAccess).mockResolvedValue(true);
-      vi.mocked(getUserAccessLevel).mockResolvedValue({ canView: true, canEdit: false, canShare: false, canDelete: false });
       vi.mocked(getDriveRecipientUserIds).mockResolvedValue([mockUserId, 'user_other']);
       stubPages([{ id: 'doc-1', title: 'Roadmap', type: 'DOCUMENT', driveId: mockDriveId, mimeType: null }]);
     });
@@ -483,9 +480,9 @@ describe('GET /api/mentions/search', () => {
         data: { pageType: 'AI_CHAT', driveId: mockDriveId, mimeType: null },
         description: `agent · ${guestAgentId.slice(0, 6)}`,
       });
-      // Membership is the grant: the requester's ACL on the agent's HOME page
+      // Membership is the grant: the requester's ACL in the agent's HOME drive
       // is never consulted (it would deny — the home drive is not theirs).
-      expect(getUserAccessLevel).not.toHaveBeenCalledWith(expect.objectContaining({ userId: mockUserId }), guestAgentId);
+      expect(viewablePageIdsInDrives).not.toHaveBeenCalledWith(expect.anything(), expect.arrayContaining([guestRow.homeDriveId]));
     });
 
     it('does not offer guest agents to a requester who is not a drive member (page-permission access only)', async () => {
@@ -549,78 +546,20 @@ describe('GET /api/mentions/search', () => {
     });
   });
 
-  // ==========================================================================
-  // Recent pages (no `q`): the view check runs per page after the fetch, so the
-  // drive's newest window can hold nothing the requester may see. The route
-  // reads windows of 50 newest first until 20 pass, at most 200 candidates.
-  // ==========================================================================
-  describe('recent pages with no query', () => {
-    const row = (n: number) => ({ id: `p-${n}`, title: `Page ${n}`, type: 'DOCUMENT', driveId: mockDriveId, mimeType: null });
-    const rows = (from: number, count: number) => Array.from({ length: count }, (_, i) => row(from + i));
-
-    function stubWindows(windows: ReturnType<typeof rows>[]) {
-      const offsets: number[] = [];
-      const chain = {
-        from: vi.fn().mockReturnThis(),
-        where: vi.fn().mockReturnThis(),
-        orderBy: vi.fn().mockReturnThis(),
-        offset: vi.fn((offset: number) => {
-          offsets.push(offset);
-          return chain;
-        }),
-        limit: vi.fn(async () => windows[offsets.length - 1] ?? []),
-      };
-      vi.mocked(db.select).mockReturnValue(chain as unknown as ReturnType<typeof db.select>);
-      return offsets;
-    }
-
-    beforeEach(() => {
-      vi.mocked(getUserDriveAccess).mockResolvedValue(true);
-      vi.mocked(getDriveRecipientUserIds).mockResolvedValue([mockUserId]);
-    });
-
-    it('reads older windows until it finds a page the requester can view', async () => {
-      const offsets = stubWindows([rows(0, 50), rows(50, 50), rows(100, 10)]);
-      // Only page 105's grant is held: it sits in the third window.
-      vi.mocked(getUserAccessLevel).mockImplementation(async (_actor, pageId) =>
-        pageId === 'p-105' ? { canView: true, canEdit: false, canShare: false, canDelete: false } : null,
-      );
-
-      const response = await GET(new Request(`https://example.com/api/mentions/search?driveId=${mockDriveId}&types=page`));
-      const body = await response.json();
-
-      expect(offsets).toEqual([0, 50, 100]);
-      expect(body.map((s: { id: string }) => s.id)).toEqual(['p-105']);
-    });
-
-    it('stops at 20 viewable pages, and after 200 candidates', async () => {
-      vi.mocked(getUserAccessLevel).mockResolvedValue({ canView: true, canEdit: false, canShare: false, canDelete: false });
-      const filled = stubWindows([rows(0, 50), rows(50, 50)]);
-      const first = await (await GET(new Request(`https://example.com/api/mentions/search?driveId=${mockDriveId}&types=page`))).json();
-
-      vi.mocked(getUserAccessLevel).mockResolvedValue(null);
-      const capped = stubWindows([rows(0, 50), rows(50, 50), rows(100, 50), rows(150, 50), rows(200, 50)]);
-      await GET(new Request(`https://example.com/api/mentions/search?driveId=${mockDriveId}&types=page`));
-
-      // 20 found in the first window, so no second read; the answer is then cut to the route's 10.
-      expect([filled, first.length]).toEqual([[0], 10]);
-      expect(capped).toEqual([0, 50, 100, 150]);
-    });
-  });
+  // Which pages the picker offers, and that its limits count only those, is proven against Postgres in
+  // api/search/__tests__/openable-pages-search.integration.test.ts.
 
   describe('excludePageTypes filter', () => {
     beforeEach(() => {
       vi.mocked(getUserDriveAccess).mockResolvedValue(true);
-      vi.mocked(getUserAccessLevel).mockResolvedValue('VIEW' as never);
       vi.mocked(getDriveRecipientUserIds).mockResolvedValue([mockUserId]);
 
       const selectChain = {
         from: vi.fn().mockReturnThis(),
         where: vi.fn().mockReturnThis(),
         // No `q=` in these requests, so the route takes the "recent pages"
-        // branch (`.orderBy(...).offset(...).limit(...)`), not `.limit(50)` directly.
+        // branch (`.orderBy(...).limit(...)`), not `.limit(50)` directly.
         orderBy: vi.fn().mockReturnThis(),
-        offset: vi.fn().mockReturnThis(),
         limit: vi.fn().mockResolvedValue([
           { id: 'doc-1', title: 'Roadmap', type: 'DOCUMENT', driveId: mockDriveId, mimeType: null },
         ]),
@@ -666,7 +605,6 @@ describe('GET /api/mentions/search', () => {
   describe('search term escaping', () => {
     it('escapes LIKE metacharacters in the search term before building the ilike condition (regression: over-matching fix)', async () => {
       vi.mocked(getUserDriveAccess).mockResolvedValue(true);
-      vi.mocked(getUserAccessLevel).mockResolvedValue('VIEW' as never);
       vi.mocked(getDriveRecipientUserIds).mockResolvedValue([mockUserId]);
 
       const ilikeSpy = vi.spyOn(dbOperators, 'ilike');
@@ -691,7 +629,6 @@ vi.mock('@/lib/auth/principal-permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/auth/principal-permissions')>();
   const permissions = await import('@pagespace/lib/permissions/permissions');
   return { ...actual,
-    getPrincipalAccessLevel: (auth: { userId: string }, resourceId: string) => permissions.getUserAccessLevel(credentialActor(auth.userId, null), resourceId),
     getPrincipalDriveAccess: (auth: { userId: string }, resourceId: string) => permissions.getUserDriveAccess(credentialActor(auth.userId, null), resourceId),
   };
 });

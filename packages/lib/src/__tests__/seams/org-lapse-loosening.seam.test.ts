@@ -82,7 +82,7 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
   'packages/lib/src/permissions/share-link-service.ts#revokeDriveShareLink': { exempt: 'revoking a link only restricts', writes: ['update(driveShareLinks)'] },
   'packages/lib/src/permissions/share-link-service.ts#revokePageShareLink': { exempt: 'revoking a link only restricts', writes: ['update(pageShareLinks)'] },
   // ── org: join requests, lead, invitations, roles (#17-#20) ─────────────────────────────────────────────
-  'packages/lib/src/services/org-drive-service.ts#changeOrgDriveLead': SELF,
+  'packages/lib/src/services/org-drive-service.ts#changeOrgDriveLeadInTx': SELF,
   'packages/lib/src/services/org-drive-service.ts#changeDriveVisibility': SELF,
   'packages/lib/src/services/org-drive-service.ts#moveDriveToOrg': SELF,
   'packages/lib/src/services/org-drive-service.ts#moveDriveOutOfOrg': {
@@ -226,7 +226,7 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/app/api/drives/[driveId]/domains/route.ts#POST': SELF,
   // ── drives: other writers of ownerId / orgId / visibility ─────────────────────────────────────────────
   'packages/lib/src/services/drive-service.ts#transferDriveOwnership': {
-    exempt: 'ownership write moved from account handover: that caller refuses org drives under its locked-row check; rollback/redo reach this through applyDriveOwnerChange under executeRollback guardDriveAccess',
+    exempt: 'personal drives only: its one caller, transferPersonalDriveInTx, refuses org drives under its locked-row check',
     writes: ['update(drives).set({ ownerId })'],
   },
   'packages/lib/src/agents/provision-imago-agents.ts#PageCreator.create': {
@@ -339,15 +339,20 @@ describe('seam: [D-OW-33] every write that can loosen access passes the lapse gu
   it('SEAT-9 (partial) ownership writes remain reachable only through personal handover or guarded rollback/redo', () => {
     const files = listSourceFiles(['apps', 'packages']).filter((f) => !NOT_APPLICATION_CODE.some((p) => f.startsWith(p)));
     const callers = (fn: string) => referencesOf(fn, files).map((ref) => `${ref.file}#${ref.enclosing}`).sort();
-    expect(callers('transferDriveOwnership')).toEqual([
+    expect(callers('transferDriveOwnership')).toEqual(['packages/lib/src/services/personal-drive-transfer.ts#transferPersonalDriveInTx']);
+    expect(callers('transferPersonalDriveInTx')).toEqual([
       'apps/web/src/app/api/account/handle-drive/route.ts#POST',
       'apps/web/src/services/api/rollback/drive-owner.ts#applyDriveOwnerChange',
+    ]);
+    expect(callers('changeOrgDriveLeadInTx')).toEqual([
+      'apps/web/src/services/api/rollback/drive-owner.ts#applyDriveOwnerChange',
+      'packages/lib/src/services/org-drive-service.ts#changeOrgDriveLead',
     ]);
     expect(callers('applyDriveOwnerChange')).toEqual([
       'apps/web/src/services/api/rollback/redo-executors.ts#redoDriveChange',
       'apps/web/src/services/api/rollback/rollback-executors.ts#rollbackDriveChange',
     ]);
-    const handover = functionText('apps/web/src/app/api/account/handle-drive/route.ts', 'POST')!;
+    const handover = functionText('packages/lib/src/services/personal-drive-transfer.ts', 'transferPersonalDriveInTx')!;
     expect(handover).toContain(".for('update')");
     expect(handover).toContain('locked.orgId !== null');
     expect(callsGuard(ROLLBACK[0])).toBe(true);

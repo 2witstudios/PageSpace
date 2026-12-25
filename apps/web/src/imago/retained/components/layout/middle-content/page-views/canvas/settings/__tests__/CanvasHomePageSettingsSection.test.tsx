@@ -59,3 +59,19 @@ describe('CanvasHomePageSettingsSection — publish status refresh', () => {
     });
   });
 });
+
+describe('CanvasHomePageSettingsSection — updating the 404 page', () => {
+  it('given the drive\'s 404 page, should choose it again on Update', async () => {
+    useDriveStore.setState({ drives: [{ ...OWNED_DRIVE, notFoundPageId: 'page_1' }] });
+    render(<CanvasHomePageSettingsSection pageId="page_1" />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Update 404 page' }));
+
+    assert({
+      given: 'an edited page that is already the 404 page',
+      should: 'send the choice again, which renders its current content',
+      actual: mockPatch.mock.calls,
+      expected: [['/api/drives/drive_xyz', { notFoundPageId: 'page_1' }]],
+    });
+  });
+});

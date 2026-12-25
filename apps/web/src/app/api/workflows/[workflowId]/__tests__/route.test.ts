@@ -50,7 +50,7 @@ vi.mock('@/lib/auth', () => ({
   isAuthError: vi.fn(),
   checkMCPDriveScope: vi.fn(),
   isPrincipalDriveOwnerOrAdmin: vi.fn(),
-  canPrincipalViewPage: async () => true,
+  canPrincipalViewPage: async (_auth: unknown, pageId: string) => pageId !== 'page_unviewable',
 }));
 
 vi.mock('@/lib/workflows/cron-utils', () => ({
@@ -64,8 +64,11 @@ vi.mock('@pagespace/db/db', () => ({
     select: mockSelect,
     update: mockUpdate,
     delete: mockDelete,
+    transaction: (write: (tx: unknown) => unknown) => write({ update: mockUpdate }),
   },
 }));
+// Who an edited workflow runs as is tested against PostgreSQL in workflow-run-person.integration.test.ts.
+vi.mock('@/lib/workflows/run-definition', () => ({ lockWorkflowForEdit: async () => null, editTakesOver: () => false }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn(),
   and: vi.fn(),
@@ -270,6 +273,23 @@ describe('PATCH /api/workflows/[workflowId]', () => {
     expect(response!.status).toBe(401);
   });
 
+  it('answers an agent the caller cannot view as an invalid one', async () => {
+    const patchAgent = (agentPageId: string, found: unknown[]) => {
+      mockSelectWhere.mockReset().mockResolvedValueOnce([mockWorkflow]).mockResolvedValueOnce(found);
+      return PATCH(new Request('https://example.com/api/workflows/wf_1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentPageId }),
+      }), createContext('wf_1'));
+    };
+    const refused = await patchAgent('page_unviewable', [{ id: 'page_unviewable', type: 'AI_CHAT' }]);
+    const missing = await patchAgent('page_missing', []);
+
+    expect(refused!.status).toBe(400);
+    expect(await refused!.json()).toEqual(await missing!.json());
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it('SPEND-6 (partial) an owner-left workflow cannot be switched back on here (409 owner_left); nothing is written ([D-OW-36])', async () => {
     mockSelectWhere.mockResolvedValue([{ ...mockWorkflow, isEnabled: false, ownerLeftAt: new Date() }]);
     const request = new Request('https://example.com/api/workflows/wf_1', {
@@ -355,6 +375,32 @@ describe('PATCH /api/workflows/[workflowId]', () => {
     expect(response!.status).toBe(400);
     const body = await response!.json();
     expect(body.error).toBe('Invalid input');
+  });
+
+  it('keeps a workflow with more context pages than the limit editable, but not extendable', async () => {
+    const pageIds = (count: number) => Array.from({ length: count }, (_, i) => `page_ctx_${i}`);
+    const patchFrom = (stored: string[], body: Record<string, unknown>) => {
+      mockUpdate.mockClear();
+      mockSelectWhere.mockResolvedValue([{ ...mockWorkflow, contextPageIds: stored }]);
+      return PATCH(new Request('https://example.com/api/workflows/wf_1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }), createContext('wf_1'));
+    };
+
+    const unrelated = await patchFrom(pageIds(12), { name: 'New Name', contextPageIds: pageIds(12) });
+    expect(unrelated!.status).toBe(200);
+    expect(mockUpdateSet).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'New Name', contextPageIds: pageIds(12) }));
+
+    expect((await patchFrom(pageIds(12), { contextPageIds: pageIds(11) }))!.status).toBe(200);
+
+    for (const [stored, sent] of [[12, 13], [10, 11]]) {
+      const refused = await patchFrom(pageIds(stored), { contextPageIds: pageIds(sent) });
+      expect(refused!.status).toBe(400);
+      expect((await refused!.json()).error).toBe('A workflow accepts at most 10 context pages');
+      expect(mockUpdate).not.toHaveBeenCalled();
+    }
   });
 
   it('should return updated workflow on success', async () => {

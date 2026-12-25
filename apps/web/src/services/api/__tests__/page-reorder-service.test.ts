@@ -30,6 +30,10 @@ vi.mock('@pagespace/lib/pages/circular-reference-guard', () => ({
 vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
   getActorInfo: vi.fn(async () => ({ actorEmail: 'a@example.com', actorDisplayName: 'A' })),
 }));
+vi.mock('@pagespace/lib/memory/memory-pages', () => ({
+  MEMORY_PAGE_MOVE_ERROR: 'memory',
+  isProtectedMemoryPage: vi.fn(async () => false),
+}));
 vi.mock('../page-mutation-service', () => ({
   applyPageMutation: vi.fn(async () => ({})),
 }));

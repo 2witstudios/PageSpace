@@ -18,6 +18,9 @@ const lockedSelects = vi.hoisted(() => [] as unknown[][]);
 const forUpdate = vi.hoisted(() => vi.fn(async (_mode: string) => lockedSelects.shift() ?? []));
 const transaction = vi.hoisted(() => vi.fn());
 
+// Taking turns is covered on real Postgres (site-address-change.integration.test.ts).
+vi.mock('../site-lock', () => ({ withSiteLock: (_driveId: string, fn: (signal: AbortSignal) => unknown) => fn(new AbortController().signal) }));
+
 vi.mock('@pagespace/db/db', () => ({
   db: {
     query: {

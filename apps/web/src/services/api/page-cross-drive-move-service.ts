@@ -69,7 +69,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export const MAX_SUBTREE_DEPTH = 100;
 
 /**
- * The three authorization questions a cross-drive move asks, in the order the
+ * The authorization questions a cross-drive move asks, in the order the
  * service asks them. Callers supply the primitives: the REST route closes over
  * `canPrincipalEditPage` / its drive owner-admin block, the AI tool over
  * `canActorEditPage` / `canActorManageDrive`. The service owns the ORDER, the
@@ -87,6 +87,11 @@ export interface CrossDriveMoveAuthorizer {
    * see the trash) is asked of `canEditPage`, so a caller without a batch read can omit it.
    */
   editablePages?(pageIds: string[]): Promise<ReadonlySet<string>>;
+  /**
+   * Delete access on ONE page. Asked of a channel that leaves its drive, moved itself or below a moved page: every
+   * member may edit an open channel, so they can post in it, and that is not enough to take it elsewhere.
+   */
+  canDeletePage(pageId: string): Promise<boolean>;
 }
 
 export interface CrossDriveMoveActivity {
@@ -168,13 +173,17 @@ class DescendantForbiddenError extends Error {}
 /**
  * The pages below a moved page change drive with it, trash included, so the caller needs edit on each. Asked inside
  * the transaction, of the pages it moved: the authorizer reads on another connection, which still sees them in their
- * old drive, so a page moved in, or one whose access changed, before this point counts.
+ * old drive, so a page moved in, or one whose access changed, before this point counts. A channel needs delete.
  */
-async function assertMayMoveDescendants(authorize: CrossDriveMoveAuthorizer, pageIds: string[]): Promise<void> {
+async function assertMayMoveDescendants(tx: Tx, authorize: CrossDriveMoveAuthorizer, pageIds: string[]): Promise<void> {
   if (pageIds.length === 0) return;
   const editable = await authorize.editablePages?.(pageIds);
   for (const id of pageIds) {
     if (!editable?.has(id) && !(await authorize.canEditPage(id))) throw new DescendantForbiddenError();
+  }
+  const channels = await tx.select({ id: pages.id }).from(pages).where(and(inArray(pages.id, pageIds), eq(pages.type, PageType.CHANNEL)));
+  for (const { id } of channels) {
+    if (!(await authorize.canDeletePage(id))) throw new DescendantForbiddenError();
   }
 }
 
@@ -307,7 +316,8 @@ export async function movePagesToDrive(
   }
 
   for (const page of sourcePages) {
-    if (!(await authorize.canEditPage(page.id))) {
+    const takesChannelAway = page.type === PageType.CHANNEL && page.driveId !== targetDriveId;
+    if (!(await authorize.canEditPage(page.id)) || (takesChannelAway && !(await authorize.canDeletePage(page.id)))) {
       // The id the caller sent, never the title: a caller refused the edit may
       // not be able to view the page either (an Imago kept out of its drive).
       return fail(
@@ -413,7 +423,7 @@ export async function movePagesToDrive(
       if (cascadeRoots.length > 0) {
         movedDescendants = await cascadeDriveIdToDescendants(tx, cascadeRoots, targetDriveId);
         descendantCount = movedDescendants.length;
-        await assertMayMoveDescendants(authorize, movedDescendants);
+        await assertMayMoveDescendants(tx, authorize, movedDescendants);
 
         // The roots' membership change is handled by syncTaskItemOnMove above, but a
         // descendant's parentId never changes, so no membership event fires for it even

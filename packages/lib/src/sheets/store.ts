@@ -37,7 +37,7 @@ import {
   decodeColumnLabel,
 } from './address';
 import { extractFormulaDependencies } from './deps';
-import { sheetRowMatchesIlike, sheetRowMatchesRegex } from './search-sql';
+import { sheetRowMatchesIlike, sheetRowOfPagesMatchesRegex } from './search-sql';
 import {
   parseSheetContentSafe,
   serializeSheetContent,
@@ -690,7 +690,7 @@ export async function sheetMatchingRowsByPage(
   const maxChars = options.maxChars ?? 200;
 
   const predicate =
-    'ilike' in match ? sheetRowMatchesIlike(match.ilike) : sheetRowMatchesRegex(match.regex);
+    'ilike' in match ? sheetRowMatchesIlike(match.ilike) : sheetRowOfPagesMatchesRegex(match.regex, pageIds);
 
   // `row_number()` rather than a per-page LIMIT: one statement, and the cap is
   // applied per page rather than across the whole result, so one enormous sheet

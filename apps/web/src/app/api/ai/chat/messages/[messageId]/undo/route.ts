@@ -6,6 +6,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { previewAiUndo, executeAiUndo, type AiUndoPreview } from '@/services/api';
+import { rollbackBusyResponse } from '@/services/api/rollback-slots';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
 import { messageRepository } from '@/lib/repositories/message-repository';
@@ -372,6 +373,8 @@ export async function POST(
         : `Deleted ${result.messagesDeleted} messages and undid ${result.activitiesRolledBack} changes`,
     });
   } catch (error) {
+    const busy = rollbackBusyResponse(error);
+    if (busy) return busy;
     loggers.api.error('Error executing undo', {
       error: error instanceof Error ? error.message : String(error),
     });

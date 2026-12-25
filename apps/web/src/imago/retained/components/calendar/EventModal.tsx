@@ -60,6 +60,7 @@ import {
   type AgentTriggerValue,
   type AgentTriggerAgent,
 } from '@/imago/retained/components/agent-triggers/AgentTriggerSection';
+import { RunsAsSaverNotice, changesTrigger } from '@/imago/retained/components/agent-triggers/RunsAsSaverNotice';
 
 export type AgentTriggerSavePayload = {
   agentPageId: string;
@@ -176,6 +177,7 @@ interface EventTriggerRow {
   contextPageIds: string[] | null;
   lastFiredAt: string | null;
   lastFireError: string | null;
+  runsAsSomeoneElse?: boolean;
 }
 
 type LastRunStatus = 'never_run' | 'success' | 'error';
@@ -1086,6 +1088,8 @@ export function EventModal({
                           onChange={setAgentValue}
                           promptPlaceholder="What should the agent do when this event starts?"
                         />
+
+                        {existingTrigger?.runsAsSomeoneElse && changesTrigger({ ...existingTrigger, prompt: existingTrigger.prompt ?? '', contextPageIds: existingTrigger.contextPageIds ?? [] }, agentValue) && <RunsAsSaverNotice />}
 
                         {existingTrigger && isSpendSkip(existingTrigger.lastFireError) ? (
                           <AutomationSkipNote error={existingTrigger.lastFireError} driveId={effectiveDriveId ?? null} />

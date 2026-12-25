@@ -11,6 +11,9 @@ import { createId } from '@paralleldrive/cuid2';
 import { db, pool } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
+import { driveMembers } from '@pagespace/db/schema/members';
+import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
+import { factories } from '@pagespace/db/test/factories';
 import { rateLimitBuckets } from '@pagespace/db/schema/rate-limit-buckets';
 import { orgAuditOutbox } from '@pagespace/db/schema/organizations';
 import { drainOrgAuditOutbox } from '../../audit/org-audit';
@@ -31,7 +34,7 @@ import { accessiblePageIds } from '../accessible-page-ids';
 import { cleanupNorthwind, northwind } from './fixtures/northwind-org-drives';
 import { credentialActor } from '../access-actor';
 import { collectAllUserData } from '../../compliance/export/gdpr-export';
-import { credentialExportGate, OPERATOR_EXPORT_GATE } from '../../compliance/export/export-sign-in-gate';
+import { credentialExportGate, OPERATOR_EXPORT_GATE, type ExportSignInGate } from '../../compliance/export/export-sign-in-gate';
 
 
 /** Rows read through the audit service, so the query follows the same binding as the write. */
@@ -129,6 +132,46 @@ describe('ORG-4 (partial) audit dedupe (integration)', () => {
       const { priya, finance, pagesOf } = await joinedFinance();
       expect(pagesOf(await collectAllUserData(db, priya, OPERATOR_EXPORT_GATE)).length).toBeGreaterThan(1);
       expect(await settledCount(priya, finance, 0)).toBe(0);
+    });
+  });
+
+  describe('account export of a task list in a PRIVATE drive the org admin is no member of', () => {
+    /** Priya made the list in Finance and holds no member row there; `tasks` of it are Lena's. */
+    async function listInFinance({ tasks }: { tasks: number }) {
+      const f = await northwind();
+      const priya = f.people.priya.id;
+      const finance = f.drives.finance.id;
+      await db.delete(driveMembers).where(and(eq(driveMembers.driveId, finance), eq(driveMembers.userId, priya)));
+      const list = await factories.createPage(finance, { title: 'Closing', type: 'TASK_LIST' });
+      await db.insert(taskLists).values({ userId: priya, pageId: list.id, title: 'Closing' });
+      for (let i = 0; i < tasks; i += 1) {
+        const task = await factories.createPage(finance, { title: `Lena's task ${i}`, parentId: list.id });
+        await db.insert(taskItems).values({ userId: f.people.lena.id, pageId: task.id });
+      }
+      const titles = async (gate: ExportSignInGate) => {
+        const data = await collectAllUserData(db, priya, gate);
+        expect(data?.drives.map((d) => d.id)).not.toContain(finance);
+        return data?.tasks.flatMap((entry) => entry.items.map((item) => item.title)) ?? [];
+      };
+      return { priya, finance, titles, own: credentialExportGate(credentialActor(priya, null)) };
+    }
+
+    it('ORG-4 (partial) somebody else\'s tasks in the bundle write one event', async () => {
+      const { priya, finance, titles, own } = await listInFinance({ tasks: 2 });
+      expect((await titles(own)).sort()).toEqual(["Lena's task 0", "Lena's task 1"]);
+      expect(await settledCount(priya, finance, 1)).toBe(1);
+    });
+
+    it('ORG-4 (partial) no event when no task is handed over: an empty list, a drive the sign-in refuses, the operator bundle', async () => {
+      const empty = await listInFinance({ tasks: 0 });
+      expect(await empty.titles(empty.own)).toEqual([]);
+      expect(await settledCount(empty.priya, empty.finance, 0)).toBe(0);
+
+      const full = await listInFinance({ tasks: 1 });
+      const refusing: ExportSignInGate = { ...full.own, refusedDrives: async (ids) => new Map(ids.filter((id) => id === full.finance).map((id) => [id, 'org_strong_sign_in_required' as const])) };
+      expect(await full.titles(refusing)).toEqual([]);
+      expect(await full.titles(OPERATOR_EXPORT_GATE)).toEqual(["Lena's task 0"]);
+      expect(await settledCount(full.priya, full.finance, 0)).toBe(0);
     });
   });
 

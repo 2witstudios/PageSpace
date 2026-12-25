@@ -39,11 +39,18 @@ export type AgentTriggerPayload = z.infer<typeof agentTriggerBaseSchema>;
 
 export type CanViewPage = (pageId: string) => Promise<boolean>;
 
+export interface KeptPages {
+  instructionPageId: string | null;
+  contextPageIds: string[] | null;
+}
+
 export interface ValidateAgentTriggerParams {
   driveId: string;
   agentTrigger: AgentTriggerPayload;
   /** Whether whoever is saving can view a page, by their own credential. A page they can't view is refused as not found. */
   canViewPage: CanViewPage;
+  /** The pages already saved on the trigger being edited. They are left to the run, which leaves out any its person can't view. */
+  kept?: KeptPages | null;
   /**
    * Names the host entity in error messages, e.g. "task list" or "event", so
    * the rejection reads naturally for the surface the user is on.
@@ -76,9 +83,9 @@ export async function contextPagesUsable(
  * Pre-write validation shared by task, calendar, and cron trigger creation:
  *  - at least a prompt or an instruction page is provided,
  *  - the context list is within MAX_CONTEXT_PAGES,
- *  - the agent is an AI_CHAT page in the same drive and not trashed,
+ *  - the agent is an AI_CHAT page in the same drive, not trashed, and one the person saving can view,
  *  - the instruction and context pages all live in the same drive, aren't trashed,
- *    and are pages the person saving can view.
+ *    and are pages the person saving can view (pages already on the trigger being edited are not checked again).
  *
  * Returns the validated agent page id. Throws with a human-readable message on
  * the first failure.
@@ -87,7 +94,7 @@ export async function validateAgentTrigger(
   database: typeof DbType,
   params: ValidateAgentTriggerParams,
 ): Promise<{ agentPageId: string }> {
-  const { driveId, agentTrigger, canViewPage, entityLabel } = params;
+  const { driveId, agentTrigger, canViewPage, kept, entityLabel } = params;
   const promptText = agentTrigger.prompt?.trim() ?? '';
 
   if (!promptText && !agentTrigger.instructionPageId) {
@@ -103,10 +110,10 @@ export async function validateAgentTrigger(
     where: and(eq(pages.id, agentTrigger.agentPageId), eq(pages.type, 'AI_CHAT'), eq(pages.isTrashed, false)),
     columns: { id: true, driveId: true },
   });
-  if (!agent) throw new AgentTriggerInputError('Agent page not found or not an AI agent');
+  if (!agent || !(await canViewPage(agent.id))) throw new AgentTriggerInputError('Agent page not found or not an AI agent');
   if (agent.driveId !== driveId) throw new AgentTriggerInputError(`Agent must be in the same drive as the ${entityLabel}`);
 
-  if (agentTrigger.instructionPageId) {
+  if (agentTrigger.instructionPageId && agentTrigger.instructionPageId !== kept?.instructionPageId) {
     const instrPage = await database.query.pages.findFirst({
       where: and(eq(pages.id, agentTrigger.instructionPageId), eq(pages.driveId, driveId), eq(pages.isTrashed, false)),
       columns: { id: true },
@@ -116,7 +123,8 @@ export async function validateAgentTrigger(
     }
   }
 
-  if (!(await contextPagesUsable(database, driveId, contextPageIds, canViewPage))) {
+  const added = contextPageIds.filter((id) => !kept?.contextPageIds?.includes(id));
+  if (!(await contextPagesUsable(database, driveId, added, canViewPage))) {
     throw new AgentTriggerInputError(CONTEXT_PAGES_REFUSED);
   }
 

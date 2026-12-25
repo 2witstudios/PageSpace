@@ -14,7 +14,7 @@ import { renderButton } from '../../components/button/button.render';
 import { renderIcon } from '../../components/icon/icon.render';
 import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
 import { agentIdOf, renderPageIcon } from '../../metal/page-icon';
-import { ApiError } from '@/imago/api/errors';
+import { ApiError, refusalReason } from '@/imago/api/errors';
 import { useTrash } from './use-trash';
 import {
   deleteDetail,
@@ -58,7 +58,8 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
   const { data: drives } = useSWR(DRIVES);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [actionFailed, setActionFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [doneMessage, setDoneMessage] = useState<string | null>(null);
 
   if (error !== undefined && error !== null) {
     if (error instanceof ApiError && error.status === 403) {
@@ -78,15 +79,16 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
   const now = new Date();
 
   /** Runs a restore or a permanent delete once: the row is taken out when the server agrees. */
-  const act = async (pageId: string, write: (id: string) => Promise<void>): Promise<void> => {
+  const act = async (pageId: string, write: (id: string) => Promise<string>): Promise<void> => {
     if (pendingId !== null) return;
     setPendingId(pageId);
-    setActionFailed(false);
+    setFailure(null);
+    setDoneMessage(null);
     try {
-      await write(pageId);
+      setDoneMessage(await write(pageId));
       setConfirmingId(null);
-    } catch {
-      setActionFailed(true);
+    } catch (error) {
+      setFailure(refusalReason(error) ?? 'That did not go through. Check your connection, then try again.');
     } finally {
       setPendingId(null);
     }
@@ -98,8 +100,8 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-md font-semibold text-ink">Trash</h1>
           <p className="m-0 text-sm text-ink-muted">
-            Pages trashed from {driveName ?? 'this drive'}, with whatever was inside them. Restoring a folder brings
-            its pages back with it.
+            Pages trashed from {driveName ?? 'this drive'}, with whatever was inside them. Restoring a folder also
+            restores the pages that are still in it.
           </p>
         </div>
         <div role="group" aria-label="Type" className="inline-flex gap-1 rounded-md bg-fill p-1">
@@ -177,7 +179,8 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
                           disabled: busy,
                           'aria-label': `Delete ${row.title} forever`,
                           onClick: () => {
-                            setActionFailed(false);
+                            setFailure(null);
+                            setDoneMessage(null);
                             setConfirmingId(row.id);
                           },
                           children: 'Delete forever',
@@ -218,11 +221,16 @@ export function TrashView({ driveId, filter, onFilterChange }: TrashViewProps): 
           })}
         </div>
       )}
-      {actionFailed ? (
-        <p role="alert" className="m-0 text-sm text-status-danger">
-          That did not go through. Check your connection, then try again.
+      {doneMessage === null ? null : (
+        <p role="status" className="m-0 text-sm text-ink-muted">
+          {doneMessage}
         </p>
-      ) : null}
+      )}
+      {failure === null ? null : (
+        <p role="alert" className="m-0 text-sm text-status-danger">
+          {failure}
+        </p>
+      )}
     </section>
   );
 }

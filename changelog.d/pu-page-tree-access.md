@@ -1,0 +1,2 @@
+- **Deleting a page together with the pages below it needs delete access to every one of them.** Otherwise nothing is deleted, and the message says a drive admin can delete them. This also applies when an AI agent does it. Pages already in the trash don't count.
+- **Changing a page's folder checks the folder.** It must be in the same drive, not in the trash, and one you can add pages to.
