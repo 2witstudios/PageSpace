@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { RoleEditor } from './RoleEditor';
+import { fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 
 const NONE = { canView: false, canEdit: false, canShare: false };
 const VIEW = { ...NONE, canView: true };
@@ -12,7 +13,7 @@ vi.mock('@/hooks/useDrive', () => ({ useDriveStore: () => null }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ post: vi.fn(), patch: vi.fn(), fetchWithAuth: vi.fn(async () => Response.json({ pages })) }));
 vi.mock('@/imago/retained/components/common/PageTypeIcon', () => ({ PageTypeIcon: () => null }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.mocked(patch).mockClear(); });
 
 const show = async (driveWidePermissions: typeof VIEW | null) => {
   render(<RoleEditor driveId="d" role={{ id: 'r', name: 'Reader', isDefault: false, position: 0, permissions: { Closed: NONE, Open: VIEW }, driveWidePermissions }} onSave={vi.fn()} onCancel={vi.fn()} />);
@@ -68,4 +69,19 @@ it.each([['with', VIEW], ['without', null]])('should call a private page the rol
   expect(noted('Private')).toEqual([]);
   unlist('Not in this role', 'Secluded');
   expect(noted('Private')).toEqual(['Secluded']);
+});
+
+it.each<[string, string[], object]>([
+  ['close every page in a folder that was closed', ['View Folder', 'View Folder'], { Closed: NONE, Open: VIEW, Folder: NONE, Child: NONE, Grandchild: NONE }],
+  ['open every page in a folder that was opened', ['View Folder'], { Closed: NONE, Open: VIEW, Folder: VIEW, Child: VIEW, Grandchild: VIEW }],
+  ['list no page for a folder the role does not list', [], { Closed: NONE, Open: VIEW }],
+])('should %s when it is applied to the children, also while the folder is collapsed', async (_what, ticks, saved) => {
+  const node = (title: string, children: object[] = []) => ({ id: title, title, type: 'FOLDER', isPrivate: false, children });
+  vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json({ pages: [...pages, node('Folder', [node('Child', [node('Grandchild')])])] }));
+  await show(null);
+  for (const name of ticks) fireEvent.click(screen.getByRole('checkbox', { name }));
+  expect(screen.queryByText('Child')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Apply to children' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/drives/d/roles/r', expect.objectContaining({ permissionsPatch: saved })));
 });
