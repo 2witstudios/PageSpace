@@ -7,7 +7,7 @@
 
 import { db } from '@pagespace/db/db'
 import { isRollbackBusy, withRollbackSlot } from '@/services/api/rollback-slots';
-import { shownRollbackError } from '@/services/api/rollback/shown-error';
+import { loggedRollbackError, shownRollbackError } from '@/services/api/rollback/shown-error';
 import { eq, and, gte, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -179,7 +179,7 @@ export async function previewRollbackToPoint(
       } catch (error) {
         loggers.api.warn('[RollbackToPoint:Preview] Could not preview a change; it counts as refused', {
           activityId: activity.id,
-          error: error instanceof Error ? error.message : String(error),
+          error: loggedRollbackError(error),
         });
         refusedCount += 1;
         continue;
