@@ -92,11 +92,14 @@ import { resolveCallerSessionForWorker } from '@/lib/ai/tools/session-tools-runt
 import { eq, inArray } from '@pagespace/db/operators';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
-import { users } from '@pagespace/db/schema/auth';
+import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { globalAssistantConfig, integrationConnections, integrationProviders } from '@pagespace/db/schema/integrations';
+import { mcpTokenDrives } from '@pagespace/db/schema/members';
 import { factories } from '@pagespace/db/test/factories';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { AGENT_DISPATCH_SIGNATURE_HEADER, signAgentDispatch } from '@pagespace/lib/auth/agent-dispatch-payload';
+import { generateToken } from '@pagespace/lib/auth/token-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { setImagoDriveAccess } from '@pagespace/lib/agents/imago-drive-access';
@@ -112,7 +115,16 @@ import { commands } from '@pagespace/db/schema/commands';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { POST as postPageChat } from '@/app/api/ai/chat/route';
-import { POST as postGlobalMessage } from '@/app/api/ai/global/[id]/messages/route';
+import { GET as getGlobalMessages, POST as postGlobalMessage } from '@/app/api/ai/global/[id]/messages/route';
+import { GET as getAssistantChats } from '@/app/api/ai/global/route';
+import * as assistantChat from '@/app/api/ai/global/[id]/route';
+import * as assistantMessage from '@/app/api/ai/global/[id]/messages/[messageId]/route';
+import { GET as getUsage } from '@/app/api/ai/global/[id]/usage/route';
+import { GET as getApiChats } from '@/app/api/v1/conversations/route';
+import { GET as getPageMessages } from '@/app/api/ai/chat/messages/route';
+import { GET as getAgentMessages } from '@/app/api/ai/page-agents/[agentId]/conversations/[conversationId]/messages/route';
+import * as apiChat from '@/app/api/v1/conversations/[id]/route';
+import { POST as postDispatch } from '@/app/api/internal/agent-dispatch/route';
 
 const MARK = `parity${createId().slice(0, 10)}`;
 const GLOBAL_PERSONA = 'You are Imago, the assistant for PageSpace - accessible from both the dashboard and sidebar.';
@@ -636,6 +648,159 @@ describe('ONB-1.2 — only a turn in the person\'s first conversation, before on
     const first = await conversationWith(world.imagoPageId);
     await record(first);
     expect((await pageTurn(world.imagoPageId, { isReadOnly: true }, undefined, first)).lastUser).toContain('cannot create or change pages this turn');
+  });
+});
+
+describe('every kind of chat, on every assistant route, with every credential', () => {
+  /** The person's assistant chat on no page, the one on their Imago page, another person's, and a chat with another agent. */
+  const CHATS = ['global', 'own Imago page', "another person's", 'another page'] as const;
+  type ChatName = (typeof CHATS)[number];
+  const CREDENTIALS = ['session', 'account key', 'Home key'] as const;
+  type Credential = (typeof CREDENTIALS)[number];
+  interface Chat { id: string; pageId: string | null; messageId: string }
+
+  let homeId: string;
+  let other: { userId: string; imagoPageId: string };
+  let bearer: Record<Credential, string>;
+
+  const mintKey = async (driveId?: string) => {
+    const key = generateToken('mcp');
+    const [row] = await db.insert(mcpTokens)
+      .values({ userId: world.userId, tokenHash: key.hash, tokenPrefix: key.tokenPrefix, name: 'Key', isScoped: driveId !== undefined })
+      .returning();
+    if (driveId) await db.insert(mcpTokenDrives).values({ tokenId: row.id, driveId });
+    return key.token;
+  };
+
+  beforeAll(async () => {
+    vi.stubEnv('REALTIME_BROADCAST_SECRET', 'test-realtime-broadcast-secret-32-chars-minimum-length');
+    [{ driveId: homeId }] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, world.imagoPageId));
+    const person = await factories.createUser();
+    seededUserIds.push(person.id);
+    await factories.createDrive(person.id, { kind: 'HOME', name: 'Home', slug: 'home' });
+    other = { userId: person.id, imagoPageId: (await provisionImagoAgents(person.id)).agents.imago };
+    bearer = { session: world.token, 'account key': await mintKey(), 'Home key': await mintKey(homeId) };
+  });
+  afterAll(() => vi.unstubAllEnvs());
+
+  const newChat = async (name: ChatName): Promise<Chat> => {
+    const [userId, pageId] = {
+      global: [world.userId, null],
+      'own Imago page': [world.userId, world.imagoPageId],
+      "another person's": [other.userId, other.imagoPageId],
+      'another page': [world.userId, world.ordinaryAgentPageId],
+    }[name] as [string, string | null];
+    const [id, messageId] = [createId(), createId()];
+    await db.insert(conversations).values({ id, userId, type: pageId ? 'page' : 'global', contextId: pageId, title: 'First', isActive: true });
+    await db.insert(messages).values({ id: messageId, conversationId: id, userId, role: 'user', content: 'original' });
+    return { id, pageId, messageId };
+  };
+  const stateOf = async (id: string) => ({
+    chat: (await db.select({ title: conversations.title, isActive: conversations.isActive }).from(conversations).where(eq(conversations.id, id)))[0],
+    messages: await db.select({ content: messages.content, isActive: messages.isActive }).from(messages).where(eq(messages.conversationId, id)),
+  });
+  const UNTOUCHED = { chat: { title: 'First', isActive: true }, messages: [{ content: 'original', isActive: true }] };
+
+  const request = (credential: Credential, method: string, body?: unknown, path = 'x') => new Request(`http://localhost/${path}`, {
+    method,
+    headers: { ...headers(), authorization: `Bearer ${bearer[credential]}` },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const params = <T extends object>(value: T) => ({ params: Promise.resolve(value) });
+  const turnBody = (chat: Chat) => ({
+    messages: message(), conversationId: chat.id, selectedProvider: 'openai', selectedModel: 'openai/gpt-5.4-nano',
+  });
+
+  type Answers = Record<Credential, readonly number[]>;
+  const SESSION_ONLY = { 'account key': [401, 401, 401, 401], 'Home key': [401, 401, 401, 401] } as const;
+  const KEYS_ONLY = { session: [401, 401, 401, 401], 'account key': [200, 200, 404, 200], 'Home key': [403, 403, 404, 403] } as const;
+  const own = { session: [200, 200, 404, 200], ...SESSION_ONLY } as const;
+
+  /** What each route answers for the four chats, in the order of `CHATS`. */
+  const ROUTES: [string, (chat: Chat, as: Credential) => Promise<Response>, Answers][] = [
+    ['open the chat', (chat, as) => assistantChat.GET(request(as, 'GET'), params({ id: chat.id })), own],
+    ['rename it', (chat, as) => assistantChat.PATCH(request(as, 'PATCH', { title: 'Second' }), params({ id: chat.id })), own],
+    ['delete it', (chat, as) => assistantChat.DELETE(request(as, 'DELETE'), params({ id: chat.id })), own],
+    // Another person's chat reads as one that does not exist yet: 200 with no messages, asserted below.
+    ['read its messages', (chat, as) => getGlobalMessages(request(as, 'GET'), params({ id: chat.id })),
+      { session: [200, 200, 200, 200], 'account key': [200, 200, 200, 200], 'Home key': [403, 403, 403, 403] }],
+    ['edit a message', (chat, as) => assistantMessage.PATCH(request(as, 'PATCH', { content: 'changed' }), params({ id: chat.id, messageId: chat.messageId })), own],
+    ['delete a message', (chat, as) => assistantMessage.DELETE(request(as, 'DELETE'), params({ id: chat.id, messageId: chat.messageId })), own],
+    ['read its usage', (chat, as) => getUsage(request(as, 'GET'), params({ id: chat.id })), own],
+    ['send by the assistant URL', (chat, as) => postGlobalMessage(request(as, 'POST', turnBody(chat)), params({ id: chat.id })),
+      { session: [200, 200, 404, 404], ...SESSION_ONLY }],
+    ['send without naming a page', (chat, as) => postPageChat(request(as, 'POST', turnBody(chat))),
+      { session: [200, 200, 400, 400], 'account key': [401, 401, 400, 400], 'Home key': [401, 401, 400, 400] }],
+    ['read by the API', (chat, as) => apiChat.GET(request(as, 'GET'), params({ id: chat.id })), KEYS_ONLY],
+    ['delete by the API', (chat, as) => apiChat.DELETE(request(as, 'DELETE'), params({ id: chat.id })), KEYS_ONLY],
+  ];
+  const CELLS = ROUTES.flatMap(([name, call, answers]) => CREDENTIALS.map((as) => [name, as, call, answers[as]] as const));
+
+  it.each(CELLS)('%s, with a %s', async (_name, as, call, expected) => {
+    const answered: number[] = [];
+    for (const kind of CHATS) {
+      const chat = await newChat(kind);
+      const response = await call(chat, as);
+      const body = await response.text();
+      answered.push(response.status);
+      if (response.status !== 200 || kind === "another person's") expect(await stateOf(chat.id), kind).toEqual(UNTOUCHED);
+      if (kind === "another person's") expect(body).not.toContain('original');
+    }
+    expect(answered).toEqual(expected);
+  });
+
+  it('lists the first two kinds together, and nothing to a key limited to a drive', async () => {
+    const chats: string[] = [];
+    for (const kind of CHATS) chats.push((await newChat(kind)).id);
+    const [none, imago, , elsewhere] = chats;
+    const seeded = (rows: { id: string }[]) => rows.map((row) => row.id).filter((id) => chats.includes(id)).sort();
+
+    for (const as of ['session', 'account key'] as const) {
+      const listed = await getAssistantChats(request(as, 'GET', undefined, 'x?paginated=true&limit=100'));
+      expect(seeded((await listed.json()).conversations), as).toEqual([none, imago].sort());
+    }
+    expect((await getAssistantChats(request('Home key', 'GET'))).status).toBe(403);
+
+    const api = async (as: Credential) => (await (await getApiChats(request(as, 'GET', undefined, 'x?limit=100'))).json()).data;
+    const rows: { id: string; drive_id: string | null }[] = await api('account key');
+    expect(seeded(rows)).toEqual([none, imago, elsewhere].sort());
+    expect([none, imago, elsewhere].map((id) => rows.find((row) => row.id === id)?.drive_id)).toEqual([null, homeId, world.acme.driveId]);
+    expect(seeded(await api('Home key'))).toEqual([]);
+  });
+
+  it.each(['own Imago page', "another person's"] as const)('gives a key limited to Home nothing of a chat on %s by the page routes', async (kind) => {
+    const chat = await newChat(kind);
+    const pageId = chat.pageId!;
+    const refused = [
+      await getPageMessages(request('Home key', 'GET', undefined, `x?pageId=${pageId}&conversationId=${chat.id}`)),
+      await getAgentMessages(request('Home key', 'GET'), params({ agentId: pageId, conversationId: chat.id })),
+      await postPageChat(request('Home key', 'POST', { ...turnBody(chat), chatId: pageId })),
+    ];
+    expect(refused.map((response) => response.status)).toEqual([403, 403, 403]);
+    expect(await stateOf(chat.id)).toEqual(UNTOUCHED);
+  });
+
+  it.each([
+    ['no drive limit', [], [200, 200, 400, 400]],
+    ['a limit to Home', ['home'], [403, 403, 403, 403]],
+  ] as const)('a dispatched message that names no page, with %s', async (_label, limit, expected) => {
+    const answered: number[] = [];
+    for (const kind of CHATS) {
+      const chat = await newChat(kind);
+      const messageId = createId();
+      const { body, signatureHeader } = signAgentDispatch({
+        v: 2, actingUserId: world.userId, conversationId: chat.id, chatId: null, depth: 1,
+        allowedDriveIds: limit.map(() => homeId), browserSessionId: 'agent-dispatch-matrix', messageId, text: 'dispatched', authentication: null,
+      });
+      const response = await postDispatch(new Request('http://localhost/api/internal/agent-dispatch', {
+        method: 'POST', headers: { [AGENT_DISPATCH_SIGNATURE_HEADER]: signatureHeader }, body,
+      }));
+      await response.text();
+      answered.push(response.status);
+      if (response.status !== 200) expect(await stateOf(chat.id), kind).toEqual(UNTOUCHED);
+      else expect((await stateOf(chat.id)).messages.map((row) => row.content).join(), kind).toContain('dispatched');
+    }
+    expect(answered).toEqual(expected);
   });
 });
 
