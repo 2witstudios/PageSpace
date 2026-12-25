@@ -13,7 +13,7 @@ import { ROLE_COLORS } from '@/lib/utils';
 import { PermissionsGrid, type PageNode } from '@/imago/retained/components/members/PermissionsGrid';
 import { useDriveStore } from '@/hooks/useDrive';
 import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/hooks/useOrgLapsed';
-import { roleGrantWidens } from '@pagespace/lib/organizations/loosening-core';
+import { closedPageOpens, roleGrantWidens } from '@pagespace/lib/organizations/loosening-core';
 
 interface Role {
   id: string;
@@ -80,9 +80,15 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
   };
   const driveOrgId = useDriveStore((state) => state.drives.find((drive) => drive.id === driveId)?.orgId ?? null);
   const lapsed = useOrgLapsed(driveOrgId);
-  const editedGrant = { permissions: Object.fromEntries(permissions), driveWidePermissions: driveWidePerms };
+  const [privatePages, setPrivatePages] = useState<ReadonlySet<string>>(new Set());
+  const handleTreeLoaded = (tree: readonly PageNode[]) => {
+    const privateIds = (nodes: readonly PageNode[]): string[] => nodes.flatMap((node) => [...(node.isPrivate ? [node.id] : []), ...privateIds(node.children ?? [])]);
+    setPrivatePages(new Set(privateIds(tree)));
+  };
+  const savedGrant = { permissions: role?.permissions ?? {}, driveWidePermissions: role?.driveWidePermissions ?? null };
+  const editedGrant = { permissions: Object.fromEntries([...permissions].filter(([pageId]) => isListed(pageId))), driveWidePermissions: driveWidePerms };
   const widens = isEditing && role
-    ? roleGrantWidens({ permissions: role.permissions, driveWidePermissions: role.driveWidePermissions ?? null }, editedGrant) || (isDefault && !role.isDefault)
+    ? roleGrantWidens(savedGrant, editedGrant) || closedPageOpens(savedGrant, editedGrant, (pageId) => !privatePages.has(pageId)) || (isDefault && !role.isDefault)
     : isDefault;
   const lapsedBlocksSave = lapsed && widens;
 
@@ -281,6 +287,7 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
           onUnlist={handleUnlist}
           onApply={handleApply}
           onClear={handleClear}
+          onTreeLoaded={handleTreeLoaded}
         />
       </div>
 

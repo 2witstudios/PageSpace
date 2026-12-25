@@ -120,6 +120,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    // [D-OW-33] without its entry the page would open to the role's holders, while the drive's org is lapsed.
+    if (isOrgLapsedError(error)) return orgLapsedResponse();
     loggers.api.error('Error removing role permission:', error as Error);
     return NextResponse.json({ error: 'Failed to remove role permission' }, { status: 500 });
   }

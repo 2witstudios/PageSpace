@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  closedPageOpens,
   driveAccessWidens,
   memberAccessWidens,
   pageFlagsWiden,
@@ -54,6 +55,39 @@ describe('roleGrantWidens', () => {
     expect(roleGrantWidens(role(VIEW), null)).toBe(false);
     expect(roleGrantWidens(null, null)).toBe(false);
     expect(roleGrantWidens(role(VIEW), role(VIEW, { p1: NONE }))).toBe(false);
+  });
+});
+
+describe('closedPageOpens', () => {
+  const closed = role(null, { p1: NONE });
+  it.each<[string, RoleGrant, RoleGrant, boolean]>([
+    ['its entry is gone', closed, role(null), true],
+    ['an entry without permissions is gone', role(null, { p1: false as unknown as typeof NONE }), role(null), true],
+    ['nothing is allowed in the whole drive any more, nor refused', role(NONE), role(null), true],
+    ['it is still listed', closed, role(null, { p1: NONE }), false],
+    ['nothing is allowed in the whole drive', closed, role(NONE), false],
+    ['the entry let its holders view it', role(null, { p1: VIEW }), role(null), false],
+  ])('answers for a page when %s', (_when, from, to, opens) => {
+    expect(closedPageOpens(from, to)).toBe(opens);
+  });
+
+  it('leaves out a page that members cannot view either', () => {
+    expect(closedPageOpens(closed, role(null), (pageId) => pageId !== 'p1')).toBe(false);
+    expect(closedPageOpens(role(null, { p1: NONE, p2: NONE }), role(null), (pageId) => pageId !== 'p1')).toBe(true);
+  });
+
+  it('counts for a person who holds the role or moves to another one, and for an open drive\'s default role, not for an agent or a key', () => {
+    const roles = { r: { grant: closed, isDefault: false }, other: { grant: role(null), isDefault: false } };
+    const emptied = { ...roles, r: { grant: role(null), isDefault: false } };
+    const held = { role: 'MEMBER' as const, customRoleId: 'r' };
+    const person = { members: { u: { ...held, accepted: true } } };
+    expect(driveAccessWidens(snapshot({ roles, ...person }), snapshot({ roles: emptied, ...person }))).toBe(true);
+    expect(driveAccessWidens(snapshot({ roles, ...person }), snapshot({ roles, members: { u: { ...person.members.u, customRoleId: 'other' } } }))).toBe(true);
+    expect(driveAccessWidens(snapshot({ roles, ...person }), snapshot({ roles: emptied, ...person }), () => false)).toBe(false);
+    const open = { drive: { ...DRIVE, orgVisibility: 'OPEN' as const } };
+    expect(driveAccessWidens(snapshot({ ...open, roles: { r: { grant: closed, isDefault: true } } }), snapshot({ ...open, roles: { r: { grant: role(null), isDefault: true } } }))).toBe(true);
+    const others = { agents: { a: { ...held, includeContext: false } }, tokens: { t: held } };
+    expect(driveAccessWidens(snapshot({ roles, ...others }), snapshot({ roles: emptied, ...others }))).toBe(false);
   });
 });
 

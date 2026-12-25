@@ -1,0 +1,1 @@
+- A lapsed organization's roles keep the pages they close until it renews. Closing more pages still works.

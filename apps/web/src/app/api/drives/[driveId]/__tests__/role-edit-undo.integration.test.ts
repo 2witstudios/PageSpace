@@ -2,6 +2,8 @@
  * Undoing what the role routes did, through the log entries they write. Real Postgres, sessions, routes and permission
  * checks.
  */
+// The tools' index first: a tool file on its own runs into a circle of imports
+import '@/lib/ai/core/ai-tools';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -19,6 +21,8 @@ import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { getUserAccessLevel, getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { createDriveRole, deleteDriveRole, updateDriveRole } from '@pagespace/lib/services/drive-role-service';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import type { ToolExecutionContext } from '@/lib/ai/core/types';
+import { roleManagementTools } from '@/lib/ai/tools/role-management-tools';
 import { defaultRollbackDeps } from '@/services/api/rollback/deps';
 import { redoRoleChange } from '@/services/api/rollback/redo-executors';
 import { rollbackRoleChange } from '@/services/api/rollback/rollback-executors';
@@ -400,6 +404,41 @@ describe("the default role of an organization's open drive", () => {
     expect((await change(roleId)).ok).toBe(false);
     expect(await roleNow(roleId)).toEqual(before);
     expect(await db.select({ id: activityLogs.id }).from(activityLogs).where(eq(activityLogs.resourceId, roleId))).toEqual([]);
+  });
+
+  it.each<[string, (roleId: string, id: string) => Promise<boolean>]>([
+    ['the role editor', async (roleId, id) => {
+      const response = await changeRole(request('PATCH', { permissionsPatch: { [id]: null } }), onRole(roleId));
+      if (!response.ok) expect([response.status, await response.json()]).toEqual([402, { error: ORG_LAPSED_MESSAGE, code: ORG_LAPSED_CODE }]);
+      return response.ok;
+    }],
+    ['the share dialog', async (roleId, id) => {
+      const response = await clearRoleOnPage(request('DELETE', { roleId }), { params: Promise.resolve({ pageId: id }) });
+      if (!response.ok) expect([response.status, await response.json()]).toEqual([402, { error: ORG_LAPSED_MESSAGE, code: ORG_LAPSED_CODE }]);
+      return response.ok;
+    }],
+    ['the AI tool', async (roleId, id) => {
+      const result = await roleManagementTools.remove_role_page_permissions.execute!(
+        { driveId, roleId, pageId: id },
+        { toolCallId: 'call', messages: [], experimental_context: { userId: ownerId, accessActor: credentialActor(ownerId, null) } as ToolExecutionContext },
+      ) as { success: boolean; error?: string };
+      if (!result.success) expect(result.error).toBe(ORG_LAPSED_MESSAGE);
+      return result.success;
+    }],
+  ])('should keep a closed page listed through %s once the subscription has ended, unless the page is private', async (_through, unlist) => {
+    const memberId = (await factories.createUser()).id;
+    seeded.push(memberId);
+    const secludedId = (await factories.createPage(driveId, { isPrivate: true })).id;
+    const roleId = await role({ permissions: { [pageId]: HIDDEN, [secludedId]: HIDDEN } });
+    await factories.createDriveMember(driveId, memberId, { role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+    await endSubscription();
+    expect(await unlist(roleId, pageId)).toBe(false);
+    expect((await roleNow(roleId)).permissions).toEqual({ [pageId]: HIDDEN, [secludedId]: HIDDEN });
+    expect(await unlist(roleId, secludedId)).toBe(true);
+    expect((await roleNow(roleId)).permissions).toEqual({ [pageId]: HIDDEN });
+    await db.update(orgSubscriptions).set({ status: 'active' }).where(eq(orgSubscriptions.orgId, orgId));
+    expect(await unlist(roleId, pageId)).toBe(true);
+    expect((await roleNow(roleId)).permissions).toEqual({});
   });
 
   it('should be the former one again after an undo when the subscription has ended and that one gives less', async () => {

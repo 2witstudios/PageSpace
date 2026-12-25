@@ -18,7 +18,7 @@ import { and, eq, inArray, sql } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
-import { calendarVisibilityWidens, driveAccessWidens, type DriveAccessSnapshot, type DriveMemberRoleName, type GrantFlags } from '../organizations/loosening-core';
+import { calendarVisibilityWidens, closedPages, driveAccessWidens, type DriveAccessSnapshot, type DriveMemberRoleName, type GrantFlags } from '../organizations/loosening-core';
 import { checkOrgMayLoosen, ORG_LAPSED_CODE, ORG_LAPSED_MESSAGE, type OrgLapsedRefusal } from '../organizations/status';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -34,8 +34,9 @@ export class OrgLapsedError extends Error {
   }
 }
 
+/** Told by its code, so it is also known when the module that threw it was loaded a second time. */
 export function isOrgLapsedError(error: unknown): error is OrgLapsedError {
-  return error instanceof OrgLapsedError;
+  return error instanceof Error && 'code' in error && error.code === ORG_LAPSED_CODE;
 }
 
 /** [D-OW-33] checkOrgMayLoosen for a write on a drive: the drive's org read in `executor`; a personal drive is never refused. */
@@ -184,6 +185,15 @@ export async function snapshotDriveAccess(
   };
 }
 
+/** Of the pages a role of the drive closes, the ones every member can view without that role: in the drive, not private. */
+async function pagesOpenToMembers(executor: Executor, driveId: string, roles: DriveAccessSnapshot['roles']): Promise<Set<string>> {
+  const closed = [...new Set(Object.values(roles).flatMap(({ grant }) => closedPages(grant)))];
+  if (closed.length === 0) return new Set();
+  const rows = await executor.select({ id: pages.id }).from(pages)
+    .where(and(eq(pages.driveId, driveId), inArray(pages.id, closed), eq(pages.isPrivate, false)));
+  return new Set(rows.map(({ id }) => id));
+}
+
 /** The per-drive advisory lock key guardDriveAccess shares with guardOpenRoleFloor (open-role-floor.ts). */
 export const driveAccessLockKey = (driveId: string): string => `drive-roles:${driveId}`;
 
@@ -207,7 +217,8 @@ export async function guardDriveAccess<T>(
     const before = await snapshotDriveAccess(tx, driveId, scope, { lock: true });
     const result = await write(tx);
     const after = await snapshotDriveAccess(tx, driveId, scope);
-    const loosens = driveAccessWidens(before, after);
+    const open = await pagesOpenToMembers(tx, driveId, before.roles);
+    const loosens = driveAccessWidens(before, after, (pageId) => open.has(pageId));
     const orgIds = new Set([before.drive?.orgId, after.drive?.orgId].filter((id): id is string => Boolean(id)));
     for (const orgId of orgIds) {
       if (await checkOrgMayLoosen(tx, orgId, loosens)) throw new OrgLapsedError();
