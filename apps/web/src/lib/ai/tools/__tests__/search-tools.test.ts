@@ -53,6 +53,7 @@ vi.mock('@pagespace/lib/permissions/accessible-conversations', () => ({ accessib
 vi.mock('../actor-permissions', () => ({
   toolActor: (ctx: { userId: string; accessActor?: unknown }) => ctx.accessActor ?? { via: 'credential', userId: ctx.userId, authentication: null },
   canActorAccessDrive: mockCanActorAccessDrive,
+  isMcpScoped: () => false,
   getActorAccessiblePagesInDrive: mockGetActorAccessiblePagesInDrive,
 }));
 

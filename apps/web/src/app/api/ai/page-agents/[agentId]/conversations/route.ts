@@ -12,7 +12,8 @@ import {
 } from '@/lib/agent-workspaces/create-conversation-in-workspace';
 import { sessionConversationLimitExceeded } from '@/lib/agent-workspaces/quota-response';
 import { workspaceNotFoundOrDenied } from '@/lib/agent-workspaces/workspace-unavailable-response';
-import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalViewPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalViewPage } from '@/lib/auth';
+import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import {
@@ -57,7 +58,7 @@ export async function GET(
     }
 
     // Check MCP page scope
-    const scopeError = await checkMCPPageScope(auth, agentId);
+    const scopeError = await checkChatPageScope(auth, agentId);
     if (scopeError) {
       auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'page_agent_conversation', resourceId: agentId, details: { reason: 'mcp_page_scope_denied', method: 'GET' }, riskScore: 0.5 });
       return scopeError;
@@ -178,7 +179,7 @@ export async function POST(
     }
 
     // Check MCP page scope
-    const scopeError = await checkMCPPageScope(auth, agentId);
+    const scopeError = await checkChatPageScope(auth, agentId);
     if (scopeError) {
       auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'page_agent_conversation', resourceId: agentId, details: { reason: 'mcp_page_scope_denied', method: 'POST' }, riskScore: 0.5 });
       return scopeError;

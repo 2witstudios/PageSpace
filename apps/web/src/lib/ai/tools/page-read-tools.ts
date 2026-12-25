@@ -11,7 +11,7 @@ import { conversations as conversationsTable, messages, MESSAGE_SOURCE_VOICE_UNH
 import { taskItems, taskLists, taskStatusConfigs, DEFAULT_TASK_STATUSES } from '@pagespace/db/schema/tasks'
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { buildTree } from '@pagespace/lib/content/tree-utils';
-import { getActorAccessiblePagesInDrive, canActorViewPage, canActorAccessDrive, canActorManageDrive, toolActor, viewableByActor } from './actor-permissions';
+import { getActorAccessiblePagesInDrive, canActorViewPage, canActorAccessDrive, canActorManageDrive, isChatPageClosed, toolActor, viewableByActor } from './actor-permissions';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
 import { getPageTypeEmoji, isFolderPage } from '@pagespace/lib/content/page-types.config';
@@ -1612,7 +1612,8 @@ export const pageReadTools = {
           };
         }
 
-        if (!await canActorViewPage(context as ToolExecutionContext, page.id)) {
+        if (!await canActorViewPage(context as ToolExecutionContext, page.id)
+          || await isChatPageClosed(context as ToolExecutionContext, page.id)) {
           return { success: false, error: 'Insufficient permissions to access this agent' };
         }
 
@@ -1782,7 +1783,8 @@ export const pageReadTools = {
           };
         }
 
-        if (!await canActorViewPage(context as ToolExecutionContext, page.id)) {
+        if (!await canActorViewPage(context as ToolExecutionContext, page.id)
+          || await isChatPageClosed(context as ToolExecutionContext, page.id)) {
           return { success: false, error: 'Insufficient permissions to access this conversation' };
         }
 

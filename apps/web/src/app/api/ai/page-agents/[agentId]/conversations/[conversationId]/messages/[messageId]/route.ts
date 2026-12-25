@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage } from '@/lib/auth';
+import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskIdentifier } from '@/lib/logging/mask';
@@ -45,7 +46,7 @@ export async function PATCH(
     }
 
     // Check MCP page scope
-    const scopeError = await checkMCPPageScope(auth, agentId);
+    const scopeError = await checkChatPageScope(auth, agentId);
     if (scopeError) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'page_agent_message', resourceId: messageId, details: { reason: 'mcp_page_scope_denied', agentId, conversationId, method: 'PATCH' }, riskScore: 0.5 });
       return scopeError;
@@ -190,7 +191,7 @@ export async function DELETE(
     const { agentId, conversationId, messageId } = await context.params;
 
     // Check MCP page scope
-    const scopeError = await checkMCPPageScope(auth, agentId);
+    const scopeError = await checkChatPageScope(auth, agentId);
     if (scopeError) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'page_agent_message', resourceId: messageId, details: { reason: 'mcp_page_scope_denied', agentId, conversationId, method: 'DELETE' }, riskScore: 0.5 });
       return scopeError;

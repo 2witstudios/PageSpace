@@ -14,6 +14,11 @@ import type { SessionAuthResult, MCPAuthResult } from '@/lib/auth';
 // ============================================================================
 
 vi.mock('@/lib/ai/core/model-key-source', () => ({ resolveModelKeySource: vi.fn(async () => ({ source: 'managed' })), markManagedConversation: vi.fn(async () => undefined) }));
+// The scope check for a page's chats; its own tests cover the built-in Imago rule.
+vi.mock('@/lib/auth/chat-page-scope', async () => {
+  const { checkMCPPageScope } = await import('@/lib/auth');
+  return { checkChatPageScope: checkMCPPageScope, refuseImagoChat: vi.fn(async () => null) };
+});
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: unknown) => result != null && typeof result === 'object' && 'error' in result),

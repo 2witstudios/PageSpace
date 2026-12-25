@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage } from '@/lib/auth';
+import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskIdentifier } from '@/lib/logging/mask';
@@ -95,7 +96,7 @@ export async function PATCH(
     }
 
     // Check MCP page scope
-    const scopeError = await checkMCPPageScope(auth, messagePageId);
+    const scopeError = await checkChatPageScope(auth, messagePageId);
     if (scopeError) return scopeError;
 
     // Check if user can edit the page this message belongs to
@@ -249,7 +250,7 @@ export async function DELETE(
     }
 
     // Check MCP page scope
-    const scopeError = await checkMCPPageScope(auth, messagePageId);
+    const scopeError = await checkChatPageScope(auth, messagePageId);
     if (scopeError) return scopeError;
 
     // Check if user can edit the page this message belongs to

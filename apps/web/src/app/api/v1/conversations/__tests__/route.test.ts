@@ -16,6 +16,9 @@ vi.mock('@/lib/auth', () => ({
   isPrincipalDriveMember: vi.fn(async (_auth: unknown, driveId: string) => driveId === 'drive-xyz'),
 }));
 
+vi.mock('@/lib/auth/chat-page-scope', () => ({ refuseImagoChat: vi.fn(async () => null) }));
+vi.mock('@/lib/auth/account-level-read', () => ({ isLimitedToDrives: vi.fn(() => false) }));
+
 vi.mock('@pagespace/db/db', () => ({
   db: {
     select: vi.fn().mockReturnValue({

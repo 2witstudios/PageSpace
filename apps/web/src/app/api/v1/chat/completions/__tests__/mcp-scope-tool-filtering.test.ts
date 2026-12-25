@@ -8,6 +8,11 @@
 // on its actual isScoped argument and return value.
 import { describe, test, beforeEach, vi, expect } from 'vitest';
 
+// The scope check for a page's chats; its own tests cover the built-in Imago rule.
+vi.mock('@/lib/auth/chat-page-scope', async () => {
+  const { checkMCPPageScope } = await import('@/lib/auth');
+  return { checkChatPageScope: checkMCPPageScope, refuseImagoChat: vi.fn(async () => null) };
+});
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((r: unknown) => r != null && typeof r === 'object' && 'error' in r),

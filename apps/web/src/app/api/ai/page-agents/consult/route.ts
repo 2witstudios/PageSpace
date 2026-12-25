@@ -6,7 +6,8 @@ import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
 import { filterToolsForMcpScope, filterToolsForImageGen, filterToolsForSandboxEnablement, filterToolsForAgentAccounts, filterToolsForLoginAccounts } from '@/lib/ai/core/tool-filtering';
 import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
-import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, getAllowedDriveIds, isScopedMCPAuth, canPrincipalViewPage, canPrincipalEditPage, isPrincipalDriveMember } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, getAllowedDriveIds, isScopedMCPAuth, canPrincipalViewPage, canPrincipalEditPage, isPrincipalDriveMember } from '@/lib/auth';
+import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 
@@ -308,7 +309,7 @@ export async function POST(request: Request) {
     }
 
     // Check MCP page scope
-    const scopeError = await checkMCPPageScope(auth, agentId);
+    const scopeError = await checkChatPageScope(auth, agentId);
     if (scopeError) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'page_agent', resourceId: agentId, details: { reason: 'mcp_page_scope_denied', action: 'consult', method: 'POST' }, riskScore: 0.5 });
       return scopeError;

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalEditPage, type AuthResult } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage, type AuthResult } from '@/lib/auth';
+import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskIdentifier } from '@/lib/logging/mask';
@@ -93,7 +94,7 @@ async function checkUndoPermissions(
     }
 
     // Check MCP page scope
-    const scopeError = await checkMCPPageScope(auth, preview.pageId);
+    const scopeError = await checkChatPageScope(auth, preview.pageId);
     if (scopeError) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'mcp_page_scope_denied', operationType, pageId: preview.pageId }, riskScore: 0.5 });
       return scopeError;

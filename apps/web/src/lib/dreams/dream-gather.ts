@@ -206,7 +206,7 @@ async function gatherActivity(agent: DreamAgent, ownerId: string, driveIds: stri
       timestamp: activityLogs.timestamp,
     })
     .from(activityLogs)
-    .where(and(scope, chatActivityCondition(ownerId, scope)))
+    .where(and(scope, chatActivityCondition(ownerId, false, scope)))
     .orderBy(desc(activityLogs.timestamp))
     .limit(MAX_ACTIVITY);
 

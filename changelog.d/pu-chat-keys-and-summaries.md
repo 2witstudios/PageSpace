@@ -1,0 +1,1 @@
+- **Chats with Imago need a key for all drives.** The API, the SDK, the CLI and MCP open the chats on your Imago page only with a key that has access to all drives, the same rule your older account-wide chats already follow. Nothing changes when you are signed in, and keys limited to some drives keep working with the other agents in those drives.

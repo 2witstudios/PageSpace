@@ -16,7 +16,7 @@ import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/mode
 import { runCompaction } from '@/lib/ai/core/compaction/compaction-service';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
-import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope, isMcpScoped, resolveActingAgentId, toolActor } from './actor-permissions';
+import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope, isChatPageClosed, isMcpScoped, resolveActingAgentId, toolActor } from './actor-permissions';
 import { listAgentDrives, getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { listAccessibleDrives } from '@pagespace/lib/services/drive-service';
 import { filterToolsForMcpScope, filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
@@ -556,7 +556,8 @@ export async function executeAskAgent(
         // and the actor can access that drive), so a guest agent @-mentioned
         // in a channel of a drive it belongs to is not refused here after the
         // responder already admitted it. A refusal answers as an unknown agent.
-        const canConsult = await canActorConsultAgent(executionContext, agentId);
+        const canConsult = await canActorConsultAgent(executionContext, agentId)
+          && !await isChatPageClosed(executionContext, agentId);
         if (!canConsult) {
           await logAgentInteraction({
             requestingUserId: userId,

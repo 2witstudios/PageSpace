@@ -20,12 +20,21 @@ import { isDriveScopedPrincipal, isManageKeysOnly, isScopedOAuthAuth, type AuthR
  */
 export function refuseUnlessAccountLevel(auth: AuthResult): NextResponse | null {
   if (auth.tokenType === 'session') return null;
-  if (auth.tokenType === 'service') return refusal();
-  if (isManageKeysOnly(auth) || isScopedOAuthAuth(auth) || isDriveScopedPrincipal(auth)) return refusal();
-  return null;
+  if (auth.tokenType === 'service') return accountLevelRefusal();
+  return isLimitedToDrives(auth) ? accountLevelRefusal() : null;
 }
 
-function refusal(): NextResponse {
+/**
+ * Whether the credential is confined to some drives (or to none), so it does
+ * not speak for the whole account. A session never is. A dispatched worker is
+ * when the credential that started it was.
+ */
+export function isLimitedToDrives(auth: AuthResult): boolean {
+  if (auth.tokenType === 'session') return false;
+  return isManageKeysOnly(auth) || isScopedOAuthAuth(auth) || isDriveScopedPrincipal(auth);
+}
+
+export function accountLevelRefusal(): NextResponse {
   return NextResponse.json(
     {
       error: 'This credential is limited to specific drives and cannot read account-wide conversations. Use a key with access to all drives.',

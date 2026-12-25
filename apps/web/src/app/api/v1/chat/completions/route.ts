@@ -13,13 +13,13 @@ import {
   authenticateRequestWithOptions,
   isAuthError,
   isMCPAuthResult,
-  checkMCPPageScope,
   getAllowedDriveIds,
   isScopedMCPAuth,
   canPrincipalViewPage,
   canPrincipalEditPage,
   isPrincipalDriveMember,
 } from '@/lib/auth';
+import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
 import { buildSystemPrompt } from '@/lib/ai/core/system-prompt';
@@ -109,7 +109,7 @@ export async function POST(request: Request): Promise<Response> {
   const useServerTools = !disableServerTools;
 
   // 3. MCP drive-scope check
-  const scopeError = await checkMCPPageScope(authResult, pageId);
+  const scopeError = await checkChatPageScope(authResult, pageId);
   if (scopeError) {
     auditRequest(request, { eventType: 'authz.access.denied', userId: authResult.userId, resourceType: 'openai_inference', resourceId: pageId, details: { reason: 'mcp_page_scope_denied', method: 'POST' }, riskScore: 0.5 });
     return scopeError;

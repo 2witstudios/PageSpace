@@ -87,7 +87,8 @@ import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-re
 import { environmentIdSchema } from '@pagespace/lib/services/sandbox/environment-directory';
 import { nameEnvironmentOnResult, type SandboxEnvironmentTarget, type SandboxResultEnvironment } from '@pagespace/lib/services/sandbox/tool-runners';
 import type { ToolExecutionContext } from '../core/types';
-import { nullableDriveDeniedForActor } from './actor-permissions';
+import { isChatPageClosed, isMcpScoped, nullableDriveDeniedForActor } from './actor-permissions';
+import { closedImagoPagesAmong } from '../core/imago-chat-access';
 import type { AgentToolSurface } from '../core/agent-tool-surface';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { toolActor } from './actor-permissions';
@@ -1003,6 +1004,23 @@ async function withinCredentialScope(
 }
 
 /**
+ * The same listings without the workers whose chats are closed to this credential
+ * (`imago-chat-access.ts`), so a listing never names one the verbs refuse.
+ */
+async function withoutClosedWorkers<L extends { workers: Array<{ agent: { agentId: string } | null }> }>(
+  context: ToolExecutionContext | undefined,
+  listings: L[],
+): Promise<L[]> {
+  const agentIds = listings.flatMap((listing) => listing.workers.flatMap((worker) => (worker.agent ? [worker.agent.agentId] : [])));
+  const closed = await closedImagoPagesAmong(context !== undefined && isMcpScoped(context), agentIds);
+  if (closed.size === 0) return listings;
+  return listings.map((listing) => ({
+    ...listing,
+    workers: listing.workers.filter((worker) => !worker.agent || !closed.has(worker.agent.agentId)),
+  }));
+}
+
+/**
  * The drive ceiling the CALLING credential is already under, to be carried
  * across the dispatch hop.
  *
@@ -1301,6 +1319,9 @@ export function createSessionTools(deps: SessionToolsDeps): {
     // could reach the worker perfectly well. This applies to the caller's OWN
     // workers too — ownership is not an escape from scope (PR review, P1).
     if (!(await withinCredentialScope(context, row.workspaceDriveId))) {
+      return { ok: false, error: notYourSession(conversationId) };
+    }
+    if (await isChatPageClosed(context, row.agentPageId)) {
       return { ok: false, error: notYourSession(conversationId) };
     }
     if (context?.conversationId && row.workspaceId &&
@@ -1638,8 +1659,8 @@ export function createSessionTools(deps: SessionToolsDeps): {
             environmentShells.push(...shells.map((shell) => nameEnvironmentOnResult(target, shell)));
           }
         }
-        const otherWorkspaces = await inScope(ownWorkspaces);
-        const sharedWorkspaces = await inScope(memberWorkspaces);
+        const otherWorkspaces = await withoutClosedWorkers(context, await inScope(ownWorkspaces));
+        const sharedWorkspaces = await withoutClosedWorkers(context, await inScope(memberWorkspaces));
 
         if (!conversationId || !workspace) {
           // No conversation, or a plain one with no workspace: nothing HERE,
@@ -1661,11 +1682,11 @@ export function createSessionTools(deps: SessionToolsDeps): {
             note: 'This conversation has no workspace yet — spawn_session starts one automatically (permission permitting). Workers in your other workspaces are addressable by their sessionId.',
           };
         }
-        const listing = await deps.listWorkspaceWorkers({
+        const [listing] = await withoutClosedWorkers(context, [await deps.listWorkspaceWorkers({
           workspaceId: workspace.workspaceId,
           callerConversationId: conversationId,
           callerUserId: actor.userId,
-        });
+        })]);
         // The caller's own workspace reports its NAME as well as its id. Every
         // other workspace in this result already carried one, so an agent could
         // read every label except the one it was standing in — and therefore
@@ -1723,7 +1744,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // An explicit agent must be one the caller can actually consult;
         // the caller's own agent (or the global assistant) needs no check.
         const agentPageId = plan.agentId ?? callerAgentPageId(context);
-        if (plan.agentId !== null && !(await deps.canUseAgent(actor, plan.agentId))) {
+        if (plan.agentId !== null && (!(await deps.canUseAgent(actor, plan.agentId)) || await isChatPageClosed(context, plan.agentId))) {
           return {
             success: false,
             error: `There is no agent "${plan.agentId}" you can use. Call list_agents to see the available agents.`,

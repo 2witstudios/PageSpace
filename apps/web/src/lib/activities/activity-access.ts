@@ -7,7 +7,8 @@
  *     lookup answers no for every trashed page and the feed is where a trashed page is restored from;
  *   - a row whose page has been deleted for good stays with the drive's admins and the person who made the change;
  *   - a row about an AI chat message or conversation also needs access to that conversation, by the rule of
- *     canAccessConversation: its owner, or anyone who can view its page once it is shared;
+ *     canAccessConversation: its owner, or anyone who can view its page once it is shared. On a built-in Imago page it
+ *     also needs a credential for the whole account (imago-chat-access.ts);
  *   - and the credential must pass the sign-in policy (activitySignInCondition).
  *
  * The caller still decides the scope itself (drive membership, page access, own rows).
@@ -24,7 +25,10 @@ import {
   isPrincipalDriveOwnerOrAdmin,
   type AuthResult,
 } from '@/lib/auth';
+import { isLimitedToDrives } from '@/lib/auth/account-level-read';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { notOnImagoPage } from '@/lib/ai/core/imago-chat-access';
+import { derivedPageId } from '@/lib/repositories/unified-message-scope';
 import { activitySignInCondition } from './activity-sign-in-filter';
 
 /** Resources that live on a page. */
@@ -61,10 +65,13 @@ const rowsPassing = (scope: SQL | undefined, rule: SQL | undefined): SQL =>
  * live on that page. Channel messages belong to their page and need nothing more. A message or conversation that no
  * longer exists has no owner to ask, so its rows are left out.
  */
-function chatRule(userId: string): SQL | undefined {
-  const mayAccessConversation = or(
-    eq(conversations.userId, userId),
-    and(eq(conversations.isShared, true), eq(conversations.type, 'page'), eq(conversations.contextId, activityLogs.pageId)),
+function chatRule(userId: string, driveLimited: boolean): SQL | undefined {
+  const mayAccessConversation = and(
+    or(
+      eq(conversations.userId, userId),
+      and(eq(conversations.isShared, true), eq(conversations.type, 'page'), eq(conversations.contextId, activityLogs.pageId)),
+    ),
+    driveLimited ? notOnImagoPage(derivedPageId()) : undefined,
   );
   const inChannel = and(
     isNotNull(activityLogs.pageId),
@@ -89,7 +96,8 @@ function chatRule(userId: string): SQL | undefined {
 }
 
 /** The condition that leaves out, of the rows `scope` selects, those about an AI chat this person may not open. */
-export const chatActivityCondition = (userId: string, scope: SQL | undefined): SQL => rowsPassing(scope, chatRule(userId));
+export const chatActivityCondition = (userId: string, driveLimited: boolean, scope: SQL | undefined): SQL =>
+  rowsPassing(scope, chatRule(userId, driveLimited));
 
 /**
  * Rows whose page has been deleted for good: with the page link gone, only the person who made the change and the admins
@@ -133,7 +141,7 @@ export async function activityAccess(auth: AuthResult, scope: SQL | undefined): 
   ]);
   const onViewablePage = or(isNull(activityLogs.pageId), sql`${activityLogs.pageId} = ANY(${sql.param(viewable)}::text[])`);
 
-  const rows = and(onViewablePage, pageStillKnown, chatRule(auth.userId), signIn);
+  const rows = and(onViewablePage, pageStillKnown, chatRule(auth.userId, isLimitedToDrives(auth)), signIn);
   return { rows, rowsById: rowsPassing(scope, rows) };
 }
 

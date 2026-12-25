@@ -12,7 +12,8 @@ import { PatternSearchError, PatternTimeoutError, pageLinesMatchingPattern, page
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from '@pagespace/lib/services/glob-match';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
-import { getActorAccessiblePagesInDrive, canActorAccessDrive, toolActor } from './actor-permissions';
+import { getActorAccessiblePagesInDrive, canActorAccessDrive, isMcpScoped, toolActor } from './actor-permissions';
+import { closedImagoPagesAmong } from '../core/imago-chat-access';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import type { ToolExecutionContext } from '../core/types';
 import { resolveDriveScope } from './drive-context-defaults';
@@ -185,7 +186,9 @@ export const searchTools = {
         // Search conversations if requested (skip when searchIn='title' since messages don't have titles)
         if (contentTypes.includes('conversations') && searchIn !== 'title') {
           // Get all AI_CHAT pages in the drive that user has access to
-          const aiChatPages = accessiblePages.filter(p => p.type === 'AI_CHAT');
+          const agentPages = accessiblePages.filter(p => p.type === 'AI_CHAT');
+          const closed = await closedImagoPagesAmong(isMcpScoped(context as ToolExecutionContext), agentPages.map(p => p.id));
+          const aiChatPages = agentPages.filter(p => !closed.has(p.id));
 
           if (aiChatPages.length > 0) {
             const aiChatPageIds = aiChatPages.map(p => p.id);

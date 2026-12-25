@@ -225,8 +225,8 @@ async function seedWorld(): Promise<World> {
   const session = (userId: string) =>
     sessionService.createSession({ userId, type: 'user', scopes: ['*'], expiresInMs: 60 * 60 * 1000 , authentication: null});
 
-  // An MCP key of the owner's, scoped to the Home drive — the drive Imago
-  // lives in, so the token can drive the owner's Imago page.
+  // An MCP key of the owner's, scoped to the Home drive — the drive
+  // Imago lives in, so only the account-level rule keeps it off the page's chats.
   const scopedMcpToken = `mcp_${randomBytes(24).toString('hex')}`;
   await sessionRepository.createMcpTokenWithDriveScopes({
     userId: owner.id,
@@ -284,6 +284,26 @@ const call = (toolName: string, input: Record<string, unknown>): ScriptedCall =>
     ? { toolName, input }
     : { toolName: 'execute_tool', input: { tool_name: toolName, parameters: input } };
 
+/** A turn on the owner's Imago page, sent with `token`. */
+function turnRequest(token: string, contextRef?: ContextRef): Request {
+  return new Request('http://localhost/api/ai/chat', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+      'x-browser-session-id': 'browser-img-10-10',
+    },
+    body: JSON.stringify({
+      messages: [{ id: createId(), role: 'user', parts: [{ type: 'text', text: 'Look around.' }] }],
+      chatId: world.imagoPageId,
+      conversationId: createId(),
+      selectedProvider: 'openai',
+      selectedModel: 'openai/gpt-5.4-nano',
+      ...(contextRef ? { contextRef } : {}),
+    }),
+  });
+}
+
 /** Run one real turn in which Imago calls `calls`; returns each call's output, serialized. */
 async function runTools(
   calls: ScriptedCall[],
@@ -292,24 +312,7 @@ async function runTools(
 ): Promise<{ toolNames: string[]; prompt: string; outputs: string[] }> {
   script = calls;
   capture = { toolNames: [], prompt: '', outputs: new Map() };
-  const response = await POST(
-    new Request('http://localhost/api/ai/chat', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${token}`,
-        'x-browser-session-id': 'browser-img-10-10',
-      },
-      body: JSON.stringify({
-        messages: [{ id: createId(), role: 'user', parts: [{ type: 'text', text: 'Look around.' }] }],
-        chatId: world.imagoPageId,
-        conversationId: createId(),
-        selectedProvider: 'openai',
-        selectedModel: 'openai/gpt-5.4-nano',
-        ...(contextRef ? { contextRef } : {}),
-      }),
-    }),
-  );
+  const response = await POST(turnRequest(token, contextRef));
   expect(response.status, await response.clone().text().catch(() => '')).toBe(200);
   await response.text();
   await vi.waitFor(() => expect(capture.toolNames.length).toBeGreaterThan(0), { timeout: 15_000 });
@@ -545,23 +548,12 @@ describe('IMG-10.10 — run by anyone but its owner, Imago gets nothing', () => 
   });
 });
 
-describe("IMG-10.10 — a drive-scoped token on its owner's Imago page is not advertised account-level tools", () => {
-  // Listing invariant (review finding): the non-Imago branch hides
-  // account-level-only tools (create_drive) from a drive-scoped principal's
-  // tool list; the Imago branch must advertise the same narrowed set. The
-  // execution-time gates were never the gap — this is what the model is told
-  // exists, in the prompt's non-core catalog and behind execute_tool.
-  it('given execute_tool(create_drive), should answer unknown tool and keep the name out of the prompt', async () => {
-    const { outputs, prompt } = await runTools(
-      [call('create_drive', { name: `${MARK}-scoped-token-drive` })],
-      undefined,
-      world.scopedMcpToken,
-    );
+describe("IMG-10.10 — a drive-scoped token on its owner's Imago page", () => {
+  it('given a turn on the page, should refuse it: these chats need an account-level key', async () => {
+    const response = await POST(turnRequest(world.scopedMcpToken));
 
-    // The output is a serialized tool result, so the quoted name arrives escaped.
-    expect(outputs[0]).toContain('Unknown tool');
-    expect(outputs[0]).toContain('create_drive');
-    expect(prompt).not.toMatch(/\bcreate_drive\b/);
+    expect(response.status).toBe(403);
+    expect((await response.json()).code).toBe('token_scope_refused');
   });
 
   it("control: the owner's own session turn still advertises create_drive", async () => {

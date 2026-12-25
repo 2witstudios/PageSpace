@@ -8,6 +8,11 @@ import { readSpendFallbackHeaders } from '@pagespace/lib/billing/spend-fallback'
 import { describe, test, beforeEach, vi } from 'vitest';
 import { assert } from '@/test/riteway';
 
+// The scope check for a page's chats; its own tests cover the built-in Imago rule.
+vi.mock('@/lib/auth/chat-page-scope', async () => {
+  const { checkMCPPageScope } = await import('@/lib/auth');
+  return { checkChatPageScope: checkMCPPageScope, refuseImagoChat: vi.fn(async () => null) };
+});
 // --- module mocks (must be hoisted before imports) ---
 
 vi.mock('@/lib/auth', () => ({

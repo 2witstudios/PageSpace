@@ -4,6 +4,8 @@ import {
   isAuthError,
   getAllowedDriveIds,
 } from '@/lib/auth';
+import { refuseImagoChat } from '@/lib/auth/chat-page-scope';
+import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { messageRepository } from '@/lib/repositories/message-repository';
@@ -36,6 +38,8 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
       return NextResponse.json({ error: 'Conversation not accessible with this token' }, { status: 403 });
     }
   }
+  const imagoRefusal = await refuseImagoChat(authResult, conversationPageId(conversation));
+  if (imagoRefusal) return imagoRefusal;
   // SEC-2/3 (D-OW-45): a page or drive conversation carries that org's content; its owner reaches it only through a
   // credential the org admits, refused with the sign-in code.
   const actor = actorFromAuth(authResult);
@@ -85,6 +89,8 @@ export async function DELETE(request: Request, context: RouteContext): Promise<R
       return NextResponse.json({ error: 'Conversation not accessible with this token' }, { status: 403 });
     }
   }
+  const imagoRefusal = await refuseImagoChat(authResult, conversationPageId(conversation));
+  if (imagoRefusal) return imagoRefusal;
   // SEC-2/3 (D-OW-45): a page or drive conversation carries that org's content; its owner reaches it only through a
   // credential the org admits, refused with the sign-in code.
   const actor = actorFromAuth(authResult);
