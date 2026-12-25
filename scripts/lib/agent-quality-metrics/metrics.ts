@@ -1,7 +1,6 @@
 /**
  * Per-conversation agent quality metrics, computed from a transcript's
- * canonical UIMessage `parts` (the shape `conversations.read` and
- * `globalConversations.read` return). Pure: no I/O.
+ * canonical UIMessage `parts` (the shape `conversations.read` returns). Pure: no I/O.
  *
  * Every metric is a COUNT on one conversation; rates are taken over groups in
  * `aggregate.ts`. Each detector is a heuristic over what the transcript shows,

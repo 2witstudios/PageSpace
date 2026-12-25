@@ -254,9 +254,6 @@ agents    list --drive <driveId>|--all-drives
 conversations list <agentPageId>            # an agent's conversations, newest first
               read <agentPageId> <conversationId>   # the messages in one conversation
 
-global-conversations list                  # your global-assistant conversations (all-drives key)
-                     read <conversationId> # one global-assistant transcript, tool calls included
-
 models    list
 
 activity  <driveId>

@@ -9,6 +9,8 @@ import { aggregate, buildReport, compareReports } from '../lib/agent-quality-met
 import { renderMarkdown } from '../lib/agent-quality-metrics/report';
 import { fromAuditFile } from '../lib/agent-quality-metrics/load';
 import { collectTranscripts, type MetricsClient } from '../lib/agent-quality-metrics/collect';
+import { PageSpaceClient, StaticTokenProvider } from '../../packages/sdk/src/index.js';
+import { metricsClient } from '../lib/agent-quality-metrics/global-chats';
 import { parseMetricsArgs } from '../lib/agent-quality-metrics/args';
 
 // ---------------------------------------------------------------------------
@@ -360,7 +362,7 @@ describe('collectTranscripts', () => {
           ? { messages: [msg('m1')], pagination: { hasMore: false, nextCursor: null } }
           : { messages: [msg('m2'), msg('m3')], pagination: { hasMore: true, nextCursor: 'm2' } },
     },
-    globalConversations: {
+    globalChats: {
       list: async () => ({
         conversations: [{ id: 'g1', title: null, createdAt: '2026-12-11T00:00:00.000Z', lastMessageAt: '2026-12-11T00:00:00.000Z' }],
         pagination: { hasMore: false, nextCursor: null },
@@ -381,9 +383,9 @@ describe('collectTranscripts', () => {
   it('given a refused global read (drive-scoped key), keeps the page transcripts and records the gap', async () => {
     const refusing: MetricsClient = {
       ...client,
-      globalConversations: {
+      globalChats: {
         list: async () => { throw new Error('token_scope_refused'); },
-        read: client.globalConversations.read,
+        read: client.globalChats.read,
       },
     };
     const warnings: string[] = [];
@@ -391,6 +393,34 @@ describe('collectTranscripts', () => {
 
     expect(transcripts.map((t) => t.source)).toEqual(['page', 'page']);
     expect(warnings.join('\n')).toContain('global');
+  });
+});
+
+describe('metricsClient', () => {
+  it('reads the account threads over their two routes', async () => {
+    const urls: string[] = [];
+    const client = metricsClient(
+      new PageSpaceClient({
+        baseUrl: 'https://example.test',
+        auth: new StaticTokenProvider('mcp_test'),
+        skipVersionCheck: true,
+        fetch: async (url) => {
+          urls.push(String(url));
+          return Response.json(
+            String(url).includes('/messages')
+              ? { messages: [{ id: 'm1', role: 'user', parts: [], createdAt: '2026-12-01T00:00:00.000Z' }], pagination: { hasMore: false, nextCursor: null } }
+              : { conversations: [{ id: 'g1', createdAt: '2026-12-01T00:00:00.000Z', lastMessageAt: null }], pagination: { hasMore: false, nextCursor: null } },
+          );
+        },
+      }),
+    );
+
+    expect((await client.globalChats.list({ limit: 100 })).conversations.map((c) => c.id)).toEqual(['g1']);
+    expect((await client.globalChats.read({ conversationId: 'g1', limit: 200 })).messages.map((m) => m.id)).toEqual(['m1']);
+    expect(urls).toEqual([
+      'https://example.test/api/ai/global?limit=100',
+      'https://example.test/api/ai/global/g1/messages?limit=200',
+    ]);
   });
 });
 

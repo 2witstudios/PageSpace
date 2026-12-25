@@ -123,7 +123,6 @@ export { createCommand, deleteCommand, listCommands, updateCommand } from './ope
 
 // Conversations (Phase 3 task 5).
 export { listConversations, readConversation } from './operations/conversations.js';
-export { listGlobalConversations, readGlobalConversation } from './operations/global-conversations.js';
 
 // Documents / content (Phase 3 task 2) — full pagespace-mcp document.js parity.
 export { deleteLines, editSheetCells, insertLines, readDocument, replaceLines } from './operations/documents.js';
