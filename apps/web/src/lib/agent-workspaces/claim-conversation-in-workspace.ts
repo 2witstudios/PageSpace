@@ -71,7 +71,7 @@ export interface ClaimConversationInSessionDeps<Tx = unknown> {
   findWorkspaceOfConversation: (conversationId: string) => Promise<string | null>;
   /**
    * Whether this is the caller's OWN live Imago page. Its chats join any workspace the caller may open, as a chat on no
-   * page does. Whether they may open this one is decided where it is for that chat: in the route, and in the write.
+   * page does. This never asks whether they may open this one: the caller decides that before, for either kind.
    */
   isOwnImagoPage: (agentPageId: string) => Promise<boolean>;
   /** The agent page's drive, or null when the page is missing/trashed/not an agent. */

@@ -1938,9 +1938,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         status: msg.status,
       })
     ));
-    // Imago reads drives of any org, and an earlier turn may have run on another model than this one.
-    const chat = imagoContext ? await chatForModel(storedHistory, { id: chatId, userScopedAccess: true }, turnActor, toolModelContext(providerResult)) : null;
-    const conversationHistory = chat?.history ?? storedHistory;
+    // An earlier turn may have run on another model than this one, and read drives of any org.
+    const chat = await chatForModel(storedHistory, page, turnActor, toolModelContext(providerResult));
+    const conversationHistory = chat.history;
     turnTimer.mark('history_converted');
     const turnSkills = startTurnSkills({
       userId,
@@ -1970,7 +1970,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       source: 'page',
       pageId,
       summaryState,
-      ...(chat && { turnModelOnly: true, maySeeSummary: chat.maySeeSummary }),
+      turnModelOnly: true,
+      maySeeSummary: chat.maySeeSummary,
       model: resolvedModelName ?? currentModel,
       provider: resolvedProvider ?? currentProvider,
       systemPrompt: systemPrompt,
@@ -1984,7 +1985,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     turnTimer.mark('history_compacted');
     // A summary written from a history with parts left out would keep them out for every later model, so none is stored.
     // A turn that no longer fits is still cut and tried again (startOverflowRecovery).
-    const partsWithheld = chat?.withheld || prepared.summaryWithheld;
+    const partsWithheld = chat.withheld || prepared.summaryWithheld;
     const scheduleCompaction = partsWithheld ? () => undefined : prepared.scheduleCompaction;
     const { modelMessages, stableBoundaryIndex } = await finishModelRequest({
       prepared,

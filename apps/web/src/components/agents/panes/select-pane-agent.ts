@@ -31,6 +31,12 @@ export type SelectPaneAgentDecision =
   | { action: 'focus-existing'; conversationId: string; agentPageId: string | null }
   | { action: 'mint' };
 
+/** Whether a chat with `agentPageId` is one with the picked agent. Imago is one agent: its own page and no page mean the same pick. */
+export function isPickedAgent(picked: string | null, agentPageId: string | null, imagoPageId: string | null): boolean {
+  const agentOf = (id: string | null) => (id === imagoPageId ? null : id);
+  return agentOf(agentPageId) === agentOf(picked);
+}
+
 export function selectPaneAgent(params: {
   /** Every open conversation in the session. */
   sessionConversations: readonly SessionConversationSummary[];
@@ -38,15 +44,14 @@ export function selectPaneAgent(params: {
   selectedAgentPageId: string | null;
   /** The pane's agent right now. */
   currentAgentPageId: string | null;
-  /** The person's own Imago page. Picking the assistant (`null`) means a chat on it as much as one on no page. */
+  /** The person's own Imago page; see {@link isPickedAgent}. */
   imagoPageId: string | null;
 }): SelectPaneAgentDecision {
   const { sessionConversations, selectedAgentPageId, currentAgentPageId, imagoPageId } = params;
-  const picked = [selectedAgentPageId, ...(selectedAgentPageId === null && imagoPageId !== null ? [imagoPageId] : [])];
+  if (isPickedAgent(selectedAgentPageId, currentAgentPageId, imagoPageId)) return { action: 'noop' };
 
-  if (picked.includes(currentAgentPageId)) return { action: 'noop' };
-
-  const open = picked.flatMap((agentPageId) => findOpenForAgent(sessionConversations, agentPageId) ?? []);
+  const kinds = isPickedAgent(selectedAgentPageId, null, imagoPageId) ? [...new Set([null, imagoPageId])] : [selectedAgentPageId];
+  const open = kinds.flatMap((agentPageId) => findOpenForAgent(sessionConversations, agentPageId) ?? []);
   const existing = open.length === 0 ? undefined : mostRecentlyActive(open);
   if (existing !== undefined) {
     return { action: 'focus-existing', conversationId: existing.conversationId, agentPageId: existing.agentPageId };

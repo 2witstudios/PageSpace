@@ -360,10 +360,24 @@ describe('runCompaction', () => {
       updatedAt: recent,
     });
     await runCompaction({ ...BASE_PARAMS, plan: makePlan({ currentSummaryVersion: null }), bypassCooldown: true });
-    expect(
-      mockUpsertState.mock.calls[0][0].expectedVersion,
-      'a null-version plan inserts only (and loses to the existing row), never updates version 5',
-    ).toBeNull();
+    expect(mockUpsertState).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another version', 2, 3],
+    ['no summary at all', null, 3],
+    ['a summary that is gone', 2, null],
+  ])('calls no model and reserves nothing when the plan was made over %s', async (_what, planned, live) => {
+    const at = new Date(Date.now() - 120_000);
+    mockGetState.mockResolvedValue(live === null ? null : {
+      conversationId: 'conv-1', source: 'page', pageId: 'page-1', summary: 'live', summaryTokens: 10,
+      compactedUpToMessageId: null, compactedUpToCreatedAt: null, summaryVersion: live, summarizerModel: null,
+      lastCompactedAt: at, createdAt: at, updatedAt: at,
+    });
+    await runCompaction({ ...BASE_PARAMS, plan: makePlan({ currentSummaryVersion: planned }) });
+    expect(mockGate).not.toHaveBeenCalled();
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(mockUpsertState).not.toHaveBeenCalled();
   });
 
   it('proceeds when lastCompactedAt gap >= 60s', async () => {

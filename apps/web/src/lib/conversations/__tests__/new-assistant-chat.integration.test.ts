@@ -10,6 +10,7 @@ import { factories } from '@pagespace/db/test/factories';
 import * as provisioning from '@pagespace/lib/agents/provision-imago-agents';
 import * as flags from '@pagespace/lib/feature-flags/feature-flag-repository';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import * as pointers from '@/lib/agents/builtin-agent-pointers';
 import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { driveForNewAssistantChat, NewChatPlaceUnavailableError, pageForNewAssistantChat } from '../new-assistant-chat';
@@ -101,5 +102,11 @@ describe('driveForNewAssistantChat', () => {
     expect(await recorded()).toBeNull();
     await provisioning.provisionImagoAgents(userId);
     expect(await driveForNewAssistantChat(userId)).toBe(id);
+  });
+
+  it('names no drive, and throws, when there is a page but its drive is not found', async () => {
+    await setting(true);
+    vi.spyOn(pointers, 'readBuiltinAgents').mockResolvedValue({ agents: [{ key: 'imago', pageId: 'page-gone' }] } as Awaited<ReturnType<typeof readBuiltinAgents>>);
+    await expect(driveForNewAssistantChat(userId)).rejects.toThrow(NewChatPlaceUnavailableError);
   });
 });

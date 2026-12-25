@@ -366,6 +366,10 @@ export async function dispatchChatTurn({
   );
 }
 
+/** Where the message belongs could not be found out: nothing runs, and the client gives the draft back. */
+const placeUnavailable = (error: NewChatPlaceUnavailableError): Response =>
+  NextResponse.json({ error: 'new_chat_unavailable', message: error.message }, { status: 503 });
+
 async function selectAndRunTurn({
   request,
   auth,
@@ -439,7 +443,7 @@ async function selectAndRunTurn({
       return new NewChatPlaceUnavailableError();
     });
     if (imagoPageId instanceof NewChatPlaceUnavailableError) {
-      return NextResponse.json({ error: 'new_chat_unavailable', message: imagoPageId.message }, { status: 503 });
+      return placeUnavailable(imagoPageId);
     }
     if (imagoPageId) return runOnImagoPage(imagoPageId, conversationId);
 
@@ -472,8 +476,9 @@ async function selectAndRunTurn({
   //    Fail-closed by construction: the lookup below decides nothing about
   //    authorization. The global strategy re-reads the row through
   //    `resolveOrCreateConversation`, which independently enforces owner +
-  //    `type='global'` + `isActive`; a lookup failure here simply falls through
-  //    to the unchanged "chatId is required" 400.
+  //    `type='global'` + `isActive`. When the lookup itself fails, nothing runs
+  //    (503, as on the global URL); a request that names no such chat keeps its
+  //    unchanged "chatId is required" 400.
   const chatId = typeof body.chatId === 'string' && body.chatId.length > 0 ? body.chatId : undefined;
   if (!chatId) {
     const conversationId =
@@ -486,12 +491,14 @@ async function selectAndRunTurn({
           conversationId,
           error: error instanceof Error ? error.message : 'unknown',
         });
-        return null;
+        return new NewChatPlaceUnavailableError();
       };
       const conversation = await conversationRepository.getConversation(conversationId).catch(unresolved);
+      if (conversation instanceof NewChatPlaceUnavailableError) return placeUnavailable(conversation);
       // The person's chat on their own Imago page: a page turn, as from the global URL. A wakeup or a dispatched
       // message that was recorded with no page arrives this way.
       const imagoPageId = 'locationContext' in body ? null : await ownImagoPageOfChat(auth.userId, conversation).catch(unresolved);
+      if (imagoPageId instanceof NewChatPlaceUnavailableError) return placeUnavailable(imagoPageId);
       // OWNERSHIP IS PART OF THE SELECTION, not because the global strategy
       // needs it — `resolveOrCreateConversation` re-enforces owner + type +
       // isActive independently — but because WITHOUT it the two branches

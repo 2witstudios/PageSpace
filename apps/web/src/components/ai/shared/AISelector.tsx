@@ -83,6 +83,8 @@ export function AISelector({
   const agentsByDrive = allAgentsByDrive.map((drive) => ({ ...drive, agents: drive.agents.filter(isListed) }));
   const imagoPageListed = (agentsOverride ?? agentsByDrive.flatMap((drive) => drive.agents)).some((agent) => agent.id === imagoPageId);
   const offersAssistant = canPickAssistant && !imagoPageListed;
+  // A chat on Imago's own page is a chat with Imago, also where the list does not hold that page.
+  const assistantActive = selectedAgent === null || selectedAgent.id === imagoPageId;
 
   const isLoading = usingOverride ? agentsLoading : fetchedIsLoading;
   const hasAgents = agentsOverride !== undefined
@@ -130,13 +132,13 @@ export function AISelector({
             onClick={handleSelectGlobal}
             className={cn(
               'flex items-center gap-2 cursor-pointer',
-              !selectedAgent && 'bg-primary-soft'
+              assistantActive && 'bg-primary-soft'
             )}
-            aria-current={!selectedAgent ? 'true' : undefined}
+            aria-current={assistantActive ? 'true' : undefined}
           >
             <ImagoOrb size="glyph" className="size-4 shrink-0" />
             <span className="font-medium">Imago</span>
-            {!selectedAgent && (
+            {assistantActive && (
               <span className="ml-auto text-xs text-muted-foreground">Active</span>
             )}
           </DropdownMenuItem>

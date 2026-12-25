@@ -1,4 +1,4 @@
 - **Your assistant says when workspaces aren't available with a model.** Its lists of workspaces and agents name the ones the model may use, and say so when some aren't available with it or couldn't be checked. An agent it consults hears where you are when that agent's own model may be shown it, and its long chats follow the same rules.
 - **Personal memory follows your organizations' model rules** for every agent and in calls.
-- **A message that can't be sent just now goes back into the composer.** When PageSpace can't tell where a new chat belongs, nothing is sent or charged, and you can try again.
+- **A message that can't be sent just now goes back into the composer,** or into the queue if it was queued. When PageSpace can't tell where a new chat belongs, nothing is sent or charged, and you can try again.
 - **Chat titles show mentions and commands by name.**

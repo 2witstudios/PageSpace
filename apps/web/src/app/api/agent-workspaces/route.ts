@@ -422,6 +422,7 @@ export async function POST(request: Request) {
   // The claimed conversation's own title/type, for name derivation below —
   // only ever set on the `wantsClaim` path.
   let claimTitle: string | null = null;
+  let claimIsShared = false;
   let claimIsGlobal = false;
   let imagoHomeDriveId: string | null = null;
 
@@ -468,6 +469,7 @@ export async function POST(request: Request) {
       );
     }
     claimTitle = row.title;
+    claimIsShared = row.isShared;
 
     if (row.type === 'page') {
       if (!row.contextId) {
@@ -590,6 +592,32 @@ export async function POST(request: Request) {
     if (imagoHomeDriveId !== null && target.substrate === 'sprite') driveId = target.driveId;
   }
 
+  const mayUseImplicitEnvironment = !envIdWasProvided && envId === null;
+  // A new Classic workspace created for a specific team drive keeps that
+  // explicit drive placement. A history claim already discarded viewed-drive focus.
+  const targetsHome = mayUseImplicitEnvironment &&
+    (imagoHomeDriveId !== null || driveId === null || await isOwnHomeDrive(auth.userId, driveId));
+  const usesAssistantDefault = isAssistant && mayUseImplicitEnvironment && (targetsHome || useHomeForSession);
+  const defaultsToHome = !usesAssistantDefault && targetsHome;
+
+  /** Read at most once, so that the session goes where its name was chosen for. */
+  let savedDefaultEnvId: string | null | undefined;
+  // Whether only the person reads the session's name: it is in their own Home, or in no drive.
+  const isNamedForOwnerOnly = async (): Promise<boolean> => {
+    if (defaultsToHome || (usesAssistantDefault && useHomeForSession)) return true;
+    let sessionDriveId = driveId;
+    if (usesAssistantDefault) {
+      const { readAssistantEnvironmentDefault } = await import('@/lib/drive-envs/assistant-environment-default');
+      savedDefaultEnvId = await readAssistantEnvironmentDefault(auth.userId);
+      if (savedDefaultEnvId === null) return true;
+      const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
+      const preferred = await resolveAssistantEnvironment(actor, savedDefaultEnvId);
+      if (preferred === null) return false;
+      sessionDriveId = preferred.substrate === 'local' ? null : preferred.driveId;
+    }
+    return sessionDriveId === null || isOwnHomeDrive(auth.userId, sessionDriveId);
+  };
+
   // A label, never an address — but still bounded: it is stored, listed and
   // rendered everywhere the session appears. Blank/omitted does not stay
   // null: it is derived from the spawn target and made unique among the
@@ -603,6 +631,13 @@ export async function POST(request: Request) {
       isOwnImago: imagoHomeDriveId !== null,
       inOwnHome: await isOwnHomeDrive(auth.userId, namedAgent.driveId),
     });
+    // Everyone in a shared drive reads the name of a session in it. A chat's title is for those who may read the chat:
+    // its author, and for a shared one the people its agent's page is open to.
+    const claimedChatLabel = async () => {
+      const title = claimTitle?.trim();
+      const isForTheDrive = claimIsShared && namedAgent !== null && imagoHomeDriveId === null && !namedAgent.isPrivate;
+      return title && (isForTheDrive || (await isNamedForOwnerOnly())) ? title : '';
+    };
     const baseLabel = wantsShellFirst
       ? 'Shell'
       : wantsClaim
@@ -610,7 +645,7 @@ export async function POST(request: Request) {
         // 'Imago' — that terminal fallback is for the GLOBAL
         // claim case only (review finding — CodeRabbit: a titleless page
         // claim was misnaming a drive-scoped session after the assistant).
-        ? (claimTitle?.trim() || (claimIsGlobal ? 'Imago' : await agentLabel()))
+        ? (await claimedChatLabel() || (claimIsGlobal ? 'Imago' : await agentLabel()))
         : agentPageId !== null
           ? await agentLabel()
           : 'Imago';
@@ -622,15 +657,8 @@ export async function POST(request: Request) {
     name = nextUniqueSessionName(baseLabel, existingNames);
   }
 
-  const mayUseImplicitEnvironment = !envIdWasProvided && envId === null;
-  // A new Classic workspace created for a specific team drive keeps that
-  // explicit drive placement. A history claim already discarded viewed-drive focus.
-  const targetsHome = mayUseImplicitEnvironment &&
-    (imagoHomeDriveId !== null || driveId === null || await isOwnHomeDrive(auth.userId, driveId));
-  const usesAssistantDefault = isAssistant && mayUseImplicitEnvironment && (targetsHome || useHomeForSession);
-  const defaultsToHome = !usesAssistantDefault && targetsHome;
   const spawned = usesAssistantDefault
-    ? await spawnAutoSession({ actor, driveId, env: 'home', name, assistantPlacement: useHomeForSession ? { environmentId: null } : {} })
+    ? await spawnAutoSession({ actor, driveId, env: 'home', name, assistantPlacement: { environmentId: useHomeForSession ? null : savedDefaultEnvId } })
     : defaultsToHome
       ? await spawnAutoSession({ actor, driveId, env: 'home', name })
       : await spawnSession({ actor, driveId, envId, name });

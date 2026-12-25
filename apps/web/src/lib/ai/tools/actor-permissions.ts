@@ -85,6 +85,7 @@ export async function driveReadableByModel(context: ModelRunFields, driveId: str
 /**
  * The same call for a list that asks the model rules itself (`drivesForModel`) and says what they left out: every other
  * check applies, and the list does not fail when only those rules cannot be read. Never for reading content.
+ * `multi_drive_list_agents` lists the agents of a drive this way, which has just passed `drivesForModel`.
  */
 export function withoutModelRules(context: ToolExecutionContext): ToolExecutionContext {
   return { ...context, runsModel: undefined, aiProvider: undefined, aiModel: undefined, modelKeySource: undefined };

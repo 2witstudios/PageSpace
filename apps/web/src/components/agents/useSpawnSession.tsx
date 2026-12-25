@@ -35,6 +35,7 @@ import { MAX_DRIVE_ENV_LABEL_LENGTH, MAX_DRIVE_ENV_NAME_LENGTH, type DriveEnvDTO
 import { DEFAULT_ACCESS_LEVEL, type AccessLevel } from '@pagespace/lib/env-bridge/access-level';
 import { AccessLevelChoice } from '@pagespace/lib/env-bridge/access-level-row';
 import { canSelectAssistantEnvironment } from '@pagespace/lib/permissions/local-environment-access';
+import { workspaceLabelOf } from '@/lib/agent-workspaces/workspace-label';
 import { openComputerSetup } from '@/lib/open-computer-setup';
 import { LocalEnvEnrollmentPanel, type LocalEnvEnrollmentIssue } from '@/components/agents/LocalEnvEnrollment';
 
@@ -64,7 +65,7 @@ interface PendingEnrollment {
 export interface SpawnPick {
   kind: SpawnKind;
   agentPageId: string | null;
-  /** The sensible default: the agent's title, "Shell", or "Global Assistant". */
+  /** What a blank name gives the session: the server's label for the agent, "Shell", or "Imago". */
   label: string;
   /**
    * WHERE the session runs, in three states rather than two.
@@ -479,6 +480,7 @@ export function useSpawnSession(
       targetsLoading={targetsLoading}
       imagoPageId={imagoPageId}
       listsImagoPage={listsImagoPage}
+      inOwnHome={homeDriveId !== null && spawnTarget?.driveId === homeDriveId}
       userId={userId}
       envs={paletteEnvs}
       envsLoading={paletteEnvsLoading || (spawnPick?.kind === 'agent' && builtinLoading)}
@@ -550,6 +552,7 @@ function SpawnSessionPalette({
   targetsLoading,
   imagoPageId,
   listsImagoPage,
+  inOwnHome,
   userId,
   envs: allEnvs,
   envsLoading,
@@ -583,6 +586,8 @@ function SpawnSessionPalette({
   imagoPageId: string | null;
   /** The drive lists Imago's own page, so the assistant without a page is not offered beside it. */
   listsImagoPage: boolean;
+  /** The drive is the person's own Home, where only they read a session's name. */
+  inOwnHome: boolean;
   userId: string | undefined;
   /**
    * The drive's environments. EMPTY IS THE COMMON CASE and it removes the step
@@ -951,7 +956,7 @@ function SpawnSessionPalette({
                   key={agent.id}
                   value={`${agent.id}-${agent.title ?? 'Agent'}`}
                   disabled={spawning}
-                  onSelect={() => onPickTarget({ kind: 'agent', agentPageId: agent.id, label: agent.title ?? 'Agent' })}
+                  onSelect={() => onPickTarget({ kind: 'agent', agentPageId: agent.id, label: workspaceLabelOf(agent, { isOwnImago: agent.id === imagoPageId, inOwnHome }) })}
                 >
                   <AgentOrb agentId={agent.id} size="glyph" className="size-4" />
                   <span className="truncate">{agent.title ?? 'Agent'}</span>
@@ -1213,7 +1218,7 @@ function SessionNameForm({
   defaultUnavailable,
   onSubmit,
 }: {
-  /** The default a blank submit uses: the agent's title, "Shell", or "Global Assistant". */
+  /** The default a blank submit uses; see {@link SpawnPick.label}. */
   placeholder: string;
   spawning: boolean;
   defaultUnavailable?: boolean;

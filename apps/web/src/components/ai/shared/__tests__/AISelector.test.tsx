@@ -12,6 +12,10 @@ vi.mock('@/hooks/page-agents', () => ({
   usePageAgents: vi.fn(),
 }));
 
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', async (importOriginal) => ({
+  ...(await importOriginal<object>()), useImagoPageId: () => 'imago-page', useImagoAgents: () => ({ agents: undefined, isLoading: false }),
+}));
+
 import { usePageAgents } from '@/hooks/page-agents';
 
 describe('AISelector', () => {
@@ -181,6 +185,25 @@ describe('AISelector', () => {
       expect(mockOnSelectAgent).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'pane-agent-1', title: 'Pane Agent' })
       );
+    });
+  });
+
+  describe('a pane on a chat on the own Imago page', () => {
+    const imago: AgentInfo = { id: 'imago-page', title: 'Imago', driveId: 'home', driveName: 'Home' };
+
+    it('marks the Imago row active when the list does not hold that page', async () => {
+      const user = userEvent.setup();
+      render(<AISelector selectedAgent={imago} onSelectAgent={mockOnSelectAgent} agents={[{ id: 'pane-agent-1', title: 'Pane Agent' }]} />);
+      await user.click(screen.getByRole('button'));
+      expect(screen.getByRole('menuitem', { name: /Imago/ })).toHaveAttribute('aria-current', 'true');
+      expect(screen.getByRole('menuitem', { name: 'Pane Agent' })).not.toHaveAttribute('aria-current');
+    });
+
+    it('leaves the Imago row unmarked for any other agent', async () => {
+      const user = userEvent.setup();
+      render(<AISelector selectedAgent={{ ...imago, id: 'pane-agent-1', title: 'Pane Agent' }} onSelectAgent={mockOnSelectAgent} agents={[{ id: 'pane-agent-1', title: 'Pane Agent' }]} />);
+      await user.click(screen.getByRole('button'));
+      expect(screen.getByRole('menuitem', { name: /Imago/ })).not.toHaveAttribute('aria-current');
     });
   });
 

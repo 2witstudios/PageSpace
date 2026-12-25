@@ -6,14 +6,13 @@ import { drives } from '@pagespace/db/schema/core'
 import { slugify } from '@pagespace/lib/utils/utils';
 import { isReservedDriveName, isHomeDrive, homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import { logDriveActivity, getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
-import { getDriveAccessWithDrive, getDriveById, isValidDriveHomePage, updateDrive, listAccessibleDrives } from '@pagespace/lib/services/drive-service';
+import { getDriveAccessWithDrive, getDriveById, isValidDriveHomePage, updateDrive } from '@pagespace/lib/services/drive-service';
 import { createDriveForCaller } from '@/lib/drives/create-drive-for-caller';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
-import { listAgentDrives } from '@pagespace/lib/services/drive-agent-service';
 import type { ToolExecutionContext } from '../core/types';
-import { drivesForModel } from '../core/drive-model-reach';
-import { resolveActingAgentId, filterDriveIdsByAppTokenScope, filterAgentDriveIdsByActorReach, driveDeniedByAppToken, withoutModelRules, isMcpScoped, canActorManageDrive, toolActor } from './actor-permissions';
+import { resolveActingAgentId, driveDeniedByAppToken, isMcpScoped, canActorManageDrive, toolActor } from './actor-permissions';
+import { listableDrives } from './listable-drives';
 import { syncPublishedHomeRoot } from '@/lib/canvas/publish-page';
 import { loadDriveLeadAuthority } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { derivedCredentialEvidence } from '@pagespace/lib/permissions/access-actor';
@@ -52,90 +51,28 @@ export const driveTools = {
         throw new Error('User authentication required');
       }
 
-      // Page-agents are scoped to their explicit drive memberships (plus their
-      // home drive), so discovery matches where they can actually act — unless
-      // they've opted into user-scoped reach, which falls through to the
-      // user-scoped enumeration below (matching multi_drive_list_agents). The
-      // user / global assistant path (no agentPageId) stays user-scoped below.
-      const agentPageId = await resolveActingAgentId(context as ToolExecutionContext);
-      if (agentPageId) {
-        try {
-          const allAgentDrives = await listAgentDrives(agentPageId);
-          // Ceiling a scoped MCP token to its allowed drives + its own role's
-          // view access, and an Imago agent to the user's drives (no-op otherwise).
-          const scopedIds = new Set(
-            await filterAgentDriveIdsByActorReach(withoutModelRules(context as ToolExecutionContext), allAgentDrives.map((d) => d.driveId)),
-          );
-          // The model rules come last, so the note speaks only of drives within the run's own reach: one closed to it for
-          // another reason is not hinted at.
-          const { drives: agentDrives, note } = await drivesForModel(
-            allAgentDrives.filter((d) => scopedIds.has(d.driveId)).map((d) => ({ ...d, id: d.driveId })),
-            context as ToolExecutionContext,
-          );
-          return {
-            success: true,
-            drives: agentDrives.map((d) => ({
-              id: d.driveId,
-              slug: d.driveSlug,
-              title: d.driveName,
-              description: '',
-              isDefault: false,
-            })),
-            summary: `Found ${agentDrives.length} workspace${agentDrives.length === 1 ? '' : 's'} this agent can access`,
-            ...(note && { note }),
-            stats: {
-              totalDrives: agentDrives.length,
-              driveNames: agentDrives.map((d) => d.driveName),
-            },
-            nextSteps: agentDrives.length > 0 ? [
-              'Use list_pages with both driveSlug and driveId from above to explore the structure of any workspace',
-              'Use read_page to examine specific documents for context',
-            ] : [note ?? 'This agent has not been added to any drives yet'],
-          };
-        } catch (error) {
-          console.error('Error reading agent drives:', error);
-          throw new Error('Failed to read drives');
-        }
-      }
-
       try {
-        // Full user-scoped reach: owned + member + page-permission drives,
-        // excluding trashed ones (same source multi_drive_list_agents uses).
-        const accessibleDrives = await listAccessibleDrives(toolActor(context as ToolExecutionContext));
-
-        // Ceiling a scoped MCP token to its allowed drives + its own role's
-        // view access (no-op otherwise).
-        const scopedIds = new Set(
-          await filterDriveIdsByAppTokenScope(
-            withoutModelRules(context as ToolExecutionContext),
-            accessibleDrives.map(d => d.id),
-          ),
-        );
-        // As above: the model rules come last.
-        const { drives: uniqueDrives, note } = await drivesForModel(
-          accessibleDrives.filter(d => scopedIds.has(d.id)),
-          context as ToolExecutionContext,
-        );
-
+        const { drives: listed, note, ofAgent } = await listableDrives(context as ToolExecutionContext);
+        const found = `Found ${listed.length} workspace${listed.length === 1 ? '' : 's'}`;
         return {
           success: true,
-          drives: uniqueDrives.map(drive => ({
+          drives: listed.map((drive) => ({
             id: drive.id,
             slug: drive.slug,
             title: drive.name,
             description: '',
             isDefault: false,
           })),
-          summary: `Found ${uniqueDrives.length} workspace${uniqueDrives.length === 1 ? '' : 's'} available`,
+          summary: ofAgent ? `${found} this agent can access` : `${found} available`,
           ...(note && { note }),
           stats: {
-            totalDrives: uniqueDrives.length,
-            driveNames: uniqueDrives.map(d => d.name)
+            totalDrives: listed.length,
+            driveNames: listed.map((drive) => drive.name),
           },
-          nextSteps: uniqueDrives.length > 0 ? [
+          nextSteps: listed.length > 0 ? [
             'Use list_pages with both driveSlug and driveId from above to explore the structure of any workspace',
-            'Use read_page to examine specific documents for context'
-          ] : [note ?? 'Create a new workspace if needed']
+            'Use read_page to examine specific documents for context',
+          ] : [note ?? (ofAgent ? 'This agent has not been added to any drives yet' : 'Create a new workspace if needed')],
         };
       } catch (error) {
         console.error('Error reading drives:', error);

@@ -59,6 +59,8 @@ const { mockFindOwnImagoHomeDriveId } = vi.hoisted(() => ({ mockFindOwnImagoHome
 vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: mockFindOwnImagoHomeDriveId }));
 const { mockResolveAssistantEnvironment } = vi.hoisted(() => ({ mockResolveAssistantEnvironment: vi.fn() }));
 vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ resolveAssistantEnvironment: mockResolveAssistantEnvironment }));
+const { mockReadAssistantDefault } = vi.hoisted(() => ({ mockReadAssistantDefault: vi.fn() }));
+vi.mock('@/lib/drive-envs/assistant-environment-default', () => ({ readAssistantEnvironmentDefault: mockReadAssistantDefault }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: (...args: unknown[]) => mockAuthenticateRequest(...args),
   isAuthError: (result: unknown) => result != null && typeof result === 'object' && 'error' in result,
@@ -153,6 +155,7 @@ beforeEach(() => {
   mockIsOwnHomeDrive.mockResolvedValue(false);
   mockFindOwnImagoHomeDriveId.mockResolvedValue(null);
   mockResolveAssistantEnvironment.mockResolvedValue(null);
+  mockReadAssistantDefault.mockResolvedValue(null);
   mockListSessions.mockResolvedValue([SESSION_DTO]);
   mockListShellsBulk.mockResolvedValue(new Map([['ses-1', [SHELL_DTO]]]));
   mockListSessionConversationsBulk.mockResolvedValue(new Map([['ses-1', [CONVERSATION_ENTRY]]]));
@@ -716,6 +719,68 @@ describe("POST /api/agent-workspaces — firstThing: 'claim'", () => {
       expect.anything(),
       expect.objectContaining({ details: expect.objectContaining({ op: 'spawn_session', claimed: true }) }),
     );
+  });
+
+  describe('the name of a session started from an existing chat', () => {
+    const nameOf = async (body: object = {}) => {
+      expect((await spawn({ firstThing: 'claim', conversationId: 'conv-1', ...body })).status).toBe(201);
+      return [...mockSpawnSession.mock.calls, ...mockSpawnAutoSession.mock.calls][0][0].name;
+    };
+    const pageChat = { ...UNBOUND_PAGE_CONVERSATION, title: 'My plans', isShared: false };
+    const globalChat = { ...UNBOUND_GLOBAL_CONVERSATION, title: 'My plans', isShared: false };
+
+    it.each([
+      ['a chat of the author alone in a shared drive', {}, {}, 'Agent'],
+      ['a shared chat in a shared drive', { isShared: true }, {}, 'My plans'],
+      ['a shared chat of a private agent in a shared drive', { isShared: true }, { isPrivate: true }, 'Agent'],
+    ])('for %s', async (_what, chat, agent, expected) => {
+      mockGetConversation.mockResolvedValue({ ...pageChat, ...chat });
+      mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Agent', type: 'AI_CHAT', driveId: 'drive-1', ...agent });
+      expect(await nameOf()).toBe(expected);
+    });
+
+    it("is the chat's title in the person's own Home", async () => {
+      mockGetConversation.mockResolvedValue(pageChat);
+      mockIsOwnHomeDrive.mockResolvedValue(true);
+      expect(await nameOf()).toBe('My plans');
+    });
+
+    describe.each([['a chat on no page', globalChat, null], ['a chat on the own Imago page', pageChat, 'home-drive']])('for %s', (_kind, chat, homeDriveId) => {
+      beforeEach(() => {
+        mockGetConversation.mockResolvedValue(chat);
+        mockFindOwnImagoHomeDriveId.mockResolvedValue(homeDriveId);
+        mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Imago', type: 'AI_CHAT', driveId: 'home-drive' });
+        mockIsOwnHomeDrive.mockImplementation(async (_userId: string, driveId: string) => driveId === 'home-drive');
+      });
+
+      it('is the title in Home', async () => {
+        expect(await nameOf()).toBe('My plans');
+      });
+
+      it('is neutral where the saved default environment is in a shared drive', async () => {
+        mockReadAssistantDefault.mockResolvedValue('env-team');
+        mockResolveAssistantEnvironment.mockResolvedValue({ id: 'env-team', substrate: 'sprite', driveId: 'drive-1' });
+        expect(await nameOf()).toBe('Imago');
+        // The session goes where its name was chosen for.
+        expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ assistantPlacement: { environmentId: 'env-team' } }));
+      });
+
+      it('is the title on the own computer, in no drive', async () => {
+        mockReadAssistantDefault.mockResolvedValue('env-local');
+        mockResolveAssistantEnvironment.mockResolvedValue({ id: 'env-local', substrate: 'local', driveId: 'drive-1' });
+        expect(await nameOf()).toBe('My plans');
+      });
+
+      it('is the title when Home was chosen for this session', async () => {
+        mockReadAssistantDefault.mockResolvedValue('env-team');
+        expect(await nameOf({ useHomeForSession: true })).toBe('My plans');
+      });
+    });
+
+    it('is neutral for a chat on no page in an environment chosen in a shared drive', async () => {
+      mockGetConversation.mockResolvedValue(globalChat);
+      expect(await nameOf({ driveId: 'drive-1', envId: 'env-1' })).toBe('Imago');
+    });
   });
 
   it("derives the drive from the claimed conversation's own agent for a type:'page' row", async () => {

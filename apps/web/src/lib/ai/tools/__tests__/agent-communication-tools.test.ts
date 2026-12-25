@@ -44,6 +44,8 @@ vi.mock('../actor-permissions', () => ({
   isRunLimitedToDrives: vi.fn(() => false),
   filterDriveIdsByAppTokenScope: vi.fn(async (_ctx: unknown, ids: string[]) => ids),
   filterDriveIdsByMcpScope: vi.fn((_ctx, ids) => ids),
+  filterAgentDriveIdsByActorReach: vi.fn(async (_ctx: unknown, ids: string[]) => ids),
+  withoutModelRules: (ctx: unknown) => ctx,
   // The model rules are covered in viewed-drive-models.integration.test.ts; here every drive is open to every model.
   driveReadableByModel: vi.fn(async () => true),
   pageReadableByModel: vi.fn(async () => true),

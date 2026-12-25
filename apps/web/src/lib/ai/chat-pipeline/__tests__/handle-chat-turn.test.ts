@@ -249,11 +249,12 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
       expect(pageTurn().body.chatId).toBeUndefined();
     });
 
-    it('names no page when the lookup of the page fails', async () => {
+    it('runs nothing, and asks to try again, when the lookup of the page fails', async () => {
       getConversation.mockResolvedValue(MINE);
       findOwnImagoHomeDriveId.mockRejectedValueOnce(new Error('connection reset'));
-      await send();
-      expect(pageTurn().body.chatId).toBeUndefined();
+      const refused = await send();
+      expect([refused.status, await refused.json()]).toEqual([503, expect.objectContaining({ error: 'new_chat_unavailable' })]);
+      expect(runPageChatTurn).not.toHaveBeenCalled();
     });
   });
 
@@ -283,13 +284,14 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
     expect(runGlobalChatTurn).not.toHaveBeenCalled();
   });
 
-  it('falls through to the page strategy when the strategy lookup itself fails — never fails open', async () => {
-    getConversation.mockRejectedValue(new Error('connection reset'));
+  it('runs nothing, and asks to try again, when the strategy lookup itself fails — never fails open', async () => {
+    getConversation.mockRejectedValueOnce(new Error('connection reset'));
 
     const res = await handle(post({ messages: [USER], conversationId: 'conv-1' }), { surface: 'page-chat' });
 
-    expect(await res.text()).toBe('page');
+    expect([res.status, await res.json()]).toEqual([503, expect.objectContaining({ error: 'new_chat_unavailable' })]);
     expect(runGlobalChatTurn).not.toHaveBeenCalled();
+    expect(runPageChatTurn).not.toHaveBeenCalled();
   });
 
   it('rejects a missing browser-session header before authenticating, on both surfaces', async () => {

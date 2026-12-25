@@ -75,7 +75,7 @@ export const SUMMARY_NOT_SHOWN = "Earlier messages of this conversation are miss
 /**
  * Read a chat's summary for a turn. Call it BEFORE loading the chat's messages.
  *
- * Every change to a message raises the summary's version, and a compaction only stores its result over the version read
+ * Every edit or removal of a message raises the summary's version, and a compaction only stores its result over the version read
  * here. Read first, a message changed at any later moment makes that write lose. Read after the messages, the version
  * would already count a change the messages don't have.
  *

@@ -112,8 +112,20 @@ const saveModel = (pair: { provider: string; model: string }) => applyPageMutati
   context: { userId: w.owner, resourceType: 'agent' },
 });
 
+const isDeadlock = (error: unknown): boolean =>
+  error instanceof Error && ((error as { code?: unknown }).code === '40P01' || isDeadlock(error.cause));
+
+/** An activity log of the test before may still be written in the background, and it locks the same rows. */
+async function deleteDrives() {
+  const remove = () => db.delete(drives).where(inArray(drives.id, created.driveIds));
+  await remove().catch((error: unknown) => {
+    if (!isDeadlock(error)) throw error;
+    return remove();
+  });
+}
+
 async function cleanup() {
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds));
+  if (created.driveIds.length) await deleteDrives();
   if (created.orgIds.length) {
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, created.orgIds));
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, created.orgIds));
