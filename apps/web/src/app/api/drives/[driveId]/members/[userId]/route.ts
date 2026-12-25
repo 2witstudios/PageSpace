@@ -32,6 +32,8 @@ import { pages } from '@pagespace/db/schema/core'
 import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { closeAfterMemberChange } from '@/services/api/close-role-access';
+import { waitBriefly } from '@/services/api/wait-briefly';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
@@ -198,6 +200,9 @@ export async function PATCH(
     if (permissions.length > 0) {
       auditRequest(request, { eventType: 'authz.permission.granted', userId: currentUserId, resourceType: 'drive', resourceId: driveId, details: { targetUserId: userId, permissionsUpdated: permissions.length } });
     }
+
+    // Every save replaces the person's page permissions too, so it can end access without a new role
+    await waitBriefly(closeAfterMemberChange(driveId, userId));
 
     return NextResponse.json({
       success: true,

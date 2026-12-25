@@ -49,6 +49,11 @@ vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
   logDriveActivity: vi.fn(),
 }));
 
+// Its behaviour is covered by app/api/drives/[driveId]/__tests__/role-change-live-access.integration.test.ts
+vi.mock('@/services/api/close-role-access', () => ({
+  closingLostPages: (_driveId: string, _roleId: string, write: () => Promise<unknown>) => write(),
+}));
+
 vi.mock('@/lib/websocket', () => ({
   broadcastDriveEvent: vi.fn(),
   createDriveEventPayload: vi.fn(),

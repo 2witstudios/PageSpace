@@ -8,6 +8,7 @@ import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { closingLostPages } from '@/services/api/close-role-access';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -115,11 +116,13 @@ export async function PATCH(
       return NextResponse.json({ error: 'Invalid permissionsPatch structure' }, { status: 400 });
     }
 
+    const accessMayChange = [permissions, permissionsPatch, driveWidePermissions, isDefault].some((value) => value !== undefined);
+
     // Forward permissionsPatch to the service untouched: updateDriveRole
     // merges it against the role row it locks inside its transaction. Merging
     // here against the unlocked `existingRole` read above would reintroduce
     // the read-modify-write race the patch input exists to prevent.
-    const { role: updatedRole } = await updateDriveRole(driveId, roleId, {
+    const update = () => updateDriveRole(driveId, roleId, {
       name,
       description,
       color,
@@ -128,6 +131,7 @@ export async function PATCH(
       ...(permissionsPatch !== undefined && { permissionsPatch }),
       ...(driveWidePermissions !== undefined && { driveWidePermissions }),
     });
+    const { role: updatedRole } = await (accessMayChange ? closingLostPages(driveId, roleId, update) : update());
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -212,7 +216,7 @@ export async function DELETE(
       return NextResponse.json({ error: roleNotFoundMessage(roleId) }, { status: 404 });
     }
 
-    await deleteDriveRole(driveId, roleId);
+    await closingLostPages(driveId, roleId, () => deleteDriveRole(driveId, roleId));
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
