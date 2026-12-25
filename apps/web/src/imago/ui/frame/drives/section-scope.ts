@@ -35,7 +35,7 @@ const withParam = (href: string, name: string, value: string): string => {
   const pathname = at === -1 ? address : address.slice(0, at);
   const params = new URLSearchParams(at === -1 ? '' : address.slice(at + 1));
   params.set(name, value);
-  return addressWithSearch(pathname, params.toString()) + (hash === undefined ? '' : `#${hash}`);
+  return `${pathname}?${params}` + (hash === undefined ? '' : `#${hash}`);
 };
 
 /** The drive a path belongs to, as the path writes it; null for the places outside every drive (DMs, the account, a page link). */
