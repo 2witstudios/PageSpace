@@ -489,6 +489,25 @@ describe('oauth-login-nonce', () => {
       expect(setCookie).toMatch(/Expires=Thu, 01 Jan 1970|Max-Age=0/);
     });
 
+    it.each([['google', /SameSite=Lax/i], ['apple', /SameSite=None/i]] as const)(
+      'clears the %s cookie in production with the attributes it was set with',
+      (provider, sameSite) => {
+        vi.stubEnv('NODE_ENV', 'production');
+        const loginNonce = createLoginNonce();
+        const headers = new Headers();
+        consumeOidcNonceIfValid({
+          req: reqWithCookie(`__Host-${cookieHeaderFor(provider, [{ n: loginNonce, t: Date.now() }])}`),
+          headers,
+          provider,
+          oidcNonce: deriveOidcNonce(loginNonce),
+        });
+        const cleared = headers.getSetCookie().find((cookie) => cookie.startsWith(`__Host-oauth_login_nonce_${provider}=;`));
+        expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/);
+        expect(cleared).toMatch(/; Secure/);
+        expect(cleared).toMatch(sameSite);
+      },
+    );
+
     it('does not match a hash with no corresponding ring entry, and appends no header', () => {
       const req = reqWithCookie(
         cookieHeaderFor('google', [{ n: createLoginNonce(), t: Date.now() }]),
