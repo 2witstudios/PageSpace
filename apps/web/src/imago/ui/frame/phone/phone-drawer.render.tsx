@@ -72,6 +72,9 @@ export type PhoneDrawerRenderProps = {
   readonly panelRef?: Ref<HTMLDivElement>;
 };
 
+/** Big screens, rarely opened from here: fetched when tapped, not beside the page someone opened the drawer for. */
+const FETCHED_ON_TAP: ReadonlySet<DrawerRow['id']> = new Set(['calendar', 'agents']);
+
 /** A section row is a link to its landing route; with no drive to link into it is a disabled button. */
 const renderRow = (row: DrawerRow): ReactNode => {
   const { href } = row;
@@ -89,7 +92,7 @@ const renderRow = (row: DrawerRow): ReactNode => {
   ) : (
     <Link
       href={href}
-      prefetch={true}
+      prefetch={!FETCHED_ON_TAP.has(row.id)}
       className={phoneDrawerRowClass(row.selected)}
       aria-label={row.name}
       aria-current={row.selected ? 'true' : undefined}

@@ -59,6 +59,7 @@ import { useStopStream } from '@/imago/retained/hooks/useStopStream';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useDesktopMcp, type McpComposerProps } from '@/imago/lib/native/desktop/desktop-mcp';
 import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
+import { useChatTurn } from '@/imago/ui/chat/chat-after-page';
 import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
 import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import type { PendingStream } from '@/stores/usePendingStreamsStore';
@@ -122,9 +123,11 @@ export function useAgentSessionChat({
   const stageHref = useRouteAddress();
   const { user } = useAuth();
 
+  // On a phone opened on a page, the first messages load after the page's text.
+  const turn = useChatTurn();
   useEffect(() => {
-    void loadAgentConversationMessages(agent.id, conversationId);
-  }, [agent.id, conversationId]);
+    void loadAgentConversationMessages(agent.id, conversationId, turn);
+  }, [agent.id, conversationId, turn]);
 
   // `userId` is what `isOwnStream` compares, so the optimistic store entry this send opens is
   // recognised as the user's own in every tab and on every device — not just this one.

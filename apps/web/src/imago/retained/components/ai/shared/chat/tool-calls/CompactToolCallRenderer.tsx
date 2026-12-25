@@ -26,7 +26,7 @@ import { type TreeItem } from './PageTreeRenderer';
 import { TaskRenderer } from './TaskRenderer';
 import { GeneratedImageRenderer } from './GeneratedImageRenderer';
 import { TASK_TOOL_NAMES } from '@/components/ai/shared/chat/useAggregatedTasks';
-import { PageAgentConversationRenderer } from '@/imago/retained/components/ai/page-agents';
+import { PageAgentConversationRenderer } from '@/imago/retained/components/ai/page-agents/PageAgentConversationRenderer';
 import { AssistantEnvironmentRecovery } from './AssistantEnvironmentRecovery';
 import { EnvApprovalCard } from '../env-approval/EnvApprovalCard';
 import { EnvironmentChangeCard } from '../environment-change/EnvironmentChangeCard';
