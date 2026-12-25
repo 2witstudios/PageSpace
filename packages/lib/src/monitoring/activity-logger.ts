@@ -1022,6 +1022,8 @@ export function logRoleActivity(
     previousPermissions?: Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }>;
     driveWidePermissions?: { canView: boolean; canEdit: boolean; canShare: boolean } | null;
     previousDriveWidePermissions?: { canView: boolean; canEdit: boolean; canShare: boolean } | null;
+    /** The role that was the default until this change: undoing the change makes it the default again. */
+    replacedDefaultRoleId?: string | null;
     // For reorder operations
     previousOrder?: string[];
     newOrder?: string[];
@@ -1061,7 +1063,9 @@ export function logRoleActivity(
     driveId: data.driveId,
     previousValues,
     newValues,
-    metadata: operation === 'role_reorder' ? { driveName: data.driveName } : undefined,
+    metadata: operation === 'role_reorder'
+      ? { driveName: data.driveName }
+      : data.replacedDefaultRoleId ? { replacedDefaultRoleId: data.replacedDefaultRoleId } : undefined,
   }).catch(() => {
     // Silent fail - already logged in logActivity
   });
