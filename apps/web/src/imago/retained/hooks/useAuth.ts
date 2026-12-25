@@ -6,7 +6,7 @@ import { takeDeviceTokenHandoff } from '@/lib/auth/device-token-handoff';
 import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
-import { leaveWithoutReturn, leftForSignin } from '@/lib/auth/resolve-signin-next';
+import { leaveWithoutReturn, leftForSignin, signOutsStarted } from '@/lib/auth/resolve-signin-next';
 import { withinDeviceLimit } from '@/lib/auth/device-time-limit';
 import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
@@ -224,6 +224,7 @@ export function useAuth(): {
 
     deviceRegistrationInFlight = true;
 
+    const signOutsBefore = signOutsStarted();
     const registerDevice = async () => {
       try {
         // Skip for Capacitor apps — they handle device tokens via platform-specific mechanisms
@@ -234,7 +235,8 @@ export function useAuth(): {
         const deviceName = getDeviceName();
 
         const data = await post<{ deviceToken?: string }>('/api/auth/device/register', { deviceId, deviceName });
-        if (data?.deviceToken) {
+        // Kept only while the person stays signed in.
+        if (data?.deviceToken && signOutsStarted() === signOutsBefore) {
           localStorage.setItem('deviceToken', data.deviceToken);
           console.log('[AUTH_HOOK] Device registered via lazy registration');
         }

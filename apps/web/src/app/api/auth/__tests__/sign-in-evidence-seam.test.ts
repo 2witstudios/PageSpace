@@ -44,7 +44,7 @@ const DERIVED: Record<string, string> = {
 
 const MACHINE = new Set(['lib/drive-envs/drive-envs-runtime.ts']);
 
-const MINTS = /sessionService\.createSession\(|validateOrCreateDeviceToken\(|createDeviceTokenRecord\(|create(?:Web)?DeviceToken\(\{/;
+const MINTS = /sessionService\.createSession(?:ForDevice)?\(|validateOrCreateDeviceToken\(|createDeviceTokenRecord\(|create(?:Web)?DeviceToken\(\{/;
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];

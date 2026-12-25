@@ -6,16 +6,16 @@ import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { DEVICE_STORE_TIMEOUT_MS } from '@/lib/auth/device-time-limit';
 import { arrivedAtSignin, signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 
-const mocks = vi.hoisted(() => ({ push: vi.fn(), endSession: vi.fn(), reset: vi.fn(), post: vi.fn(), native: false }));
+const mocks = vi.hoisted(() => ({ push: vi.fn(), endSession: vi.fn(), reset: vi.fn(), post: vi.fn(), native: false, signedIn: false }));
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push, replace: vi.fn() }) }));
 vi.mock('@/stores/useAuthStore', () => {
-  const state = { user: null, isLoading: false, isAuthenticated: false, isRefreshing: false, hasHydrated: true, setHydrated: vi.fn(), endSession: mocks.endSession, setLoading: vi.fn() };
+  const state = { user: null, isLoading: false, get isAuthenticated() { return mocks.signedIn; }, isRefreshing: false, hasHydrated: true, setHydrated: vi.fn(), endSession: mocks.endSession, setLoading: vi.fn() };
   return { useAuthStore: Object.assign((select: (value: typeof state) => unknown) => select(state), { getState: () => state }), authStoreHelpers: { loadSession: vi.fn(), shouldLoadSession: () => false, initializeEventListeners: vi.fn(), getSessionDuration: () => 0 } };
 });
 vi.mock('./useTokenRefresh', () => ({ useTokenRefresh: () => ({ refreshToken: vi.fn(), startTokenRefresh: vi.fn(), stopTokenRefresh: vi.fn() }) }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ post: mocks.post, clearSessionCache: vi.fn() }));
 vi.mock('@/lib/auth/platform-storage', () => ({ getPlatformStorage: () => ({ platform: 'web', getStoredSession: () => mocks.native ? new Promise(() => {}) : Promise.resolve(null), clearSession: () => new Promise(() => {}) }) }));
-vi.mock('@/lib/capacitor-bridge', () => ({ hasNativeCapability: () => mocks.native }));
+vi.mock('@/lib/capacitor-bridge', () => ({ hasNativeCapability: () => mocks.native, isCapacitorApp: () => false }));
 vi.mock('@/lib/analytics', () => ({ getOrCreateDeviceId: vi.fn(), getDeviceName: vi.fn() }));
 vi.mock('@/stores/useTabsStore', () => ({ useTabsStore: { setState: vi.fn() } }));
 vi.mock('@/hooks/useDrive', () => ({ useDriveStore: { getState: () => ({ reset: mocks.reset }) } }));
@@ -65,5 +65,22 @@ describe('the screen open while someone logs out', () => {
     arrivedAtSignin();
     asked.push(signinRouteFromHere());
     expect(asked).toEqual(['/auth/signin', '/auth/signin', '/auth/signin?next=%2Faccount%2Fdisplay']);
+  });
+});
+
+describe('registering this browser as a device', () => {
+  afterEach(() => { mocks.signedIn = false; mocks.post.mockReset(); });
+
+  it.each([{ signsOut: false, kept: 'dt_new' }, { signsOut: true, kept: null }])('keeps the answer only while the person stays (signs out: $signsOut)', async ({ signsOut, kept }) => {
+    mocks.signedIn = true;
+    let answer: (value: { deviceToken: string }) => void = () => undefined;
+    mocks.post.mockImplementation((url: string) => url === '/api/auth/device/register'
+      ? new Promise((resolve) => { answer = resolve; })
+      : Promise.resolve());
+    const { result } = renderHook(useAuth);
+    await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/auth/device/register', expect.anything()));
+    if (signsOut) await act(() => result.current.actions.logout());
+    await act(async () => { answer({ deviceToken: 'dt_new' }); });
+    expect(localStorage.getItem('deviceToken')).toBe(kept);
   });
 });

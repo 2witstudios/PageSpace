@@ -128,8 +128,8 @@ export async function POST(req: Request) {
     const normalizedIP = clientIP === 'unknown' ? undefined : clientIP;
     await updateDeviceTokenActivity(activeDeviceTokenId, normalizedIP);
 
-    // Create new session token (opaque, stored in DB)
-    const sessionToken = await sessionService.createSession({
+    // Create new session token (opaque, stored in DB), together with a check of its device token
+    const sessionToken = await sessionService.createSessionForDevice({
       authentication: parseVerifiedAuthentication({
         authenticatedAtMs: deviceRecord.authenticatedAt?.getTime(),
         assurance: deviceRecord.authenticationAssurance,
@@ -141,7 +141,10 @@ export async function POST(req: Request) {
       deviceId,
       createdByService: 'mobile-refresh',
       createdByIp: normalizedIP,
-    });
+    }, activeDeviceTokenId);
+    if (!sessionToken) {
+      return Response.json({ error: 'Invalid or expired device token.' }, { status: 401 });
+    }
 
     // Get session claims for CSRF generation
     const sessionClaims = await sessionService.validateSession(sessionToken);

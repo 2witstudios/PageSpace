@@ -134,6 +134,18 @@ describe('planLogoutDeviceRevocation (M9)', () => {
     ).toEqual({ strategy: 'none' });
   });
 
+  it('falls back to the device the session names, on any platform', () => {
+    const session = { userId: 'user-1', sessionDeviceId: 'device-s' };
+    expect(planLogoutDeviceRevocation({ ...session, platform: 'ios' })).toEqual({ strategy: 'by-device', userId: 'user-1', deviceId: 'device-s' });
+    expect(planLogoutDeviceRevocation({ ...session, deviceId: 'device-1', platform: 'ios' })).toMatchObject({ deviceId: 'device-1' });
+    expect(planLogoutDeviceRevocation({ ...session, deviceToken: 'ps_dev_abc' })).toMatchObject({ strategy: 'by-value' });
+  });
+
+  it('does not use the legacy id many devices share, nor a session device without a user', () => {
+    expect(planLogoutDeviceRevocation({ userId: 'user-1', sessionDeviceId: 'unknown' })).toEqual({ strategy: 'none' });
+    expect(planLogoutDeviceRevocation({ sessionDeviceId: 'device-s' })).toEqual({ strategy: 'none' });
+  });
+
   it('returns none when userId is missing (cannot safely target by device)', () => {
     expect(
       planLogoutDeviceRevocation({ deviceId: 'device-1', platform: 'desktop' }),

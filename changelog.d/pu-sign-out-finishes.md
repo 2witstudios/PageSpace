@@ -1,0 +1,1 @@
+- **Sign-out finishes cleanly.** Signing out now ends everything on that device in one step.

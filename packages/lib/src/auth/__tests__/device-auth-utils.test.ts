@@ -96,8 +96,6 @@ import {
   validateDeviceToken,
   updateDeviceTokenActivity,
   revokeDeviceToken,
-  revokeDeviceTokenByValue,
-  revokeDeviceTokensByDevice,
   revokeAllUserDeviceTokens,
   getUserDeviceTokens,
   rotateDeviceToken,
@@ -288,43 +286,6 @@ describe('device-auth-utils', () => {
 
       // void function — contract is "resolves without throwing"
       await expect(revokeDeviceToken('token-id-1', 'user_action')).resolves.toBeUndefined();
-    });
-  });
-
-  describe('revokeDeviceTokenByValue', () => {
-    it('should return true when token revoked', async () => {
-      mockDb.update.mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue({ rowCount: 1 }),
-        }),
-      });
-
-      const result = await revokeDeviceTokenByValue('ps_dev_token', 'logout');
-      expect(result).toBe(true);
-    });
-
-    it('should return false when token not found', async () => {
-      mockDb.update.mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue({ rowCount: 0 }),
-        }),
-      });
-
-      const result = await revokeDeviceTokenByValue('ps_dev_token');
-      expect(result).toBe(false);
-    });
-  });
-
-  describe('revokeDeviceTokensByDevice', () => {
-    it('should return count of revoked tokens', async () => {
-      mockDb.update.mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue({ rowCount: 2 }),
-        }),
-      });
-
-      const count = await revokeDeviceTokensByDevice('user-1', 'dev-1', 'desktop');
-      expect(count).toBe(2);
     });
   });
 

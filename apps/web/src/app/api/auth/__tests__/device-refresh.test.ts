@@ -62,7 +62,7 @@ vi.mock('@pagespace/lib/auth/token-utils', () => ({
 }));
 vi.mock('@pagespace/lib/auth/session-service', () => ({
   sessionService: {
-    createSession: vi.fn().mockResolvedValue('ps_sess_mock-session-token'),
+    createSessionForDevice: vi.fn().mockResolvedValue('ps_sess_mock-session-token'),
     validateSession: vi.fn().mockResolvedValue({
       sessionId: 'session-123',
       userId: 'test-user-id',
@@ -222,7 +222,7 @@ describe('/api/auth/device/refresh', () => {
       await POST(request);
 
       // Assert - creates session token (no refresh token - devices use device tokens)
-      const sessionArg = vi.mocked(sessionService.createSession).mock.calls[0][0];
+      const sessionArg = vi.mocked(sessionService.createSessionForDevice).mock.calls[0][0];
       expect(sessionArg.userId).toBe(mockUser.id);
       expect(sessionArg.type).toBe('user');
       expect(sessionArg.scopes).toEqual(['*']);
@@ -406,7 +406,7 @@ describe('/api/auth/device/refresh', () => {
       // Assert - forced re-auth, no session minted, no rebind
       expect(response.status).toBe(401);
       expect(body.error).toBe('Device must be re-registered. Please sign in again.');
-      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(sessionService.createSessionForDevice).not.toHaveBeenCalled();
       expect(loggers.auth.warn).toHaveBeenCalledWith(
         'Device token has no bound deviceId - forcing re-auth',
         expect.objectContaining({

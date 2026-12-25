@@ -157,11 +157,13 @@ export interface LogoutRevocationInput {
   deviceId?: unknown;
   /** Device platform the client claims to be logging out. */
   platform?: unknown;
+  /** The device the session itself was created for, as the server recorded it. */
+  sessionDeviceId?: string | null;
 }
 
 export type LogoutRevocationPlan =
   | { strategy: 'by-value'; deviceToken: string }
-  | { strategy: 'by-device'; userId: string; deviceId: string; platform: DevicePlatform }
+  | { strategy: 'by-device'; userId: string; deviceId: string; platform?: DevicePlatform }
   | { strategy: 'none' };
 
 /**
@@ -171,7 +173,9 @@ export type LogoutRevocationPlan =
  *  1. If the client sends the raw device token value, revoke exactly that token.
  *  2. Otherwise, if we have the authenticated userId plus a deviceId and a valid
  *     platform, revoke that user's device token(s) for that device.
- *  3. Otherwise there is nothing safe to target (e.g. a plain web logout with no
+ *  3. Otherwise, if the session names its own device, revoke that user's token(s) for it on
+ *     any platform: a client whose store could not be read sends neither token nor id.
+ *  4. Otherwise there is nothing safe to target (e.g. a plain web logout with no
  *     device context) — revoke nothing beyond the session.
  */
 export function planLogoutDeviceRevocation(input: LogoutRevocationInput): LogoutRevocationPlan {
@@ -184,6 +188,12 @@ export function planLogoutDeviceRevocation(input: LogoutRevocationInput): Logout
   const deviceId = typeof input.deviceId === 'string' ? input.deviceId.trim() : '';
   if (userId.length > 0 && deviceId.length > 0 && isDevicePlatform(input.platform)) {
     return { strategy: 'by-device', userId, deviceId, platform: input.platform };
+  }
+
+  // 'unknown' is the legacy sentinel, shared by many devices.
+  const sessionDeviceId = input.sessionDeviceId?.trim() ?? '';
+  if (userId.length > 0 && sessionDeviceId.length > 0 && sessionDeviceId !== 'unknown') {
+    return { strategy: 'by-device', userId, deviceId: sessionDeviceId };
   }
 
   return { strategy: 'none' };

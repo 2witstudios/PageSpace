@@ -3,6 +3,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq, and, isNull, lt, gt, sql, or } from '@pagespace/db/operators';
 import { deviceTokens, users } from '@pagespace/db/schema/auth';
+import { sessions } from '@pagespace/db/schema/sessions';
 import { hashToken, getTokenPrefix } from './token-utils';
 import { generateOpaqueToken, isValidTokenFormat, getTokenType } from './opaque-tokens';
 
@@ -240,53 +241,58 @@ export async function revokeDeviceToken(
     .where(eq(deviceTokens.id, tokenId));
 }
 
-/**
- * Revoke a device token by its token value (used during logout)
- * Uses hash-only lookup (no plaintext fallback)
- */
-export async function revokeDeviceTokenByValue(
-  token: string,
-  reason: 'logout' | 'user_action' = 'logout'
-): Promise<boolean> {
-  // SECURITY: Hash-only lookup (no plaintext fallback)
-  const tokenHashValue = hashToken(token);
+/** A device to sign out: by the token it holds, or by its owner and id (on every platform when none is named). */
+export type DeviceToSignOut =
+  | { deviceToken: string }
+  | { userId: string; deviceId: string; platform?: DeviceToken['platform'] };
 
-  const result = await db.update(deviceTokens)
-    .set({
-      revokedAt: new Date(),
-      revokedReason: reason,
-    })
-    .where(and(
-      eq(deviceTokens.tokenHash, tokenHashValue),
-      isNull(deviceTokens.revokedAt)
-    ));
-
-  const rowCount = (result as any).rowCount ?? 0;
-  return rowCount > 0;
-}
+/** How long after its rotation a token still names its device for signing out: a rotation's answer may still be on its way. */
+const ROTATED_TOKEN_SIGN_OUT_MS = 5 * 60 * 1000;
 
 /**
- * Revoke device tokens by device identifier (used for desktop logout)
+ * Sign a device out: revoke its active device token and every session it holds. Resolves with how many of each.
+ *
+ * Takes turns with a refresh of the same device (`createSessionForDevice`, `atomicDeviceTokenRotation`) through the
+ * token's row lock. A refresh that got there first has committed by the time the updates run, so the token and the
+ * session it made are ended here; one that comes later finds the token revoked. The updates are separate statements
+ * on purpose: each sees what was committed while the lock was waited for.
  */
-export async function revokeDeviceTokensByDevice(
-  userId: string,
-  deviceId: string,
-  platform: 'web' | 'desktop' | 'ios' | 'android',
-  reason: 'logout' | 'user_action' = 'logout'
-): Promise<number> {
-  const result = await db.update(deviceTokens)
-    .set({
-      revokedAt: new Date(),
-      revokedReason: reason,
-    })
-    .where(and(
-      eq(deviceTokens.userId, userId),
-      eq(deviceTokens.deviceId, deviceId),
-      eq(deviceTokens.platform, platform),
-      isNull(deviceTokens.revokedAt)
-    ));
+export async function signOutDevice(target: DeviceToSignOut): Promise<{ tokens: number; sessions: number }> {
+  return db.transaction(async (tx) => {
+    let device: { userId: string; deviceId: string; platform?: DeviceToken['platform'] };
+    if ('deviceToken' in target) {
+      // SECURITY: Hash-only lookup (no plaintext fallback)
+      const [held] = await tx
+        .select()
+        .from(deviceTokens)
+        .where(eq(deviceTokens.tokenHash, hashToken(target.deviceToken)))
+        .for('update');
+      if (!held) return { tokens: 0, sessions: 0 };
+      const isJustRotated = held.revokedReason === 'rotated' && held.revokedAt !== null
+        && Date.now() - held.revokedAt.getTime() < ROTATED_TOKEN_SIGN_OUT_MS;
+      if (held.revokedAt && !isJustRotated) return { tokens: 0, sessions: 0 };
+      device = held;
+    } else {
+      device = target;
+    }
 
-  return (result as any).rowCount ?? 0;
+    const ofDevice = and(
+      eq(deviceTokens.userId, device.userId),
+      eq(deviceTokens.deviceId, device.deviceId),
+      device.platform ? eq(deviceTokens.platform, device.platform) : undefined,
+      isNull(deviceTokens.revokedAt),
+    );
+    await tx.select({ id: deviceTokens.id }).from(deviceTokens).where(ofDevice).orderBy(deviceTokens.id).for('update');
+    const now = new Date();
+    const revoked = await tx.update(deviceTokens).set({ revokedAt: now, revokedReason: 'logout' }).where(ofDevice);
+    // Admin-console sessions carry no device id, so they are never matched.
+    const ended = await tx.update(sessions).set({ revokedAt: now, revokedReason: 'logout' }).where(and(
+      eq(sessions.userId, device.userId),
+      eq(sessions.deviceId, device.deviceId),
+      isNull(sessions.revokedAt),
+    ));
+    return { tokens: revoked.rowCount ?? 0, sessions: ended.rowCount ?? 0 };
+  });
 }
 
 /**

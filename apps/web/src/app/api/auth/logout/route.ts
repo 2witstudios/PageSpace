@@ -1,8 +1,5 @@
 import { sessionService } from '@pagespace/lib/auth/session-service';
-import {
-  revokeDeviceTokenByValue,
-  revokeDeviceTokensByDevice,
-} from '@pagespace/lib/auth/device-auth-utils';
+import { signOutDevice } from '@pagespace/lib/auth/device-auth-utils';
 import { planLogoutDeviceRevocation } from '@pagespace/lib/auth/token-lifecycle-policy';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -30,6 +27,7 @@ export async function POST(req: Request) {
   // Validate + revoke the session when one is present.
   let userId: string | undefined;
   let sessionId: string | undefined;
+  let sessionDeviceId: string | undefined;
   let sessionRevokeSucceeded = false;
   if (sessionToken) {
     // Only a real browser session may trigger logout's userId-scoped device
@@ -38,6 +36,7 @@ export async function POST(req: Request) {
     const sessionClaims = await sessionService.validateSession(sessionToken, { expectedType: 'user' });
     userId = sessionClaims?.userId;
     sessionId = sessionClaims?.sessionId;
+    sessionDeviceId = sessionClaims?.deviceId;
     try {
       await sessionService.revokeSession(sessionToken, 'logout');
       sessionRevokeSucceeded = true;
@@ -54,25 +53,17 @@ export async function POST(req: Request) {
   // otherwise device/refresh can silently re-mint sessions after "logout".
   // By-value revocation needs no authenticated session; by-device requires the
   // session-derived userId (so it only fires for the caller's own device).
+  // The device's sessions end together with its token.
   // A failure here must never break logout itself.
-  const revocationPlan = planLogoutDeviceRevocation({ deviceToken, userId, deviceId, platform });
+  const revocationPlan = planLogoutDeviceRevocation({ deviceToken, userId, deviceId, platform, sessionDeviceId });
 
   if (revocationPlan.strategy !== 'none') {
     try {
-      let deviceTokensRevoked = false;
-      if (revocationPlan.strategy === 'by-value') {
-        deviceTokensRevoked = await revokeDeviceTokenByValue(revocationPlan.deviceToken, 'logout');
-      } else {
-        const count = await revokeDeviceTokensByDevice(
-          revocationPlan.userId,
-          revocationPlan.deviceId,
-          revocationPlan.platform,
-          'logout',
-        );
-        deviceTokensRevoked = count > 0;
-      }
+      const { tokens } = await signOutDevice(revocationPlan.strategy === 'by-value'
+        ? { deviceToken: revocationPlan.deviceToken }
+        : { userId: revocationPlan.userId, deviceId: revocationPlan.deviceId, platform: revocationPlan.platform });
 
-      if (deviceTokensRevoked) {
+      if (tokens > 0) {
         if (userId) {
           auditRequest(req, {
             eventType: 'auth.token.revoked',
