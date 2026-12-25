@@ -144,6 +144,17 @@ describe('old profile text beside pages that exist (Postgres)', () => {
     });
   });
 
+  it('should set the text aside when the format changed twice and no saved version held text', async () => {
+    const { userId, bioPageId, homeId } = await withPages();
+    await db.update(pages).set({ revision: 2, contentRevision: 2 }).where(eq(pages.id, bioPageId));
+    await db.insert(pageVersions).values([1, 2].map((pageRevision) => ({ pageId: bioPageId, driveId: homeId, contentSize: 0, pageRevision })));
+
+    await provisionHomeDriveIfNeeded(userId);
+
+    expect(await profileOf(userId)).toMatchObject(EMPTY_COLUMNS);
+    expect((await earlierIn(homeId))[0].content).toContain(ALL.bio);
+  });
+
   it('should put all fields that are set aside into the same page', async () => {
     const { userId, homeId } = await withPages();
     await db.update(pages).set({ content: 'Mine.', revision: 1, contentRevision: 1 }).where(and(eq(pages.driveId, homeId), eq(pages.type, 'DOCUMENT')));

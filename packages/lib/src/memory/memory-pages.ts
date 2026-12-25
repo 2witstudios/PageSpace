@@ -396,15 +396,17 @@ const neverWritten = () => and(eq(pages.content, ''), eq(pages.revision, 0));
  * In a query: the page held text, and it is blank now. `revision` cannot tell, since a rename moves it too.
  *
  * `contentRevision` moves with the content, and with the format: one move that left another format is only that. A page
- * from before that column started at 0 whatever it held, so there the saved versions tell.
+ * from before that column started at 0 whatever it held. So where there are saved versions, they decide.
  */
 const wasEmptied = () => sql<boolean>`${and(
   sql`${pages.content} !~ '\\S'`,
   or(
     ne(pages.content, ''),
-    gt(pages.contentRevision, 1),
-    and(eq(pages.contentRevision, 1), eq(pages.contentMode, 'markdown')),
     sql`EXISTS (SELECT 1 FROM ${pageVersions} v WHERE v."pageId" = "pages"."id" AND v."contentSize" > 0)`,
+    and(
+      or(gt(pages.contentRevision, 1), and(eq(pages.contentRevision, 1), eq(pages.contentMode, 'markdown'))),
+      sql`NOT EXISTS (SELECT 1 FROM ${pageVersions} v WHERE v."pageId" = "pages"."id")`,
+    ),
   ),
 )}`;
 

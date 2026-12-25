@@ -54,8 +54,8 @@ export type { MemoryField };
 export async function getCurrentPersonalizationPages(
   userId: string
 ): Promise<Partial<Record<MemoryField, string>>> {
-  // What reads these pages goes on to write them, and a write clears the field's legacy column: text still there moves
-  // out first.
+  // Text still in the legacy columns moves out first, so that what is written next is written with it in view. If that
+  // fails, so does this read: nothing is written for the person until it works.
   const homeDrive = await getHomeDrive(userId);
   if (homeDrive) await ensureMemoryPages(userId, homeDrive.id);
   return readMemoryPages(userId);
@@ -171,20 +171,6 @@ export async function updatePersonalizationPage(
     }
     throw error;
   }
-
-  // Retire the legacy column for this field now that a page holds the content.
-  //
-  // The column is a one-way fallback for users the backfill has not reached,
-  // NOT a shadow copy that outlives the page. Leaving it populated is a latent
-  // privacy leak with a real trigger: `purgeExpiredTrashedPages` hard-deletes a
-  // trashed page 30 days on, `ON DELETE SET NULL` clears the pointer, and the
-  // pointer-absent branch in `getUserPersonalization` then reads the column
-  // again — resurrecting, weeks later, exactly the content the user deleted the
-  // page to be rid of.
-  await db
-    .update(userPersonalization)
-    .set({ [field]: null, updatedAt: new Date() })
-    .where(eq(userPersonalization.userId, userId));
 
   return { written: true };
 }
