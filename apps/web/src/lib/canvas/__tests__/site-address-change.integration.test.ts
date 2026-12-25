@@ -725,6 +725,62 @@ describe('a custom 404 page', () => {
     expect(served(hostname)).toContain('Domain 404');
   });
 
+  describe('chosen before the site has an address', () => {
+    const first = (may: boolean) => ({ actor: credentialActor(w.owner, null), canEdit: async () => may });
+    let hostname: string;
+
+    beforeEach(async () => {
+      if (!dbAvailable) return;
+      hostname = `${createId()}.example.com`;
+      const own = (await factories.createPage(w.drive, { title: 'Own', type: 'CANVAS', content: '<p>Domain 404</p>' })).id;
+      await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishNotFoundPageId: own });
+      await db.delete(publishedPages).where(eq(publishedPages.driveId, w.drive));
+      await db.delete(publishedNotFoundFiles).where(eq(publishedNotFoundFiles.driveId, w.drive));
+      await db.update(drives).set({ publishSubdomain: null }).where(eq(drives.id, w.drive));
+      bucket.objects.clear();
+    });
+
+    it('is served once the address is set by someone who may publish it, on a domain with its own too', async () => {
+      await changePublishSubdomain(w.drive, w.to, first(true));
+      expect(served(w.to)).toContain('Chosen 404');
+      expect(served(hostname)).toContain('Domain 404');
+    });
+
+    it('is served once the first publish sets the address', async () => {
+      await publishCanvasPage({ pageId: w.about, driveId: w.drive, ...first(true), path: 'about', subdomain: w.to });
+      expect(at(w.to, 'about')).toBeDefined();
+      expect(served(w.to)).toContain('Chosen 404');
+      expect(served(hostname)).toContain('Domain 404');
+    });
+
+    it('waits when that person may not publish it', async () => {
+      await publishCanvasPage({ pageId: w.about, driveId: w.drive, ...first(false), path: 'about', subdomain: w.to });
+      expect(served(w.to)).toContain('Page not found');
+      expect(served(hostname)).toContain('Page not found');
+    });
+
+    it('is not published by a later address', async () => {
+      await changePublishSubdomain(w.drive, w.from, first(false));
+      await changePublishSubdomain(w.drive, w.to, first(true));
+      expect(served(w.to)).toContain('Page not found');
+    });
+
+    it('has the files the person setting the address can open', async () => {
+      const member = (await factories.createUser()).id;
+      created.userIds.push(member);
+      await factories.createDriveMember(w.drive, member, { role: 'MEMBER', acceptedAt: new Date() });
+      const [closedHash, openHash] = ['e'.repeat(64), 'f'.repeat(64)];
+      const file = { type: 'FILE' as const, mimeType: 'image/png' };
+      const closed = (await factories.createPage(w.drive, { ...file, title: 'Closed', isPrivate: true, contentHash: closedHash })).id;
+      const open = (await factories.createPage(w.drive, { ...file, title: 'Open', contentHash: openHash })).id;
+      await write(`<img src="/api/files/${closed}/view"><img src="/api/files/${open}/view">`);
+
+      await changePublishSubdomain(w.drive, w.to, { actor: credentialActor(member, null), canEdit: async () => true });
+      expect(served(w.to)).toContain(`assets/${openHash}`);
+      expect(served(w.to)).not.toContain(closedHash);
+    });
+  });
+
   describe('is what somebody published', () => {
     const publishAbout = () => publishCanvasPage({ pageId: w.about, driveId: w.drive, actor: credentialActor(w.owner, null), path: 'about' });
     const source = async (prefix = w.from) =>

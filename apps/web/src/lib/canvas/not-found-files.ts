@@ -41,15 +41,16 @@ export async function recordNotFoundCopy(driveId: string, from: string, to: stri
   else await db.delete(publishedNotFoundFiles).where(eq(publishedNotFoundFiles.prefix, to));
 }
 
-/** Which of these pages are chosen as a 404 page, by their drive or by one of its domains. */
-export async function chosenNotFoundPages(pageIds: string[]): Promise<{ pageId: string; driveId: string }[]> {
-  if (pageIds.length === 0) return [];
+/** The pages chosen as a 404 page, by their drive or by one of its domains, among these or in this drive. */
+export async function chosenNotFoundPages(among: { pageIds: readonly string[] } | { driveId: string }): Promise<{ pageId: string; driveId: string }[]> {
+  if ('pageIds' in among && among.pageIds.length === 0) return [];
+  const asked = 'pageIds' in among ? inArray(pages.id, [...among.pageIds]) : eq(pages.driveId, among.driveId);
   return db
     .selectDistinct({ pageId: pages.id, driveId: pages.driveId })
     .from(pages)
     .innerJoin(drives, eq(drives.id, pages.driveId))
     .leftJoin(customDomains, eq(customDomains.driveId, drives.id))
-    .where(and(inArray(pages.id, pageIds), or(eq(drives.notFoundPageId, pages.id), eq(customDomains.publishNotFoundPageId, pages.id))));
+    .where(and(asked, or(eq(drives.notFoundPageId, pages.id), eq(customDomains.publishNotFoundPageId, pages.id))));
 }
 
 /**

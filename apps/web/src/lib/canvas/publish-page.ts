@@ -34,7 +34,8 @@ import {
 } from './published-storage';
 import { PublishError } from './publish-error';
 import { readdressArtifact } from './readdress-artifact';
-import { notFoundFileSource, recordNotFoundCopy, recordNotFoundFile } from './not-found-files';
+import { mayPublishPage, type Publisher } from './can-publish';
+import { chosenNotFoundPages, notFoundFileSource, recordNotFoundCopy, recordNotFoundFile } from './not-found-files';
 import { withSiteLock } from './site-lock';
 import { rewriteCanvasAssets, rewriteInterPageLinksForDrive, extractAndStripOgMeta, type OgMeta } from './asset-pipeline';
 import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags } from '@pagespace/lib/canvas/site-files';
@@ -98,6 +99,8 @@ export interface PublishCanvasPageInput {
   driveId: string;
   /** Who is publishing: the asset checks run as this credential; its user is published_pages.publishedBy. */
   actor: AccessActor;
+  /** The publisher's own access. Given, a publish that sets the drive's first address also puts up the 404 pages chosen before. */
+  canEdit?: Publisher['canEdit'];
   /** Explicit path override. When omitted, derived from page title → pageId fallback. */
   path?: string;
  /**
@@ -343,6 +346,7 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   let subdomain = drive.publishSubdomain;
   if (!subdomain) {
     subdomain = await allocatePublishSubdomain(drive.id, input.subdomain ?? drive.slug);
+    if (input.canEdit) await publishChosenNotFoundPages(driveId, { actor, canEdit: input.canEdit }, regeneratePublishedSiteFiles);
   }
 
   // ------------------------------------------------------------------
@@ -874,19 +878,21 @@ async function deleteQuietly(artifactKey: string): Promise<void> {
  * A page with no stored file (its upload failed) has nothing to move and does not stop the others: it is served
  * again from its next publish.
  *
- * The caller is responsible for auth and tier-gating.
+ * The caller is responsible for auth and tier-gating. `setBy`: who sets it, see `publishChosenNotFoundPages`.
  */
 export async function changePublishSubdomain(
   driveId: string,
   candidate: string,
+  setBy?: Publisher,
 ): Promise<{ oldSubdomain: string | null; newSubdomain: string }> {
-  return withSiteLock(driveId, (signal) => changeSubdomainInTurn(driveId, candidate, signal));
+  return withSiteLock(driveId, (signal) => changeSubdomainInTurn(driveId, candidate, signal, setBy));
 }
 
 async function changeSubdomainInTurn(
   driveId: string,
   candidate: string,
   signal: AbortSignal,
+  setBy?: Publisher,
 ): Promise<{ oldSubdomain: string | null; newSubdomain: string }> {
   const drive = await db.query.drives.findFirst({
     where: eq(drives.id, driveId),
@@ -1001,6 +1007,7 @@ async function changeSubdomainInTurn(
   }
   // Regenerate robots/sitemap/404 under the new prefix.
   await regenerateSiteFilesInTurn(driveId);
+  if (!oldSubdomain && setBy) await publishChosenNotFoundPages(driveId, setBy, regenerateSiteFilesInTurn);
 
   // The old prefix is not cleared as a whole: once the DB pointer changes, the old
   // subdomain can be claimed by another drive, and prefix-wide deletion could remove
@@ -1058,6 +1065,20 @@ export interface PagePublication {
   actor: AccessActor;
 }
 
+/**
+ * Setting a drive's first address publishes the 404 pages chosen before, by the drive or one of its domains: there was
+ * no site to put them on. Only those the person setting it may publish, with their file access. Never throws.
+ */
+async function publishChosenNotFoundPages(driveId: string, setBy: Publisher, regenerate: typeof regenerateSiteFilesInTurn): Promise<void> {
+  try {
+    for (const page of await chosenNotFoundPages({ driveId })) {
+      if (await mayPublishPage(page, setBy)) await regenerate(driveId, { pageId: page.pageId, actor: setBy.actor });
+    }
+  } catch (error) {
+    loggers.api.error('Could not publish the 404 page chosen before the first address', error as Error, { driveId });
+  }
+}
+
 /** Whether a page chosen as a 404 page can still serve as one. */
 async function isNotFoundPageAvailable(driveId: string, pageId: string): Promise<boolean> {
   const page = await db.query.pages.findFirst({
@@ -1076,7 +1097,8 @@ async function isNotFoundPageAvailable(driveId: string, pageId: string): Promise
  * What a prefix (subdomain or custom host) should serve as its custom 404 page: a new rendering when `publication`
  * publishes that page, and otherwise the stored one, if it was made from that page. An edit to the page is not on the
  * web until someone publishes it, and the page is only ever rendered with the file access of someone who publishes
- * that very page: chooses it, publishes it, or brings it back from the trash. Until then the generic page is served.
+ * that very page: chooses it, publishes it, sets the site's first address, or brings it back from the trash. Until then
+ * the generic page is served.
  */
 async function resolveNotFoundPage(
   prefix: string,
@@ -1366,6 +1388,7 @@ export async function regenerateSiteFilesInTurn(driveId: string, publication?: P
 export async function publishHomePageAtRoot(
   driveId: string,
   actor: AccessActor,
+  canEdit?: Publisher['canEdit'],
 ): Promise<PublishCanvasPageResult | null> {
   const drive = await db.query.drives.findFirst({
     where: eq(drives.id, driveId),
@@ -1378,6 +1401,7 @@ export async function publishHomePageAtRoot(
     pageId: drive.homePageId,
     driveId,
     actor,
+    canEdit,
   });
 }
 

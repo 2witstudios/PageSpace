@@ -231,6 +231,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       pageId,
       driveId: pageCheck.driveId,
       actor: actorFromAuth(auth),
+      canEdit: (id) => canPrincipalEditPage(auth, id),
       path: parsedBody?.path,
       subdomain: parsedBody?.subdomain,
       title: parsedBody?.title,

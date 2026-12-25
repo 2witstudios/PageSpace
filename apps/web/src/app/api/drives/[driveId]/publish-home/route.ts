@@ -4,6 +4,7 @@ import {
   isAuthError,
   checkMCPDriveScope,
   isPrincipalDriveOwnerOrAdmin,
+  canPrincipalEditPage,
 } from '@/lib/auth';
 import { publishHomePageAtRoot, PublishError } from '@/lib/canvas/publish-page';
 import { isPublishConfigured } from '@/lib/canvas/published-storage';
@@ -58,7 +59,7 @@ export async function POST(
   }
 
   try {
-    const result = await publishHomePageAtRoot(driveId, actorFromAuth(auth));
+    const result = await publishHomePageAtRoot(driveId, actorFromAuth(auth), (id) => canPrincipalEditPage(auth, id));
 
     if (!result) {
       return NextResponse.json(
