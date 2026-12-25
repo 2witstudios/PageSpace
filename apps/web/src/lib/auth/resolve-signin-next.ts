@@ -108,6 +108,11 @@ export function buildSigninRoute(currentPath: string | null | undefined): string
 }
 
 let signingOut = false;
+let hasLeft = false;
+
+const forgetIfRestored = (event: PageTransitionEvent): void => {
+  if (event.persisted) signingOut = false;
+};
 
 /**
  * Call when the person chooses to sign out, before the session is ended. Ending it makes the open
@@ -115,7 +120,24 @@ let signingOut = false;
  */
 export const leaveWithoutReturn = (): void => {
   signingOut = true;
+  hasLeft = false;
+  // Back can show the page left behind, kept whole by the browser: it is not signing out any more.
+  if (typeof window !== 'undefined') window.addEventListener?.('pageshow', forgetIfRestored);
 };
+
+/** Call once that sign-out has cleaned up and sent the page to sign-in. */
+export const leftForSignin = (): void => {
+  hasLeft = true;
+};
+
+/** Whether the person chose to sign out, and the page is still here. */
+export const isSigningOut = (): boolean => signingOut;
+
+/**
+ * Whether that sign-out is still cleaning up: it takes the page to sign-in itself, so nothing else
+ * should. Over once it has, as the person can still be here, having chosen to stay with unsaved text.
+ */
+export const isCleaningUpSignOut = (): boolean => signingOut && !hasLeft;
 
 /** The sign-in form is up, so that sign-out is over. For the ways out that don't load a page. */
 export const arrivedAtSignin = (): void => {

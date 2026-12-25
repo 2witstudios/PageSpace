@@ -2,6 +2,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ApiError } from './errors';
 import { CSRF_ENDPOINT, createApiClient, type ApiClientIO } from './client';
+import { arrivedAtSignin, leaveWithoutReturn, leftForSignin } from '@/lib/auth/resolve-signin-next';
 
 type Call = { url: string; method: string; headers: Record<string, string>; init?: RequestInit };
 type Route = (call: Call) => Response | Promise<Response>;
@@ -500,6 +501,37 @@ describe('apiFetch() 401', () => {
       should: 'still reject, so callers stop',
       actual: errorShape(error),
       expected: { type: 'ApiError', status: 401, code: null, message: 'Authentication required' },
+    });
+  });
+
+  test('a chosen sign-out', async () => {
+    const browser = fakeBrowser({ '/api/drives': unauthorized }, { refreshSession: async () => true });
+    leaveWithoutReturn();
+    const error = await rejection(browser.client.apiFetch('/api/drives'));
+    assert({
+      given: 'a 401 while the person signs out',
+      should: 'reject without a new session or a way back: sign-out leaves for sign-in itself',
+      actual: { status: errorShape(error).status, refreshes: browser.refreshes.length, navigations: browser.navigations },
+      expected: { status: 401, refreshes: 0, navigations: [] },
+    });
+
+    const stayed = fakeBrowser({ '/api/drives': unauthorized }, { refreshSession: async () => true });
+    leftForSignin();
+    await rejection(stayed.client.apiFetch('/api/drives'));
+    assert({
+      given: 'a 401 after sign-out sent the page to sign-in, the person having stayed for unsaved text',
+      should: 'leave for a plain sign-in, still without a new session',
+      actual: { refreshes: stayed.refreshes.length, navigations: stayed.navigations },
+      expected: { refreshes: 0, navigations: ['/auth/signin'] },
+    });
+
+    arrivedAtSignin();
+    await rejection(browser.client.apiFetch('/api/drives'));
+    assert({
+      given: 'a session that ends by itself later on the same page',
+      should: 'leave for sign-in with the way back',
+      actual: browser.navigations,
+      expected: ['/auth/signin?next=%2Fd%2Fdrive-1%2Ffiles'],
     });
   });
 

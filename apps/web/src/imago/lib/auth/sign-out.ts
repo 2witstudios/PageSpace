@@ -2,7 +2,7 @@ import { purgePendingSetups } from '@/lib/orgs/pending-setup';
 import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
-import { leaveWithoutReturn } from '@/lib/auth/resolve-signin-next';
+import { leaveWithoutReturn, leftForSignin } from '@/lib/auth/resolve-signin-next';
 import { SIGN_IN_PATH } from './sign-in-url';
 
 /**
@@ -100,5 +100,6 @@ export async function signOut({ fetch, navigate, device, unregisterPush }: SignO
     useAuthStore.getState().endSession();
     forgetOpenTabs();
     navigate(SIGN_IN_PATH);
+    leftForSignin();
   }
 }

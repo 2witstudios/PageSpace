@@ -6,7 +6,7 @@ import { takeDeviceTokenHandoff } from '@/lib/auth/device-token-handoff';
 import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
-import { leaveWithoutReturn } from '@/lib/auth/resolve-signin-next';
+import { leaveWithoutReturn, leftForSignin } from '@/lib/auth/resolve-signin-next';
 import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
@@ -158,6 +158,7 @@ export function useAuth(): {
       endSession();
       forgetOpenTabs();
       router.push('/auth/signin');
+      leftForSignin();
     }
   }, [endSession, router]);
 
