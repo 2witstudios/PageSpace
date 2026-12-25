@@ -1140,7 +1140,7 @@ describe('GET /api/auth/google/callback', () => {
       expect(body).toContain('isNewUser=true');
     });
 
-    it('redirects with error when desktop platform has no deviceId', async () => {
+    it('returns a desktop sign-in with no deviceId to the app', async () => {
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'desktop',
@@ -1149,9 +1149,10 @@ describe('GET /api/auth/google/callback', () => {
       const request = createCallbackRequest({ code: 'valid-code', state });
       const response = await GET(request);
 
-      expect(response.status).toBe(307);
+      // Desktop failures go back to the app, not a browser page.
+      expect(response.status).toBe(303);
       const location = response.headers.get('Location')!;
-      expect(location).toContain('/auth/signin?error=oauth_error');
+      expect(location).toBe('pagespace://auth-error?error=oauth_error');
     });
 
     it('uses user-agent as fallback device name for desktop', async () => {
@@ -1210,7 +1211,7 @@ describe('GET /api/auth/google/callback', () => {
       );
     });
 
-    it('tracks desktop auth events', async () => {
+    it('records the desktop login once, through the shared login entry', async () => {
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'desktop',
@@ -1220,11 +1221,14 @@ describe('GET /api/auth/google/callback', () => {
       const request = createCallbackRequest({ code: 'valid-code', state });
       await GET(request);
 
+      // One login entry per sign-in: the shared call every platform makes,
+      // which notes the platform. The desktop branch no longer records a second.
+      expect(trackAuthEvent).toHaveBeenCalledTimes(1);
       expect(trackAuthEvent).toHaveBeenCalledWith(
         mockNewUser.id,
         'login',
         expect.objectContaining({
-          provider: 'google-oauth',
+          provider: 'google',
           platform: 'desktop',
         })
       );
@@ -1674,6 +1678,75 @@ describe('GET /api/auth/google/callback', () => {
       expect(response.status).toBe(200);
       const body = await response.text();
       expect(body).toContain('invitedDriveId=drive-desktop-1');
+    });
+  });
+
+  describe('desktop failure returns go through the auth-error deep link', () => {
+    const desktopState = () =>
+      createSignedState({ returnUrl: '/d', platform: 'desktop', deviceId: 'dev-1', deviceName: 'My Mac' });
+
+    it('returns a rate-limited desktop sign-in to the app with the rate_limit code', async () => {
+      vi.mocked(checkDistributedRateLimit).mockResolvedValue({
+        allowed: false,
+        attemptsRemaining: 0,
+        retryAfter: 900,
+      });
+
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=rate_limit');
+    });
+
+    it('returns a desktop sign-in with no id_token to the app', async () => {
+      mockGetToken.mockResolvedValueOnce({ tokens: {} });
+
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+    });
+
+    it('returns a desktop sign-in with a null token payload to the app', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce({ getPayload: () => null });
+
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+    });
+
+    it('returns a desktop sign-in with no email to the app', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce({
+        getPayload: () => ({ sub: 'google-id-123', name: 'Test User' }),
+      });
+
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+    });
+
+    it('returns a desktop sign-in whose session fails to validate to the app', async () => {
+      vi.mocked(sessionService.validateSession).mockResolvedValueOnce(null as never);
+
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state: desktopState() }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+    });
+
+    it('still ends a rate-limited web sign-in on the sign-in page', async () => {
+      vi.mocked(checkDistributedRateLimit).mockResolvedValue({
+        allowed: false,
+        attemptsRemaining: 0,
+        retryAfter: 900,
+      });
+
+      const response = await GET(createCallbackRequest({ code: 'valid-code' }));
+
+      expect(response.status).toBe(307);
+      expect(response.headers.get('Location')!).toContain('/auth/signin?error=rate_limit');
     });
   });
 

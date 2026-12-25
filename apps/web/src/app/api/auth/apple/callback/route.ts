@@ -29,6 +29,7 @@ import { isDesktopShellRequest, openInBrowserResponse } from '@/lib/auth/browser
 import { authRepository } from '@/lib/repositories/auth-repository';
 import { resolveOAuthAccount } from '@/lib/auth/oauth-account-resolver';
 import { buildHandoffBridgeResponse } from '@/app/api/auth/_shared/handoffBridgeResponse';
+import { desktopAuthErrorResponse } from '@/app/api/auth/_shared/desktopAuthErrorResponse';
 import {
   consumeAllInvitesForEmail,
   consumeAnyInviteIfPresent,
@@ -62,23 +63,6 @@ function signinRetryUrl(
   }
   if (state.inviteToken) url.searchParams.set('invite', state.inviteToken);
   return url;
-}
-
-/**
- * On desktop, send a failed return back to the app through its error deep link
- * (the way google/callback does), so the app stops waiting instead of leaving
- * the person on a browser page. 303 because Apple's callback is a POST. Returns
- * null for non-desktop platforms, so the caller falls back to its web redirect.
- */
-function desktopAuthErrorResponse(
-  platform: string,
-  shell: unknown,
-  errorCode: string = 'oauth_error',
-): NextResponse | null {
-  if (platform !== 'desktop') return null;
-  return NextResponse.redirect(`${desktopDeepLink(shell, 'auth-error')}?error=${errorCode}`, {
-    status: 303,
-  });
 }
 
 /**
