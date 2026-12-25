@@ -725,6 +725,28 @@ describe('dream follow-ups become morning check-ins (SLP-3.5)', () => {
 });
 
 describe('gatherDreamInputs', () => {
+  it('names a page deleted for good only to a drive admin and the person who made the change', async () => {
+    const [lead, user] = [await owner(), await owner()];
+    const drive = await factories.createDrive(lead.id);
+    await factories.createDriveMember(drive.id, user.id, { role: 'MEMBER', acceptedAt: new Date() });
+    const agent = await agentIn(drive.id);
+    for (const [userId, title] of [[lead.id, 'Lead page'], [user.id, 'Own page']]) {
+      await db.insert(activityLogs).values({
+        id: createId(), userId, operation: 'delete', resourceType: 'page', resourceId: createId(),
+        resourceTitle: title, driveId: drive.id, pageId: null, timestamp: new Date(Date.now() - HOUR),
+      });
+    }
+    const read = async (ownerId: string) => (await gatherDreamInputs({
+      agent: { id: agent.id, title: agent.title, driveId: drive.id, userScopedAccess: false, builtinOwnerId: null },
+      ownerId,
+      since: new Date(Date.now() - 24 * HOUR),
+      model: { provider: 'anthropic', modelId: 'anthropic/claude-sonnet-5' },
+    })).activityText;
+    expect(await read(user.id)).toContain('Own page');
+    expect(await read(user.id)).not.toContain('Lead page');
+    expect(await read(lead.id)).toContain('Lead page');
+  });
+
   it('reads only the owner\'s conversations with this agent, summary first', async () => {
     const user = await owner();
     const teammate = await owner();

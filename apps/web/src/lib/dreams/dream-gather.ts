@@ -31,10 +31,11 @@ import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
-import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
+import { canUserViewPage, isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
 import { orgIdsOfDrives } from '@pagespace/lib/permissions/org-derived-content';
 import { scopeReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { readMessageText } from '@/lib/ai/core/message-utils';
+import { purgedPageCondition } from '@/lib/activities/activity-access';
 import { dreamReadActor } from './dream-actor';
 import { DREAMS_FOLDER_TITLE } from './dream-journal-format';
 
@@ -182,6 +183,8 @@ async function dreamOutputPageIds(agent: DreamAgent): Promise<string[]> {
 async function gatherActivity(agent: DreamAgent, ownerId: string, driveIds: string[], since: Date): Promise<{ lines: string[]; driveIds: string[] }> {
   if (driveIds.length === 0) return { lines: [], driveIds: [] };
   const excluded = await dreamOutputPageIds(agent);
+  const actor = dreamReadActor(ownerId);
+  const pageStillKnown = await purgedPageCondition(ownerId, driveIds, (driveId) => isDriveOwnerOrAdmin(actor, driveId));
   const rows = await db
     .select({
       userId: activityLogs.userId,
@@ -197,6 +200,7 @@ async function gatherActivity(agent: DreamAgent, ownerId: string, driveIds: stri
     .where(and(
       inArray(activityLogs.driveId, driveIds),
       gt(activityLogs.timestamp, since),
+      pageStillKnown,
       ...(excluded.length > 0
         ? [or(isNull(activityLogs.pageId), notInArray(activityLogs.pageId, excluded))]
         : []),
@@ -205,7 +209,6 @@ async function gatherActivity(agent: DreamAgent, ownerId: string, driveIds: stri
     .limit(MAX_ACTIVITY);
 
   // The owner must be able to view each page a line names.
-  const actor = dreamReadActor(ownerId);
   const viewable = new Map<string, boolean>();
   for (const pageId of new Set(rows.flatMap((row) => (row.pageId ? [row.pageId] : [])))) {
     viewable.set(pageId, await canUserViewPage(actor, pageId));

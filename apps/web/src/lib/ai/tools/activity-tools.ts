@@ -1,3 +1,4 @@
+import { chatActivityCondition, purgedPageCondition, withoutDeletedChannelText } from '@/lib/activities/activity-access';
 import { tool } from 'ai';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db'
@@ -23,7 +24,7 @@ import {
 } from '@pagespace/lib/content/diff-generator';
 import { readPageContent } from '@pagespace/lib/services/page-content-store';
 import type { ToolExecutionContext } from '../core/types';
-import { filterDriveIdsByAppTokenScope, canActorViewPage, toolActor } from './actor-permissions';
+import { canActorAdministerDrive, filterDriveIdsByAppTokenScope, canActorViewPage, toolActor } from './actor-permissions';
 
 /**
  * Activity tools for AI agents
@@ -557,6 +558,10 @@ When summarizing multiple changes, group them thematically and describe the over
             )
           );
         }
+        const pageStillKnown = await purgedPageCondition(userId, targetDriveIds, (driveId) =>
+          canActorAdministerDrive(context as ToolExecutionContext, driveId));
+        if (pageStillKnown) conditions.push(pageStillKnown);
+        conditions.push(chatActivityCondition(userId, and(...conditions)));
 
         // Fetch a batch of activity rows starting strictly after `cursor` in
         // (timestamp desc, id desc) order. Keyset pagination (vs OFFSET) is
@@ -655,7 +660,7 @@ When summarizing multiple changes, group them thematically and describe the over
         // edge (GDPR #965) so the joined actor name/email are plaintext for every
         // downstream consumer (legacy plaintext passes through unchanged).
         const visibleActivities = await Promise.all(
-          collected.slice(0, limit).map(async (a) => ({
+          (await withoutDeletedChannelText(collected.slice(0, limit))).map(async (a) => ({
             ...a,
             user: a.user ? await decryptUserRow(a.user) : a.user,
           })),

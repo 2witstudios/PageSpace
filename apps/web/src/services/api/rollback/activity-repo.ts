@@ -10,21 +10,25 @@ import { resolvePersonalCapabilityTier } from '@pagespace/lib/billing/deployment
  * default contract that the four current callers still rely on; migrating those
  * callers to the explicit error is tracked as a follow-up task.
  */
-import { eq, and, desc, count } from '@pagespace/db/operators';
+import { eq, and, desc, count, isNotNull, type SQL } from '@pagespace/db/operators';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { orgEntitlementTier } from '@pagespace/lib/billing/spend-target';
 import { isOrgLapsedForDrive } from '@pagespace/lib/organizations/status';
+import { countActivities } from '@/lib/activities/count-activities';
 import { mapActivityRow, buildHistoryConditions } from './activity-mapping';
+import { isActivityEligibleForRollback } from '@pagespace/lib/permissions/rollback-permissions';
 import type { RollbackDeps } from './deps';
-import type { ActivityLogForRollback } from './types';
+import type { ActivityHistoryEntry, ActivityLogForRollback } from './types';
 
 /** Explicit success/failure for a repository read. */
 export type RepoResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 /** Optional filters for a version-history query. */
 export interface VersionHistoryOptions {
+  /** The rows the reader may see (activityAccess); part of the count as well as the page. */
+  access?: SQL;
   limit?: number;
   offset?: number;
   startDate?: Date;
@@ -36,7 +40,7 @@ export interface VersionHistoryOptions {
 }
 
 export interface VersionHistoryPage {
-  activities: ActivityLogForRollback[];
+  activities: ActivityHistoryEntry[];
   total: number;
 }
 
@@ -77,6 +81,52 @@ export async function loadActivityById(
   }
 }
 
+/** What a history list shows: never the snapshot or its reference, only whether there is one to restore. */
+const HISTORY_COLUMNS = {
+  id: activityLogs.id,
+  timestamp: activityLogs.timestamp,
+  userId: activityLogs.userId,
+  actorEmail: activityLogs.actorEmail,
+  actorDisplayName: activityLogs.actorDisplayName,
+  operation: activityLogs.operation,
+  resourceType: activityLogs.resourceType,
+  resourceId: activityLogs.resourceId,
+  resourceTitle: activityLogs.resourceTitle,
+  driveId: activityLogs.driveId,
+  pageId: activityLogs.pageId,
+  isAiGenerated: activityLogs.isAiGenerated,
+  aiProvider: activityLogs.aiProvider,
+  aiModel: activityLogs.aiModel,
+  updatedFields: activityLogs.updatedFields,
+  previousValues: activityLogs.previousValues,
+  newValues: activityLogs.newValues,
+  changeGroupId: activityLogs.changeGroupId,
+  changeGroupType: activityLogs.changeGroupType,
+  rollbackFromActivityId: activityLogs.rollbackFromActivityId,
+  rollbackSourceOperation: activityLogs.rollbackSourceOperation,
+  rollbackSourceTimestamp: activityLogs.rollbackSourceTimestamp,
+  rollbackSourceTitle: activityLogs.rollbackSourceTitle,
+  hasSnapshot: isNotNull(activityLogs.contentSnapshot),
+};
+
+type HistoryRow = Pick<typeof activityLogs.$inferSelect, Exclude<keyof typeof HISTORY_COLUMNS, 'hasSnapshot'>> & { hasSnapshot: unknown };
+
+function toHistoryEntry({ hasSnapshot, ...row }: HistoryRow): ActivityHistoryEntry {
+  return {
+    ...row,
+    resourceType: row.resourceType as ActivityHistoryEntry['resourceType'],
+    rollbackSourceOperation: row.rollbackSourceOperation as ActivityHistoryEntry['rollbackSourceOperation'],
+    updatedFields: row.updatedFields ?? null,
+    previousValues: row.previousValues ?? null,
+    newValues: row.newValues ?? null,
+    canRollback: isActivityEligibleForRollback({
+      operation: row.operation,
+      previousValues: row.previousValues ?? null,
+      contentSnapshot: hasSnapshot ? '' : null,
+    }),
+  };
+}
+
 async function loadVersionHistory(
   deps: RollbackDeps,
   scope: 'page' | 'drive',
@@ -84,7 +134,7 @@ async function loadVersionHistory(
   userId: string,
   options: VersionHistoryOptions
 ): Promise<RepoResult<VersionHistoryPage>> {
-  const { limit = 50, offset = 0, startDate, endDate, actorId, operation, includeAiOnly, resourceType } = options;
+  const { access, limit = 50, offset = 0, startDate, endDate, actorId, operation, includeAiOnly, resourceType } = options;
 
   deps.logger.debug('[History:Fetch] Fetching version history', {
     scope,
@@ -102,25 +152,26 @@ async function loadVersionHistory(
       ? buildHistoryConditions(base, { startDate, endDate, actorId, operation, includeAiOnly })
       : buildHistoryConditions(base, { startDate, endDate, actorId, operation, resourceType });
 
-    const [activities, countResult] = await Promise.all([
+    if (access) conditions.push(access);
+
+    const [activities, total] = await Promise.all([
       deps.db
-        .select()
+        .select(HISTORY_COLUMNS)
         .from(activityLogs)
         .where(and(...conditions))
         .orderBy(desc(activityLogs.timestamp))
         .limit(limit)
         .offset(offset),
-      deps.db
-        .select({ value: count() })
-        .from(activityLogs)
-        .where(and(...conditions)),
+      access
+        ? countActivities(and(...conditions))
+        : deps.db.select({ value: count() }).from(activityLogs).where(and(...conditions)).then((rows) => rows[0]?.value ?? 0),
     ]);
 
     return {
       ok: true,
       value: {
-        activities: activities.map(mapActivityRow),
-        total: countResult[0]?.value ?? 0,
+        activities: activities.map(toHistoryEntry),
+        total,
       },
     };
   } catch (error) {

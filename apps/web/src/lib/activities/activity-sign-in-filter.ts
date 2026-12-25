@@ -1,4 +1,3 @@
-import { db } from '@pagespace/db/db';
 import { and, isNull, notInArray, or, type SQL } from '@pagespace/db/operators';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
@@ -9,12 +8,13 @@ import { refusedDerivedPages } from '@pagespace/lib/permissions/org-derived-cont
  * SEC-2/3 (D-OW-45, D-OW-62) for activity rows: the extra condition that leaves out every row the actor's credential may
  * not read — rows on an org drive whose sign-in policy refuses it, and rows on a page restating org-derived content (a
  * memory page) a contributing org withholds from it. The same per-page decision the activity AI tool makes
- * (canActorViewPage), taken once over the rows `scope` selects so it can sit in the SQL and keep pagination and counts
- * exact. Shared by GET /api/activities and /api/activities/export. Undefined when nothing is left out.
+ * (canActorViewPage), taken once over the drives and pages the rows name (`sources`) so it can sit in the SQL and keep pagination and counts
+ * exact. Part of activityAccess. Undefined when nothing is left out.
  */
-export async function activitySignInCondition(actor: AccessActor, scope: SQL | undefined): Promise<SQL | undefined> {
-  const sources = await db.selectDistinct({ driveId: activityLogs.driveId, pageId: activityLogs.pageId }).from(activityLogs).where(scope);
-
+export async function activitySignInCondition(
+  actor: AccessActor,
+  sources: { driveId: string | null; pageId: string | null }[],
+): Promise<SQL | undefined> {
   const driveIds = [...new Set(sources.flatMap((s) => (s.driveId ? [s.driveId] : [])))];
   const allowedDrives = await filterDrivesForActor(actor, driveIds);
   const refusedDrives = driveIds.filter((id) => !allowedDrives.has(id));

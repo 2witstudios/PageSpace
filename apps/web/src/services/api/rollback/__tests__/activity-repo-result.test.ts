@@ -53,18 +53,13 @@ describe('loadActivityById (explicit Result)', () => {
 
 describe('loadPageVersionHistory (explicit Result)', () => {
   it('distinguishes an empty history (ok) from a failing database (error)', async () => {
-    const emptyDb = {
-      select: () => ({ from: () => ({ where: () => ({ orderBy: () => ({ limit: () => ({ offset: () => Promise.resolve([]) }) }) }) }) }),
-    };
-    // count query path also resolves from the same chain shape
     const emptyDbWithCount = {
-      select: (arg?: unknown) => arg
+      select: (columns: object) => 'value' in columns
         ? ({ from: () => ({ where: () => Promise.resolve([{ value: 0 }]) }) })
         : ({ from: () => ({ where: () => ({ orderBy: () => ({ limit: () => ({ offset: () => Promise.resolve([]) }) }) }) }) }),
     };
     const okResult = await loadPageVersionHistory(depsWith(emptyDbWithCount), 'page_1', 'u');
     const errResult = await loadPageVersionHistory(depsWith(throwingDb), 'page_1', 'u');
-    void emptyDb;
     assert({
       given: 'an empty history vs a failing database',
       should: 'return ok (empty) vs error, never conflating them',

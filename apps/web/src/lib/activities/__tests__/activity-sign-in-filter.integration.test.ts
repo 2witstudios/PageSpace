@@ -62,7 +62,7 @@ async function world() {
   return { user, home };
 }
 
-type Listed = { activities: Array<{ contentSnapshot: string | null }>; pagination: { total: number } };
+type Listed = { activities: Array<{ resourceTitle: string | null }>; pagination: { total: number } };
 
 async function list(token: string, query: string): Promise<Listed> {
   const res = await listActivities(new Request(`https://app.test/api/activities?${query}`, { headers: { authorization: `Bearer ${token}` } }));
@@ -76,7 +76,7 @@ async function exportCsv(token: string, query: string): Promise<string> {
   return await res.text();
 }
 
-const snapshots = (listed: Listed) => listed.activities.map((a) => a.contentSnapshot).sort();
+const titles = (listed: Listed) => listed.activities.map((a) => a.resourceTitle).sort();
 
 beforeAll(() => {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for this integration suite');
@@ -95,11 +95,11 @@ describe('the activity feed and export under org sign-in policy', () => {
     const weak = await session(user.id, 'single_factor');
 
     const mine = await list(weak, 'context=user');
-    expect(snapshots(mine)).toEqual(['PERSONAL-SNAPSHOT']);
+    expect(titles(mine)).toEqual(['PERSONAL-TITLE']);
     expect(mine.pagination.total).toBe(1);
 
     const homeDrive = await list(weak, `context=drive&driveId=${home.id}`);
-    expect(snapshots(homeDrive)).toEqual(['PERSONAL-SNAPSHOT']);
+    expect(titles(homeDrive)).toEqual(['PERSONAL-TITLE']);
     expect(homeDrive.pagination.total).toBe(1);
 
     const csv = await exportCsv(weak, 'context=user');
@@ -112,8 +112,8 @@ describe('the activity feed and export under org sign-in policy', () => {
     const { user, home } = await world();
     const strong = await session(user.id, 'user_verified_passkey');
 
-    expect(snapshots(await list(strong, 'context=user'))).toEqual(['MEMORY-SNAPSHOT', 'ORG-SNAPSHOT', 'PERSONAL-SNAPSHOT']);
-    expect(snapshots(await list(strong, `context=drive&driveId=${home.id}`))).toEqual(['MEMORY-SNAPSHOT', 'PERSONAL-SNAPSHOT']);
+    expect(titles(await list(strong, 'context=user'))).toEqual(['MEMORY-TITLE', 'ORG-TITLE', 'PERSONAL-TITLE']);
+    expect(titles(await list(strong, `context=drive&driveId=${home.id}`))).toEqual(['MEMORY-TITLE', 'PERSONAL-TITLE']);
     const csv = await exportCsv(strong, 'context=user');
     for (const title of ['ORG-TITLE', 'MEMORY-TITLE', 'PERSONAL-TITLE']) expect(csv).toContain(title);
   });
