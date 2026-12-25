@@ -43,6 +43,8 @@ vi.mock('@pagespace/lib/repositories/conversation-cleanup', () => ({
 // has its own live-DB coverage in
 // `packages/lib/src/agents/__tests__/grant-imago-agents.integration.test.ts`.
 // Covered in lib/canvas/__tests__/remove-published-files.integration.test.ts.
+// Covered on real Postgres in lib/canvas/__tests__/remove-published-files.integration.test.ts.
+vi.mock('@pagespace/lib/repositories/still-published', () => ({ lockUnpublishedDrives: vi.fn(), DriveStillPublishedError: class extends Error {} }));
 vi.mock('@/lib/drives/drive-trash-sites', () => ({ purgeDriveSites: vi.fn() }));
 vi.mock('@pagespace/lib/services/drive-service', () => ({
   transferDriveOwnership: vi.fn(),

@@ -32,6 +32,7 @@ vi.mock('@/lib/canvas/published-storage', () => ({
   isPublishConfigured: mocks.isPublishConfigured,
   deletePublishedArtifact: vi.fn(),
 }));
+vi.mock('@/lib/canvas/site-lock', () => ({ withSiteLock: (_driveId: string, fn: (signal: AbortSignal) => unknown) => fn(new AbortController().signal) }));
 vi.mock('@/lib/canvas/unpublish-page', () => ({ unpublishPage: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { api: { error: mocks.logError } } }));
 

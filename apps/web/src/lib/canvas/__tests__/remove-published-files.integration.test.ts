@@ -21,6 +21,7 @@ import { organizations } from '@pagespace/db/schema/organizations';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 
 const bucket = vi.hoisted(() => ({ objects: new Map<string, string>(), failDelete: null as null | ((key: string) => boolean), configured: true }));
+const afterClearing = vi.hoisted(() => ({ run: null as null | (() => Promise<void>) }));
 const session = vi.hoisted(() => ({ userId: '' }));
 
 vi.mock('@/lib/canvas/published-storage', () => {
@@ -88,6 +89,11 @@ vi.mock('@/lib/canvas/retry-trashed', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/canvas/retry-trashed')>();
   return { retryTrashedPublished: () => original.retryTrashedPublished(new Date('2100-01-01T00:00:00Z')) };
 });
+// Something that happens between clearing a drive's site and deleting the drive.
+vi.mock('@/lib/drives/drive-trash-sites', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/drives/drive-trash-sites')>();
+  return { ...original, purgeDriveSites: async (driveId: string) => { await original.purgeDriveSites(driveId); await afterClearing.run?.(); } };
+});
 vi.mock('@/lib/erasure/enqueue', () => ({ enqueueAccountErasure: async () => 'job-1' }));
 vi.mock('@pagespace/lib/services/page-content-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/services/page-content-store')>()),
@@ -104,6 +110,7 @@ vi.mock('@/lib/drives/drive-avatar-storage', () => ({ mintDriveAvatarToken: asyn
 import '@/lib/auth';
 import { DELETE as deletePage } from '@/app/api/trash/[pageId]/route';
 import { GET as purgeTrash } from '@/app/api/cron/purge-trashed-pages/route';
+import { DELETE as deleteTrashedDrive } from '@/app/api/trash/drives/[driveId]/route';
 import { POST as handleDrive } from '@/app/api/account/handle-drive/route';
 import { POST as removeDriveFiles } from '@/app/api/internal/published-files/drive/route';
 import { GET as visibilityJob } from '@/app/api/cron/reconcile-published-visibility/route';
@@ -111,6 +118,7 @@ import { lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
 import { clearSitesForErasure } from '@/lib/erasure/clear-sites';
 import { publishCanvasPage, regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
 import { removePublishedFiles } from '@/lib/canvas/remove-published-files';
+import { withSiteLock } from '@/lib/canvas/site-lock';
 import { unpublishPage } from '@/lib/canvas/unpublish-page';
 import { listExpiredTrashedPageIds, purgeExpiredTrashedPages } from '@/services/api/page-permanent-delete';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -151,6 +159,7 @@ beforeEach(async () => {
   bucket.objects.clear();
   bucket.failDelete = null;
   bucket.configured = true;
+  afterClearing.run = null;
   const owner = (await factories.createUser()).id;
   created.userIds.push(owner);
   session.userId = owner;
@@ -445,6 +454,35 @@ describe('deleting a drive', () => {
     await purgeDriveSites(w.drive);
     expect(files('moved')).toEqual([]);
     expect(files('kept')).toHaveLength(1);
+  });
+
+  it('clears the site in turn with a publish that is running', async () => {
+    let clearing: Promise<void> | undefined;
+    await withSiteLock(w.drive, async () => {
+      clearing = purgeDriveSites(w.drive);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(files('other')).toHaveLength(2);
+    });
+    await clearing;
+    expect(files('other')).toEqual([]);
+  });
+
+  it.each([
+    ['when an account is being closed', () => deleteDrive()],
+    ['from the trash', async () => {
+      await db.update(drives).set({ isTrashed: true, trashedAt: new Date() }).where(eq(drives.id, w.drive));
+      return deleteTrashedDrive(new Request('http://localhost/api/trash/drives', { method: 'DELETE' }), { params: Promise.resolve({ driveId: w.drive }) });
+    }],
+  ])('keeps the drive when a page is published after the site was cleared, %s', async (_name, remove) => {
+    afterClearing.run = () => publish(w.other, w.drive, w.site, 'other');
+    expect((await remove()).status).toBe(409);
+    expect(await pageRow(w.other)).toBeDefined();
+    expect(files('other')).toHaveLength(1);
+
+    afterClearing.run = null;
+    expect((await remove()).status).toBe(200);
+    expect(files('other')).toEqual([]);
+    expect(await db.select().from(drives).where(eq(drives.id, w.drive))).toEqual([]);
   });
 });
 
