@@ -16,6 +16,7 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { securityAuditLog } from '@pagespace/db/schema/security-audit';
 import { files } from '@pagespace/db/schema/storage';
+import { taskItems } from '@pagespace/db/schema/tasks';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -38,6 +39,7 @@ import { POST as handleDrive } from '@/app/api/account/handle-drive/route';
 import { POST as rollback } from '../rollback/route';
 import { GET as pointPreview, POST as rollbackToPoint } from '../rollback-to-point/route';
 import { GET as activityDetail } from '../route';
+import { PLACEMENT_REFUSED } from '@/services/api/page-placement';
 import { executeAiUndo } from '@/services/api/ai-undo-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -834,7 +836,7 @@ describe('undo and redo keep the rules of the direct routes', () => {
       for (const who of [editor, owner]) await expectBlocked(who, id, 'page', 'A move to another drive cannot be undone. Move the page back instead.');
     }
     const intoFolder = await change({ operation: 'move', updatedFields: ['parentId'], previousValues: { parentId: folder.id }, newValues: { parentId: null } });
-    await expectBlocked(owner, intoFolder, 'page', 'The folder this page was in is no longer in this drive. Move the page instead.');
+    await expectBlocked(owner, intoFolder, 'page', PLACEMENT_REFUSED);
     const here = await factories.createPage(driveId, { type: 'FOLDER' });
     await expectApplied(owner, await change({ operation: 'move', updatedFields: ['parentId'], previousValues: { parentId: here.id }, newValues: { parentId: null } }), 'page');
     expect(await pageNow(pageId)).toMatchObject({ driveId, parentId: here.id });
@@ -842,6 +844,38 @@ describe('undo and redo keep the rules of the direct routes', () => {
 
   const move = (id: string, from: string | null, to: string | null, seconds: number): Row => ({
     operation: 'move', pageId: id, resourceId: id, updatedFields: ['parentId'], previousValues: { parentId: from }, newValues: { parentId: to }, timestamp: new Date(Date.now() - seconds * 1000),
+  });
+
+  it('should put a page only where the person may put one directly', async () => {
+    const folder = await factories.createPage(driveId, { type: 'FOLDER', isPrivate: true });
+    await db.update(pages).set({ parentId: folder.id }).where(eq(pages.id, pageId));
+    for (const [, row] of undoAndRedo('move', 'move', {})) {
+      await db.update(pages).set({ parentId: null }).where(eq(pages.id, pageId));
+      await db.delete(pagePermissions).where(eq(pagePermissions.pageId, folder.id));
+      const intoFolder = await change({ ...move(pageId, folder.id, null, 2), ...row });
+      await expectBlocked(editor, intoFolder, 'page', PLACEMENT_REFUSED);
+      await factories.createPagePermission(folder.id, editor.id, { canEdit: true });
+      await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, folder.id));
+      await expectBlocked(editor, intoFolder, 'page', PLACEMENT_REFUSED);
+      await db.update(pages).set({ isTrashed: false }).where(eq(pages.id, folder.id));
+      await expectApplied(editor, intoFolder, 'page');
+      expect((await pageNow(pageId)).parentId).toBe(folder.id);
+
+      const toRoot = await change({ ...move(pageId, null, folder.id, 1), ...row });
+      await db.delete(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, editor.id)));
+      await expectBlocked(editor, toRoot, 'page', PLACEMENT_REFUSED);
+      await factories.createDriveMember(driveId, editor.id, { role: 'MEMBER', acceptedAt: new Date() });
+      await expectApplied(owner, toRoot, 'page');
+      expect((await pageNow(pageId)).parentId).toBeNull();
+    }
+  });
+
+  it('should put a page back into a folder that the same rollback takes out of the trash', async () => {
+    const folder = await factories.createPage(driveId, { type: 'FOLDER', isTrashed: true, trashedAt: new Date() });
+    const first = await change(move(pageId, folder.id, null, 5));
+    await change({ operation: 'trash', pageId: folder.id, resourceId: folder.id, updatedFields: ['isTrashed'], previousValues: { isTrashed: false }, newValues: { isTrashed: true }, timestamp: new Date(Date.now() - 2000) });
+    expect((await runToPoint(owner, first, 'drive')).body).toMatchObject({ success: true });
+    expect((await pageNow(pageId)).parentId).toBe(folder.id);
   });
 
   it('should not put a page below itself, and should undo both moves together', async () => {
@@ -888,6 +922,19 @@ describe('undo and redo keep the rules of the direct routes', () => {
         expect((await pageNow(moved.id)).parentId).toBe(folder.id);
         expect(await pageNow(elsewhere.id)).toMatchObject({ driveId: other.id, parentId: null });
       }
+    },
+  );
+
+  it.each(undoAndRedo('trash', 'create', { updatedFields: ['isTrashed'], previousValues: { isTrashed: false }, newValues: { isTrashed: true } }))(
+    '%s of a trash should give a task list that comes back under a task list its task row',
+    async (_kind, row) => {
+      const list = await factories.createPage(driveId, { type: 'TASK_LIST', isTrashed: true, trashedAt: new Date() });
+      const task = await factories.createPage(driveId, { type: 'TASK_LIST', originalParentId: list.id });
+      const note = await factories.createPage(driveId, { originalParentId: list.id });
+      await expectApplied(owner, await change({ ...row, pageId: list.id, resourceId: list.id }), 'drive');
+      expect([(await pageNow(task.id)).parentId, (await pageNow(note.id)).parentId]).toEqual([list.id, list.id]);
+      const rows = await db.select({ pageId: taskItems.pageId }).from(taskItems).where(inArray(taskItems.pageId, [task.id, note.id]));
+      expect(rows).toEqual([{ pageId: task.id }]);
     },
   );
 

@@ -92,7 +92,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
     return NextResponse.json({ message: `Page restored successfully.${leftInTrashText(leftInTrash)}`, leftInTrash });
   } catch (error) {
     loggers.api.error('Error restoring page:', error as Error);
-    const errorMessage = error instanceof Error ? error.message : 'Failed to restore page';
-    return NextResponse.json({ error: errorMessage }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to restore page' }, { status: 500 });
   }
 }

@@ -5,6 +5,7 @@
  * a connection, first come first served, and are told to try again when the wait gets too long.
  */
 import { NextResponse } from 'next/server';
+import { pgErrorCode } from '@pagespace/lib/organizations/repository';
 
 export class RollbackBusyError extends Error {
   constructor() {
@@ -12,34 +13,42 @@ export class RollbackBusyError extends Error {
   }
 }
 
-export function createSlots(limit: number, maxWaitMs: number): <T>(run: () => Promise<T>) => Promise<T> {
-  let running = 0;
-  const waiting = new Set<() => void>();
-  const takeTurn = () => new Promise<void>((resolve, reject) => {
-    const start = () => {
-      clearTimeout(timer);
-      resolve();
-    };
+/** A run, once it is this person's turn. */
+type WithSlot = <T>(personId: string, run: () => Promise<T>) => Promise<T>;
+
+/** At most `limit` runs at once, and per person one running and one waiting; a person's third is refused at once. */
+export function createSlots(limit: number, maxWaitMs: number): WithSlot {
+  const running = new Set<string>();
+  /** In order of arrival. */
+  const waiting = new Map<string, () => void>();
+  const startWaiting = () => {
+    for (const [personId, start] of waiting) {
+      if (running.size >= limit) return;
+      if (running.has(personId)) continue;
+      waiting.delete(personId);
+      running.add(personId);
+      start();
+    }
+  };
+  const takeTurn = (personId: string) => new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
-      waiting.delete(start);
+      waiting.delete(personId);
       reject(new RollbackBusyError());
     }, maxWaitMs);
-    waiting.add(start);
+    waiting.set(personId, () => {
+      clearTimeout(timer);
+      resolve();
+    });
   });
-  return async (run) => {
-    // A finishing run hands its slot on, so `running` changes only when nobody waits.
-    if (running < limit) running += 1;
-    else await takeTurn();
+  return async (personId, run) => {
+    if (running.size < limit && !running.has(personId)) running.add(personId);
+    else if (waiting.has(personId)) throw new RollbackBusyError();
+    else await takeTurn(personId);
     try {
       return await run();
     } finally {
-      const [next] = waiting;
-      if (next) {
-        waiting.delete(next);
-        next();
-      } else {
-        running -= 1;
-      }
+      running.delete(personId);
+      startWaiting();
     }
   };
 }
@@ -54,8 +63,14 @@ const MAX_WAIT_MS = 10_000;
  */
 export const withRollbackSlot = createSlots(Math.max(1, Math.floor(poolSize / 3)), MAX_WAIT_MS);
 
-/** The answer to a RollbackBusyError, or null for any other error. */
+const DEADLOCK_DETECTED = '40P01';
+
+/** Nothing was written and trying again helps: no turn came in time, or Postgres ended the rollback to break a deadlock. */
+export const isRollbackBusy = (error: unknown): boolean => error instanceof RollbackBusyError || pgErrorCode(error) === DEADLOCK_DETECTED;
+
+/** The answer when isRollbackBusy, or null for any other error. */
 export function rollbackBusyResponse(error: unknown): NextResponse | null {
-  if (!(error instanceof RollbackBusyError)) return null;
-  return NextResponse.json({ error: error.message, message: error.message }, { status: 503, headers: { 'Retry-After': '5' } });
+  if (!isRollbackBusy(error)) return null;
+  const { message } = new RollbackBusyError();
+  return NextResponse.json({ error: message, message }, { status: 503, headers: { 'Retry-After': '5' } });
 }

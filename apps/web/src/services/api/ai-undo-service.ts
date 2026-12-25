@@ -8,7 +8,7 @@
  */
 
 import { db } from '@pagespace/db/db'
-import { RollbackBusyError, withRollbackSlot } from '@/services/api/rollback-slots';
+import { isRollbackBusy, withRollbackSlot } from '@/services/api/rollback-slots';
 import { shownRollbackError } from '@/services/api/rollback/shown-error';
 import { eq, and, gte, lt, ne, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring'
@@ -518,7 +518,7 @@ export async function executeAiUndo(
     const deferredTriggers: Array<() => void> = [];
     let bumpedConversation: BumpedConversationRow | null = null;
 
-    await withRollbackSlot(() => db.transaction(async (tx) => {
+    await withRollbackSlot(userId, () => db.transaction(async (tx) => {
       // Take the conversation row lock FIRST, before any rollback touches a
       // table. `softDeleteUndoRange` below needs it (it recomputes
       // `lastMessageAt` from the surviving messages and must not race a
@@ -675,7 +675,7 @@ export async function executeAiUndo(
       bumpedConversation,
     };
   } catch (error) {
-    if (error instanceof RollbackBusyError) throw error;
+    if (isRollbackBusy(error)) throw error;
     loggers.api.error('[AiUndoService] Error executing undo', {
       messageId,
       mode,

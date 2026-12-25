@@ -1,6 +1,6 @@
 /**
  * Security audit tests for /api/activities/[activityId]/rollback-to-point
- * Verifies auditRequest is called for POST (write, rollback_to_point).
+ * Verifies auditRequest is called for POST (write, rollback_to_point), and that a failing preview answers in plain words.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
@@ -33,6 +33,7 @@ vi.mock('@/lib/logging/mask', () => ({
   maskIdentifier: vi.fn((id: string) => id),
 }));
 
+vi.mock('@/services/api/rollback/close-lost-access', () => ({ closeLostAccess: vi.fn() }));
 vi.mock('@/lib/websocket', () => ({
   broadcastPageEvent: vi.fn(),
   createPageEventPayload: vi.fn(),
@@ -44,7 +45,8 @@ vi.mock('@pagespace/lib/services/drive-member-service', () => ({
   getDriveRecipientUserIds: vi.fn().mockResolvedValue([]),
 }));
 
-import { POST } from '../route';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { GET, POST } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
@@ -87,5 +89,15 @@ describe('POST /api/activities/[activityId]/rollback-to-point audit', () => {
       expect.any(Request),
       expect.objectContaining({ eventType: 'data.write', userId: mockUserId, resourceType: 'activity', resourceId: mockActivityId, details: { action: 'rollback_to_point' } })
     );
+  });
+});
+
+describe('GET /api/activities/[activityId]/rollback-to-point', () => {
+  it('given a preview that ends in a database error, should answer in plain words', async () => {
+    mockAuth();
+    mockPreviewRollbackToPoint.mockRejectedValue(new DrizzleQueryError('select "title" from "pages" where "id" = $1', ['page-1'], new Error('Connection terminated unexpectedly')));
+    const response = await GET(new Request('http://localhost/api/activities/activity-1/rollback-to-point'), { params: Promise.resolve({ activityId: mockActivityId }) });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Something went wrong and nothing was changed. Try again in a moment.' });
   });
 });
