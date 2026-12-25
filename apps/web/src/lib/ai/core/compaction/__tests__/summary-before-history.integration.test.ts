@@ -46,6 +46,7 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives } from '@pagespace/db/schema/core';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateToken } from '@pagespace/lib/auth/token-utils';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -81,7 +82,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!userId) return;
-  await db.delete(drives).where(eq(drives.ownerId, userId));
+  await deleteDrives(eq(drives.ownerId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
 

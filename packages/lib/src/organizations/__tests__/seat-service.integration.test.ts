@@ -13,6 +13,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray, sql } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveAgentMembers, driveMembers, mcpTokenDrives } from '@pagespace/db/schema/members';
@@ -146,7 +147,7 @@ async function teardownAll(): Promise<void> {
       await db.delete(driveAgentMembers).where(inArray(driveAgentMembers.driveId, driveIds));
       await db.delete(driveMembers).where(inArray(driveMembers.driveId, driveIds));
       await db.delete(pages).where(inArray(pages.driveId, driveIds));
-      await db.delete(drives).where(inArray(drives.id, driveIds));
+      await deleteDrives(inArray(drives.id, driveIds));
     }
     await db.delete(wallets).where(inArray(wallets.parentWalletId, db.select({ id: wallets.id }).from(wallets).where(inArray(wallets.orgId, orgIds))));
     await db.delete(creditLedger).where(inArray(creditLedger.walletId, db.select({ id: wallets.id }).from(wallets).where(inArray(wallets.orgId, orgIds))));

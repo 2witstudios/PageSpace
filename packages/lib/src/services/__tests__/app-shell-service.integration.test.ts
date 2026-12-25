@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db, pool } from '@pagespace/db/db';
 import { users } from '@pagespace/db/schema/auth';
 import { channelMessages } from '@pagespace/db/schema/chat';
@@ -33,7 +34,7 @@ describe('loadAppShell (integration)', () => {
     await db.delete(pagePermissions);
     await db.delete(pages);
     await db.delete(driveMembers);
-    await db.delete(drives);
+    await deleteDrives(undefined);
     await db.delete(users);
   });
 

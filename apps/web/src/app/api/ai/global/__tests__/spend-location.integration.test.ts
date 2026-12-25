@@ -66,6 +66,7 @@ import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { PERSONAL_ROOT_NOT_YET_CREATED } from '@pagespace/lib/billing/spend-target';
@@ -139,7 +140,7 @@ afterAll(async () => {
   await db.delete(aiUsageLogs).where(inArray(aiUsageLogs.userId, everyone()));
   await db.delete(wallets).where(eq(wallets.parentWalletId, friendWalletId));
   await db.delete(wallets).where(inArray(wallets.userId, everyone()));
-  await db.delete(drives).where(inArray(drives.ownerId, everyone()));
+  await deleteDrives(inArray(drives.ownerId, everyone()));
   await db.delete(users).where(inArray(users.id, everyone()));
 });
 

@@ -12,6 +12,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '../test/factories';
+import { deleteDrives } from '../test/cleanup';
 import { db } from '../db';
 import { users } from '../schema/auth';
 import { drives } from '../schema/core';
@@ -66,7 +67,7 @@ describe('organizations schema (real Postgres)', () => {
 
   afterEach(async () => {
     const driveIds = createdDrives.splice(0);
-    if (driveIds.length) await db.delete(drives).where(inArray(drives.id, driveIds)).catch(() => {});
+    if (driveIds.length) await deleteDrives(inArray(drives.id, driveIds)).catch(() => {});
     const orgIds = createdOrgs.splice(0);
     if (orgIds.length) await db.delete(organizations).where(inArray(organizations.id, orgIds)).catch(() => {});
     const userIds = createdUsers.splice(0);

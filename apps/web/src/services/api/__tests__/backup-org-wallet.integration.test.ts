@@ -33,6 +33,7 @@ import { wallets, walletFundingLegs } from '@pagespace/db/schema/wallets';
 import { driveBackups } from '@pagespace/db/schema/versioning';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 // The move of pages logs activity fire-and-forget; not what these tests assert.
 vi.mock('@pagespace/lib/monitoring/activity-logger', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/monitoring/activity-logger')>()),
@@ -220,7 +221,7 @@ async function restoreBackup(backupId: string) {
 }
 
 async function cleanup() {
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds));
   if (created.orgIds.length) {
     // The subscription RESTRICTs the org delete (billing must end first).
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, created.orgIds));

@@ -4,6 +4,7 @@ import { RequestCookies } from 'next/dist/server/web/spec-extension/cookies';
 import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import { getURLFromRedirectError } from 'next/dist/client/components/redirect';
 import { db, pool } from '@pagespace/db/db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { and, eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
@@ -92,7 +93,7 @@ describe('/d', () => {
 
   afterEach(async () => {
     await db.delete(sessions).where(eq(sessions.userId, userId));
-    await db.delete(drives).where(eq(drives.ownerId, userId));
+    await deleteDrives(eq(drives.ownerId, userId));
     await db.delete(users).where(eq(users.id, userId));
   });
 
@@ -127,7 +128,7 @@ describe('/d', () => {
         expected: [true, false, [userId]],
       });
     } finally {
-      await db.delete(drives).where(eq(drives.ownerId, otherId));
+      await deleteDrives(eq(drives.ownerId, otherId));
       await db.delete(users).where(eq(users.id, otherId));
     }
   });

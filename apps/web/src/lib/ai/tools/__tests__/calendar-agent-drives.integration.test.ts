@@ -12,6 +12,7 @@ import { driveAgentMembers, pagePermissions } from '@pagespace/db/schema/members
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { automationActor, credentialActor, HELD_DRIVES, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
@@ -30,7 +31,7 @@ let w: { host: string; person: string; guest: string; own: string; other: string
 
 beforeAll(ensureTestDb);
 afterAll(async () => {
-  if (seeded.drives.length) await db.delete(drives).where(inArray(drives.id, seeded.drives));
+  if (seeded.drives.length) await deleteDrives(inArray(drives.id, seeded.drives));
   if (seeded.orgs.length) {
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, seeded.orgs));
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, seeded.orgs));

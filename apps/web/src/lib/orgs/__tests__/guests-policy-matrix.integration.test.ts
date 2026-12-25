@@ -30,6 +30,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
@@ -151,7 +152,7 @@ beforeEach(async () => {
 
 const deleteCreated = async (): Promise<void> => {
   // Accounts the sign-up route created are found by the addresses the tests used.
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds));
   if (created.orgIds.length) {
     await db.delete(orgGuestHolds).where(inArray(orgGuestHolds.orgId, created.orgIds));
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, created.orgIds));
@@ -159,7 +160,7 @@ const deleteCreated = async (): Promise<void> => {
     await db.delete(organizations).where(inArray(organizations.id, created.orgIds));
   }
   if (created.userIds.length) {
-    await db.delete(drives).where(inArray(drives.ownerId, created.userIds));
+    await deleteDrives(inArray(drives.ownerId, created.userIds));
     await db.delete(users).where(inArray(users.id, created.userIds));
   }
 };

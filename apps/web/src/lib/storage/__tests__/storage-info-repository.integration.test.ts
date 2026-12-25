@@ -21,6 +21,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { files } from '@pagespace/db/schema/storage';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { calculateActualStorageUsage } from '@pagespace/lib/services/storage-limits';
 import { findUserFileRows } from '../storage-info-repository';
 
@@ -55,7 +56,7 @@ async function seedFile(driveId: string | null, sizeBytes: number, createdBy: st
 async function cleanup() {
   await db.delete(files).where(inArray(files.createdBy, [lena, marcus]));
   const owned = await db.select({ id: drives.id }).from(drives).where(inArray(drives.ownerId, [lena, marcus]));
-  if (owned.length > 0) await db.delete(drives).where(inArray(drives.id, owned.map((d) => d.id)));
+  if (owned.length > 0) await deleteDrives(inArray(drives.id, owned.map((d) => d.id)));
   await db.delete(organizations).where(eq(organizations.id, northwind));
   await db.delete(users).where(inArray(users.id, [lena, marcus]));
 }

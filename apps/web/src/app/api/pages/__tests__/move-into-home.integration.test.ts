@@ -11,6 +11,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
@@ -134,7 +135,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   if (!dbAvailable) return;
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds.splice(0)));
   if (created.orgIds.length) {
     const orgIds = created.orgIds.splice(0);
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, orgIds));

@@ -85,6 +85,7 @@ import {
   integrationToolGrants,
 } from '@pagespace/db/schema/integrations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
@@ -315,7 +316,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (seededUserIds.length > 0) {
-    await db.delete(drives).where(inArray(drives.ownerId, seededUserIds));
+    await deleteDrives(inArray(drives.ownerId, seededUserIds));
     await db.delete(users).where(inArray(users.id, seededUserIds));
   }
   if (seededProviderIds.length > 0) {

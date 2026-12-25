@@ -12,6 +12,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
@@ -154,7 +155,7 @@ beforeEach(async () => {
   caller.auth = { tokenType: 'session', userId: owner, sessionId: createId(), role: 'user', tokenVersion: 0, adminRoleVersion: 0 } satisfies AuthResult;
 });
 afterEach(async () => {
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds.splice(0)));
 });
 afterAll(async () => {
   if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds));

@@ -19,6 +19,7 @@ import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { leaveOrganization, reassignLedOrgDrives, LeaveOrganizationRefusedError } from '../leave';
 import { accountRepository } from '../../repositories/account-repository';
 import { getUserDriveAccess } from '../../permissions/permissions';
@@ -112,7 +113,7 @@ describe('leave and delete cascades (Postgres)', () => {
       if (!dbAvailable) return;
       // drives.orgId and organizations.ownerId both RESTRICT: drives, then orgs, then users.
       if (createdOrgIds.length > 0) {
-        await db.delete(drives).where(inArray(drives.orgId, createdOrgIds));
+        await deleteDrives(inArray(drives.orgId, createdOrgIds));
         await db.delete(organizations).where(inArray(organizations.id, createdOrgIds));
       }
       if (createdUserIds.length > 0) await db.delete(users).where(inArray(users.id, createdUserIds));

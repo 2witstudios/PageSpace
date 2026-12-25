@@ -21,6 +21,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { eq, inArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
@@ -98,7 +99,7 @@ beforeAll(async () => {
 afterAll(async () => {
   // published_apps cascades off drive_envs; delete the envs and the apps go with them.
   if (envIds.length > 0) await db.delete(driveEnvs).where(inArray(driveEnvs.id, envIds));
-  await db.delete(drives).where(eq(drives.id, driveId));
+  await deleteDrives(eq(drives.id, driveId));
   await db.delete(users).where(eq(users.id, userId));
 });
 

@@ -17,6 +17,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { walletConsumerCaps, wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { listMyWallets, listOrgSeatCaps } from '../drive-wallet-service';
 import { loadSeatCapFacts, loadSeatCapFactsForUsers } from '../../billing/seat-allowance';
 import { listSpendChoices } from '../../billing/spend-resolution';
@@ -74,7 +75,7 @@ describe.skipIf(!ok)('org seat caps read model (real Postgres)', () => {
     await db.delete(creditLedger).where(inArray(creditLedger.userId, w.userIds));
     await db.delete(walletConsumerCaps).where(eq(walletConsumerCaps.walletId, w.poolId));
     await db.delete(driveMembers).where(eq(driveMembers.driveId, w.driveId));
-    await db.delete(drives).where(eq(drives.id, w.driveId));
+    await deleteDrives(eq(drives.id, w.driveId));
     await db.delete(wallets).where(eq(wallets.id, w.poolId));
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, [w.orgId, w.emptyOrgId]));
     await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));

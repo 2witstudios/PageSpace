@@ -26,6 +26,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import {
   deleteConversationsForDrive,
   deleteConversationsForPages,
@@ -96,7 +97,7 @@ describe('a chat summary goes with its chat', () => {
   afterEach(async () => {
     expect(await summaryOf(keptId)).toEqual(keptBefore);
     await db.delete(conversations).where(eq(conversations.userId, userId));
-    await db.delete(drives).where(eq(drives.id, driveId));
+    await deleteDrives(eq(drives.id, driveId));
     await db.delete(users).where(eq(users.id, userId));
   });
 

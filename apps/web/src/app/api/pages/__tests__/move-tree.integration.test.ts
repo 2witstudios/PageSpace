@@ -11,6 +11,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users, mcpTokens } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
@@ -63,7 +64,7 @@ const canEdit = (pageId: string) => factories.createPagePermission(pageId, w.mem
 const REFUSED = 'Some pages below this one can only be moved by a drive admin';
 
 async function cleanup() {
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds.splice(0)));
   if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds.splice(0)));
 }
 

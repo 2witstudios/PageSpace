@@ -16,6 +16,7 @@ import { pendingInvites } from '@pagespace/db/schema/pending-invites';
 import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import type { AuditEvent, SecurityAuditService } from '@pagespace/lib/audit/security-audit';
 import type { drainOrgAuditOutbox as DrainOrgAuditOutbox, discardStagedOrgAuditEvents as DiscardStaged, OrgAuditEvent } from '@pagespace/lib/audit/org-audit';
 import { driveInviteRepository } from '../drive-invite-repository';
@@ -68,7 +69,7 @@ afterAll(async () => {
   if (!dbAvailable) return;
   await db.delete(orgAuditOutbox).where(eq(orgAuditOutbox.orgId, orgId));
   await db.delete(pendingInvites).where(inArray(pendingInvites.driveId, created.drives));
-  await db.delete(drives).where(inArray(drives.id, created.drives));
+  await deleteDrives(inArray(drives.id, created.drives));
   await db.delete(users).where(inArray(users.id, created.users));
 });
 

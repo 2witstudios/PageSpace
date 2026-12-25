@@ -24,6 +24,7 @@ import { driveEnvLocal } from '@pagespace/db/schema/drive-env-local';
 import { driveEnvGrantAudit } from '@pagespace/db/schema/drive-env-grant-audit';
 import { driveEnvApprovals } from '@pagespace/db/schema/drive-env-approvals';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { collectUserLocalEnvActivity, collectUserLocalEnvApprovals, collectAllUserData } from '../gdpr-export';
 import { OPERATOR_EXPORT_GATE } from '../export-sign-in-gate';
 
@@ -31,7 +32,7 @@ const createdUsers: string[] = [];
 const createdDrives: string[] = [];
 
 afterAll(async () => {
-  if (createdDrives.length) await db.delete(drives).where(inArray(drives.id, createdDrives)).catch(() => {});
+  if (createdDrives.length) await deleteDrives(inArray(drives.id, createdDrives)).catch(() => {});
   if (createdUsers.length) await db.delete(users).where(inArray(users.id, createdUsers)).catch(() => {});
 });
 

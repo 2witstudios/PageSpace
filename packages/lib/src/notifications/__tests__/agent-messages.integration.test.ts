@@ -16,6 +16,7 @@ import { rateLimitBuckets } from '@pagespace/db/schema/rate-limit-buckets';
 import { agentMessageDeliveries, userAgentMessagePreferences } from '@pagespace/db/schema/agent-messages';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 
 const outbound = vi.hoisted(() => ({
   push: [] as Array<{ userId: string; payload: Record<string, unknown> }>,
@@ -118,7 +119,7 @@ afterAll(async () => {
   await db.delete(notifications).where(inArray(notifications.userId, createdUserIds));
   await db.delete(userAgentMessagePreferences).where(inArray(userAgentMessagePreferences.userId, createdUserIds));
   await db.delete(pages).where(sql`${pages.driveId} IN (SELECT id FROM drives WHERE "ownerId" IN (${sql.join(createdUserIds.map((id) => sql`${id}`), sql`, `)}))`);
-  await db.delete(drives).where(inArray(drives.ownerId, createdUserIds));
+  await deleteDrives(inArray(drives.ownerId, createdUserIds));
   await db.delete(users).where(inArray(users.id, createdUserIds));
 });
 

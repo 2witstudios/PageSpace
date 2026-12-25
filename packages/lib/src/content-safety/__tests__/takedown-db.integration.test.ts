@@ -16,6 +16,7 @@ import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { filePages, files } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { suspendUser, unsuspendUser } from '../../auth/suspend-user';
 import {
   CaseCategoryDowngradeError,
@@ -97,7 +98,7 @@ describe('takedown database edge — real Postgres', () => {
     if (ids.cases.length) await db.delete(contentCases).where(inArray(contentCases.id, ids.cases));
     await db.delete(contentBlocks).where(inArray(contentBlocks.contentHash, [HASH, LEGACY_HASH, CHAT_HASH]));
     await db.delete(files).where(eq(files.id, HASH));
-    if (ids.drives.length) await db.delete(drives).where(inArray(drives.id, ids.drives));
+    if (ids.drives.length) await deleteDrives(inArray(drives.id, ids.drives));
     if (ids.users.length) await db.delete(users).where(inArray(users.id, ids.users));
   });
 
@@ -488,7 +489,7 @@ describe('takedown database edge — real Postgres', () => {
         await db.insert(customDomains).values({ driveId: marketing, hostname: OURS, platformOwned: true });
       });
       afterAll(async () => {
-        await db.delete(drives).where(eq(drives.id, marketing));
+        await deleteDrives(eq(drives.id, marketing));
       });
 
       it.each(['dashboard/DRIVE/PAGE', 'imago/DRIVE/files/PAGE', 'd/DRIVE/files/PAGE'])('resolves a page’s address in the app: /%s', async (address) => {

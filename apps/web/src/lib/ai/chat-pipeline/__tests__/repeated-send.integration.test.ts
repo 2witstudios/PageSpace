@@ -66,6 +66,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { creditHolds } from '@pagespace/db/schema/credits';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -109,7 +110,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await db.delete(drives).where(eq(drives.ownerId, userId));
+  await deleteDrives(eq(drives.ownerId, userId));
   await db.delete(users).where(inArray(users.id, [userId]));
 });
 

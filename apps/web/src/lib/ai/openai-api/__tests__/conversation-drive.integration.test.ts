@@ -9,6 +9,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { sessionRepository } from '@/lib/repositories/session-repository';
 import { GET as listChats } from '@/app/api/v1/conversations/route';
@@ -29,7 +30,7 @@ const row = (type: string, contextId: string | null) => ({ id: createId(), type,
 
 beforeAll(ensureTestDb);
 afterEach(async () => {
-  await db.delete(drives).where(inArray(drives.ownerId, userIds));
+  await deleteDrives(inArray(drives.ownerId, userIds));
   await db.delete(users).where(inArray(users.id, userIds.splice(0)));
 });
 

@@ -31,6 +31,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { stripeEvents } from '@pagespace/db/schema/subscriptions';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { createOrganization } from '@pagespace/lib/organizations/repository';
 import { getOrgStatus, ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status';
 import { admitDriveComputeCreator, gateComputeCharge } from '@pagespace/lib/billing/compute-gate';
@@ -139,7 +140,7 @@ describe.skipIf(!TEST_KEY)('Stripe webhook org branch with real Stripe TEST even
     if (userIds.length > 0) await db.delete(creditHolds).where(inArray(creditHolds.userId, userIds));
     if (driveIds.length > 0) {
       await db.delete(pages).where(inArray(pages.driveId, driveIds));
-      await db.delete(drives).where(inArray(drives.id, driveIds));
+      await deleteDrives(inArray(drives.id, driveIds));
     }
     const owned = orgIds.length ? await db.select({ id: wallets.id }).from(wallets).where(inArray(wallets.orgId, orgIds)) : [];
     if (owned.length > 0) {

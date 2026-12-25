@@ -23,6 +23,7 @@ import { pageWebhooks } from '@pagespace/db/schema/page-webhooks';
 import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import { workflows, type WorkflowStep } from '@pagespace/db/schema/workflows';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
@@ -94,7 +95,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!userId) return;
   await db.delete(activityLogs).where(eq(activityLogs.userId, userId));
-  await db.delete(drives).where(eq(drives.ownerId, userId));
+  await deleteDrives(eq(drives.ownerId, userId));
   await vi.waitFor(async () => { await db.delete(users).where(inArray(users.id, [userId])); }, { timeout: 5_000 });
 });
 

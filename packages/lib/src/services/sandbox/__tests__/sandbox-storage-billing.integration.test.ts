@@ -51,6 +51,7 @@ import { wallets } from '@pagespace/db/schema/wallets';
 import { creditLedger } from '@pagespace/db/schema/credits';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { assert } from './riteway';
 import { createDbDriveEnvStore, type DriveEnvStore } from '../../drive-envs/drive-envs-store';
 import { defaultReconcileSandboxStorageDeps } from '../sandbox-storage-billing';
@@ -205,7 +206,7 @@ beforeEach(async () => {
 afterAll(async () => {
   if (!dbAvailable) return;
   await db.delete(driveEnvs).where(eq(driveEnvs.driveId, driveId));
-  await db.delete(drives).where(eq(drives.id, driveId));
+  await deleteDrives(eq(drives.id, driveId));
   await db.delete(users).where(inArray(users.id, [driveOwnerId, envCreatorId]));
 });
 
@@ -882,7 +883,7 @@ describe.skipIf(dbSkipExplicitlyAllowed())('org storage while the org is lapsed 
     await db.delete(creditLedger).where(eq(creditLedger.walletId, poolId));
     await db.delete(aiUsageLogs).where(eq(aiUsageLogs.driveId, orgDriveId));
     await db.delete(wallets).where(eq(wallets.id, poolId));
-    await db.delete(drives).where(eq(drives.id, orgDriveId));
+    await deleteDrives(eq(drives.id, orgDriveId));
     await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, orgId));
     await db.delete(organizations).where(eq(organizations.id, orgId));
   });

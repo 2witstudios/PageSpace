@@ -20,6 +20,7 @@ import { driveMembers, driveRoles } from '@pagespace/db/schema/members';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { organizations, orgMembers, orgInvitations, orgSubscriptions, type OrgRole } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import {
   moveDriveToOrg,
   moveDriveOutOfOrg,
@@ -113,7 +114,7 @@ async function readDrive(id: string) {
  * org — before any user.
  */
 async function cleanup() {
-  await db.delete(drives).where(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
+  await deleteDrives(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
   await db.delete(orgInvitations).where(eq(orgInvitations.orgId, northwind));
   await db.delete(orgMembers).where(eq(orgMembers.orgId, northwind));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, northwind));

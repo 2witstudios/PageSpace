@@ -18,6 +18,7 @@ import { files } from '@pagespace/db/schema/storage';
 import { taskLists } from '@pagespace/db/schema/tasks';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { credentialActor } from '../../../permissions/access-actor';
 import type { VerifiedAuthentication } from '../../../auth/authentication-evidence';
 import type { OrgPolicies } from '../../../organizations/policies-core';
@@ -37,7 +38,7 @@ beforeAll(() => {
 
 afterEach(async () => {
   if (created.users.length) await db.delete(activityLogs).where(inArray(activityLogs.userId, created.users));
-  if (created.orgs.length) await db.delete(drives).where(inArray(drives.orgId, created.orgs));
+  if (created.orgs.length) await deleteDrives(inArray(drives.orgId, created.orgs));
   if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs.splice(0)));
   if (created.users.length) await db.delete(users).where(inArray(users.id, created.users.splice(0)));
 });

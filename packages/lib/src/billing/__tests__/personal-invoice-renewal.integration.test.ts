@@ -9,6 +9,7 @@ import { subscriptions } from '@pagespace/db/schema/subscriptions';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { applyStripeFunding, type FundingEvent } from '../credit-funding';
 import { allowanceCentsForPaidCents } from '../money-model';
 import { resetDueAllocations } from '../wallet-funding-shell';
@@ -33,7 +34,7 @@ afterAll(async () => {
   await db.delete(creditLedger).where(inArray(creditLedger.userId, created.users));
   await db.delete(wallets).where(inArray(wallets.id, created.children));
   await db.delete(wallets).where(inArray(wallets.userId, created.users));
-  await db.delete(drives).where(inArray(drives.id, created.drives));
+  await deleteDrives(inArray(drives.id, created.drives));
   await db.delete(users).where(inArray(users.id, created.users));
 });
 

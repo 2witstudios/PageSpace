@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
@@ -46,7 +47,7 @@ afterAll(async () => {
   await db.delete(devPreviewGrants).where(eq(devPreviewGrants.userId, userId));
   await db.delete(sessions).where(eq(sessions.id, sessionId));
   await db.delete(driveEnvs).where(eq(driveEnvs.id, envId));
-  await db.delete(drives).where(eq(drives.id, driveId));
+  await deleteDrives(eq(drives.id, driveId));
   await db.delete(users).where(inArray(users.id, [userId]));
 });
 

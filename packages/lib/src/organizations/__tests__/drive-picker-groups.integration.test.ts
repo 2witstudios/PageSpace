@@ -13,6 +13,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { listAccessibleDrives } from '../../services/drive-service';
 import { groupPickerDrives } from '../drive-picker-groups';
 import { credentialActor } from '../../permissions/access-actor';
@@ -49,7 +50,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (ready) {
-    await db.delete(drives).where(inArray(drives.ownerId, userIds));
+    await deleteDrives(inArray(drives.ownerId, userIds));
     if (orgId) {
       await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, orgId));
       await db.delete(organizations).where(eq(organizations.id, orgId));

@@ -24,6 +24,7 @@ import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -141,7 +142,7 @@ afterAll(async () => {
   await db.delete(wallets).where(inArray(wallets.id, [driveWalletId, friendWalletId]));
   await db.delete(wallets).where(inArray(wallets.id, [poolId, leadWalletId]));
   await db.delete(wallets).where(inArray(wallets.userId, everyone));
-  await db.delete(drives).where(inArray(drives.id, [driveId, friendDriveId]));
+  await deleteDrives(inArray(drives.id, [driveId, friendDriveId]));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, orgId));
   await db.delete(organizations).where(eq(organizations.id, orgId));
   await db.delete(users).where(inArray(users.id, everyone));

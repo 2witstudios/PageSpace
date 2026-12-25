@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { eq, inArray } from 'drizzle-orm'
 import { db } from '../db'
+import { deleteDrives } from './cleanup'
 import { activityLogs } from '../schema/monitoring'
 import { users } from '../schema/auth'
 import { drives } from '../schema/core'
@@ -65,7 +66,7 @@ describe('activity_logs schema compliance', () => {
       createdLogIds.length = 0
     }
     // No-ops for the tests that already deleted these themselves.
-    await db.delete(drives).where(eq(drives.id, testDrive.id))
+    await deleteDrives(eq(drives.id, testDrive.id))
     await db.delete(users).where(eq(users.id, testUser.id))
   })
 

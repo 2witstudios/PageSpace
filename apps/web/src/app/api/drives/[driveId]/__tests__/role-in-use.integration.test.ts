@@ -14,6 +14,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { pendingInvites } from '@pagespace/db/schema/pending-invites';
 import { driveShareLinks } from '@pagespace/db/schema/share-links';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -65,7 +66,7 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
-  await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  await deleteDrives(inArray(drives.ownerId, seeded));
   if (orgIds.length > 0) await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, orgIds));
   if (orgIds.length > 0) await db.delete(organizations).where(inArray(organizations.id, orgIds));
   await db.delete(users).where(inArray(users.id, seeded));

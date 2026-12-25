@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db, pool } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -77,7 +78,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await db.delete(orgAuditOutbox).where(inArray(orgAuditOutbox.orgId, created.orgs.length ? created.orgs : ['-']));
-  if (created.drives.length) await db.delete(drives).where(inArray(drives.id, created.drives));
+  if (created.drives.length) await deleteDrives(inArray(drives.id, created.drives));
   if (created.orgs.length) {
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, created.orgs));
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, created.orgs));

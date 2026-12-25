@@ -40,6 +40,7 @@ import {
   driveSpendOverrides,
 } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import {
   collectUserDrives,
   collectUserOrganizations,
@@ -248,7 +249,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   // Children before parents; users last.
-  if (created.drives.length) await db.delete(drives).where(inArray(drives.id, created.drives));
+  if (created.drives.length) await deleteDrives(inArray(drives.id, created.drives));
   if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs));
   if (created.users.length) {
     const { users } = await import('@pagespace/db/schema/auth');
