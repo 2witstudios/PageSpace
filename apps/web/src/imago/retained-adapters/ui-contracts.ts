@@ -320,7 +320,7 @@ export interface ShellActivityEventPayload {
 // app/api/user/favorites/route.ts#FavoriteItem
 export type FavoriteItem = {
   id: string;
-  itemType: 'page' | 'drive';
+  itemType: 'page' | 'drive' | 'dm';
   position: number;
   createdAt: string;
   page?: {
@@ -333,6 +333,10 @@ export type FavoriteItem = {
   drive?: {
     id: string;
     name: string;
+  };
+  /** A direct message conversation; GET /api/messages/threads names the person in it. */
+  dm?: {
+    id: string;
   };
 };
 // app/api/user/recents/route.ts#RecentPage

@@ -4,6 +4,7 @@ import { relations } from 'drizzle-orm';
 import { users } from './auth';
 import { driveEnvs } from './drive-envs';
 import { organizations } from './organizations';
+import { dmConversations } from './social';
 import { createId } from '@paralleldrive/cuid2';
 // 'MACHINE' is a DEAD value, kept only because Postgres cannot DROP VALUE from
 // an enum type — the Machines/Development surface that used it was torn down
@@ -208,7 +209,7 @@ export const storageEvents = pgTable('storage_events', {
   }
 });
 
-export const favoriteItemType = pgEnum('FavoriteItemType', ['page', 'drive']);
+export const favoriteItemType = pgEnum('FavoriteItemType', ['page', 'drive', 'dm']);
 
 export const favorites = pgTable('favorites', {
   id: text('id').primaryKey().$defaultFn(() => createId()),
@@ -216,14 +217,18 @@ export const favorites = pgTable('favorites', {
   itemType: favoriteItemType('itemType').notNull().default('page'),
   pageId: text('pageId').references(() => pages.id, { onDelete: 'cascade' }),
   driveId: text('driveId').references(() => drives.id, { onDelete: 'cascade' }),
+  dmConversationId: text('dmConversationId').references((): AnyPgColumn => dmConversations.id, { onDelete: 'cascade' }),
   position: integer('position').default(0).notNull(),
   createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
 }, (table) => {
     return {
         userIdPageIdKey: index('favorites_user_id_page_id_key').on(table.userId, table.pageId),
         userIdDriveIdKey: index('favorites_user_id_drive_id_key').on(table.userId, table.driveId),
+        userIdDmConversationIdKey: uniqueIndex('favorites_user_id_dm_conversation_id_key').on(table.userId, table.dmConversationId),
         userPositionIdx: index('favorites_user_id_position_idx').on(table.userId, table.position),
-        itemTypeConsistency: check('favorites_item_type_consistency_chk', sql`(("itemType" = 'page' AND "pageId" IS NOT NULL AND "driveId" IS NULL) OR ("itemType" = 'drive' AND "driveId" IS NOT NULL AND "pageId" IS NULL))`),
+        // Compared as text: all pending migrations run in one transaction, and Postgres refuses to use
+        // an enum value ('dm') in the transaction that added it.
+        itemTypeConsistency: check('favorites_item_type_consistency_chk', sql`(("itemType"::text = 'page' AND "pageId" IS NOT NULL AND "driveId" IS NULL AND "dmConversationId" IS NULL) OR ("itemType"::text = 'drive' AND "driveId" IS NOT NULL AND "pageId" IS NULL AND "dmConversationId" IS NULL) OR ("itemType"::text = 'dm' AND "dmConversationId" IS NOT NULL AND "pageId" IS NULL AND "driveId" IS NULL))`),
     }
 });
 
@@ -322,6 +327,10 @@ export const favoritesRelations = relations(favorites, ({ one }) => ({
     drive: one(drives, {
         fields: [favorites.driveId],
         references: [drives.id],
+    }),
+    dmConversation: one(dmConversations, {
+        fields: [favorites.dmConversationId],
+        references: [dmConversations.id],
     }),
 }));
 

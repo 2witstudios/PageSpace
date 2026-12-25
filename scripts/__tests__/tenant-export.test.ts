@@ -211,7 +211,18 @@ describe('exportData', () => {
     expect(result.manifest.tableCounts.userMentions).toBe(1);
   });
 
-  it('exports favorites', async () => {
+  it('exports favorites, leaving out a favorited DM because DMs are not exported', async () => {
+    const [owner, member] = [FIXTURES.users.owner.id, FIXTURES.users.member.id];
+    await db.execute(sql`
+      INSERT INTO dm_conversations (id, "participant1Id", "participant2Id", "updatedAt")
+      VALUES ('test_dm_001', ${owner}, ${member}, NOW())
+      ON CONFLICT DO NOTHING
+    `);
+    await db.execute(sql`
+      INSERT INTO favorites (id, "userId", "itemType", "dmConversationId", position)
+      VALUES ('test_favorite_dm', ${owner}, 'dm', 'test_dm_001', 1)
+      ON CONFLICT DO NOTHING
+    `);
     const outputDir = path.join(tmpDir, 'bundle');
     const result = await exportData(db as unknown as DbClient, {
       userIds: [FIXTURES.users.owner.id, FIXTURES.users.member.id],

@@ -601,8 +601,9 @@ export async function exportData(
   ));
   nullifyOrphanedUserRefs(userMentionsData, allExportedUserIdSet, 'mentionedByUserId');
 
+  // Direct messages are not exported, so neither is a favorite that points at one.
   const favoritesData = await queryRows(db, sql.raw(
-    `SELECT * FROM favorites WHERE "userId" IN (${userIn})`,
+    `SELECT * FROM favorites WHERE "userId" IN (${userIn}) AND "dmConversationId" IS NULL`,
   ));
 
   /**

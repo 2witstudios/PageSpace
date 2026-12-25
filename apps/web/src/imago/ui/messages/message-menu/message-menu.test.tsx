@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ApiError } from '@/imago/api/errors';
 import { ObjectMenu } from '../../components/object-menu/object-menu';
 import type { MessageRowView } from '../messages-pane/messages-pane.render';
 
@@ -68,6 +69,39 @@ describe('useMessageMenu() (IMX-6.4)', () => {
   it('marks a DM read through its conversation route', async () => {
     choose(dm, 'Mark as read');
     await waitFor(() => expect(state.client.apiFetch).toHaveBeenCalledWith('/api/messages/m1', { method: 'PATCH', json: {} }));
+  });
+
+  it('marks a read channel and a read DM unread, and refreshes the lists', async () => {
+    choose({ ...channel, unreadCount: 0 }, 'Mark as unread');
+    await waitFor(() => expect(state.client.apiFetch).toHaveBeenCalledWith('/api/channels/c1/unread', { method: 'POST', json: {} }));
+    cleanup();
+    choose({ ...dm, unreadCount: 0 }, 'Mark as unread');
+    await waitFor(() => expect(state.client.apiFetch).toHaveBeenCalledWith('/api/messages/m1/unread', { method: 'POST', json: {} }));
+    await waitFor(() => expect(state.mutate).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    [new ApiError({ status: 409, code: null, message: 'nothing' }), 'There is nothing to mark as unread.'],
+    [new Error('nope'), 'Could not mark it as unread.'],
+  ])('says why marking unread did not work (%s)', async (error, notice) => {
+    state.client.apiFetch.mockRejectedValueOnce(error);
+    choose({ ...channel, unreadCount: 0 }, 'Mark as unread');
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith(notice));
+    expect(state.mutate).not.toHaveBeenCalled();
+  });
+
+  it('favorites a DM as a DM', async () => {
+    choose(dm, 'Favorite');
+    await waitFor(() =>
+      expect(state.client.apiFetch).toHaveBeenCalledWith('/api/user/favorites', { method: 'POST', json: { itemType: 'dm', itemId: 'm1' } }),
+    );
+  });
+
+  it('unfavorites a favorited DM by its favorite row', async () => {
+    state.favorites = { favorites: [{ id: 'f2', itemType: 'dm', dm: { id: 'm1' } }] };
+    state.client.apiFetch.mockResolvedValueOnce(state.favorites as object);
+    choose(dm, 'Unfavorite');
+    await waitFor(() => expect(state.client.apiFetch).toHaveBeenCalledWith('/api/user/favorites/f2', { method: 'DELETE' }));
   });
 
   it('favorites a channel as a page', async () => {

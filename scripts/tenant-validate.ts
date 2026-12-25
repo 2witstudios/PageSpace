@@ -446,7 +446,7 @@ export async function validateData(
       `SELECT id FROM user_mentions WHERE "sourcePageId" IN (${pageIn})`
       + ` AND "targetUserId" IN (${exportedUserIn})`,
     ),
-    favorites: sql.raw(`SELECT id FROM favorites WHERE "userId" IN (${userIn})`),
+    favorites: sql.raw(`SELECT id FROM favorites WHERE "userId" IN (${userIn}) AND "dmConversationId" IS NULL`),
     // Organizations & wallets (Spec X-3), every one by the exporter's shared rule. The
     // composite-key tables render their key as one compared value, like the nodes above.
     organizations: sql.raw(`SELECT id FROM organizations WHERE ${orgSelectionWhere(driveIn, userIn)}`),

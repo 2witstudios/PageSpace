@@ -351,6 +351,9 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
 
   favorites: {
     columns: ['id', 'userId', 'itemType', 'pageId', 'driveId', 'position', 'createdAt'],
+    excluded: {
+      dmConversationId: 'Direct messages are not part of the bundle, so a favorited DM (itemType dm) stays behind with its conversation; every exported favorite has this null.',
+    },
   },
 
   // ── Organizations & Wallets (Spec X-3) ───────────────────────────────────

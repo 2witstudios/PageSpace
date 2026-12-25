@@ -819,6 +819,50 @@ async function listChannelThreadFollowers(rootId: string): Promise<string[]> {
   return rows.map((row) => row.userId);
 }
 
+/**
+ * Moves the user's read watermark back to just before the newest top-level post by someone else (or
+ * an agent), so that post reads as unread again. Returns how many messages are unread afterwards, by
+ * the rule /api/inbox and /api/sidebar/badges count with; 0 when nobody else has posted.
+ *
+ * The watermark only ever moves back: a user with no row has read nothing, and one already behind
+ * that post has it unread, so neither is touched. It lands a whole millisecond before the post
+ * because clients compare the two as JS Dates, which drop Postgres's microseconds.
+ */
+async function markChannelUnread(input: { userId: string; channelId: string }): Promise<number> {
+  const { userId, channelId } = input;
+  const incoming = sql`
+    cm."pageId" = ${channelId}
+    AND cm."isActive" = true
+    AND (cm."userId" != ${userId} OR cm."aiMeta"->>'senderType' = 'agent')
+  `;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`
+      UPDATE channel_read_status crs
+      SET "lastReadAt" = latest."createdAt" - INTERVAL '1 millisecond'
+      FROM (
+        SELECT cm."createdAt"
+        FROM channel_messages cm
+        WHERE ${incoming} AND cm."parentId" IS NULL
+        ORDER BY cm."createdAt" DESC
+        LIMIT 1
+      ) latest
+      WHERE crs."userId" = ${userId}
+        AND crs."channelId" = ${channelId}
+        AND crs."lastReadAt" >= latest."createdAt"
+    `);
+    const { rows } = await tx.execute<{ unread_count: string }>(sql`
+      SELECT COUNT(*) AS unread_count
+      FROM channel_messages cm
+      WHERE ${incoming}
+        AND cm."createdAt" > COALESCE(
+          (SELECT crs."lastReadAt" FROM channel_read_status crs WHERE crs."channelId" = ${channelId} AND crs."userId" = ${userId}),
+          '1970-01-01'::timestamp
+        )
+    `);
+    return Number(rows[0]?.unread_count ?? 0);
+  });
+}
+
 export const channelMessageRepository = {
   listChannelMessages,
   findChannelMessageInPage,
@@ -826,6 +870,7 @@ export const channelMessageRepository = {
   insertChannelMessageWithAttachment,
   upsertChannelReadStatus,
   findChannelLastReadAt,
+  markChannelUnread,
   updateChannelMessageContent,
   softDeleteChannelMessage,
   restoreChannelMessage,

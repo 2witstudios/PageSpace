@@ -1,0 +1,6 @@
+ALTER TYPE "public"."FavoriteItemType" ADD VALUE 'dm';--> statement-breakpoint
+ALTER TABLE "favorites" DROP CONSTRAINT "favorites_item_type_consistency_chk";--> statement-breakpoint
+ALTER TABLE "favorites" ADD COLUMN "dmConversationId" text;--> statement-breakpoint
+ALTER TABLE "favorites" ADD CONSTRAINT "favorites_dmConversationId_dm_conversations_id_fk" FOREIGN KEY ("dmConversationId") REFERENCES "public"."dm_conversations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "favorites_user_id_dm_conversation_id_key" ON "favorites" USING btree ("userId","dmConversationId");--> statement-breakpoint
+ALTER TABLE "favorites" ADD CONSTRAINT "favorites_item_type_consistency_chk" CHECK ((("itemType"::text = 'page' AND "pageId" IS NOT NULL AND "driveId" IS NULL AND "dmConversationId" IS NULL) OR ("itemType"::text = 'drive' AND "driveId" IS NOT NULL AND "pageId" IS NULL AND "dmConversationId" IS NULL) OR ("itemType"::text = 'dm' AND "dmConversationId" IS NOT NULL AND "pageId" IS NULL AND "driveId" IS NULL)));

@@ -14,3 +14,13 @@ export const markChannelRead = async (client: ApiClient, pageId: string): Promis
 export const markDmRead = async (client: ApiClient, conversationId: string): Promise<void> => {
   await client.apiFetch(`/api/messages/${segment(conversationId)}`, { method: 'PATCH', json: {} });
 };
+
+/** Marks a channel unread for the viewer, from the newest post by someone else. */
+export const markChannelUnread = async (client: ApiClient, pageId: string): Promise<void> => {
+  await client.apiFetch(`/api/channels/${segment(pageId)}/unread`, { method: 'POST', json: {} });
+};
+
+/** Marks a DM conversation unread for the viewer, from the other person's newest message. */
+export const markDmUnread = async (client: ApiClient, conversationId: string): Promise<void> => {
+  await client.apiFetch(`/api/messages/${segment(conversationId)}/unread`, { method: 'POST', json: {} });
+};

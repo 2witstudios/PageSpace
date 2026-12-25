@@ -7,7 +7,7 @@ import type { ExportFormat } from './page-actions-model';
 const segment = encodeURIComponent;
 
 export const pageActionPaths = {
-  /** GET lists the viewer's favorites; POST favorites a page or drive. */
+  /** GET lists the viewer's favorites; POST favorites a page, drive or DM. */
   favorites: '/api/user/favorites',
   /** DELETE removes one favorite by its own row id. */
   favorite: (favoriteId: string) => `/api/user/favorites/${segment(favoriteId)}`,
@@ -18,26 +18,30 @@ export const pageActionPaths = {
   bulkDelete: '/api/pages/bulk-delete',
 };
 
-/** The favorite row id of a page, from GET /api/user/favorites; undefined when it is not favorited. */
-export const favoriteIdOf = (body: unknown, pageId: string): string | undefined => {
+/** What the favorite writes here point at: a page (a channel is one) or a DM conversation. */
+export type FavoriteTarget = 'page' | 'dm';
+
+/** The favorite row id of a page or DM, from GET /api/user/favorites; undefined when it is not favorited. */
+export const favoriteIdOf = (body: unknown, itemId: string, target: FavoriteTarget = 'page'): string | undefined => {
   if (typeof body !== 'object' || body === null) return undefined;
   const { favorites } = body as { readonly favorites?: unknown };
   if (!Array.isArray(favorites)) return undefined;
   for (const item of favorites as unknown[]) {
     if (typeof item !== 'object' || item === null) continue;
-    const { id, itemType, page } = item as { readonly id?: unknown; readonly itemType?: unknown; readonly page?: unknown };
-    const pageRef = typeof page === 'object' && page !== null ? (page as { readonly id?: unknown }).id : undefined;
-    if (itemType === 'page' && pageRef === pageId && typeof id === 'string') return id;
+    const fields = item as Readonly<Record<string, unknown>>;
+    const pointsAt = fields[target];
+    const ref = typeof pointsAt === 'object' && pointsAt !== null ? (pointsAt as { readonly id?: unknown }).id : undefined;
+    if (fields.itemType === target && ref === itemId && typeof fields.id === 'string') return fields.id;
   }
   return undefined;
 };
 
-export const addFavorite = (client: ApiClient, pageId: string): Promise<unknown> =>
-  client.apiFetch(pageActionPaths.favorites, { method: 'POST', json: { itemType: 'page', itemId: pageId } });
+export const addFavorite = (client: ApiClient, itemId: string, itemType: FavoriteTarget = 'page'): Promise<unknown> =>
+  client.apiFetch(pageActionPaths.favorites, { method: 'POST', json: { itemType, itemId } });
 
 /** Looks the favorite row up on the server first: a stale cache must not make this a no-op. */
-export const removeFavorite = async (client: ApiClient, pageId: string): Promise<void> => {
-  const favoriteId = favoriteIdOf(await client.apiFetch(pageActionPaths.favorites), pageId);
+export const removeFavorite = async (client: ApiClient, itemId: string, itemType: FavoriteTarget = 'page'): Promise<void> => {
+  const favoriteId = favoriteIdOf(await client.apiFetch(pageActionPaths.favorites), itemId, itemType);
   if (favoriteId === undefined) return;
   await client.apiFetch(pageActionPaths.favorite(favoriteId), { method: 'DELETE' });
 };
