@@ -58,6 +58,7 @@ import {
 import { computePageStateHash } from '../services/page-version-service';
 import { hashWithPrefix } from '../utils/hash-utils';
 import { PageType } from '../utils/enums';
+import { retryOnDeadlock } from '../utils/pg-errors';
 import {
   BUILTIN_AGENTS,
   RETIRED_BUILTIN_AGENT_KEYS,
@@ -77,7 +78,7 @@ type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export interface ProvisionImagoAgentsResult {
   homeDriveId: string;
-  /** Existing page IDs lifted out of their original provisioned folder. */
+  /** Live agent pages this call put at the root of Home: out of their provisioned folder or a retired page. */
   movedToRootPageIds: string[];
   /** Live page id per key after provisioning. */
   agents: Record<BuiltinAgentKey, string>;
@@ -110,12 +111,15 @@ export interface ProvisionImagoAgentsInTransactionResult extends ProvisionImagoA
  * transaction. Throws when the user has no Home drive: provisioning the drive
  * is `provisionHomeDriveIfNeeded`'s job, which calls this after its own
  * transaction commits, so Home never depends on the agents.
+ *
+ * A running chat turn locks its chat and then the user row, this the user row
+ * and then the chats, so Postgres may stop one of them: run again once.
  */
 export async function provisionImagoAgents(
   userId: string,
   client: DatabaseType = db,
 ): Promise<ProvisionImagoAgentsResult> {
-  const { deferredTriggers, ...result } = await client.transaction(async (tx: TransactionType) => {
+  const { deferredTriggers, ...result } = await retryOnDeadlock(() => client.transaction(async (tx: TransactionType) => {
     await lockImagoUser(tx, userId);
     const [home] = await tx
       .select({ id: drives.id })
@@ -125,7 +129,7 @@ export async function provisionImagoAgents(
     if (!home) throw new Error(`Cannot provision Imago agents: user ${userId} has no Home drive`);
     const { pendingActivity, ...provisioned } = await provisionImagoAgentsInTransaction(tx, userId, home.id);
     return { ...provisioned, deferredTriggers: await writeImagoAgentActivity(tx, pendingActivity) };
-  });
+  }), 2);
   for (const trigger of deferredTriggers) trigger();
   return result;
 }
@@ -200,10 +204,12 @@ export async function provisionImagoAgentsInTransaction(
     }
   }
 
-  // The retired agents: trash what is still live (with everything under it)
-  // and drop the pointers, so nothing reads them as built-in agents again.
+  // The retired agents: trash what is still live (with everything under it,
+  // but never the live Imago page and what is under that) and drop the
+  // pointers, so nothing reads them as built-in agents again.
   const retiredPageIds: string[] = [];
-  for (const pointer of retiredPointers) retiredPageIds.push(...await creator.trashSubtree(pointer.pageId));
+  for (const pointer of retiredPointers) retiredPageIds.push(...await creator.trashSubtree(pointer.pageId, agents.imago));
+  if (agents.imago && await creator.moveOutOfTrashed(agents.imago, retiredPageIds)) movedToRootPageIds.push(agents.imago);
   if (retiredPointers.length > 0) {
     await tx
       .delete(userBuiltinAgents)
@@ -437,6 +443,14 @@ class PageCreator {
     return id;
   }
 
+  /** Put a live page at the root when the page it was in is one of `trashedIds`. Returns whether it moved. */
+  async moveOutOfTrashed(pageId: string, trashedIds: readonly string[]): Promise<boolean> {
+    const [page] = await this.tx.select().from(pages).where(eq(pages.id, pageId)).limit(1);
+    if (!page?.parentId || !trashedIds.includes(page.parentId)) return false;
+    await this.mutate(page, 'move', { parentId: null, position: await this.nextRootPosition() });
+    return true;
+  }
+
   async moveOutOfProvisionedFolder(pageId: string): Promise<boolean> {
     const { tx, driveId, userId } = this;
     const [page] = await tx.select().from(pages)
@@ -506,9 +520,9 @@ class PageCreator {
   /**
    * Trash `rootId` and every live page under it, deepest first, the way the
    * page service's trash does per page. Returns the ids trashed (none when the
-   * root is already trashed or gone).
+   * root is already trashed or gone). `keepId` stays, with what is under it.
    */
-  async trashSubtree(rootId: string): Promise<string[]> {
+  async trashSubtree(rootId: string, keepId: string | undefined): Promise<string[]> {
     const { rows } = await this.tx.execute<{ id: string; depth: number }>(sql`
       WITH RECURSIVE subtree AS (
         SELECT ${pages.id} AS id, 0 AS depth FROM ${pages}
@@ -517,6 +531,7 @@ class PageCreator {
         SELECT child."id", subtree.depth + 1 FROM "pages" child
         INNER JOIN subtree ON child."parentId" = subtree.id
         WHERE child."isTrashed" = false AND subtree.depth < 64
+          AND child."id" IS DISTINCT FROM ${keepId ?? null}
       )
       SELECT id, depth FROM subtree ORDER BY depth DESC`);
     const trashed: string[] = [];

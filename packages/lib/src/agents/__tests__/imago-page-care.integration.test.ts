@@ -112,6 +112,47 @@ describe('replacing the Imago page', () => {
     expect((await pagesOf(global))[0]).toBeNull();
   });
 
+  it('puts right what a turn running during the replacement wrote for the old page', async () => {
+    if (!dbAvailable) return;
+    const { userId, homeId, imago } = await person();
+    const page = await fullChat(userId, imago, homeId);
+    const client = await fullChat(userId, imago, homeId, { type: 'client', contextId: homeId, agentPageId: imago });
+    const other = await factories.createPage(homeId, { title: 'Agent', type: 'AI_CHAT' });
+    const elsewhere = await fullChat(userId, other.id, homeId);
+    await trash(imago);
+    const current = (await provisionImagoAgents(userId)).agents.imago;
+    for (const id of [page, client]) {
+      await db.update(conversationCompactions).set({ pageId: imago }).where(eq(conversationCompactions.conversationId, id));
+      await db.update(agentWakeups).set({ agentPageId: imago }).where(eq(agentWakeups.conversationId, id));
+      await db.update(agentMessageDeliveries).set({ agentPageId: imago }).where(eq(agentMessageDeliveries.conversationId, id));
+    }
+
+    expect((await provisionImagoAgents(userId)).carriedChats).toBe(0);
+    for (const id of [page, client]) expect(await pagesOf(id)).toEqual(allOn(current));
+    expect(await pagesOf(elsewhere)).toEqual(allOn(other.id));
+  });
+
+  it('runs again once when Postgres stops it for a deadlock, and not for another error', async () => {
+    if (!dbAvailable) return;
+    const { userId, imago } = await person();
+    const failing = (code: string, times: number) => {
+      let calls = 0;
+      const transaction = (...args: Parameters<typeof db.transaction>) => {
+        calls += 1;
+        return calls <= times ? Promise.reject(Object.assign(new Error('stopped'), { code })) : db.transaction(...args);
+      };
+      const client = new Proxy(db, { get: (target, key) => (key === 'transaction' ? transaction : Reflect.get(target, key)) });
+      return { client, calls: () => calls };
+    };
+
+    expect((await provisionImagoAgents(userId, failing('40P01', 1).client)).agents.imago).toBe(imago);
+    for (const [code, times, calls] of [['40P01', 2, 2], ['55P03', 1, 1]] as const) {
+      const broken = failing(code, times);
+      await expect(provisionImagoAgents(userId, broken.client)).rejects.toThrow('stopped');
+      expect(broken.calls()).toBe(calls);
+    }
+  });
+
   it("does not bring somebody else's chats on the page", async () => {
     if (!dbAvailable) return;
     const { userId, homeId, imago } = await person();
@@ -133,6 +174,27 @@ describe('replacing the Imago page', () => {
 
     expect((await provisionImagoAgents(userId)).carriedChats).toBe(0);
     expect(await pagesOf(chat)).toEqual(allOn(imago));
+  });
+});
+
+describe('where the live Imago page is', () => {
+  const stored = async (id: string) => (await db.select().from(pages).where(eq(pages.id, id)))[0];
+
+  it('stays, with what is under it, when a retired page above it is trashed', async () => {
+    if (!dbAvailable) return;
+    const { userId, homeId, imago } = await person();
+    const retired = await factories.createPage(homeId, { title: 'Imago Planner', type: 'AI_CHAT' });
+    await db.insert(userBuiltinAgents).values({ userId, key: 'imago-planner', pageId: retired.id });
+    const middle = await factories.createPage(homeId, { title: 'Folder', type: 'FOLDER', parentId: retired.id });
+    await db.update(pages).set({ parentId: middle.id }).where(eq(pages.id, imago));
+    const under = await factories.createPage(homeId, { title: 'Notes', parentId: imago });
+
+    const result = await provisionImagoAgents(userId);
+
+    expect(result).toMatchObject({ agents: { imago }, created: [], movedToRootPageIds: [imago] });
+    expect(new Set(result.retiredPageIds)).toEqual(new Set([retired.id, middle.id]));
+    expect(await stored(imago)).toMatchObject({ isTrashed: false, parentId: null, driveId: homeId });
+    expect(await stored(under.id)).toMatchObject({ isTrashed: false, parentId: imago });
   });
 });
 

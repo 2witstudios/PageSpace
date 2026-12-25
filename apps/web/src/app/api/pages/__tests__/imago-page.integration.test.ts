@@ -44,7 +44,7 @@ vi.mock('@pagespace/lib/audit/audit-log', async (importOriginal) => ({
 
 // First, so the partly mocked module is whole before the routes load it.
 import '@/lib/auth';
-import { IMAGO_PAGE_DELETE_ERROR, IMAGO_PAGE_MOVE_ERROR } from '@pagespace/lib/agents/imago-page-care';
+import { IMAGO_CHATS_DELETE_ERROR, IMAGO_PAGE_DELETE_ERROR, IMAGO_PAGE_MOVE_ERROR } from '@pagespace/lib/agents/imago-page-care';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { DELETE as deleteForever } from '@/app/api/trash/[pageId]/route';
@@ -182,14 +182,14 @@ describe('the Imago page and the trash', () => {
     const chat = await chatOn(replaced);
 
     expect(await purge()).toEqual([]);
-    expect((await eraseOne(replaced)).status).toBe(403);
+    expect(await eraseOne(replaced)).toEqual({ status: 403, body: { error: IMAGO_CHATS_DELETE_ERROR } });
     // Listed before the chat was there: asked again before anything is erased.
     expect(await purgeExpiredTrashedPages(CUTOFF, [replaced])).toBe(0);
     expect(await stored(replaced)).toBeDefined();
 
     const { agents, carriedChats } = await provisionImagoAgents(w.owner);
     expect(carriedChats).toBe(1);
-    expect(await purge()).toEqual([replaced]);
+    expect((await eraseOne(replaced)).status).toBe(200);
     expect(await stored(replaced)).toBeUndefined();
     expect((await db.select().from(conversations).where(eq(conversations.id, chat)))[0].contextId).toBe(agents.imago);
   });

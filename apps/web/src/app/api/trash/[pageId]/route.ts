@@ -11,7 +11,7 @@ import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activit
 import { reapOrphanedFiles } from '@/lib/storage/reap-orphaned-files';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { IMAGO_PAGE_DELETE_ERROR, findImagoPagesToKeep } from '@pagespace/lib/agents/imago-page-care';
+import { IMAGO_CHATS_DELETE_ERROR, IMAGO_PAGE_DELETE_ERROR, findBuiltinImagoPages, findImagoPagesToKeep } from '@pagespace/lib/agents/imago-page-care';
 import { MEMORY_PAGE_DELETE_ERROR, isProtectedMemoryPage } from '@pagespace/lib/memory/memory-pages';
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
 import { regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
@@ -41,7 +41,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
       return NextResponse.json({ error: MEMORY_PAGE_DELETE_ERROR }, { status: 403 });
     }
     if ((await findImagoPagesToKeep([pageId])).size > 0) {
-      return NextResponse.json({ error: IMAGO_PAGE_DELETE_ERROR }, { status: 403 });
+      const isCurrent = (await findBuiltinImagoPages([pageId])).size > 0;
+      return NextResponse.json({ error: isCurrent ? IMAGO_PAGE_DELETE_ERROR : IMAGO_CHATS_DELETE_ERROR }, { status: 403 });
     }
 
     // Capture page info before deletion for audit trail
