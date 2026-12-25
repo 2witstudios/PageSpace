@@ -134,11 +134,13 @@ import {
   driveActivityRoom,
   pageActivityRoom,
 } from '@pagespace/lib/realtime/rooms';
+import { DRIVE_RECHECK_PATH } from '@pagespace/lib/realtime/recheck-client';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { canViewDriveWallet } from '@pagespace/lib/permissions/spend-standing';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { socketRegistry } from './socket-registry';
 import { handleKickRequest } from './kick-handler';
+import { createDriveQueue, parseRecheckRequest, recheckDrive } from './drive-recheck';
 import { authorizeBroadcastAudience } from './broadcast-audience';
 import { presenceTracker, type PresenceViewer } from './presence-tracker';
 import { emitToPageViewers, pageOfDriveEvent } from './page-audience';
@@ -986,6 +988,26 @@ const requestListener = (req: IncomingMessage, res: ServerResponse) => {
             res.writeHead(result.status, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify(result.body));
         });
+    } else if (req.method === 'POST' && req.url === DRIVE_RECHECK_PATH) {
+        readCappedBody(body => {
+            const answer = (status: number, content: object) => {
+                res.writeHead(status, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(content));
+            };
+            if (!verifySignature(req.headers['x-broadcast-signature'] as string, body)) {
+                answer(401, { error: 'Authentication failed' });
+                return;
+            }
+            const driveId = parseRecheckRequest(body);
+            if (driveId === null) {
+                answer(400, { error: 'Missing or invalid driveId' });
+                return;
+            }
+            recheckInTurn(driveId).then(() => answer(200, { success: true }), (error: unknown) => {
+                loggers.realtime.error('Checking the open rooms of a drive failed', error instanceof Error ? error : new Error(String(error)), { driveId });
+                answer(500, { error: 'Internal error' });
+            });
+        });
     } else if (req.method === 'POST' && req.url === VOICE_BRIDGE_ROUTES.attach) {
         // Voice attach: the web tier hands over a live OpenAI realtime call so
         // THIS process — which can hold a socket for the whole call, unlike a
@@ -1105,6 +1127,7 @@ async function populateUserMetadata(socket: AuthSocket): Promise<void> {
 }
 
 /** One org-room watch per connected socket (SEC-3 eviction), so an org policy change can nudge them. */
+const recheckInTurn = createDriveQueue((driveId) => recheckDrive(io, driveId));
 const orgRoomWatches = new Map<string, OrgRoomWatch>();
 const fanOutOrgPolicyChange = createPolicyChangeFanout({
   watches: () => orgRoomWatches.values(),
