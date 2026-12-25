@@ -139,11 +139,11 @@ export async function cleanupExpiredAiUsageLogs(database: DB): Promise<CleanupRe
  *    `editedAt` is only set on content edits). This matches the existing
  *    `purgeInactiveMessages` semantics.
  *
- * ── CASCADE (migrations 0249/0250/0418) ────────────────────────────────────
+ * ── CASCADE (migrations 0249/0250/0419) ────────────────────────────────────
  * The `conversations` delete below is not a leaf. Three FKs cascade from it:
  * `messages.conversationId` (always did), `ai_stream_sessions
  * .conversation_id` (0250) and `conversation_compactions.conversation_id`
- * (0418: a long chat's summary goes with the chat). Purging one soft-deleted
+ * (0419: a long chat's summary goes with the chat). Purging one soft-deleted
  * conversation therefore also purges its per-generation stream checkpoints — message CONTENT
  * (`parts`) that nothing in this codebase had ever deleted before 0250. That
  * is strictly MORE deletion than before, and it is the intended direction:

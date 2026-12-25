@@ -872,6 +872,42 @@ async function markActiveMessagesRead(
   return updated.length;
 }
 
+/**
+ * Makes the other person's newest top-level message unread again and returns how many of their
+ * messages are unread afterwards, thread replies included, as GET /api/messages/conversations
+ * counts them; 0 when they have sent none.
+ *
+ * `readAt` stays: it records that the message was read once, which GET /api/messages/[conversationId]
+ * keeps showing its sender as read.
+ */
+async function markLatestMessageUnread(input: { conversationId: string; otherUserId: string }): Promise<number> {
+  const incoming = and(
+    eq(directMessages.conversationId, input.conversationId),
+    eq(directMessages.senderId, input.otherUserId),
+    eq(directMessages.isActive, true)
+  );
+  return db.transaction(async (tx) => {
+    const [latest] = await tx
+      .select({ id: directMessages.id })
+      .from(directMessages)
+      .where(and(incoming, isNull(directMessages.parentId)))
+      .orderBy(desc(directMessages.createdAt))
+      .limit(1);
+    if (!latest) return 0;
+
+    await tx
+      .update(directMessages)
+      .set({ isRead: false })
+      .where(and(eq(directMessages.id, latest.id), eq(directMessages.isRead, true)));
+
+    const unread = await tx
+      .select({ id: directMessages.id })
+      .from(directMessages)
+      .where(and(incoming, eq(directMessages.isRead, false)));
+    return unread.length;
+  });
+}
+
 export interface UpdateLastReadInput {
   conversationId: string;
   participantSide: 'participant1' | 'participant2';
@@ -1209,6 +1245,7 @@ export const dmMessageRepository = {
   editActiveMessage,
   listActiveMessages,
   markActiveMessagesRead,
+  markLatestMessageUnread,
   updateConversationLastRead,
   insertDmThreadReply,
   listDmThreadReplies,

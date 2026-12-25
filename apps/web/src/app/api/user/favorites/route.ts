@@ -6,6 +6,7 @@ import { db } from '@pagespace/db/db'
 import { eq, and, desc, asc } from '@pagespace/db/operators'
 import { favorites } from '@pagespace/db/schema/core';
 import { getBatchPagePermissions, getDriveIdsForUser, getUserDriveAccess } from '@pagespace/lib/permissions/permissions';
+import { dmMessageRepository } from '@pagespace/lib/services/dm-message-repository';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
@@ -13,13 +14,13 @@ const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 const AUTH_OPTIONS_READ = { allow: ['session'] as const };
 
 const addFavoriteSchema = z.object({
-  itemType: z.enum(['page', 'drive']),
+  itemType: z.enum(['page', 'drive', 'dm']),
   itemId: z.string().min(1).max(255),
 });
 
 export type FavoriteItem = {
   id: string;
-  itemType: 'page' | 'drive';
+  itemType: 'page' | 'drive' | 'dm';
   position: number;
   createdAt: string;
   page?: {
@@ -33,7 +34,14 @@ export type FavoriteItem = {
     id: string;
     name: string;
   };
+  /** A direct message conversation; GET /api/messages/threads names the person in it. */
+  dm?: {
+    id: string;
+  };
 };
+
+const NOT_FOUND = { page: 'Page not found', drive: 'Drive not found', dm: 'Conversation not found' } as const;
+const ITEM_COLUMN = { page: favorites.pageId, drive: favorites.driveId, dm: favorites.dmConversationId } as const;
 
 export async function GET(req: Request) {
   const auth = await authenticateRequestWithOptions(req, AUTH_OPTIONS_READ);
@@ -70,6 +78,13 @@ export async function GET(req: Request) {
             name: true,
           },
         },
+        dmConversation: {
+          columns: {
+            id: true,
+            participant1Id: true,
+            participant2Id: true,
+          },
+        },
       },
     });
 
@@ -81,9 +96,11 @@ export async function GET(req: Request) {
     const openDrives = new Set(driveIds);
 
     const items: FavoriteItem[] = userFavorites
-      .filter(fav => fav.itemType === 'page'
-        ? fav.page && pagePermissions.get(fav.page.id)?.canView
-        : fav.drive && openDrives.has(fav.drive.id))
+      .filter(fav => {
+        if (fav.itemType === 'page') return fav.page && pagePermissions.get(fav.page.id)?.canView;
+        if (fav.itemType === 'drive') return fav.drive && openDrives.has(fav.drive.id);
+        return fav.dmConversation && [fav.dmConversation.participant1Id, fav.dmConversation.participant2Id].includes(userId);
+      })
       .map(fav => ({
         id: fav.id,
         itemType: fav.itemType,
@@ -108,6 +125,7 @@ export async function GET(req: Request) {
               },
             }
           : {}),
+        ...(fav.itemType === 'dm' && fav.dmConversation ? { dm: { id: fav.dmConversation.id } } : {}),
       }));
 
     auditRequest(req, { eventType: 'data.read', userId: auth.userId, resourceType: 'favorite', resourceId: 'self' });
@@ -129,25 +147,28 @@ export async function POST(req: Request) {
   try {
     const parsed = addFavoriteSchema.safeParse(await req.json());
     if (!parsed.success) {
-      return NextResponse.json({ error: 'itemType must be "page" or "drive", and itemId is required' }, { status: 400 });
+      return NextResponse.json({ error: 'itemType must be "page", "drive" or "dm", and itemId is required' }, { status: 400 });
     }
     const { itemType, itemId } = parsed.data;
 
     // One answer for no access and for no such item. Someone who has access but must first sign
     // in again for the organization is told that instead.
     const actor = actorFromAuth(auth);
-    const canOpen = itemType === 'page'
-      ? (await getBatchPagePermissions(actor, [itemId])).get(itemId)?.canView
-      : await getUserDriveAccess(actor, itemId);
-    if (!canOpen) {
-      return deniedResponse(actor, itemId, NextResponse.json({ error: itemType === 'page' ? 'Page not found' : 'Drive not found' }, { status: 404 }));
+    const notFound = NextResponse.json({ error: NOT_FOUND[itemType] }, { status: 404 });
+    if (itemType === 'dm') {
+      if (!(await dmMessageRepository.findConversationForParticipant(itemId, userId))) return notFound;
+    } else {
+      const canOpen = itemType === 'page'
+        ? (await getBatchPagePermissions(actor, [itemId])).get(itemId)?.canView
+        : await getUserDriveAccess(actor, itemId);
+      if (!canOpen) return deniedResponse(actor, itemId, notFound);
     }
 
     // Check if already favorited
     const existing = await db.query.favorites.findFirst({
       where: and(
         eq(favorites.userId, userId),
-        itemType === 'page' ? eq(favorites.pageId, itemId) : eq(favorites.driveId, itemId)
+        eq(ITEM_COLUMN[itemType], itemId)
       ),
     });
 
@@ -170,6 +191,7 @@ export async function POST(req: Request) {
         itemType,
         pageId: itemType === 'page' ? itemId : null,
         driveId: itemType === 'drive' ? itemId : null,
+        dmConversationId: itemType === 'dm' ? itemId : null,
         position: nextPosition,
       })
       .returning();

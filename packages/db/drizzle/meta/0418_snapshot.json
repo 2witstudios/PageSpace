@@ -1,5 +1,5 @@
 {
-  "id": "58e4996c-8a61-4442-9eab-ab8c6cb9d9f3",
+  "id": "c58d1681-1a4c-443d-bd2c-185bc6a87189",
   "prevId": "337d9999-0362-44b1-b464-22a14613c726",
   "version": "7",
   "dialect": "postgresql",
@@ -1849,6 +1849,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "dmConversationId": {
+          "name": "dmConversationId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -1903,6 +1909,27 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "favorites_user_id_dm_conversation_id_key": {
+          "name": "favorites_user_id_dm_conversation_id_key",
+          "columns": [
+            {
+              "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "dmConversationId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1968,6 +1995,19 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "favorites_dmConversationId_dm_conversations_id_fk": {
+          "name": "favorites_dmConversationId_dm_conversations_id_fk",
+          "tableFrom": "favorites",
+          "tableTo": "dm_conversations",
+          "columnsFrom": [
+            "dmConversationId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1976,7 +2016,7 @@
       "checkConstraints": {
         "favorites_item_type_consistency_chk": {
           "name": "favorites_item_type_consistency_chk",
-          "value": "((\"itemType\" = 'page' AND \"pageId\" IS NOT NULL AND \"driveId\" IS NULL) OR (\"itemType\" = 'drive' AND \"driveId\" IS NOT NULL AND \"pageId\" IS NULL))"
+          "value": "((\"itemType\"::text = 'page' AND \"pageId\" IS NOT NULL AND \"driveId\" IS NULL AND \"dmConversationId\" IS NULL) OR (\"itemType\"::text = 'drive' AND \"driveId\" IS NOT NULL AND \"pageId\" IS NULL AND \"dmConversationId\" IS NULL) OR (\"itemType\"::text = 'dm' AND \"dmConversationId\" IS NOT NULL AND \"pageId\" IS NULL AND \"driveId\" IS NULL))"
         }
       },
       "isRLSEnabled": false
@@ -22387,21 +22427,7 @@
           "with": {}
         }
       },
-      "foreignKeys": {
-        "conversation_compactions_conversation_id_conversations_id_fk": {
-          "name": "conversation_compactions_conversation_id_conversations_id_fk",
-          "tableFrom": "conversation_compactions",
-          "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {
         "conversation_compactions_conversation_id_source_pk": {
           "name": "conversation_compactions_conversation_id_source_pk",
@@ -31817,7 +31843,8 @@
       "schema": "public",
       "values": [
         "page",
-        "drive"
+        "drive",
+        "dm"
       ]
     },
     "public.OrgDriveVisibility": {

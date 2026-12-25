@@ -9,6 +9,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, favorites, pages } from '@pagespace/db/schema/core';
 import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
+import { dmConversations } from '@pagespace/db/schema/social';
 import { factories } from '@pagespace/db/test/factories';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -63,7 +64,7 @@ const send = async (who: Person, body: unknown) => {
   const response = await POST(new Request(URL, { method: 'POST', headers: who.headers, body: JSON.stringify(body) }));
   return { status: response.status, body: (await response.json()) as { error?: string; code?: string } };
 };
-const add = (who: Person, itemType: 'page' | 'drive', itemId: string) => send(who, { itemType, itemId });
+const add = (who: Person, itemType: 'page' | 'drive' | 'dm', itemId: string) => send(who, { itemType, itemId });
 const listed = async (who: Person) => {
   const response = await GET(new Request(URL, { headers: who.headers }));
   expect(response.status).toBe(200);
@@ -88,6 +89,23 @@ describe('/api/user/favorites — real Postgres', () => {
     expect(await add(outsider, 'drive', driveId)).toEqual(await add(outsider, 'drive', 'no-such-drive'));
     expect((await add(member, 'page', hidden.id)).status).toBe(404);
     expect(await db.select().from(favorites).where(inArray(favorites.userId, [member.id, outsider.id]))).toEqual([]);
+  });
+
+  it('given a DM the viewer is in, should add and list it once, and refuse someone who is not in it', async () => {
+    const friend = await person();
+    const [conversation] = await db.insert(dmConversations).values({ participant1Id: friend.id, participant2Id: member.id }).returning();
+
+    expect(await add(outsider, 'dm', conversation.id)).toEqual(await add(outsider, 'dm', 'no-such-conversation'));
+    expect((await add(outsider, 'dm', conversation.id)).status).toBe(404);
+    expect((await add(member, 'dm', conversation.id)).status).toBe(201);
+    expect((await add(member, 'dm', conversation.id)).status).toBe(409);
+
+    const list = async (who: Person) => ((await (await GET(new Request(URL, { headers: who.headers }))).json()) as { favorites: unknown[] }).favorites;
+    expect(await list(member)).toMatchObject([{ itemType: 'dm', dm: { id: conversation.id } }]);
+    expect(await list(friend)).toEqual([]);
+
+    await db.delete(dmConversations).where(eq(dmConversations.id, conversation.id));
+    expect(await db.select().from(favorites).where(eq(favorites.userId, member.id))).toEqual([]);
   });
 
   it('given an organization that wants a fresh sign-in first, should ask its member for one, and tell an outsider nothing', async () => {

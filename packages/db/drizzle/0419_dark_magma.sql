@@ -30,10 +30,10 @@ BEGIN
   SELECT count(*) INTO with_chat_after FROM "conversation_compactions" s JOIN "conversations" c ON c."id" = s."conversation_id";
 
   IF with_chat_after <> with_chat OR removed <> total - with_chat THEN
-    RAISE EXCEPTION 'conversation_compactions clean-up (0418): expected to keep % and remove %, but kept % and removed %. Nothing was changed.',
+    RAISE EXCEPTION 'conversation_compactions clean-up (0419): expected to keep % and remove %, but kept % and removed %. Nothing was changed.',
       with_chat, total - with_chat, with_chat_after, removed;
   END IF;
 
-  RAISE NOTICE 'conversation_compactions clean-up (0418): kept %, removed %.', with_chat, removed;
+  RAISE NOTICE 'conversation_compactions clean-up (0419): kept %, removed %.', with_chat, removed;
 END $$;--> statement-breakpoint
 ALTER TABLE "conversation_compactions" ADD CONSTRAINT "conversation_compactions_conversation_id_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."conversations"("id") ON DELETE cascade ON UPDATE no action;

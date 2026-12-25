@@ -546,7 +546,7 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
   user_profiles:
     'The identity fields (username, display name, bio, avatar) are already carried in full by the `profile` category, which reads them from `users` — this table holds no personal data the export does not return. Deliberately NOT justified by the subject being able to see their profile in the app: Art 15(3) is a right to a copy, not to visibility, and that reasoning would excuse omitting almost anything.',
   favorites:
-    'A pointer list into pages and drives that the export already carries in full; the ordering of a subject\'s own bookmarks conveys nothing the pages category does not.',
+    'A pointer list into pages, drives and direct message conversations that the export already carries in full; the ordering of a subject\'s own bookmarks conveys nothing those categories do not.',
   user_dashboards:
     'Layout of the subject\'s dashboard widgets — display arrangement with no content of its own; every widget\'s underlying data is exported under its own category.',
   email_notification_log:

@@ -5,7 +5,7 @@
 // joins every socket to on connect (broadcastInboxEvent in
 // apps/web/src/lib/websocket/socket-utils.ts): channel_updated and dm_updated
 // for a new top-level post, read_status_changed when the viewer reads a
-// thread, thread_updated for a reply inside a thread. Payloads arrive as
+// thread or marks it unread, thread_updated for a reply inside a thread. Payloads arrive as
 // whatever realtime sent, so they are read field by field before use.
 
 import type { MessageThread } from '../message-model/message';
@@ -23,7 +23,7 @@ export type InboxEvent = {
   readonly lastMessageAt?: string;
   readonly lastMessagePreview?: string;
   readonly lastMessageSender?: string;
-  /** The server's own count, when it sends one (read_status_changed sends 0). */
+  /** The server's own count, when it sends one (read_status_changed sends 0, or more once marked unread). */
   readonly unreadCount?: number;
   /** thread_updated only: the message the reply is under. */
   readonly rootMessageId?: string;
@@ -97,7 +97,7 @@ export const concerns = (event: InboxEvent, scope: ThreadScope): boolean => {
  *
  * A new post shows its preview, counts one more unread (or the server's count
  * when it sent one) and moves its thread to the top. Reading a thread clears
- * its count. A thread reply leaves the top-level count alone, and events for
+ * its count, and marking it unread sets it. A thread reply leaves the top-level count alone, and events for
  * other lists change nothing.
  *
  * The same event can reach one cache entry twice (two mounted lists of the

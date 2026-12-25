@@ -1,9 +1,9 @@
 /**
- * Migration 0418: a chat's summary goes with the chat's row, and the summaries
+ * Migration 0419: a chat's summary goes with the chat's row, and the summaries
  * whose chat is already gone are removed first.
  *
  * Runs against a REAL Postgres: a scratch database is migrated to the schema
- * just before 0418 and kept as a TEMPLATE; each scenario copies it, seeds
+ * just before 0419 and kept as a TEMPLATE; each scenario copies it, seeds
  * summaries and watches the migration run. The app's own database is not touched.
  *
  * Run with:
@@ -20,7 +20,7 @@ import { dbSkipExplicitlyAllowed, requireDbUrl } from '../test/require-db';
 
 const SUITE = 'conversation-compactions-cascade-migration.integration.test.ts';
 const MIGRATIONS_DIR = path.resolve(__dirname, '../../drizzle');
-const TAG = '0418_flat_synch';
+const TAG = '0419_dark_magma';
 const JOURNAL = { migrationsSchema: 'drizzle', migrationsTable: '__drizzle_migrations' };
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -81,7 +81,7 @@ const migrate = (pool: Pool) => runMigrations(drizzle(pool), allMigrations.slice
 const rows = async (pool: Pool): Promise<Array<Record<string, unknown>>> =>
   (await pool.query(`SELECT * FROM conversation_compactions ORDER BY conversation_id, source`)).rows;
 
-describe.skipIf(dbSkipExplicitlyAllowed() && !DATABASE_URL)('0418 — a summary goes with its chat', () => {
+describe.skipIf(dbSkipExplicitlyAllowed() && !DATABASE_URL)('0419 — a summary goes with its chat', () => {
   beforeAll(async () => {
     expect(position).toBeGreaterThan(0);
     adminPool = new Pool({ connectionString: DATABASE_URL, max: 1 });

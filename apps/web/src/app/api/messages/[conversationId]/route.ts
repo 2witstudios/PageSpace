@@ -235,7 +235,10 @@ export async function GET(
 
     // Enrich with denormalized quote snapshots; helper short-circuits when no
     // row carries a quotedMessageId so this is a no-op for quote-free pages.
-    const enriched = await attachQuotedMessages(messages, 'dm');
+    const enriched = (await attachQuotedMessages(messages, 'dm')).map((message) =>
+      // Marking a conversation unread is the reader's own reminder: the sender's message stays read.
+      message.senderId === userId ? { ...message, isRead: message.isRead || Boolean(message.readAt) } : message
+    );
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'message', resourceId: conversationId });
 

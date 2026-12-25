@@ -1,0 +1,2 @@
+- **Mark as unread.** A channel's or direct message's menu in Messages now has **Mark as unread**, so you can come back to it later. The other person's **Read** mark stays as it was.
+- **Favorite a direct message.** A direct message's menu now has **Favorite** and **Unfavorite**, as a channel's does.
