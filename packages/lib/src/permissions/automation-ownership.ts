@@ -12,7 +12,7 @@
  * from the caller (organizations/automation-ownership.ts).
  */
 import type { OrgRole } from '@pagespace/db/schema/organizations';
-import { decideOrgRole } from '../organizations/authorize';
+import { decideOrgRole } from '../organizations/authorize-core';
 import type { OrgApiErrorCode } from '../organizations/api-error-codes';
 
 /**
