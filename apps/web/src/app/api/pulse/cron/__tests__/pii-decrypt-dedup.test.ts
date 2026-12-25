@@ -67,6 +67,7 @@ vi.mock('@pagespace/lib/permissions/member-drives', () => ({
   getMemberDriveIds: vi.fn(async () => []),
 }));
 
+vi.mock('@pagespace/lib/permissions/accessible-conversations', () => ({ accessibleConversations: vi.fn(async (_actor: unknown, scope: unknown) => scope) }));
 vi.mock('@pagespace/lib/permissions/accessible-page-ids', () => ({
   accessiblePageIds: vi.fn(() => Promise.resolve(h.accessiblePageIds)),
 }));
@@ -167,7 +168,7 @@ vi.mock('@pagespace/db/schema/social', () => ({
   dmConversations: { id: 'id', participant1Id: 'participant1Id', participant2Id: 'participant2Id' },
 }));
 vi.mock('@pagespace/db/schema/dashboard', () => ({
-  pulseSummaries: { userId: 'userId', generatedAt: 'generatedAt', summary: 'summary' },
+  pulseSummaries: { userId: 'userId', generatedAt: 'generatedAt', summary: 'summary', contextData: 'contextData' },
 }));
 vi.mock('@pagespace/db/schema/automation-preferences', () => ({
   userAutomationPreferences: { userId: 'userId', pulseEnabled: 'pulseEnabled' },

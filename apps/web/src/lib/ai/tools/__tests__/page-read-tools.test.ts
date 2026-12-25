@@ -5,6 +5,8 @@ import { assert } from '@/test/riteway';
 // Org sign-in policy (SEC-2/3) admits every actor here; tests that exercise a refusal override it.
 // Which tasks and sub-tasks a list shows is covered against a real Postgres in lib/tasks/__tests__/task-reader-permissions
 vi.mock('@/lib/tasks/subtask-counts', () => ({ getSubTaskCountsByPageId: async () => new Map() }));
+// Which conversations the actor may open is tested against PostgreSQL (chat-history-access.integration.test.ts).
+vi.mock('@pagespace/lib/permissions/accessible-conversations', () => ({ accessibleConversations: vi.fn(async (_actor: unknown, scope: unknown) => scope) }));
 vi.mock('../actor-permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../actor-permissions')>()),
   viewableByActor: () => async (pageIds: string[]) => new Set(pageIds),
