@@ -482,6 +482,45 @@ describe('publishing a page that is now in another drive', () => {
     });
   });
 
+  describe('when the upload fails', () => {
+    /** The home page of two drives in turn, its takedown at the move having failed or not. */
+    const failing = async (failed: (key: string) => boolean, takenDown: boolean) => {
+      const hostname = `${createId()}.example.com`;
+      await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active' });
+      await mirrorDriveToCustomHost(w.drive, hostname);
+      const other = (await factories.createDrive(w.owner, { publishSubdomain: w.to })).id;
+      created.driveIds.push(other);
+      if (takenDown) await unpublishPage(w.home);
+      await db.update(pages).set({ driveId: other }).where(eq(pages.id, w.home));
+      await db.update(drives).set({ homePageId: null }).where(eq(drives.id, w.drive));
+      await db.update(drives).set({ homePageId: w.home }).where(eq(drives.id, other));
+      const publish = () => publishCanvasPage({ pageId: w.home, driveId: other, actor: credentialActor(w.owner, null), path: 'home' });
+      bucket.failPut = failed;
+      await expect(publish()).rejects.toThrow('storage is down');
+      bucket.failPut = null;
+      return { hostname, publish, here: () => [at(w.to), at(w.to, 'home')], left: () => [at(w.from), at(w.from, 'home'), at(hostname), at(hostname, 'home')] };
+    };
+    const slug = (key: string) => key === `published/${w.to}/home/index.html`;
+    const root = (key: string) => key === `published/${w.to}/index.html`;
+
+    it.each([['page', slug], ['root', root]] as const)('leaves nothing in either drive when it was taken down at the move: %s', async (_name, failed) => {
+      const { here, left } = await failing(failed, true);
+      expect([...here(), ...left()].filter(Boolean)).toEqual([]);
+      expect(await row(w.home)).toBeUndefined();
+    });
+
+    it.each([['page', slug], ['root', root]] as const)('keeps the record of the earlier drive, so the next publish clears that one: %s', async (_name, failed) => {
+      const { here, left, publish } = await failing(failed, false);
+      expect(here().filter(Boolean)).toEqual([]);
+      expect(await row(w.home)).toMatchObject({ driveId: w.drive, path: 'home', artifactKey: `published/${w.from}/home/index.html` });
+
+      await publish();
+      expect(here().every(Boolean)).toBe(true);
+      expect(left().filter(Boolean)).toEqual([]);
+      expect(await row(w.home)).toMatchObject({ artifactKey: `published/${w.to}/home/index.html` });
+    });
+  });
+
   it('finishes when two pages change places', async () => {
     const { other, publish } = await moved();
     const back = (await factories.createPage(other, { title: 'Back', type: 'CANVAS', content: '<p>Back</p>' })).id;
