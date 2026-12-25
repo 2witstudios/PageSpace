@@ -207,6 +207,11 @@ export const searchTools = {
             // `messages.pageId`: `contextId` is the end-state authority and is
             // indexed (`conversations_context_id_idx`), while `messages.pageId`
             // is transitional and dropped at the contract PR.
+            const inTheseChats = and(
+              eq(conversations.type, 'page'),
+              inArray(conversations.contextId, aiChatPageIds),
+            )!;
+            const accessible = await accessibleConversations(toolActor(context as ToolExecutionContext), inTheseChats);
             const conversationMatches = await withPatternTimeout(async (tx) => tx
               .select({
                 id: messages.id,
@@ -218,14 +223,11 @@ export const searchTools = {
               .from(messages)
               .innerJoin(conversations, eq(conversations.id, messages.conversationId))
               .where(and(
-                // In the query, so the limit and every count cover only conversations the actor may open.
-                await accessibleConversations(toolActor(context as ToolExecutionContext), and(
-                  eq(conversations.type, 'page'),
-                  inArray(conversations.contextId, aiChatPageIds),
-                )!),
+                inTheseChats,
                 eq(messages.isActive, true),
-                // A CASE, so the pattern runs on these pages' messages only.
-                sql`CASE WHEN ${inIds(conversations.contextId, aiChatPageIds)} THEN ${messages.content} ~ ${pgPattern} ELSE false END`
+                // In the query, so the limit and every count cover only conversations the actor may open; and a CASE,
+                // so the pattern runs on their messages only.
+                sql`CASE WHEN ${accessible} THEN ${messages.content} ~ ${pgPattern} ELSE false END`
               ))
               .orderBy(asc(messages.createdAt), asc(messages.id))
               .limit(maxResults));
