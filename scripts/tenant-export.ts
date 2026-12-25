@@ -54,6 +54,7 @@ import {
   type WalletRef,
 } from './lib/org-wallet-selection';
 import {
+  favoriteSelectionWhere,
   homeImagoPagesQuery,
   imagoPointerSelectionWhere,
   pageSelectionWhere,
@@ -626,9 +627,9 @@ export async function exportData(
   ));
   nullifyOrphanedUserRefs(userMentionsData, allExportedUserIdSet, 'mentionedByUserId');
 
-  // Direct messages are not exported, so neither is a favorite that points at one.
+  // Not a favorite whose page or drive stays behind, nor one of a direct message, which is not exported.
   const favoritesData = await queryRows(db, sql.raw(
-    `SELECT * FROM favorites WHERE "userId" IN (${userIn}) AND "dmConversationId" IS NULL`,
+    `SELECT * FROM favorites WHERE ${favoriteSelectionWhere(userIn, toSqlInList(pageIdSet), carriedDriveIn)}`,
   ));
 
   /**

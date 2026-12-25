@@ -48,6 +48,8 @@ vi.mock('../../commands/starter-skill-installer', () => ({
 // and its own coverage. Here we only care that provisioning calls it, so the
 // real implementation is not driven against this file's transaction stub.
 vi.mock('../../memory/memory-pages', () => ({
+  // Real behaviour: home-drive-memory.integration.test.ts.
+  ensureMemoryPages: vi.fn().mockResolvedValue(undefined),
   provisionMemoryPages: vi.fn().mockResolvedValue({
     folderId: 'memory-folder',
     bioPageId: 'bio-page',
@@ -79,7 +81,7 @@ import { isFeatureEnabled } from '../../feature-flags/feature-flag-repository';
 import { populateUserDrive } from '../drive-setup';
 import { ensureHowToBuildPage } from '../how-to-build-page';
 import { installStarterSkills } from '../../commands/starter-skill-installer';
-import { provisionMemoryPages } from '../../memory/memory-pages';
+import { ensureMemoryPages, provisionMemoryPages } from '../../memory/memory-pages';
 import {
   provisionHomeDriveIfNeeded,
   type ProvisionHomeDriveResult,
@@ -155,6 +157,16 @@ describe('provisionHomeDriveIfNeeded', () => {
     await provisionHomeDriveIfNeeded('user-123');
 
     expect(order).toEqual(['commit', 'agents']);
+    expect(provisionImagoAgents).toHaveBeenCalledWith('user-123');
+  });
+
+  test('given an existing Home drive, should give it the memory pages it lacks, and still sign in when that fails', async () => {
+    commitOrder(makeTx([{ id: 'drive-home-existing', kind: 'HOME', slug: 'home' }]), []);
+    vi.mocked(ensureMemoryPages).mockRejectedValueOnce(new Error('no'));
+
+    await expect(provisionHomeDriveIfNeeded('user-123')).resolves.toEqual({ driveId: 'drive-home-existing', created: false });
+
+    expect(ensureMemoryPages).toHaveBeenCalledWith('user-123', 'drive-home-existing');
     expect(provisionImagoAgents).toHaveBeenCalledWith('user-123');
   });
 

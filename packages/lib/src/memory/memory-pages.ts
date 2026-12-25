@@ -376,6 +376,19 @@ export async function provisionMemoryPages(
   return { folderId, bioPageId, writingStylePageId, rulesPageId };
 }
 
+/**
+ * Give a person whose Home already exists the memory pages they have no pointer to: a Home that came with an import
+ * brings none. Someone who has all pointers costs one read and no transaction.
+ */
+export async function ensureMemoryPages(userId: string, homeDriveId: string): Promise<void> {
+  const pointers = await db.query.userPersonalization.findFirst({
+    where: eq(userPersonalization.userId, userId),
+    columns: { memoryFolderId: true, bioPageId: true, writingStylePageId: true, rulesPageId: true },
+  });
+  if (pointers && Object.values(pointers).every((id) => id !== null)) return;
+  await db.transaction((tx) => provisionMemoryPages(userId, homeDriveId, tx));
+}
+
 /** Return the stored folder id when it still points at a live folder, else find-or-create. */
 async function resolveLiveFolder(
   client: DbClient,

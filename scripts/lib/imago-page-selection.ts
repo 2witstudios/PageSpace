@@ -37,6 +37,14 @@ export function pageSelectionWhere(memberDriveIn: SqlInList, homeImagoPageIn: Sq
   return `"driveId" IN (${memberDriveIn}) OR id IN (${homeImagoPageIn})`;
 }
 
+/**
+ * The favorites a bundle carries: a requested user's, when the page or drive it names travels. A favorite names exactly
+ * one of a page, a drive and a direct message, and direct messages never travel.
+ */
+export function favoriteSelectionWhere(requestedUserIn: SqlInList, carriedPageIn: SqlInList, carriedDriveIn: SqlInList): string {
+  return `"userId" IN (${requestedUserIn}) AND ("pageId" IN (${carriedPageIn}) OR "driveId" IN (${carriedDriveIn}))`;
+}
+
 /** The Imago pointers a bundle carries: a requested user's, when the page it names travels. */
 export function imagoPointerSelectionWhere(requestedUserIn: SqlInList, carriedPageIn: SqlInList): string {
   return `"userId" IN (${requestedUserIn}) AND key = 'imago' AND "pageId" IN (${carriedPageIn})`;

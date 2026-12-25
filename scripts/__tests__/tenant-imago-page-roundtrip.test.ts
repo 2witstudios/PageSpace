@@ -179,6 +179,26 @@ describe('a tenant bundle and the Imago page', () => {
     expect(await rows('SELECT id FROM conversations')).toEqual([]);
   });
 
+  it('should bring a favorite only when the page or drive it names travels', async () => {
+    await db.execute(sql`DELETE FROM favorites`);
+    await db.execute(sql`
+      INSERT INTO favorites (id, "userId", "itemType", "pageId", "driveId") VALUES
+        ('fav_imago', ${owner.id}, 'page', ${IMAGO}, NULL),
+        ('fav_home', ${owner.id}, 'drive', NULL, ${HOME}),
+        ('fav_shared_page', ${owner.id}, 'page', ${FIXTURES.pages.root.id}, NULL),
+        ('fav_shared_drive', ${owner.id}, 'drive', NULL, ${FIXTURES.drives.shared.id}),
+        ('fav_home_note', ${owner.id}, 'page', ${NOTE}, NULL),
+        ('fav_member_home', ${member.id}, 'drive', NULL, ${MEMBER_HOME})
+    `);
+    await exportBundle();
+    await truncateAll(db);
+    await importBundle();
+
+    expect((await rows('SELECT id FROM favorites ORDER BY id')).map((r) => r.id)).toEqual([
+      'fav_home', 'fav_imago', 'fav_shared_drive', 'fav_shared_page',
+    ]);
+  });
+
   it('should be compared by the validator, by the same rule', async () => {
     const manifest = await exportBundle();
     const files = path.join(tmpDir, 'source-files');
@@ -199,6 +219,7 @@ describe('a tenant bundle and the Imago page', () => {
       conversations: tableCounts.conversations,
       conversation_moves: tableCounts.conversationMoves,
       messages: tableCounts.messages,
+      favorites: tableCounts.favorites,
     });
   });
 });
