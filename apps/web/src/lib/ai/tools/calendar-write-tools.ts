@@ -13,6 +13,7 @@ import {
   upsertCalendarTriggerWorkflowInTx,
   validateCalendarAgentTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
+import { RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
 import { AgentTriggerInputError, agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
@@ -559,6 +560,7 @@ export const calendarWriteTools = {
         // All-or-nothing so a partial failure (e.g. trigger upsert hits a FK
         // surprise) rolls the event update back too.
         let removedAttendeesCount = 0;
+        let nowRunsAsSaver = false;
         const updatedEvent = await db.transaction(async (tx) => {
           // [D-OW-33] ruling: an org-drive event made more visible is refused while the drive's org is lapsed, judged
           // on the event row locked in this transaction (the same guard as PATCH /api/calendar/events/[eventId]).
@@ -588,7 +590,7 @@ export const calendarWriteTools = {
           if (agentTrigger === null) {
             await removeCalendarTrigger(tx, eventId);
           } else if (agentTrigger && event.driveId) {
-            await upsertCalendarTriggerWorkflowInTx(tx, {
+            ({ nowRunsAsSaver } = await upsertCalendarTriggerWorkflowInTx(tx, {
               driveId: event.driveId,
               scheduledById: userId,
               calendarEventId: eventId,
@@ -597,7 +599,7 @@ export const calendarWriteTools = {
               agentTrigger,
               recurrenceRule: effectiveRecurrenceRule,
               recurrenceExceptions: event.recurrenceExceptions ?? [],
-            });
+            }));
           } else if (agentTrigger === undefined && (parsedStartAt || recurrence !== undefined)) {
             // The times moved but the trigger wasn't sent: its waiting runs follow the event,
             // as they do in PATCH /api/calendar/events/[eventId].
@@ -658,7 +660,7 @@ export const calendarWriteTools = {
             color: updatedEvent.color,
             visibility: updatedEvent.visibility,
           },
-          summary: summaryParts.join(', '),
+          summary: `${summaryParts.join(', ')}${nowRunsAsSaver ? `. Its agent trigger was changed. ${RUNS_AS_SAVER_NOTE}` : ''}`,
           stats: {
             fieldsUpdated: Object.keys(updates).filter((k) => k !== 'updatedAt').length,
             ...(removedAttendeesCount > 0 && { attendeesRemoved: removedAttendeesCount }),

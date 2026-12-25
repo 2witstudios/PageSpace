@@ -35,10 +35,10 @@ const {
     mockSelect, _mockSelectFrom: mockSelectFrom, _mockSelectWhere: mockSelectWhere,
     mockDbTransaction: vi.fn(),
     mockUpsertCalendarTriggerWorkflow: vi.fn(),
-    mockUpsertCalendarTriggerWorkflowInTx: vi.fn().mockResolvedValue({ workflowId: 'wf-1', triggerId: 'ct-1' }),
+    mockUpsertCalendarTriggerWorkflowInTx: vi.fn().mockResolvedValue({ workflowId: 'wf-1', triggerId: 'ct-1', nowRunsAsSaver: false }),
     mockRemoveCalendarTrigger: vi.fn(),
     mockValidateCalendarAgentTrigger: vi.fn(),
-    mockCreateTaskTriggerWorkflow: vi.fn(),
+    mockCreateTaskTriggerWorkflow: vi.fn(async () => ({ nowRunsAsSaver: false })),
     mockRecomputeTaskTriggerMetadata: vi.fn(),
     mockIsUserDriveMember: vi.fn(),
     mockCanActorEditPage: vi.fn(),
@@ -127,7 +127,7 @@ describe('triggerTools.set_calendar_trigger', () => {
     mockDriveDeniedByAppToken.mockResolvedValue(false);
     mockBroadcastCalendarEvent.mockResolvedValue(undefined);
     mockBroadcastTaskEvent.mockResolvedValue(undefined);
-    mockUpsertCalendarTriggerWorkflow.mockResolvedValue({ workflowId: 'wf-1', triggerId: 'ct-1' });
+    mockUpsertCalendarTriggerWorkflow.mockResolvedValue({ workflowId: 'wf-1', triggerId: 'ct-1', nowRunsAsSaver: false });
   });
 
   it('attaches trigger to existing event when calendarEventId is given', async () => {

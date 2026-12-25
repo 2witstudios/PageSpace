@@ -10,6 +10,7 @@ import type { ToolExecutionContext } from '../core/types';
 import { canActorManageDrive, canActorViewPage } from './actor-permissions';
 import { agentTriggerBaseSchema, validateAgentTrigger } from '@/lib/workflows/agent-trigger-shared';
 import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definition';
+import { DEFAULT_TRIGGER_PROMPT, RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
 import { AUTOMATION_OWNER_LEFT_ERROR } from '@pagespace/lib/permissions/automation-ownership';
 import {
   validateCronExpression,
@@ -19,8 +20,6 @@ import {
 } from '@/lib/workflows/cron-utils';
 
 const logger = loggers.api.child({ module: 'workflow-tools' });
-
-const DEFAULT_TRIGGER_PROMPT = 'Execute instructions from linked page.';
 
 async function broadcastWorkflowChange(driveId: string): Promise<void> {
   try {
@@ -257,10 +256,11 @@ The cron expression must not fire more often than every 5 minutes (the polling c
       }
 
       // Whoever changes what the run does becomes the person it runs as (run-definition.ts).
-      await db.transaction(async (tx) => {
+      const nowRunsAsSaver = await db.transaction(async (tx) => {
         const current = await lockWorkflowForEdit(tx, workflowId);
         const takesOver = current !== null && editTakesOver(current, updates);
         await tx.update(workflows).set({ ...updates, ...(takesOver ? { createdBy: ctx.userId } : {}) }).where(eq(workflows.id, workflowId));
+        return takesOver && current.createdBy !== ctx.userId;
       });
 
       logger.info('Updated cron workflow', { workflowId, fields: Object.keys(updates) });
@@ -273,7 +273,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
         timezone: effectiveTz,
         isEnabled: updates.isEnabled ?? workflow.isEnabled,
         nextRunAt: updates.nextRunAt ? updates.nextRunAt.toISOString() : (workflow.nextRunAt?.toISOString() ?? null),
-        summary: `Updated workflow ${workflowId}.`,
+        summary: `Updated workflow ${workflowId}.${nowRunsAsSaver ? ` ${RUNS_AS_SAVER_NOTE}` : ''}`,
       };
     },
   }),
