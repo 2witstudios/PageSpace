@@ -1,0 +1,3 @@
+- **A page chat follows your organizations' model rules for what it already read.** When you switch an agent to a model an organization doesn't allow, results and summaries from that organization's workspaces are left out.
+- **Workspace names keep chats that aren't shared to yourself.** A workspace in a shared drive only takes a chat's title when that chat is shared.
+- **The assistant picker marks your own assistant as chosen** also when its page is open.

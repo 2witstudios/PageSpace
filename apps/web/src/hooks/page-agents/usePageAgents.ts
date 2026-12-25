@@ -10,6 +10,8 @@ import { type AgentInfo } from '@/stores/page-agents';
 export interface AgentSummary {
   id: string;
   title: string | null;
+  /** Absent from an older server. */
+  isPrivate?: boolean;
   parentId: string;
   position: number;
   aiProvider: string;

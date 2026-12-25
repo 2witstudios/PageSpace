@@ -1090,14 +1090,19 @@ async function recoverMintedWorkspaceAfterThrow(
   workerConversationId: string,
   workspaceId: string,
   unwind: () => Promise<void>,
-): Promise<'bound' | 'not_bound'> {
+): Promise<{ bound: false } | { bound: true; usedPageId: string | null }> {
   let boundAfterThrow: Awaited<ReturnType<typeof findSessionForConversation>> = null;
+  let usedPageId: string | null = null;
   let verificationFailed = false;
   try {
     boundAfterThrow = await findSessionForConversation(workerConversationId);
     if (!boundAfterThrow) {
       await new Promise((resolve) => setTimeout(resolve, 250));
       boundAfterThrow = await findSessionForConversation(workerConversationId);
+    }
+    if (boundAfterThrow) {
+      const worker = await conversationRepository.getConversation(workerConversationId);
+      usedPageId = worker && conversationPageId(worker);
     }
   } catch (lookupError) {
     verificationFailed = true;
@@ -1107,7 +1112,7 @@ async function recoverMintedWorkspaceAfterThrow(
       error: lookupError instanceof Error ? lookupError.message : String(lookupError),
     });
   }
-  if (boundAfterThrow?.id === workspaceId) return 'bound';
+  if (!verificationFailed && boundAfterThrow?.id === workspaceId) return { bound: true, usedPageId };
   if (!verificationFailed) {
     // Confirmed unbound — safe to unwind the empty workspace.
     await unwind();
@@ -1115,7 +1120,7 @@ async function recoverMintedWorkspaceAfterThrow(
   // Verification itself failed: leave the workspace alone rather than gamble
   // — a stray, empty, endable-by-hand workspace is cheap and recoverable;
   // wrongly killing one a worker is bound to is not.
-  return 'not_bound';
+  return { bound: false };
 }
 
 /**
@@ -1491,9 +1496,10 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
       if (!placement.ok) return placement;
       const { workspaceId, unwind } = placement;
 
-      let usedPageId: string | null;
+      const landed = (usedPageId: string | null) =>
+        ({ ok: true as const, workspaceId, ...(agentPageId === null && usedPageId !== null && { assistantPageId: usedPageId }) });
       try {
-        ({ agentPageId: usedPageId } = await createConversationInSession({
+        const { agentPageId: usedPageId } = await createConversationInSession({
           conversationId,
           actor,
           agentPageId,
@@ -1507,11 +1513,12 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
           // discarded it).
           title: name,
           countAs: { at: 'agent-tool', caller: AGENT_CALLER },
-        }));
+        });
+        return landed(usedPageId);
       } catch (error) {
         if (unwind) {
           const recovered = await recoverMintedWorkspaceAfterThrow(conversationId, workspaceId, unwind);
-          if (recovered === 'bound') return { ok: true, workspaceId };
+          if (recovered.bound) return landed(recovered.usedPageId);
         }
         // A FIXED message per known cause, never the raw driver/error string
         // (issue #2262 finding 3): a database error's text is an internal
@@ -1538,7 +1545,6 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         });
         return { ok: false, reason: 'conversation_unavailable', detail: 'That conversation id is not available.' };
       }
-      return { ok: true, workspaceId, ...(agentPageId === null && usedPageId !== null && { assistantPageId: usedPageId }) };
     },
 
     // The layout family's two seams (issue #2208). The read is the SAME atomic

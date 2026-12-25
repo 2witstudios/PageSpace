@@ -93,7 +93,7 @@ import PaneBar, {
 import { usePaneRequest } from './PaneHeadControls';
 import PanePicker, { type PickableAgent, type ReattachableShell } from './PanePicker';
 import { resolvePaneSurface } from '@/components/agents/panes/pane-surface';
-import { selectPaneAgent } from '@/components/agents/panes/select-pane-agent';
+import { isPickedAgent, selectPaneAgent } from '@/components/agents/panes/select-pane-agent';
 import { decideClosePane } from '@/components/agents/panes/close-pane';
 import {
   isAgentWorkspacesKey,
@@ -1403,9 +1403,9 @@ export default function AgentPanes({
       // workspace never joins. With one match — the overwhelmingly common
       // case — recency picks nothing, so the switch stays instant. With two or
       // more it is the whole decision, so re-read first.
-      const isPicked = (agentPageId: string | null) =>
-        agentPageId === nextAgentPageId || (nextAgentPageId === null && agentPageId === imagoPageId);
-      if (candidates.filter((candidate) => !candidate.agentUnnamed && isPicked(candidate.agentPageId)).length > 1) {
+      const isPicked = (candidate: (typeof candidates)[number]) =>
+        !candidate.agentUnnamed && isPickedAgent(nextAgentPageId, candidate.agentPageId, imagoPageId);
+      if (candidates.filter(isPicked).length > 1) {
         await useAgentWorkspaceStore.getState().refreshWorkspaceSnapshot(sessionId);
         const refreshed = conversationDirectoryOf(useAgentWorkspaceStore.getState().workspaces[sessionId]);
         // A failed re-read is not a reason to refuse the switch: the stale

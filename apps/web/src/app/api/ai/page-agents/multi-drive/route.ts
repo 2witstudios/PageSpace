@@ -20,6 +20,8 @@ import { actorFromAuth } from '@/lib/auth/request-actor';
 interface AgentSummary {
   id: string;
   title: string | null;
+  /** Open only to those it is shared with: a session started with it in a shared drive is not named after it. */
+  isPrivate: boolean;
   parentId: string;
   position: number;
   aiProvider: string;
@@ -143,6 +145,7 @@ export async function GET(request: Request) {
             id: pages.id,
             driveId: pages.driveId,
             title: pages.title,
+            isPrivate: pages.isPrivate,
             parentId: pages.parentId,
             position: pages.position,
             systemPrompt: pages.systemPrompt,
@@ -179,6 +182,7 @@ export async function GET(request: Request) {
         const agentInfo: AgentSummary = {
           id: agent.id,
           title: agent.title,
+          isPrivate: agent.isPrivate,
           parentId: agent.parentId || 'root',
           position: agent.position,
           aiProvider: agent.aiProvider || 'default',

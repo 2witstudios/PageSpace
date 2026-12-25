@@ -131,6 +131,9 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
         return; // Too soon — another request already compacted recently
       }
     }
+    // The summary changed since the plan was made: the write would refuse the result, so nobody pays for it. A change
+    // after this read is still caught there.
+    if ((currentState?.summaryVersion ?? null) !== (plan.currentSummaryVersion ?? null)) return;
 
     // BYOK (ADR 0009): a key may only ever be the FUNDER's. The provider is built for the turn's user, so it may
     // decide on their key only when they are also who pays; recorded under anyone else (a manual Run's presser),

@@ -118,7 +118,7 @@ import { POST as postSideQuestion } from '@/app/api/ai/btw/route';
 import { closedDriveInView, DRIVE_RULES_NOT_CHECKED, drivesForModel, historyForModel, ORG_DRIVES_NOT_ON_OWN_KEY, RESULT_NOT_SHOWN, SOME_DRIVES_NOT_AVAILABLE } from '@/lib/ai/core/drive-model-reach';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
-import { executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
+import { agentCommunicationTools, executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
 import { driveTools } from '@/lib/ai/tools/drive-tools';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { SUMMARY_NOT_SHOWN } from '@/lib/ai/core/compaction/prepare-context';
@@ -187,15 +187,15 @@ afterAll(async () => {
   await db.delete(integrationProviders).where(eq(integrationProviders.id, world.providerId));
 });
 
-/** A chat on the Imago page whose plan is the organization's page, with one earlier look at each drive's page. */
-async function chatWithHistory(): Promise<string> {
+/** A chat on the Imago page (or `agentId`) whose plan is the organization's page, with an earlier look at each drive's page. */
+async function chatWithHistory(agentId = world.imagoPageId, readPages = [world.orgPageId, world.ownPageId]): Promise<string> {
   const id = createId();
-  await db.insert(conversations).values({ id, type: 'page', contextId: world.imagoPageId, userId: world.userId, isActive: true, planPageId: world.orgPageId });
+  await db.insert(conversations).values({ id, type: 'page', contextId: agentId, userId: world.userId, isActive: true, planPageId: world.orgPageId });
   const read = (toolCallId: string, pageId: string, content: string) => ({
     call: { toolCallId, toolName: 'read_page', input: { pageId, title: content }, state: 'output-available' },
     result: { toolCallId, toolName: 'read_page', output: { success: true, content }, state: 'output-available' },
   });
-  const reads = [read('call_org', world.orgPageId, `${MARK} contents`), read('call_own', world.ownPageId, `${OWN} contents`)];
+  const reads = readPages.map((pageId) => read(pageId === world.orgPageId ? 'call_org' : 'call_own', pageId, `${pageId === world.orgPageId ? MARK : OWN} contents`));
   const at = Date.now() - 60_000;
   await db.insert(messages).values([
     { id: createId(), conversationId: id, userId: world.userId, role: 'user', content: 'Read both.', createdAt: new Date(at) },
@@ -349,10 +349,10 @@ describe('the earlier calls of a chat, as the model of a turn is shown them', ()
 /** Long enough ago for a new summary to be written. */
 const at0 = Date.now() - 3_600_000;
 /** The chat with a stored summary of its first message. */
-const summarized = async (conversationId: string): Promise<string> => {
+const summarized = async (conversationId: string, agentId = world.imagoPageId): Promise<string> => {
   const [first] = await db.select({ id: messages.id, createdAt: messages.createdAt }).from(messages).where(eq(messages.conversationId, conversationId)).orderBy(messages.createdAt).limit(1);
   await db.insert(conversationCompactions).values({
-    conversationId, source: 'page', pageId: world.imagoPageId, summary: `${MARK} summary`, summaryTokens: 10,
+    conversationId, source: 'page', pageId: agentId, summary: `${MARK} summary`, summaryTokens: 10,
     compactedUpToMessageId: first.id, compactedUpToCreatedAt: first.createdAt, summaryVersion: 1, lastCompactedAt: new Date(at0),
   });
   return conversationId;
@@ -378,6 +378,40 @@ describe('the stored summary of a chat on the own Imago page', () => {
     expect(sent).toContain(SUMMARY_NOT_SHOWN);
     const [kept] = await db.select({ summary: conversationCompactions.summary }).from(conversationCompactions).where(eq(conversationCompactions.conversationId, conversationId));
     expect(kept.summary).toBe(`${MARK} summary`);
+  });
+});
+
+describe('a page chat opened with an ordinary agent', () => {
+  const agentOf = async (userScopedAccess: boolean) => (await factories.createPage(world.ownDriveId, { title: 'Ordinary', type: 'AI_CHAT', content: '', userScopedAccess })).id;
+  const ask = async (agentId: string, model: string, readPages: string[], withSummary = true) => {
+    ran.model = model;
+    const id = await chatWithHistory(agentId, readPages);
+    return turn(undefined, withSummary ? await summarized(id, agentId) : id, { token: world.token, imagoPageId: agentId });
+  };
+  const both = () => [world.orgPageId, world.ownPageId];
+
+  it.each([['with drives of its own', false], ['with the reach of the person', true]])('should show the results and the summary to a model they are for, %s', async (_label, wide) => {
+    const agentId = await agentOf(wide);
+    const sent = await ask(agentId, ALLOWED, both(), false);
+    for (const what of [`${MARK} contents`, `${OWN} contents`]) expect(sent).toContain(what);
+    expect(await ask(agentId, ALLOWED, both())).toContain(`${MARK} summary`);
+  });
+
+  it.each([['with drives of its own', false], ['with the reach of the person', true]])('should leave out what another model may not be shown, %s', async (_label, wide) => {
+    const agentId = await agentOf(wide);
+    const sent = await ask(agentId, OTHER, both(), false);
+    expect(sent).not.toContain(`${MARK} contents`);
+    for (const what of [`${OWN} contents`, RESULT_NOT_SHOWN]) expect(sent).toContain(what);
+    const kept = await ask(agentId, OTHER, both());
+    expect(kept).not.toContain(`${MARK} summary`);
+    expect(kept).toContain(SUMMARY_NOT_SHOWN);
+  });
+
+  it('should judge a summary by all of the person\'s drives only when the agent reads them all', async () => {
+    expect(await ask(await agentOf(false), OTHER, [world.ownPageId])).toContain(`${MARK} summary`);
+    const kept = await ask(await agentOf(true), OTHER, [world.ownPageId]);
+    expect(kept).not.toContain(`${MARK} summary`);
+    expect(kept).toContain(SUMMARY_NOT_SHOWN);
   });
 });
 
@@ -573,7 +607,10 @@ describe('the drive in view, as the model of a turn is told of it', () => {
 /** An agent of the person's own drive that is a member of the organization's drive and carries its instructions. */
 const agentWithContext = async (): Promise<string> => {
   const agent = await factories.createPage(world.ownDriveId, { title: 'Member', type: 'AI_CHAT', content: '', systemPrompt: 'Member prompt' });
-  await db.insert(driveAgentMembers).values({ driveId: world.orgDriveId, agentPageId: agent.id, role: 'MEMBER', includeContext: true, addedBy: world.userId });
+  await db.insert(driveAgentMembers).values([
+    { driveId: world.ownDriveId, agentPageId: agent.id, role: 'MEMBER', addedBy: world.userId },
+    { driveId: world.orgDriveId, agentPageId: agent.id, role: 'MEMBER', includeContext: true, addedBy: world.userId },
+  ]);
   return agent.id;
 };
 
@@ -624,6 +661,30 @@ describe('tools of a run and its model', () => {
     expect(unchecked).not.toContain(MARK);
     expect(unchecked).toContain(`${OWN} drive`);
     expect(unchecked).toContain(DRIVE_RULES_NOT_CHECKED);
+  });
+
+  it.each([['of the person', false], ['of an agent', true]])('should list the agents in the drives %s the model may be shown, and say when some are left out', async (_label, asAgent) => {
+    const agentPageId = asAgent ? await agentWithContext() : null;
+    await factories.createPage(world.ownDriveId, { title: `${OWN} agent`, type: 'AI_CHAT', content: '' });
+    const list = async (groupByDrive: boolean, ...of: Parameters<typeof contextOf>) => JSON.stringify(await agentCommunicationTools.multi_drive_list_agents.execute!(
+      { includeSystemPrompt: false, includeTools: false, groupByDrive },
+      { toolCallId: 'c', messages: [], experimental_context: { ...contextOf(...of), ...(agentPageId && { chatSource: { type: 'page', agentPageId } }) } as unknown as ToolExecutionContext },
+    ));
+    for (const groupByDrive of [true, false]) {
+      ran.failPolicies = false;
+      const all = await list(groupByDrive, ALLOWED);
+      for (const what of [`${MARK} agent`, `${OWN} agent`]) expect(all).toContain(what);
+      expect(all).not.toContain('"note"');
+      for (const [note, of, fail] of [
+        [SOME_DRIVES_NOT_AVAILABLE, [OTHER], false], [ORG_DRIVES_NOT_ON_OWN_KEY, [ALLOWED, 'user_key'], false], [DRIVE_RULES_NOT_CHECKED, [ALLOWED], true],
+      ] as [string, Parameters<typeof contextOf>, boolean][]) {
+        ran.failPolicies = fail;
+        const some = await list(groupByDrive, ...of);
+        expect(some).not.toContain(MARK);
+        expect(some).toContain(`${OWN} agent`);
+        expect(some).toContain(note);
+      }
+    }
   });
 
   it('should keep a drive without an organization when the rules cannot be read, also one whose organization the caller does not name', async () => {

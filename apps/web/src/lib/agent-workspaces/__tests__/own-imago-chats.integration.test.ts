@@ -13,9 +13,10 @@ import { agentWorkspaceNodes } from '@pagespace/db/schema/agent-workspace-nodes'
 import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { users } from '@pagespace/db/schema/auth';
 import { conversations } from '@pagespace/db/schema/conversations';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { driveMembers } from '@pagespace/db/schema/members';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
@@ -43,6 +44,7 @@ import { ensureTestDb } from '@/test/ensure-test-db';
 import { claimConversationInSession, createConversationInSession, endSession, findSessionRecord, spawnSession } from '../agent-workspaces-runtime';
 import { AgentNotInSessionDriveError, ConversationUnavailableError } from '../create-conversation-in-workspace';
 import { resolveSessionPayer } from '../session-payer';
+import { readWorkspaceNodes } from '../workspace-node-runtime';
 
 const KINDS = ['a chat on no page', 'a chat on the own Imago page'] as const;
 type Kind = (typeof KINDS)[number];
@@ -237,6 +239,63 @@ describe.each(KINDS)('%s', { timeout: 20_000 }, (kind) => {
     expect(await holderOf(id)).toBeNull();
     expect(await rowOf(id)).toMatchObject({ isActive: true, contextId: pageOf(kind) });
     expect(await claim(await workspaceOf(world.person.id), id)).toBe('claimed');
+  });
+
+  it('is refused by the route once it was deleted from the history, whatever the setting', async () => {
+    const workspaceId = await workspaceOf(world.person.id);
+    const id = await looseChat(pageOf(kind));
+    await db.update(conversations).set({ isActive: false }).where(eq(conversations.id, id));
+    for (const enabled of [false, true]) {
+      await setting(enabled);
+      expect((await addChat(world.browser({ conversationId: id }), params({ workspaceId }))).status).toBe(409);
+      expect(await claim(workspaceId, id)).toBe('not_found');
+    }
+    await expect(create(workspaceId, pageOf(kind), id)).rejects.toBeInstanceOf(ConversationUnavailableError);
+    expect(await holderOf(id)).toBeNull();
+  });
+});
+
+describe('the two kinds in one shared workspace', { timeout: 20_000 }, () => {
+  it('read alike to another member and to the workspace owner', async () => {
+    const workspaceId = await workspaceOf(world.host.id);
+    const lastMessageAt = new Date('2026-01-01T00:00:00.000Z');
+    const ids = [await chatIn(workspaceId, KINDS[0]), await chatIn(workspaceId, KINDS[1])];
+    await db.update(conversations).set({ title: 'My plans', lastMessageAt }).where(inArray(conversations.id, ids));
+    const readBy = async (userId: string) => {
+      const { targets } = await readWorkspaceNodes(workspaceId, actorOf(userId));
+      return ids.map((id) => {
+        const target = targets.find((candidate) => candidate.id === id);
+        if (!target) throw new Error('expected the chat in the tree');
+        return { ...target, id: 'chat' };
+      });
+    };
+    // The drive's owner is a member here; the host owns the workspace.
+    const [member, owner, author] = [await readBy(world.lead.id), await readBy(world.host.id), await readBy(world.person.id)];
+    expect(member[1]).toEqual(member[0]);
+    expect(member[0].title).not.toBe('My plans');
+    expect(owner[1]).toEqual(owner[0]);
+    expect(owner[0].title).toBe('My plans');
+    expect(author.map((target) => target.agentPageId)).toEqual([null, world.imagoPageId]);
+  });
+});
+
+describe('a chat on an Imago page that is no longer the person’s live one', { timeout: 20_000 }, () => {
+  it.each([
+    ['trashed', () => db.update(pages).set({ isTrashed: true }).where(eq(pages.id, world.imagoPageId))],
+    ['replaced', async () => {
+      const [old] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, world.imagoPageId));
+      const next = await factories.createPage(old.driveId, { type: 'AI_CHAT', title: 'Imago' });
+      await db.update(userBuiltinAgents).set({ pageId: next.id })
+        .where(and(eq(userBuiltinAgents.userId, world.person.id), eq(userBuiltinAgents.key, 'imago')));
+    }],
+  ])('is refused in a shared workspace when the page was %s', async (_how, change) => {
+    const workspaceId = await workspaceOf(world.host.id);
+    const id = await looseChat(world.imagoPageId);
+    await change();
+    expect(await claim(workspaceId, id)).not.toBe('claimed');
+    await expect(create(workspaceId, world.imagoPageId)).rejects.toThrow();
+    await expect(create(workspaceId, null, id)).rejects.toBeInstanceOf(ConversationUnavailableError);
+    expect(await holderOf(id)).toBeNull();
   });
 });
 

@@ -132,4 +132,18 @@ describe('selectPaneAgent', () => {
       expect(pick('agent-1', [conversation('conv-1', 'agent-1')])).toEqual({ action: 'mint' });
     });
   });
+
+  describe('Imago picked by its own page', () => {
+    const pick = (currentAgentPageId: string | null, sessionConversations: SessionConversationSummary[]) =>
+      selectPaneAgent({ sessionConversations, selectedAgentPageId: 'imago-page', currentAgentPageId, imagoPageId: 'imago-page' });
+
+    it('should no-op on a pane that shows a chat on no page', () => {
+      expect(pick(null, [conversation('conv-1', null)])).toEqual({ action: 'noop' });
+    });
+
+    it('should focus an open chat of either kind', () => {
+      expect(pick('agent-1', [conversation('on-none', null)])).toEqual({ action: 'focus-existing', conversationId: 'on-none', agentPageId: null });
+      expect(pick('agent-1', [conversation('on-page', 'imago-page')])).toEqual({ action: 'focus-existing', conversationId: 'on-page', agentPageId: 'imago-page' });
+    });
+  });
 });

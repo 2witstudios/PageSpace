@@ -17,9 +17,9 @@ import { runCompaction } from '@/lib/ai/core/compaction/compaction-service';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { closedImagoPagesAmong } from '@/lib/ai/core/imago-chat-access';
-import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope, isChatPageClosed, isMcpScoped, isRunLimitedToDrives, resolveActingAgentId, toolActor } from './actor-permissions';
-import { listAgentDrives, getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
-import { listAccessibleDrives } from '@pagespace/lib/services/drive-service';
+import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterDriveIdsByMcpScope, isChatPageClosed, isMcpScoped, isRunLimitedToDrives, toolActor, withoutModelRules } from './actor-permissions';
+import { listableDrives } from './listable-drives';
+import { getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { filterToolsForMcpScope, filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
 import { createAIProvider, isProviderError, type ProviderRequest } from '@/lib/ai/core/provider-factory';
 import { toolModelContext, upstreamKeySource } from '@/lib/ai/core/tool-model-context';
@@ -352,32 +352,9 @@ export const agentCommunicationTools = {
       }
       
       try {
-        // Page-agents are scoped to their explicit drive memberships (matching
-        // list_drives), unless they've opted into user-scoped reach.
-        const agentPageId = await resolveActingAgentId(executionContext);
-        let userDrives: { id: string; name: string; slug: string }[];
-
-        if (agentPageId) {
-          const allAgentDrives = await listAgentDrives(agentPageId);
-          const scopedIds = new Set(
-            await filterAgentDriveIdsByActorReach(executionContext, allAgentDrives.map((d) => d.driveId)),
-          );
-          userDrives = allAgentDrives
-            .filter((d) => scopedIds.has(d.driveId))
-            .map((d) => ({ id: d.driveId, name: d.driveName, slug: d.driveSlug }));
-        } else {
-          // Full user-scoped reach: owned + member + page-permission drives
-          // (matches list_drives' user path), not just owned drives.
-          const allUserDrives = await listAccessibleDrives(toolActor(executionContext));
-
-          // Ceiling a scoped MCP token to its allowed drives (no-op otherwise).
-          const allowedIds = new Set(
-            await filterDriveIdsByAppTokenScope(executionContext, allUserDrives.map((d) => d.id)),
-          );
-          userDrives = allUserDrives
-            .filter((d) => allowedIds.has(d.id))
-            .map((d) => ({ id: d.id, name: d.name, slug: d.slug }));
-        }
+        const { drives: userDrives, note } = await listableDrives(executionContext);
+        // Those drives have passed the model rules: what is in them is judged by the other checks alone.
+        const reach = withoutModelRules(executionContext);
 
         let totalAgentCount = 0;
         const agentsByDrive = [];
@@ -406,9 +383,9 @@ export const agentCommunicationTools = {
           
           const driveAgents = [];
           for (const agent of agents) {
-            const canView = await canActorViewPage(executionContext, agent.id);
+            const canView = await canActorViewPage(reach, agent.id);
             if (canView) {
-              const parent = await viewableParent(executionContext, agent.parentId);
+              const parent = await viewableParent(reach, agent.parentId);
               
               const agentData = {
                 id: agent.id,
@@ -450,7 +427,8 @@ export const agentCommunicationTools = {
             totalCount: totalAgentCount,
             driveCount: agentsByDrive.length,
             summary: `Found ${totalAgentCount} AI agent${totalAgentCount === 1 ? '' : 's'} across ${agentsByDrive.length} drive${agentsByDrive.length === 1 ? '' : 's'}`,
-            agentsByDrive
+            agentsByDrive,
+            ...(note && { note }),
           };
         } else {
           return {
@@ -458,7 +436,8 @@ export const agentCommunicationTools = {
             totalCount: totalAgentCount,
             driveCount: agentsByDrive.length,
             summary: `Found ${totalAgentCount} AI agent${totalAgentCount === 1 ? '' : 's'} across ${agentsByDrive.length} drive${agentsByDrive.length === 1 ? '' : 's'}`,
-            agents: allAgents
+            agents: allAgents,
+            ...(note && { note }),
           };
         }
         
