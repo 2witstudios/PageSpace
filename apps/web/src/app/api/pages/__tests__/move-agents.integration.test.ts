@@ -12,6 +12,9 @@ import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { users } from '@pagespace/db/schema/auth';
+import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
+import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
+import { conversations } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { integrationConnections, integrationProviders, integrationToolGrants } from '@pagespace/db/schema/integrations';
 import { driveAgentMembers, driveRoles } from '@pagespace/db/schema/members';
@@ -240,6 +243,55 @@ describe('an agent page that moves to another drive', () => {
       },
     });
     expect(grantChanged.mock.calls).toEqual([[{ agentId: w.below, triggeredBy: { userId: w.owner } }]]);
+  });
+});
+
+describe('what an agent has set up for later', () => {
+  /** A timed wakeup, a watch on a page of `from` and a message on its way, set up by one person. */
+  const setUp = async (agentPageId: string, userId: string) => {
+    const conversationId = createId();
+    await db.insert(conversations).values({ id: conversationId, userId, type: 'page', contextId: agentPageId, updatedAt: new Date() });
+    const at = { userId, agentPageId, conversationId, driveId: w.from, prompt: 'look again' };
+    const later = new Date(Date.now() + 86_400_000);
+    await db.insert(agentWakeups).values([
+      { ...at, kind: 'at', fireAt: later },
+      { ...at, kind: 'watch', watch: { pageIds: [w.folder] }, expiresAt: later },
+    ]);
+    await db.insert(agentMessageDeliveries).values({
+      userId, agentPageId, driveId: w.from, conversationId, messageId: createId(), agentName: 'Agent', title: 'Title', message: 'Message',
+      outcome: 'held', reason: 'quiet_hours', localDate: '2026-12-25', releaseAt: later,
+    });
+  };
+  const placed = async (agentPageId: string) => ({
+    wakeups: (await db.select().from(agentWakeups).where(eq(agentWakeups.agentPageId, agentPageId))).map(({ kind, driveId }) => `${kind} ${driveId}`).sort(),
+    messages: (await db.select().from(agentMessageDeliveries).where(eq(agentMessageDeliveries.agentPageId, agentPageId))).map(({ driveId }) => driveId),
+  });
+
+  it('should go with it for everyone who set one up, except a watch, which stays with the drive it watches', async () => {
+    const other = (await factories.createUser()).id;
+    created.userIds.push(other);
+    await setUp(w.below, w.owner);
+    await setUp(w.below, other);
+    await setUp(w.alone, w.owner);
+
+    await move(w.folder);
+
+    expect(await placed(w.below)).toEqual({ wakeups: [`at ${w.to}`, `at ${w.to}`, `watch ${w.from}`, `watch ${w.from}`], messages: [w.to, w.to] });
+    expect(await placed(w.alone)).toEqual({ wakeups: [`at ${w.from}`, `watch ${w.from}`], messages: [w.from] });
+  });
+
+  it('should still be there after the drive it left is deleted', async () => {
+    await setUp(w.alone, w.owner);
+    await move(w.alone);
+    await db.delete(drives).where(eq(drives.id, w.from));
+    expect(await placed(w.alone)).toEqual({ wakeups: [`at ${w.to}`], messages: [w.to] });
+  });
+
+  it('should stay where it is when the move fails', async () => {
+    await setUp(w.alone, w.owner);
+    scrub.fail = true;
+    expect((await move(w.alone)).status).toBe(500);
+    expect(await placed(w.alone)).toEqual({ wakeups: [`at ${w.from}`, `watch ${w.from}`], messages: [w.from] });
   });
 });
 

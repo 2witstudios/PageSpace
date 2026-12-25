@@ -7,12 +7,17 @@
  *
  * Requires DATABASE_URL → a Postgres with migrations applied.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
-import { db } from '@pagespace/db/db';
+import { db, pool } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { conversations } from '@pagespace/db/schema/conversations';
+import { drives } from '@pagespace/db/schema/core';
+import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
+import { driveAgentMembers } from '@pagespace/db/schema/members';
+import { organizations } from '@pagespace/db/schema/organizations';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { agentWakeups, type AgentWakeup } from '@pagespace/db/schema/agent-wakeups';
 import { factories } from '@pagespace/db/test/factories';
@@ -207,6 +212,142 @@ describe('watch matcher on the activity-log stream', () => {
     expect((await reload(watch.id)).pendingChanges).toHaveLength(50);
     // 53 full match passes against a real database: well past vitest's 5s default on a loaded machine.
   }, 30_000);
+});
+
+describe('whose watch a change reaches', () => {
+  /** An agent page in another drive of the owner's, with a chat and a watch on the page here. */
+  const visitor = async (over: Parameters<typeof factories.createPage>[1] = {}) => {
+    const elsewhere = (await factories.createDrive(owner.id)).id;
+    const id = (await factories.createPage(elsewhere, { type: 'AI_CHAT', title: 'Visitor', ...over })).id;
+    const chat = createId();
+    await db.insert(conversations).values({ id: chat, userId: owner.id, type: 'page', contextId: id, updatedAt: new Date() });
+    const watch = await seedWatch({ pageIds: [docId], targetTitles: ['Roadmap'] }, { agentPageId: id, conversationId: chat });
+    return { id, chat, watch };
+  };
+  const imagoOf = async (userId: string, over?: Parameters<typeof visitor>[0]) => {
+    const imago = await visitor(over);
+    await db.insert(userBuiltinAgents).values({ userId, key: 'imago', pageId: imago.id });
+    return imago;
+  };
+  const globalAssistant = async () => {
+    const chat = createId();
+    await db.insert(conversations).values({ id: chat, userId: owner.id, type: 'global', updatedAt: new Date() });
+    return { chat, watch: await seedWatch({ pageIds: [docId] }, { agentPageId: null, conversationId: chat }) };
+  };
+  const letImagoIn = (userId: string, enabled: boolean) => db.insert(imagoDriveAccess).values({ userId, driveId, enabled })
+    .onConflictDoUpdate({ target: [imagoDriveAccess.userId, imagoDriveAccess.driveId], set: { enabled } });
+  afterEach(async () => {
+    await db.delete(userBuiltinAgents).where(inArray(userBuiltinAgents.userId, ownerIds));
+    await db.delete(imagoDriveAccess).where(eq(imagoDriveAccess.driveId, driveId));
+  });
+  const join = (id: string) => db.insert(driveAgentMembers).values({ driveId, agentPageId: id, role: 'MEMBER', addedBy: owner.id });
+  /** The watches that got this one change, once the watch of the agent that lives here has it. */
+  const reached = async (...watches: AgentWakeup[]) => {
+    const home = await seedWatch({ pageIds: [docId] });
+    await edit(docId, 'Roadmap', editor);
+    expect((await settled(home.id, (r) => r.pendingChanges.length === 1)).pendingChanges).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return Promise.all(watches.map(async ({ id }) => (await reload(id)).pendingChanges.length));
+  };
+  const deliver = async (chat: string) => {
+    const calls: WakeupDispatchInput[] = [];
+    const tally = await deliverDueWakeupsStep({
+      dispatch: async (input) => { calls.push(input); return { ok: true }; },
+      canViewAgent: async () => true, ownerTimezone: async () => null, scopeIds: [chat],
+    }).run(new Date(Date.now() + 180_000));
+    return { calls, tally };
+  };
+
+  it('an agent in the drive, by living there or as a member, and no other', async () => {
+    const [member, outside] = [await visitor(), await visitor()];
+    await join(member.id);
+    expect(await reached(member.watch, outside.watch)).toEqual([1, 0]);
+  });
+
+  it('an agent that works with the person\'s own access, the person\'s Imago and the global assistant, wherever they live', async () => {
+    const own = await visitor({ userScopedAccess: true });
+    const imago = await imagoOf(owner.id);
+    const assistant = await globalAssistant();
+    expect(await reached(own.watch, imago.watch, assistant.watch)).toEqual([1, 1, 1]);
+    for (const { chat } of [own, imago, assistant]) expect((await deliver(chat)).calls).toHaveLength(1);
+  });
+
+  it('the person\'s Imago and the global assistant only in drives the person lets Imago work in', async () => {
+    const own = await visitor({ userScopedAccess: true });
+    const imago = await imagoOf(owner.id);
+    const assistant = await globalAssistant();
+    const watches = [own.watch, imago.watch, assistant.watch];
+
+    await letImagoIn(editor.id, false);
+    expect(await reached(...watches)).toEqual([1, 1, 1]);
+    await letImagoIn(owner.id, false);
+    expect(await reached(...watches)).toEqual([2, 1, 1]);
+
+    // What was collected before the switch is not delivered either.
+    for (const { chat, watch } of [imago, assistant]) {
+      const { calls, tally } = await deliver(chat);
+      expect(calls).toEqual([]);
+      expect(tally).toMatchObject({ claimed: 1, skipped: 1 });
+      expect(await reload(watch.id)).toMatchObject({ status: 'pending', pendingChanges: [], inflightChanges: [], fireAt: null });
+    }
+
+    await letImagoIn(owner.id, true);
+    expect(await reached(imago.watch, assistant.watch)).toEqual([1, 1]);
+  });
+
+  it('an Imago only for the person it belongs to', async () => {
+    const theirs = await imagoOf(editor.id, { userScopedAccess: true });
+    await join(theirs.id);
+    expect(await reached(theirs.watch)).toEqual([0]);
+
+    await db.delete(userBuiltinAgents).where(eq(userBuiltinAgents.pageId, theirs.id));
+    expect(await reached(theirs.watch)).toEqual([1]);
+    await db.insert(userBuiltinAgents).values({ userId: editor.id, key: 'imago', pageId: theirs.id });
+    expect((await deliver(theirs.chat)).calls).toEqual([]);
+  });
+
+  it('an agent from another drive only while the organization of the drive lets one work there', async () => {
+    const [org] = await db.insert(organizations).values({ name: 'Org', slug: createId(), ownerId: owner.id, policies: { crossDriveAgents: false } }).returning();
+    const member = await visitor();
+    await join(member.id);
+    await db.update(drives).set({ orgId: org.id }).where(eq(drives.id, driveId));
+    try {
+      expect(await reached(member.watch)).toEqual([0]);
+    } finally {
+      await db.update(drives).set({ orgId: null }).where(eq(drives.id, driveId));
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+    }
+  });
+
+  it('is asked again when the wakeup is delivered: the watch stays, without the changes it had collected', async () => {
+    const { id, chat, watch } = await visitor();
+    await join(id);
+    expect(await reached(watch)).toEqual([1]);
+    await db.delete(driveAgentMembers).where(eq(driveAgentMembers.agentPageId, id));
+
+    const { calls, tally } = await deliver(chat);
+    expect(calls).toEqual([]);
+    expect(tally).toMatchObject({ claimed: 1, skipped: 1 });
+    expect(await reload(watch.id)).toMatchObject({ status: 'pending', pendingChanges: [], inflightChanges: [], fireAt: null });
+
+    await join(id);
+    expect(await reached(watch)).toEqual([1]);
+    expect((await deliver(chat)).calls).toHaveLength(1);
+  });
+
+  it('asks about all of them at once, however many watch the page', async () => {
+    const visitors = await Promise.all(Array.from({ length: 6 }, () => visitor()));
+    await Promise.all(visitors.map(({ id }) => join(id)));
+    // On the class, as the lib package has a pool of its own.
+    const query = vi.spyOn(Object.getPrototypeOf(pool) as typeof pool, 'query');
+    const asked = () => query.mock.calls.filter(([q]) => String((q as { text?: string }).text ?? q).includes('drive_agent_members')).length;
+    try {
+      expect(await reached(...visitors.map(({ watch }) => watch))).toEqual([1, 1, 1, 1, 1, 1]);
+      expect(asked()).toBe(1);
+    } finally {
+      query.mockRestore();
+    }
+  });
 });
 
 describe('the activity hook is shared, not taken (review)', () => {

@@ -15,6 +15,10 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
+import { drives, pages } from '@pagespace/db/schema/core';
+import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
+import { organizations } from '@pagespace/db/schema/organizations';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
 import { factories } from '@pagespace/db/test/factories';
@@ -218,6 +222,58 @@ describe('watch — a real tool call', () => {
     const days = (row.expiresAt!.getTime() - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(6.99);
     expect(days).toBeLessThan(7.01);
+  });
+
+  it('given a page in a drive the agent is not in, should say so and write nothing; an agent with the person\'s own access may watch it', async () => {
+    const elsewhere = (await factories.createDrive(ownerId)).id;
+    const page = (await factories.createPage(elsewhere, { type: 'DOCUMENT', title: 'Elsewhere' })).id;
+    const input = { pageIds: [page], prompt: 'p' };
+    expect(await callAsModel('watch', input, contextFor(ownerId))).toEqual({ success: false, error: expect.stringContaining('not in the drive') });
+    expect(await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, conversationId))).toEqual([]);
+
+    await db.update(pages).set({ userScopedAccess: true }).where(eq(pages.id, agentPageId));
+    try {
+      expect(await callAsModel('watch', input, contextFor(ownerId))).toMatchObject({ success: true });
+    } finally {
+      await db.update(pages).set({ userScopedAccess: false }).where(eq(pages.id, agentPageId));
+    }
+  });
+
+  it('names adding the agent to the drive only where that can be done', async () => {
+    const answerFor = async (drive: string) => {
+      const page = (await factories.createPage(drive, { type: 'DOCUMENT', title: 'Elsewhere' })).id;
+      return (await callAsModel('watch', { pageIds: [page], prompt: 'p' }, contextFor(ownerId))).error;
+    };
+    const shared = (await factories.createDrive(ownerId)).id;
+    expect(await answerFor(shared)).toContain('can add it there');
+
+    const home = (await factories.createDrive(ownerId, { kind: 'HOME' })).id;
+    expect(await answerFor(home)).toBe('This agent is not in the drive of those pages.');
+
+    const [org] = await db.insert(organizations).values({ name: 'Org', slug: createId(), ownerId, policies: { crossDriveAgents: false } }).returning();
+    await db.update(drives).set({ orgId: org.id }).where(eq(drives.id, shared));
+    try {
+      expect(await answerFor(shared)).toBe('This agent is not in the drive of those pages.');
+    } finally {
+      await db.update(drives).set({ orgId: null }).where(eq(drives.id, shared));
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+    }
+  });
+
+  it('given Imago in a drive the person keeps it out of, or the Imago of someone else, should refuse and write nothing', async () => {
+    const watch = () => callAsModel('watch', { pageIds: [docPageId], prompt: 'p' }, contextFor(ownerId));
+    try {
+      await db.insert(userBuiltinAgents).values({ userId: ownerId, key: 'imago', pageId: agentPageId });
+      await db.insert(imagoDriveAccess).values({ userId: ownerId, driveId, enabled: false });
+      expect(await watch()).toEqual({ success: false, error: expect.stringContaining('turned Imago off') });
+
+      await db.update(userBuiltinAgents).set({ userId: strangerId }).where(eq(userBuiltinAgents.pageId, agentPageId));
+      expect(await watch()).toEqual({ success: false, error: expect.stringContaining('only for the person it belongs to') });
+      expect(await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, conversationId))).toEqual([]);
+    } finally {
+      await db.delete(userBuiltinAgents).where(eq(userBuiltinAgents.pageId, agentPageId));
+      await db.delete(imagoDriveAccess).where(eq(imagoDriveAccess.driveId, driveId));
+    }
   });
 
   it('given a page the owner cannot view, should refuse without saying whether it exists', async () => {

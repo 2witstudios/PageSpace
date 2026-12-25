@@ -31,6 +31,7 @@ import { setActivityTriggerHook, type WorkflowTriggerEvent } from '@pagespace/li
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { findAssistantPageId } from './assistant-agent';
 import { WAKEUP_LIMITS } from './wakeup-policy';
+import { watchBars } from './watching-agents';
 import { flattenUntrusted } from './wakeup-shared';
 
 const logger = loggers.ai.child({ module: 'agent-watch-matcher' });
@@ -147,15 +148,17 @@ export async function matchActivityToWatches(event: WorkflowTriggerEvent, overri
     title: event.resourceTitle ? flattenUntrusted(event.resourceTitle) : null,
   };
 
-  let buffered = 0;
+  const matching: CandidateWatch[] = [];
   for (const watch of candidates) {
     if (!(await targets(watch.watch, pageId, ancestors))) continue;
     if (await isOwnChange(watch, event, changeAgent, assistantPageId)) continue;
     if (!(await deps.ownerCanView({ userId: watch.userId, driveId: event.driveId, pageId }))) continue;
-    await bufferChange(watch.id, change, now);
-    buffered += 1;
+    matching.push(watch);
   }
-  return buffered;
+  const bars = await watchBars(matching, event.driveId);
+  const reached = matching.filter((_, index) => bars[index] === null);
+  for (const watch of reached) await bufferChange(watch.id, change, now);
+  return reached.length;
 }
 
 /** A change the watching agent made itself — in this conversation or any other of its own. */
