@@ -7,11 +7,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
-import { users } from '@pagespace/db/schema/auth';
+import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
+import { generateToken } from '@pagespace/lib/auth/token-utils';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -21,7 +22,9 @@ import { driveTools } from '@/lib/ai/tools/drive-tools';
 import { roleManagementTools } from '@/lib/ai/tools/role-management-tools';
 import { ROLE_CHANGE_AS_DRIVE_MESSAGE } from '@/services/api/rollback/preview-eligibility';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { NextRequest } from 'next/server';
 import { POST as createDrive } from '@/app/api/drives/route';
+import { POST as createDriveOverMcp } from '@/app/api/mcp/drives/route';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
 import { POST as rollbackToPoint } from '@/app/api/activities/[activityId]/rollback-to-point/route';
 import { POST as aiUndo } from '../route';
@@ -140,6 +143,14 @@ it.each<[string, () => Promise<unknown>]>([
     { toolCallId: createId(), messages: [], experimental_context: { userId: ownerId, accessActor: credentialActor(ownerId, null), conversationId } },
   )],
   ['the drive route', () => createDrive(post({ name: 'A new drive' }))],
+  ['the MCP route', async () => {
+    const { token, hash, tokenPrefix } = generateToken('mcp');
+    await db.insert(mcpTokens).values({ userId: ownerId, tokenHash: hash, tokenPrefix, name: 'Key' });
+    const response = await createDriveOverMcp(new NextRequest('http://localhost/api/mcp/drives', {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'A new drive' }),
+    }));
+    expect(response.status).toBe(201);
+  }],
 ])('should still undo the creation of a drive by %s', async (_by, create) => {
   await create();
   const [row] = await vi.waitFor(async () => {
