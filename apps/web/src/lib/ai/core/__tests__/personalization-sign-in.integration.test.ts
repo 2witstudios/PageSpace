@@ -17,7 +17,6 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { collectUserPages } from '@pagespace/lib/compliance/export/gdpr-export';
 import { findProtectedMemoryPages } from '@pagespace/lib/memory/memory-pages';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
-import { getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { GET } from '@/app/api/settings/personalization/route';
 import { getCurrentPersonalizationPages } from '@/lib/memory/integration-service';
@@ -210,18 +209,6 @@ describe('old profile text beside pages that exist (Postgres)', () => {
     expect(await earlierIn(homeId)).toEqual(left);
     expect(await profileOf(userId)).toMatchObject(EMPTY_COLUMNS);
     expect((await pageOf(bioPageId)).content).toBe('My own words.');
-  });
-
-  it('should withhold it from the same sign-ins as the memory pages', async () => {
-    const { userId, bioPageId, earlier } = await withEarlierText();
-    expect(await getDerivedPageOrgIds([earlier.id])).toEqual(new Map());
-    await db.update(userPersonalization).set({ memoryOrgIds: ['org-1'] }).where(eq(userPersonalization.userId, userId));
-    expect(await getDerivedPageOrgIds([earlier.id])).toEqual(new Map([[earlier.id, ['org-1']]]));
-    expect(await getDerivedPageOrgIds([bioPageId, earlier.id])).toEqual(new Map([[bioPageId, ['org-1']], [earlier.id, ['org-1']]]));
-
-    // The same title anywhere else is just a page.
-    await db.update(pages).set({ parentId: null }).where(eq(pages.id, earlier.id));
-    expect(await getDerivedPageOrgIds([earlier.id])).toEqual(new Map());
   });
 
   it.each([

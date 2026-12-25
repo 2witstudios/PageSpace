@@ -3,9 +3,6 @@ import type { MemoryField } from './memory-pages';
 /**
  * An ordinary page in a person's Memory folder with profile text from before their memory pages
  * (`moveProfileToMemoryPages`). No pointer leads to it: it is not part of the profile, and not protected.
- *
- * `getDerivedPageOrgIds` knows it by this title in that folder, so the orgs a person's memory drew on withhold it
- * from the same sign-ins as the memory pages.
  */
 export const EARLIER_PROFILE_TEXT_TITLE = 'Earlier profile text';
 
