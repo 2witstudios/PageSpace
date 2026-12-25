@@ -88,6 +88,8 @@ vi.mock('../actor-permissions', async (importOriginal) => {
     // Their token and Imago ceilings are covered in actor-permissions.test.ts; here they only pass drives through.
     filterAgentDriveIdsByActorReach: vi.fn(async (_context: unknown, driveIds: string[]) => driveIds),
     filterDriveIdsByAppTokenScope: vi.fn(async (_context: unknown, driveIds: string[]) => driveIds),
+    filterDriveIdsForActor: vi.fn(async (_context: unknown, driveIds: string[]) => driveIds),
+    drivesOfActingAgent: vi.fn(async (_context: unknown, driveIds: string[]) => driveIds),
   };
 });
 

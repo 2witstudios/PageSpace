@@ -24,6 +24,13 @@ vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
     ...actual,
     createAIProvider: vi.fn(async () => ({
       model: new Mock({
+        doGenerate: async (options: CallOptions) => {
+          captured.push(options);
+          return {
+            content: [{ type: 'text', text: 'ok' }], warnings: [], finishReason: { unified: 'stop', raw: 'stop' },
+            usage: { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+          };
+        },
         doStream: async (options: CallOptions) => {
           captured.push(options);
           if (ran.overflows > 0) {
@@ -68,7 +75,7 @@ vi.mock('@pagespace/lib/organizations/policy-reader', async (importOriginal) => 
       ran.failPolicies ? Promise.reject(new Error('unreadable')) : actual.getPoliciesOfDrives(...args),
   };
 });
-const compactions = vi.hoisted(() => ({ run: vi.fn(async () => undefined) }));
+const compactions = vi.hoisted(() => ({ run: vi.fn(async (_params: { turnModelOnly?: boolean }) => undefined) }));
 vi.mock('@/lib/ai/core/compaction/compaction-service', () => ({ runCompaction: compactions.run }));
 vi.mock('next/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/server')>()),
@@ -80,6 +87,7 @@ import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { commands } from '@pagespace/db/schema/commands';
+import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives } from '@pagespace/db/schema/core';
 import { globalAssistantConfig, integrationConnections, integrationProviders } from '@pagespace/db/schema/integrations';
@@ -96,7 +104,12 @@ import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { POST } from '@/app/api/ai/chat/route';
 import { POST as postSideQuestion } from '@/app/api/ai/btw/route';
-import { historyForModel, RESULT_NOT_SHOWN } from '@/lib/ai/core/drive-model-reach';
+import { closedDriveInView, DRIVE_RULES_NOT_CHECKED, historyForModel, RESULT_NOT_SHOWN, SOME_DRIVES_NOT_AVAILABLE } from '@/lib/ai/core/drive-model-reach';
+import type { ToolExecutionContext } from '@/lib/ai/core/types';
+import type { LocationContext } from '@/lib/ai/shared/chat-types';
+import { executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
+import { driveTools } from '@/lib/ai/tools/drive-tools';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { SUMMARY_NOT_SHOWN } from '@/lib/ai/core/compaction/prepare-context';
 import type { UIMessage } from 'ai';
 
@@ -227,6 +240,8 @@ describe('a turn on the own Imago page and the drive on screen', () => {
     expect(sent).not.toContain(MARK);
     for (const id of [world.orgDriveId, world.orgPageId]) expect(sent).not.toContain(id);
     expect(sent).toContain(locationOf('model_not_allowed'));
+    // Both lists say it: the drives and the agents.
+    expect(sent.split(SOME_DRIVES_NOT_AVAILABLE)).toHaveLength(3);
     // What is the person's own is still there.
     expect(sent).toContain(`${OWN} drive`);
     expect(sent).toContain(`${OWN} contents`);
@@ -248,7 +263,11 @@ describe('a turn on the own Imago page and the drive on screen', () => {
     const sent = await turn(onOrgPage(), conversationId);
     // Memory answers to the organization itself, which could be read and allows this model.
     expect(found(sent).filter((what) => what !== 'memory')).toEqual([]);
-    expect(sent).toContain(locationOf('model_not_allowed'));
+    expect(sent).toContain(locationOf('rules_not_checked'));
+    expect(sent.split(DRIVE_RULES_NOT_CHECKED)).toHaveLength(3);
+    expect(sent).not.toContain(SOME_DRIVES_NOT_AVAILABLE);
+    // A drive without an organization has no rules to read.
+    expect(sent).toContain(`${OWN} drive`);
   });
 
   it.each([['another drive', () => onOwnPage()], ['no drive', () => undefined]])('leaves the organization\'s content out with %s on screen too', async (_label, ref) => {
@@ -453,6 +472,8 @@ describe('the summary a long chat is given after a turn', () => {
     ran.model = ALLOWED;
     await turn(undefined, await longChat());
     await vi.waitFor(() => expect(compactions.run).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    // The history was chosen for the turn's model, so that model writes the summary.
+    expect(compactions.run.mock.calls[0][0]).toMatchObject({ turnModelOnly: true });
 
     compactions.run.mockClear();
     ran.model = OTHER;
@@ -501,5 +522,134 @@ describe('a side question about a chat', () => {
       toolResults: JSON.stringify([{ toolCallId: 'long', toolName: 'bash', output, state: 'output-available' }]),
     } as typeof messages.$inferInsert);
     expect(await ask(id)).not.toContain(MARK);
+  });
+});
+
+describe('the drive in view, as the model of a turn is told of it', () => {
+  const run = (aiModel: string, modelKeySource: 'managed' | 'user_key' = 'managed') => ({ aiProvider: 'ollama', aiModel, runsModel: true as const, modelKeySource });
+  const at = (driveId: string | null, pageId?: string) => ({
+    ...(driveId && { currentDrive: { id: driveId, name: 'Drive', slug: 'drive' } }), ...(pageId && { currentPage: { id: pageId, title: 'Page', type: 'DOCUMENT', path: '/page' } }),
+  }) as unknown as LocationContext;
+  const none: ReadonlySet<string> = new Set();
+
+  it('should be open when the model may be shown it, and without a drive in view', async () => {
+    expect(await closedDriveInView(at(world.orgDriveId, world.orgPageId), none, run(ALLOWED))).toBeUndefined();
+    expect(await closedDriveInView(at(world.ownDriveId, world.ownPageId), none, run(OTHER, 'user_key'))).toBeUndefined();
+    expect(await closedDriveInView(null, new Set([world.orgDriveId]), run(OTHER))).toBeUndefined();
+  });
+
+  it('should be closed as excluded before its model rules are asked', async () => {
+    ran.failPolicies = true;
+    for (const model of [run(ALLOWED), run(OTHER, 'user_key'), undefined]) {
+      expect(await closedDriveInView(at(world.orgDriveId), new Set([world.orgDriveId]), model)).toEqual({ kind: 'excluded' });
+    }
+  });
+
+  it('should be closed for the reason that applies', async () => {
+    expect(await closedDriveInView(at(world.orgDriveId), none, run(OTHER))).toEqual({ kind: 'model_not_allowed' });
+    expect(await closedDriveInView(at(world.orgDriveId), none, run(ALLOWED, 'user_key'))).toEqual({ kind: 'org_on_own_key' });
+    // The drive the page is in counts, whatever drive the client names with it.
+    expect(await closedDriveInView(at(world.ownDriveId, world.orgPageId), none, run(OTHER))).toEqual({ kind: 'model_not_allowed' });
+    expect(await closedDriveInView(at(null, world.orgPageId), none, run(OTHER))).toEqual({ kind: 'model_not_allowed' });
+    ran.failPolicies = true;
+    expect(await closedDriveInView(at(world.orgDriveId), none, run(ALLOWED))).toEqual({ kind: 'rules_not_checked' });
+  });
+});
+
+describe('tools of a run and its model', () => {
+  const contextOf = (aiModel: string) => ({
+    userId: world.userId, accessActor: credentialActor(world.userId, null), timezone: 'UTC', aiProvider: 'ollama', aiModel, runsModel: true, modelKeySource: 'managed',
+    locationContext: {
+      currentDrive: { id: world.orgDriveId, name: `${MARK} drive`, slug: `${MARK}-drive` },
+      currentPage: { id: world.orgPageId, title: `${MARK} plan`, type: 'DOCUMENT', path: `/${MARK}-plan` }, breadcrumbs: [`${MARK} drive`],
+    },
+  }) as unknown as ToolExecutionContext;
+
+  it('should list the drives the model may be shown, and say when some are left out', async () => {
+    const list = async (aiModel: string) => JSON.stringify(await driveTools.list_drives.execute!({}, { toolCallId: 'c', messages: [], experimental_context: contextOf(aiModel) }));
+    const all = await list(ALLOWED);
+    expect(all).toContain(`${MARK} drive`);
+    expect(all).not.toContain(SOME_DRIVES_NOT_AVAILABLE);
+
+    const some = await list(OTHER);
+    expect(some).not.toContain(MARK);
+    expect(some).toContain(`${OWN} drive`);
+    expect(some).toContain(SOME_DRIVES_NOT_AVAILABLE);
+
+    ran.failPolicies = true;
+    await expect(list(ALLOWED)).rejects.toThrow('Failed to read drives');
+  });
+
+  it('should not speak of a drive the person keeps their Imago agent out of', async () => {
+    await db.insert(imagoDriveAccess).values({ userId: world.userId, driveId: world.orgDriveId, enabled: false });
+    try {
+      const context = { ...contextOf(OTHER), conversationId: await chatWithHistory(), chatSource: { type: 'page', agentPageId: world.imagoPageId } } as unknown as ToolExecutionContext;
+      const sent = JSON.stringify(await driveTools.list_drives.execute!({}, { toolCallId: 'c', messages: [], experimental_context: context }));
+      expect(sent).not.toContain(MARK);
+      expect(sent).toContain(`${OWN} drive`);
+      expect(sent).not.toContain(SOME_DRIVES_NOT_AVAILABLE);
+    } finally {
+      await db.delete(imagoDriveAccess).where(eq(imagoDriveAccess.userId, world.userId));
+    }
+  });
+
+  it('should tell a consulted agent where the person stands when the model of that agent may be shown it', async () => {
+    const agent = await factories.createPage(world.ownDriveId, { title: 'Consulted', type: 'AI_CHAT', content: '' });
+    const consult = async (callersModel: string, agentsModel: string) => {
+      captured.length = 0;
+      ran.model = agentsModel;
+      await executeAskAgent({ agentPath: '/Consulted', agentId: agent.id, question: 'Hello?' }, { experimental_context: contextOf(callersModel) });
+      expect(captured).toHaveLength(1);
+      return JSON.stringify(captured[0].prompt);
+    };
+    const told = await consult(OTHER, ALLOWED);
+    for (const what of [`${MARK} drive`, `Current Page: ${MARK} plan`, `/${MARK}-plan`, `(${MARK} plan)`]) expect(told).toContain(what);
+
+    const kept = await consult(ALLOWED, OTHER);
+    expect(kept).toContain('You are being consulted');
+    expect(kept).not.toContain(MARK);
+    expect(kept).not.toContain(world.orgDriveId);
+  });
+
+  it('should treat the summary of a consulted agent\'s chat as that of a chat on the own Imago page', async () => {
+    const agent = await factories.createPage(world.ownDriveId, { title: 'Consulted before', type: 'AI_CHAT', content: '' });
+    const consult = async (agentsModel: string, readPageId: string) => {
+      const id = createId();
+      await db.insert(conversations).values({ id, type: 'page', contextId: agent.id, userId: world.userId, isActive: true });
+      const at = Date.now() - 60_000;
+      const read = createId();
+      await db.insert(messages).values([
+        { id: createId(), conversationId: id, userId: world.userId, role: 'user', content: 'Read it.', createdAt: new Date(at) },
+        {
+          id: read, conversationId: id, userId: null, role: 'assistant', content: 'Read it.', createdAt: new Date(at + 1000),
+          toolCalls: JSON.stringify([{ toolCallId: 'c', toolName: 'read_page', input: { pageId: readPageId }, state: 'output-available' }]),
+          toolResults: JSON.stringify([{ toolCallId: 'c', toolName: 'read_page', output: { content: 'text' }, state: 'output-available' }]),
+        },
+        ...Array.from({ length: 12 }, (_, i) => ({
+          id: createId(), conversationId: id, userId: i % 2 ? null : world.userId, role: i % 2 ? 'assistant' : 'user', content: 'word '.repeat(16_000), createdAt: new Date(at + 2000 + i * 1000),
+        })),
+      ] as (typeof messages.$inferInsert)[]);
+      await db.insert(conversationCompactions).values({
+        conversationId: id, source: 'page', pageId: agent.id, summary: `${MARK} summary`, summaryTokens: 10,
+        compactedUpToMessageId: read, compactedUpToCreatedAt: new Date(at + 1000), summaryVersion: 1, lastCompactedAt: new Date(at0),
+      });
+      captured.length = 0;
+      compactions.run.mockClear();
+      ran.model = agentsModel;
+      const answer = await executeAskAgent({ agentPath: '/Consulted', agentId: agent.id, question: 'Hello?', conversationId: id }, { experimental_context: contextOf(ALLOWED) });
+      expect(answer.success, JSON.stringify(answer)).toBe(true);
+      return JSON.stringify(captured[0].prompt);
+    };
+
+    expect(await consult(ALLOWED, world.orgPageId)).toContain(`${MARK} summary`);
+    expect(compactions.run).toHaveBeenCalledTimes(1);
+    expect(compactions.run.mock.calls[0][0]).toMatchObject({ turnModelOnly: true });
+
+    for (const readPageId of [world.orgPageId, world.ownPageId]) {
+      const kept = await consult(OTHER, readPageId);
+      expect(kept).not.toContain(MARK);
+      expect(kept).toContain(SUMMARY_NOT_SHOWN);
+      expect(compactions.run).not.toHaveBeenCalled();
+    }
   });
 });

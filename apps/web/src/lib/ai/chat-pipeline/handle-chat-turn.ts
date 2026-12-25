@@ -132,6 +132,7 @@ import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { runPageChatTurn } from './page-chat-turn';
 import { runGlobalChatTurn } from './global-chat-turn';
 import { globalUrlConversationId, ownImagoPageOf, ownImagoPageOfChat, toImagoPageBody } from './imago-page-turn';
+import { NewChatPlaceUnavailableError } from '@/lib/conversations/new-assistant-chat';
 import { createTurnTimer, endTurnAfter, type TurnTimer } from '@/lib/ai/core/turn-timing';
 import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from './chat-body-limit';
 import { readBytesWithCap } from '@/lib/http/read-body-with-cap';
@@ -431,12 +432,16 @@ async function selectAndRunTurn({
     // left to it as well, since it refuses that body for every chat.
     const conversationId = globalUrlConversationId(body, urlConversationId);
     const imagoPageId = 'locationContext' in body ? null : await ownImagoPageOf(auth.userId, conversationId, intent.kind !== 'regenerate').catch((error: unknown) => {
+      if (error instanceof NewChatPlaceUnavailableError) return error;
       loggers.api.warn('Global Assistant Chat API: could not resolve conversation for strategy selection', {
         conversationId,
         error: error instanceof Error ? error.message : 'unknown',
       });
       return null;
     });
+    if (imagoPageId instanceof NewChatPlaceUnavailableError) {
+      return NextResponse.json({ error: imagoPageId.message, code: 'new_chat_unavailable' }, { status: 503 });
+    }
     if (imagoPageId) return runOnImagoPage(imagoPageId, conversationId);
 
     timer.annotate({ strategy: 'global' });

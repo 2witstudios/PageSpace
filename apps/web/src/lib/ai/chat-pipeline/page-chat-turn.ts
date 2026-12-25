@@ -96,7 +96,7 @@ import {
   type CommandExecutionPlan,
 } from '@/lib/ai/core/command-processor';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
-import { allMemberDrivesReadable, closedDriveInView, historyForModel } from '@/lib/ai/core/drive-model-reach';
+import { chatForModel, closedDriveInView } from '@/lib/ai/core/drive-model-reach';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { respondWithHelpAnswer } from '@/lib/ai/core/help-responder';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
@@ -1071,11 +1071,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
         // Fire-and-forget: title derivation must never fail or delay the chat
         // response, matching how createConversation above is treated as
-        // non-fatal. The row was there before this message, or this message made it.
+        // non-fatal. The row may be this message's, or one another request made first.
         // A file/image-only first message derives an empty title; skip the
         // write so a later textual message still finds title IS NULL and can
         // title the conversation (autoTitleConversation only fills nulls).
-        if (existingConversation || createOutcome === 'created') {
+        if (createOutcome !== 'message_owner_conflict') {
           const derivedTitle = deriveConversationTitle(messageContent);
           if (derivedTitle.length > 0) {
             conversationRepository
@@ -1941,9 +1941,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       })
     ));
     // Imago reads drives of any org, and an earlier turn may have run on another model than this one.
-    const { history: conversationHistory, withheld: resultsWithheld } = imagoContext
-      ? await historyForModel(storedHistory, toolModelContext(providerResult))
-      : { history: storedHistory, withheld: false };
+    const chat = imagoContext ? await chatForModel(storedHistory, turnActor, toolModelContext(providerResult)) : null;
+    const conversationHistory = chat?.history ?? storedHistory;
     turnTimer.mark('history_converted');
     const turnSkills = startTurnSkills({
       userId,
@@ -1973,11 +1972,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       source: 'page',
       pageId,
       summaryState,
-      // A summary names nothing it was made from. The whole stored history was judged above, the part it condenses too: a
-      // result left out there speaks for the summary, also for a page shared from a drive the person is no member of.
-      ...(imagoContext && {
-        maySeeSummary: async () => !resultsWithheld && (await allMemberDrivesReadable(turnActor, toolModelContext(providerResult))),
-      }),
+      ...(chat && { turnModelOnly: true, maySeeSummary: chat.maySeeSummary }),
       model: resolvedModelName ?? currentModel,
       provider: resolvedProvider ?? currentProvider,
       systemPrompt: systemPrompt,
@@ -1991,7 +1986,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     turnTimer.mark('history_compacted');
     // A summary written from a history with parts left out would keep them out for every later model, so none is stored.
     // A turn that no longer fits is still cut and tried again (startOverflowRecovery).
-    const partsWithheld = resultsWithheld || prepared.summaryWithheld;
+    const partsWithheld = chat?.withheld || prepared.summaryWithheld;
     const scheduleCompaction = partsWithheld ? () => undefined : prepared.scheduleCompaction;
     const { modelMessages, stableBoundaryIndex } = await finishModelRequest({
       prepared,

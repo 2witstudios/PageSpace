@@ -198,6 +198,7 @@ beforeEach(() => {
 const spendHook = vi.hoisted(() => ({
   current: {
     spend: null as unknown,
+    payerDriveId: null as string | null,
     isPending: false,
     error: null as unknown,
     isLoading: false,
@@ -672,6 +673,17 @@ describe('AssistantSessionChat, on who pays', () => {
     fireEvent.click(screen.getByTestId('composer-spend-retry'));
     expect(retry).toHaveBeenCalledOnce();
     expect(handleSend).not.toHaveBeenCalled();
+  });
+
+  it('should hold the message and offer another try when the chat spends in a drive the place does not name', async () => {
+    spendHook.current = { ...spendHook.current, payerDriveId: 'home' };
+    spendFailed();
+    const { handleSend } = send(false);
+    expect(handleSend).not.toHaveBeenCalled();
+    expect(screen.getByTestId('chat-gate').dataset.gate).toBe('closed');
+    fireEvent.click(screen.getByTestId('composer-spend-retry'));
+    expect(spendHook.current.refresh).toHaveBeenCalled();
+    spendHook.current = { ...spendHook.current, payerDriveId: null };
   });
 
   it('should ask a side question from the place a typed message is sent from', () => {

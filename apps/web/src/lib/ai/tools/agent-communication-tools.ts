@@ -32,6 +32,7 @@ import type { ModelKeySource } from '@/lib/ai/core/model-key-source';
 import { BYOK_KEY_MISMATCH_MESSAGE } from '@/lib/ai/core/byok-responses';
 import { recordFailedOwnKeyCall } from '@/lib/ai/core/own-key-failed-call';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
+import { chatForModel, closedDriveInView } from '../core/drive-model-reach';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { createId } from '@paralleldrive/cuid2';
 import { buildSessionTools } from './session-tools-runtime';
@@ -731,9 +732,27 @@ export async function executeAskAgent(
         // Add timestamp context (using user's timezone from execution context)
         systemPrompt += '\n\n' + buildTimestampSystemPrompt(executionContext?.timezone);
 
-        // Add location context if available (drive and page awareness)
-        if (executionContext?.locationContext) {
-          const loc = executionContext.locationContext;
+        // 8. Get configured model for agent
+        // The consumer the turn's gate bound (a manual Run's presser), else the caller (review #2817 P2-3):
+        // the one person who funds this consult, whose own model key may pay for it (ADR 0009).
+        const billedUserId = executionContext?.creditSpend?.userId ?? userId;
+        const providerResult = await getConfiguredModel(userId, {
+          aiProvider: targetAgent.aiProvider,
+          aiModel: targetAgent.aiModel,
+          driveId: targetAgent.driveId,
+        }, executionContext?.creditSpend?.spend ?? PERSONAL_SPEND, {
+          billedUserId,
+          modelCall: { sessionId: executionContext?.authSessionId ?? null, conversationId: activeConversationId },
+          contextDriveIds,
+          parentKeySource: upstreamKeySource(executionContext),
+        });
+        const { model, provider: resolvedProvider, modelName: resolvedModelName } = providerResult;
+
+        // Add location context if available (drive and page awareness), when the CONSULTED agent's model may be shown it
+        // (POL-8): the caller may run on another model.
+        const viewed = executionContext?.locationContext ?? null;
+        const loc = viewed && !(await closedDriveInView(viewed, new Set(), toolModelContext(providerResult))) ? viewed : null;
+        if (loc) {
           if (loc.currentDrive) {
             systemPrompt += `\n\nCONTEXT AWARENESS:\n`;
             systemPrompt += `• Current Drive: ${loc.currentDrive.name} (${loc.currentDrive.slug})\n`;
@@ -751,23 +770,7 @@ export async function executeAskAgent(
         }
 
         // Add cross-agent context
-        systemPrompt += `\n\nYou are being consulted by another agent or user${executionContext?.locationContext?.currentPage?.title ? ` (${executionContext.locationContext.currentPage.title})` : ''}. This is a persistent conversation - you have access to the full conversation history. Respond helpfully based on your expertise and the conversation context.`;
-        
-        // 8. Get configured model for agent
-        // The consumer the turn's gate bound (a manual Run's presser), else the caller (review #2817 P2-3):
-        // the one person who funds this consult, whose own model key may pay for it (ADR 0009).
-        const billedUserId = executionContext?.creditSpend?.userId ?? userId;
-        const providerResult = await getConfiguredModel(userId, {
-          aiProvider: targetAgent.aiProvider,
-          aiModel: targetAgent.aiModel,
-          driveId: targetAgent.driveId,
-        }, executionContext?.creditSpend?.spend ?? PERSONAL_SPEND, {
-          billedUserId,
-          modelCall: { sessionId: executionContext?.authSessionId ?? null, conversationId: activeConversationId },
-          contextDriveIds,
-          parentKeySource: upstreamKeySource(executionContext),
-        });
-        const { model, provider: resolvedProvider, modelName: resolvedModelName } = providerResult;
+        systemPrompt += `\n\nYou are being consulted by another agent or user${loc?.currentPage?.title ? ` (${loc.currentPage.title})` : ''}. This is a persistent conversation - you have access to the full conversation history. Respond helpfully based on your expertise and the conversation context.`;
 
         // Save the question once the model is built: a consult refused there (an org policy, the plan, or the key the
         // caller is on) leaves nothing in the conversation, and a managed one has already been marked as such by the
@@ -907,8 +910,14 @@ export async function executeAskAgent(
         // same stale read-tool outputs as top-level chats, so they get the same
         // chunk-aligned elision treatment, not just compaction. The seam re-sanitizes
         // internally, which is idempotent over sanitizedMessages.
+        //
+        // An earlier consult may have run on another model than this one: its results and the summary follow the rule of a
+        // chat on the own Imago page (POL-8).
+        const chat = await chatForModel(sanitizedMessages, toolActor(executionContext), toolModelContext(providerResult));
         const prepared = await prepareHistoryForModel({
-          history: sanitizedMessages,
+          history: chat.history,
+          turnModelOnly: true,
+          maySeeSummary: chat.maySeeSummary,
           conversationId: activeConversationId,
           source: 'page',
           pageId: agentId,
@@ -1030,7 +1039,8 @@ export async function executeAskAgent(
         // as a detached promise (no response coupling).
         // runCompaction gates and reserves on the caller's spend target before its own model
         // call, and skips (persisting nothing) when that source cannot cover it.
-        if (prepared.pendingCompaction) {
+        // Nor is one written from a history with parts left out: it would keep them out for every later model.
+        if (prepared.pendingCompaction && !chat.withheld && !prepared.summaryWithheld) {
           void runCompaction({
             ...prepared.pendingCompaction,
             billedUserId: executionContext?.creditSpend?.userId,

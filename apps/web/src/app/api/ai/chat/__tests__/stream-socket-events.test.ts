@@ -1124,6 +1124,16 @@ describe('POST /api/ai/chat — lifecycle handoff', () => {
       expect(mockAutoTitleConversation).toHaveBeenCalledWith(CONV_ID, 'test content');
     });
 
+    it('given a chat another request made in between, titles it all the same', async () => {
+      mockGetConversation.mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ type: 'page', contextId: 'page-1', id: CONV_ID, userId: 'user-1', isShared: false, isActive: true });
+      mockCreateConversation.mockResolvedValueOnce('exists');
+
+      await POST(makeRequest({ conversationId: CONV_ID }));
+
+      expect(mockAutoTitleConversation).toHaveBeenCalledWith(CONV_ID, 'test content');
+    });
+
     // Codex review finding on PR #2284: a file/image-only first message extracts as ''
     // (extractMessageContent has no text part to read). autoTitleConversation only fills
     // rows where title IS NULL, so persisting '' would permanently block a later textual

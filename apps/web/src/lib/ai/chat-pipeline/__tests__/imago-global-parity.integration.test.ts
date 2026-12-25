@@ -118,6 +118,7 @@ import { buildLocationTurnPrompt } from '@/lib/ai/core/location-prompt';
 import { CALIBRATED_CHECKPOINT } from '@/lib/ai/skill-router/decider';
 import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { commands } from '@pagespace/db/schema/commands';
+import * as flags from '@pagespace/lib/feature-flags/feature-flag-repository';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { POST as postPageChat } from '@/app/api/ai/chat/route';
@@ -866,6 +867,21 @@ describe('a new assistant chat, with the setting on', () => {
     expect((await getGlobalMessages(new Request('http://localhost/x', { headers: headers() }), params(id))).status).toBe(200);
     await vi.waitFor(async () => expect((await rowOf(id)).title).toBe('What can you do here?'));
     expect(countCreated).not.toHaveBeenCalled();
+  });
+
+  it('is not made, and nothing runs, when its page cannot be settled: the person is asked to try again', async () => {
+    const id = createId();
+    const read = vi.spyOn(flags, 'isFeatureEnabled').mockRejectedValue(new Error('unreadable'));
+    try {
+      const response = await send(id);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ code: 'new_chat_unavailable' });
+      expect(await rowOf(id)).toBeUndefined();
+      expect(await messagesOf(id)).toEqual([]);
+    } finally {
+      read.mockRestore();
+    }
+    expect((await send(id)).status).toBe(200);
   });
 
   it('answers a repeated first message with the reply it has, and runs no second turn', async () => {

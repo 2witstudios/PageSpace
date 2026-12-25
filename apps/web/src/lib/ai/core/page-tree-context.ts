@@ -13,7 +13,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { buildTree, formatTreeAsMarkdown, filterToSubtree, filterTreeNodesByAccess } from '@pagespace/lib/content/tree-utils';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import type { ModelRunFields } from '@/lib/ai/tools/actor-permissions';
-import { drivesReadableByModel } from './drive-model-reach';
+import { drivesForModel } from './drive-model-reach';
 
 interface TreeNode {
   id: string;
@@ -137,7 +137,7 @@ export async function getDriveListSummary(
   try {
     // Get all non-trashed drives, minus any the caller's agent is kept out of
     const allDrives = (await db
-      .select({ id: drives.id, name: drives.name })
+      .select({ id: drives.id, name: drives.name, orgId: drives.orgId })
       .from(drives)
       .where(eq(drives.isTrashed, false)))
       .filter((drive) => !options.excludedDriveIds?.has(drive.id) &&
@@ -148,18 +148,19 @@ export async function getDriveListSummary(
       allDrives.map(async (drive) => ({
         id: drive.id,
         name: drive.name,
+        orgId: drive.orgId,
         hasAccess: await getUserDriveAccess(actor, drive.id)
       }))
     );
     const openDrives = accessChecks.filter(d => d.hasAccess);
-    const readable = options.run && (await drivesReadableByModel(options.run, openDrives.map((drive) => drive.id)));
-    const accessibleDrives = readable ? openDrives.filter((drive) => readable.has(drive.id)) : openDrives;
+    const { drives: accessibleDrives, note } = await drivesForModel(openDrives, options.run);
+    const noteLine = note ? `\n${note}` : '';
 
     if (accessibleDrives.length === 0) {
-      return 'No accessible workspaces.';
+      return `No accessible workspaces.${noteLine}`;
     }
 
-    return `Available workspaces:\n${accessibleDrives.map(d => `- ${d.name} (id: ${d.id})`).join('\n')}`;
+    return `Available workspaces:\n${accessibleDrives.map(d => `- ${d.name} (id: ${d.id})`).join('\n')}${noteLine}`;
 
   } catch (error) {
     loggers.ai.error('Failed to build drive list summary:', error as Error);

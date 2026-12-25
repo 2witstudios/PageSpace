@@ -12,7 +12,8 @@ import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { listAgentDrives } from '@pagespace/lib/services/drive-agent-service';
 import type { ToolExecutionContext } from '../core/types';
-import { resolveActingAgentId, filterDriveIdsByAppTokenScope, filterAgentDriveIdsByActorReach, driveDeniedByAppToken, isMcpScoped, canActorManageDrive, toolActor } from './actor-permissions';
+import { drivesForModel } from '../core/drive-model-reach';
+import { resolveActingAgentId, filterDriveIdsByAppTokenScope, filterAgentDriveIdsByActorReach, filterDriveIdsByMcpScope, filterDriveIdsForActor, drivesOfActingAgent, driveDeniedByAppToken, isMcpScoped, canActorManageDrive, toolActor } from './actor-permissions';
 import { syncPublishedHomeRoot } from '@/lib/canvas/publish-page';
 import { loadDriveLeadAuthority } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { derivedCredentialEvidence } from '@pagespace/lib/permissions/access-actor';
@@ -36,6 +37,16 @@ async function getAiContextWithActor(context: ToolExecutionContext) {
     aiConversationId: context.conversationId,
     metadata: Object.keys(chainMetadata).length > 0 ? chainMetadata : undefined,
   };
+}
+
+/**
+ * The line for a list of drives some of which the run's model may not be shown (the reach filters below drop them). It
+ * speaks only of drives within the run's own reach: one closed to it for another reason is not hinted at.
+ */
+async function modelNote(context: ToolExecutionContext, drives: Array<{ id: string; orgId?: string | null }>): Promise<string | null> {
+  const scoped = filterDriveIdsByMcpScope(context, drives.map((drive) => drive.id));
+  const reach = new Set(await drivesOfActingAgent(context, await filterDriveIdsForActor(context, scoped)));
+  return (await drivesForModel(drives.filter((drive) => reach.has(drive.id)), context)).note;
 }
 
 export const driveTools = {
@@ -66,6 +77,7 @@ export const driveTools = {
             await filterAgentDriveIdsByActorReach(context as ToolExecutionContext, allAgentDrives.map((d) => d.driveId)),
           );
           const agentDrives = allAgentDrives.filter((d) => scopedIds.has(d.driveId));
+          const note = await modelNote(context as ToolExecutionContext, allAgentDrives.map((d) => ({ id: d.driveId })));
           return {
             success: true,
             drives: agentDrives.map((d) => ({
@@ -76,6 +88,7 @@ export const driveTools = {
               isDefault: false,
             })),
             summary: `Found ${agentDrives.length} workspace${agentDrives.length === 1 ? '' : 's'} this agent can access`,
+            ...(note && { note }),
             stats: {
               totalDrives: agentDrives.length,
               driveNames: agentDrives.map((d) => d.driveName),
@@ -83,7 +96,7 @@ export const driveTools = {
             nextSteps: agentDrives.length > 0 ? [
               'Use list_pages with both driveSlug and driveId from above to explore the structure of any workspace',
               'Use read_page to examine specific documents for context',
-            ] : ['This agent has not been added to any drives yet'],
+            ] : [note ?? 'This agent has not been added to any drives yet'],
           };
         } catch (error) {
           console.error('Error reading agent drives:', error);
@@ -105,6 +118,7 @@ export const driveTools = {
           ),
         );
         const uniqueDrives = accessibleDrives.filter(d => scopedIds.has(d.id));
+        const note = await modelNote(context as ToolExecutionContext, accessibleDrives);
 
         return {
           success: true,
@@ -116,6 +130,7 @@ export const driveTools = {
             isDefault: false,
           })),
           summary: `Found ${uniqueDrives.length} workspace${uniqueDrives.length === 1 ? '' : 's'} available`,
+          ...(note && { note }),
           stats: {
             totalDrives: uniqueDrives.length,
             driveNames: uniqueDrives.map(d => d.name)
@@ -123,7 +138,7 @@ export const driveTools = {
           nextSteps: uniqueDrives.length > 0 ? [
             'Use list_pages with both driveSlug and driveId from above to explore the structure of any workspace',
             'Use read_page to examine specific documents for context'
-          ] : ['Create a new workspace if needed']
+          ] : [note ?? 'Create a new workspace if needed']
         };
       } catch (error) {
         console.error('Error reading drives:', error);

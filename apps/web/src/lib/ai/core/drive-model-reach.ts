@@ -16,7 +16,32 @@ import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { LocationAgentAccess } from './location-prompt';
 
-export { drivesReadableByModel };
+/** In a list of drives or agents, when some were left out for the run's model. */
+export const SOME_DRIVES_NOT_AVAILABLE = "Some workspaces aren't available with this model.";
+/** In such a list, when the rules could not be read: the model is not to blame, and another would not help. */
+export const DRIVE_RULES_NOT_CHECKED = "The model rules of some workspaces couldn't be checked just now, so those workspaces aren't listed.";
+
+/**
+ * The drives of a list the run's model may be shown, and the line that says some were left out. A drive known to have no
+ * organization (`orgId: null`) has no model rules: it is always listed, and nothing is read for it.
+ */
+export async function drivesForModel<D extends { id: string; orgId?: string | null }>(
+  drives: D[],
+  run: ModelRunFields | undefined,
+): Promise<{ drives: D[]; note: string | null }> {
+  const governed = drives.filter((drive) => drive.orgId !== null);
+  if (!run || governed.length === 0) return { drives, note: null };
+  try {
+    const readable = await drivesReadableByModel(run, governed.map((drive) => drive.id));
+    const shown = drives.filter((drive) => drive.orgId === null || readable.has(drive.id));
+    return { drives: shown, note: shown.length < drives.length ? SOME_DRIVES_NOT_AVAILABLE : null };
+  } catch (error) {
+    loggers.ai.warn('Drives left out of a list: their model rules could not be read', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return { drives: drives.filter((drive) => drive.orgId === null), note: DRIVE_RULES_NOT_CHECKED };
+  }
+}
 
 /**
  * Whether the run's model may be shown content of EVERY drive the person is a member of. A summary names no drive, so it
@@ -57,7 +82,7 @@ export async function closedDriveInView(
     loggers.ai.warn('Drive in view left out: its model rules could not be read', {
       error: error instanceof Error ? error.name : 'unknown',
     });
-    return { kind: 'model_not_allowed' };
+    return { kind: 'rules_not_checked' };
   }
 }
 
@@ -143,4 +168,14 @@ export async function historyForModel(history: UIMessage[], run: ModelRunFields)
       } as typeof part : part)),
     })),
   };
+}
+
+/**
+ * `historyForModel` with the rule for the chat's stored summary, which names nothing it was made from. The whole stored
+ * history is judged, the part the summary condenses too: a call left out there speaks for the summary, also for a page
+ * shared from a drive the person is no member of. Only a model that may see both may add to it (`turnModelOnly`).
+ */
+export async function chatForModel(history: UIMessage[], actor: AccessActor, run: ModelRunFields) {
+  const shown = await historyForModel(history, run);
+  return { ...shown, maySeeSummary: async () => !shown.withheld && (await allMemberDrivesReadable(actor, run)) };
 }

@@ -121,6 +121,13 @@ describe('SPEND-2 (partial) SPEND-3 (partial) fresh global draft through the rea
     const unread = await GET(new Request(`http://app.test/api/wallets/conversations/${id}?driveId=${viewed.id}`), { params: Promise.resolve({ conversationId: id }) });
     expect([unread.status, await unread.json(), await row()]).toEqual([404, expect.objectContaining({ code: 'not_found', newChatDriveId: home.id }), undefined]);
 
+    // An id under which another person has a chat is not a new chat's.
+    const other = await factories.createUser(); ids.users.push(other.id);
+    const [theirs] = await db.insert(conversations).values({ userId: other.id, type: 'global', isActive: true, updatedAt: new Date() }).returning();
+    const taken = await GET(new Request(`http://app.test/api/wallets/conversations/${theirs.id}`), { params: Promise.resolve({ conversationId: theirs.id }) });
+    expect(taken.status).toBe(404);
+    expect(await taken.json()).not.toHaveProperty('newChatDriveId');
+
     const refused = await choose(viewedWallet.id);
     expect([refused.status, (await refused.json()).code, await row()]).toEqual([400, 'wallet_not_available', undefined]);
 
