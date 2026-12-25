@@ -164,8 +164,15 @@ describe('the account export lists the pages the subject can open', () => {
       await factories.createDriveMember(s.drive.id, who.id, { customRoleId: s.role.id });
       await factories.createPagePermission(s.docs.private, who.id, { canView: true, expiresAt });
     }
-    expect((await exportFor(member.id)).data.pages.map((p) => p.id)).toContain(s.docs.private);
-    expect((await exportFor(late.id)).data.pages.map((p) => p.id)).not.toContain(s.docs.private);
+    const [shared, expired] = [await exportFor(member.id), await exportFor(late.id)];
+    expect(shared.data.pages.map((p) => p.id).sort()).toEqual([s.docs.open, s.sheets.open, s.docs.private].sort());
+    for (const [format, text] of Object.entries(shared.texts)) {
+      expect(text, format).toContain(`${MARK.private} body`);
+      // The grant is for the document, not for the sheet beside it.
+      expect(text, format).not.toContain(`${MARK.private} sheet`);
+      expect(text, format).not.toContain(`${MARK.private} cell`);
+    }
+    expectKinds(expired, s, ['open']);
   });
 
   it('gives an invited person nothing of a drive they have not joined', async () => {
