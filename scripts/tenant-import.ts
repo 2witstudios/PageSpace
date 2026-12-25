@@ -25,6 +25,8 @@
  *      need out of the tenant's Home, delete that Home drive by hand, and
  *      import again.
  *   3. To keep the tenant's: export again without that person.
+ *
+ * `--dry-run` runs none of the bundle's SQL, so it does not make this check.
  */
 import { Pool } from 'pg';
 import { readFile, copyFile, mkdir } from 'fs/promises';

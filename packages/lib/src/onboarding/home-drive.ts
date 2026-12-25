@@ -46,7 +46,8 @@ export interface ProvisionHomeDriveResult {
  *
  * Memory pages: an existing Home without them (one that came with an import) gets
  * them here too, after its transaction and under the same rule: a failure is
- * logged, and the next sign-in tries again.
+ * logged, and the next sign-in tries again. Someone whose profile is still text in
+ * the legacy columns is left to the backfill (`ensureMemoryPages`).
  *
  * Contention: concurrent first sign-ins of different users share the publish
  * subdomain — a rival writing the same candidate waits on this transaction's

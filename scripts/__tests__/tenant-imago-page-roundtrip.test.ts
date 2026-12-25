@@ -266,6 +266,13 @@ describe('a tenant bundle and the Imago page', () => {
     expect(await rows('SELECT "userId", "driveId", enabled FROM imago_drive_access ORDER BY enabled')).toEqual([
       { userId: owner.id, driveId: shared, enabled: false }, { userId: member.id, driveId: shared, enabled: true },
     ]);
+
+    // Both change their mind in the tenant, and the same bundle is imported again.
+    await db.execute(sql`UPDATE imago_drive_access SET enabled = NOT enabled`);
+    await importBundle();
+    expect(await rows('SELECT "userId", enabled FROM imago_drive_access ORDER BY enabled')).toEqual([
+      { userId: member.id, enabled: false }, { userId: owner.id, enabled: true },
+    ]);
   });
 
   it('should bring a favorite only when the page or drive it names travels', async () => {

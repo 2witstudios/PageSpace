@@ -376,17 +376,43 @@ export async function provisionMemoryPages(
   return { folderId, bioPageId, writingStylePageId, rulesPageId };
 }
 
+/** Whether the person has no page for some part of their profile, and no profile text the backfill has yet to copy. */
+async function wantsMemoryPages(client: DbClient, userId: string): Promise<boolean> {
+  const [profile] = await client
+    .select({
+      memoryFolderId: userPersonalization.memoryFolderId,
+      bioPageId: userPersonalization.bioPageId,
+      writingStylePageId: userPersonalization.writingStylePageId,
+      rulesPageId: userPersonalization.rulesPageId,
+      bio: userPersonalization.bio,
+      writingStyle: userPersonalization.writingStyle,
+      rules: userPersonalization.rules,
+    })
+    .from(userPersonalization)
+    .where(eq(userPersonalization.userId, userId))
+    .limit(1);
+  if (!profile) return true;
+  if ([profile.bio, profile.writingStyle, profile.rules].some((text) => text?.trim())) return false;
+  return [profile.memoryFolderId, profile.bioPageId, profile.writingStylePageId, profile.rulesPageId].includes(null);
+}
+
 /**
  * Give a person whose Home already exists the memory pages they have no pointer to: a Home that came with an import
  * brings none. Someone who has all pointers costs one read and no transaction.
+ *
+ * Does nothing for someone whose profile is still text in the legacy columns, even in one of them. A pointer makes the
+ * page the source of truth, so an empty page would hide that text. They stay with `scripts/backfill-memory-pages.ts`,
+ * which copies the text and sets the pointers together; nothing is copied here.
+ *
+ * The first read only spares the transaction. The one that decides is made after the lock `provisionMemoryPages`
+ * takes too, in the transaction that provisions.
  */
 export async function ensureMemoryPages(userId: string, homeDriveId: string): Promise<void> {
-  const pointers = await db.query.userPersonalization.findFirst({
-    where: eq(userPersonalization.userId, userId),
-    columns: { memoryFolderId: true, bioPageId: true, writingStylePageId: true, rulesPageId: true },
+  if (!(await wantsMemoryPages(db, userId))) return;
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT 1 FROM ${users} WHERE ${users.id} = ${userId} FOR UPDATE`);
+    if (await wantsMemoryPages(tx, userId)) await provisionMemoryPages(userId, homeDriveId, tx);
   });
-  if (pointers && Object.values(pointers).every((id) => id !== null)) return;
-  await db.transaction((tx) => provisionMemoryPages(userId, homeDriveId, tx));
 }
 
 /** Return the stored folder id when it still points at a live folder, else find-or-create. */

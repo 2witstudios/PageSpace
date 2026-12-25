@@ -399,6 +399,7 @@ export async function validateData(
     users: sql.raw(`SELECT id FROM users WHERE id IN (${exportedUserIn})`),
     user_profiles: sql.raw(`SELECT "userId" AS id FROM user_profiles WHERE "userId" IN (${userIn})`),
     drives: sql.raw(`SELECT id FROM drives WHERE id IN (${carriedDriveIn})`),
+    // By person and drive, not by the choice itself: people may change it in the tenant, and an import leaves theirs.
     imago_drive_access: sql.raw(
       `SELECT "userId" || ':' || "driveId" AS id FROM imago_drive_access WHERE ${imagoDriveAccessSelectionWhere(userIn, carriedDriveIn)}`,
     ),
