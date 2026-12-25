@@ -43,7 +43,18 @@ vi.mock('@/lib/utils/query-params', () => ({
   parseBoundedIntParam: vi.fn().mockReturnValue(20),
 }));
 
+vi.mock('@pagespace/lib/services/page-pattern-search', async (original) => ({
+  ...(await original<typeof import('@pagespace/lib/services/page-pattern-search')>()),
+  pagesMatchPattern: vi.fn(),
+  withPatternTimeout: vi.fn(),
+}));
+vi.mock('@/lib/auth/viewable-pages', () => ({ viewablePageIdsInDrives: vi.fn(async () => ['page_1']) }));
+
 import { authenticateRequestWithOptions, isAuthError, getPrincipalDriveIds } from '@/lib/auth';
+import { db } from '@pagespace/db/db';
+import { sql } from '@pagespace/db/operators';
+import { viewablePageIdsInDrives } from '@/lib/auth/viewable-pages';
+import { PatternTimeoutError, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
 
 const mockSessionAuth = {
   userId: 'user_123',
@@ -93,5 +104,24 @@ describe('GET /api/search/multi-drive - principal drive universe', () => {
 
     expect(getPrincipalDriveIds).toHaveBeenCalledWith(mockSessionAuth);
     expect(response.status).toBe(200);
+  });
+
+  it('answers a pattern that ran out of time with no results and the reason', async () => {
+    vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockSessionAuth);
+    vi.mocked(isAuthError).mockReturnValue(false);
+    vi.mocked(getPrincipalDriveIds).mockResolvedValue(['drive_abc']);
+    vi.mocked(viewablePageIdsInDrives).mockResolvedValue(['page_1']);
+    vi.mocked(sql).mockReturnValue({ as: vi.fn() } as never);
+    // Awaited for the drives, then named as the ranked query.
+    const where = Object.assign(Promise.resolve([{ id: 'drive_abc', name: 'Drive', slug: 'drive' }]), { as: () => ({}) });
+    vi.mocked(db.select).mockReturnValue({ from: () => ({ where: () => where }) } as never);
+    vi.mocked(withPatternTimeout).mockRejectedValue(new PatternTimeoutError());
+
+    const response = await GET(new Request('https://example.com/api/search/multi-drive?searchQuery=a.*b&searchType=regex'));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      success: true, searchQuery: 'a.*b', searchType: 'regex', results: [], summary: 'Regex search timed out. Try a simpler pattern.',
+    });
   });
 });

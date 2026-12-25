@@ -6,8 +6,7 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { eq, and, inArray, sql } from '@pagespace/db/operators';
-import { sheetCellsMatchRegex } from '../sheets/search-sql';
+import { eq, and, inArray } from '@pagespace/db/operators';
 import { isSheetType } from '../sheets/sheet';
 import { PageType } from '../utils/enums';
 import { readSheetDocument } from '../sheets/store';
@@ -16,6 +15,7 @@ import { getUserAccessiblePagesInDrive, getUserDriveAccess } from '../permission
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from './glob-match';
 import type { AccessActor } from '../permissions/access-actor';
 import { inIds } from '../db/in-ids';
+import { PatternTimeoutError, pagesMatchPattern, withPatternTimeout } from './page-pattern-search';
 import { ancestorTitles, displayPath, searchablePath } from '../content/ancestor-path';
 
 // ============================================================================
@@ -101,9 +101,6 @@ export interface RegexSearchResponse {
  * Security constants for regex search to prevent ReDoS attacks.
  *
  * MAX_REGEX_PATTERN_LENGTH: Limits user input length to bound worst-case matching time.
- * REGEX_QUERY_TIMEOUT_MS: PostgreSQL statement timeout to abort runaway regex queries.
- *   Set to 3 seconds as a balance between allowing complex legitimate searches and
- *   preventing denial-of-service from pathological patterns.
  * REGEX_META_CHARS: Identifies patterns containing regex metacharacters; only literal
  *   patterns are safe for JavaScript-side line extraction.
  */
@@ -111,8 +108,6 @@ const MAX_REGEX_PATTERN_LENGTH = 500;
 const MAX_REGEX_RESULTS = 100;
 const MAX_REGEX_LINE_PREVIEWS = 5;
 const MAX_REGEX_LINE_CONTENT_LENGTH = 200;
-const REGEX_QUERY_TIMEOUT_MS = '3000';
-const POSTGRES_STATEMENT_TIMEOUT_CODE = '57014';
 const REGEX_META_CHARS = /[\\^$.*+?()[\]{}|]/;
 
 // ============================================================================
@@ -271,20 +266,6 @@ export async function globSearchPages(
 
 type PathPage = { id: string; title: string; parentId: string | null; isTrashed: boolean };
 
-function isRegexQueryTimeoutError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-
-  const candidate = error as { code?: unknown; message?: unknown };
-  if (candidate.code === POSTGRES_STATEMENT_TIMEOUT_CODE) {
-    return true;
-  }
-
-  return typeof candidate.message === 'string'
-    && candidate.message.toLowerCase().includes('statement timeout');
-}
-
 function isLiteralRegexPattern(pattern: string): boolean {
   return !REGEX_META_CHARS.test(pattern);
 }
@@ -300,7 +281,7 @@ function buildRegexTimeoutResponse(
     searchIn,
     results: [],
     totalResults: 0,
-    summary: 'Regex search timed out. Try a simpler pattern.',
+    summary: new PatternTimeoutError().message,
     stats: {
       pagesScanned: 0,
       pagesWithAccess: 0,
@@ -376,30 +357,6 @@ export async function regexSearchPages(
   // Create regex for PostgreSQL - escape backslashes but preserve regex shortcuts
   const pgPattern = pattern.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
 
-  // A sheet's text is in its rows, not in `pages.content`.
-  //
-  // Once a sheet is materialised its content column is empty, so a regex over
-  // that column alone silently drops every spreadsheet out of search — the
-  // pages most likely to contain the string somebody is looking for.
-  //
-  // Matched per CELL, not against `cells::text`. Running the regex over the raw
-  // JSON matched structural text (`raw`, `value`, `format`, `bold`), missed any
-  // search containing a quote or backslash because the data is JSON-escaped in
-  // there, and made anchors meaningless — `^Total` could never match, since the
-  // whole row is one string. Expanding to cell values makes the pattern mean
-  // what the person typing it expects.
-  //
-  // It remains a sequential scan; a searchable projection is the eventual fix.
-  const sheetContentMatch = sheetCellsMatchRegex(pgPattern);
-
-  const contentMatch = sql`(${pages.content} ~ ${pgPattern} OR ${sheetContentMatch})`;
-
-  const regexCondition = searchIn === 'content'
-    ? contentMatch
-    : searchIn === 'title'
-      ? sql`${pages.title} ~ ${pgPattern}`
-      : sql`(${contentMatch} OR ${pages.title} ~ ${pgPattern})`;
-
   // Named in the query, so LIMIT counts only pages the caller can view.
   const viewable = options.viewablePageIds ?? new Set(await getUserAccessiblePagesInDrive(actor, driveId));
   const whereConditions = and(
@@ -407,7 +364,7 @@ export async function regexSearchPages(
     eq(pages.isTrashed, false),
     eq(pages.excludeFromSearch, false),
     inIds(pages.id, viewable),
-    regexCondition,
+    pagesMatchPattern(viewable, pgPattern, searchIn),
   );
 
   let matchingPages: Array<{
@@ -419,24 +376,19 @@ export async function regexSearchPages(
   }>;
 
   try {
-    matchingPages = await db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT set_config('statement_timeout', ${REGEX_QUERY_TIMEOUT_MS}, true)`
-      );
-      return tx
-        .select({
-          id: pages.id,
-          title: pages.title,
-          type: pages.type,
-          parentId: pages.parentId,
-          content: pages.content,
-        })
-        .from(pages)
-        .where(whereConditions)
-        .limit(effectiveMaxResults);
-    });
+    matchingPages = await withPatternTimeout((tx) => tx
+      .select({
+        id: pages.id,
+        title: pages.title,
+        type: pages.type,
+        parentId: pages.parentId,
+        content: pages.content,
+      })
+      .from(pages)
+      .where(whereConditions)
+      .limit(effectiveMaxResults));
   } catch (error) {
-    if (isRegexQueryTimeoutError(error)) {
+    if (error instanceof PatternTimeoutError) {
       console.warn('[drive-search] Regex query timed out', {
         driveId,
         patternLength: pattern.length,

@@ -9,12 +9,13 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { eq, inArray, sql } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
+import { messages } from '@pagespace/db/schema/conversations';
 import { driveAgentMembers, mcpTokenDrives } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -145,11 +146,40 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe('a member who can open one page of a drive', () => {
+// The AI's searches across drives look at every drive in the database, so they get longer than the default 5 seconds.
+describe('a member who can open one page of a drive', { timeout: 20_000 }, () => {
   it.each(Object.keys(SEARCHES))('%s finds it, whatever the other pages say', async (name) => {
     if (!dbAvailable) return;
     await expectOwnAnswer(SEARCHES[name]);
   });
+
+  it("the AI's text search finds the caller's conversation in a page they can open", async () => {
+    if (!dbAvailable) return;
+    const [open] = await insertPages(w.drive, 1, { title: 'Chat', type: 'AI_CHAT' });
+    const [closed] = await insertPages(w.drive, 1, { title: 'Chat', type: 'AI_CHAT', isPrivate: true });
+    await factories.createChatMessage(closed, { userId: w.owner, content: 'a zebra' });
+    await factories.createChatMessage(open, { userId: w.member, content: 'a zebra' });
+
+    const { results } = await searchTools.regex_search.execute!(
+      { driveId: w.drive, pattern: 'z.bra', searchIn: 'content', maxResults: 1, contentTypes: ['conversations'] }, toolCall()) as { results: unknown[] };
+
+    expect(results).toEqual([expect.objectContaining({ pageId: open, totalMatches: 1 })]);
+  });
+
+  it("the AI's text search runs a slow pattern on the conversations the caller can open only", async () => {
+    if (!dbAvailable) return;
+    const [chat] = await insertPages(w.drive, 1, { title: 'Chat', type: 'AI_CHAT' });
+    // Many seconds of work for the pattern below, in the owner's own conversation on a page both can open.
+    const longText = sql<string>`(SELECT 'zebra ' || translate(string_agg(md5(i::text), ''), '0123456789cdef', 'abababababbaab') || 'c' FROM generate_series(1, 400000) i)`;
+    const others = await factories.createChatMessage(chat, { userId: w.owner, content: 'a walrus' });
+    await db.update(messages).set({ content: longText }).where(eq(messages.id, others.id));
+    const mine = await factories.createChatMessage(chat, { userId: w.member, content: 'a walrus' });
+
+    const answer = await searchTools.regex_search.execute!(
+      { driveId: w.drive, pattern: 'zebra .*(a.{100}b.{100}|b.{90}a.{120})cc|walrus', searchIn: 'content', maxResults: 10, contentTypes: ['conversations'] }, toolCall());
+
+    expect(answer).toMatchObject({ results: [{ pageId: chat, conversationId: mine.conversationId, totalMatches: 1 }] });
+  }, 30_000);
 
   it('the owner still finds every page, up to the limit', async () => {
     if (!dbAvailable) return;

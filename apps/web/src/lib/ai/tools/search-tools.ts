@@ -5,8 +5,9 @@ import { eq, and, ne, sql, inArray, asc } from '@pagespace/db/operators'
 import { ancestorTitles, displayPath, searchablePath } from '@pagespace/lib/content/ancestor-path';
 import { inIds } from '@pagespace/lib/db/in-ids';
 import { pages, drives } from '@pagespace/db/schema/core';
-import { sheetCellsMatchRegex, sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
+import { sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
+import { PatternTimeoutError, pagesMatchPattern, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from '@pagespace/lib/services/glob-match';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -15,6 +16,12 @@ import { accessibleConversations } from '@pagespace/lib/permissions/accessible-c
 import type { ToolExecutionContext } from '../core/types';
 import { resolveDriveScope } from './drive-context-defaults';
 import { PageType } from '@pagespace/lib/utils/enums';
+
+/** What a search that ran out of time suggests next. */
+const SLOW_PATTERN_NEXT_STEPS = [
+  'Use a shorter or less complex regex pattern',
+  'Search one drive, or only titles with searchIn=title',
+];
 
 export const searchTools = {
   /**
@@ -70,39 +77,15 @@ export const searchTools = {
         // Create regex for PostgreSQL - escape backslashes but preserve regex shortcuts
         const pgPattern = pattern.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
 
-        // Build where conditions based on searchIn parameter
-        let whereConditions;
-        if (searchIn === 'content') {
-          whereConditions = and(
-            eq(pages.driveId, driveId),
-            eq(pages.isTrashed, false),
-            eq(pages.excludeFromSearch, false),
-            isAccessible,
-            // A sheet's text is in its rows; `pages.content` is empty for a
-            // materialised one, so matching the column alone made every
-            // spreadsheet invisible to an agent's search.
-            sql`(${pages.content} ~ ${pgPattern} OR ${sheetCellsMatchRegex(pgPattern)})`
-          );
-        } else if (searchIn === 'title') {
-          whereConditions = and(
-            eq(pages.driveId, driveId),
-            eq(pages.isTrashed, false),
-            eq(pages.excludeFromSearch, false),
-            isAccessible,
-            sql`${pages.title} ~ ${pgPattern}`
-          );
-        } else {
-          whereConditions = and(
-            eq(pages.driveId, driveId),
-            eq(pages.isTrashed, false),
-            eq(pages.excludeFromSearch, false),
-            isAccessible,
-            sql`(${pages.content} ~ ${pgPattern} OR ${pages.title} ~ ${pgPattern} OR ${sheetCellsMatchRegex(pgPattern)})`
-          );
-        }
+        const whereConditions = and(
+          eq(pages.driveId, driveId),
+          eq(pages.isTrashed, false),
+          eq(pages.excludeFromSearch, false),
+          isAccessible,
+          pagesMatchPattern(pageMap.keys(), pgPattern, searchIn),
+        );
 
-        // Build final query
-        const query = db
+        const matchingPages = await withPatternTimeout((tx) => tx
           .select({
             id: pages.id,
             title: pages.title,
@@ -111,9 +94,8 @@ export const searchTools = {
             content: pages.content,
           })
           .from(pages)
-          .where(whereConditions);
-
-        const matchingPages = await query.limit(maxResults);
+          .where(whereConditions)
+          .limit(maxResults));
 
         const results: Array<{
           pageId: string;
@@ -132,7 +114,7 @@ export const searchTools = {
         // search, or a call that asked for conversations and not documents.
         const sheetExcerpts = searchIn === 'title' || !contentTypes.includes('documents')
           ? new Map<string, MatchingRowText[]>()
-          : await sheetMatchingRowsByPage(
+          : await withPatternTimeout((tx) => sheetMatchingRowsByPage(
               matchingPages
                 .filter(page => isSheetType(page.type as PageType))
                 .map(page => page.id),
@@ -142,7 +124,8 @@ export const searchTools = {
               // document branch below counts every matching line and slices
               // afterwards.
               { limit: 50 },
-            );
+              tx,
+            ));
 
         // Search documents if requested
         if (contentTypes.includes('documents')) {
@@ -224,7 +207,12 @@ export const searchTools = {
             // `messages.pageId`: `contextId` is the end-state authority and is
             // indexed (`conversations_context_id_idx`), while `messages.pageId`
             // is transitional and dropped at the contract PR.
-            const conversationMatches = await db
+            const inTheseChats = and(
+              eq(conversations.type, 'page'),
+              inArray(conversations.contextId, aiChatPageIds),
+            )!;
+            const accessible = await accessibleConversations(toolActor(context as ToolExecutionContext), inTheseChats);
+            const conversationMatches = await withPatternTimeout(async (tx) => tx
               .select({
                 id: messages.id,
                 pageId: sql<string>`${conversations.contextId}`,
@@ -235,16 +223,14 @@ export const searchTools = {
               .from(messages)
               .innerJoin(conversations, eq(conversations.id, messages.conversationId))
               .where(and(
-                // In the query, so the limit and every count cover only conversations the actor may open.
-                await accessibleConversations(toolActor(context as ToolExecutionContext), and(
-                  eq(conversations.type, 'page'),
-                  inArray(conversations.contextId, aiChatPageIds),
-                )!),
+                inTheseChats,
                 eq(messages.isActive, true),
-                sql`${messages.content} ~ ${pgPattern}`
+                // In the query, so the limit and every count cover only conversations the actor may open; and a CASE,
+                // so the pattern runs on their messages only.
+                sql`CASE WHEN ${accessible} THEN ${messages.content} ~ ${pgPattern} ELSE false END`
               ))
               .orderBy(asc(messages.createdAt), asc(messages.id))
-              .limit(maxResults);
+              .limit(maxResults));
 
             // Group by conversation and build results
             const conversationResults = new Map<string, {
@@ -407,6 +393,20 @@ export const searchTools = {
           ]
         };
       } catch (error) {
+        if (error instanceof PatternTimeoutError) {
+          return {
+            success: true,
+            searchedDrive: { id: driveId },
+            scopeSource,
+            pattern,
+            searchIn,
+            contentTypes,
+            results: [],
+            totalResults: 0,
+            summary: error.message,
+            nextSteps: SLOW_PATTERN_NEXT_STEPS,
+          };
+        }
         console.error('Error in regex search:', error);
         throw new Error(`Regex search failed: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -603,7 +603,7 @@ export const searchTools = {
               eq(pages.isTrashed, false),
               eq(pages.excludeFromSearch, false),
               isAccessible,
-              sql`(${pages.content} ~ ${pgPattern} OR ${pages.title} ~ ${pgPattern} OR ${sheetCellsMatchRegex(pgPattern)})`
+              pagesMatchPattern(accessiblePages.map(p => p.id), pgPattern, 'both')
             );
           } else {
             const searchPattern = `%${searchQuery}%`;
@@ -617,7 +617,7 @@ export const searchTools = {
           }
 
           // Search in this drive
-          const driveQuery = db
+          const readPages = async (exec: typeof db) => exec
             .select({
               id: pages.id,
               title: pages.title,
@@ -625,9 +625,9 @@ export const searchTools = {
               content: pages.content,
             })
             .from(pages)
-            .where(searchWhereConditions);
-
-          const drivePages = await driveQuery.limit(maxResultsPerDrive);
+            .where(searchWhereConditions)
+            .limit(maxResultsPerDrive);
+          const drivePages = searchType === 'regex' ? await withPatternTimeout(readPages) : await readPages(db);
 
           const driveResults = drivePages.map((page) => ({
             pageId: page.id,
@@ -671,6 +671,18 @@ export const searchTools = {
           ]
         };
       } catch (error) {
+        if (error instanceof PatternTimeoutError) {
+          return {
+            success: true,
+            searchQuery,
+            searchType,
+            results: [],
+            totalDrives: 0,
+            totalMatches: 0,
+            summary: error.message,
+            nextSteps: SLOW_PATTERN_NEXT_STEPS,
+          };
+        }
         console.error('Error in multi-drive search:', error);
         throw new Error(`Multi-drive search failed: ${error instanceof Error ? error.message : String(error)}`);
       }

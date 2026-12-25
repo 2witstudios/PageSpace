@@ -483,6 +483,7 @@
     "./services/drive-role-service": "./dist/services/drive-role-service.js",
     "./services/drive-search-service": "./dist/services/drive-search-service.js",
     "./services/glob-match": "./dist/services/glob-match.js",
+    "./services/page-pattern-search": "./dist/services/page-pattern-search.js",
     "./services/invites": "./dist/services/invites/index.js",
     "./services/reorder": "./dist/services/reorder/index.js",
     "./validators/id-validators": "./dist/validators/id-validators.js",
@@ -1341,6 +1342,9 @@
       ],
       "services/glob-match": [
         "./dist/services/glob-match.d.ts"
+      ],
+      "services/page-pattern-search": [
+        "./dist/services/page-pattern-search.d.ts"
       ],
       "services/invites": [
         "./dist/services/invites/index.d.ts"

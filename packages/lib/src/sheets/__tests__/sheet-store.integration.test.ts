@@ -1114,14 +1114,14 @@ describe('sheet store (integration)', () => {
       const anchored = await db
         .select({ id: pages.id })
         .from(pages)
-        .where(and(eq(pages.id, pageId), sheetCellsMatchRegex('^Total$')));
+        .where(and(eq(pages.id, pageId), sheetCellsMatchRegex('^Total$', [pageId])));
       expect(anchored).toHaveLength(1);
 
       // A structural JSON key must NOT match.
       const structural = await db
         .select({ id: pages.id })
         .from(pages)
-        .where(and(eq(pages.id, pageId), sheetCellsMatchRegex('^raw$')));
+        .where(and(eq(pages.id, pageId), sheetCellsMatchRegex('^raw$', [pageId])));
       expect(structural).toHaveLength(0);
     });
 
