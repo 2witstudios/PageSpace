@@ -515,7 +515,7 @@ describe('closing an account', () => {
     requestedByType: 'self', forceDelete, subjectAppleLinked: false,
   });
   const job = async () => (await visibilityRun()).status;
-  const setStatus = (id: string, status: 'cancelled' | 'blocked') => db.update(dataSubjectRequests).set({ status }).where(eq(dataSubjectRequests.id, id));
+  const setStatus = (id: string, status: 'cancelled' | 'blocked' | 'failed') => db.update(dataSubjectRequests).set({ status }).where(eq(dataSubjectRequests.id, id));
   const steps = async (id: string) => (await db.select().from(dataSubjectRequests).where(eq(dataSubjectRequests.id, id)))[0].stepResults ?? [];
   const publishOther = () => publishCanvasPage({ pageId: w.other, driveId: w.drive, actor: credentialActor(w.owner, null) });
   const onSite = () => [...bucket.objects.keys()].filter((key) => key.includes(`/${w.site}/`) || key.includes(`/${w.host}/`));

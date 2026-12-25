@@ -198,7 +198,7 @@ describe('an erasure whose retries have run out', () => {
 
 describe('the accounts elsewhere of a request queued again', () => {
   const steps = async (id: string) =>
-    Object.fromEntries((await request(id)).stepResults.map(({ step, status, detail }) => [step, { status, detail }]));
+    Object.fromEntries(((await request(id)).stepResults ?? []).map(({ step, status, detail }) => [step, { status, detail }]));
   const customer = async () => {
     const stripeCustomerId = `cus_${createId()}`;
     await db.update(users).set({ stripeCustomerId }).where(eq(users.id, userId));

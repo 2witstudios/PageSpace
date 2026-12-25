@@ -53,7 +53,7 @@ const renderDomainNotFoundBy = vi.fn((_publisher: unknown) => publishedAsAsker);
 vi.mock('@/lib/canvas/publish-page', () => ({
   regeneratePublishedSiteFiles: (...args: unknown[]) => regeneratePublishedSiteFiles(...args),
   renderDomainNotFoundOverride: (...args: unknown[]) => renderDomainNotFoundOverride(...args),
-  renderDomainNotFoundBy: (...args: unknown[]) => renderDomainNotFoundBy(...args),
+  renderDomainNotFoundBy: (publisher: unknown) => renderDomainNotFoundBy(publisher),
 }));
 
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
