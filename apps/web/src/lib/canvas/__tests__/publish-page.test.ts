@@ -100,6 +100,7 @@ vi.mock('../custom-domain-mirror', () => ({
   deletePageFromCustomHosts: vi.fn().mockResolvedValue(undefined),
   mirrorPublishedPageToHosts: vi.fn().mockResolvedValue(undefined),
   mirror404ToHosts: vi.fn().mockResolvedValue(undefined),
+  setHomeRootOnCustomHosts: vi.fn().mockResolvedValue(undefined),
   getActiveDomainRecords: vi.fn().mockResolvedValue([]),
 }));
 

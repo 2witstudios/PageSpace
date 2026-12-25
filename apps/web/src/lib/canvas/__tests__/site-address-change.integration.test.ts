@@ -24,6 +24,7 @@ const bucket = vi.hoisted(() => {
     objects,
     afterRead: null as null | (() => Promise<void>),
     failPut: null as null | ((key: string) => boolean),
+    failCopy: null as null | ((key: string) => boolean),
     afterPut: null as null | (() => Promise<void>),
     /** The same bucket, as holds move sites within it. */
     store: {
@@ -43,6 +44,7 @@ vi.mock('../published-storage', async () => {
   const copy = async (from: string, to: string) => {
     const body = bucket.objects.get(from);
     if (body === undefined) throw new Error(`no object ${from}`);
+    if (bucket.failCopy?.(to)) throw new Error('storage is down');
     await writable(to);
     bucket.objects.set(to, body);
   };
@@ -87,7 +89,7 @@ vi.mock('../published-storage', async () => {
 // The content scan is not under test: it passes every file.
 vi.mock('@/lib/content-safety/publish-gate-service', () => ({ gateAssetForPublish: async () => ({ promote: true }) }));
 
-import { changePublishSubdomain, publishCanvasPage, regeneratePublishedSiteFiles, renderDomainNotFoundOverride, republishDriveCanonical } from '../publish-page';
+import { changePublishSubdomain, publishCanvasPage, regeneratePublishedSiteFiles, renderDomainNotFoundOverride, republishDriveCanonical, syncPublishedHomeRoot } from '../publish-page';
 import { mirrorDriveToCustomHost } from '../custom-domain-mirror';
 import { unpublishPage } from '../unpublish-page';
 
@@ -109,6 +111,7 @@ beforeEach(async () => {
   bucket.objects.clear();
   bucket.afterRead = null;
   bucket.failPut = null;
+  bucket.failCopy = null;
   bucket.afterPut = null;
   const owner = (await factories.createUser()).id;
   created.userIds.push(owner);
@@ -472,6 +475,22 @@ describe('publishing a page that is now in another drive', () => {
       expect([at(w.from), at(hostname)]).not.toContain(undefined);
     });
 
+    it('shows the home page set since at every root, also when that did not reach the site before', async () => {
+      const hostname = await republished(async () => {
+        await db.update(drives).set({ homePageId: w.about }).where(eq(drives.id, w.drive));
+      });
+      expect(at(hostname)).toContain('Published about');
+      expect(at(w.from)).toContain('Published about');
+    });
+
+    it('leaves nothing at the roots when the home page set since is not published', async () => {
+      const hostname = await republished(async () => {
+        const draft = (await factories.createPage(w.drive, { title: 'Next home', type: 'CANVAS', content: '<p>Not out</p>' })).id;
+        await db.update(drives).set({ homePageId: draft }).where(eq(drives.id, w.drive));
+      });
+      expect([at(w.from), at(hostname)]).toEqual([undefined, undefined]);
+    });
+
     it('keeps the root of a domain with its own landing page', async () => {
       const hostname = await republished(async (host) => {
         await db.update(customDomains).set({ publishLandingPageId: w.about }).where(eq(customDomains.hostname, host));
@@ -492,6 +511,82 @@ describe('publishing a page that is now in another drive', () => {
 
     expect([at(w.to, 'about'), at(w.from, 'back')]).not.toContain(undefined);
     expect([at(w.from, 'about'), at(w.to, 'back')]).toEqual([undefined, undefined]);
+  });
+});
+
+describe('another home page', () => {
+  let plain: string;
+  let own: string;
+  const setHome = (homePageId: string | null) => db.update(drives).set({ homePageId }).where(eq(drives.id, w.drive));
+  const roots = () => [at(w.from), at(plain)];
+
+  beforeEach(async () => {
+    if (!dbAvailable) return;
+    [plain, own] = [`plain-${createId()}.example.com`, `own-${createId()}.example.com`];
+    await db.insert(customDomains).values([
+      { driveId: w.drive, hostname: plain, status: 'verified' },
+      { driveId: w.drive, hostname: own, status: 'active', publishLandingPageId: w.home },
+    ]);
+    for (const host of [plain, own]) await mirrorDriveToCustomHost(w.drive, host);
+    for (const html of [...roots(), at(own)]) expect(html).toContain('Published home');
+  });
+
+  afterEach(() => expect(at(own)).toContain('Published home'));
+
+  it('that is published is at every root, except of a domain with its own landing page', async () => {
+    await setHome(w.about);
+    await syncPublishedHomeRoot(w.drive);
+    expect(at(w.from, 'about')).toContain('Published about');
+    expect(roots()).toEqual([at(w.from, 'about'), at(w.from, 'about')]);
+  });
+
+  it('that is not published leaves the roots empty', async () => {
+    const draft = (await factories.createPage(w.drive, { title: 'Next', type: 'CANVAS', content: '<p>Not out</p>' })).id;
+    await setHome(draft);
+    await syncPublishedHomeRoot(w.drive);
+    expect(roots()).toEqual([undefined, undefined]);
+    expect(at(plain, 'home')).toContain('Published home');
+  });
+
+  it('that is still published in the drive it came from leaves the roots empty', async () => {
+    const other = (await factories.createDrive(w.owner, { publishSubdomain: w.to })).id;
+    created.driveIds.push(other);
+    const guest = (await factories.createPage(other, { title: 'Guest', type: 'CANVAS', content: '<p>Guest</p>' })).id;
+    await publishCanvasPage({ pageId: guest, driveId: other, actor: credentialActor(w.owner, null), path: 'guest' });
+    await db.update(pages).set({ driveId: w.drive }).where(eq(pages.id, guest));
+    await setHome(guest);
+    await syncPublishedHomeRoot(w.drive);
+    expect(roots()).toEqual([undefined, undefined]);
+  });
+
+  it('none at all leaves the roots empty', async () => {
+    await setHome(null);
+    await syncPublishedHomeRoot(w.drive);
+    expect(roots()).toEqual([undefined, undefined]);
+  });
+
+  it('empties the root of a domain that is not serving', async () => {
+    await db.update(customDomains).set({ status: 'failed' }).where(eq(customDomains.hostname, plain));
+    await setHome(w.about);
+    await syncPublishedHomeRoot(w.drive);
+    expect(at(plain)).toBeUndefined();
+    expect(at(w.from)).toContain('Published about');
+  });
+
+  it('is tried once more when a copy fails', async () => {
+    await setHome(w.about);
+    let tries = 0;
+    bucket.failCopy = (key) => key === `published/${plain}/index.html` && ++tries === 1;
+    await syncPublishedHomeRoot(w.drive);
+    expect(roots()).toEqual([at(w.from, 'about'), at(w.from, 'about')]);
+    expect(tries).toBe(2);
+  });
+
+  it('reaches the other roots when one keeps failing', async () => {
+    await setHome(w.about);
+    bucket.failCopy = (key) => key === `published/${w.from}/index.html`;
+    await expect(syncPublishedHomeRoot(w.drive)).resolves.toBeUndefined();
+    expect(at(plain)).toContain('Published about');
   });
 });
 
