@@ -39,6 +39,7 @@ import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
 import { canUserViewPage, isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
 import { orgIdsOfDrives } from '@pagespace/lib/permissions/org-derived-content';
 import { memberDrivesReadableByModel, scopeReadableByModel } from '@/lib/ai/core/org-model-policy';
+import { isWrittenByPerson } from '@/lib/ai/core/person-written';
 import { readMessageText } from '@/lib/ai/core/message-utils';
 import { chatActivityCondition, purgedPageCondition } from '@/lib/activities/activity-access';
 import { dreamReadActor } from './dream-actor';
@@ -100,6 +101,11 @@ function dayLabel(date: Date): string {
   return date.toISOString().slice(0, 16).replace('T', ' ');
 }
 
+/** Who a transcript line names: `user` only for the person's own words. */
+function speaker(row: { role: string; source: string | null; sourceAgentId: string | null }): string {
+  return row.role === 'user' && !isWrittenByPerson(row) ? 'automated message' : row.role;
+}
+
 async function gatherConversations(agent: DreamAgent, ownerId: string, since: Date): Promise<{ text: string; conversationCount: number; messageCount: number }> {
   const recent = await db
     .select({ id: conversations.id, title: conversations.title })
@@ -141,7 +147,7 @@ async function gatherConversations(agent: DreamAgent, ownerId: string, since: Da
     // After a summary, only what it does not already cover; never before the dream's window.
     const after = summary && compaction?.upTo && compaction.upTo > since ? compaction.upTo : since;
     const rows = await db
-      .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt })
+      .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt, source: messages.source, sourceAgentId: messages.sourceAgentId })
       .from(messages)
       .where(and(
         eq(messages.conversationId, conversation.id),
@@ -156,7 +162,7 @@ async function gatherConversations(agent: DreamAgent, ownerId: string, since: Da
       .reverse()
       .map((row) => ({ ...row, text: readMessageText(row.content).trim() }))
       .filter((row) => row.text)
-      .map((row) => `[${dayLabel(row.createdAt)} ${row.role}]: ${clip(row.text, MAX_MESSAGE_CHARS)}`);
+      .map((row) => `[${dayLabel(row.createdAt)} ${speaker(row)}]: ${clip(row.text, MAX_MESSAGE_CHARS)}`);
     if (!summary && lines.length === 0) continue;
     conversationCount++;
     messageCount += lines.length;

@@ -134,6 +134,7 @@ import { createTurnTimer, endTurnAfter, type TurnTimer } from '@/lib/ai/core/tur
 import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from './chat-body-limit';
 import { readBytesWithCap } from '@/lib/http/read-body-with-cap';
 import { resolveTurnIntent } from './turn-request';
+import type { DeliveredMessageSource } from './user-message-save-refusal';
 import { queuedByOf } from '@/lib/ai/shared/queued-by';
 
 /**
@@ -340,10 +341,10 @@ export async function dispatchChatTurn({
   /** BYOK (ADR 0009): a dispatched worker's turn keeps the key its dispatching run was on. */
   callerKeySource?: 'managed' | 'user_key';
   /**
-   * The trusted source of the delivered user message — `'wakeup'` for a scheduled wakeup. Only the signed internal
+   * The trusted source of the delivered user message — an agent's message or its scheduled wakeup. Only the signed internal
    * dispatch hop sets it; `handleChatTurn` never does, so no public request can label its own message.
    */
-  messageSource?: 'wakeup';
+  messageSource?: DeliveredMessageSource;
   /**
    * The timer `handleChatTurn` armed at request entry, so TTFT and the watchdog cover
    * auth and body parse. A caller that authenticated by other means passes none.
@@ -381,7 +382,7 @@ async function selectAndRunTurn({
   urlConversationId?: string;
   timer: TurnTimer;
   callerKeySource?: 'managed' | 'user_key';
-  messageSource?: 'wakeup';
+  messageSource?: DeliveredMessageSource;
 }): Promise<Response> {
   const isPageSurface = surface === 'page-chat';
 

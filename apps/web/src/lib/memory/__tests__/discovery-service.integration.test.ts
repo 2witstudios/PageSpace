@@ -91,6 +91,29 @@ describe('runDiscoveryPasses (integration)', () => {
     expect(read).not.toContain('replied-');
   });
 
+  it('should count only what the person typed or said, not what an agent or automation wrote under their id', async () => {
+    await allowOnly(null);
+    for (const pageId of [null, plainPageId]) {
+      const conversationId = createId();
+      await db.insert(conversations).values({ id: conversationId, userId, type: pageId ? 'page' : 'global', contextId: pageId });
+      const row = { conversationId, userId, role: 'user' };
+      await db.insert(messages).values([
+        { ...row, id: createId(), content: 'typed-words' },
+        { ...row, id: createId(), content: 'spoken-words', source: 'voice' },
+        { ...row, id: createId(), content: 'more-typed-words' },
+        { ...row, id: createId(), content: 'other-agent', source: 'agent' },
+        { ...row, id: createId(), content: 'other-wakeup', source: 'wakeup' },
+        { ...row, id: createId(), content: 'other-workflow', source: 'workflow' },
+        { ...row, id: createId(), content: 'other-named', sourceAgentId: plainPageId },
+      ]);
+    }
+
+    const { read } = await discover();
+
+    for (const own of ['typed-words', 'spoken-words', 'more-typed-words']) expect(read.split(own).length - 1).toBeGreaterThanOrEqual(2);
+    expect(read).not.toContain('other-');
+  });
+
   it('should leave Imago chats out, like global ones, when one of the person\'s orgs does not allow the model', async () => {
     await allowOnly(['some/other-model']);
     for (const [pageId, name] of [[null, 'global'], [imagoPageId, 'imago'], [plainPageId, 'plain']] as const) await chat(pageId, name);

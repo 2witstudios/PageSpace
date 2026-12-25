@@ -857,6 +857,28 @@ describe('gatherDreamInputs', () => {
     expect(await gather(plain.id, null)).toMatchObject({ conversationCount: 1 });
   });
 
+  it('names a message the owner did not write as automated', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    const conversationId = createId();
+    await db.insert(conversations).values({ id: conversationId, userId: user.id, type: 'page', contextId: agent.id });
+    await db.insert(messages).values([
+      { id: createId(), conversationId, userId: user.id, role: 'user', content: 'typed-by-owner' },
+      { id: createId(), conversationId, userId: user.id, role: 'user', content: 'sent-by-agent', source: 'agent' },
+    ]);
+
+    const { conversationsText } = await gatherDreamInputs({
+      agent: { id: agent.id, title: 'x', driveId: drive.id, userScopedAccess: false, builtinOwnerId: null },
+      ownerId: user.id,
+      since: new Date(Date.now() - 24 * HOUR),
+      model: { provider: 'anthropic', modelId: 'anthropic/claude-sonnet-5' },
+    });
+
+    expect(conversationsText).toMatch(/ user\]: typed-by-owner/);
+    expect(conversationsText).toMatch(/ automated message\]: sent-by-agent/);
+  });
+
   it('leaves out a drive whose org does not allow the dream\'s model (POL-8)', async () => {
     const user = await owner();
     const [org] = await db.insert(organizations).values({

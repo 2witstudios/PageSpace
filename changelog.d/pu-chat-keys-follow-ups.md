@@ -1,0 +1,2 @@
+- **Undo covers a long chat's summary.** Undoing messages also takes them out of the summary PageSpace keeps for the chat. Undo in an account-wide chat needs a key for all drives, like the rest of those chats.
+- **Memory reads your own words.** It learns from what you typed or said, and leaves out messages written by an agent, a scheduled wakeup or a workflow.

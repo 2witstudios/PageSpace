@@ -57,6 +57,7 @@ import { dispatchChatTurn } from '@/lib/ai/chat-pipeline/handle-chat-turn';
 import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from '@/lib/ai/chat-pipeline/chat-body-limit';
 import { readBodyWithCap } from '@/lib/http/read-body-with-cap';
 import { AGENT_DISPATCH_DEPTH_HEADER } from '@/lib/ai/core/agent-dispatch-depth';
+import { MESSAGE_SOURCE_AGENT, MESSAGE_SOURCE_WAKEUP } from '@pagespace/db/schema/conversations';
 import { parseVerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
 
 export const maxDuration = 300;
@@ -200,8 +201,9 @@ export async function POST(request: Request) {
         },
       ],
     },
-    // A scheduled wakeup's turn is labelled from the SIGNED payload — the only way a message gets this source.
-    ...(payload.wakeup ? { messageSource: 'wakeup' as const } : {}),
+    // Labelled from the SIGNED payload — the only way a message gets these sources. Every dispatch that is not a
+    // scheduled wakeup is a worker verb, so its text is an agent's and not the person's.
+    messageSource: payload.wakeup ? MESSAGE_SOURCE_WAKEUP : MESSAGE_SOURCE_AGENT,
     // The page surface's strategy selection is the one that resolves a global
     // conversation from its id — the same path dispatch has always targeted.
     surface: 'page-chat',
