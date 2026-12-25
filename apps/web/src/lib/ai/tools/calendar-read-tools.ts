@@ -42,7 +42,7 @@ async function canAccessEvent(
   }
   // A run limited to drives has no identity power over the owner's PERSONAL
   // (drive-less) events — it belongs to a workspace, not to all of you.
-  if (context && isClosedPersonalEvent(context, event) && !isOwnRunEvent(context, event)) {
+  if (context && (await isClosedPersonalEvent(context, event)) && !isOwnRunEvent(context, event)) {
     return false;
   }
 

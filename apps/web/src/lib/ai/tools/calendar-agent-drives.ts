@@ -1,15 +1,17 @@
 import { db } from '@pagespace/db/db';
-import { inArray } from '@pagespace/db/operators';
+import { and, eq, inArray } from '@pagespace/db/operators';
 import { calendarEventDrives } from '@pagespace/db/schema/calendar';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { canUserViewPage, getBatchPagePermissions } from '@pagespace/lib/permissions/permissions';
 import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorViewPage, drivesOfActingAgent, isConfinedRun, isRunLimitedToDrives, resolveActingAgentId, toolActor, viewableByActor } from './actor-permissions';
+import { canActorViewPage, drivesOfActingAgent, getAgentPageId, isConfinedRun, isMcpScoped, resolveActingAgentId, toolActor, viewableByActor } from './actor-permissions';
 
 /**
  * What the calendar tools let a page agent reach: a drive it belongs to, as far as the person it acts for may. The
  * person's own rules are the tools'; this adds the agent's, and changes nothing for any other caller. Events in no
- * drive are the person's own: a run with the whole account has them, one limited to drives does not.
+ * drive are the person's own: a run with the whole account has them, one limited to drives does not, unless it is a
+ * scheduled or triggered run of an agent in the person's own Home.
  */
 
 type EventInDrive = { id: string; driveId: string | null };
@@ -21,13 +23,30 @@ export const agentIsInDrive = async (context: ToolExecutionContext, driveId: str
 export const isOwnRunEvent = (context: ToolExecutionContext, event: { id: string }): boolean =>
   context.triggeredByEventId === event.id;
 
+/** Whether the run's agent lives in the Home of the person it runs for. Read from the database, by the page the server set. */
+async function runsInOwnHome(context: ToolExecutionContext): Promise<boolean> {
+  const agentPageId = getAgentPageId(context);
+  if (!agentPageId) return false;
+  const [home] = await db
+    .select({ id: drives.id })
+    .from(pages)
+    .innerJoin(drives, eq(drives.id, pages.driveId))
+    .where(and(eq(pages.id, agentPageId), eq(drives.kind, 'HOME'), eq(drives.ownerId, context.userId)))
+    .limit(1);
+  return home !== undefined;
+}
+
+/** Whether a scheduled or triggered run is kept from the person's events in no drive: all are but those of an agent in their own Home. */
+const runMissesPersonalEvents = async (context: ToolExecutionContext): Promise<boolean> =>
+  isConfinedRun(context) && !(await runsInOwnHome(context));
+
 /** Whether the event is in no drive and so closed to a run limited to drives, by its key or by its schedule. */
-export const isClosedPersonalEvent = (context: ToolExecutionContext, event: { driveId: string | null }): boolean =>
-  event.driveId === null && isRunLimitedToDrives(context);
+export const isClosedPersonalEvent = async (context: ToolExecutionContext, event: { driveId: string | null }): Promise<boolean> =>
+  event.driveId === null && (isMcpScoped(context) || runMissesPersonalEvents(context));
 
 /** The same where a drive-limited key keeps its person's events (lists, free/busy, RSVP): only a scheduled or triggered run is refused. */
-export const isPersonalEventClosedToRun = (context: ToolExecutionContext, event: { driveId: string | null }): boolean =>
-  event.driveId === null && isConfinedRun(context);
+export const isPersonalEventClosedToRun = async (context: ToolExecutionContext, event: { driveId: string | null }): Promise<boolean> =>
+  event.driveId === null && runMissesPersonalEvents(context);
 
 /** Whether the caller may change an event of this drive: an event is its home drive's, wherever else it is shared. */
 export const agentMayChangeEvent = async (context: ToolExecutionContext, event: { driveId: string | null }): Promise<boolean> =>
@@ -35,10 +54,11 @@ export const agentMayChangeEvent = async (context: ToolExecutionContext, event: 
 
 /**
  * The events that are in a drive of the agent's, whether that is their home or one they are shared into, and the one
- * whose trigger started the run. A scheduled or triggered run gets none of the person's events in no drive.
+ * whose trigger started the run. Events in no drive are left out where the run is kept from them.
  */
 export async function eventsOpenToAgent<T extends EventInDrive>(context: ToolExecutionContext, found: T[]): Promise<T[]> {
-  const events = found.filter((event) => !isPersonalEventClosedToRun(context, event) || isOwnRunEvent(context, event));
+  const personalClosed = found.some((event) => event.driveId === null) && (await runMissesPersonalEvents(context));
+  const events = personalClosed ? found.filter((event) => event.driveId !== null || isOwnRunEvent(context, event)) : found;
   const inDrives = events.filter((event) => event.driveId !== null);
   if (inDrives.length === 0 || !(await resolveActingAgentId(context))) return events;
 

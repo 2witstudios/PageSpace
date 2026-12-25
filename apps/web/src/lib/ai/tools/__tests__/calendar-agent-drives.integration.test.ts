@@ -73,6 +73,13 @@ const run = async (tool: ToolName, input: object, by: 'agent' | 'person' = 'agen
   return { answer: answer as { success: boolean; error?: string }, text: JSON.stringify(answer) };
 };
 
+/** Makes the agent the person's Imago, in a chat of theirs. */
+const imago = async () => {
+  await db.insert(userBuiltinAgents).values({ userId: w.person, key: 'imago', pageId: w.agent });
+  const [chat] = await db.insert(conversations).values({ userId: w.person, type: 'page', contextId: w.agent }).returning();
+  w.conversationId = chat.id;
+};
+
 const READS: Array<[string, (eventId: string) => Promise<string>]> = [
   ['list_calendar_events', async () => (await run('list_calendar_events', RANGE)).text],
   ['get_calendar_event', async (eventId) => (await run('get_calendar_event', { eventId })).text],
@@ -240,11 +247,6 @@ describe('a page agent changing the calendar', () => {
 });
 
 describe('callers whose reach is the person\'s', () => {
-  const imago = async () => {
-    await db.insert(userBuiltinAgents).values({ userId: w.person, key: 'imago', pageId: w.agent });
-    const [chat] = await db.insert(conversations).values({ userId: w.person, type: 'page', contextId: w.agent }).returning();
-    w.conversationId = chat.id;
-  };
   const CALLERS: Array<[string, 'agent' | 'person', () => Promise<unknown>]> = [
     ['the person', 'person', async () => undefined],
     ['their Imago agent', 'agent', imago],
@@ -360,5 +362,55 @@ describe('a run limited to drives', () => {
     expect(await call('update_calendar_event', { eventId: own, description: 'Done' })).toBe(true);
     expect(await call('rsvp_calendar_event', { eventId: own, status: 'TENTATIVE' })).toBe(false);
     expect(await call('delete_calendar_event', { eventId: own })).toBe(false);
+  });
+
+  describe('of an agent in a Home', () => {
+    const home = (ownerId: string) => drive(ownerId, 'Home', [], { kind: 'HOME' });
+    const agentIn = async (driveId: string) => {
+      w.agent = (await factories.createPage(driveId, { type: 'AI_CHAT', title: 'Briefing' })).id;
+    };
+    /** What a scheduled run of a workflow in `driveId` does with the person's event in no drive. */
+    const reach = async (driveId: string, limits: Partial<ToolExecutionContext> = {}) => {
+      const eventId = await event(null, 'Dentist');
+      await attend(eventId);
+      const scheduled = { accessActor: automationActor(w.person, 'workflow:test', inDrives(driveId, w.own)), ...limits };
+      const ok = async (tool: ToolName, input: object) => (await run(tool, input, 'agent', scheduled)).answer.success;
+      const listed = (await run('list_calendar_events', RANGE, 'agent', scheduled)).text.includes('Dentist');
+      const busy = (await run('check_calendar_availability', slots, 'agent', scheduled)).text.includes('"busyEventsCount":1');
+      return {
+        listed, busy,
+        get: await ok('get_calendar_event', { eventId }),
+        rsvp: await ok('rsvp_calendar_event', { eventId, status: 'TENTATIVE' }),
+        update: await ok('update_calendar_event', { eventId, title: 'Doctor' }),
+        invite: await ok('invite_calendar_attendees', { eventId, userIds: [w.guest] }),
+        uninvite: await ok('remove_calendar_attendee', { eventId, targetUserId: w.guest }),
+        remove: await ok('delete_calendar_event', { eventId }),
+        create: await ok('create_calendar_event', { title: 'Made', startAt: START.toISOString(), endAt: new Date(START.getTime() + HOUR).toISOString() }),
+      };
+    };
+    const all = (value: boolean) => ({ listed: value, busy: value, get: value, rsvp: value, update: value, invite: value, uninvite: value, remove: value });
+
+    it.each([['their Imago', imago], ['a page agent', async () => undefined]])('should have the person\'s events in a scheduled run of %s in their Home', async (_name, become) => {
+      const own = await home(w.person);
+      await agentIn(own);
+      await become();
+      expect(await reach(own)).toEqual({ ...all(true), create: true });
+    });
+
+    it('should not have them for an agent of a shared drive in a workflow in the person\'s Home', async () => {
+      expect(await reach(await home(w.person))).toEqual({ ...all(false), create: true });
+    });
+
+    it('should not have them for an agent in another person\'s Home', async () => {
+      const theirs = await home(w.host);
+      await agentIn(theirs);
+      expect(await reach(theirs)).toEqual({ ...all(false), create: true });
+    });
+
+    it('should still be limited by a key', async () => {
+      const own = await home(w.person);
+      await agentIn(own);
+      expect(await reach(own, { mcpAllowedDriveIds: [own] })).toMatchObject({ listed: true, busy: true, rsvp: true, get: false, update: false, invite: false, remove: false });
+    });
   });
 });
