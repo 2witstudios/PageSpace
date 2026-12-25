@@ -18,6 +18,7 @@ vi.mock('@/lib/auth', () => ({
   isAuthError: vi.fn((result: unknown) => {
     return result !== null && typeof result === 'object' && 'error' in result;
   }),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) => new Map(pageIds.map((id) => [id, { canView: true }]))),
 }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
