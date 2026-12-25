@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toPostgresPattern } from '../page-pattern-search';
+import { BackReferenceError, toPostgresPattern } from '../page-pattern-search';
 
 const raw = String.raw;
 
@@ -11,11 +11,15 @@ describe('toPostgresPattern', () => {
     [raw`C:\\temp\\b`, raw`C:\\temp\\b`],
     [raw`\bplan\B`, raw`\yplan\Y`],
     [raw`[\b\]]\b[^\[]\b`, raw`[\b\]]\y[^\[]\y`],
-    [raw`(a)\1`, raw`(a)\\1`],
+    [raw`\k[\1]`, raw`\\k[\\1]`],
     [raw`\\1`, raw`\\1`],
     [raw`\q\é`, raw`\\q\\é`],
     ['end\\', 'end\\\\'],
   ])('%s', (typed, sent) => {
     expect(toPostgresPattern(typed)).toBe(sent);
+  });
+
+  it.each([raw`(a)\1`, raw`(\w+) \9`, raw`(?<word>\w+) \k<word>`, raw`[x](a)\\\1`])('refuses the back-reference in %s', (typed) => {
+    expect(() => toPostgresPattern(typed)).toThrow(BackReferenceError);
   });
 });

@@ -230,6 +230,15 @@ describe('a pattern with a backslash', { timeout: 20_000 }, () => {
     expect(found).toEqual(patterns.filter((pattern) => new RegExp(pattern).test(TEXT)));
   });
 
+  it.each(Object.keys(PATTERN_SEARCHES))('says in %s that a back-reference is not supported', async (name) => {
+    if (!dbAvailable) return;
+    for (const pattern of [String.raw`(\w)\1`, String.raw`(?<c>\w)\k<c>`]) {
+      expect(await PATTERN_SEARCHES[name](pattern)).toMatchObject({
+        success: true, results: [], summary: expect.stringContaining("aren't supported"), nextSteps: expect.arrayContaining([expect.stringContaining('repeated text')]),
+      });
+    }
+  });
+
   it("gives the AI the matching line", async () => {
     if (!dbAvailable) return;
     await db.update(pages).set({ content: `first\n${TEXT}` }).where(eq(pages.id, w.mine));

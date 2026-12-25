@@ -15,7 +15,7 @@ import { getUserAccessiblePagesInDrive, getUserDriveAccess } from '../permission
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from './glob-match';
 import type { AccessActor } from '../permissions/access-actor';
 import { inIds } from '../db/in-ids';
-import { PatternTimeoutError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from './page-pattern-search';
+import { PatternSearchError, PatternTimeoutError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from './page-pattern-search';
 import { ancestorTitles, displayPath, searchablePath } from '../content/ancestor-path';
 
 // ============================================================================
@@ -270,7 +270,8 @@ function isLiteralRegexPattern(pattern: string): boolean {
   return !REGEX_META_CHARS.test(pattern);
 }
 
-function buildRegexTimeoutResponse(
+function buildPatternErrorResponse(
+  error: PatternSearchError,
   driveSlug: string | null,
   pattern: string,
   searchIn: 'content' | 'title' | 'both'
@@ -281,17 +282,13 @@ function buildRegexTimeoutResponse(
     searchIn,
     results: [],
     totalResults: 0,
-    summary: new PatternTimeoutError().message,
+    summary: error.message,
     stats: {
       pagesScanned: 0,
       pagesWithAccess: 0,
       documentTypes: [],
     },
-    nextSteps: [
-      'Use a less complex regex pattern',
-      `Keep patterns short (under ${MAX_REGEX_PATTERN_LENGTH} characters)`,
-      'Narrow your search scope with searchIn=title',
-    ],
+    nextSteps: error.nextSteps,
   };
 }
 
@@ -354,7 +351,13 @@ export async function regexSearchPages(
     };
   }
 
-  const pgPattern = toPostgresPattern(pattern);
+  let pgPattern: string;
+  try {
+    pgPattern = toPostgresPattern(pattern);
+  } catch (error) {
+    if (error instanceof PatternSearchError) return buildPatternErrorResponse(error, driveSlug, pattern, searchIn);
+    throw error;
+  }
 
   // Named in the query, so LIMIT counts only pages the caller can view.
   const viewable = options.viewablePageIds ?? new Set(await getUserAccessiblePagesInDrive(actor, driveId));
@@ -393,7 +396,7 @@ export async function regexSearchPages(
         patternLength: pattern.length,
         searchIn,
       });
-      return buildRegexTimeoutResponse(driveSlug, pattern, searchIn);
+      return buildPatternErrorResponse(error, driveSlug, pattern, searchIn);
     }
     throw error;
   }

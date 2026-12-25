@@ -5,7 +5,7 @@ import { eq, and, sql, inArray } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage } from '@pagespace/lib/sheets/store';
-import { PatternTimeoutError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
+import { PatternSearchError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { loggers } from '@pagespace/lib/logging/logger-config'
@@ -17,24 +17,29 @@ import { parseBoundedIntParam } from '@/lib/utils/query-params';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const };
 
-const emptyAnswer = (searchQuery: string | null, searchType: string, summary = 'Found 0 matches across 0 drives') => ({
+const NO_DRIVES = {
+  message: 'Found 0 matches across 0 drives',
+  nextSteps: [
+    'Try a different search query',
+    'Check if you have access to the expected drives',
+    'Use list_drives to see available workspaces',
+  ],
+};
+
+const emptyAnswer = (searchQuery: string | null, searchType: string, { message, nextSteps } = NO_DRIVES) => ({
   success: true,
   searchQuery,
   searchType,
   results: [],
   totalDrives: 0,
   totalMatches: 0,
-  summary,
+  summary: message,
   stats: {
     drivesSearched: 0,
     drivesWithResults: 0,
     totalMatches: 0,
   },
-  nextSteps: [
-    'Try a different search query',
-    'Check if you have access to the expected drives',
-    'Use list_drives to see available workspaces',
-  ],
+  nextSteps,
 });
 
 /**
@@ -278,8 +283,8 @@ export async function GET(request: Request) {
 
   } catch (error) {
     // Answered as the drive's own search answers it: nothing found, and why.
-    if (error instanceof PatternTimeoutError) {
-      return NextResponse.json(emptyAnswer(new URL(request.url).searchParams.get('searchQuery'), 'regex', error.message));
+    if (error instanceof PatternSearchError) {
+      return NextResponse.json(emptyAnswer(new URL(request.url).searchParams.get('searchQuery'), 'regex', error));
     }
     loggers.api.error('Error in multi-drive search:', error as Error);
     return NextResponse.json(
