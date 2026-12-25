@@ -143,8 +143,13 @@ export async function GET(req: Request) {
   const { userId } = auth;
 
   try {
-    // The files and tasks badges count what the notification list shows
-    const closedNoticeIds = await getClosedNoticeIds(userId, { unreadOnly: true, readViewable: viewableByPrincipal(auth, { throwOnError: true }) });
+    // The files and tasks badges count what the notification list shows. When that cannot be decided, only those two
+    // are left out of the answer, and the client keeps the numbers it has.
+    const closedNoticeIds = await getClosedNoticeIds(userId, { unreadOnly: true, readViewable: viewableByPrincipal(auth, { throwOnError: true }) })
+      .catch((error: unknown) => {
+        loggers.api.error('Failed to check which notifications are closed:', error as Error);
+        return null;
+      });
     const [dmResult, channelUnreadCount, fileMentionResult, taskResult, calendarResult] =
       await Promise.all([
         // Unread DMs from other participants (top-level messages only)
@@ -182,7 +187,7 @@ export async function GET(req: Request) {
         }),
 
         // Unread @mention notifications in non-channel pages (docs, files, etc.)
-        db
+        closedNoticeIds && db
           .select({ count: count() })
           .from(notifications)
           .innerJoin(pages, eq(notifications.pageId, pages.id))
@@ -197,7 +202,7 @@ export async function GET(req: Request) {
           ),
 
         // Unread task assignment notifications
-        db
+        closedNoticeIds && db
           .select({ count: count() })
           .from(notifications)
           .where(
@@ -230,8 +235,8 @@ export async function GET(req: Request) {
     return NextResponse.json({
       dms: Number(dmResult[0]?.count ?? 0),
       channels: channelUnreadCount,
-      files: Number(fileMentionResult[0]?.count ?? 0),
-      tasks: Number(taskResult[0]?.count ?? 0),
+      ...(fileMentionResult && { files: Number(fileMentionResult[0]?.count ?? 0) }),
+      ...(taskResult && { tasks: Number(taskResult[0]?.count ?? 0) }),
       calendar: Number(calendarResult[0]?.count ?? 0),
     });
   } catch (error) {

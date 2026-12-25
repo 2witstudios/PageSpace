@@ -17,7 +17,7 @@
 // or the totals loaded refetches them. A connect before they load needs
 // nothing: the load in flight is the server's answer.
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import useSWR, { type KeyedMutator } from 'swr';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { useThreadInboxStore, type ThreadInboxSource } from '@/stores/useThreadInboxStore';
@@ -144,6 +144,12 @@ export const useThreadReplyCount = (): ((source: ThreadInboxSource, contextId: s
  */
 export const useUnreadBadges = () => {
   const { data, error, isLoading, mutate } = useSWR<SidebarBadges>(messagePaths.badges);
+  // A count missing from an answer could not be read: the last one stays.
+  const last = useRef<SidebarBadges | undefined>(undefined);
+  const badges = useMemo(() => (data ? { ...last.current, ...data } : undefined), [data]);
+  useEffect(() => {
+    last.current = badges;
+  }, [badges]);
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -171,7 +177,7 @@ export const useUnreadBadges = () => {
   useSocketEvent('notification:new', refresh);
   useRefetchOnReconnect(data, mutate);
 
-  return { badges: data, error: error as unknown, isLoading };
+  return { badges, error: error as unknown, isLoading };
 };
 
 /** Everything the Messages section reads for a drive. */

@@ -28,7 +28,7 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
 }));
 
 import { createId } from '@paralleldrive/cuid2';
-import { db } from '@pagespace/db/db';
+import { db, pool } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import type { TenantId } from '@pagespace/db/schema/agent-accounts';
 import { users } from '@pagespace/db/schema/auth';
@@ -41,12 +41,16 @@ import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { pageWebhooks } from '@pagespace/db/schema/page-webhooks';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { PAGE_WEBHOOK_EVENT_TYPE, webhookTriggers } from '@pagespace/db/schema/webhook-triggers';
+import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { zoomConnections } from '@pagespace/db/schema/zoom';
 import { factories } from '@pagespace/db/test/factories';
 import { createAgentAccountRepository } from '@pagespace/lib/agent-accounts/agent-account-repository';
 import type { CanonicalOrigin } from '@pagespace/lib/agent-accounts/canonical-request';
 import { MODEL_KEY_PROVIDER_SLUG } from '@pagespace/lib/agent-accounts/inference/model-key';
+import { startOfUtcDay } from '@pagespace/lib/billing/credit-gate';
+import { CREDIT_HOLD_ESTIMATE_CENTS, WEBHOOK_DAILY_EXPOSURE_CAP_CENTS } from '@pagespace/lib/billing/credit-pricing';
+import { dollarsFromCents } from '@pagespace/lib/billing/money-model';
 import { AUTOMATION_UNRESERVED_ERROR } from '@pagespace/lib/permissions/automation-ownership';
 import { executeWebhookTrigger } from '@/lib/integrations/zoom/webhook-trigger-executor';
 import { executePageWebhookTrigger } from '@/lib/webhooks/page-webhook-trigger-executor';
@@ -181,5 +185,100 @@ describe('a workflow whose creator uses their own model key', () => {
     expect(result.error).not.toBe(AUTOMATION_UNRESERVED_ERROR);
     expect(generateTextMock).not.toHaveBeenCalled();
     await expectNothingCharged();
+  });
+});
+
+describe('the daily limit on page webhook runs that use the owner\'s own key', () => {
+  const webhook = () => starts['a page webhook']();
+  /** The day's recorded cost that leaves room for exactly `runs` more. */
+  const roomFor = (runs: number) => WEBHOOK_DAILY_EXPOSURE_CAP_CENTS - runs * CREDIT_HOLD_ESTIMATE_CENTS;
+  const spent = (cents: number | null, overrides: Partial<typeof aiUsageLogs.$inferInsert> = {}) =>
+    db.insert(aiUsageLogs).values({
+      userId, provider: 'openrouter', model: 'anthropic/claude-haiku-5.5', source: 'chat', keySource: 'user_key', totalTokens: 1_000,
+      cost: cents === null ? null : dollarsFromCents(cents), timestamp: new Date(), ...overrides,
+    });
+  const refused = { success: false, error: expect.stringContaining('daily_cap_exceeded') };
+
+  it('should run while the day has room for the estimate', async () => {
+    await spent(roomFor(1));
+    expect(await webhook()).toMatchObject({ success: true });
+    expect(generateTextMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('should refuse before the model once the estimate no longer fits', async () => {
+    await spent(roomFor(1) + 1);
+    expect(await webhook()).toMatchObject(refused);
+    expect(generateTextMock).not.toHaveBeenCalled();
+    await expectNothingCharged();
+  });
+
+  it('should stop a burst at the limit while none of its runs has a recorded cost', async () => {
+    await spent(roomFor(2));
+    let finish = (): void => {};
+    const finished = new Promise<void>((resolve) => { finish = resolve; });
+    const answer = await generateTextMock();
+    generateTextMock.mockClear();
+    generateTextMock.mockImplementation(() => finished.then(() => answer));
+
+    const results: WorkflowExecutionResult[] = [];
+    const burst = Array.from({ length: 5 }, () => webhook().then((result) => { results.push(result); }));
+    try {
+      await vi.waitFor(() => {
+        expect(results).toHaveLength(3);
+        expect(generateTextMock).toHaveBeenCalledTimes(2);
+      }, { timeout: 15_000 });
+      for (const result of results) expect(result).toMatchObject(refused);
+    } finally {
+      finish();
+      await Promise.all(burst);
+    }
+    expect(results.filter((result) => result.success)).toHaveLength(2);
+    expect(generateTextMock).toHaveBeenCalledTimes(2);
+  }, 30_000);
+
+  it('should not count yesterday, nor what PageSpace\'s own key cost', async () => {
+    await spent(WEBHOOK_DAILY_EXPOSURE_CAP_CENTS, { timestamp: new Date(startOfUtcDay(new Date()).getTime() - 1_000) });
+    await spent(WEBHOOK_DAILY_EXPOSURE_CAP_CENTS, { keySource: 'managed' });
+    expect(await webhook()).toMatchObject({ success: true });
+  });
+
+  it('should count the estimate for a call recorded without a cost', async () => {
+    await spent(roomFor(1));
+    await spent(null, { model: 'unpriced/model' });
+    expect(await webhook()).toMatchObject(refused);
+  });
+
+  it('should count the estimate for a finished run that recorded no call, and only for page webhooks', async () => {
+    await spent(roomFor(1));
+    const row = await workflow();
+    const [ended] = await db.insert(workflowRuns).values({ workflowId: row.id, sourceTable: 'cron', status: 'error', startedAt: new Date(), endedAt: new Date() }).returning();
+    expect(await webhook()).toMatchObject({ success: true });
+
+    await db.delete(aiUsageLogs).where(eq(aiUsageLogs.userId, userId));
+    await db.delete(workflows).where(eq(workflows.id, row.id));
+    const again = await workflow();
+    await db.insert(workflowRuns).values({ ...ended, workflowId: again.id, sourceTable: 'webhookTriggers' });
+    await spent(roomFor(1));
+    expect(await webhook()).toMatchObject(refused);
+  });
+
+  it('should refuse when the day\'s cost cannot be read', async () => {
+    const poolClass = Object.getPrototypeOf(pool) as { query: (...args: unknown[]) => unknown };
+    const query = poolClass.query;
+    const spy = vi.spyOn(poolClass, 'query').mockImplementation(function (this: unknown, ...args: unknown[]) {
+      const text = typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string }).text ?? '';
+      return text.startsWith('select') && text.includes('"ai_usage_logs"') ? Promise.reject(new Error('database down')) : query.apply(this, args);
+    });
+    try {
+      expect(await webhook()).toMatchObject({ success: false });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(generateTextMock).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.keys(starts).filter((start) => start !== 'a page webhook'))('should not apply to %s', async (start) => {
+    await spent(WEBHOOK_DAILY_EXPOSURE_CAP_CENTS);
+    expect(await starts[start]()).toMatchObject({ success: true });
   });
 });

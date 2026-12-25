@@ -48,7 +48,8 @@ export function useNativeBadgeSync(): void {
 
   useAppStateRecovery({
     onResume: async () => {
-      await projectNativeBadge(await refresh(), platform);
+      const fresh = await refresh();
+      if (fresh !== null) await projectNativeBadge(fresh, platform);
     },
     enabled: () => canBadge,
     minBackgroundTime: 0,
