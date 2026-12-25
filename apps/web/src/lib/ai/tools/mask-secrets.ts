@@ -105,9 +105,9 @@ function endOfLogin(scheme: string, address: string): number {
 }
 
 const KEY_HEADER_RE = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----/g;
-/** What may stand between two lines of a key: indentation, diff, comment and quote marks, `" +` joins, line breaks as such or as `\n`. */
-const KEY_GLUE_RE = /(?:[ \t"'`+>|,;#*[\]]|\/(?=[/* ])|-(?!----)|\\{1,4}[rnt]|\\(?=\r?\n)|\r?\n)+/y;
-const KEY_LINE_RE = /(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset):[^\n\\]{0,200}|[A-Za-z0-9+/=]+)(?=["'`;]|[ \t,+]{0,40}(?:\r?\n|\\{1,4}[rn]|-----|$))/y;
+/** What may stand between two lines of a key: indentation, diff, comment and quote marks, `" +` joins, line breaks as such or as `\n`, and the line number or `file:12:` that `cat -n` and `grep` print. */
+const KEY_GLUE_RE = /(?:[ \t"'`+>|,;#*[\]]|\/(?=[/* ])|-(?!----)|\\{1,4}[rnt]|\\(?=\r?\n)|\r?\n(?:[ \t]{0,10}(?:[\w./-]{1,200}[:-])?\d{1,6}[:\t -])?)+/y;
+const KEY_LINE_RE = /(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset):[^\n\\]{0,200}|[A-Za-z0-9+/=]+)(?=["'`;…]|\.{3}|[ \t,+]{0,40}(?:\r?\n|\\{1,4}[rn]|-----|$))/y;
 /** A key with its line breaks lost: long runs with a space between. */
 const KEY_RUN_RE = /[A-Za-z0-9+/=]{16,}(?=["'`; ]|-----|$)/y;
 const KEY_FOOTER_RE = /-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----/g;
@@ -189,6 +189,9 @@ const X_HEADER_RE = /^x-[\w-]*(key|token|secret)$/i;
  * variable name, and `${TOKEN:-abc}` and `process.env.X || 'abc'` hold a value.
  */
 const REFERENCE_RE = /^(?:"?\$(?:[A-Z_][A-Z0-9_]*|[a-z_]+(?:[A-Z][a-z]+)*|\d|\{[A-Za-z_]\w*\}|\{\{[^}'"]*\}\})"?|(?:(?:process|import\.meta)\.env(?:\.\w+|\[["']?\w+["']?\])|os\.environ(?:\[["']\w+["']\]|\.get\(["']\w+["']\))|os\.getenv\(["']\w+["']\))[^"'`|?]*)[,;]?$/;
+
+/** `process.env.X || 'abc'`, `os.getenv("X", "abc")`: up to the quote of the value a reference falls back on. */
+const FALLBACK_RE = /(?:(?:process|import\.meta)\.env[\w.[\]"']{1,100}|os\.(?:environ\.get|getenv)\(["']\w{1,100}["'])\s{0,20}(?:\|\||\?\?|or\b|,)\s{0,20}(?=["'`])/y;
 
 /**
  * Where a value that starts at `from` ends. `open` is the quote the whole
@@ -290,6 +293,17 @@ function maskNamed(text: string): string {
     if (start === undefined) break;
     // `key => key.id` is a function; `:password => "x"` gives a value.
     if (separator.includes('=>') && !/["']/.test(start)) continue;
+    const fallback = matchAt(FALLBACK_RE, text, from);
+    if (fallback !== '') {
+      const at = from + fallback.length;
+      const close = endOfQuote(text, at);
+      const end = close === -1 ? endOfLine(text, at) : close;
+      if (end > at + 1) out += `${text.slice(done, at + 1)}${REDACTED_VALUE}`;
+      else out += text.slice(done, end);
+      done = end;
+      NAMED_RE.lastIndex = Math.min(end + 1, text.length);
+      continue;
+    }
     const open = openQuoteAt(match.index);
     const peek = text.slice(from, from + PEEK_CHARS);
     const isCut = from + PEEK_CHARS < text.length;
@@ -403,9 +417,18 @@ const endOfLongQuote = (text: string, from: number): number => {
   return endOfQuote(text, from);
 };
 
-/** Whether a command stands where one is typed: at the start of a line or a quote, or after a separator, `$`, `sudo` or a variable. */
-const isTyped = (text: string, index: number): boolean =>
-  /(?:^|[\n"'`;|&($>])[ \t]{0,40}(?:(?:sudo|exec|time|env|RUN|run:|-)[ \t]{1,4}|\w{1,60}=\S{0,200}[ \t]{1,4}){0,4}(?:[\w./-]{0,200}\/)?$/.test(text.slice(Math.max(0, index - 300), index));
+/** What may stand before a command that is typed, and which of it takes arguments of its own. */
+const PREFIX_WORDS = new Set(['exec', 'time', 'env', 'run', 'run:', '-', '+', 'nohup', 'if', 'then', 'else', 'do', 'while', 'until', '!', '{']);
+const WRAPPERS = new Set(['sudo', 'timeout', 'xargs', 'ssh', 'nice', 'doas', 'watch', 'env', 'su']);
+
+/** Whether a command stands where one is typed, `sudo`, `timeout 5`, `ssh host` and variables before it included, and not in a sentence. */
+function isTyped(text: string, index: number): boolean {
+  const before = text.slice(Math.max(0, index - 300), index).split(/[\n"'`;|&($>]/).pop() ?? '';
+  const words = before.replace(/[\w./~-]*\/$/, '').trim().split(/\s+/).filter(Boolean).map((word) => word.toLowerCase());
+  if (words[words.length - 1] === '--') return true;
+  const rest = words.slice(words.findIndex((word) => !PREFIX_WORDS.has(word) && !/^\w+=/.test(word)));
+  return words.every((word) => PREFIX_WORDS.has(word) || /^\w+=/.test(word)) || WRAPPERS.has(rest[0]);
+}
 
 /** Where a shell word that starts at `from` ends. */
 function endOfWord(text: string, from: number, open: string): number {
@@ -525,14 +548,16 @@ function maskValue(value: unknown, secret: boolean, name: string, maskText: Mask
 
   const entries = Object.entries(value);
   // A header or variable as a record: { name: 'Authorization', value: '…' }.
-  const label = entries.find(([key, field]) => LABEL_FIELDS.has(key.toLowerCase()) && typeof field === 'string' && isSecretName(field))
-    ?? entries.find(([key, field]) => key.toLowerCase() === 'type' && typeof field === 'string' && /^(password|secret)$/i.test(field));
+  const label = entries.find(([key, field]) => LABEL_FIELDS.has(key.toLowerCase()) && typeof field === 'string' && isSecretName(field))?.[1]
+    ?? entries.find(([key, field]) => key.toLowerCase() === 'type' && typeof field === 'string' && /^(password|secret)$/i.test(field))?.[1];
+  // `API keys guide` is a title: the text beside it is not the key, but a field called `value` is.
+  const isTitle = typeof label === 'string' && /\s/.test(label.trim());
   const isRecord = entries.some(([key]) => VALUE_FIELDS.has(key.toLowerCase()));
   // Under a secret name every text is hidden, but `tokens: { input: 12 }` still counts.
   return Object.fromEntries(entries.map(([key, field]) => {
     // In { key: 'theme', value: 'dark' } the key is a label, not a secret.
     const isLabel = isRecord && LABEL_FIELDS.has(key.toLowerCase());
-    const hidden = secret || (isSecretName(key) && !isLabel) || (label !== undefined && VALUE_FIELDS.has(key.toLowerCase()));
+    const hidden = secret || (isSecretName(key) && !isLabel) || (label !== undefined && VALUE_FIELDS.has(key.toLowerCase()) && !(isTitle && /^(content|data)$/i.test(key)));
     return [maskAnywhere(key), maskValue(field, hidden, isSecretName(key) || !secret ? key : name, maskText, depth + 1)];
   }));
 }
