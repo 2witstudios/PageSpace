@@ -33,7 +33,7 @@ export function AuthProgressStatus({ kind, title, lines = [], action }: AuthProg
       title={title}
       action={action}
     >
-      {lines.map((line, i) => <p key={i}>{line}</p>)}
+      {lines.length > 0 && lines.map((line, i) => <p key={i}>{line}</p>)}
     </AuthStatusCard>
   );
 }

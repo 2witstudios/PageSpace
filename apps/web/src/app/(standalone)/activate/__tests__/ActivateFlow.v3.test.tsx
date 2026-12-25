@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The v3 (Imago-enabled) device-flow screens: entry, invalid code, consent card,
+ * The v3 device-flow screens: entry, invalid code, consent card,
  * connected and denied. Logic is covered by ActivateFlow.test.tsx.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
