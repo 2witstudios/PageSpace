@@ -109,7 +109,7 @@ export async function PATCH(
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid subdomain' }, { status: 400 });
     }
 
-    const result = await changePublishSubdomain(driveId, parsed.data.subdomain, actorFromAuth(auth));
+    const result = await changePublishSubdomain(driveId, parsed.data.subdomain);
 
     auditRequest(request, {
       eventType: 'data.write',

@@ -1,0 +1,1 @@
+- **A published site keeps what you published when its address changes.** Changing the subdomain or main domain updates the links; later edits stay unpublished until you publish them.

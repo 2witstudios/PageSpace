@@ -257,6 +257,13 @@ export async function publishedArtifactExists(key: string): Promise<boolean> {
   }
 }
 
+/** A published page's HTML by its storage key. Throws when there is no such object. */
+export async function readPublishedArtifact(key: string): Promise<string> {
+  const { Body } = await getPublishClient().send(new GetObjectCommand({ Bucket: getPublishBucket(), Key: key }));
+  if (!Body) throw new Error('Published artifact has no body');
+  return Body.transformToString('utf-8');
+}
+
 /**
  * Delete a previously-published artifact by its storage key.
  */

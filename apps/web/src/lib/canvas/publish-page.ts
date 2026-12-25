@@ -22,11 +22,13 @@ import {
   putPublishedArtifact,
   putPublishedSiteFile,
   publishedArtifactExists,
+  readPublishedArtifact,
   deletePublishedArtifact,
   copyPublishedArtifact,
   isPublishConfigured,
   getPublishAssetBaseUrl,
 } from './published-storage';
+import { readdressArtifact } from './readdress-artifact';
 import { rewriteCanvasAssets, rewriteInterPageLinksForDrive, extractAndStripOgMeta, type OgMeta } from './asset-pipeline';
 import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags } from '@pagespace/lib/canvas/site-files';
 import { PUBLISH_HOST, resolvePrimaryPublishedHost } from '@pagespace/lib/canvas/primary-host';
@@ -560,43 +562,95 @@ export async function publishCanvasPage(input: PublishCanvasPageInput): Promise<
 }
 
 /**
- * Re-render every published page in a drive so the canonical / og:url / JSON-LD
- * URLs baked into each artifact reflect the drive's CURRENT primary host.
+ * Bring every published page in a drive to the drive's CURRENT address: its publish subdomain and its primary host.
  *
- * Call this after the primary custom domain changes: `regeneratePublishedSiteFiles`
- * alone only refreshes the sitemap/robots, leaving each page artifact still
- * advertising the previous primary until it is individually republished. Each
- * page is re-published at its EXISTING `published_pages.path` — never re-derived
- * from the (possibly since-changed) title, which would relocate the page.
+ * Call this after either changes. Each page keeps the document its author published (`readdressArtifact`), at its
+ * existing `published_pages.path`; edits made since stay unpublished, and the publish keeps its date and author.
  *
- * Per-page failures are logged, not thrown — a partial refresh beats none, and
- * the next publish of a failed page picks up the current primary. No-op when
- * publishing is unconfigured. Returns the number of pages successfully
- * re-rendered (useful for callers/tests).
+ * Per-page failures are logged, not thrown — a partial refresh beats none, and the next publish of a failed page
+ * picks up the current address. No-op when publishing is unconfigured. Returns the number of pages now at the
+ * current address, counting one that was unpublished meanwhile.
  */
-export async function republishDriveCanonical(driveId: string, actor: AccessActor): Promise<number> {
+export async function republishDriveCanonical(driveId: string): Promise<number> {
   if (!isPublishConfigured()) return 0;
+
+  const drive = await db.query.drives.findFirst({
+    where: eq(drives.id, driveId),
+    columns: { publishSubdomain: true, homePageId: true, orgId: true },
+  });
+  const subdomain = drive?.publishSubdomain;
+  if (!drive || !subdomain) return 0;
 
   // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
   const published = await db.query.publishedPages.findMany({
     where: eq(publishedPages.driveId, driveId),
-    columns: { pageId: true, path: true },
+    columns: { pageId: true, path: true, artifactKey: true, updatedAt: true },
   });
+  const activeDomains = await getActiveDomainRecords(driveId);
+  const primaryHost = resolvePrimaryPublishedHost({ subdomain, publishHost: PUBLISH_HOST, activeDomains });
 
   let refreshed = 0;
   for (const row of published) {
     try {
-      await publishCanvasPage({ pageId: row.pageId, driveId, actor, path: row.path });
+      await assertOrgMayPublish(drive.orgId);
+      await readdressPublishedPage({ driveId, subdomain, primaryHost, homePageId: drive.homePageId, row });
       refreshed += 1;
     } catch (err) {
-      loggers.api.warn('Failed to re-render published page for canonical refresh', {
+      loggers.api.warn('Failed to bring published page to the current address', {
         driveId,
         pageId: row.pageId,
         error: err instanceof Error ? err.message : String(err),
       });
     }
   }
+  if (refreshed > 0) await regeneratePublishedSiteFiles(driveId);
   return refreshed;
+}
+
+async function readdressPublishedPage(params: {
+  driveId: string;
+  subdomain: string;
+  primaryHost: string;
+  homePageId: string | null;
+  row: Pick<typeof publishedPages.$inferSelect, 'pageId' | 'path' | 'artifactKey' | 'updatedAt'>;
+}): Promise<void> {
+  const { driveId, subdomain, primaryHost, homePageId, row } = params;
+  const { pageId, path } = row;
+  const isHomePage = homePageId === pageId;
+  // `published/<subdomain>/...`: the subdomain it was published under.
+  const publishedUnder = row.artifactKey.split('/')[1];
+  const html = readdressArtifact(await readPublishedArtifact(row.artifactKey), {
+    canonicalUrl: isHomePage ? `https://${primaryHost}/` : `https://${primaryHost}/${path}`,
+    from: `https://${publishedUnder}.${PUBLISH_HOST}`,
+    to: `https://${subdomain}.${PUBLISH_HOST}`,
+  });
+
+  const key = buildPublishedKey(subdomain, path);
+  await putPublishedArtifact({ subdomain, path, html });
+  // `updatedAt` is written back as it was: this is not a new publish, and staleness is measured from it.
+  const [still] = await db
+    .update(publishedPages)
+    .set({ artifactKey: key, updatedAt: row.updatedAt })
+    .where(eq(publishedPages.pageId, pageId))
+    .returning({ pageId: publishedPages.pageId });
+  if (!still) {
+    // Unpublished since the row was read: take down the copy just written.
+    await deletePublishedArtifact(key);
+    return;
+  }
+
+  if (isHomePage) await putPublishedArtifact({ subdomain, path: '', html });
+  if (row.artifactKey !== key) {
+    try {
+      await deletePublishedArtifact(row.artifactKey);
+    } catch (cleanupError) {
+      loggers.api.warn('Failed to delete stale published artifact', {
+        artifactKey: row.artifactKey,
+        error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+      });
+    }
+  }
+  await mirrorPublishedPageToHosts({ driveId, subdomain, path, pageId, homePageId });
 }
 
 /**
@@ -618,14 +672,13 @@ export async function republishDriveCanonical(driveId: string, actor: AccessActo
  * Change a drive's publish subdomain and migrate all published artifacts.
  *
  * Validates the new subdomain, checks global uniqueness, updates the DB, then
- * re-renders every published page under the new prefix and regenerates site
- * files. Old artifacts are deleted last (best-effort). The caller is responsible
+ * brings every published page to the new prefix as it was published and
+ * regenerates site files. Old artifacts are deleted last (best-effort). The caller is responsible
  * for auth and tier-gating.
  */
 export async function changePublishSubdomain(
   driveId: string,
   candidate: string,
-  actor: AccessActor,
 ): Promise<{ oldSubdomain: string | null; newSubdomain: string }> {
   const drive = await db.query.drives.findFirst({
     where: eq(drives.id, driveId),
@@ -665,13 +718,13 @@ export async function changePublishSubdomain(
   }
 
   try {
-    // Re-render all published pages under the new subdomain prefix.
+    // Bring all published pages to the new subdomain prefix.
     // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
     const publishedRows = await db.query.publishedPages.findMany({
       where: eq(publishedPages.driveId, driveId),
       columns: { pageId: true },
     });
-    const refreshedCount = await republishDriveCanonical(driveId, actor);
+    const refreshedCount = await republishDriveCanonical(driveId);
     if (refreshedCount !== publishedRows.length) {
       throw new PublishError(
         `Subdomain migration incomplete: refreshed ${refreshedCount}/${publishedRows.length} published pages`,

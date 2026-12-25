@@ -256,14 +256,14 @@ describe('PATCH /api/drives/[driveId]/domains/[domainId] (set primary)', () => {
   it('re-renders published pages and audits on success', async () => {
     findFirst.mockResolvedValue({ id: DOMAIN_ID, hostname: 'acme.com', status: 'active' });
     wireTransaction({ id: DOMAIN_ID, driveId: DRIVE_ID, hostname: 'acme.com', status: 'active', isPrimary: true });
-    // Two pages were re-rendered (each refreshes site files internally), so the
+    // Two pages were updated (which refreshes the site files too), so the
     // route must NOT redundantly regenerate them again.
     republishDriveCanonical.mockResolvedValueOnce(2);
 
     await PATCH(makePatchReq(), ctx());
     await Promise.resolve();
 
-    expect(republishDriveCanonical).toHaveBeenCalledWith(DRIVE_ID, expect.objectContaining({ userId: USER_ID }));
+    expect(republishDriveCanonical).toHaveBeenCalledWith(DRIVE_ID);
     expect(regeneratePublishedSiteFiles).not.toHaveBeenCalled();
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       eventType: 'data.write',
