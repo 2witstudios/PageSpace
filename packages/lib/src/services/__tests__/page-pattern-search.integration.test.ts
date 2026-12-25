@@ -15,9 +15,9 @@ import { sheetMatchingRowsByPage } from '../../sheets/store';
 import { regexSearchPages } from '../drive-search-service';
 import { pagesMatchPattern, PatternTimeoutError, withPatternTimeout } from '../page-pattern-search';
 
-/** About a second of work on a million characters after "zebra"; none at all without it. */
+/** Seconds of work on the long text below, which starts with "zebra"; none at all without that word. */
 const SLOW = 'zebra .*(a.{100}b.{100}|b.{90}a.{120})cc|walrus';
-const LONG_AB = sql<string>`(SELECT 'zebra ' || translate(string_agg(md5(i::text), ''), '0123456789cdef', 'abababababbaab') || 'c' FROM generate_series(1, 30000) i)`;
+const LONG_AB = sql<string>`(SELECT 'zebra ' || translate(string_agg(md5(i::text), ''), '0123456789cdef', 'abababababbaab') || 'c' FROM generate_series(1, 200000) i)`;
 
 let owner = '';
 let member = '';
@@ -60,7 +60,7 @@ type Plan = 'index' | 'table';
 
 /** Runs a query under a low limit; `plan` steers how Postgres reads the sheets. */
 const underLimit = <T>(plan: Plan, run: (tx: typeof db) => Promise<T>) => db.transaction(async (tx) => {
-  await tx.execute(sql`SELECT set_config('statement_timeout', '400', true)`);
+  await tx.execute(sql`SELECT set_config('statement_timeout', '1500', true)`);
   if (plan === 'table') {
     for (const setting of ['enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) {
       await tx.execute(sql`SELECT set_config(${setting}, 'off', true)`);
@@ -75,7 +75,7 @@ const read = (condition: ReturnType<typeof pagesMatchPattern>, plan: Plan) => un
   return rows.map(({ id }) => id).sort();
 });
 
-describe('pagesMatchPattern', () => {
+describe('pagesMatchPattern', { timeout: 30_000 }, () => {
   // The length of the list and the way sheets are read each give Postgres a different plan.
   it.each([
     ['a few pages', 6, 'index'], ['a few pages', 6, 'table'], ['many pages', 300, 'index'], ['many pages', 300, 'table'],
