@@ -10,6 +10,10 @@ vi.mock('@/lib/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth')>()),
   authenticateRequestWithOptions: vi.fn(),
 }));
+vi.mock('@/lib/auth/principal-permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/auth/principal-permissions')>();
+  return { ...actual, canPrincipalViewPage: vi.fn(actual.canPrincipalViewPage) };
+});
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn(), audit: vi.fn() }));
 
 import { db } from '@pagespace/db/db';
@@ -20,6 +24,7 @@ import { mcpTokenDrives } from '@pagespace/db/schema/members';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { authenticateRequestWithOptions, type AuthResult } from '@/lib/auth';
+import { canPrincipalViewPage } from '@/lib/auth/principal-permissions';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { GET } from '../route';
 
@@ -114,6 +119,20 @@ describe('GET /api/pages/[pageId]/ai-usage', () => {
     const named = async (person: Person) => (await read(session(person))).logs.filter((log) => log.userId !== null).length;
     expect(await named(owner)).toBe(3);
     expect(await named(member)).toBe(1);
+  });
+
+  it('asks about the page once however many shared conversations it has', async () => {
+    const more = [createId(), createId()];
+    for (const id of more) {
+      await db.insert(conversations).values({ id, userId: owner.id, type: 'page', contextId: agentId, isShared: true, updatedAt: new Date() });
+      await call(owner, id);
+    }
+    vi.mocked(canPrincipalViewPage).mockClear();
+
+    const { logs } = await read(session(member));
+
+    expect(conversationsNamed(logs)).toEqual([shared, ...more].sort());
+    expect(vi.mocked(canPrincipalViewPage).mock.calls.map(([, id]) => id)).toEqual([agentId]);
   });
 
   it('refuses someone without page access and a key scoped to another drive', async () => {

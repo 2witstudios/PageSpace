@@ -5,6 +5,7 @@ import { db } from '@pagespace/db/db'
 import { eq, desc, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { conversations } from '@pagespace/db/schema/conversations';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 
@@ -115,8 +116,14 @@ export async function GET(
       .from(conversations)
       .where(inArray(conversations.id, conversationIds));
     const actor = actorFromAuth(auth);
-    const access = await Promise.all(rows.map((row) =>
-      canAccessConversation(actor, row, { getPageAccess: (_actor, id) => canPrincipalViewPage(auth, id) })));
+    // Shared conversations nearly always belong to this one page: ask about each page once.
+    const pageAccess = new Map<string, Promise<boolean>>();
+    const getPageAccess = (_actor: AccessActor, id: string): Promise<boolean> => {
+      const asked = pageAccess.get(id) ?? canPrincipalViewPage(auth, id);
+      pageAccess.set(id, asked);
+      return asked;
+    };
+    const access = await Promise.all(rows.map((row) => canAccessConversation(actor, row, { getPageAccess })));
     const openable = new Set(rows.filter((_row, i) => access[i]).map((row) => row.id));
     const named = (log: (typeof logs)[number]) =>
       log.conversationId ? openable.has(log.conversationId) : log.userId === userId;
