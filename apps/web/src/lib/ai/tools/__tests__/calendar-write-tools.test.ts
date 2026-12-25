@@ -534,6 +534,33 @@ describe('calendar-write-tools', () => {
         });
       });
 
+      it.each([
+        ['a page that is not an agent', { type: 'DOCUMENT', isTrashed: false }],
+        ['an agent in the trash', { type: 'AI_CHAT', isTrashed: true }],
+      ])('names %s by id when it refuses it', async (_name, row) => {
+        mockIsUserDriveMember.mockResolvedValue(true);
+        (mockDb.select as ReturnType<typeof vi.fn>).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValueOnce([{ id: 'agent-1', title: 'Some Title', driveId: 'drive-1', ...row }]),
+          }),
+        });
+
+        const result = await calendarWriteTools.create_calendar_event.execute!({
+          title: 'Scheduled Task',
+          driveId: 'drive-1',
+          startAt: '2024-06-15T10:00:00Z',
+          endAt: '2024-06-15T10:30:00Z',
+          agentTrigger: { agentPageId: 'agent-1', prompt: 'Do something' },
+        } as never, createAuthContext()) as { success: boolean; error: string };
+
+        assert({
+          given: 'an agent page the tool refuses',
+          should: 'name it by the id the caller sent, not its title',
+          actual: { success: result.success, id: result.error.includes('agent-1'), title: result.error.includes('Some Title') },
+          expected: { success: false, id: true, title: false },
+        });
+      });
+
       it('returns error when agentTrigger used without driveId', async () => {
         const input = {
           title: 'Scheduled Task',
