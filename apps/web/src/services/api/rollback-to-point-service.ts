@@ -18,7 +18,6 @@ import {
 } from './rollback-service';
 import { isSignInOperation } from '@pagespace/lib/permissions/rollback-permissions';
 import type { ActivityActionPreview } from '@/types/activity-actions';
-import { mapActivityRow } from './rollback/activity-mapping';
 import { ACTIVITY_NOT_FOUND } from './rollback/activity-not-found';
 import { checkRollbackAccess } from './rollback/rollback-access';
 import { lockOrgsOfDrivesForShare } from '@pagespace/lib/organizations/policy-reader';
@@ -52,6 +51,8 @@ export interface RollbackToPointPreview {
     isAiGenerated: boolean;
     preview: ActivityActionPreview;
   }[];
+  /** Changes from this point on that the person may not undo. Only their number is told, and any stops the rollback. */
+  refusedCount: number;
   warnings: string[];
 }
 
@@ -64,25 +65,8 @@ export interface RollbackToPointResult {
   errors: string[];
 }
 
-/**
- * Create a fallback preview for activities that fail to preview
- */
-function fallbackPreview(reason: string): ActivityActionPreview {
-  return {
-    action: 'rollback',
-    canExecute: false,
-    reason,
-    warnings: [],
-    hasConflict: false,
-    conflictFields: [],
-    requiresForce: false,
-    isNoOp: false,
-    currentValues: null,
-    targetValues: null,
-    changes: [],
-    affectedResources: [],
-  };
-}
+const refusedChangesMessage = (count: number) =>
+  count === 1 ? 'There is 1 change you cannot undo' : `There are ${count} changes you cannot undo`;
 
 /**
  * Preview what will be rolled back if we rollback from a specific activity
@@ -169,6 +153,7 @@ export async function previewRollbackToPoint(
 
     // Check rollback eligibility for each activity
     const activitiesAffected: RollbackToPointPreview['activitiesAffected'] = [];
+    let refusedCount = 0;
     const warnings: string[] = [];
 
     for (const activity of activities) {
@@ -186,21 +171,19 @@ export async function previewRollbackToPoint(
         rollbackContext,
       });
 
-      // Only a row the person may roll back is described; any other keeps its ids and type.
-      let permitted = false;
+      // Only a row the person may roll back is listed; any other is counted, and stops the whole rollback.
       let preview: ActivityActionPreview;
       try {
         preview = await previewRollback(activity.id, actor, rollbackContext, { undoGroupActivityIds });
-        permitted = preview.reason !== ACTIVITY_NOT_FOUND;
-        if (!permitted) {
-          const { reason } = await checkRollbackAccess(actor, mapActivityRow(activity), rollbackContext);
-          preview = fallbackPreview(reason ?? 'Preview failed');
-        }
       } catch {
-        permitted = false;
-        preview = fallbackPreview('Preview failed');
+        refusedCount += 1;
+        continue;
       }
-      const resourceTitle = permitted ? activity.resourceTitle : null;
+      if (preview.reason === ACTIVITY_NOT_FOUND) {
+        refusedCount += 1;
+        continue;
+      }
+      const { resourceTitle } = activity;
 
       loggers.api.debug('[RollbackToPoint:Preview] Activity eligibility result', {
         activityId: activity.id,
@@ -229,8 +212,8 @@ export async function previewRollbackToPoint(
         pageId: activity.pageId,
         driveId: activity.driveId,
         timestamp: activity.timestamp,
-        actorEmail: permitted ? activity.actorEmail : null,
-        actorDisplayName: permitted ? activity.actorDisplayName : null,
+        actorEmail: activity.actorEmail,
+        actorDisplayName: activity.actorDisplayName,
         isAiGenerated: activity.isAiGenerated,
         preview,
       });
@@ -245,6 +228,8 @@ export async function previewRollbackToPoint(
       }
     }
 
+    if (refusedCount > 0) warnings.push(refusedChangesMessage(refusedCount));
+
     loggers.api.debug('[RollbackToPoint:Preview] Preview complete', {
       activitiesTotal: activitiesAffected.length,
       activitiesRollbackable: activitiesAffected.filter((a) => a.preview.canExecute).length,
@@ -258,6 +243,7 @@ export async function previewRollbackToPoint(
       driveId,
       timestamp,
       activitiesAffected,
+      refusedCount,
       warnings,
     };
   } catch (error) {
@@ -307,6 +293,10 @@ export async function executeRollbackToPoint(
     loggers.api.debug('[RollbackToPoint:Execute] Preview resolved', {
       activitiesAffected: preview.activitiesAffected.length,
     });
+
+    if (preview.refusedCount > 0) {
+      return { success: false, activitiesRolledBack: 0, errors: [refusedChangesMessage(preview.refusedCount)] };
+    }
 
     // Collect all activity IDs for undo group logic (skip conflict/no-op detection within group)
     const undoGroupActivityIds = preview.activitiesAffected.map(a => a.id);

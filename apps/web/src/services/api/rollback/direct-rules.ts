@@ -16,6 +16,10 @@ import { planMemberRollback, planPermissionRollback } from './rollback-plans';
 import { buildActionTargetValues, getEffectiveOperation, isRollingBackRollback } from './target-values';
 import type { ActivityLogForRollback } from './types';
 
+/** The drive settings an undo may set. A field logged later stays out until someone decides which access it needs. */
+const DRIVE_FIELDS = new Set(['name', 'drivePrompt', 'homePageId', 'ownerId', 'isTrashed']);
+
+export const DRIVE_FIELD_MESSAGE = 'This drive setting cannot be changed by undoing.';
 export const DRIVE_CHANGED_MESSAGE = 'A move to another drive cannot be undone. Move the page back instead.';
 export const FOLDER_GONE_MESSAGE = 'The folder this page was in is no longer in this drive. Move the page instead.';
 export const OWNER_MEMBERSHIP_MESSAGE = "The drive owner's membership cannot be changed.";
@@ -63,6 +67,7 @@ async function blockedDriveWrite(deps: RollbackDeps, activity: ActivityLogForRol
   const writes = rollbackWrites(activity);
   const [drive] = await deps.db.select().from(drives).where(eq(drives.id, activity.driveId)).limit(1);
   if (!drive) return null;
+  if (Object.keys(writes).some((field) => !DRIVE_FIELDS.has(field))) return DRIVE_FIELD_MESSAGE;
   if ('name' in writes && writes.name !== drive.name) return homeDriveActionError(drive, 'rename');
   if (writes.isTrashed === true) return homeDriveActionError(drive, 'trash');
   if (writes.isTrashed === false && drive.isTrashed) return homeDriveActionError(drive, 'restore');

@@ -228,6 +228,7 @@ export async function previewFromActivity(
       parentId: currentPage[0].parentId,
       position: currentPage[0].position,
       isTrashed: currentPage[0].isTrashed,
+      isPrivate: currentPage[0].isPrivate,
     };
 
     // Check if create operation is a no-op (page already in desired state)

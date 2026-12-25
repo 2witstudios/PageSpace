@@ -39,6 +39,7 @@ const preview: RollbackToPointPreview = {
   driveId: 'drive_product',
   timestamp: new Date('2026-10-01T10:00:00Z'),
   activitiesAffected: [activity('act_2', 'drive_product', 'page_roadmap'), activity('act_1', 'drive_ops', null)],
+  refusedCount: 0,
   warnings: [],
 };
 

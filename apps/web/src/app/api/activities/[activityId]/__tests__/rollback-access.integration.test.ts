@@ -246,6 +246,11 @@ describe('POST /api/activities/[activityId]/rollback — access', () => {
     expect(await titleNow()).toBe('marker-previous');
   });
 
+  it('given a page whose visibility changed again, should ask to force it', async () => {
+    const id = await change({ updatedFields: ['isPrivate'], previousValues: { isPrivate: true }, newValues: { isPrivate: false } });
+    expect((await dryRun(owner, id, 'page')).body.preview).toMatchObject({ canExecute: false, requiresForce: true, conflictFields: ['isPrivate'] });
+  });
+
   it('given a rollback, should let an editor undo it again', async () => {
     const id = await change();
     await run(editor, id, 'page');
@@ -306,28 +311,39 @@ describe('/api/activities/[activityId]/rollback-to-point — access', () => {
     expect(body.activitiesAffected.map((row: { id: string }) => row.id)).toEqual([id]);
   });
 
-  it('given a change they no longer have access to, should keep the row undescribed and stop the whole rollback', async () => {
+  it("given changes to other people's private chat messages on the page, should tell only how many", async () => {
+    const conversationId = createId();
+    await db.insert(conversations).values({ id: conversationId, userId: owner.id, type: 'page', contextId: pageId, isShared: false });
+    const first = await change({ timestamp: new Date(Date.now() - 2000) });
+    const messageIds = [createId(), createId()];
+    for (const id of messageIds) {
+      await db.insert(messages).values({ id, conversationId, userId: owner.id, role: 'user', content: 'marker-chat' });
+      await change({ resourceType: 'message', resourceId: id, resourceTitle: null, operation: 'message_delete', updatedFields: null, previousValues: null, newValues: null, metadata: { conversationType: 'ai_chat' } });
+    }
+    const { body } = await preview(editor, first, 'page');
+    expect(body).toMatchObject({ refusedCount: 2, warnings: ['There are 2 changes you cannot undo'] });
+    for (const text of [...messageIds, 'message', 'marker-chat']) expect(JSON.stringify(body)).not.toContain(text);
+  });
+
+  it('given a change they no longer have access to, should count it and stop the whole rollback', async () => {
     const own = await factories.createPage(driveId, { title: 'marker-title', isPrivate: true });
     await factories.createPagePermission(own.id, editor.id, { canEdit: true });
     const first = await change({ userId: editor.id, timestamp: new Date(Date.now() - 2000) });
     const second = await change({ userId: editor.id, pageId: own.id, resourceId: own.id });
     await db.delete(pagePermissions).where(eq(pagePermissions.pageId, own.id));
     const { body } = await preview(editor, first, 'user_dashboard');
-    expect(body.activitiesAffected.map((row: { id: string }) => row.id)).toEqual([second, first]);
-    expect(body.activitiesAffected[0]).toMatchObject({
-      resourceTitle: null, actorEmail: null, actorDisplayName: null,
-      preview: { ...NOT_FOUND_PREVIEW, reason: 'You do not have the access this change needs' },
-    });
-    expect(body.warnings).toEqual(['Cannot undo update on page: You do not have the access this change needs']);
-    expect((await runToPoint(editor, first, 'user_dashboard', true)).status).toBe(400);
+    expect(body.activitiesAffected.map((row: { id: string }) => row.id)).toEqual([first]);
+    expect(body).toMatchObject({ refusedCount: 1, warnings: ['There is 1 change you cannot undo'] });
+    for (const id of [second, own.id]) expect(JSON.stringify(body)).not.toContain(id);
+    const refusal = await runToPoint(editor, first, 'user_dashboard', true);
+    expect(refusal).toMatchObject({ status: 400, body: { error: 'There is 1 change you cannot undo' } });
     expect(await titleNow()).toBe('marker-title');
   });
 
-  it("given someone else's AI change on the page, should name the reason and stop the whole rollback", async () => {
+  it("given someone else's AI change on the page, should count it and stop the whole rollback", async () => {
     const id = await change({ isAiGenerated: true });
     const { body } = await preview(editor, id, 'page');
-    expect(body.activitiesAffected).toHaveLength(1);
-    expect(body.activitiesAffected[0].preview).toEqual({ ...NOT_FOUND_PREVIEW, reason: 'Can only rollback your own changes in AI chat context' });
+    expect(body).toMatchObject({ activitiesAffected: [], refusedCount: 1 });
     expect((await runToPoint(editor, id, 'page')).status).toBe(400);
     expect(await titleNow()).toBe('marker-title');
   });
@@ -379,7 +395,7 @@ describe('a rollback needs the access its change needs', () => {
       await expectRefused(editor, id, 'page');
       expect((await pageNow(pageId)).isPrivate).toBe(true);
       await db.update(pagePermissions).set({ canShare: true }).where(eq(pagePermissions.userId, editor.id));
-      await expectApplied(editor, id, 'page', true);
+      await expectApplied(editor, id, 'page');
       expect((await pageNow(pageId)).isPrivate).toBe(false);
     });
   });
@@ -679,6 +695,13 @@ describe('undo and redo keep the rules of the direct routes', () => {
     expect(await driveNow()).toMatchObject({ name: 'Home', isTrashed: false });
     await expectApplied(owner, await change({ ...drive, updatedFields: ['drivePrompt'], previousValues: { drivePrompt: 'before' }, newValues: { drivePrompt: 'after' } }), 'drive');
     expect((await driveNow()).drivePrompt).toBe('before');
+  });
+
+  it('should set only the drive settings that are known to be undoable', async () => {
+    const id = await change({ resourceType: 'drive', resourceId: driveId, pageId: null, updatedFields: ['orgVisibility'], previousValues: { orgVisibility: 'PRIVATE' }, newValues: { orgVisibility: 'OPEN' } });
+    const { orgVisibility } = await driveNow();
+    await expectBlocked(owner, id, 'drive', 'This drive setting cannot be changed by undoing.');
+    expect((await driveNow()).orgVisibility).toBe(orgVisibility);
   });
 
   it("should keep to the AI models the drive's organization allows", async () => {
