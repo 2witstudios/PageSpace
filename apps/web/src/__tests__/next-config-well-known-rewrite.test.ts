@@ -65,3 +65,10 @@ describe('next.config — middleware body clone limit (CHAT-4)', () => {
     expect(nextConfig.experimental?.middlewareClientMaxBodySize).toBe(CHAT_MAX_BODY_BYTES);
   });
 });
+
+describe('next.config start-up', () => {
+  it('does not load every route at start: that blocks the server, and its first database connection, for the whole load', async () => {
+    const { nextConfig } = await import('../../next.config');
+    expect(nextConfig.experimental?.preloadEntriesOnStart).toBe(false);
+  });
+});
