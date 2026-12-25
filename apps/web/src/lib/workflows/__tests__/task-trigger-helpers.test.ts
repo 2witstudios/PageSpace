@@ -557,6 +557,7 @@ describe('task-trigger-helpers', () => {
     const validParams = {
       database: db as typeof db,
       driveId: 'drive-1',
+      canViewPage: async () => true,
       userId: 'user-1',
       taskId: 'task-1',
       taskMetadata: null,

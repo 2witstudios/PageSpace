@@ -36,7 +36,7 @@ import { taskItems, taskLists, taskAssignees, taskStatusConfigs } from '@pagespa
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs'
 import { workflowRunSteps } from '@pagespace/db/schema/workflow-run-steps'
 import type { WorkflowStep, WorkflowToolStep } from '@pagespace/db/schema/workflows'
-import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
+import { canUserViewPage, getBatchPagePermissions } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { redactDbError } from '@pagespace/lib/logging/db-error-redaction';
@@ -719,7 +719,10 @@ async function runExecution(
     // 4. Build user message — the caller resolved override/step prompt already
     let userMessage = exec.prompt;
 
-    const contextPageIds = input.contextPageIds ?? [];
+    // Only pages the run's own actor can view are read into its prompt, whoever saved them.
+    const configuredPageIds = input.contextPageIds ?? [];
+    const pageAccess = await getBatchPagePermissions(workflowActor(input), configuredPageIds);
+    const contextPageIds = configuredPageIds.filter((id) => pageAccess.get(id)?.canView);
     if (contextPageIds.length > 0) {
       const validContextPages = await db
         .select({ id: pages.id, type: pages.type, title: pages.title, content: pages.content })
@@ -1258,12 +1261,7 @@ async function loadInstructionPage(pageId: string, actor: AccessActor): Promise<
 
   if (!instrPage || instrPage.isTrashed || !instrPage.content) return null;
 
-  if (instrPage.driveId) {
-    const hasAccess = await isUserDriveMember(actor, instrPage.driveId);
-    if (!hasAccess) return null;
-  } else {
-    return null;
-  }
+  if (!instrPage.driveId || !(await canUserViewPage(actor, pageId))) return null;
 
   return `## ${instrPage.title}\n${instrPage.content}`;
 }

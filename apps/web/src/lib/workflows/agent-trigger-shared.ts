@@ -37,9 +37,13 @@ export const agentTriggerBaseSchema = z.object({
 
 export type AgentTriggerPayload = z.infer<typeof agentTriggerBaseSchema>;
 
+export type CanViewPage = (pageId: string) => Promise<boolean>;
+
 export interface ValidateAgentTriggerParams {
   driveId: string;
   agentTrigger: AgentTriggerPayload;
+  /** Whether whoever is saving can view a page, by their own credential. A page they can't view is refused as not found. */
+  canViewPage: CanViewPage;
   /**
    * Names the host entity in error messages, e.g. "task list" or "event", so
    * the rejection reads naturally for the surface the user is on.
@@ -52,7 +56,8 @@ export interface ValidateAgentTriggerParams {
  *  - at least a prompt or an instruction page is provided,
  *  - the context list is within MAX_CONTEXT_PAGES,
  *  - the agent is an AI_CHAT page in the same drive and not trashed,
- *  - the instruction and context pages all live in the same drive and aren't trashed.
+ *  - the instruction and context pages all live in the same drive, aren't trashed,
+ *    and are pages the person saving can view.
  *
  * Returns the validated agent page id. Throws with a human-readable message on
  * the first failure.
@@ -61,7 +66,7 @@ export async function validateAgentTrigger(
   database: typeof DbType,
   params: ValidateAgentTriggerParams,
 ): Promise<{ agentPageId: string }> {
-  const { driveId, agentTrigger, entityLabel } = params;
+  const { driveId, agentTrigger, canViewPage, entityLabel } = params;
   const promptText = agentTrigger.prompt?.trim() ?? '';
 
   if (!promptText && !agentTrigger.instructionPageId) {
@@ -85,7 +90,9 @@ export async function validateAgentTrigger(
       where: and(eq(pages.id, agentTrigger.instructionPageId), eq(pages.driveId, driveId), eq(pages.isTrashed, false)),
       columns: { id: true },
     });
-    if (!instrPage) throw new AgentTriggerInputError('Instruction page not found or not in the same drive');
+    if (!instrPage || !(await canViewPage(instrPage.id))) {
+      throw new AgentTriggerInputError('Instruction page not found or not in the same drive');
+    }
   }
 
   if (contextPageIds.length > 0) {
@@ -98,7 +105,8 @@ export async function validateAgentTrigger(
       ),
       columns: { id: true },
     });
-    if (validPages.length !== new Set(contextPageIds).size) {
+    const viewable = await Promise.all(validPages.map((page) => canViewPage(page.id)));
+    if (viewable.filter(Boolean).length !== new Set(contextPageIds).size) {
       throw new AgentTriggerInputError('Some context pages were not found or are not in the same drive');
     }
   }

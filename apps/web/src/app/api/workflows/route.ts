@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, isPrincipalDriveOwnerOrAdmin } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalViewPage, checkMCPDriveScope, isPrincipalDriveOwnerOrAdmin } from '@/lib/auth';
 import { checkDriveAccess, getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket/socket-utils';
@@ -199,7 +199,7 @@ export async function POST(request: Request) {
       .from(pages)
       .where(and(eq(pages.id, data.instructionPageId), eq(pages.driveId, data.driveId), eq(pages.isTrashed, false)));
 
-    if (!instructionPage) {
+    if (!instructionPage || !(await canPrincipalViewPage(auth, instructionPage.id))) {
       return NextResponse.json({ error: 'Instruction page not found in this drive' }, { status: 400 });
     }
   }

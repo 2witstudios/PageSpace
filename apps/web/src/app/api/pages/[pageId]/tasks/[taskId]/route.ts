@@ -332,6 +332,7 @@ export async function PATCH(
           taskId,
           taskMetadata: task.metadata as Record<string, unknown> | null,
           agentTrigger: normalizedAgentTrigger,
+          canViewPage: (id) => canPrincipalViewPage(auth, id),
           dueDate: task.dueDate,
           timezone: resolvedTimezone,
         });
