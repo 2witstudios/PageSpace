@@ -196,7 +196,7 @@ describe('upsertState — version-guarded update (CAS)', () => {
 });
 
 describe('invalidate — tombstone semantics', () => {
-  it('writes an empty-state tombstone: composite-key-claiming insert, then scope-guarded clear+bump (never a delete)', async () => {
+  it('writes an empty-state tombstone: composite-key-claiming insert, then clear+bump (never a delete)', async () => {
     await invalidate('conv-1', PAGE_SCOPE);
 
     // Step 1: claim the (conversationId, source) composite key slot so a pending
@@ -216,9 +216,7 @@ describe('invalidate — tombstone semantics', () => {
     );
     expect(insertChain.onConflictDoNothing).toHaveBeenCalledTimes(1);
 
-    // Step 2: scoped clear + version bump so a pending CAS update misses.
-    // Uses clean Drizzle and(eq(...)) conditions — another scope's row for the
-    // same conversationId is a distinct key slot and is never touched.
+    // Step 2: clear + version bump so a pending CAS update misses.
     expect(db.update).toHaveBeenCalledTimes(1);
     expect(updateChain.set).toHaveBeenCalledWith(
       expect.objectContaining({ summary: '', summaryTokens: 0 })
@@ -233,24 +231,9 @@ describe('invalidate — tombstone semantics', () => {
     );
   });
 
-  it('page and global tombstones for the same conversationId are independent — each scopes only its own key slot', async () => {
+  it('clears by conversation alone, so no summary the chat has under another scope is left', async () => {
     await invalidate('conv-shared', PAGE_SCOPE);
-    vi.clearAllMocks();
-    selectChain.for.mockResolvedValue([{ id: 'conv-shared' }]);
-    insertChain.values.mockReturnValue(insertChain);
-    insertChain.onConflictDoNothing.mockResolvedValue({ rowCount: 0 });
-    updateChain.set.mockReturnValue(updateChain);
-    updateChain.where.mockResolvedValue({ rowCount: 1 });
-    await invalidate('conv-shared', GLOBAL_SCOPE);
 
-    // Global invalidation inserts with source 'global', not 'page'
-    expect(insertChain.values).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: 'conv-shared', source: 'global', pageId: null })
-    );
-
-    // Global update scoped to 'global' source
-    const eqArgs = vi.mocked(eq).mock.calls.map(([, val]) => val);
-    expect(eqArgs).toContain('global');
-    expect(eqArgs).not.toContain('page');
+    expect(updateChain.where.mock.calls).toEqual([[{ col: 'conversationId', val: 'conv-shared' }]]);
   });
 });

@@ -147,9 +147,9 @@ export async function upsertState(params: UpsertCompactionParams): Promise<boole
  * context builder sends the full tail. The next over-threshold compaction
  * overwrites it through the normal version-guarded path.
  *
- * Cross-scope isolation: the composite PK (conversationId, source) means each
- * scope owns its own key slot. Tombstoning 'page' never touches the 'global'
- * row for the same conversationId, and vice versa.
+ * Every summary the chat has is cleared, whatever scope it is stored under: they
+ * all quote the same messages, and the scope a caller read may be out of date by
+ * the time it gets here. `scope` only says which key slot to claim.
  */
 export async function invalidate(
   conversationId: string,
@@ -160,8 +160,7 @@ export async function invalidate(
 
   // Step 1: claim the (conversationId, source) composite key slot for this scope
   // if no row exists yet. A pending first-compaction insert that arrives later
-  // hits this conflict and loses. A different scope's row is a distinct key slot
-  // and is unaffected — scopes are independently owned.
+  // hits this conflict and loses.
   // A chat already removed takes its summaries with it, so there is nothing to claim.
   await insertFirst(executor, {
     conversationId,
@@ -176,19 +175,12 @@ export async function invalidate(
     summaryVersion: 1,
   });
 
-  // Step 2: clear + version-bump the row, scoped to OUR (source, pageId) only.
+  // Step 2: clear + version-bump every summary row of the chat.
   // Covers the pre-existing-row case (kills any pending CAS update via the
   // bump) and is a harmless extra bump on the row step 1 just inserted.
   // All interleavings with a concurrent compaction are safe: its insert loses
   // to step 1's row, and its CAS update either lands before step 2 (then gets
   // cleared) or after (version mismatch — discarded).
-  const clearConditions = [
-    eq(conversationCompactions.conversationId, conversationId),
-    eq(conversationCompactions.source, scope.source),
-  ];
-  if (scope.source === 'page' && scope.pageId) {
-    clearConditions.push(eq(conversationCompactions.pageId, scope.pageId));
-  }
   await executor
     .update(conversationCompactions)
     .set({
@@ -200,15 +192,15 @@ export async function invalidate(
       summaryVersion: sql`${conversationCompactions.summaryVersion} + 1`,
       updatedAt: new Date(),
     })
-    .where(and(...clearConditions));
+    .where(eq(conversationCompactions.conversationId, conversationId));
 }
 
 /**
  * Take undone messages out of the summary, inside the undo's own transaction.
  *
- * A summary that reaches `fromCreatedAt` (the first undone message) may quote what was undone, so it is cleared and
- * the next compaction writes a new one from the messages that are left. An older summary stays, with its version
- * raised: a compaction still running may have read the undone messages, and its write now loses.
+ * A summary that reaches `fromCreatedAt` (the first undone message) may quote what was undone, so the chat's summaries
+ * are cleared and the next compaction writes a new one from the messages that are left. When all of them are older they
+ * stay, with their version raised: a compaction still running may have read the undone messages, and its write now loses.
  */
 export async function dropUndoneFromSummary(
   executor: Executor,
@@ -216,21 +208,19 @@ export async function dropUndoneFromSummary(
   scope: CompactionScope,
   fromCreatedAt: Date,
 ): Promise<void> {
-  const own = and(
-    eq(conversationCompactions.conversationId, conversationId),
-    eq(conversationCompactions.source, scope.source),
-  );
-  const [state] = await executor
-    .select({ upTo: conversationCompactions.compactedUpToCreatedAt })
+  const ofChat = eq(conversationCompactions.conversationId, conversationId);
+  const stored = await executor
+    .select({ source: conversationCompactions.source, upTo: conversationCompactions.compactedUpToCreatedAt })
     .from(conversationCompactions)
-    .where(own)
+    .where(ofChat)
     .for('update');
-  if (!state?.upTo || state.upTo >= fromCreatedAt) {
+  const own = stored.find((row) => row.source === scope.source);
+  if (!own?.upTo || stored.some((row) => row.upTo && row.upTo >= fromCreatedAt)) {
     await invalidate(conversationId, scope, executor);
     return;
   }
   await executor
     .update(conversationCompactions)
     .set({ summaryVersion: sql`${conversationCompactions.summaryVersion} + 1`, updatedAt: new Date() })
-    .where(own);
+    .where(ofChat);
 }
