@@ -669,6 +669,7 @@ export const PageTreeItem = React.memo(function PageTreeItem({
       </div>
 
       <DeletePageDialog
+        pageId={item.id}
         isOpen={isConfirmTrashOpen}
         onClose={() => setConfirmTrashOpen(false)}
         onConfirm={handleDelete}

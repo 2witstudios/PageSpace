@@ -1,7 +1,7 @@
 import { toast } from 'sonner';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
-import { namesOf, stillPublishedOf, type StillPublishedAction, type StillPublishedPage } from './still-published';
+import { namesOf, stillPublishedOf, unpublishedOf, type StillPublishedAction, type StillPublishedPage } from './still-published';
 
 /** True once the page is off the web; a page that was no longer published counts. */
 const unpublish = async (pageId: string): Promise<boolean> => {
@@ -36,10 +36,9 @@ const unpublishAll = async (pages: readonly StillPublishedPage[]): Promise<void>
 };
 
 const headline = (pages: readonly StillPublishedPage[], action: StillPublishedAction): string => {
-  const state = action === 'private' ? 'private' : 'in the trash';
-  return pages.length === 1
-    ? `${namesOf(pages)} is ${state}, but still published.`
-    : `${pages.length} pages are ${state}, but still published.`;
+  const which = pages.length === 1 ? namesOf(pages) : `${pages.length} pages`;
+  if (action === 'trash') return `${which} could not be taken off the public site.`;
+  return `${which} ${pages.length === 1 ? 'is' : 'are'} private, but still published.`;
 };
 
 const detail = (pages: readonly StillPublishedPage[], mine: number): string => {
@@ -55,11 +54,14 @@ const detail = (pages: readonly StillPublishedPage[], mine: number): string => {
 };
 
 /**
- * Tells the person which pages an action left published, and offers to unpublish them. Takes the
- * action's answer as it came; says nothing when nothing is still published. The notice stays until
- * it is closed or used, and nothing is unpublished without a click.
+ * Tells the person what an action did on the public site, from the action's answer as it came.
+ * Pages still published are named with an offer to unpublish them; that notice stays until it is
+ * closed or used. Says nothing when nothing was published.
  */
 export function noticeStillPublished(body: unknown, action: StillPublishedAction): void {
+  if (action === 'trash' && unpublishedOf(body)) {
+    toast.info('Taken off the public site.', { description: 'Restoring from the trash does not publish it again.' });
+  }
   const pages = stillPublishedOf(body);
   if (pages.length === 0) return;
   const mine = pages.filter((page) => page.canUnpublish);

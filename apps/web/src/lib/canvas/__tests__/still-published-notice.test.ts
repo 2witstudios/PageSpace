@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const toast = vi.hoisted(() => ({ warning: vi.fn(), loading: vi.fn(() => 'toast-1'), success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => ({ warning: vi.fn(), info: vi.fn(), loading: vi.fn(() => 'toast-1'), success: vi.fn(), error: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
@@ -26,6 +26,13 @@ describe('noticeStillPublished', () => {
       noticeStillPublished(body, 'trash');
     }
     expect(toast.warning).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('given pages the trash took off the public site, says so', () => {
+    noticeStillPublished({ unpublished: true }, 'trash');
+    expect(toast.info).toHaveBeenCalledWith('Taken off the public site.', { description: 'Restoring from the trash does not publish it again.' });
+    expect(toast.warning).not.toHaveBeenCalled();
   });
 
   it('given a page made private, says it is still published until it is closed, and unpublishes nothing by itself', () => {
@@ -39,7 +46,7 @@ describe('noticeStillPublished', () => {
   it('given Unpublish, unpublishes the page and updates its shown status', async () => {
     usePublishStatusStore.getState().setStatus('p1', { ...EMPTY_PUBLISH_STATUS, published: true, url: 'https://x.test' });
     noticeStillPublished(answer(pricing), 'trash');
-    expect(shown()[0]).toBe('“Pricing” is in the trash, but still published.');
+    expect(shown()[0]).toBe('“Pricing” could not be taken off the public site.');
     shown()[1].action?.onClick();
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith('Page unpublished', { id: 'toast-1' }));
     expect(fetchWithAuth.mock.calls).toEqual([['/api/pages/p1/publish', { method: 'DELETE' }]]);
@@ -55,7 +62,7 @@ describe('noticeStillPublished', () => {
   it('given several pages, names them and unpublishes only the ones the person can', async () => {
     noticeStillPublished(answer(pricing, about, { pageId: 'p3', title: 'Team', canUnpublish: false }), 'trash');
     const [title, options] = shown();
-    expect(title).toBe('3 pages are in the trash, but still published.');
+    expect(title).toBe('3 pages could not be taken off the public site.');
     expect(options.description).toContain('“Pricing”, “About”, “Team”. You can unpublish 2 of them.');
     options.action?.onClick();
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalled());

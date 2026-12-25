@@ -82,6 +82,7 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
         description="Enter a new name for your page."
       />
       <DeletePageDialog
+        pageId={pageId}
         isOpen={dialog === 'trash'}
         onClose={onClose}
         onConfirm={(trashChildren) => void trash(trashChildren)}

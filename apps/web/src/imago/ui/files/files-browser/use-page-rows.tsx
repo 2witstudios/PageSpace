@@ -242,6 +242,7 @@ export function usePageRows({
           description="Enter a new name for your page."
         />
         <DeletePageDialog
+          pageId={one?.id ?? ''}
           isOpen={dialog.kind === 'trash'}
           onClose={() => setDialog(null)}
           onConfirm={(trashChildren) => {

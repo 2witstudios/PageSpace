@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useApiClient } from '@/imago/api/swr-provider';
+import { TrashSiteNote } from '@/imago/retained/components/dialogs/TrashSiteNote';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import {
   AlertDialog,
@@ -84,6 +85,7 @@ export function MultiSelectToolbar({ selection, onMove, onCopy, onTrashed }: Mul
             <AlertDialogHeader>
               <AlertDialogTitle>Move to Trash?</AlertDialogTitle>
               <AlertDialogDescription>{trashConfirmBody(count)}</AlertDialogDescription>
+              <TrashSiteNote pageIds={selection.pageIds} />
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>

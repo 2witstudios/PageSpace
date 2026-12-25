@@ -32,8 +32,8 @@ import { applyPageMutation, type PageMutationContext } from '@/services/api/page
 import { broadcastPageEvent, createPageEventPayload, broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import type { ToolExecutionContext } from '../core/types';
-import { findStillPublished } from '@/lib/canvas/find-still-published';
-import { stillPublishedForAgent } from '@/lib/canvas/still-published';
+import { unpublishTrashed } from '@/lib/canvas/find-still-published';
+import { trashedSiteForAgent } from '@/lib/canvas/still-published';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { ensureTaskListForPage, syncTaskItemOnMove } from '@/services/api/task-sync-service';
 import { LineRangeError, projectLines, replaceLines, type LineEditResult } from '@/lib/editor/line-edit';
@@ -1222,8 +1222,8 @@ export const pageWriteTools = {
 
       try {
         const { page, childrenCount } = await trashPage(userId, id, withChildren, context as ToolExecutionContext);
-        const stillPublished = await findStillPublished([page.id], {
-          trashedBelow: withChildren,
+        const site = await unpublishTrashed([page.id], {
+          below: withChildren,
           canView: (pageId) => canActorViewPage(context as ToolExecutionContext, pageId),
           canEdit: (pageId) => canActorEditPage(context as ToolExecutionContext, pageId),
         });
@@ -1238,7 +1238,7 @@ export const pageWriteTools = {
           message: withChildren
             ? `Successfully moved "${page.title}" and ${childrenCount} children to trash`
             : `Successfully moved "${page.title}" to trash`,
-          ...stillPublishedForAgent(stillPublished),
+          ...trashedSiteForAgent(site),
         };
       } catch (error) {
         pageWriteLogger.error('Failed to trash page', error instanceof Error ? error : undefined, {

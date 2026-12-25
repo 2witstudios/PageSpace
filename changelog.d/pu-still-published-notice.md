@@ -1,1 +1,2 @@
-- Making a published page private, or moving it to the trash, now says that the page is still published and offers to unpublish it. Nothing is taken offline until you choose to.
+- **Moving a published page to the trash takes it off the public site,** with the published pages inside it. The confirm dialog says so first, and restoring does not publish it again.
+- **A private page that is published says so.** Making it private keeps the published copy up and offers to unpublish it; publishing a private page tells you that anyone can open the published copy.

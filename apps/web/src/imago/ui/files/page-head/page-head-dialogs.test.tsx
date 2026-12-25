@@ -71,11 +71,11 @@ describe('PageHeadDialogs (IMC-9.4, 9.5)', () => {
     expect(screen.queryByRole('button', { name: 'Move Page and All Contents' })).not.toBeNull();
   });
 
-  it('Trash says when the page is still published', async () => {
+  it('Trash says when the page could not be taken off the public site', async () => {
     state.del.mockResolvedValue({ stillPublished: [{ pageId: 'plan', title: 'Plan', canUnpublish: true }] });
     show('trash');
     fireEvent.click(screen.getByRole('button', { name: 'Move Page Only' }));
-    await waitFor(() => expect(state.toast.warning).toHaveBeenCalledWith('“Plan” is in the trash, but still published.', expect.anything()));
+    await waitFor(() => expect(state.toast.warning).toHaveBeenCalledWith('“Plan” could not be taken off the public site.', expect.anything()));
   });
 
   it('Trash without pages inside is one Move to Trash', async () => {

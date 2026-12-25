@@ -16,8 +16,8 @@ import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-s
 import { isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
-import { findStillPublished } from '@/lib/canvas/find-still-published';
-import { stillPublishedField, stillPublishedSentence } from '@/lib/canvas/still-published';
+import { findStillPublished, unpublishTrashed } from '@/lib/canvas/find-still-published';
+import { stillPublishedField, trashedSiteFields } from '@/lib/canvas/still-published';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -281,19 +281,15 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
       pageType: result.pageType
     });
 
-    auditRequest(req, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: pageId, details: { operation: 'trash' } });
-
-    // The trash takes nothing off the web: say which pages are still published.
-    const stillPublished = await findStillPublished([pageId], {
-      trashedBelow: trashChildren,
+    const site = await unpublishTrashed([pageId], {
+      below: trashChildren,
       canView: (id) => canPrincipalViewPage(auth, id),
       canEdit: (id) => canPrincipalEditPage(auth, id),
     });
 
-    return NextResponse.json({
-      message: `Page moved to trash successfully.${stillPublishedSentence(stillPublished)}`,
-      ...stillPublishedField(stillPublished),
-    });
+    auditRequest(req, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: pageId, details: { operation: 'trash', unpublished: site.unpublished } });
+
+    return NextResponse.json({ message: 'Page moved to trash successfully.', ...trashedSiteFields(site) });
   } catch (error) {
     loggers.api.error('Error deleting page:', error as Error);
     if (error instanceof z.ZodError) {

@@ -1,9 +1,9 @@
 /**
- * What a page action says about a page that stays published after it.
+ * What a page action says about the public site.
  *
- * Making a page private, or moving it to the trash, leaves its public page online. The action's
- * answer names the pages this is true of (`stillPublished`), and the person is offered to
- * unpublish them. Nothing is unpublished unless they ask for it.
+ * Making a page private leaves its public page online: the answer names it (`stillPublished`) and
+ * the person is offered to unpublish it. Moving pages to the trash takes them off the public site:
+ * the answer says so (`unpublished`), and `stillPublished` names the ones that could not be taken off.
  */
 
 export interface StillPublishedPage {
@@ -14,6 +14,24 @@ export interface StillPublishedPage {
 }
 
 export type StillPublishedAction = 'private' | 'trash';
+
+/** What a move to the trash did on the public site. */
+export interface PublishedAfterAction {
+  /** How many pages it took off. */
+  readonly unpublished: number;
+  /** The pages it could not take off, as far as the caller can open them. */
+  readonly stillPublished: readonly StillPublishedPage[];
+}
+
+/** The fields a trash answer adds; none when nothing was published. */
+export const trashedSiteFields = ({ unpublished, stillPublished }: PublishedAfterAction): {
+  unpublished?: true;
+  stillPublished?: readonly StillPublishedPage[];
+} => ({ ...(unpublished > 0 && { unpublished: true as const }), ...stillPublishedField(stillPublished) });
+
+/** Whether an action's answer says it took pages off the public site. */
+export const unpublishedOf = (body: unknown): boolean =>
+  typeof body === 'object' && body !== null && (body as { readonly unpublished?: unknown }).unpublished === true;
 
 /** The answer's extra field; absent when no page is still published. */
 export const stillPublishedField = (
@@ -42,22 +60,15 @@ export const namesOf = (found: readonly StillPublishedPage[]): string => {
   return found.length > NAMED ? `${names} and ${found.length - NAMED} more` : names;
 };
 
-/** One sentence for an answer that is read as text (an API message, an AI tool's result); '' for no pages. */
-export const stillPublishedSentence = (found: readonly StillPublishedPage[]): string => {
-  if (found.length === 0) return '';
-  return found.length === 1
-    ? ` ${namesOf(found)} is still published and stays on the public site until it is unpublished.`
-    : ` ${found.length} of these pages are still published and stay on the public site until they are unpublished: ${namesOf(found)}.`;
+/** What an AI tool's trash result says about it, for the agent to pass on to the person; nothing when nothing was published. */
+export const trashedSiteForAgent = ({ unpublished, stillPublished }: PublishedAfterAction): { publicSite?: string } => {
+  const parts = [
+    ...(unpublished > 0
+      ? ['The published copy was taken off the public site. Restoring from the trash does not publish it again.']
+      : []),
+    ...(stillPublished.length > 0
+      ? [`Could not be taken off the public site: ${namesOf(stillPublished)}. To try again, restore and move to the trash again.`]
+      : []),
+  ];
+  return parts.length === 0 ? {} : { publicSite: `Tell the person: ${parts.join(' ')}` };
 };
-
-/** What an AI tool's result says about it, for the agent to pass on to the person; nothing for no pages. */
-export const stillPublishedForAgent = (
-  found: readonly StillPublishedPage[],
-): { stillPublished?: string } =>
-  found.length === 0
-    ? {}
-    : {
-        stillPublished:
-          `Tell the person:${stillPublishedSentence(found)} ` +
-          "To take a page offline they can restore it, unpublish it from the page's menu, and move it to the trash again.",
-      };

@@ -76,12 +76,12 @@ describe('MultiSelectToolbar (IMC-9.6)', () => {
     expect(sel.exit).toHaveBeenCalled();
   });
 
-  it('says which trashed pages are still published', async () => {
+  it('says which trashed pages could not be taken off the public site', async () => {
     state.client.apiFetch.mockResolvedValue({ trashedCount: 3, stillPublished: [{ pageId: 'a', title: 'Pricing', canUnpublish: true }] });
     render(<MultiSelectToolbar selection={selection()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }));
-    await waitFor(() => expect(state.toast.warning).toHaveBeenCalledWith('“Pricing” is in the trash, but still published.', expect.anything()));
+    await waitFor(() => expect(state.toast.warning).toHaveBeenCalledWith('“Pricing” could not be taken off the public site.', expect.anything()));
   });
 
   it('a failed trash keeps the selection and says so', async () => {

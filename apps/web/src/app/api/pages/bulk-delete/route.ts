@@ -15,8 +15,8 @@ import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activit
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
 import { syncTaskItemOnMove } from '@/services/api/task-sync-service';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
-import { findStillPublished } from '@/lib/canvas/find-still-published';
-import { stillPublishedField } from '@/lib/canvas/still-published';
+import { unpublishTrashed } from '@/lib/canvas/find-still-published';
+import { trashedSiteFields } from '@/lib/canvas/still-published';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
@@ -171,18 +171,18 @@ export async function DELETE(request: Request) {
       );
     }
 
-    auditRequest(request, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: 'bulk', details: { count: pageIds.length } });
-
-    const stillPublished = await findStillPublished(pageIds, {
-      trashedBelow: trashChildren,
+    const site = await unpublishTrashed(pageIds, {
+      below: trashChildren,
       canView: (id) => canPrincipalViewPage(auth, id),
       canEdit: (id) => canPrincipalEditPage(auth, id),
     });
 
+    auditRequest(request, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: 'bulk', details: { count: pageIds.length, unpublished: site.unpublished } });
+
     return NextResponse.json({
       success: true,
       trashedCount: pageIds.length,
-      ...stillPublishedField(stillPublished),
+      ...trashedSiteFields(site),
     });
   } catch (error) {
     loggers.api.error('Error bulk deleting pages:', error as Error);

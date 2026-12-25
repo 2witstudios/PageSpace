@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * Making a page private or moving it to the trash says which pages are still published, and
- * unpublishes none of them — REAL Postgres, the real permission code.
+ * Making a page private says it is still published; moving pages to the trash takes them off the
+ * public site — REAL Postgres, the real permission code. Only the publish bucket is faked, as a set of keys.
  *
  * Requires DATABASE_URL → a running Postgres with migrations applied. FAILS LOUDLY when no DB is reachable.
  */
@@ -20,6 +20,26 @@ import type { AuthResult } from '@/lib/auth';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 
 const caller = vi.hoisted(() => ({ auth: null as unknown }));
+const bucket = vi.hoisted(() => ({ keys: new Set<string>(), failDelete: null as null | ((key: string) => boolean), onPut: null as null | (() => Promise<void>) }));
+vi.mock('@/lib/canvas/published-storage', () => {
+  const keyOf = (prefix: string, path: string) => (path ? `published/${prefix}/${path}/index.html` : `published/${prefix}/index.html`);
+  return {
+    isPublishConfigured: () => true,
+    getPublishAssetBaseUrl: () => 'https://cdn.example.com',
+    getPublicAssetHost: () => 'cdn.example.com',
+    buildPublishedKey: keyOf,
+    buildSiteFileKey: (prefix: string, file: string) => `published/${prefix}/${file}`,
+    putPublishedArtifact: async (p: { subdomain: string; path: string }) => { bucket.keys.add(keyOf(p.subdomain, p.path)); await bucket.onPut?.(); },
+    putPublishedSiteFile: async () => undefined,
+    publishedArtifactExists: async (key: string) => bucket.keys.has(key),
+    deletePublishedArtifact: async (key: string) => {
+      if (bucket.failDelete?.(key)) throw new Error('storage is down');
+      bucket.keys.delete(key);
+    },
+    copyPublishedArtifact: async () => undefined,
+    copyPublishedSiteFileArtifact: async () => undefined,
+  };
+});
 vi.mock('@/lib/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth')>()),
   authenticateRequestWithOptions: vi.fn(async () => caller.auth),
@@ -56,6 +76,9 @@ vi.mock('@pagespace/lib/services/page-version-service', async (importOriginal) =
 import '@/lib/auth';
 import { DELETE as trash, PATCH as update } from '../[pageId]/route';
 import { DELETE as bulkTrash } from '../bulk-delete/route';
+import { POST as checkTrash } from '../trash-check/route';
+import { POST as restore } from '../[pageId]/restore/route';
+import { DELETE as unpublish, POST as publishPage } from '../[pageId]/publish/route';
 import { DELETE as deleteTask } from '../[pageId]/tasks/[taskId]/route';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { pageWriteTools } from '@/lib/ai/tools/page-write-tools';
@@ -69,8 +92,10 @@ let w: { owner: string; member: string; drive: string; root: string };
 
 const page = async (title: string, parentId: string | null, over: Partial<typeof pages.$inferInsert> = {}) =>
   (await factories.createPage(w.drive, { title, parentId, ...over })).id;
+const keyOf = (pageId: string) => `published/t/${pageId}/index.html`;
 const publish = async (pageId: string) => {
-  await db.insert(publishedPages).values({ driveId: w.drive, pageId, path: pageId, artifactKey: `published/t/${pageId}/index.html` });
+  await db.insert(publishedPages).values({ driveId: w.drive, pageId, path: pageId, artifactKey: keyOf(pageId) });
+  bucket.keys.add(keyOf(pageId));
   return pageId;
 };
 const publishedCount = async () =>
@@ -83,7 +108,7 @@ const request = (method: string, body: object) =>
 const params = <T extends object>(value: T) => ({ params: Promise.resolve(value) });
 const read = async (response: Response) => {
   expect(response.status).toBe(200);
-  return (await response.json()) as { message?: string; stillPublished?: Array<{ pageId: string; title: string; canUnpublish: boolean }> };
+  return (await response.json()) as { message?: string; unpublished?: true; stillPublished?: Array<{ pageId: string; title: string; canUnpublish: boolean }> };
 };
 const setPrivate = async (pageId: string, isPrivate: boolean) => read(await update(request('PATCH', { isPrivate }), params({ pageId })));
 const trashOne = async (pageId: string, trash_children: boolean) => read(await trash(request('DELETE', { trash_children }), params({ pageId })));
@@ -104,6 +129,9 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   if (!dbAvailable) return;
+  bucket.keys.clear();
+  bucket.failDelete = null;
+  bucket.onPut = null;
   const owner = (await factories.createUser()).id;
   const member = (await factories.createUser()).id;
   created.userIds.push(owner, member);
@@ -141,62 +169,78 @@ describe('making a page private', () => {
 });
 
 describe('moving a page to the trash', () => {
-  it('names every published page that went to the trash, at any depth, and leaves them published', async () => {
+  it('takes every published page that went with it off the public site, at any depth, and not after a restore', async () => {
     if (!dbAvailable) return;
     const child = await page('Child', w.root);
-    const deep = await publish(await page('Deep', child));
+    await publish(await page('Deep', child));
     await publish(w.root);
-    const answer = await trashOne(w.root, true);
-    expect(answer.stillPublished?.map((p) => p.pageId)).toEqual([deep, w.root]);
-    expect(answer.message).toContain('still published');
-    expect(await publishedCount()).toBe(2);
+    const other = await publish(await page('Other', null));
+    expect(await trashOne(w.root, true)).toEqual({ message: 'Page moved to trash successfully.', unpublished: true });
+    expect([...bucket.keys]).toEqual([keyOf(other)]);
+    expect(await publishedCount()).toBe(1);
+
+    await read(await restore(request('POST', {}), params({ pageId: w.root })));
+    expect(await publishedCount()).toBe(1);
   });
 
-  it('leaves out children that stay when only the page itself is trashed', async () => {
+  it('leaves children published that stay when only the page itself is trashed', async () => {
     if (!dbAvailable) return;
-    await publish(await page('Child', w.root));
+    const child = await publish(await page('Child', w.root));
     expect(await trashOne(w.root, false)).toEqual({ message: 'Page moved to trash successfully.' });
+    expect([...bucket.keys]).toEqual([keyOf(child)]);
   });
 
-  it('says nothing about a page the caller cannot open, and offers no unpublish without edit access', async () => {
+  it('names a page it could not take off, which can be tried again, and takes off the rest', async () => {
+    if (!dbAvailable) return;
+    const child = await publish(await page('Child', w.root));
+    await publish(w.root);
+    bucket.failDelete = (key) => key === keyOf(child);
+    expect(await trashOne(w.root, true)).toEqual({
+      message: 'Page moved to trash successfully.',
+      unpublished: true,
+      stillPublished: [{ pageId: child, title: 'Child', canUnpublish: true }],
+    });
+    expect([...bucket.keys]).toEqual([keyOf(child)]);
+
+    bucket.failDelete = null;
+    await read(await unpublish(request('DELETE', {}), params({ pageId: child })));
+    expect(bucket.keys.size).toBe(0);
+  });
+
+  it('names only pages the caller can open, and offers no unpublish without edit access', async () => {
     if (!dbAvailable) return;
     await publish(w.root);
-    await publish(await page('Hidden', w.root, { isPrivate: true }));
+    await publish(await page('Second', w.root, { isPrivate: true }));
     await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, w.root));
     await grant(w.root, { canDelete: true });
     caller.auth = session(w.member);
+    bucket.failDelete = () => true;
     const answer = await trashOne(w.root, true);
     expect(answer.stillPublished).toEqual([{ pageId: w.root, title: 'Root', canUnpublish: false }]);
-    expect(JSON.stringify(answer)).not.toContain('Hidden');
+    expect(JSON.stringify(answer)).not.toContain('Second');
   });
 
-  it('answers the same way for several pages at once', async () => {
+  it('works the same for several pages at once', async () => {
     if (!dbAvailable) return;
     const other = await publish(await page('Other', null));
-    const child = await publish(await page('Child', w.root));
+    await publish(await page('Child', w.root));
     const answer = await read(await bulkTrash(request('DELETE', { pageIds: [w.root, other], trashChildren: true })));
-    expect(answer).toEqual({
-      success: true,
-      trashedCount: 2,
-      stillPublished: [
-        { pageId: child, title: 'Child', canUnpublish: true },
-        { pageId: other, title: 'Other', canUnpublish: true },
-      ],
-    });
+    expect(answer).toEqual({ success: true, trashedCount: 2, unpublished: true });
+    expect(bucket.keys.size).toBe(0);
   });
 
-  it('answers the same way for a deleted task, whose page goes to the trash', async () => {
+  it('works the same for a deleted task, whose page goes to the trash', async () => {
     if (!dbAvailable) return;
     const list = await page('List', null, { type: 'TASK_LIST' });
     const taskPage = await publish(await page('Task', list, { type: 'TASK_LIST' }));
     await db.insert(taskLists).values({ id: createId(), pageId: list, userId: w.owner, title: 'List' });
     const taskId = createId();
     await db.insert(taskItems).values({ id: taskId, pageId: taskPage, userId: w.owner });
-    const answer = await read(await deleteTask(request('DELETE', {}), params({ pageId: list, taskId })));
-    expect(answer.stillPublished).toEqual([{ pageId: taskPage, title: 'Task', canUnpublish: true }]);
+    expect(await read(await deleteTask(request('DELETE', {}), params({ pageId: list, taskId })))).toEqual({ success: true, unpublished: true });
+    expect(bucket.keys.size).toBe(0);
   });
 
-  it('tells the assistant, in words it can pass on', async () => {
+  it('works the same for the assistant, which is told in words it can pass on', async () => {
     if (!dbAvailable) return;
     await publish(w.root);
     const context = { userId: w.owner, accessActor: actorFromAuth(caller.auth as AuthResult) } as ToolExecutionContext;
@@ -204,7 +248,50 @@ describe('moving a page to the trash', () => {
       { id: w.root, withChildren: true },
       { toolCallId: 't', messages: [], experimental_context: context },
     );
-    expect(result).toMatchObject({ success: true, stillPublished: expect.stringContaining('“Root” is still published') });
-    expect(await publishedCount()).toBe(1);
+    expect(result).toMatchObject({ success: true, publicSite: expect.stringContaining('taken off the public site') });
+    expect(await publishedCount()).toBe(0);
+  });
+});
+
+describe('before a move to the trash', () => {
+  const check = async (...pageIds: string[]) => checkTrash(request('POST', { pageIds }));
+
+  it('says whether the pages, or pages below them, are published', async () => {
+    if (!dbAvailable) return;
+    const child = await page('Child', w.root);
+    expect(await read(await check(w.root))).toEqual({ pages: false, below: false });
+    await publish(await page('Deep', child));
+    expect(await read(await check(w.root))).toEqual({ pages: false, below: true });
+    await publish(w.root);
+    expect(await read(await check(w.root, child))).toEqual({ pages: true, below: true });
+  });
+
+  it('answers only someone who may trash the pages', async () => {
+    if (!dbAvailable) return;
+    caller.auth = session(w.member);
+    expect((await check(w.root)).status).toBe(403);
+  });
+});
+
+describe('publishing', () => {
+  const publishRoot = () => publishPage(request('POST', {}), params({ pageId: w.root }));
+  beforeEach(async () => {
+    if (dbAvailable) await db.update(pages).set({ type: 'DOCUMENT', content: '<p>Text</p>' }).where(eq(pages.id, w.root));
+  });
+
+  it('is allowed for a private page, and the answer says it is private', async () => {
+    if (!dbAvailable) return;
+    expect(await read(await publishRoot())).not.toHaveProperty('isPrivate');
+    await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, w.root));
+    expect(await read(await publishRoot())).toMatchObject({ isPrivate: true });
+  });
+
+  it('is not for a page in the trash, nor for one moved there meanwhile', async () => {
+    if (!dbAvailable) return;
+    bucket.onPut = async () => { bucket.onPut = null; await trashOne(w.root, true); };
+    expect((await publishRoot()).status).toBe(404);
+    expect(await publishedCount()).toBe(0);
+    expect([...bucket.keys].filter((key) => key.endsWith('.html'))).toEqual([]);
+    expect((await publishRoot()).status).toBe(404);
   });
 });
