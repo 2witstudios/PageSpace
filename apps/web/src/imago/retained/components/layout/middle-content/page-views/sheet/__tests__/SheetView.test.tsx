@@ -67,7 +67,7 @@ vi.mock('@/imago/retained/components/layout/middle-content/page-views/sheet/hook
 }));
 
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/stores/useEditingSession', () => ({ useEditingSession: vi.fn() }));

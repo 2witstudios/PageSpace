@@ -2,7 +2,7 @@
 
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { Button } from '@/components/ui/button';
-import { PLANS } from '@/imago/retained/lib/subscription/plans';
+import { PLANS } from '@/lib/subscription/plans';
 import { cn } from '@/lib/utils';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 

@@ -7,7 +7,7 @@ import React from 'react';
 import type { MentionSuggestion } from '@/types/mentions';
 
 // Stub MentionPicker — we test ChannelInputFooter's wiring, not the picker internals
-vi.mock('@/imago/retained/components/mentions/MentionPicker', () => ({
+vi.mock('@/components/mentions/MentionPicker', () => ({
   MentionPicker: ({
     onMentionSelect,
   }: {

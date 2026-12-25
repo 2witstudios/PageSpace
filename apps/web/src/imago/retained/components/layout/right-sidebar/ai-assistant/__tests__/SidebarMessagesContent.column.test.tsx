@@ -7,7 +7,7 @@ import { Conversation } from '@/imago/retained/components/ai/ui/conversation';
 import { ChatColumnProvider } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import { SidebarMessagesContent, type SidebarMessagesContentProps } from '../SidebarChatTab';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 
 const messages: UIMessage[] = [

@@ -5,7 +5,7 @@ import { useParams } from '@/imago/retained-adapters/navigation';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Info } from 'lucide-react';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useDriveStore } from '@/hooks/useDrive';
 import { canManageDriveCommands } from '@/lib/commands/command-gating';
 import { DRIVE_READONLY_NOTICE } from '@/lib/commands/command-form-core';

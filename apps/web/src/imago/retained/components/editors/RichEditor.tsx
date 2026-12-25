@@ -1,7 +1,7 @@
 "use client";
 
 import { useEditor, useEditorState, EditorContent, Editor } from '@tiptap/react';
-import { clientExtensions } from '@/imago/retained/lib/editor/client-schema';
+import { clientExtensions } from '@/lib/editor/client-schema';
 import { BubbleMenu, FloatingMenu } from '@tiptap/react/menus';
 import React, { useEffect } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';

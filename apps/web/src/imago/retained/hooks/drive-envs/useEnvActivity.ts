@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { DRIVE_ENV_ACTIVITY_EVENT, driveEnvActivityDtoSchema, type DriveEnvActivityDTO } from '@pagespace/lib/drive-envs/env-contract';
 
 /**

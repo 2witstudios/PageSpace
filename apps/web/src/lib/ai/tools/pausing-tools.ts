@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { ASK_USER_TOOL_NAME, askUserOutputSchema } from './ask-user-tools';
-import { REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalOutputSchema } from './env-approval-tools';
+import { REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalOutputSchema } from '@pagespace/lib/env-bridge/approval-wire';
 import { ENVIRONMENT_CHANGE_TOOL_NAMES } from '@pagespace/lib/drive-envs/environment-change-wire';
 
 /**

@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
 import type { DriveEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import type { DriveEnvDTO } from '@pagespace/lib/drive-envs/env-contract';

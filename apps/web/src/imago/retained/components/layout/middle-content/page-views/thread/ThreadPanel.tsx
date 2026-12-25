@@ -40,7 +40,7 @@ import { MessageInput } from '@/imago/retained/components/shared/MessageInput';
 import { MessageReactions, type Reaction } from '@/imago/retained/components/shared/MessageReactions';
 import { MessageHoverToolbar } from '@/imago/retained/components/shared/MessageHoverToolbar';
 import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
 import { replyEditOf, useThreadPanelStore } from '@/stores/useThreadPanelStore';
 import type { AttachmentMeta, FileRelation } from '@/lib/attachment-utils';

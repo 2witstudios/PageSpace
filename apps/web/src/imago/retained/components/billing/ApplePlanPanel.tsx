@@ -8,8 +8,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { MarketingLink } from '@/components/ui/MarketingLink';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { useAppleProducts } from '@/hooks/useAppleProducts';
-import { includedCreditsPhraseForCents } from '@/imago/retained/lib/subscription/credits';
-import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
+import { includedCreditsPhraseForCents } from '@/lib/subscription/credits';
+import type { PlanDefinition } from '@/lib/subscription/plans';
 import {
   APPLE_STANDARD_EULA_URL,
   MANAGED_ON_WEB_TEXT,

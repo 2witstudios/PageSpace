@@ -9,7 +9,7 @@ vi.mock('@/lib/auth/auth-fetch', async (original) => ({ ...(await original<objec
 vi.mock('../SessionChat', () => ({ SessionChatView: ({ spendScope }: { spendScope: unknown }) => { api.scope(spendScope); return null; } }));
 vi.mock('../useAssistantSessionChat', () => ({ useAssistantSessionChat: () => ({}), useAssistantContextRef: () => ({ routeType: 'drive', driveId: 'd1' }) }));
 
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import AssistantSessionChat from '../AssistantSessionChat';
 
 beforeEach(() => vi.clearAllMocks());

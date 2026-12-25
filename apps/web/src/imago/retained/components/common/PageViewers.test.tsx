@@ -15,7 +15,7 @@ const { mockUseAuth, mockPresenceStore } = vi.hoisted(() => ({
   mockPresenceStore: new Map<string, PresenceViewer[]>(),
 }));
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => mockUseAuth(),
 }));
 

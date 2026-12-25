@@ -7,7 +7,7 @@ import { MessageRenderer } from '../MessageRenderer';
 import { CompactMessageRenderer } from '../CompactMessageRenderer';
 import type { ConversationMessage } from '../message-types';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }),
 }));
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));

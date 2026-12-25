@@ -1,0 +1,1 @@
+- **Links in messages.** A Markdown link typed straight after a word, such as `read[docs](https://example.com)`, now stays a link in the message box instead of turning into a mention.

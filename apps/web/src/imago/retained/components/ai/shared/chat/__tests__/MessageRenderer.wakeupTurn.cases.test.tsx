@@ -9,7 +9,7 @@ import type { ConversationMessage } from '@/imago/retained/components/ai/shared/
 import { WAKEUP_MESSAGE_SOURCE } from '@/lib/wakeups/wakeup-shared';
 import { MESSAGE_SOURCE_WAKEUP } from '@pagespace/db/schema/conversations';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User', accountType: 'human' } }),
 }));
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));

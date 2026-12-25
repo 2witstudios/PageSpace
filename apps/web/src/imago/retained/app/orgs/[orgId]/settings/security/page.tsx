@@ -15,7 +15,7 @@ import { ApiRequestError, del, patch, post } from '@/lib/auth/auth-fetch';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { isOrgSignInDenialCode } from '@/lib/auth/org-sign-in-denial';
-import { reauthenticateCurrentSession } from '@/imago/retained/lib/auth/session-reauthentication';
+import { reauthenticateCurrentSession } from '@/lib/auth/session-reauthentication';
 import {
   SESSION_AGE_OPTIONS,
   SESSION_AGE_RANGE_TEXT,

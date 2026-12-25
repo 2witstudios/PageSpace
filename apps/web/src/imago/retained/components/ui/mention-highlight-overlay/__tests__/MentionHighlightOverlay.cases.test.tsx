@@ -3,7 +3,7 @@ import '@/imago/retained/test/setup';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
-import { COMMAND_TOKEN_TYPE, type TrackedMention } from '@/imago/retained/lib/tokens/message-tokens';
+import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/lib/tokens/message-tokens';
 
 import { MentionHighlightOverlay } from '@/imago/retained/components/ui/mention-highlight-overlay/MentionHighlightOverlay';
 
@@ -42,7 +42,7 @@ describe('MentionHighlightOverlay', () => {
     });
 
     it('given a single page mention, should render formatted @label', () => {
-      const mentions: TrackedMention[] = [
+      const mentions: TrackedToken[] = [
         { start: 0, end: 8, label: 'My Page', id: 'abc123', type: 'page' },
       ];
       render(<MentionHighlightOverlay value="@My Page" mentions={mentions} />);
@@ -53,7 +53,7 @@ describe('MentionHighlightOverlay', () => {
     });
 
     it('given a single user mention, should render formatted @label', () => {
-      const mentions: TrackedMention[] = [
+      const mentions: TrackedToken[] = [
         { start: 0, end: 6, label: 'Alice', id: 'user1', type: 'user' },
       ];
       render(<MentionHighlightOverlay value="@Alice" mentions={mentions} />);
@@ -64,7 +64,7 @@ describe('MentionHighlightOverlay', () => {
     });
 
     it('given mixed content with multiple mention types, should render all segments correctly', () => {
-      const mentions: TrackedMention[] = [
+      const mentions: TrackedToken[] = [
         { start: 6, end: 10, label: 'Doc', id: 'id1', type: 'page' },
         { start: 15, end: 19, label: 'Bob', id: 'id2', type: 'user' },
       ];
@@ -84,7 +84,7 @@ describe('MentionHighlightOverlay', () => {
     });
 
     it('given multiple page mentions, should render each with correct label', () => {
-      const mentions: TrackedMention[] = [
+      const mentions: TrackedToken[] = [
         { start: 0, end: 6, label: 'First', id: 'id1', type: 'page' },
         { start: 12, end: 19, label: 'Second', id: 'id2', type: 'page' },
       ];

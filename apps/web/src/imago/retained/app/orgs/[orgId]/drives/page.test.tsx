@@ -17,7 +17,7 @@ vi.mock('@/lib/auth/auth-fetch', async (original) => ({
   fetchJSON,
   post,
 }));
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (select: (state: unknown) => unknown) => select({ connect: () => undefined, socket: null }),
 }));
 

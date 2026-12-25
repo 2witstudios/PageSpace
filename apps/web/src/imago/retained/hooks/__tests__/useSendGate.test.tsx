@@ -7,12 +7,12 @@ import type { ReactNode } from 'react';
 const api = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), put: vi.fn() }));
 const handlers = vi.hoisted(() => new Map<string, () => void>());
 vi.mock('@/lib/auth/auth-fetch', () => api);
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (select: (state: { socket: unknown }) => unknown) => select({
     socket: { on: (event: string, handler: () => void) => { handlers.set(event, handler); }, off: () => undefined },
   }),
 }));
-import { SPEND_PREFERENCES_EVENT, useConversationSpend } from '../useConversationSpend';
+import { SPEND_PREFERENCES_EVENT, useConversationSpend } from '@/hooks/useConversationSpend';
 import { useSendGate } from '../useSendGate';
 
 const paused = { kind: 'refuse', source: 'drive_wallet', reason: 'source_paused', options: [] };

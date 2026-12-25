@@ -15,7 +15,7 @@ const mockFetchWithAuth = vi.fn();
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args) }));
 
 import { createMockSocket } from '@/test/socket-mocks';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useEnvActivity, upsertActivity, envActivityKey } from '@/imago/retained/hooks/drive-envs/useEnvActivity';
 import type { DriveEnvActivityDTO } from '@pagespace/lib/drive-envs/env-contract';
 

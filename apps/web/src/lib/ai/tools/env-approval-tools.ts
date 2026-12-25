@@ -5,7 +5,7 @@ import { REQUEST_ENV_APPROVAL_TOOL_NAME, requestEnvApprovalInputSchema } from '@
 /**
  * The wire contract (tool name, schemas, scopes, bounds, the click response
  * and the route's messages) lives once in `@pagespace/lib/env-bridge/approval-wire`,
- * shared with Imago's retained card (LEN-40). This module adds only the
+ * shared with the approval card (LEN-40). This module adds only the
  * model-facing `tool()` binding.
  */
 export {

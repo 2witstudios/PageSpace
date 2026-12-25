@@ -14,7 +14,7 @@ vi.mock('@/imago/retained/hooks/conversationMessagesLoaders', () => ({
   loadOlderGlobalConversationMessages: vi.fn(async () => {}),
 }));
 vi.mock('@/imago/retained/hooks/useConversationSubscription', () => ({ useConversationSubscription: vi.fn() }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
 vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => '/drive-1/agents' }));
 
 import { useDesktopMcpStore } from '@/imago/lib/native/desktop/desktop-mcp';

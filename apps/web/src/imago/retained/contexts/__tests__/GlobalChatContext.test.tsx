@@ -72,7 +72,7 @@ const {
   };
 });
 
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: mockUseSocketStore,
 }));
 
@@ -80,7 +80,7 @@ vi.mock('@/imago/retained/hooks/useSocket', () => ({
   useSocket: () => mockSocket,
 }));
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => mockUseAuth(),
 }));
 

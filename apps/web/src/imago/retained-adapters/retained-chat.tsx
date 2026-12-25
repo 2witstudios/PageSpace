@@ -30,7 +30,7 @@ import { HomeLine } from '@/imago/retained/components/ai/chat/layouts/HomeLine';
 import { HomeSuggestions } from '@/components/ai/chat/layouts/HomeSuggestions';
 import { useHomeSignals } from '@/imago/retained/hooks/useHomeSignals';
 import { SpendStrip } from '@/imago/ui/chat/spend-strip/spend-strip';
-import { useDriveSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useDriveSpend } from '@/hooks/useConversationSpend';
 import { useSendGate } from '@/imago/retained/hooks/useSendGate';
 import { OnboardingGate } from '@/imago/retained/components/onboarding/OnboardingGate';
 import { ChatColumnProvider, composerFootClass, useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';

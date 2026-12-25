@@ -20,7 +20,7 @@ import { nextGrantOf } from '@/imago/lib/credits/next-grant';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useMyOrganizations } from '@/hooks/useMyOrganizations';
 import { useMyWallets, type MyWallets } from '@/imago/retained/hooks/useMyWallets';
-import { formatCreditCount } from '@/imago/retained/lib/subscription/credits';
+import { formatCreditCount } from '@/lib/subscription/credits';
 import { cn } from '@/lib/utils';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { WalletStatusBadge } from '@/components/wallets/drive-wallet/WalletStatusBadge';

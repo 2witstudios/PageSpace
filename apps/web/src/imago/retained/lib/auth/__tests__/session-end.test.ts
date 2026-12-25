@@ -10,7 +10,7 @@ vi.mock('next/navigation', async (original) => ({ ...(await original<object>()),
 import { useDriveStore } from '@/hooks/useDrive';
 import { useFavorites, useFavoritesSync } from '@/imago/retained/hooks/useFavorites';
 import { useTokenRefresh } from '@/hooks/useTokenRefresh';
-import { useTokenRefresh as useRetainedTokenRefresh } from '@/imago/retained/hooks/useTokenRefresh';
+import { useTokenRefresh as useRetainedTokenRefresh } from '@/hooks/useTokenRefresh';
 import { useSidebarAgentStore } from '@/imago/retained/hooks/page-agents/usePageAgentSidebarState';
 import { signOut } from '@/imago/lib/auth/sign-out';
 import { onPersonChange, onSessionEnd, runPersonChange, runSessionEnd } from '@/lib/auth/session-end';

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { SWRConfig } from 'swr';
 import { click, mount, press, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
 import { Sheet, SheetContent, SheetTitle } from '@/imago/retained/components/ui/sheet';

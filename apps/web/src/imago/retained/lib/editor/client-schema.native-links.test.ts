@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Editor } from '@tiptap/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clientExtensions } from './client-schema';
+import { clientExtensions } from '@/lib/editor/client-schema';
 
 type CapacitorWindow = Window & { Capacitor?: { isNativePlatform: () => boolean; getPlatform: () => string } };
 

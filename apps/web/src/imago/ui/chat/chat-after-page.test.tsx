@@ -17,7 +17,7 @@ vi.mock('@/imago/retained/lib/ai/shared/hooks/useChatSession', () => ({
   useChatSession: () => ({ sendMessage: async () => {}, status: 'ready', error: undefined, clearError: () => {}, regenerate: async () => {}, addToolResult: async () => ({ dispatched: true }) }),
 }));
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', name: 'Me' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', name: 'Me' } }) }));
 vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => '/', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => null }));
 

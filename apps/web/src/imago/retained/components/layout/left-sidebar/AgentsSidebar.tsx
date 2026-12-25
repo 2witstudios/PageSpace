@@ -32,7 +32,7 @@ import CreateDriveDialog from './CreateDriveDialog';
 import { SidebarLoading, SidebarNotice } from '@/components/layout/left-sidebar/sidebar-states';
 import { matchesKeyEvent, getEffectiveBinding } from '@/imago/retained/stores/useHotkeyStore';
 import { isEditingActive } from '@/stores/useEditingStore';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environment-access';
 import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { useDriveStore, type Drive } from '@/hooks/useDrive';

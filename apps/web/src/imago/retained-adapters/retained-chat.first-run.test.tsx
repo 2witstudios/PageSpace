@@ -17,7 +17,7 @@ import type { ChatInputProps } from '@/imago/retained/components/ai/chat/input/C
 import { ChatAttachmentsProvider } from './chat-attachments';
 
 const boundary = vi.hoisted(() => ({ session: null as SessionChatProps | null, chooseSource: undefined as ((walletId: string) => Promise<void>) | undefined }));
-vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: null }),
   useDriveSpend: () => ({ spend: { driveId: 'd1', options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'w-d1' } } }),
 }));

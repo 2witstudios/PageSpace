@@ -215,7 +215,7 @@ function spendResolved() {
 function spendFailed() {
   spendHook.current = { ...spendHook.current, spend: null, isPending: false, error: new Error('503') };
 }
-vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/hooks/useConversationSpend', () => ({
   useConversationSpend: (conversationId: string | null) => (conversationId ? spendHook.current : { ...spendHook.current, spend: null, isPending: false, error: null }),
 }));
 vi.mock('@/imago/retained-adapters/running-call', () => ({

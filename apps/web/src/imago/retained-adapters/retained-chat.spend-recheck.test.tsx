@@ -24,7 +24,7 @@ const socket = vi.hoisted(() => {
   };
 });
 vi.mock('@/lib/auth/auth-fetch', async importOriginal => ({ ...await importOriginal<object>(), fetchWithAuth }));
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (select: (state: { socket: unknown }) => unknown) => select({ socket }),
 }));
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));

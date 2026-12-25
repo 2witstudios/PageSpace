@@ -1,6 +1,6 @@
 'use client';
 
-import { dollarsFromCents } from '@/imago/retained/lib/subscription/credits';
+import { dollarsFromCents } from '@/lib/subscription/credits';
 
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';

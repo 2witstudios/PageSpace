@@ -8,7 +8,7 @@ import { useBillingVisibility, type BillingChannel } from '@/imago/retained/hook
 import { isNativeApp } from '@/lib/capacitor-bridge';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useMyOrganizations } from '@/hooks/useMyOrganizations';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { ListPane } from '../../frame/list-pane/list-pane';
 import { accountNav, activeNavHref, driveSettingsNav, externalLinkProps, type NavContext, type NavItem } from './settings-nav';

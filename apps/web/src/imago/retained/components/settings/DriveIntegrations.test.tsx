@@ -33,7 +33,7 @@ vi.mock('@/hooks/useIntegrations', () => ({
   useProviders: spies.useProviders,
   useConnectionGrantCount: spies.useConnectionGrantCount,
 }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'user' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'user' } }) }));
 vi.mock('@/imago/retained/components/integrations/ConnectIntegrationDialog', () => ({ ConnectIntegrationDialog: () => null }));
 vi.mock('@/components/integrations/DisconnectConfirmDialog', () => ({ DisconnectWithAgentCount: () => null }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ del: vi.fn() }));

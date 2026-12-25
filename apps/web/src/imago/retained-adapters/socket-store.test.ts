@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 const client = vi.hoisted(() => ({ socket: vi.fn() }));
 vi.mock('@/imago/realtime/realtime-client', () => ({ getBrowserRealtimeClient: () => client }));
 const connection = () => ({ connected: false, on: vi.fn(), off: vi.fn(), disconnect: vi.fn() });

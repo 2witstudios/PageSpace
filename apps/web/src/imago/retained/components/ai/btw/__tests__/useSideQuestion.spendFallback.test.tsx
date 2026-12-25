@@ -9,7 +9,7 @@ const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: fetchMock }));
 vi.mock('@/imago/retained/lib/ai/shared', () => ({ useStreamingRegistration: vi.fn() }));
 const spending = vi.hoisted(() => ({ choose: vi.fn(async () => {}), spend: null as unknown }));
-vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({ useConversationSpend: () => ({ ...spending, canChoose: true }) }));
+vi.mock('@/hooks/useConversationSpend', () => ({ useConversationSpend: () => ({ ...spending, canChoose: true }) }));
 vi.mock('@/imago/retained/hooks/useDriveWallet', () => ({ useDriveWallet: () => ({ wallet: null }) }));
 
 const answer = (headers: Record<string, string>) => {

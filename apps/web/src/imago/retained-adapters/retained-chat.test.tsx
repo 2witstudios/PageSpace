@@ -19,7 +19,7 @@ import type { ChatInputProps } from '@/imago/retained/components/ai/chat/input/C
 const boundary = vi.hoisted(() => ({ canEdit: true, session: null as SessionChatProps | null }));
 // JOURNEYS-2's first-send readiness reads the drive preview; the suites here test creation
 // mechanics, so hand them a resolved preview (the normal state).
-vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: null, isPending: false, error: null, isLoading: false, choose: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined) }),
   useDriveSpend: () => ({ spend: { driveId: 'drive-1', options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'w-1' } }, isPending: false, error: null, isLoading: false, refresh: vi.fn(async () => undefined) }),
 }));

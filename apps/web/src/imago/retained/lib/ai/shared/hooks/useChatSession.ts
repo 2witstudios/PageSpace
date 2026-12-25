@@ -78,7 +78,7 @@ import type { UIMessage } from 'ai';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
 import { toErrorCause } from '@/lib/ai/shared/toErrorCause';
-import { askUserAnswersComplete } from '@/imago/retained/lib/ai/shared/ask-user-client';
+import { askUserAnswersComplete } from '@/lib/ai/shared/ask-user-client';
 import { readLegacyStreamStart } from '@/lib/ai/core/legacy-stream-start';
 import { readInlineReply } from '@/lib/ai/core/inline-reply';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
@@ -90,7 +90,7 @@ import {
   readAdmissionEnvelope,
 } from '@/lib/ai/core/detached-stream-mode';
 import { openStreamSession } from '@/lib/ai/streams/streamSessionRegistry';
-import { isPausingToolPartType } from '@/imago/retained/lib/ai/tools/pausing-tools';
+import { isPausingToolPartType } from '@/lib/ai/tools/pausing-tools';
 import {
   regenerateTurnRequest,
   toolAnswerTurnRequest,

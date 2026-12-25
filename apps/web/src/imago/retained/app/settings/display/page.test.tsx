@@ -6,7 +6,7 @@ import { useDisplayPreferences } from '@/hooks/useDisplayPreferences';
 import { useThemePreference } from '@/imago/lib/theme/theme-provider';
 import type { ThemePreference } from '@/imago/lib/theme/theme-preference';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'u1' }, isLoading: false }),
 }));
 

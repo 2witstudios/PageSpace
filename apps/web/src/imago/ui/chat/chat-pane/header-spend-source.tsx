@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { spendChipModel } from '@pagespace/lib/billing/spend-surface';
-import { useConversationSpend, useDriveSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useConversationSpend, useDriveSpend } from '@/hooks/useConversationSpend';
 import { SpendSourcePopover } from '@/imago/retained/components/wallets/SpendSourcePopover';
 import { useSpendContextStore, type SpendContext } from '@/stores/useSpendContextStore';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';

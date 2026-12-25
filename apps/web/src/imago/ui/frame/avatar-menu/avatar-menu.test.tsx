@@ -36,7 +36,7 @@ const live = vi.hoisted(() => {
     emit: (event: string, payload: unknown) => handlers.get(event)?.forEach((handler) => handler(payload)),
   };
 });
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (select: (store: typeof live.store) => unknown) => select(live.store),
 }));
 

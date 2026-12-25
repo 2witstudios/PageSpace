@@ -8,7 +8,7 @@ import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 
 const pushMock = vi.fn();
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'u1' }, isLoading: false }),
 }));
 

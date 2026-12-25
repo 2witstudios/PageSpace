@@ -25,7 +25,7 @@ import {
   validateTopupCredits,
   CREDIT_TOPUP_MIN_CREDITS,
   CREDIT_TOPUP_MAX_CREDITS,
-} from '@/imago/retained/lib/subscription/credits';
+} from '@/lib/subscription/credits';
 
 const TOPUP_MIN_CENTS = centsFromCredits(CREDIT_TOPUP_MIN_CREDITS);
 const TOPUP_MAX_CENTS = centsFromCredits(CREDIT_TOPUP_MAX_CREDITS);

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { PausingToolName } from '@/imago/retained/lib/ai/tools/pausing-tools';
+import type { PausingToolName } from '@/lib/ai/tools/pausing-tools';
 
 export interface AskUserAnswerContextValue {
   /** The conversation this surface shows; absent where nothing can be answered. */

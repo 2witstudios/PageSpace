@@ -65,7 +65,7 @@ vi.mock('@/imago/retained-adapters/navigation', async (original) => ({
   useParams: () => ({ driveId: 'd1' }), useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => '/', useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/imago/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: null, isAuthenticated: false }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null, isAuthenticated: false }) }));
 vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
 vi.mock('@/imago/retained/components/editors/Toolbar', () => ({ default: () => null }));
 vi.mock('@/imago/retained/components/layout/middle-content/content-header/EditableTitle', () => ({ EditableTitle: () => <h1>Notes</h1> }));

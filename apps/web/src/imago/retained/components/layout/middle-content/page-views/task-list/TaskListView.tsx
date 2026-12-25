@@ -16,7 +16,7 @@ import useSWRInfinite from 'swr/infinite';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useSWRConfig } from 'swr';
 import { formatDistanceToNow } from 'date-fns';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { usePermissions, canManageDrive } from '@/imago/retained/hooks/usePermissions';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useEditingStore } from '@/stores/useEditingStore';
@@ -29,7 +29,7 @@ import type { TaskListPageFilter } from '@/imago/retained/stores/useLayoutStore'
 import { TreePage } from '@/hooks/usePageTree';
 import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
 import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import type { TaskEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import {
   Table,

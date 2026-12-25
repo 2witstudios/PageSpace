@@ -34,7 +34,7 @@ vi.mock('@/lib/analytics', () => ({
   getDeviceName: () => 'Pixel 8',
 }));
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ isAuthenticated: true, user: { id: 'user-1' } }),
 }));
 

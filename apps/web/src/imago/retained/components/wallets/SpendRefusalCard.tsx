@@ -8,7 +8,7 @@ import type { SurfaceChoice } from '@pagespace/lib/billing/spend-surface';
 import { Button } from '@/components/ui/button';
 import type { AISpendRefusal } from '@/lib/ai/shared/aiErrorCause';
 import { orgErrorMessage } from '@/lib/orgs/org-error-copy';
-import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useConversationSpend } from '@/hooks/useConversationSpend';
 import { useDriveWallet } from '@/imago/retained/hooks/useDriveWallet';
 import { useSpendSurface } from '@/components/wallets/SpendSurface';
 

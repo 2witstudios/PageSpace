@@ -8,11 +8,10 @@ import { APPROVAL_SCOPES } from './approval-scopes';
  * agree on: the tool's name, its input and output schemas, the scopes, the
  * output bounds, the click response and the route's messages.
  *
- * Written once, here, because two UIs carry the card: classic
- * and Imago's retained copy (`apps/web/src/imago/retained`). Each one's
- * `lib/ai/tools/env-approval-tools.ts` re-exports this module, so a
- * schema change lands in both by construction. The model-facing `tool()`
- * binding stays in `apps/web/src/lib`, the only place that runs a model.
+ * Written once, here, because the card runs in the browser and the rest on
+ * the server: both import this module, so a schema change lands in both by
+ * construction. The model-facing `tool()` binding is in
+ * `apps/web/src/lib/ai/tools/env-approval-tools.ts`, which re-exports it.
  *
  * Pure data: no UI, no fetch, no app import.
  */

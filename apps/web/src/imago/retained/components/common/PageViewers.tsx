@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { usePresenceStore } from '@/imago/retained/stores/usePresenceStore';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import {

@@ -34,8 +34,8 @@ vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
   useSearchParams: () => new URLSearchParams(state.query),
 }));
 
-vi.mock('@/imago/retained/lib/orgs/payment-routes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/imago/retained/lib/orgs/payment-routes')>()),
+vi.mock('@/lib/orgs/payment-routes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgs/payment-routes')>()),
   documentAllowsPaymentElement: () => state.paymentDocument,
 }));
 

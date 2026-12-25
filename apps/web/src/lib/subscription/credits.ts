@@ -29,6 +29,13 @@ export {
 } from '@pagespace/lib/billing/credit-copy';
 
 /**
+ * The account screens' name for the one credit formatter (MON-5): whole credits with
+ * thousands separators ("1,000", "612"); fractions round to the nearest credit.
+ * The account screens show balances as whole numbers, never "$", never decimals.
+ */
+export { formatCreditCount as formatWholeCredits } from '@pagespace/lib/billing/money-model';
+
+/**
  * Credit-balance explanations for the Usage card and the header tooltip.
  *
  * `canPurchase` is true wherever a store may sell (Stripe on the web, In-App

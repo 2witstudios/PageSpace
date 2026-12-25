@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import type { OrgChangedPayload, WalletChangedPayload } from '@pagespace/lib/realtime/org-wallet-events';
 import { orgRoleAtLeast } from '@pagespace/lib/organizations/org-roles';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useEditingStore } from '@/stores/useEditingStore';
 import {
   orgFetcher,

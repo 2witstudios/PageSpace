@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback, Fragment } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';

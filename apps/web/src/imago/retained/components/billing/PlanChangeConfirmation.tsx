@@ -1,6 +1,6 @@
 'use client';
 
-import { dollarsFromCents } from '@/imago/retained/lib/subscription/credits';
+import { dollarsFromCents } from '@/lib/subscription/credits';
 
 import { useState, useEffect, useCallback } from 'react';
 import {
@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Loader2, AlertCircle, ArrowUp, ArrowDown } from 'lucide-react';
 import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
-import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
+import type { PlanDefinition } from '@/lib/subscription/plans';
 import { PromoCodeInput, type AppliedPromo } from '@/components/billing/PromoCodeInput';
 
 interface PlanChangeConfirmationProps {

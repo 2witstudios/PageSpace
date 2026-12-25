@@ -16,9 +16,9 @@ import { ApplePlanPanel } from '@/imago/retained/components/billing/ApplePlanPan
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { PromoCodeInput, type AppliedPromo } from '@/components/billing/PromoCodeInput';
 import Link from '@/imago/retained-adapters/link';
-import { documentAllowsPaymentElement, paymentRouteFor } from '@/imago/retained/lib/orgs/payment-routes';
+import { documentAllowsPaymentElement, paymentRouteFor } from '@/lib/orgs/payment-routes';
 import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
-import { getPlan, getTierFromPriceId, withCreditOverrides, type SubscriptionTier, type PlanDefinition } from '@/imago/retained/lib/subscription/plans';
+import { getPlan, getTierFromPriceId, withCreditOverrides, type SubscriptionTier, type PlanDefinition } from '@/lib/subscription/plans';
 import {
   APPLE_BILLING_CHANGED_EVENT,
   MANAGED_IN_APP_STORE_DETAIL,
@@ -34,7 +34,7 @@ import {
   creditPackPriceCents,
   includedCreditsPhraseForCents,
   topUpRatePhrase,
-} from '@/imago/retained/lib/subscription/credits';
+} from '@/lib/subscription/credits';
 import {
   SettingsGroup,
   SettingsRow,

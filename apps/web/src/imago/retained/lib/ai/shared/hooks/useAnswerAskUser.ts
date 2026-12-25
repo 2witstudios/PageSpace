@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
-import type { PausingToolName } from '@/imago/retained/lib/ai/tools/pausing-tools';
+import type { PausingToolName } from '@/lib/ai/tools/pausing-tools';
 import { selectAnswerableAskUserToolCallIds } from '@/imago/retained/lib/ai/streams/selectAnswerableAskUserToolCallIds';
 import type { RenderedMessage } from '@/imago/retained/lib/ai/streams/selectRenderedMessages';
 import { useAskUserAnsweringStore } from '@/stores/useAskUserAnsweringStore';

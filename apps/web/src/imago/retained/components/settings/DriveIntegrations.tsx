@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { AlertCircle, Plug2, Plus } from 'lucide-react';
 import { SettingsSection, SettingsGroup } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { toast } from 'sonner';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useDriveConnections, useProviders, useConnectionGrantCount } from '@/hooks/useIntegrations';
 import { IntegrationStatusBadge } from '@/components/integrations/IntegrationStatusBadge';
 import { ConnectIntegrationDialog } from '@/imago/retained/components/integrations/ConnectIntegrationDialog';

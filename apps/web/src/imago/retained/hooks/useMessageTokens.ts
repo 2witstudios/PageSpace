@@ -5,7 +5,7 @@ import {
   updateTokenPositions,
   validTokensForText,
   type TrackedToken,
-} from '@/imago/retained/lib/tokens/message-tokens';
+} from '@/lib/tokens/message-tokens';
 
 // Stable identity for the no-token case — the common path for most messages.
 // Keeping the same array across keystrokes prevents dependency churn in the

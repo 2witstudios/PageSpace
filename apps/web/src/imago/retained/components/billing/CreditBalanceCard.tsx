@@ -6,7 +6,7 @@ import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { BuyCreditsButton } from '@/imago/retained/components/billing/BuyCreditsButton';
 import { UpgradeTierButton } from '@/imago/retained/components/billing/UpgradeTierButton';
-import { creditBalanceCopy, formatWholeCredits } from '@/imago/retained/lib/subscription/credits';
+import { creditBalanceCopy, formatWholeCredits } from '@/lib/subscription/credits';
 import { nextGrantOf } from '@/imago/lib/credits/next-grant';
 
 /**

@@ -5,8 +5,8 @@ import useSWR from 'swr';
 import { Progress } from '@/imago/retained/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
-import { formatWholeCredits } from '@/imago/retained/lib/subscription/credits';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { formatWholeCredits } from '@/lib/subscription/credits';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 
 interface FeatureRow {

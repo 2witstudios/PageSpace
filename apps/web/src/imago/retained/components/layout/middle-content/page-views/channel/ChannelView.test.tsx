@@ -13,13 +13,13 @@ const fixtures = vi.hoisted(() => ({
   inputProps: null as Record<string, unknown> | null,
 }));
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', name: 'Jono' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', name: 'Jono' } }) }));
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canEdit: true, canView: true } }),
   getPermissionErrorMessage: () => 'You cannot send here',
 }));
 vi.mock('@/hooks/useMobile', () => ({ useMobile: () => false }));
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (selector: (state: unknown) => unknown) =>
     selector({ socket: null, connectionStatus: 'disconnected', connect: () => {} }),
 }));

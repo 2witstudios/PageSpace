@@ -8,7 +8,7 @@ import { ApiError } from '@/imago/api/errors';
 import { fakeWeb } from '@/imago/ui/test-support/fake-web';
 import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (select: (store: { socket: null; connect: () => Promise<void> }) => unknown) => select({ socket: null, connect: async () => {} }),
 }));
 

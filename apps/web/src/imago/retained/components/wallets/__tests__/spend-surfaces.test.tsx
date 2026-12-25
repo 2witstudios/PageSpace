@@ -3,7 +3,7 @@ import '@/imago/retained/test/setup';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { SurfaceChoice, SurfaceDecision } from '@pagespace/lib/billing/spend-surface';
-import type { ConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import type { ConversationSpend } from '@/hooks/useConversationSpend';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
@@ -15,8 +15,8 @@ const spendState = vi.hoisted(() => ({
   refresh: vi.fn(async () => undefined),
   choose: vi.fn(async () => undefined),
 }));
-vi.mock('@/imago/retained/hooks/useConversationSpend', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/imago/retained/hooks/useConversationSpend')>();
+vi.mock('@/hooks/useConversationSpend', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/useConversationSpend')>();
   return {
     ...actual,
     useConversationSpend: () => ({ spend: spendState.spend, canChoose: spendState.spend?.canChoose !== false, isPending: spendState.isPending, error: spendState.error, isLoading: false, refresh: spendState.refresh, choose: spendState.choose }),

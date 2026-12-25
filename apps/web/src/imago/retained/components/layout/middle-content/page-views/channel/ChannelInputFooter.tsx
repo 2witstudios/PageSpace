@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { EmojiPicker } from '@/imago/retained/components/ui/emoji-picker';
-import { MentionPicker } from '@/imago/retained/components/mentions/MentionPicker';
+import { MentionPicker } from '@/components/mentions/MentionPicker';
 import type { MentionSuggestion, MentionType } from '@/types/mentions';
 
 export interface ChannelInputFooterProps {

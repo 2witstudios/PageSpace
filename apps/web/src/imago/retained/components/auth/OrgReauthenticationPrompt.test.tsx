@@ -18,7 +18,7 @@ vi.mock('swr', async (importOriginal) => ({
   useSWRConfig: () => ({ mutate: mocks.mutate }),
 }));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
-vi.mock('@/imago/retained/lib/auth/session-reauthentication', () => ({
+vi.mock('@/lib/auth/session-reauthentication', () => ({
   reauthenticateCurrentSession: mocks.reauth,
 }));
 vi.mock('@/hooks/useDrive', () => ({

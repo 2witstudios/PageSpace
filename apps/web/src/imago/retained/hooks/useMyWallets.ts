@@ -4,8 +4,8 @@ import { useEffect } from 'react';
 import useSWR from 'swr';
 import type { MyWallets } from '@pagespace/lib/services/drive-wallet-service';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
-import { SPEND_PREFERENCES_EVENT, WALLET_CHANGED_EVENT } from './useConversationSpend';
+import { useSocketStore } from '@/stores/useSocketStore';
+import { SPEND_PREFERENCES_EVENT, WALLET_CHANGED_EVENT } from '@/hooks/useConversationSpend';
 
 export type { MyWallets };
 

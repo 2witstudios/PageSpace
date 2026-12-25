@@ -39,7 +39,7 @@ import {
   useAnswerAskUser,
   buildGlobalChatRequestBody,
 } from '@/imago/retained/lib/ai/shared';
-import { buildContextRef, type ContextRef } from '@/imago/retained/lib/ai/shared/buildContextRef';
+import { buildContextRef, type ContextRef } from '@/imago/retained-adapters/build-context-ref';
 import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
 import { rollbackOptimisticSendOnFailure } from '@/imago/retained/lib/ai/streams/rollbackOptimisticSendOnFailure';
 import { restoreDraftOnBodyTooLarge } from '@/lib/ai/shared/restoreDraftOnBodyTooLarge';
@@ -56,7 +56,7 @@ import {
 } from '@/imago/retained/hooks/useRenderedMessages';
 import { useActiveStream, useConversationActiveStream } from '@/hooks/useActiveStream';
 import { useStopStream } from '@/imago/retained/hooks/useStopStream';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useDesktopMcp } from '@/imago/lib/native/desktop/desktop-mcp';
 import { useChatTurn } from '@/imago/ui/chat/chat-after-page';
 import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';

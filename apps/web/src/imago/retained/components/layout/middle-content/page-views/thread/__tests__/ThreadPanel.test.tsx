@@ -124,7 +124,7 @@ const mockSocket = {
   }),
 };
 
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (selector: (s: { socket: typeof mockSocket; connectionStatus: string }) => unknown) =>
     selector({ socket: mockSocket, connectionStatus: 'connected' }),
 }));

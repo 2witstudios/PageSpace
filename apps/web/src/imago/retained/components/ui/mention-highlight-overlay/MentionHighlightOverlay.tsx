@@ -2,14 +2,14 @@
 
 import React, { forwardRef } from 'react';
 import { cn } from '@/lib/utils';
-import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/imago/retained/lib/tokens/message-tokens';
+import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/lib/tokens/message-tokens';
 
 interface MentionHighlightOverlayProps {
   /** Display text (same as textarea value — no markdown IDs) */
   value: string;
   /**
    * Tracked token positions within the display text. Accepts plain mentions
-   * (TrackedMention is assignable) and command chips alike; command tokens
+   *  and command chips alike; command tokens
    * render as primary-tinted rounded chips, mentions as underlined spans.
    */
   mentions: TrackedToken[];

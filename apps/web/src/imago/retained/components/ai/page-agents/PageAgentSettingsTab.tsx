@@ -18,7 +18,7 @@ import { ProviderModelControls } from '../chat/input/ProviderModelControls';
 import { getRoleColorClasses } from '@/lib/utils';
 import { AgentDrivesCard } from '@/components/ai/page-agents/AgentDrivesCard';
 import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
-import { SANDBOX_TOOL_NAMES } from '@/imago/retained/lib/ai/core/tool-filtering';
+import { SANDBOX_TOOL_NAMES } from '@/imago/retained-adapters/sandbox-tool-names';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
 import { useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';

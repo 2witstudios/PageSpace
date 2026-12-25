@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { useAuth } from './useAuth';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useAuth } from '@/hooks/useAuth';
+import { useSocketStore } from '@/stores/useSocketStore';
 
 export function useSocket() {
   const { isAuthenticated, user } = useAuth();

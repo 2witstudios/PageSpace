@@ -8,8 +8,8 @@ vi.mock('@/imago/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedT
 vi.mock('@/imago/retained/components/billing/StripeProvider', () => ({ StripeProvider: () => null }));
 vi.mock('@/imago/retained/components/shared/FeedbackDialog', () => ({ FeedbackDialog: () => null }));
 vi.mock('./OrgPaymentForm', () => ({ OrgPaymentForm: () => null }));
-vi.mock('@/imago/retained/lib/orgs/payment-routes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/imago/retained/lib/orgs/payment-routes')>()),
+vi.mock('@/lib/orgs/payment-routes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgs/payment-routes')>()),
   documentAllowsPaymentElement: () => true,
 }));
 vi.mock('@/lib/orgs/org-api', async (importOriginal) => ({

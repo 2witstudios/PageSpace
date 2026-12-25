@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import type { CommandPickerPanelProps } from '@/imago/retained/components/commands/CommandPicker';
 
-vi.mock('./MentionPicker', () => ({
+vi.mock('@/components/mentions/MentionPicker', () => ({
   TAB_TYPES: { all: ['page'], people: [], pages: ['page'], groups: [] },
   MentionPickerPanel: () => <div data-testid="mention-panel" />,
 }));

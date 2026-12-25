@@ -78,7 +78,7 @@ vi.mock('@/hooks/useActiveStream', () => ({
   getActiveStreamById: () => undefined,
 }));
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User', email: 'test@example.com' } }),
 }));
 

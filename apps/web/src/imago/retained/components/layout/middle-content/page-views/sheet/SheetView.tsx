@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import DocumentConflictGate from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentConflictGate';
 import { TreePage, usePageTree } from '@/hooks/usePageTree';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { PullToRefresh } from '@/components/ui/pull-to-refresh';
 import {

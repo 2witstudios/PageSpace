@@ -24,7 +24,7 @@ vi.mock('@/imago/retained-adapters/navigation', async (original) => ({ ...(await
 vi.mock('@/imago/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
 vi.mock('swr', async (importOriginal) => ({ ...(await importOriginal<typeof import('swr')>()), useSWRConfig: () => ({ mutate: vi.fn() }) }));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError, info: mocks.toastInfo } }));
-vi.mock('@/imago/retained/lib/auth/session-reauthentication', () => ({ reauthenticateCurrentSession: mocks.reauth }));
+vi.mock('@/lib/auth/session-reauthentication', () => ({ reauthenticateCurrentSession: mocks.reauth }));
 vi.mock('@/imago/retained/hooks/useOrgs', () => ({
   useOrg: () => ({ org: { organization: { id: 'org_nw', name: 'Northwind Labs', slug: 'n', avatarUrl: null, ownerId: 'u', createdAt: '' }, viewer: { userId: 'u', role: mocks.role } }, isLoading: false, mutate: vi.fn() }),
   useOrgRealtime: vi.fn(),

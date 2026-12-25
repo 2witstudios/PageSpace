@@ -16,7 +16,7 @@ vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
   useParams: () => ({ driveId: 'd1' }),
   useRouter: () => ({ push: vi.fn() }),
 }));
-vi.mock('@/imago/retained/stores/useSocketStore', () => {
+vi.mock('@/stores/useSocketStore', () => {
   const socket = {
     on: (event: string, handler: (payload: unknown) => void) => fake.handlers.set(event, handler),
     off: (event: string) => fake.handlers.delete(event),

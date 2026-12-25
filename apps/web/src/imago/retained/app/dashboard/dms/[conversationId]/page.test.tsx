@@ -19,7 +19,7 @@ const mockUser = {
   email: 'me@x.test',
   image: '/api/avatar/user-me/avatar.png?t=1',
 };
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 

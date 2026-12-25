@@ -19,11 +19,11 @@ import {
   WORKER_DISPATCH_TOOL_NAMES,
   SANDBOX_COMPUTE_TOOL_NAMES,
   SANDBOX_TOOL_NAMES,
-  SESSION_FAMILY_TOOL_NAMES,
   filterToolsForAgentAccounts,
   filterToolsForLoginAccounts,
   WRITE_TOOLS,
 } from '../tool-filtering';
+import { SESSION_FAMILY_TOOL_NAMES } from '../session-family-tool-names';
 import { SANDBOX_CORE_TOOL_NAMES, createSandboxTools } from '../../tools/sandbox-tools';
 import { SANDBOX_GIT_TOOL_NAMES } from '../../tools/sandbox-git-tools';
 import { createBrowserTools } from '../../tools/browser-tools';

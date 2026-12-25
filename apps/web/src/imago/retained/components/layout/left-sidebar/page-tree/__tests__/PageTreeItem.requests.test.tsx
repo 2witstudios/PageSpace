@@ -12,7 +12,7 @@ vi.mock('@/lib/auth/auth-fetch', async (original) => ({
   ...(await original<typeof import('@/lib/auth/auth-fetch')>()),
   fetchWithAuth: async (url: string) => { asked.urls.push(url); return Response.json({}); },
 }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' }, isAuthenticated: true }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' }, isAuthenticated: true }) }));
 vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   useParams: () => ({ driveId: 'drive-1' }),

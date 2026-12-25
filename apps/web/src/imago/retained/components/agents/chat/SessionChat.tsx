@@ -44,7 +44,7 @@ import { useImageAttachments } from '@/lib/ai/shared/hooks/useImageAttachments';
 import { useDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
 import { useSideQuestion, parseSideQuestionInput } from '@/imago/retained/components/ai/btw/useSideQuestion';
-import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useConversationSpend } from '@/hooks/useConversationSpend';
 import { useSendGate } from '@/imago/retained/hooks/useSendGate';
 import { SideQuestionCard } from '@/imago/retained/components/ai/btw/SideQuestionCard';
 import type { AgentInfo } from '@/types/agent';

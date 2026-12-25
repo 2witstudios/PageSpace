@@ -10,6 +10,7 @@ import { Highlight } from '@tiptap/extension-highlight';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { Collaboration } from '@tiptap/extension-collaboration';
 import { CollaborationCaret } from '@tiptap/extension-collaboration-caret';
+import { isNativeApp } from '@/lib/capacitor-bridge';
 import { PageMention } from '@/lib/editor/tiptap-mention-config';
 import { PaginationPlus } from '@/lib/editor/pagination';
 import { CodeBlockShiki } from '@/lib/editor/code-block';
@@ -66,6 +67,9 @@ export function clientExtensions({ readOnly, isPaginated, collab }: ClientExtens
   return [
     StarterKit.configure({
       ...STARTER_KIT_SCHEMA_OPTIONS,
+      // In the native app TipTap's window.open goes to Safari, PageSpace's own pages included. The
+      // tap is left to useNativeLinks, which keeps our pages in the app.
+      ...(isNativeApp() ? { link: { ...STARTER_KIT_SCHEMA_OPTIONS.link, openOnClick: false } } : {}),
       // Native history fights Yjs's own undo stack, so it's disabled ONLY
       // when collab is mounted: Cmd-Z would otherwise revert other people's
       // edits, not just yours. Every non-collaborative RichEditor (documents
@@ -76,7 +80,7 @@ export function clientExtensions({ readOnly, isPaginated, collab }: ClientExtens
     }),
     CodeBlockShiki,
     Markdown,
-    ...(readOnly ? [] : [Placeholder.configure({ placeholder: 'Start writing...' })]),
+    ...(readOnly ? [] : [Placeholder.configure({ placeholder: 'Type / for blocks, @ to mention a page' })]),
     TextStyleKit,
     TableKit,
     TaskList,

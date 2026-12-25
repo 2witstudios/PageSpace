@@ -33,7 +33,7 @@ import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
 import { SpendRefusalCard } from '@/imago/retained/components/wallets/SpendRefusalCard';
 import { ComposerSpendStrip } from '@/imago/retained/components/wallets/ComposerSpendStrip';
 import { SpendFallbackNotice } from '@/imago/retained/components/messages/SpendFallbackNotice';
-import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useConversationSpend } from '@/hooks/useConversationSpend';
 import { useSpendContextStore } from '@/stores/useSpendContextStore';
 import { renderHook } from '@testing-library/react';
 

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, memo, useMemo, Fragment } from 'react';
 import { toast } from 'sonner';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { usePermissions, getPermissionErrorMessage } from '@/imago/retained/hooks/usePermissions';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { MessageWithUser } from '@/hooks/usePageTree';
@@ -35,7 +35,7 @@ import { normalizeCommandExecutionList } from '@/imago/retained/lib/commands/exe
 import type { QuotedMessageSnapshot } from '@pagespace/lib/services/quote-enrichment';
 import { buildThreadPreview } from '@pagespace/lib/services/preview';
 import { post, del, patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { refetchNotificationsIfMarkedRead } from '@/imago/retained/stores/useNotificationStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
 import { keepThreadOnEditEscape, ThreadPanel } from '@/imago/retained/components/layout/middle-content/page-views/thread/ThreadPanel';

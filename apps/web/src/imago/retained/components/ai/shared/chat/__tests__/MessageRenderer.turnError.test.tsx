@@ -8,7 +8,7 @@ import { CompactMessageRenderer } from '../CompactMessageRenderer';
 import type { ConversationMessage } from '../message-types';
 import { ContinueTurnProvider } from '@/imago/retained/components/messages/ContinueTurnContext';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }),
 }));
 
