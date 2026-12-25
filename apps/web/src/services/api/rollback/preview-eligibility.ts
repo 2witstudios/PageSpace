@@ -134,6 +134,18 @@ export function evaluateCreateNoOp(params: {
 
 export const ROLE_CHANGE_AS_DRIVE_MESSAGE = 'This change was made to a role, not to the drive, and was recorded without the details needed to undo it. Change the role in the drive settings instead.';
 
-/** The AI's role tools record a role change as a change of its drive, told apart only by the title they give it. Undoing it as one would change the drive. */
-export const isRoleChangeRecordedAsDrive = (activity: { resourceType: string; isAiGenerated: boolean; resourceTitle: string | null }): boolean =>
-  activity.resourceType === 'drive' && activity.isAiGenerated && / — role ".*"$/s.test(activity.resourceTitle ?? '');
+/** A drive's creation is logged right after it is made. */
+const CREATION_LOGGED_WITHIN_MS = 60_000;
+
+/**
+ * The AI's role tools record a role change as a change of its drive. Undoing it as one would change the drive. Told apart
+ * by the title they give it; as a title can be removed later, also by a creation logged long after the drive was made.
+ */
+export const isRoleChangeRecordedAsDrive = (
+  activity: { resourceType: string; operation: string; isAiGenerated: boolean; resourceTitle: string | null; timestamp: Date },
+  drive: { createdAt: Date },
+): boolean =>
+  activity.resourceType === 'drive' && (
+    (activity.isAiGenerated && / — role ".*"$/s.test(activity.resourceTitle ?? ''))
+    || (activity.operation === 'create' && activity.timestamp.getTime() - drive.createdAt.getTime() > CREATION_LOGGED_WITHIN_MS)
+  );
