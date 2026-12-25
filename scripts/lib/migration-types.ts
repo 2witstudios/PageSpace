@@ -100,6 +100,8 @@ export const TABLE_IMPORT_ORDER = [
   // `ownerId` onto `users` is already satisfied above.
   'organizations',
   'drives',
+  // Where a person turned Imago off stays off; FKs `users` and `drives`.
+  'imago_drive_access',
   'drive_roles',
   'drive_members',
   'pages',

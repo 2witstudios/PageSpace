@@ -225,6 +225,19 @@ export function buildInsert(
 }
 
 /**
+ * The records of moved chats, each inserted only when its chat is on a page in the target. A chat already there keeps
+ * its own row (`ON CONFLICT DO NOTHING`), so a later bundle can name as moved a chat that is not, and a row means the
+ * chat IS moved. One statement per row: only a plain SELECT list takes each column's type from the table.
+ */
+export function buildConversationMovesInsert(columns: readonly string[], rows: Record<string, unknown>[]): string {
+  return rows.map((row) =>
+    `INSERT INTO "conversation_moves" (${columns.map((c) => `"${c}"`).join(', ')})`
+    + ` SELECT ${columns.map((c) => escapeSqlValue(row[c])).join(', ')}`
+    + ` WHERE EXISTS (SELECT 1 FROM conversations WHERE id = ${escapeSqlValue(row.conversationId)} AND type = 'page')`
+    + ' ON CONFLICT DO NOTHING;\n').join('');
+}
+
+/**
  * Build `UPDATE ... SET <cols> WHERE "id" = ...` statements for columns that
  * are carried but cannot ride in their own table's INSERT because they
  * reference a table inserted LATER (a forward FK — `drives.homePageId` and

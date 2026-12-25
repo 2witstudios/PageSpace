@@ -42,6 +42,7 @@ import {
 import {
   favoriteSelectionWhere,
   homeImagoPagesQuery,
+  imagoDriveAccessSelectionWhere,
   imagoPointerSelectionWhere,
   pageSelectionWhere,
 } from './lib/imago-page-selection';
@@ -303,6 +304,11 @@ export async function validateData(
   const convoIds = (convoRows.rows as Record<string, unknown>[]).map((r) => r.id as string);
   const convoIn = toSqlInList(convoIds);
 
+  // The import records a move only for a chat that is on a page in the target (`buildConversationMovesInsert`).
+  const movableConvoIds = (await targetDb.execute(
+    sql.raw(`SELECT id FROM conversations WHERE id IN (${convoIn}) AND type = 'page'`),
+  )).rows.map((r) => (r as { id: string }).id);
+
   // The export's `allExportedUserIdSet` — the requested users PLUS everyone
   // DISCOVERED alongside them. Validating on the requested set alone left a
   // discovered user's workspace, and its shells' `coldTail` terminal
@@ -393,6 +399,9 @@ export async function validateData(
     users: sql.raw(`SELECT id FROM users WHERE id IN (${exportedUserIn})`),
     user_profiles: sql.raw(`SELECT "userId" AS id FROM user_profiles WHERE "userId" IN (${userIn})`),
     drives: sql.raw(`SELECT id FROM drives WHERE id IN (${carriedDriveIn})`),
+    imago_drive_access: sql.raw(
+      `SELECT "userId" || ':' || "driveId" AS id FROM imago_drive_access WHERE ${imagoDriveAccessSelectionWhere(userIn, carriedDriveIn)}`,
+    ),
     drive_roles: sql.raw(`SELECT id FROM drive_roles WHERE "driveId" IN (${driveIn})`),
     drive_members: sql.raw(`SELECT id FROM drive_members WHERE "driveId" IN (${driveIn}) AND "userId" IN (${userIn})`),
     pages: sql.raw(`SELECT id FROM pages WHERE ${pageSelectionWhere(driveIn, toSqlInList(homeImagoPages.map((p) => p.id)))}`),
@@ -441,7 +450,7 @@ export async function validateData(
       `SELECT id FROM conversations WHERE ${conversationSelectionWhere(userIn, pageIn)}`,
     ),
     conversation_moves: sql.raw(
-      `SELECT "conversationId" AS id FROM conversation_moves WHERE "conversationId" IN (${convoIn})`,
+      `SELECT "conversationId" AS id FROM conversation_moves WHERE "conversationId" IN (${toSqlInList(movableConvoIds)})`,
     ),
     messages: sql.raw(
       `SELECT id FROM messages WHERE "conversationId" IN (${convoIn})`

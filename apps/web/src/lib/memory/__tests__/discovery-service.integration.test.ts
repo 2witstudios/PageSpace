@@ -204,11 +204,18 @@ describe('runDiscoveryPasses (integration)', () => {
     await db.insert(conversationMoves).values({
       conversationId: moved, userId, targetPageId: imagoPageId, previousIsShared: false, runId: 'run', movedAt: hoursAgo(3),
     });
+    const [{ movedAt }] = await db.select().from(conversationMoves).where(eq(conversationMoves.conversationId, moved));
+    await db.insert(messages).values([
+      { id: createId(), conversationId: moved, userId, role: 'user', content: 'asked-just-before', createdAt: new Date(movedAt.getTime() - 1) },
+      { id: createId(), conversationId: moved, userId, role: 'user', content: 'asked-at-the-move', createdAt: movedAt },
+    ]);
     await db.insert(messages).values({ id: createId(), conversationId: moved, userId, role: 'user', content: 'asked-since', createdAt: hoursAgo(1) });
 
     const { read } = await discover();
 
     expect(read).toContain('asked-since');
+    expect(read).toContain('asked-at-the-move');
+    expect(read).not.toContain('asked-just-before');
     expect(read).toContain('asked-imago');
     expect(read).not.toContain('asked-moved');
   });

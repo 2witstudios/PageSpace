@@ -32,6 +32,12 @@ export const conversationMoves = pgTable('conversation_moves', {
   deliveryIds: text('deliveryIds').array().notNull().default(sql`ARRAY[]::text[]`),
   /** The run that moved it: what a run is put back by. */
   runId: text('runId').notNull(),
+  /**
+   * When the chat was moved: what was written before it came along, what was written from it on is new.
+   *
+   * The move must set this from the clock (`clock_timestamp()`), after it has locked the chat. The default, `now()`, is
+   * when the transaction began: a message written while the move waited for the lock would count as new.
+   */
   movedAt: timestamp('movedAt', { mode: 'date' }).defaultNow().notNull(),
 }, (table) => ({
   userIdx: index('conversation_moves_user_id_idx').on(table.userId),

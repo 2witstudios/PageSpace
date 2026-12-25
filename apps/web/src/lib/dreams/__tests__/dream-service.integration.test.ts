@@ -837,6 +837,18 @@ describe('gatherDreamInputs', () => {
     expect(since.conversationsText).toContain('Book the room for Monday.');
     expect(since.conversationsText).not.toContain('Summary of earlier messages');
     expect((await lastActivity())?.getTime()).toBe(at.getTime());
+
+    // A chat that was not moved, beside it, still brings its summary.
+    const other = await talk(agent.id, user.id, new Date(Date.now() - 6 * HOUR));
+    await db.execute(
+      sql`INSERT INTO conversation_compactions (conversation_id, source, page_id, summary, compacted_up_to_created_at)
+        VALUES (${other}, 'page', ${agent.id}, 'You agreed to order new chairs.', ${new Date(Date.now() - 5 * HOUR)})`,
+    );
+    const both = await gather();
+    expect(both.conversationCount).toBe(2);
+    expect(both.conversationsText).toContain('You agreed to order new chairs.');
+    expect(both.conversationsText).toContain('Book the room for Monday.');
+    expect(both.conversationsText).not.toContain('Earlier you agreed the roadmap owner is Sam.');
   });
 
   it('for Imago, leaves out activity in the drives the owner keeps Imago out of', async () => {

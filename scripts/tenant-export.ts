@@ -30,6 +30,7 @@ import type {
 } from './lib/migration-types';
 import {
   buildInsert,
+  buildConversationMovesInsert,
   buildDeferredUpdate,
   computeFileChecksum,
   writeManifest,
@@ -54,8 +55,10 @@ import {
   type WalletRef,
 } from './lib/org-wallet-selection';
 import {
+  existingHomeCheck,
   favoriteSelectionWhere,
   homeImagoPagesQuery,
+  imagoDriveAccessSelectionWhere,
   imagoPointerSelectionWhere,
   pageSelectionWhere,
 } from './lib/imago-page-selection';
@@ -302,6 +305,13 @@ export async function exportData(
 
   const drivesData = await queryRows(db, sql.raw(
     `SELECT * FROM drives WHERE id IN (${carriedDriveIn})`,
+  ));
+  const homeDrivesData = drivesData.filter((drive) => drive.kind === 'HOME');
+  // Homes share one family of names, and the tenant may have given this one already.
+  for (const home of homeDrivesData) home.publishSubdomain = null;
+
+  const imagoDriveAccessData = await queryRows(db, sql.raw(
+    `SELECT * FROM imago_drive_access WHERE ${imagoDriveAccessSelectionWhere(userIn, carriedDriveIn)}`,
   ));
 
   // The orgs the bundle carries (Spec X-3): every org a carried drive names —
@@ -706,6 +716,7 @@ export async function exportData(
     user_profiles: userProfilesData,
     organizations: organizationsData,
     drives: drivesData,
+    imago_drive_access: imagoDriveAccessData,
     drive_roles: driveRolesData,
     drive_members: driveMembersData,
     pages: pagesData,
@@ -752,9 +763,15 @@ export async function exportData(
     '',
     'BEGIN;',
     '',
+    existingHomeCheck(
+      homeDrivesData.map((d) => ({ id: d.id as string, ownerId: d.ownerId as string })),
+      builtinAgentsData.map((a) => ({ id: a.id as string, userId: a.userId as string })),
+    ),
   ];
   for (const table of TABLE_IMPORT_ORDER) {
-    sqlParts.push(buildInsert(table, cols(table), rowsByTable[table], CONFLICT_TARGETS[table]));
+    sqlParts.push(table === 'conversation_moves'
+      ? buildConversationMovesInsert(cols(table), rowsByTable[table])
+      : buildInsert(table, cols(table), rowsByTable[table], CONFLICT_TARGETS[table]));
     // `drives` and `pages` reference each other, so neither insert can carry
     // its forward FK. The drive's page pointers (`homePageId`,
     // `not_found_page_id`) are set here, once the pages exist.

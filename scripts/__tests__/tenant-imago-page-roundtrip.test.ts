@@ -5,10 +5,11 @@
  * @integration - requires running postgres (DATABASE_URL)
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import { mkdir, mkdtemp, rm } from 'fs/promises';
+import { mkdir, mkdtemp, rename, rm } from 'fs/promises';
 import path from 'path';
 import os from 'os';
 import { sql } from 'drizzle-orm';
+import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import {
   createTestDb,
   runMigrations,
@@ -90,10 +91,10 @@ const exportBundle = async (): Promise<ExportManifest> => {
   return manifest;
 };
 
-const importBundle = async (): Promise<void> => {
+const importBundle = async (bundle = 'bundle'): Promise<void> => {
   const files = path.join(tmpDir, 'target-files');
   await mkdir(files, { recursive: true });
-  await runImport({ bundleDir: path.join(tmpDir, 'bundle'), databaseUrl: getTestDatabaseUrl(), fileStoragePath: files, dryRun: false });
+  await runImport({ bundleDir: path.join(tmpDir, bundle), databaseUrl: getTestDatabaseUrl(), fileStoragePath: files, dryRun: false });
 };
 
 beforeAll(async () => {
@@ -162,8 +163,9 @@ describe('a tenant bundle and the Imago page', () => {
     await exportBundle();
     await truncateAll(db);
     await importBundle();
-    const count = () => rows('SELECT (SELECT count(*)::int FROM drives) AS drives, (SELECT count(*)::int FROM pages) AS pages, (SELECT count(*)::int FROM user_builtin_agents) AS pointers');
+    const count = () => rows('SELECT (SELECT count(*)::int FROM drives) AS drives, (SELECT count(*)::int FROM pages) AS pages, (SELECT count(*)::int FROM user_builtin_agents) AS pointers, (SELECT count(*)::int FROM conversations) AS chats, (SELECT count(*)::int FROM messages) AS messages, (SELECT count(*)::int FROM conversation_moves) AS moves');
     const before = await count();
+    expect(before[0]).toMatchObject({ pointers: 1, moves: 1 });
     await importBundle();
     expect(await count()).toEqual(before);
   });
@@ -174,9 +176,96 @@ describe('a tenant bundle and the Imago page', () => {
     await db.execute(sql`INSERT INTO users (id, name, email, provider, "createdAt", "updatedAt") VALUES (${owner.id}, 'Alice', 'alice@test.local', 'email', now(), now())`);
     await db.execute(sql`INSERT INTO drives (id, name, slug, kind, "ownerId", "createdAt", "updatedAt") VALUES ('other_home', 'Home', 'home', 'HOME', ${owner.id}, now(), now())`);
 
-    await expect(importBundle()).rejects.toThrow();
+    const refusal = await importBundle().then(() => '', (error: Error) => error.message);
+    expect(refusal).toContain(`for user(s) ${owner.id}.`);
+    expect(refusal).not.toMatch(/alice/i);
     expect(await rows('SELECT id FROM drives')).toEqual([{ id: 'other_home' }]);
     expect(await rows('SELECT id FROM conversations')).toEqual([]);
+  });
+
+  it('should stop with nothing written when the person already has another Imago page there', async () => {
+    await exportBundle();
+    await truncateAll(db);
+    await db.execute(sql`INSERT INTO users (id, name, email, provider, "createdAt", "updatedAt") VALUES (${owner.id}, 'Alice', 'alice@test.local', 'email', now(), now())`);
+    await db.execute(sql`INSERT INTO drives (id, name, slug, kind, "ownerId", "createdAt", "updatedAt") VALUES (${HOME}, 'Home', 'home', 'HOME', ${owner.id}, now(), now())`);
+    await db.execute(sql`INSERT INTO pages (id, title, type, content, position, "driveId", "createdAt", "updatedAt") VALUES ('their_imago', 'Imago', 'AI_CHAT', '', 0, ${HOME}, now(), now())`);
+    await db.execute(sql`INSERT INTO user_builtin_agents (id, "userId", key, "pageId", "toolsVersion") VALUES ('their_pointer', ${owner.id}, 'imago', 'their_imago', 3)`);
+
+    await expect(importBundle()).rejects.toThrow(`for user(s) ${owner.id}.`);
+    expect(await rows('SELECT id, "pageId" FROM user_builtin_agents')).toEqual([{ id: 'their_pointer', pageId: 'their_imago' }]);
+    expect(await rows('SELECT id FROM pages')).toEqual([{ id: 'their_imago' }]);
+    expect(await rows('SELECT id FROM conversations')).toEqual([]);
+  });
+
+  it('should stop with nothing written when the email belongs to another user id there', async () => {
+    const [{ email }] = await rows(`SELECT email FROM users WHERE id = '${owner.id}'`);
+    await exportBundle();
+    await truncateAll(db);
+    await db.execute(sql`INSERT INTO users (id, name, email, provider, "createdAt", "updatedAt") VALUES ('someone_there', 'Alice', ${email as string}, 'email', now(), now())`);
+
+    await expect(importBundle()).rejects.toThrow();
+    expect(await rows('SELECT id FROM users')).toEqual([{ id: 'someone_there' }]);
+    expect(await rows('SELECT id FROM drives')).toEqual([]);
+    expect(await rows('SELECT id FROM conversations')).toEqual([]);
+  });
+
+  it('should leave the published name of a Home behind, so one the tenant already gave is no clash', async () => {
+    await exportBundle();
+    await truncateAll(db);
+    await db.execute(sql`INSERT INTO users (id, name, email, provider, "createdAt", "updatedAt") VALUES ('someone_there', 'Sam', 'sam@test.local', 'email', now(), now())`);
+    await db.execute(sql`INSERT INTO drives (id, name, slug, kind, "ownerId", "publishSubdomain", "createdAt", "updatedAt") VALUES ('sams_home', 'Home', 'home', 'HOME', 'someone_there', 'home-owner', now(), now())`);
+    await importBundle();
+    expect(await rows(`SELECT id, "publishSubdomain" FROM drives WHERE kind = 'HOME' ORDER BY id`)).toEqual([
+      { id: 'sams_home', publishSubdomain: 'home-owner' }, { id: HOME, publishSubdomain: null },
+    ]);
+  });
+
+  it('should give the person memory pages at the next sign-in, and keep their Imago page', async () => {
+    await exportBundle();
+    await truncateAll(db);
+    await importBundle();
+
+    expect(await provisionHomeDriveIfNeeded(owner.id)).toEqual({ driveId: HOME, created: false });
+
+    expect(await rows(`SELECT count(*)::int AS live FROM user_personalization u
+      JOIN pages b ON b.id = u."bioPageId" AND b."driveId" = '${HOME}'
+      JOIN pages w ON w.id = u."writingStylePageId" AND w."driveId" = '${HOME}'
+      JOIN pages r ON r.id = u."rulesPageId" AND r."driveId" = '${HOME}'
+      WHERE u."userId" = '${owner.id}'`)).toEqual([{ live: 1 }]);
+    expect(await rows(`SELECT "pageId" FROM user_builtin_agents WHERE "userId" = '${owner.id}' AND key = 'imago'`)).toEqual([{ pageId: IMAGO }]);
+  });
+
+  it('should record a move only for a chat that is on a page there', async () => {
+    // The first bundle left before the move, the second after it.
+    await db.execute(sql`DELETE FROM conversation_moves`);
+    await db.execute(sql`UPDATE conversations SET type = 'global', "contextId" = NULL WHERE id = ${CHAT}`);
+    await exportBundle();
+    const first = path.join(tmpDir, 'first');
+    await rename(path.join(tmpDir, 'bundle'), first);
+    await db.execute(sql`UPDATE conversations SET type = 'page', "contextId" = ${IMAGO} WHERE id = ${CHAT}`);
+    await db.execute(sql`INSERT INTO conversation_moves ("conversationId", "userId", "targetPageId", "previousIsShared", "runId") VALUES (${CHAT}, ${owner.id}, ${IMAGO}, FALSE, 'run_1')`);
+    await exportBundle();
+    await truncateAll(db);
+
+    await importBundle('first');
+    await importBundle();
+
+    expect(await rows(`SELECT type FROM conversations WHERE id = '${CHAT}'`)).toEqual([{ type: 'global' }]);
+    expect(await rows('SELECT "conversationId" FROM conversation_moves')).toEqual([]);
+  });
+
+  it('should keep Imago out of the drives a person turned it off in', async () => {
+    const shared = FIXTURES.drives.shared.id;
+    await db.execute(sql`
+      INSERT INTO imago_drive_access ("userId", "driveId", enabled) VALUES
+        (${owner.id}, ${shared}, FALSE), (${member.id}, ${shared}, TRUE), (${outsider.id}, ${shared}, FALSE), (${member.id}, ${MEMBER_HOME}, FALSE)
+    `);
+    await exportBundle();
+    await truncateAll(db);
+    await importBundle();
+    expect(await rows('SELECT "userId", "driveId", enabled FROM imago_drive_access ORDER BY enabled')).toEqual([
+      { userId: owner.id, driveId: shared, enabled: false }, { userId: member.id, driveId: shared, enabled: true },
+    ]);
   });
 
   it('should bring a favorite only when the page or drive it names travels', async () => {
@@ -200,6 +289,7 @@ describe('a tenant bundle and the Imago page', () => {
   });
 
   it('should be compared by the validator, by the same rule', async () => {
+    await db.execute(sql`INSERT INTO imago_drive_access ("userId", "driveId", enabled) VALUES (${owner.id}, ${FIXTURES.drives.shared.id}, FALSE)`);
     const manifest = await exportBundle();
     const files = path.join(tmpDir, 'source-files');
     const { tableResults } = await validateData(db as unknown as DbClient, db as unknown as DbClient, {
@@ -211,9 +301,10 @@ describe('a tenant bundle and the Imago page', () => {
     });
     const compared = Object.fromEntries(tableResults.map((r) => [r.table, r.sourceCount]));
     const { tableCounts } = manifest;
-    expect(tableCounts).toMatchObject({ drives: 2, userBuiltinAgents: 1, conversationMoves: 1 });
+    expect(tableCounts).toMatchObject({ drives: 2, userBuiltinAgents: 1, conversationMoves: 1, imagoDriveAccess: 1 });
     expect(compared).toMatchObject({
       drives: tableCounts.drives,
+      imago_drive_access: tableCounts.imagoDriveAccess,
       pages: tableCounts.pages,
       user_builtin_agents: tableCounts.userBuiltinAgents,
       conversations: tableCounts.conversations,

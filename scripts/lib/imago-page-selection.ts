@@ -15,9 +15,11 @@
  * NOTHING ELSE of Home travels: not its other pages, files, tags or sessions, and no chat another person may have on
  * the page. The exporter keeps selecting those by the member drives alone.
  *
- * If the tenant already holds another Home drive for the person, the drive's row is skipped and the page's foreign
- * key stops the import with nothing written.
+ * If the tenant already holds another Home drive or Imago page for the person, the bundle stops itself before its
+ * first insert and names them (`existingHomeCheck`). Two Homes are never merged and none is removed here: that is a
+ * person's decision, and the remedy is in tenant-import.ts.
  */
+import { toSqlInList } from './migration-utils';
 
 /** An id list already rendered for SQL (`toSqlInList`). */
 type SqlInList = string;
@@ -48,4 +50,40 @@ export function favoriteSelectionWhere(requestedUserIn: SqlInList, carriedPageIn
 /** The Imago pointers a bundle carries: a requested user's, when the page it names travels. */
 export function imagoPointerSelectionWhere(requestedUserIn: SqlInList, carriedPageIn: SqlInList): string {
   return `"userId" IN (${requestedUserIn}) AND key = 'imago' AND "pageId" IN (${carriedPageIn})`;
+}
+
+/** Whether a person keeps Imago in or out of a drive: a requested user's choice, for a drive the bundle carries. */
+export function imagoDriveAccessSelectionWhere(requestedUserIn: SqlInList, carriedDriveIn: SqlInList): string {
+  return `"userId" IN (${requestedUserIn}) AND "driveId" IN (${carriedDriveIn})`;
+}
+
+/**
+ * The statement a bundle runs before its inserts: stop, naming the people (ids only), when the target database holds
+ * another Home drive or another Imago page for someone whose Home or Imago page is in the bundle. The same rows from
+ * an earlier import of the bundle are not "another".
+ */
+export function existingHomeCheck(homes: readonly { id: string; ownerId: string }[], pointers: readonly { id: string; userId: string }[]): string {
+  const taken = [
+    ...(homes.length === 0 ? [] : [
+      `SELECT "ownerId" AS person FROM drives WHERE kind = 'HOME'`
+        + ` AND "ownerId" IN (${toSqlInList(homes.map((h) => h.ownerId))}) AND id NOT IN (${toSqlInList(homes.map((h) => h.id))})`,
+    ]),
+    ...(pointers.length === 0 ? [] : [
+      `SELECT "userId" AS person FROM user_builtin_agents WHERE key = 'imago'`
+        + ` AND "userId" IN (${toSqlInList(pointers.map((p) => p.userId))}) AND id NOT IN (${toSqlInList(pointers.map((p) => p.id))})`,
+    ]),
+  ];
+  if (taken.length === 0) return '';
+  return [
+    'DO $home_check$',
+    'DECLARE people text;',
+    'BEGIN',
+    `  SELECT string_agg(person, ', ' ORDER BY person) INTO people FROM (${taken.join(' UNION ')}) taken;`,
+    '  IF people IS NOT NULL THEN',
+    `    RAISE EXCEPTION 'Import stopped, nothing was written: this database already has another Home drive or Imago page for user(s) %. See "People who already have a Home" in scripts/tenant-import.ts.', people;`,
+    '  END IF;',
+    'END',
+    '$home_check$;',
+    '',
+  ].join('\n');
 }

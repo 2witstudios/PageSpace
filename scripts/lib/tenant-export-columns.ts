@@ -138,6 +138,9 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
     ],
     // `orgId` travels (Spec X-3): `organizations` is inserted before `drives`,
     // so an org drive arrives as an org drive rather than a personal one.
+    //
+    // `publishSubdomain` travels, but the exporter empties it for a Home drive: Homes share one family of names, so
+    // the tenant may have given the same one already, and a Home gets one there when it needs it.
     /**
      * Both point at `pages`, which is inserted AFTER `drives` (pages.driveId
      * points back the other way, so the two tables are mutually referential
@@ -145,6 +148,10 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
      * pages have landed.
      */
     deferredColumns: ['homePageId', 'not_found_page_id'],
+  },
+
+  imago_drive_access: {
+    columns: ['userId', 'driveId', 'enabled', 'createdAt', 'updatedAt'],
   },
 
   drive_roles: {
