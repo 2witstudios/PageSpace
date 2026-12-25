@@ -3,6 +3,7 @@ import { createElement as h } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '../../test-support/dom';
+import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 import { savesData, useWarmDocumentEditor, whenIdle } from './use-warm-document-editor';
 
 const load = vi.fn();
@@ -23,6 +24,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   Reflect.deleteProperty(navigator, 'connection');
+  Reflect.deleteProperty(navigator, 'userAgent');
+  useConversationMessagesStore.setState({ byConversationId: {} });
 });
 
 describe('savesData()', () => {
@@ -72,6 +75,33 @@ describe('useWarmDocumentEditor()', () => {
       should: 'load only once both have happened',
       actual: [early, settled, load.mock.calls.length],
       expected: [0, 0, 1],
+    });
+  });
+
+  test('an iPhone', () => {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) Mobile/15E148' });
+    const goIdle = idle();
+    const settle = () => {
+      vi.advanceTimersByTime(2500);
+      goIdle();
+      return load.mock.calls.length;
+    };
+    const chat = (state: 'start' | 'load') => {
+      const store = useConversationMessagesStore.getState();
+      const generation = store.startLoad('chat-1');
+      if (state === 'load') store.applyLoad('chat-1', generation, []);
+    };
+    mount(h(Probe, { enabled: true }));
+    const noChat = settle();
+    chat('start');
+    const loading = settle();
+    chat('load');
+    const readable = settle();
+    assert({
+      given: 'no chat, a chat still loading, and one that has loaded',
+      should: 'load only after the last, and say it is iOS',
+      actual: [noChat, loading, readable, load.mock.calls],
+      expected: [0, 0, 1, [[true]]],
     });
   });
 

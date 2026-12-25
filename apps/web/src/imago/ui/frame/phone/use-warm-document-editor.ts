@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
 
 /** Long enough for the first screen's own requests to have gone out. */
 const SETTLE_MS = 2500;
@@ -32,26 +33,56 @@ export const whenIdle = (run: () => void): (() => void) => {
   return () => window.clearTimeout(timer);
 };
 
-/** What a document page loads on demand, one after the other: its view, then the editor inside it. */
-const loadDocumentEditor = (): void => {
+/** iPhones and iPods, the app's web view included: the only phones that never say they are saving data. */
+export const isIosPhone = (userAgent: string): boolean => /iPhone|iPod/.test(userAgent);
+
+const chatHasLoaded = (): boolean =>
+  Object.values(useConversationMessagesStore.getState().byConversationId).some((entry) => entry.loadStatus === 'loaded');
+
+/** Runs once a chat's messages are there to read. Returns the way to call it off. */
+export const whenChatLoaded = (run: () => void): (() => void) => {
+  if (chatHasLoaded()) {
+    run();
+    return () => {};
+  }
+  const stop = useConversationMessagesStore.subscribe(() => {
+    if (!chatHasLoaded()) return;
+    stop();
+    run();
+  });
+  return stop;
+};
+
+/**
+ * What a document page loads on demand, one after the other: its view, then the editor inside it.
+ * The editor is over 300 KB compressed, so iOS, which cannot say it is saving data, gets the view alone.
+ */
+const loadDocumentPage = (ios: boolean): void => {
   void Promise.all([
     import('@/imago/retained/components/layout/middle-content/page-views/document/DocumentView'),
-    import('@/imago/retained/components/editors/RichEditor'),
+    ...(ios ? [] : [import('@/imago/retained/components/editors/RichEditor')]),
   ]).catch(() => { /* Only a head start: the page asks for them again when it opens. */ });
 };
 
 /**
- * Fetches the document editor's code once the first screen has settled and the browser is idle, so
- * the first page opened does not wait for it. Never on a connection that is saving data.
+ * Fetches a document page's code once the first screen has settled and the browser is idle, so the
+ * first page opened waits for less of it. Never on a connection that is saving data; on iOS, only
+ * after a chat can be read.
  */
-export const useWarmDocumentEditor = (enabled: boolean, load: () => void = loadDocumentEditor): void => {
+export const useWarmDocumentEditor = (enabled: boolean, load: (ios: boolean) => void = loadDocumentPage): void => {
   useEffect(() => {
     if (!enabled || savesData((navigator as Navigator & { connection?: Connection }).connection)) return;
+    const ios = isIosPhone(navigator.userAgent);
     let callOff = (): void => {};
-    const timer = window.setTimeout(() => { callOff = whenIdle(load); }, SETTLE_MS);
-    return () => {
-      window.clearTimeout(timer);
-      callOff();
+    const settle = (): void => {
+      const timer = window.setTimeout(() => { callOff = whenIdle(() => load(ios)); }, SETTLE_MS);
+      callOff = () => window.clearTimeout(timer);
     };
+    if (ios) {
+      const stop = whenChatLoaded(settle);
+      return () => { stop(); callOff(); };
+    }
+    settle();
+    return () => callOff();
   }, [enabled, load]);
 };
