@@ -7,7 +7,8 @@ import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { trackPageOperation } from '@pagespace/lib/monitoring/activity-tracker';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, canPrincipalDeletePage, getPrincipalTreePermissions } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, canPrincipalDeletePage, canPrincipalEditPage, getPrincipalTreePermissions } from '@/lib/auth';
+import { serveRestoredNotFoundPages } from '@/lib/canvas/restored-not-found-page';
 import { canRestorePage } from './restore-authorization';
 import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
 import { createChangeGroupId, inferChangeGroupType } from '@pagespace/lib/monitoring/change-group';
@@ -59,7 +60,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
     const changeGroupType = inferChangeGroupType({ isAiGenerated: false });
     const isMCP = isMCPAuthResult(auth);
 
-    const { leftInTrash } = await restorePageTree({
+    const { restored, leftInTrash } = await restorePageTree({
       pageId,
       treePermissions: (ids) => getPrincipalTreePermissions(auth, ids),
       context: {
@@ -71,6 +72,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
         metadata: isMCP ? { source: 'mcp' } : undefined,
       },
     });
+
+    await serveRestoredNotFoundPages(restored, { actor: actorFromAuth(auth), canEdit: (id) => canPrincipalEditPage(auth, id) });
 
     if (page.drive?.id) {
       await broadcastPageEvent(

@@ -48,11 +48,15 @@ vi.mock('@/lib/publish/dns-resolver', () => ({
 
 const regeneratePublishedSiteFiles = vi.fn().mockResolvedValue(undefined);
 const renderDomainNotFoundOverride = vi.fn().mockResolvedValue(undefined);
+const publishedAsAsker = vi.fn();
+const renderDomainNotFoundBy = vi.fn((_publisher: unknown) => publishedAsAsker);
 vi.mock('@/lib/canvas/publish-page', () => ({
   regeneratePublishedSiteFiles: (...args: unknown[]) => regeneratePublishedSiteFiles(...args),
   renderDomainNotFoundOverride: (...args: unknown[]) => renderDomainNotFoundOverride(...args),
+  renderDomainNotFoundBy: (...args: unknown[]) => renderDomainNotFoundBy(...args),
 }));
 
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { reconcileCustomDomainCert } from '../reconcile-cert';
 
 const DRIVE_ID = 'drive-1';
@@ -117,6 +121,20 @@ describe('reconcileCustomDomainCert — no-op guards', () => {
 });
 
 describe('reconcileCustomDomainCert — cert advance', () => {
+  it('puts the 404 page up as the person who asked for it, and as nobody on a mere read', async () => {
+    addCertificate.mockResolvedValue({ ok: true, configured: true });
+    const askedBy = { actor: credentialActor('user-1', null), canEdit: async () => true };
+
+    await reconcileCustomDomainCert(domain('cert_failed'), { askedBy });
+    await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', publishedAsAsker, { retryWhenBusy: true }));
+    expect(renderDomainNotFoundBy).toHaveBeenCalledWith(askedBy);
+
+    vi.clearAllMocks();
+    await reconcileCustomDomainCert(domain('provisioning'), { allowFailureTransition: false });
+    await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalled());
+    expect(renderDomainNotFoundBy).not.toHaveBeenCalled();
+  });
+
   it('verified + cert Ready → active, regenerates site files + re-mirrors', async () => {
     addCertificate.mockResolvedValue({ ok: true, configured: true });
 

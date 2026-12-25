@@ -4,16 +4,18 @@ import {
   isAuthError,
   checkMCPDriveScope,
   isPrincipalDriveOwnerOrAdmin,
+  canPrincipalEditPage,
 } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
+import { isServingStatus } from '@pagespace/lib/canvas/cert-action';
 import { buildDnsInstructions, verifyDnsRecords } from '@pagespace/lib/validators/custom-domain';
 import { resolveHostname } from '@/lib/publish/dns-resolver';
 import { db } from '@pagespace/db/db';
 import { eq, and } from '@pagespace/db/operators';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { mirrorDriveToCustomHost, clearCustomHost } from '@/lib/canvas/custom-domain-mirror';
-import { renderDomainNotFoundOverride } from '@/lib/canvas/publish-page';
+import { renderDomainNotFoundBy, renderDomainNotFoundOverride } from '@/lib/canvas/publish-page';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -70,7 +72,11 @@ export async function POST(
     // content stops being served. Both best-effort and fire-and-forget: a
     // storage failure must never fail the verify response.
     if (nextStatus === 'verified') {
-      mirrorDriveToCustomHost(driveId, domain.hostname, renderDomainNotFoundOverride, { retryWhenBusy: true }).catch((err) => {
+      // Making the domain serve publishes the 404 page it chose before, as the person verifying it.
+      const renderNotFoundPage = isServingStatus(domain.status)
+        ? renderDomainNotFoundOverride
+        : renderDomainNotFoundBy({ actor: actorFromAuth(auth), canEdit: (id) => canPrincipalEditPage(auth, id) });
+      mirrorDriveToCustomHost(driveId, domain.hostname, renderNotFoundPage, { retryWhenBusy: true }).catch((err) => {
         loggers.api.warn('Failed to mirror drive to custom host on verify', {
           driveId,
           hostname: domain.hostname,

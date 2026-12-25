@@ -5,6 +5,7 @@ import {
   isAuthError,
   checkMCPDriveScope,
   isPrincipalDriveOwnerOrAdmin,
+  canPrincipalEditPage,
 } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -110,7 +111,10 @@ export async function PATCH(
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid subdomain' }, { status: 400 });
     }
 
-    const result = await changePublishSubdomain(driveId, parsed.data.subdomain);
+    const result = await changePublishSubdomain(driveId, parsed.data.subdomain, {
+      actor: actorFromAuth(auth),
+      canEdit: (id) => canPrincipalEditPage(auth, id),
+    });
 
     auditRequest(request, {
       eventType: 'data.write',

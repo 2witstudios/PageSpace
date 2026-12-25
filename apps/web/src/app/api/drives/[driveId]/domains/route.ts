@@ -6,6 +6,7 @@ import {
   checkMCPDriveScope,
   isPrincipalDriveOwnerOrAdmin,
 } from '@/lib/auth';
+import { isServingStatus } from '@pagespace/lib/canvas/cert-action';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { normalizeHostname, validateCustomDomain, PLATFORM_OWNED_DOMAINS } from '@pagespace/lib/validators/custom-domain';
@@ -20,6 +21,7 @@ import { isOrgLapsedForDrive } from '@pagespace/lib/organizations/status';
 import { resolvePersonalCapabilityTier } from '@pagespace/lib/billing/deployment-capability';
 import { reconcileCustomDomainCert } from '@/lib/canvas/reconcile-cert';
 import { mirrorDriveToCustomHost } from '@/lib/canvas/custom-domain-mirror';
+import { hostsWaitingForNotFoundPage } from '@/lib/canvas/not-found-files';
 import { renderDomainNotFoundOverride } from '@/lib/canvas/publish-page';
 import { CUSTOM_DOMAINS_UNAVAILABLE_MESSAGE } from '@/lib/subscription/plan-refusal-copy';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
@@ -112,7 +114,14 @@ export async function GET(
       }),
     );
 
-    return NextResponse.json({ domains: reconciled, limit });
+    // A 404 page the domain chose that is not up, for the settings to say so.
+    const waiting = domains.some((domain) => domain.publishNotFoundPageId) ? await hostsWaitingForNotFoundPage(driveId) : new Set<string>();
+
+    return NextResponse.json({
+      domains: reconciled.map((domain) =>
+        waiting.has(domain.hostname) && isServingStatus(domain.status) ? { ...domain, notFoundPageWaiting: true } : domain),
+      limit,
+    });
   } catch (error) {
     loggers.api.error('Error listing custom domains:', error as Error);
     return NextResponse.json({ error: 'Failed to list domains' }, { status: 500 });

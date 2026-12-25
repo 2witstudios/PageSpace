@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { canActorEditPage, canActorViewPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, getActorTreePermissions, driveOutsideMcpScope } from './actor-permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
 import { approveTrashTree, trashPageOnly, trashTree } from '@/services/api/page-trash-tree';
+import { serveRestoredNotFoundPages } from '@/lib/canvas/restored-not-found-page';
 import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
 import {
   isProtectedMemoryPage,
@@ -392,11 +393,12 @@ async function restorePage(
     changeGroupId: createChangeGroupId(),
   });
 
-  const { leftInTrash } = await restorePageTree({
+  const { restored, leftInTrash } = await restorePageTree({
     pageId: trashedPage.id,
     treePermissions: (ids) => getActorTreePermissions(context, ids),
     context: mutationContext,
   });
+  await serveRestoredNotFoundPages(restored, { actor: toolActor(context), canEdit: (id) => canActorEditPage(context, id) });
 
   await broadcastPageEvent(
     createPageEventPayload(trashedPage.driveId, trashedPage.id, 'restored', {

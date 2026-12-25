@@ -1,7 +1,11 @@
+import { db } from '@pagespace/db/db';
+import { eq } from '@pagespace/db/operators';
+import { drives } from '@pagespace/db/schema/core';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { publishingDecision } from '@pagespace/lib/organizations/sharing-decisions';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { isPublishConfigured } from './published-storage';
 
 type PublishableDrive = { readonly kind: 'STANDARD' | 'HOME'; readonly orgId?: string | null };
@@ -29,4 +33,18 @@ export async function withCanPublish<D extends PublishableDrive>(drives: readonl
     ...drive,
     canPublish: isOn && !isHomeDrive(drive) && !(drive.orgId && refused.has(drive.orgId)),
   }));
+}
+
+/** Someone whose action can put a page on the web, with their own access to pages, a key's limits included. */
+export interface Publisher {
+  readonly actor: AccessActor;
+  readonly canEdit: (pageId: string) => Promise<boolean>;
+}
+
+/** Whether this person may publish the page: its drive can have a site, and they can edit the page. */
+export async function mayPublishPage({ pageId, driveId }: { pageId: string; driveId: string }, { canEdit }: Publisher): Promise<boolean> {
+  const [drive] = await withCanPublish(
+    await db.select({ kind: drives.kind, orgId: drives.orgId }).from(drives).where(eq(drives.id, driveId)),
+  );
+  return Boolean(drive?.canPublish) && canEdit(pageId);
 }

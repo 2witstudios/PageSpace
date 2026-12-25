@@ -24,6 +24,7 @@ import {
   isPublishConfigured,
 } from './published-storage';
 import { PublishError } from './publish-error';
+import { recordNotFoundCopy } from './not-found-files';
 import { withSiteLock } from './site-lock';
 
 /**
@@ -46,6 +47,13 @@ export type RenderDomainNotFoundOverride = (params: {
 /** True for the three drive-level site files that must preserve their content type on copy. */
 function isSiteFileKey(key: string): boolean {
   return key.endsWith('/robots.txt') || key.endsWith('/sitemap.xml') || key.endsWith('/404.html');
+}
+
+/** Copy a file of the drive's site to one of its hosts; for a 404.html, also what it was made from. */
+async function copyWithSource(driveId: string, from: string, to: string): Promise<void> {
+  if (!isSiteFileKey(to)) return copyPublishedArtifact(from, to);
+  await copyPublishedSiteFileArtifact(from, to);
+  if (to.endsWith('/404.html')) await recordNotFoundCopy(driveId, from.split('/')[1], to.split('/')[1]);
 }
 
 /**
@@ -261,16 +269,15 @@ export async function mirror404ToHosts(
     });
 
     await Promise.allSettled(
-      [...fallback404Copies, ...siteFileCopies].map(({ from, to }) => {
-        const copy = isSiteFileKey(to) ? copyPublishedSiteFileArtifact(from, to) : copyPublishedArtifact(from, to);
-        return copy.catch((err) => {
+      [...fallback404Copies, ...siteFileCopies].map(({ from, to }) =>
+        copyWithSource(driveId, from, to).catch((err) => {
           loggers.api.warn('Failed to mirror site file to custom host', {
             from,
             to,
             error: err instanceof Error ? err.message : String(err),
           });
-        });
-      }),
+        }),
+      ),
     );
   } catch (err) {
     loggers.api.warn('Failed to mirror site files to custom hosts', {
@@ -508,9 +515,8 @@ async function mirrorDriveInTurn(driveId: string, host: string, renderOverride40
   const allCopies = rootCopy ? [...copies, rootCopy] : copies;
 
   await Promise.allSettled(
-    allCopies.map(({ from, to }) => {
-      const copy = isSiteFileKey(to) ? copyPublishedSiteFileArtifact(from, to) : copyPublishedArtifact(from, to);
-      return copy.catch((err) => {
+    allCopies.map(({ from, to }) =>
+      copyWithSource(driveId, from, to).catch((err) => {
         loggers.api.warn('Failed to copy artifact during drive mirror to custom host', {
           driveId,
           host,
@@ -518,8 +524,8 @@ async function mirrorDriveInTurn(driveId: string, host: string, renderOverride40
           to,
           error: err instanceof Error ? err.message : String(err),
         });
-      });
-    }),
+      }),
+    ),
   );
 
   // No valid root content resolved for this host (no override page published,

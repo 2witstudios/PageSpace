@@ -4,6 +4,7 @@ import { db } from '@pagespace/db/db';
 import { sql } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
+import { publishedNotFoundFiles } from '@pagespace/db/schema/published-pages';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { notFoundFilesFrom, type NotFoundFile } from './not-found-files';
 import { buildSiteFileKey, deletePublishedArtifact } from './published-storage';
@@ -25,7 +26,7 @@ interface SitePage {
   readonly id: string;
   readonly title: string;
   readonly isPublished: boolean;
-  /** Chosen as the 404 page of a site or a custom domain, which shows it without publishing it. */
+  /** Chosen as the 404 page of a site or a custom domain, or still in the file there: shown without being published. */
   readonly isNotFoundPage: boolean;
 }
 
@@ -50,7 +51,12 @@ async function onSiteAmong(
       SELECT p.id, p.title,
         EXISTS (SELECT 1 FROM published_pages pp WHERE pp.page_id = p.id) AS "isPublished",
         (EXISTS (SELECT 1 FROM ${drives} WHERE ${drives.notFoundPageId} = p.id AND ${drives.publishSubdomain} IS NOT NULL)
-          OR EXISTS (SELECT 1 FROM ${customDomains} WHERE ${customDomains.publishNotFoundPageId} = p.id)) AS "isNotFoundPage"
+          OR EXISTS (SELECT 1 FROM ${customDomains} WHERE ${customDomains.publishNotFoundPageId} = p.id)
+          OR EXISTS (
+            SELECT 1 FROM ${publishedNotFoundFiles} JOIN ${drives} ON ${drives.id} = ${publishedNotFoundFiles.driveId}
+            WHERE ${publishedNotFoundFiles.pageId} = p.id AND (${drives.publishSubdomain} = ${publishedNotFoundFiles.prefix}
+              OR EXISTS (SELECT 1 FROM ${customDomains} WHERE ${customDomains.driveId} = ${drives.id} AND ${customDomains.hostname} = ${publishedNotFoundFiles.prefix}))
+          )) AS "isNotFoundPage"
       FROM acted a
       JOIN pages p ON p.id = a.id
     )

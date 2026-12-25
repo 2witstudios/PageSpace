@@ -18,7 +18,8 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { mirrorDriveToCustomHost, clearCustomHost } from '@/lib/canvas/custom-domain-mirror';
-import { regeneratePublishedSiteFiles, renderDomainNotFoundOverride } from '@/lib/canvas/publish-page';
+import type { Publisher } from '@/lib/canvas/can-publish';
+import { regeneratePublishedSiteFiles, renderDomainNotFoundBy, renderDomainNotFoundOverride } from '@/lib/canvas/publish-page';
 
 /**
  * Certs attach to the ROUTER app — the app Fly TLS-terminates for us. Resolved
@@ -103,10 +104,12 @@ export interface CertReconcileOptions {
    * for the user-initiated refresh.
    */
   allowFailureTransition?: boolean;
+  /** Who asked for this. If it makes the domain active, the 404 page it chose goes up as theirs. Not for a mere read. */
+  askedBy?: Publisher;
 }
 
 /** Bring a drive's site to a domain that has just become active. Never throws. */
-async function adoptActiveHost({ driveId, hostname }: CertReconcileDomain): Promise<void> {
+async function adoptActiveHost({ driveId, hostname }: CertReconcileDomain, askedBy?: Publisher): Promise<void> {
   try {
     await regeneratePublishedSiteFiles(driveId);
   } catch (err) {
@@ -117,7 +120,7 @@ async function adoptActiveHost({ driveId, hostname }: CertReconcileDomain): Prom
     });
   }
   try {
-    await mirrorDriveToCustomHost(driveId, hostname, renderDomainNotFoundOverride, { retryWhenBusy: true });
+    await mirrorDriveToCustomHost(driveId, hostname, askedBy ? renderDomainNotFoundBy(askedBy) : renderDomainNotFoundOverride, { retryWhenBusy: true });
   } catch (err) {
     loggers.api.warn('Failed to re-mirror artifacts after cert activation', {
       driveId,
@@ -156,7 +159,7 @@ export async function reconcileCustomDomainCert(
   domain: CertReconcileDomain,
   opts: CertReconcileOptions = {},
 ): Promise<CertReconcileResult> {
-  const { allowFailureTransition = true } = opts;
+  const { allowFailureTransition = true, askedBy } = opts;
 
   // Platform-owned domains (e.g. pagespace.ai) already have valid DNS/TLS via
   // the main app — they're inserted straight to `active` and never go through
@@ -231,7 +234,7 @@ export async function reconcileCustomDomainCert(
   // custom host is adopted as canonical/primary. Not awaited: it waits for the
   // drive's site lock, and the domain list must not. Best-effort: a failure
   // does not roll back the committed status.
-  if (nextStatus === 'active' && domain.status !== 'active') void adoptActiveHost(domain);
+  if (nextStatus === 'active' && domain.status !== 'active') void adoptActiveHost(domain, askedBy);
 
   // On any → cert_failed outcome, purge the mirrored prefix so stale content is
   // not served until the cert recovers. Idempotent: a no-op when nothing remains.

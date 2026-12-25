@@ -26,8 +26,9 @@ async function restoreTree(
   tx: typeof db,
   deletable: ReadonlySet<string>,
   context: PageMutationContext,
-): Promise<{ triggers: DeferredWorkflowTrigger[]; leftInTrash: number }> {
+): Promise<{ triggers: DeferredWorkflowTrigger[]; restored: string[]; leftInTrash: number }> {
   const triggers: DeferredWorkflowTrigger[] = [];
+  const restored: string[] = [];
   let leftInTrash = 0;
 
   const [pageRecord] = await tx
@@ -36,7 +37,7 @@ async function restoreTree(
     .where(eq(pages.id, pageId))
     .limit(1);
 
-  if (!pageRecord) return { triggers, leftInTrash };
+  if (!pageRecord) return { triggers, restored, leftInTrash };
 
   const restoreResult = await applyPageMutation({
     pageId,
@@ -48,6 +49,7 @@ async function restoreTree(
     tx,
   });
   if (restoreResult.deferredTrigger) triggers.push(restoreResult.deferredTrigger);
+  restored.push(pageId);
 
   const children = await tx
     .select({ id: pages.id })
@@ -61,6 +63,7 @@ async function restoreTree(
     }
     const below = await restoreTree(child.id, tx, deletable, context);
     triggers.push(...below.triggers);
+    restored.push(...below.restored);
     leftInTrash += below.leftInTrash;
   }
 
@@ -95,7 +98,7 @@ async function restoreTree(
     });
   }
 
-  return { triggers, leftInTrash };
+  return { triggers, restored, leftInTrash };
 }
 
 /**
@@ -108,14 +111,14 @@ export async function restorePageTree(params: {
   /** What the caller may do on these pages, all of them in the trash. A page it leaves out stays there. */
   treePermissions: (pageIds: string[]) => Promise<ReadonlyMap<string, { canDelete: boolean }>>;
   context: PageMutationContext;
-}): Promise<{ leftInTrash: number }> {
+}): Promise<{ restored: string[]; leftInTrash: number }> {
   const below = await trashedPagesBelow(db, params.pageId);
   const permissions = below.length > 0 ? await params.treePermissions(below) : new Map<string, { canDelete: boolean }>();
   const deletable = new Set(below.filter((id) => permissions.get(id)?.canDelete));
-  const { triggers, leftInTrash } = await db.transaction((tx) =>
+  const { triggers, restored, leftInTrash } = await db.transaction((tx) =>
     restoreTree(params.pageId, tx as unknown as typeof db, deletable, params.context));
   for (const trigger of triggers) trigger();
-  return { leftInTrash };
+  return { restored, leftInTrash };
 }
 
 /** Said after a restore that left pages behind: how many, never which. */

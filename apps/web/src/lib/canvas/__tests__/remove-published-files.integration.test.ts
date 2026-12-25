@@ -14,7 +14,7 @@ import { requireDb } from '@pagespace/db/test/require-db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
-import { publishedPages } from '@pagespace/db/schema/published-pages';
+import { publishedNotFoundFiles, publishedPages } from '@pagespace/db/schema/published-pages';
 import { dataSubjectRequests } from '@pagespace/db/schema/data-subject-requests';
 import { driveMembers } from '@pagespace/db/schema/members';
 import { organizations } from '@pagespace/db/schema/organizations';
@@ -255,6 +255,19 @@ describe('deleting a page from the trash', () => {
     bucket.failDelete = null;
     expect((await removePage(w.parent)).status).toBe(200);
     expect(bucket.objects.get(`published/${w.host}/404.html`)).not.toBe('made from the page');
+  });
+
+  it('removes a 404 page still made from it after another choice, and keeps the page when it cannot', async () => {
+    const key = `published/${w.site}/404.html`;
+    await db.insert(publishedNotFoundFiles).values({ prefix: w.site, driveId: w.drive, pageId: w.parent });
+    bucket.objects.set(key, 'made from the page');
+    bucket.failDelete = (deleted) => deleted === key;
+    expect((await removePage(w.parent)).status).toBe(503);
+    expect(await pageRow(w.parent)).toBeDefined();
+
+    bucket.failDelete = null;
+    expect((await removePage(w.parent)).status).toBe(200);
+    expect(bucket.objects.get(key)).not.toBe('made from the page');
   });
 
   it('deletes the page where publishing is not set up', async () => {
