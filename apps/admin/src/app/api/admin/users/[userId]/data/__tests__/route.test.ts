@@ -41,6 +41,8 @@ vi.mock('@pagespace/lib/repositories/account-repository', () => ({
     checkAndDeleteSoloDrives: vi.fn().mockResolvedValue({ multiMemberDriveNames: [] }),
   },
 }));
+vi.mock('@pagespace/lib/services/drive-site-removal-client', () => ({ removeDriveSitesViaWeb: vi.fn().mockResolvedValue(undefined) }));
+
 vi.mock('@pagespace/lib/repositories/activity-log-repository', () => ({
   activityLogRepository: {
     anonymizeForUser: vi.fn().mockResolvedValue({ success: true, count: 0 }),

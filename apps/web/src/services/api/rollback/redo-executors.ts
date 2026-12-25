@@ -24,7 +24,7 @@ import type { RollbackDeps, PageUpdateContext, PageChangeResult } from './deps';
 import type { ReentryDecision } from '@pagespace/lib/permissions/guest-holds';
 import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
-import { lockDriveRolesInOrder } from '@pagespace/lib/services/drive-role-service';
+import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
 import { findDefaultRoleToRestore } from './default-role';
 
 /** POL-2: the result of a rollback or redo write the org's guests policy did not let through (nothing was written). */
@@ -229,11 +229,7 @@ export async function redoRoleChange(
   const plan = planRoleRedo(activity, targetValues, sourceOperation, now);
 
   const becomesDefault = (plan.op === 'insert-role' && plan.values.isDefault) || (plan.op === 'update-role' && plan.set.isDefault === true);
-  if (becomesDefault && activity.driveId) {
-    // One default role per drive, as the role routes keep it
-    await lockDriveRolesInOrder(deps.db, activity.driveId);
-    await deps.db.update(driveRoles).set({ isDefault: false }).where(and(eq(driveRoles.driveId, activity.driveId), eq(driveRoles.isDefault, true)));
-  }
+  if (becomesDefault && activity.driveId) await clearDefaultRole(deps.db, activity.driveId);
   const endsDefault = plan.op === 'delete-role' || (plan.op === 'update-role' && plan.set.isDefault === false);
   const formerDefault = endsDefault ? await findDefaultRoleToRestore(deps, activity, plan.roleId) : null;
   if (formerDefault) await deps.db.update(driveRoles).set({ isDefault: true }).where(eq(driveRoles.id, formerDefault));

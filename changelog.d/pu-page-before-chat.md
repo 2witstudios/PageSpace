@@ -1,0 +1,1 @@
+- **Pages open sooner on a phone.** When the app opens straight on a page, the page's text is drawn before the messages of the chat behind it. Opening the chat loads them at once.

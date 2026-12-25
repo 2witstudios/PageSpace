@@ -4,8 +4,9 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
+import { resolvePrefixOwner } from '@pagespace/lib/organizations/published-visibility';
 import { deletePageFromCustomHosts } from '@/lib/canvas/custom-domain-mirror';
-import { clearPublishedHomeRoot, regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
+import { clearPublishedHomeRoot, regeneratePublishedSiteFiles, regenerateSiteFilesInTurn } from '@/lib/canvas/publish-page';
 import { withSiteLock } from '@/lib/canvas/site-lock';
 
 export type UnpublishPageResult =
@@ -59,7 +60,7 @@ async function unpublishInTurn(pageId: string, options: UnpublishPageOptions): P
   // removed (and refresh robots/404 alongside it). Best-effort — the page is
   // already unpublished and the row deleted.
   if (options.regenerateSiteFiles !== false) {
-    await regeneratePublishedSiteFiles(row.driveId);
+    await regenerateSiteFilesInTurn(row.driveId);
   }
 
   return { unpublished: true, driveId: row.driveId, path: row.path };
@@ -131,16 +132,25 @@ async function takeDown(executor: Executor, pageId: string, row: PublishRow): Pr
   // that mirror BEFORE deleting the DB row so a failed root delete surfaces as
   // an error with the row still present — i.e. the unpublish is retryable and
   // never reports success while the page is still publicly reachable at the root.
-  const isHomePage = await servesDriveRoot(executor, row.driveId, pageId);
-  const { deletePublishedArtifact } = await import('@/lib/canvas/published-storage');
-  await deletePublishedArtifact(row.artifactKey);
+  const site = await executor.query.drives.findFirst({
+    where: eq(drives.id, row.driveId),
+    columns: { homePageId: true, publishSubdomain: true },
+  });
+  const isHomePage = site ? await servesDriveRoot(executor, row.driveId, site.homePageId, pageId) : false;
+  const { buildPublishedKey, deletePublishedArtifact } = await import('@/lib/canvas/published-storage');
+  // The record can name an address the drive doesn't have (any more). Another drive's file may be there by now.
+  const recordedOwner = await resolvePrefixOwner(row.artifactKey.split('/')[1] ?? '', executor);
+  if (!recordedOwner || recordedOwner.driveId === row.driveId) await deletePublishedArtifact(row.artifactKey);
+  // Then the page is served from the drive's present address too.
+  const presentKey = site?.publishSubdomain ? buildPublishedKey(site.publishSubdomain, row.path) : null;
+  if (presentKey && presentKey !== row.artifactKey) await deletePublishedArtifact(presentKey);
   if (isHomePage) {
     await clearPublishedHomeRoot(row.driveId);
   }
   // Remove the page artifact (and root mirror) from every active custom-domain
-  // host prefix before deleting the DB row. Best-effort: failures are logged
-  // internally and do not block the unpublish.
-  await deletePageFromCustomHosts({ driveId: row.driveId, pageId, path: row.path, isHomePage });
+  // host prefix before deleting the DB row. A failure throws, so the row stays:
+  // it is all that says where the copy is.
+  await deletePageFromCustomHosts({ driveId: row.driveId, pageId, path: row.path, isHomePage, required: true });
   await executor.delete(publishedPages).where(eq(publishedPages.pageId, pageId));
 }
 
@@ -157,13 +167,8 @@ async function takeDown(executor: Executor, pageId: string, row: PublishRow): Pr
  * any more that the page was the home page. A drive that has since been given
  * a different home page keeps its root.
  */
-async function servesDriveRoot(executor: Executor, driveId: string, pageId: string): Promise<boolean> {
-  const drv = await executor.query.drives.findFirst({
-    where: eq(drives.id, driveId),
-    columns: { homePageId: true },
-  });
-  if (!drv) return false;
-  if (drv.homePageId) return drv.homePageId === pageId;
+async function servesDriveRoot(executor: Executor, driveId: string, homePageId: string | null, pageId: string): Promise<boolean> {
+  if (homePageId) return homePageId === pageId;
 
   const page = await executor.query.pages.findFirst({
     where: eq(pages.id, pageId),

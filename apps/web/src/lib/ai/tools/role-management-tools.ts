@@ -234,7 +234,7 @@ export const roleManagementTools = {
       if (!gate.ok) return gate.error;
 
       try {
-        const { role } = await closingLostPages(driveId, roleId, () => updateDriveRole(driveId, roleId, {
+        const { role } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, {
           ...(name !== undefined && { name }),
           ...(description !== undefined && { description }),
           ...(color !== undefined && { color }),
@@ -279,7 +279,7 @@ export const roleManagementTools = {
       try {
         const role = await getRoleById(driveId, roleId);
         const roleName = role?.name ?? roleId;
-        await closingLostPages(driveId, roleId, () => deleteDriveRole(driveId, roleId));
+        await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId));
 
         await logAndBroadcastRoleChange(context as ToolExecutionContext, driveId, gate.access.drive.name, 'delete', roleName);
 
@@ -325,7 +325,7 @@ export const roleManagementTools = {
         // permissions map is current at write time — a full `permissions`
         // replace computed from the `role` read above would race a concurrent
         // grant/revoke on a different page and silently drop it.
-        const { role: updatedRole } = await closingLostPages(driveId, roleId, () => updateDriveRole(driveId, roleId, {
+        const { role: updatedRole } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, {
           permissionsPatch: { [pageId]: { canView, canEdit, canShare } },
         }));
 
@@ -360,7 +360,7 @@ export const roleManagementTools = {
       if (!gate.ok) return gate.error;
 
       try {
-        const { role } = await closingLostPages(driveId, roleId, () => updateDriveRole(driveId, roleId, {
+        const { role } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, {
           driveWidePermissions: { canView, canEdit, canShare },
         }));
 
@@ -412,7 +412,7 @@ export const roleManagementTools = {
         // permissionsPatch with a `null` entry prunes just this page atomically
         // — see set_role_page_permissions above for why a full `permissions`
         // replace computed from the `role` read would race a concurrent mutation.
-        const { role: updatedRole } = await closingLostPages(driveId, roleId, () => updateDriveRole(driveId, roleId, {
+        const { role: updatedRole } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, {
           permissionsPatch: { [pageId]: null },
         }));
 

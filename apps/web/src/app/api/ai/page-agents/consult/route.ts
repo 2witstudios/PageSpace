@@ -48,6 +48,7 @@ import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pr
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
+import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 
 /**
  * Format tool execution results into human-readable text
@@ -769,6 +770,7 @@ export async function POST(request: Request) {
 
       const tempSupported = await supportsTemperature(resolvedModelName, resolvedProvider);
 
+      const thinkingGuard = createThinkingGuard();
       const result = Object.keys(toolsForRun).length > 0
         ? await generateText({
             model,
@@ -791,8 +793,8 @@ export async function POST(request: Request) {
             // Per-step cap: history is prepared once, but this loop runs many model
             // calls, so one run's oversized tool payloads would otherwise accumulate
             // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-            prepareStep: ({ messages: stepMessages, steps }) => ({
-              messages: capStepToolPayloads(stepMessages),
+            prepareStep: ({ messages: stepMessages, steps, model: stepModel }) => ({
+              messages: thinkingGuard(capStepToolPayloads(stepMessages), stepModel),
               // After a silent finish call, force one text-only reply step (see final-reply.ts).
               ...forceReplyStep(steps, FINISH_TOOL_NAME),
             }),

@@ -1,6 +1,6 @@
 /**
  * After a role change, and after its undo, people who can no longer view a page leave its live rooms. Real Postgres,
- * sessions, routes and permission checks; only the calls to the realtime server are caught.
+ * sessions, routes and permission checks; the realtime server is a stand-in that runs the real check of open rooms.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
@@ -8,7 +8,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { conversations } from '@pagespace/db/schema/conversations';
-import { drives, pages } from '@pagespace/db/schema/core';
+import { drives } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
@@ -19,6 +19,7 @@ import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { conversationRoom } from '@pagespace/lib/realtime/rooms';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { createFakeRealtime } from '@/test/fake-realtime';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
 import { DELETE as removePageRole, PUT as setPageRole } from '@/app/api/pages/[pageId]/role-permissions/route';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
@@ -31,7 +32,7 @@ const REALTIME = 'http://realtime.test';
 const VIEW = { canView: true, canEdit: false, canShare: false };
 const HIDDEN = { canView: false, canEdit: false, canShare: false };
 const seeded: string[] = [];
-let sent: { path: string; body: Record<string, unknown> }[];
+let realtime: ReturnType<typeof createFakeRealtime>;
 let realtimeStatus: number;
 let ownerId: string;
 let personId: string;
@@ -61,13 +62,13 @@ beforeEach(async () => {
     cookie: `${COOKIE_CONFIG.session.name}=${token}`, 'content-type': 'application/json',
     'x-csrf-token': generateCSRFToken(claims!.sessionId), origin: process.env.WEB_APP_URL ?? 'http://localhost',
   };
-  sent = [];
+  realtime = createFakeRealtime();
   realtimeStatus = 200;
   vi.stubEnv('INTERNAL_REALTIME_URL', REALTIME);
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith(REALTIME)) throw new Error(`Unexpected request to ${url}`);
-    sent.push({ path: url.slice(REALTIME.length), body: JSON.parse(String(init?.body)) });
+    if (realtimeStatus === 200) await realtime.receive(url.slice(REALTIME.length), JSON.parse(String(init?.body)));
     return Response.json({ success: true, kickedCount: 0, rooms: [] }, { status: realtimeStatus });
   }));
 });
@@ -91,13 +92,20 @@ async function role(permissions: Record<string, typeof VIEW>, driveWidePermissio
   await db.insert(driveRoles).values({ id, driveId, name: id, permissions, driveWidePermissions, updatedAt: new Date() });
   return id;
 }
-const patchMember = (body: object) => changeMember(request('PATCH', { permissions: [], ...body }), { params: Promise.resolve({ driveId, userId: personId }) });
-const patchRole = (roleId: string, body: object) => changeRole(request('PATCH', body), { params: Promise.resolve({ driveId, roleId }) });
-const removeRole = (roleId: string) => deleteRole(request('DELETE'), { params: Promise.resolve({ driveId, roleId }) });
+const openAll = () => realtime.openAll([driveId], seeded);
+/** Everyone has open what they can view before the change. */
+const withPagesOpen = <A extends unknown[]>(change: (...args: A) => Promise<Response>) => async (...args: A): Promise<Response> => {
+  await openAll();
+  return change(...args);
+};
+const patchMember = withPagesOpen((body: object) => changeMember(request('PATCH', { permissions: [], ...body }), { params: Promise.resolve({ driveId, userId: personId }) }));
+const patchRole = withPagesOpen((roleId: string, body: object) => changeRole(request('PATCH', body), { params: Promise.resolve({ driveId, roleId }) }));
+const removeRole = withPagesOpen((roleId: string) => deleteRole(request('DELETE'), { params: Promise.resolve({ driveId, roleId }) }));
 const onPage = () => ({ params: Promise.resolve({ pageId: privatePageId }) });
 /** Run one of the AI role tools as the owner. */
 const tool = async (name: 'set_role_page_permissions' | 'remove_role_page_permissions' | 'set_role_drive_wide_permissions' | 'update_drive_role' | 'delete_drive_role', input: object): Promise<Response> => {
   const execute = pageSpaceTools[name].execute as unknown as (input: object, options: object) => Promise<{ success: boolean }>;
+  await openAll();
   const result = await execute({ driveId, ...input }, { toolCallId: 'call', messages: [], experimental_context: { userId: ownerId, accessActor: credentialActor(ownerId, null) } });
   return Response.json(result, { status: result.success ? 200 : 500 });
 };
@@ -105,6 +113,7 @@ const tool = async (name: 'set_role_page_permissions' | 'remove_role_page_permis
 async function undo(row: Row): Promise<Response> {
   const id = createId();
   await db.insert(activityLogs).values({ id, userId: ownerId, actorEmail: 'actor@example.com', operation: 'update', resourceType: 'role', resourceId: driveId, driveId, ...row });
+  await openAll();
   return rollback(request('POST', { context: 'drive' }), { params: Promise.resolve({ activityId: id }) });
 }
 const promoted = (): Row => ({
@@ -112,11 +121,8 @@ const promoted = (): Row => ({
   previousValues: { role: 'MEMBER' }, newValues: { role: 'ADMIN' }, metadata: { targetUserId: personId },
 });
 
-const kicks = () => sent.filter(({ path }) => path === '/api/kick').map(({ body }) => body);
-const kickedFrom = (room: string) => [...new Set(kicks().filter(({ roomPattern }) => roomPattern === room).map(({ userId }) => userId))];
-const reloads = () => sent
-  .filter(({ path, body }) => path === '/api/broadcast' && body.event === 'page:updated' && /^user:/.test(String(body.channelId)))
-  .map(({ body }) => body.channelId);
+const kicks = () => realtime.kicks;
+const kickedFrom = (room: string) => realtime.kickedFrom(room);
 
 describe.each<[string, (permissions?: object[]) => Promise<Response>]>([
   ['making an admin a member', (permissions = []) => patchMember({ role: 'MEMBER', permissions })],
@@ -129,8 +135,8 @@ describe.each<[string, (permissions?: object[]) => Promise<Response>]>([
     for (const room of [privatePageId, second.id, conversationRoom(conversationId)]) expect(kickedFrom(room)).toEqual([personId]);
     expect(kickedFrom(openPageId)).toEqual([]);
     expect(kickedFrom(`drive:${driveId}`)).toEqual([]);
-    // Once, however many pages closed
-    expect(reloads()).toEqual([`user:${personId}:drives`]);
+    // One request, however many pages closed
+    expect(realtime.rechecks).toEqual([driveId]);
   });
 
   it('should leave them on a page they have a permission of their own on', async () => {
@@ -138,7 +144,6 @@ describe.each<[string, (permissions?: object[]) => Promise<Response>]>([
     await factories.createPagePermission(privatePageId, personId);
     expect((await change([{ pageId: privatePageId, ...VIEW }])).status).toBe(200);
     expect(kicks()).toEqual([]);
-    expect(reloads()).toEqual([]);
   });
 
   it('should succeed when the realtime server fails', async () => {
@@ -189,8 +194,8 @@ describe('a custom role', () => {
     ['that no longer names a page', () => patchRole(roleId, { permissionsPatch: { [privatePageId]: null } })],
     ['that hides a page', () => patchRole(roleId, { permissions: { [privatePageId]: HIDDEN } })],
     ['that is deleted', () => removeRole(roleId)],
-    ['that the share dialog hides a page from', () => setPageRole(request('PUT', { roleId, canView: false }), onPage())],
-    ['that the share dialog takes off a page', () => removePageRole(request('DELETE', { roleId }), onPage())],
+    ['that the share dialog hides a page from', withPagesOpen(() => setPageRole(request('PUT', { roleId, canView: false }), onPage()))],
+    ['that the share dialog takes off a page', withPagesOpen(() => removePageRole(request('DELETE', { roleId }), onPage()))],
     ['that an AI tool hides a page from', () => tool('set_role_page_permissions', { roleId, pageId: privatePageId, ...HIDDEN })],
     ['that an AI tool takes off a page', () => tool('remove_role_page_permissions', { roleId, pageId: privatePageId })],
     ['that an AI tool deletes', () => tool('delete_drive_role', { roleId })],
@@ -198,12 +203,13 @@ describe('a custom role', () => {
     expect((await change()).status).toBe(200);
     expect(kickedFrom(privatePageId)).toEqual([personId]);
     expect(kickedFrom(conversationRoom(conversationId))).toEqual([personId]);
-    expect(reloads()).toEqual([`user:${personId}:drives`]);
+    // One request, however many pages closed
+    expect(realtime.rechecks).toEqual([driveId]);
   });
 
   it('that gets another name should close nothing', async () => {
     expect((await patchRole(roleId, { name: 'Others' })).status).toBe(200);
-    expect(kicks()).toEqual([]);
+    expect(realtime.rechecks).toEqual([]);
   });
 
   it.each<[string, () => Row]>([
@@ -231,7 +237,8 @@ describe('a custom role that hides the whole drive', () => {
     expect(kickedFrom(openPageId)).toEqual([personId]);
     expect(kickedFrom(named)).toEqual([]);
     expect(kicks().some(({ userId }) => userId === plain)).toBe(false);
-    expect(reloads()).toEqual([`user:${personId}:drives`]);
+    // One request, however many pages closed
+    expect(realtime.rechecks).toEqual([driveId]);
   });
 
   it('should close every page for a member who gets it', async () => {
@@ -241,14 +248,14 @@ describe('a custom role that hides the whole drive', () => {
     expect(kickedFrom(openPageId)).toEqual([personId]);
   });
 
-  it('should close every page after an undo that leaves it hiding the drive', async () => {
+  it('should close the page it showed after an undo that leaves it hiding the drive', async () => {
     const roleId = await role({ [privatePageId]: VIEW }, HIDDEN);
     await join('MEMBER', roleId);
     expect((await undo({ resourceId: roleId, previousValues: { permissions: {} }, newValues: { permissions: { [privatePageId]: VIEW } } })).status).toBe(200);
-    expect([kickedFrom(openPageId), kickedFrom(privatePageId)]).toEqual([[personId], [personId]]);
+    expect([kickedFrom(openPageId), kickedFrom(privatePageId)]).toEqual([[], [personId]]);
   });
 
-  it('should ask about named pages only when it hid the drive before', async () => {
+  it('should close the pages it no longer names when it hid the drive before', async () => {
     const roleId = await role({ [privatePageId]: VIEW }, HIDDEN);
     await join('MEMBER', roleId);
     expect((await patchRole(roleId, { permissions: {} })).status).toBe(200);
@@ -258,7 +265,7 @@ describe('a custom role that hides the whole drive', () => {
 
 describe("another default role on an organization's open drive", () => {
   it.each<[string, () => Promise<Response>]>([
-    ['is created', () => createRole(request('POST', { name: 'New default', isDefault: true, permissions: {} }), { params: Promise.resolve({ driveId }) })],
+    ['is created', withPagesOpen(() => createRole(request('POST', { name: 'New default', isDefault: true, permissions: {} }), { params: Promise.resolve({ driveId }) }))],
     ['is chosen', async () => patchRole(await role({}), { isDefault: true })],
     ['comes back by an undo', async () => undo({ resourceId: await role({}), previousValues: { isDefault: true }, newValues: { isDefault: false } })],
   ])('should close what the former one named for people without a role of their own, when it %s', async (_name, change) => {
@@ -273,13 +280,4 @@ describe("another default role on an organization's open drive", () => {
     expect(kickedFrom(privatePageId)).toEqual([personId]);
     expect(kickedFrom(openPageId)).toEqual([]);
   });
-});
-
-it('should not ask about pages of another drive that a role names', async () => {
-  const elsewhere = await factories.createPage((await factories.createDrive(ownerId)).id, { isPrivate: true });
-  const roleId = await role({ [elsewhere.id]: VIEW });
-  await join('MEMBER', roleId);
-  expect((await removeRole(roleId)).status).toBe(200);
-  expect(kicks()).toEqual([]);
-  expect(await db.select({ id: pages.id }).from(pages).where(eq(pages.id, elsewhere.id))).toHaveLength(1);
 });

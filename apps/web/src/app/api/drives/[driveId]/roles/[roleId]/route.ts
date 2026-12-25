@@ -131,7 +131,7 @@ export async function PATCH(
       ...(permissionsPatch !== undefined && { permissionsPatch }),
       ...(driveWidePermissions !== undefined && { driveWidePermissions }),
     });
-    const { role: updatedRole, previousRole, replacedDefaultRoleId } = await (accessMayChange ? closingLostPages(driveId, roleId, update) : update());
+    const { role: updatedRole, previousRole, replacedDefaultRoleId } = await (accessMayChange ? closingLostPages(driveId, update) : update());
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -217,7 +217,7 @@ export async function DELETE(
       return NextResponse.json({ error: roleNotFoundMessage(roleId) }, { status: 404 });
     }
 
-    const deletedRole = await closingLostPages(driveId, roleId, () => deleteDriveRole(driveId, roleId));
+    const deletedRole = await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId));
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {

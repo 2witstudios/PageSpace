@@ -25,7 +25,7 @@ vi.mock('@pagespace/lib/permissions/permissions', () => ({
 }));
 // Its behaviour is covered by app/api/drives/[driveId]/__tests__/role-change-live-access.integration.test.ts
 vi.mock('@/services/api/close-role-access', () => ({
-  closingLostPages: (_driveId: string, _roleId: string, write: () => Promise<unknown>) => write(),
+  closingLostPages: (_driveId: string, write: () => Promise<unknown>) => write(),
 }));
 
 vi.mock('@pagespace/lib/services/drive-role-service', () => ({

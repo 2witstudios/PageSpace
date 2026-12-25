@@ -130,9 +130,14 @@ if (process.env.TURBOPACK) {
   copyStaticAssets(path.join(__dirname, distDir));
 }
 
+const skipBuildChecks = process.env.SKIP_BUILD_CHECKS === "1";
+
 // Named export so tests can assert on rewrites()/redirects() without going
 // through withSentryConfig's wrapping.
 export const nextConfig: NextConfig = {
+  // Only CI's e2e build sets this: the lint job runs the same type check and lint on the commit.
+  typescript: { ignoreBuildErrors: skipBuildChecks },
+  eslint: { ignoreDuringBuilds: skipBuildChecks },
   output: "standalone",
   distDir,
   outputFileTracingRoot: path.join(__dirname, "../.."),
@@ -171,7 +176,11 @@ export const nextConfig: NextConfig = {
       ])
     ),
   },
-  webpack: (config, { isServer, nextRuntime }) => {
+  webpack: (config, { isServer, nextRuntime, webpack }) => {
+    // Streamdown loads KaTeX for every message; this loads it for the first one with maths.
+    config.plugins.push(new webpack.NormalModuleReplacementPlugin(/^rehype-katex$/, (resource: { request: string; contextInfo?: { issuer?: string } }) => {
+      if (resource.contextInfo?.issuer?.includes('/streamdown/')) resource.request = path.join(__dirname, 'src/lib/markdown/maths-on-demand.ts');
+    }));
     // No extensionAlias: the ESM workspace packages (@pagespace/editor,
     // @pagespace/browser-worker) import siblings as `./x.ts`, which both
     // webpack and Turbopack resolve as written, and tsc's

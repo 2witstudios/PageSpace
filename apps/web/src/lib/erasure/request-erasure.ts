@@ -12,6 +12,7 @@ import {
   type AppleSignInDeletionOutcome,
 } from '@pagespace/lib/auth/apple/revoke-apple-tokens';
 import { stripe } from '@/lib/stripe/client';
+import { clearSitesAtLodging } from './clear-sites';
 import { enqueueAccountErasure } from './enqueue';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -42,7 +43,8 @@ export interface LodgeErasureResult {
  * SLA even if downstream steps fail. Stripe deletion runs here (its SDK lives in
  * the web app, not the processor) as a best-effort step recorded on the row,
  * and so does Sign in with Apple token revocation (the processor holds no
- * ENCRYPTION_KEY to decrypt the stored token);
+ * ENCRYPTION_KEY to decrypt the stored token) and taking the subject's published
+ * sites off the web (the processor has no access to the publish bucket);
  * the user's sessions are invalidated immediately by bumping tokenVersion; the
  * heavy, irreversible erasure runs asynchronously in the processor worker.
  */
@@ -90,6 +92,8 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
   }
 
   const appleSignIn = await revokeAppleSignIn(request.id, input);
+
+  await clearSitesAtLodging(request.id, input.subjectUserId, { forceDelete: input.forceDelete });
 
   let jobId: string;
   try {

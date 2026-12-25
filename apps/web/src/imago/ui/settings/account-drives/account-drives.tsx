@@ -16,6 +16,7 @@ import CreateDriveDialog from '@/imago/retained/components/layout/left-sidebar/C
 import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
 import { DeleteDriveDialog } from '@/imago/retained/components/dialogs/DeleteDriveDialog';
 import { Icon } from '../../components/icon/icon';
+import { chooseDrive } from '../../frame/drives/section-scope';
 import { focusFirstMenuItem, moveMenuFocus } from '../../frame/disclosure/menu-keys';
 import { SettingsScreen, SettingsSection } from '../settings-screen/settings-screen';
 import {
@@ -288,7 +289,7 @@ export function AccountDrives() {
 
   const open = (drive: Drive) => {
     setOpenMenuId(null);
-    router.push(focusSectionHref(driveFocus(drive.id), 'files'));
+    router.push(chooseDrive(focusSectionHref(driveFocus(drive.id), 'files'), drive.id));
   };
 
   const rename = async (name: string) => {

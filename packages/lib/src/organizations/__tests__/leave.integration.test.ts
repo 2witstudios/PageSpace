@@ -337,7 +337,7 @@ describe('leave and delete cascades (Postgres)', () => {
     const soloPersonal = await factories.createDrive(lead.id);
 
     expect((await accountRepository.getOwnedDrives(lead.id)).map((d) => d.id)).toEqual([soloPersonal.id]);
-    await accountRepository.checkAndDeleteSoloDrives(lead.id);
+    await accountRepository.checkAndDeleteSoloDrives(lead.id, async () => undefined);
 
     expect(await db.select().from(drives).where(eq(drives.id, soloOrgDrive.id))).toHaveLength(1);
     expect(await db.select().from(drives).where(eq(drives.id, soloPersonal.id))).toEqual([]);

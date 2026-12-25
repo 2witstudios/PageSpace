@@ -73,7 +73,7 @@ export function usePublishActions(pageId: string) {
         toast.error(await readError(res));
         return false;
       }
-      const data = (await res.json()) as PublishStatusResponse & { url: string };
+      const data = (await res.json()) as PublishStatusResponse & { url: string; isPrivate?: boolean };
       setStatus(pageId, {
         published: true,
         // Reaching this line required a successful POST, which is itself
@@ -94,7 +94,9 @@ export function usePublishActions(pageId: string) {
         // server resolves to the real CDN URL, returned here.
         settings: publishStatusFromResponse(data).settings,
       });
-      toast.success(isUpdate ? 'Page updated' : 'Page published');
+      const said = isUpdate ? 'Page updated' : 'Page published';
+      if (data.isPrivate === true) toast.success(said, { description: 'This page is private here, but anyone can open the published copy.' });
+      else toast.success(said);
       if (heldAssetCount(data) > 0) toast.warning(HELD_ASSETS_MESSAGE, { description: HELD_ASSETS_DESCRIPTION });
       return true;
     } catch {

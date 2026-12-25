@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { devices, type Locator, type Page } from '@playwright/test';
 import { factories } from '@pagespace/db/test/factories';
 import { db } from '@pagespace/db/db';
 import { favorites } from '@pagespace/db/schema/core';
@@ -101,7 +101,7 @@ test.describe('signed in', () => {
     await expect(shell(page)).toHaveAttribute('data-list', 'list');
     await expect(listPane(page).getByRole('region', { name: 'Chat history' })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Imago', exact: true })).toBeVisible();
-    await expect(listPane(page).getByRole('button', { name: 'Showing all drives', exact: true })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Imago', exact: true }).getByRole('button', { name: 'Showing all drives', exact: true })).toBeVisible();
     await expect(railLink(page, 'Chat')).toHaveAttribute('aria-current', 'page');
   });
 
@@ -315,7 +315,6 @@ test.describe('signed in', () => {
     await hydrated(page);
     const sidebar = listPane(page);
     await sidebar.getByRole('button', { name: 'Showing Home' }).click();
-    await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
     await page.waitForURL(addressIs(files));
     await sidebar.getByRole('link', { name: /Cross-drive pane proof/ }).click();
     await page.waitForURL(addressIs(open));
@@ -545,6 +544,46 @@ test.describe('signed in', () => {
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(filter).toHaveValue('Edited from phone');
+  });
+
+  test('a phone is served the phone frame, before anything runs on it', async ({ browser, page: signedIn }) => {
+    // A phone never seen before: the server knows it by its user agent alone, with no remembered tier.
+    const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 13'];
+    const context = await browser.newContext({
+      viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, storageState: await signedIn.context().storageState(),
+    });
+    const page = await context.newPage();
+    try {
+      const document = await page.goto(imagoPath(homeDriveId, 'files'));
+      expect(await document?.text()).toContain('data-tier="phone"');
+      await hydrated(page);
+      await expect(shell(page)).toHaveAttribute('data-tier', 'phone');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a frame served for the wrong width shows nothing until the page runs', async ({ browser, page: signedIn }) => {
+    const { cookies, origins } = await signedIn.context().storageState();
+    // No remembered tier, and no scripts: what is on the screen is the server's guess and the stylesheet alone.
+    const storageState = { cookies: cookies.filter(({ name }) => name !== 'imago-tier'), origins };
+    const iphone = devices['iPhone 13'].userAgent;
+    const desktop = devices['Desktop Chrome'].userAgent;
+    const seen = async (userAgent: string, width: number) => {
+      const context = await browser.newContext({ storageState, userAgent, viewport: { width, height: 800 }, javaScriptEnabled: false });
+      try {
+        const page = await context.newPage();
+        await page.goto(imagoPath(homeDriveId, 'files'));
+        return { tier: await shell(page).getAttribute('data-tier'), visible: await shell(page).locator('*:visible').count() };
+      } finally {
+        await context.close();
+      }
+    };
+    expect(await seen(desktop, 390)).toEqual({ tier: 'desktop', visible: 0 });
+    expect(await seen(iphone, 1280)).toEqual({ tier: 'phone', visible: 0 });
+    // The right guess is on the screen, so the two above are not empty for some other reason.
+    expect((await seen(iphone, 390)).visible).toBeGreaterThan(0);
+    expect((await seen(desktop, 1280)).visible).toBeGreaterThan(0);
   });
 
   test('on a phone a sidebar tap moves the middle to that list, at its place, and Back undoes it', async ({ page }, testInfo) => {

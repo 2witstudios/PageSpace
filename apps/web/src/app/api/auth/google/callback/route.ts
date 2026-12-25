@@ -23,6 +23,7 @@ import { verifyOAuthState } from '@/lib/auth/oauth-state';
 import { appendWebSessionIfNonceValid, hasValidLoginNonce, usesWebSessionNonce, deriveOidcNonce } from '@/lib/auth/oauth-login-nonce';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { isDesktopShellRequest, openInBrowserResponse } from '@/lib/auth/browser-only-signin';
+import { desktopAuthErrorResponse } from '@/app/api/auth/_shared/desktopAuthErrorResponse';
 import { resolveGoogleAvatarImage } from '@/lib/auth/google-avatar';
 import { consumePKCEVerifier } from '@pagespace/lib/auth/pkce';
 import { authRepository } from '@/lib/repositories/auth-repository';
@@ -61,6 +62,10 @@ function signinRetryUrl(
 }
 
 export async function GET(req: Request) {
+  // Carried out of the try so the outer catch can send a desktop failure back
+  // to the app rather than leaving a page open in the system browser.
+  let errorPlatform = 'web';
+  let errorShell: unknown = undefined;
   try {
     // Desktop sign-in completes in the system browser.
     if (isDesktopShellRequest(req)) {
@@ -112,6 +117,8 @@ export async function GET(req: Request) {
       ? (verifiedState.returnUrl || '/d')
       : '/d';
     const platform = verifiedState.platform || 'web';
+    errorPlatform = platform;
+    errorShell = verifiedState.shell;
     const deviceId = verifiedState.deviceId;
     const deviceName = verifiedState.deviceName;
 
@@ -154,13 +161,19 @@ export async function GET(req: Request) {
       DISTRIBUTED_RATE_LIMITS.LOGIN
     );
     if (!ipRateLimit.allowed) {
-      return NextResponse.redirect(new URL('/auth/signin?error=rate_limit', baseUrl));
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell, 'rate_limit') ??
+        NextResponse.redirect(new URL('/auth/signin?error=rate_limit', baseUrl))
+      );
     }
 
     // Input validation: bound length and reject unexpected characters
     if (authCode.length > 512 || !/^[a-zA-Z0-9/_\-\.]+$/.test(authCode)) {
       loggers.auth.warn('Invalid authorization code format', { codeLength: authCode.length });
-      return NextResponse.redirect(new URL('/auth/signin?error=invalid_request', baseUrl));
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell, 'invalid_request') ??
+        NextResponse.redirect(new URL('/auth/signin?error=invalid_request', baseUrl))
+      );
     }
 
     // Retrieve PKCE code_verifier (stored during signin, keyed by state)
@@ -174,7 +187,10 @@ export async function GET(req: Request) {
 
     if (!tokens.id_token) {
       loggers.auth.error('No ID token received from Google');
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl))
+      );
     }
 
     const ticket = await client.verifyIdToken({
@@ -185,7 +201,10 @@ export async function GET(req: Request) {
     const payload = ticket.getPayload();
     if (!payload) {
       loggers.auth.error('Invalid Google ID token payload');
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl))
+      );
     }
 
     // Tie the returned token to the sign-in that started it: browser sign-ins
@@ -215,7 +234,10 @@ export async function GET(req: Request) {
 
     if (!email) {
       loggers.auth.error('Missing required email from Google');
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl))
+      );
     }
 
     const userName = name || email.split('@')[0] || 'User';
@@ -345,7 +367,10 @@ export async function GET(req: Request) {
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
       loggers.auth.error('Failed to validate newly created session', { userId: user.id });
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl))
+      );
     }
 
     const csrfToken = generateCSRFToken(sessionClaims.sessionId);
@@ -368,6 +393,7 @@ export async function GET(req: Request) {
       email: maskEmail(email),
       ip: clientIP,
       provider: 'google',
+      platform,
       userAgent: req.headers.get('user-agent')
     });
 
@@ -403,7 +429,10 @@ export async function GET(req: Request) {
           userId: user.id,
           email: maskEmail(user.email),
         });
-          return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl));
+        return (
+          desktopAuthErrorResponse(platform, verifiedState.shell) ??
+          NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl))
+        );
       }
 
       // Generate device token (now opaque ps_dev_* token)
@@ -426,14 +455,6 @@ export async function GET(req: Request) {
         });
       });
 
-      trackAuthEvent(user.id, 'login', {
-        email: maskEmail(email),
-        ip: clientIP,
-        provider: 'google-oauth',
-        platform: 'desktop',
-        userAgent: req.headers.get('user-agent'),
-      });
-
       // SECURE TOKEN HANDOFF: Generate one-time exchange code
       // Tokens are stored server-side in Postgres (auth_handoff_tokens); only the opaque code appears in URL
       // This prevents token leakage in nginx logs, browser history, referer headers
@@ -451,6 +472,11 @@ export async function GET(req: Request) {
       const deepLinkUrl = new URL(desktopDeepLink(verifiedState.shell, 'auth-exchange'));
       deepLinkUrl.searchParams.set('code', exchangeCode);
       deepLinkUrl.searchParams.set('provider', 'google');
+      // Echo the app's single-use exchange state so the app completes only the
+      // return for the sign-in it started. Absent for older desktop builds.
+      if (verifiedState.exchangeState) {
+        deepLinkUrl.searchParams.set('state', verifiedState.exchangeState);
+      }
       if (isNewlyProvisioned) {
         deepLinkUrl.searchParams.set('isNewUser', 'true');
       }
@@ -529,6 +555,9 @@ export async function GET(req: Request) {
       details: { reason: 'google_oauth_error' },
     });
     const errorRedirectBase = process.env.NEXTAUTH_URL || process.env.WEB_APP_URL || new URL(req.url).origin;
-    return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', errorRedirectBase));
+    return (
+      desktopAuthErrorResponse(errorPlatform, errorShell) ??
+      NextResponse.redirect(new URL('/auth/signin?error=oauth_error', errorRedirectBase))
+    );
   }
 }

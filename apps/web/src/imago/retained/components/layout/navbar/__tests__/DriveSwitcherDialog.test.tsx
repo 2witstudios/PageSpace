@@ -220,7 +220,7 @@ describe('DriveSwitcherDialog', () => {
 
       await userEvent.click(group('Recent').getByText('Engineering'));
 
-      expect(push).toHaveBeenCalledWith('/v8n1t6zr4c');
+      expect(push).toHaveBeenCalledWith('/v8n1t6zr4c?scope=drive%3Av8n1t6zr4c');
       expect(fetchWithAuth).toHaveBeenCalledWith('/api/drives/v8n1t6zr4c/access', { method: 'POST' });
       expect(onOpenChange).toHaveBeenCalledWith(false);
       expect(useDriveStore.getState().currentDriveId).toBe('v8n1t6zr4c');
@@ -301,7 +301,7 @@ describe('DriveSwitcherDialog', () => {
       expect(rows[0].getAttribute('aria-label')).toMatch(/^Marketing/);
       await userEvent.keyboard('{Enter}');
 
-      expect(push).toHaveBeenCalledWith('/h2s7d0yb5j');
+      expect(push).toHaveBeenCalledWith('/h2s7d0yb5j?scope=drive%3Ah2s7d0yb5j');
       expect(push).not.toHaveBeenCalledWith('/k3xq9w2p7m/files?scope=all');
     });
 

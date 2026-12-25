@@ -294,13 +294,17 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   'packages/lib/src/organizations/membership.ts': {
     decideOwnershipTransfer: { ownerCompares: 2, reason: NOT_A_DRIVE("currentOwnerId is the organization's Owner (org ownership transfer, ORG-1)") },
   },
+  'packages/lib/src/organizations/published-visibility.ts': {
+    isDriveClosing: { ownerCompares: 1, reason: 'publish pause: whether the drive\'s lead has an erasure under way, which takes a personal drive along; it only ever refuses a write' },
+  },
   'packages/lib/src/organizations/leave.ts': {
     leaveAllOrganizations: { ownerCompares: 1, reason: 'account-deletion writer: discovers org ids of drives the departing account LEADS, including legacy orphan leads, solely to prelock the complete sorted org union before departure/reassignment; grants no read access and every membership departure still passes decideLeave' },
     reassignLedOrgDrives: { ownerCompares: 2, reason: 'writer: selects the org drives a leaving member LEADS so their lead can be reassigned to the org Owner (ORG-6): their org ids first, then the drive rows FOR UPDATE, in the lock order org deletion uses' },
     planLeadReassignments: { ownerCompares: 1, reason: NOT_A_DRIVE("orgOwnerId is the organization's Owner, excluded as a reassignment source") },
   },
   'packages/lib/src/repositories/account-repository.ts': {
-    checkAndDeleteSoloDrives: { ownerCompares: 1, reads: 1, reason: `account deletion: ${OWN_LEAD_INVENTORY} (personal drives only); counting every row, pending included, keeps a drive "multi-member", the conservative direction` },
+    splitOwnedDrives: { ownerCompares: 1, reads: 1, reason: `account deletion: ${OWN_LEAD_INVENTORY} (personal drives only); counting every row, pending included, keeps a drive "multi-member", the conservative direction` },
+    personalDriveIds: { ownerCompares: 1, reason: `account deletion: ${OWN_LEAD_INVENTORY} (personal drives only), to lock them before they are deleted` },
     getDriveMemberCount: { reads: 1, reason: 'account deletion counts every row of a drive the user leads; counting pending rows makes deletion MORE conservative' },
     getOwnedDrives: { ownerCompares: 1, reason: `account deletion: ${OWN_LEAD_INVENTORY} (personal drives only; org drives are reassigned, O-7)` },
   },

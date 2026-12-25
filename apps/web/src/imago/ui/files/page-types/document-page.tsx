@@ -8,9 +8,10 @@ import Toolbar from '@/imago/retained/components/editors/Toolbar';
 import type { DocumentToolbarState } from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentView';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { PhoneToolbarDock } from '@/imago/ui/frame/phone/phone-toolbar-dock';
+import { usePageTextShown } from '@/imago/ui/chat/chat-after-page';
 import { usePage } from '../page-object/page-object';
 import { FindStrip, useFindShortcut } from './find-in-page';
-import { SaveStatus, type PageTypeProps } from './shared';
+import { SaveStatus, useFreshPageForView, type PageTypeProps } from './shared';
 
 const DocumentView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/document/DocumentView'), { ssr: false });
 
@@ -59,11 +60,15 @@ export function DocumentTitle({ pageId }: { readonly pageId: string }) {
  */
 export function DocumentPage({ page, driveId, pageId }: PageTypeProps) {
   useFindShortcut(pageId);
+  const takeFreshPage = useFreshPageForView(pageId, driveId);
+  const onTextShown = usePageTextShown();
   return (
     <div className="flex h-full min-h-0 flex-col">
       <DocumentView
         pageId={pageId}
         driveId={driveId}
+        takeFreshPage={takeFreshPage}
+        onTextShown={onTextShown}
         renderToolbar={(state) => (
           <>
             <PhoneToolbarDock idle={<SaveStatus pageId={page.id} />}>

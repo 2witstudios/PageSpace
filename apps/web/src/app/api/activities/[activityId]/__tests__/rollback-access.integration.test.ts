@@ -3,6 +3,7 @@
  * check access first. Someone who may not roll a change back gets, byte for byte, the answer an unknown activity id
  * gets; someone who may still previews, forces and applies it.
  */
+import { createRequire } from 'node:module';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -14,11 +15,11 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
-import { securityAuditLog } from '@pagespace/db/schema/security-audit';
 import { files } from '@pagespace/db/schema/storage';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
+import type { AuditEvent, SecurityAuditService } from '@pagespace/lib/audit/security-audit';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
@@ -42,6 +43,9 @@ import { GET as activityDetail } from '../route';
 import { PLACEMENT_REFUSED } from '@/services/api/page-placement';
 import { executeAiUndo } from '@/services/api/ai-undo-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+
+// The audit delivery is lib's BUILT (CommonJS) code: this is the instance it appends to the audit chain through.
+const { securityAudit } = createRequire(import.meta.url)('@pagespace/lib/audit/security-audit') as { securityAudit: SecurityAuditService };
 
 type Context = 'page' | 'drive' | 'ai_tool' | 'user_dashboard';
 interface Person { id: string; cookie: string; csrf: string }
@@ -780,18 +784,23 @@ describe('undo and redo keep the rules of the direct routes', () => {
       const logged = async () => (await db.select({ id: activityLogs.id }).from(activityLogs).where(eq(activityLogs.driveId, driveId))).length;
       const id = await change(transfer(editor, owner));
       const before = await logged();
-      await expectApplied(owner, id, 'drive');
+      const appended: AuditEvent[] = [];
+      const chain = vi.spyOn(securityAudit, 'logEvent').mockImplementation(async (event) => { appended.push(event); });
+      try {
+        await expectApplied(owner, id, 'drive');
+        // The organization's audit event is handed to the audit chain once the undo has committed
+        await vi.waitFor(() => {
+          const events = appended.filter((event) => event.eventType === 'org.drive.lead_changed' && event.resourceId === driveId);
+          expect(events.map(({ userId }) => userId)).toEqual([owner.id]);
+        }, { timeout: 5000 });
+      } finally {
+        chain.mockRestore();
+      }
       expect((await driveNow()).ownerId).toBe(editor.id);
       // The former lead stays as the organization's member, not through a leftover owner row; no bytes move between people
       expect(await memberRow(owner.id)).toMatchObject({ role: 'MEMBER', source: 'org' });
       expect([await usedBytes(owner), await usedBytes(editor)]).toEqual([0, 0]);
       expect(await logged()).toBe(before + 1);
-      // The organization's audit event is delivered once the undo has committed
-      await vi.waitFor(async () => {
-        const events = await db.select({ userId: securityAuditLog.userId }).from(securityAuditLog)
-          .where(and(eq(securityAuditLog.eventType, 'org.drive.lead_changed'), eq(securityAuditLog.resourceId, driveId)));
-        expect(events).toEqual([{ userId: owner.id }]);
-      }, { timeout: 5000 });
     });
 
     it('should leave a drive in the trash with its lead', async () => {

@@ -96,12 +96,13 @@ export function ActivityPane({ driveId, scope: scopeSwitch = null, allDrives = f
 
   return renderToolPane({
     ...chrome,
-    title: 'Activity',
+    // Across every drive the server answers with the viewer's own activity only.
+    title: allDrives ? 'Your activity' : 'Activity',
     label: 'Filters',
     scope: scopeSwitch,
     children: (
       <div className="flex flex-col gap-4 px-1 py-2">
-        {renderToolScreenRow({ href: withAllDrives(toolScreenHref(driveId, 'activity'), allDrives), label: 'All activity', selected: screen.onScreen && current.size === 0 })}
+        {renderToolScreenRow({ href: withAllDrives(toolScreenHref(driveId, 'activity'), allDrives), label: allDrives ? 'All your activity' : 'All activity', selected: screen.onScreen && current.size === 0 })}
         {allDrives ? null : <div className="flex flex-col gap-1">
           <label htmlFor="activity-actor" className={labelClass}>People &amp; agents</label>
           <select

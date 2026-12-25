@@ -16,6 +16,7 @@ describe('holdsSecrets', () => {
   it('looks for a literal key in either version of an ordinary file', () => {
     const pem = '-----BEGIN RSA PRIVATE KEY-----\nabc';
     expect(holdsSecrets('a.ts', pem, '')).toBe(true);
+    expect(holdsSecrets('a.ts', `const t = 'mcp_${'a1b2'.repeat(8)}';`, '')).toBe(true);
     expect(holdsSecrets('a.ts', '', pem)).toBe(true);
     expect(holdsSecrets('a.ts', 'const token: string = read();', '')).toBe(false);
   });

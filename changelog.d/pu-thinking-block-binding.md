@@ -1,0 +1,2 @@
+- **Long AI turns no longer die partway on newer Claude models.** An assistant that read several large pages or files in one turn could stop with an error, because the AI provider refused the shortened history. The turn now carries on.
+  - **A request the AI provider rejects as invalid is shown right away.** It is no longer sent three times before you see the error.

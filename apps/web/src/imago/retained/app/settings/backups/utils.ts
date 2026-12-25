@@ -35,3 +35,15 @@ export function statusVariant(status: string): 'default' | 'secondary' | 'destru
   if (status === 'failed') return 'destructive';
   return 'secondary';
 }
+
+const CLOSED_KINDS = [['agents', 'agent'], ['apiKeys', 'API key'], ['invites', 'invite'], ['shareLinks', 'share link']] as const;
+
+/** What a restore took out of the drive because the role it had is not in the backup, or null when there was nothing. */
+export function closedByRestore(answer: unknown): string | null {
+  const closed = (answer as { counts?: { closedWithRemovedRoles?: Record<string, number> } } | null)?.counts?.closedWithRemovedRoles;
+  const parts = CLOSED_KINDS.flatMap(([kind, name]) => {
+    const count = closed?.[kind] ?? 0;
+    return count > 0 ? [`${count} ${name}${count === 1 ? '' : 's'}`] : [];
+  });
+  return parts.length > 0 ? new Intl.ListFormat('en', { type: 'conjunction' }).format(parts) : null;
+}

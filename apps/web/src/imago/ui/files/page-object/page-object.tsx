@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useRef, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { edgeOf, renderErrorState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
 import { PAGE_NOT_FOUND, renderNotFound } from '../../frame/not-found/not-found.render';
@@ -30,6 +30,18 @@ export const usePage = (pageId: string) => {
   loaded.current = page.data !== undefined;
   return page;
 };
+
+/** How long an answer still counts as just given: longer than a slow phone takes to load a view's code. */
+const FRESH_MS = 10_000;
+
+const TakeFreshPage = createContext<() => unknown>(() => null);
+
+/**
+ * Takes the page as it was just answered for this opening, so its view can draw it without asking
+ * again. It is given once. Null after that, and for a page drawn from the cache or answered too
+ * long ago: the view then asks for itself.
+ */
+export const useTakeFreshPage = (): (() => unknown) => useContext(TakeFreshPage);
 
 export type PageObjectProps = {
   /** The drive the address names. */
@@ -65,6 +77,21 @@ export const pageEdgeOf = (data: unknown, error: unknown, driveId: string): Page
  */
 export function PageObject({ driveId, pageId, children }: PageObjectProps) {
   const { data, error, mutate } = usePage(pageId);
+  const awaited = useRef<string | null>(null);
+  const fresh = useRef<{ readonly page: unknown; readonly at: number } | null>(null);
+  // Noted while drawing, not in an effect: the view below takes it in an effect of its own, which runs first.
+  if (data === undefined) {
+    awaited.current = pageId;
+    fresh.current = null;
+  } else if (awaited.current !== null) {
+    fresh.current = awaited.current === pageId ? { page: data, at: Date.now() } : null;
+    awaited.current = null;
+  }
+  const takeFresh = useCallback((): unknown => {
+    const answer = fresh.current;
+    fresh.current = null;
+    return answer !== null && Date.now() - answer.at < FRESH_MS ? answer.page : null;
+  }, []);
   const edge = pageEdgeOf(data, error, driveId);
   if (edge === 'loading') return renderLoadingState('Loading page…');
   if (edge === 'not-found') {
@@ -76,9 +103,9 @@ export function PageObject({ driveId, pageId, children }: PageObjectProps) {
   }
   if (edge === 'error') return renderErrorState({ title: 'Could not load this page', retry: () => void mutate() });
   return (
-    <>
+    <TakeFreshPage.Provider value={takeFresh}>
       <RecordPageView driveId={driveId} pageId={pageId} />
       {children}
-    </>
+    </TakeFreshPage.Provider>
   );
 }

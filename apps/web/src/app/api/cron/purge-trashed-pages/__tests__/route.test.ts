@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const { mockPageRepo, mockAudit, mockReapOrphanedFiles } = vi.hoisted(() => ({
-  mockPageRepo: { purgeExpiredTrashedPages: vi.fn() },
+const { mockPageRepo, mockAudit, mockReapOrphanedFiles, mockRemovePublishedFiles } = vi.hoisted(() => ({
+  mockPageRepo: { purgeExpiredTrashedPages: vi.fn(), listExpiredTrashedPageIds: vi.fn() },
+  mockRemovePublishedFiles: vi.fn(),
   mockAudit: vi.fn(),
   mockReapOrphanedFiles: vi.fn(),
 }));
@@ -19,6 +20,10 @@ vi.mock('@/services/api/page-permanent-delete', () => mockPageRepo);
 vi.mock('@pagespace/db/db', () => ({
   db: {},
 }));
+
+// Covered against a real database in lib/canvas/__tests__/remove-published-files.integration.test.ts.
+vi.mock('@/lib/canvas/remove-published-files', () => ({ removePublishedFiles: mockRemovePublishedFiles }));
+vi.mock('@/lib/canvas/publish-page', () => ({ regeneratePublishedSiteFiles: vi.fn() }));
 
 vi.mock('@/lib/storage/reap-orphaned-files', () => ({
   reapOrphanedFiles: mockReapOrphanedFiles,
@@ -46,6 +51,8 @@ describe('/api/cron/purge-trashed-pages', () => {
     vi.clearAllMocks();
     vi.mocked(validateSignedCronRequest).mockReturnValue(null);
     mockPageRepo.purgeExpiredTrashedPages.mockResolvedValue(0);
+    mockPageRepo.listExpiredTrashedPageIds.mockResolvedValue([]);
+    mockRemovePublishedFiles.mockResolvedValue({ failedPageIds: [], driveIds: [] });
     mockReapOrphanedFiles.mockResolvedValue({
       orphansFound: 0,
       physicalFilesDeleted: 0,

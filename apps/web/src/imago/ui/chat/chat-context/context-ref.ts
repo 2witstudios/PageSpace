@@ -5,6 +5,7 @@
 // /d/[driveId]/files/[pageId] names that page in that drive.
 
 import type { Stage } from '../../frame/stage/stage';
+import { isOneDrive } from '../../frame/drives/drives';
 import { isAllDrivesContext } from '../../frame/drives/home-scope';
 import { scopeDriveOf } from '../../frame/drives/section-scope';
 
@@ -20,6 +21,7 @@ export type ContextRef = {
 
 /**
  * The context ref for a stage: the open object, else the drive, else nothing.
+ * Drive settings, Members, Workflows and Trash name the drive they show, whatever is chosen.
  * Chat and sections in All drives claim no drive, and the
  * server answers with every drive the viewer can reach, as classic's did.
  */
@@ -32,6 +34,6 @@ export const contextRefFor = (stage: Stage): ContextRef => {
       ? { routeType: 'channel', pageId: object.pageId }
       : { routeType: 'page', pageId: object.pageId, driveId };
   }
-  const contextDriveId = isAllDrivesContext(stage) ? null : scopeDriveOf(stage);
+  const contextDriveId = isOneDrive(stage) ? driveId : isAllDrivesContext(stage) ? null : scopeDriveOf(stage);
   return contextDriveId === null ? { routeType: 'other' } : { routeType: 'drive', driveId: contextDriveId };
 };

@@ -17,12 +17,13 @@ import { getUiState, useUiState } from '@/imago/ui/store/store';
 import { isStreaming } from '../chat-plugin';
 import { imagoPageIdOf } from '../chat-agents/chat-agents';
 import type { AgentConversation, ChatMessage, ConversationsPage, MessagesPage } from '../chat-model/chat';
+import { BUILTIN_AGENTS_KEY } from './builtin-agents-key';
 import { fetchBuiltinAgents, fetchConversationMessages, fetchConversationsPage, fetchDriveAgents } from '../chat-api/chat-api';
 
 /** The viewer's Imago agent pointers, in registry order. */
 export const useImagoAgents = () => {
   const client = useApiClient();
-  const { data, error, isLoading } = useSWR(['imago:builtin-agents'] as const, () => fetchBuiltinAgents(client));
+  const { data, error, isLoading } = useSWR(BUILTIN_AGENTS_KEY, () => fetchBuiltinAgents(client));
   return { agents: data, error: error as unknown, isLoading };
 };
 

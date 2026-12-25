@@ -73,7 +73,7 @@ const ADDRESSES: Readonly<Record<string, readonly string[]>> = {
   'apps/web/src/app/api/auth/apple/native/route.ts': [],
   'packages/lib/src/auth/apple/apple-token-api.ts': [],
   // Not a provider's return: files, preview hosts, unsubscribing, and an address that has moved (its query kept)
-  'apps/web/src/app/(classic)/dashboard/[driveId]/[pageId]/view/route.ts': [],
+  'apps/web/src/app/(standalone)/dashboard/[driveId]/[pageId]/view/route.ts': [],
   'apps/web/src/app/api/files/[id]/view/route.ts': [],
   'apps/web/src/app/api/files/[id]/download/route.ts': [],
   'apps/web/src/app/api/files/[id]/thumbnail/route.ts': [],
@@ -85,6 +85,7 @@ const ADDRESSES: Readonly<Record<string, readonly string[]>> = {
   'apps/web/src/middleware.ts': ['/auth/signin?next=%2Fd'],
   // The desktop and iOS apps' own scheme (pagespace://)
   'apps/web/src/app/api/auth/_shared/buildHandoffBridgeHtml.ts': [],
+  'apps/web/src/app/api/auth/_shared/desktopAuthErrorResponse.ts': [],
 };
 
 describe('return addresses', () => {

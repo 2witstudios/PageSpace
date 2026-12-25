@@ -6,7 +6,10 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const { mockSweep, mockAudit, mockLogError, mockConfigured } = vi.hoisted(() => ({
+const { mockErasures, mockTrash, mockLogWarn, mockSweep, mockAudit, mockLogError, mockConfigured } = vi.hoisted(() => ({
+  mockErasures: vi.fn(),
+  mockTrash: vi.fn(),
+  mockLogWarn: vi.fn(),
   mockSweep: vi.fn(),
   mockAudit: vi.fn(),
   mockLogError: vi.fn(),
@@ -15,9 +18,12 @@ const { mockSweep, mockAudit, mockLogError, mockConfigured } = vi.hoisted(() => 
 
 vi.mock('@/lib/auth/cron-auth', () => ({ validateSignedCronRequest: vi.fn() }));
 vi.mock('@pagespace/lib/organizations/published-visibility', () => ({ reconcileAllPublishedVisibility: mockSweep }));
+// Covered against a real database in lib/canvas/__tests__/remove-published-files.integration.test.ts.
+vi.mock('@/lib/erasure/clear-sites', () => ({ clearSitesOfErasuresUnderWay: mockErasures }));
+vi.mock('@/lib/canvas/retry-trashed', () => ({ retryTrashedPublished: mockTrash }));
 vi.mock('@/lib/canvas/published-storage', () => ({ createPublishedObjectStore: () => ({ store: true }), isPublishConfigured: mockConfigured }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ audit: mockAudit }));
-vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { system: { error: mockLogError } } }));
+vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { system: { error: mockLogError, warn: mockLogWarn } } }));
 
 import { GET } from '../route';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
@@ -29,6 +35,8 @@ describe('/api/cron/reconcile-published-visibility', () => {
     vi.clearAllMocks();
     vi.mocked(validateSignedCronRequest).mockReturnValue(null);
     mockConfigured.mockReturnValue(true);
+    mockErasures.mockResolvedValue({ erasures: 0, failed: 0, givenUp: 0 });
+    mockTrash.mockResolvedValue({ trashed: 0, failed: 0 });
   });
 
   it('POL-4 (partial) an unsigned request is refused and the sweep never runs', async () => {
@@ -52,9 +60,9 @@ describe('/api/cron/reconcile-published-visibility', () => {
     ]);
     const res = await GET(request());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ success: true, prefixes: 3, parked: 1, restored: 1, unchanged: 1, failed: 0 });
+    expect(await res.json()).toEqual({ success: true, prefixes: 3, parked: 1, restored: 1, unchanged: 1, failed: 0, erasures: 0, erasuresFailed: 0, erasuresGivenUp: 0, trashed: 0, trashedFailed: 0 });
     expect(mockSweep).toHaveBeenCalledWith({ store: true });
-    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'reconcile_published_visibility', details: { prefixes: 3, parked: 1, restored: 1, unchanged: 1, failed: 0 } }));
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'reconcile_published_visibility', details: { prefixes: 3, parked: 1, restored: 1, unchanged: 1, failed: 0, erasures: 0, erasuresFailed: 0, erasuresGivenUp: 0, trashed: 0, trashedFailed: 0 } }));
   });
 
   it('POL-4 (partial) a prefix that failed to move makes the run a 500 naming the count, so it pages and the next tick retries', async () => {
@@ -70,5 +78,29 @@ describe('/api/cron/reconcile-published-visibility', () => {
     const res = await GET(request());
     expect(res.status).toBe(500);
     expect((await res.json()).error).toBe('db down');
+  });
+
+  it('answers 500 when the site of an account being closed is not cleared yet, after the sweep ran', async () => {
+    mockErasures.mockResolvedValue({ erasures: 2, failed: 1, givenUp: 0 });
+    mockSweep.mockResolvedValue([]);
+    const res = await GET(request());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ success: false, erasures: 2, erasuresFailed: 1 });
+    expect(mockSweep).toHaveBeenCalled();
+  });
+
+  it('logs how many erasures are not retried any more, as a number only', async () => {
+    mockErasures.mockResolvedValue({ erasures: 0, failed: 0, givenUp: 3 });
+    mockSweep.mockResolvedValue([]);
+    expect((await GET(request())).status).toBe(200);
+    expect(mockLogWarn).toHaveBeenCalledWith(expect.any(String), { count: 3 });
+  });
+
+  it('answers 500 when a page in the trash is still published', async () => {
+    mockTrash.mockResolvedValue({ trashed: 2, failed: 1 });
+    mockSweep.mockResolvedValue([]);
+    const res = await GET(request());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ success: false, trashed: 2, trashedFailed: 1 });
   });
 });

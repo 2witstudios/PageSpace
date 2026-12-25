@@ -16,13 +16,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { toast } from 'sonner';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { Loader2, Plus } from 'lucide-react';
 import useSWR from 'swr';
 import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 import { SettingsGroup, SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { BackupRow } from './BackupRow';
 import { BackupRestorePreview } from './BackupRestorePreview';
-import { getExportFilename, type SerializedBackup } from './utils';
+import { closedByRestore, getExportFilename, type SerializedBackup } from './utils';
 
 const PAGE_SIZE = 50;
 
@@ -150,8 +151,17 @@ export default function BackupsPage() {
     if (!restoreBackup || isRestoring) return;
     setIsRestoring(true);
     try {
-      await post(`/api/drives/${restoreBackup.driveId}/backups/${backupId}/restore`, {});
+      const answer = await post(`/api/drives/${restoreBackup.driveId}/backups/${backupId}/restore`, {});
       toast.success('Drive restored successfully');
+      noticeStillPublished(answer, 'trash');
+      const closed = closedByRestore(answer);
+      if (closed) {
+        toast.warning(`No longer in this drive: ${closed}.`, {
+          description: 'Their role is not in this backup. Add them again if they still need access.',
+          duration: Infinity,
+          closeButton: true,
+        });
+      }
       router.replace('/settings/backups');
       setAccumulatedBackups([]);
       setOffset(0);

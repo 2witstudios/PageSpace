@@ -3,7 +3,7 @@
  * light and dark themes (system resolves to one of them). Production once showed near-black
  * labels on black buttons here (IMX-1.11).
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cn } from '@/lib/utils';
@@ -127,11 +127,9 @@ describe('the Quiet card tokens', () => {
 });
 
 describe('signed-out controls use the measured tokens', () => {
-  afterEach(() => vi.unstubAllEnvs());
   const classes = (value: string) => value.split(/\s+/);
 
   it('given the primary buttons, should pin foreground, background and hover', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     const shared = cn(buttonVariants({ variant: 'default' }), authPrimaryClass());
     for (const button of [V3_PRIMARY_BUTTON, shared]) {
       expect(classes(button)).toEqual(
@@ -143,7 +141,6 @@ describe('signed-out controls use the measured tokens', () => {
   });
 
   it('given the Google and Apple buttons, should name both colours instead of inheriting the text', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     const shared = cn(buttonVariants({ variant: 'outline' }), authControlClass());
     for (const button of [V3_SECONDARY_BUTTON, shared]) {
       expect(classes(button)).toEqual(expect.arrayContaining(['bg-auth-card', 'text-foreground']));
@@ -154,7 +151,6 @@ describe('signed-out controls use the measured tokens', () => {
   });
 
   it('given a text input in dark mode, should keep the focus and invalid borders over the resting one', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     const html = renderToStaticMarkup(createElement(Input, { className: authControlClass() }));
     expect(classes(html.match(/class="([^"]*)"/)?.[1] ?? '')).toEqual(
       expect.arrayContaining(['dark:border-auth-border-strong', 'dark:focus-visible:border-ring', 'dark:aria-invalid:border-destructive']),
@@ -162,7 +158,6 @@ describe('signed-out controls use the measured tokens', () => {
   });
 
   it('given a disabled button, should turn grey at full opacity instead of fading its label', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     const primary = cn(buttonVariants({ variant: 'default' }), authPrimaryClass());
     const outline = cn(buttonVariants({ variant: 'outline' }), authControlClass());
     for (const button of [V3_PRIMARY_BUTTON, V3_SECONDARY_BUTTON, primary, outline]) {
@@ -178,11 +173,5 @@ describe('signed-out controls use the measured tokens', () => {
     expect(classes(V3_ERROR_TEXT)).toContain('text-auth-danger');
     expect(classes(V3_ICON_BOX_DANGER)).toContain('text-auth-danger');
     expect(classes(V3_ICON_BOX_SUCCESS)).toContain('text-auth-success');
-  });
-
-  it('given classic, should leave the shared controls alone', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
-    expect(authPrimaryClass()).toBe('');
-    expect(authControlClass()).toBe('');
   });
 });

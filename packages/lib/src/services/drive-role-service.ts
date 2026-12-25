@@ -273,6 +273,12 @@ async function unsetOtherDefaultRoles(tx: Pick<Tx, 'update'>, driveId: string) {
     ));
 }
 
+/** Make room for another default role, in the transaction that is about to write it. */
+export async function clearDefaultRole(tx: Pick<Tx, 'select' | 'update'>, driveId: string): Promise<void> {
+  await lockDriveRolesInOrder(tx, driveId);
+  await unsetOtherDefaultRoles(tx, driveId);
+}
+
 /**
  * Create a new role for a drive. `replacedDefaultRoleId` names the role that was the default until now.
  *

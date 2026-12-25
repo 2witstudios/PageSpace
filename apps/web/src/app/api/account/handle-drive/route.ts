@@ -13,6 +13,8 @@ import { deleteConversationsForDrive } from '@pagespace/lib/repositories/convers
 import { transferPersonalDriveInTx } from '@pagespace/lib/services/personal-drive-transfer';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { callDriveAvatarStorage, mintDriveAvatarToken } from '@/lib/drives/drive-avatar-storage';
+import { DriveStillPublishedError, lockUnpublishedDrives } from '@pagespace/lib/repositories/still-published';
+import { purgeDriveSites } from '@/lib/drives/drive-trash-sites';
 
 const handleDriveBodySchema = z.object({
   driveId: z.string().optional(),
@@ -139,7 +141,15 @@ export async function POST(req: Request) {
       // strand their messages and `ai_stream_sessions.parts` content.
       // Minted while the drive still exists, so its image folder can be emptied once it is gone.
       const avatarToken = await mintDriveAvatarToken(driveId, actorFromAuth(auth)).catch(() => null);
+      // Its public files first, while its rows still say where they are. A failure keeps the drive, to try again.
+      try {
+        await purgeDriveSites(driveId);
+      } catch (error) {
+        loggers.auth.error('Drive not deleted: its published site could not be removed', error as Error, { driveId });
+        return Response.json({ error: "The drive's published site couldn't be removed, so the drive was not deleted. Try again in a moment." }, { status: 503 });
+      }
       await db.transaction(async (tx) => {
+        await lockUnpublishedDrives(tx, [driveId]);
         await deleteConversationsForDrive(tx, driveId);
         await tx.delete(drives).where(eq(drives.id, driveId));
       });
@@ -162,6 +172,9 @@ export async function POST(req: Request) {
 
     return Response.json({ error: 'Invalid action' }, { status: 400 });
   } catch (error) {
+    if (error instanceof DriveStillPublishedError) {
+      return Response.json({ error: 'A page was published in this drive just now, so the drive was not deleted. Try again.' }, { status: 409 });
+    }
     loggers.auth.error('Error handling drive:', error as Error);
     return Response.json({ error: 'Failed to handle drive' }, { status: 500 });
   }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMyOrganizations } from '@/hooks/useMyOrganizations';
-import { useOrg } from '@/imago/retained/hooks/useOrgs';
+import { useOrg, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { useSurfaceOrgId } from '@/imago/retained/hooks/useSurfaceOrgId';
 import { OrgBillingBanner } from './OrgBillingBanner';
 
@@ -14,6 +14,8 @@ import { OrgBillingBanner } from './OrgBillingBanner';
  */
 export function OrgSurfaceBanner() {
   const orgId = useSurfaceOrgId();
+  // So the notice comes and goes as the org lapses and is paid, whatever screen is open.
+  useOrgRealtime(orgId);
   const { org, mutate } = useOrg(orgId);
   const { refresh: refreshMyOrgs } = useMyOrganizations();
 

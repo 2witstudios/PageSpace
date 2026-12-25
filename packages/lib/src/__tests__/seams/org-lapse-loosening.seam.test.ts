@@ -125,8 +125,8 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
   'packages/lib/src/services/drive-role-service.ts#createDriveRole': SELF,
   'packages/lib/src/services/drive-role-service.ts#updateDriveRole': SELF,
   'packages/lib/src/services/drive-role-service.ts#unsetOtherDefaultRoles': {
-    guard: 'caller',
-    by: ['packages/lib/src/services/drive-role-service.ts#createDriveRole', 'packages/lib/src/services/drive-role-service.ts#updateDriveRole'],
+    exempt: 'takes the default flag away inside a role write that guardDriveAccess wraps (drive-role-service, and through clearDefaultRole restore, rollback and redo), so its effect is in the after-snapshot',
+    writes: ['update(driveRoles)'],
   },
   'packages/lib/src/permissions/org-drive-membership.ts#followDriveDefaultRole': {
     exempt: 'runs inside guardOpenRoleFloor, within a role write that guardDriveAccess wraps (drive-role-service, restore, rollback), so its effect is in the after-snapshot',
@@ -144,6 +144,14 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/services/api/restore-permissions-service.ts#applyPermRestoreOps': {
     guard: 'caller',
     by: ['apps/web/src/app/api/drives/[driveId]/backups/[backupId]/restore/route.ts#POST'],
+  },
+  'apps/web/src/services/api/restore-permissions-service.ts#applyRoleRestoreOps': {
+    exempt: "the roles part of applyPermRestoreOps, which the restore route wraps in guardDriveAccess, so its effect is in the after-snapshot",
+    writes: ['insert(driveRoles)', 'update(driveRoles)'],
+  },
+  'apps/web/src/services/api/restore-permissions-service.ts#closeHoldersOf': {
+    exempt: 'closes share links whose role is being removed: only sets `isActive` to false',
+    writes: ['update(driveShareLinks)'],
   },
   'apps/web/src/services/api/restore-pages-service.ts#applyPageRestoreOps': {
     exempt: 'overwriting a page from a backup sets `isPrivate` only to true, so it only restricts; `driveId` is never set',

@@ -115,9 +115,9 @@ const isChatHome = (segments: readonly string[]): boolean =>
   segments.length === 0 ||
   (segments.length === 1 && isPlainSegment(segments[0]) && !CLASSIC_MESSAGES.has(segments[0]) && !ACCOUNT_SECTIONS.has(segments[0]));
 
-/** Imago's own path for a conversation known only by its id; null when that is no id. */
-export const imagoConversationPath = (conversationId: string | null): string | null =>
-  isPlainId(conversationId) ? `/c/${conversationId}` : null;
+/** Imago's own path for a conversation known only by its id, at one of its messages if given; null when that is no id. */
+export const imagoConversationPath = (conversationId: string | null, messageId: string | null = null): string | null =>
+  isPlainId(conversationId) ? `/c/${conversationId}${isPlainId(messageId) ? `?messageId=${messageId}` : ''}` : null;
 const isAgentsConsole = (segments: readonly string[]): boolean =>
   (segments.length === 1 && segments[0] === 'agents') || (segments.length === 2 && segments[1] === 'agents');
 
@@ -132,6 +132,14 @@ const COMPUTER_ROUTE = '/account/local-envs';
 const isComputerLink = (segments: readonly string[], params: URLSearchParams): boolean =>
   segments.length === 3 && segments[1] === 'settings' && segments[2] === 'environments' &&
   isPlainSegment(segments[0]) && Boolean(params.get(COMPUTER_PARAM));
+
+/**
+ * `/dashboard/tasks?driveId=<id>` and `/dashboard/channels?driveId=<id>`: how classic named one
+ * drive's tasks and channels before they had an address of their own.
+ */
+const DRIVE_PARAM = 'driveId';
+const isOldDriveSection = (segments: readonly string[], params: URLSearchParams): boolean =>
+  segments.length === 1 && (segments[0] === 'tasks' || segments[0] === 'channels') && isPlainId(params.get(DRIVE_PARAM));
 
 const isPlainSegment = (segment: string): boolean =>
   segment.length > 0 && segment !== '.' && segment !== '..';
@@ -283,10 +291,16 @@ export function movedAddress(pathname: string, search = ''): string | null {
     return withQuery(opensOrganizations ? '/account/organizations' : nearestRoute(area, segments));
   }
   if (isComputerLink(segments, params)) return withQuery(COMPUTER_ROUTE);
+  if (isOldDriveSection(segments, params)) {
+    const drive = params.get(DRIVE_PARAM);
+    params.delete(DRIVE_PARAM);
+    return movedAddress(`${CLASSIC_HOME_PATH}/${drive}/${segments[0]}`, params.toString());
+  }
   const conversation = isChatHome(segments) ? imagoConversationPath(params.get(CONVERSATION_PARAM)) : null;
   if (conversation !== null) {
     // `auth=success` marks a sign-in's return, which iOS leaves in the browser at every redirect.
-    const kept = [isPlainId(segments[0]) ? `drive=${segments[0]}` : '', params.get('auth') === 'success' ? 'auth=success' : ''];
+    const messageId = params.get('messageId');
+    const kept = [isPlainId(segments[0]) ? `drive=${segments[0]}` : '', isPlainId(messageId) ? `messageId=${messageId}` : '', params.get('auth') === 'success' ? 'auth=success' : ''];
     return withQuery(conversation, kept.filter(Boolean).join('&'));
   }
   const route = nearestRoute(area, segments);

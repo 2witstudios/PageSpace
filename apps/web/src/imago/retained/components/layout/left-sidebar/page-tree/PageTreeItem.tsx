@@ -55,6 +55,7 @@ import { MovePageDialog } from "@/imago/retained/components/dialogs/MovePageDial
 import { CopyPageDialog } from "@/imago/retained/components/dialogs/CopyPageDialog";
 import { ShareDialog } from "@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog";
 import { patch, del, post } from "@/lib/auth/auth-fetch";
+import { noticeStillPublished } from "@/lib/canvas/still-published-notice";
 import { refusalReason } from "@/imago/api/errors";
 import { Projection } from "@/lib/tree/sortable-tree";
 import { cn } from "@/lib/utils";
@@ -158,7 +159,8 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const [isRenameOpen, setRenameOpen] = useState(false);
   const [isMoveOpen, setMoveOpen] = useState(false);
   const [isCopyOpen, setCopyOpen] = useState(false);
-  const [isPermissionsOpen, setPermissionsOpen] = useState(false);
+  // Null until first asked for: a mounted ShareDialog, even closed, asks the server what the viewer may do, once per row.
+  const [isPermissionsOpen, setPermissionsOpen] = useState<boolean | null>(null);
   const [isActionsOpen, setActionsOpen] = useState(false);
   const params = useParams();
   const { addFavorite, removeFavorite, isFavorite } = useFavorites();
@@ -267,9 +269,10 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const handleDelete = async (trashChildren: boolean) => {
     const toastId = toast.loading("Moving page to trash...");
     try {
-      await del(`/api/pages/${item.id}`, { trash_children: trashChildren });
+      const answer = await del(`/api/pages/${item.id}`, { trash_children: trashChildren });
       await mutate();
       toast.success("Page moved to trash.", { id: toastId });
+      noticeStillPublished(answer, "trash");
     } catch {
       toast.error("Error moving page to trash.", { id: toastId });
     } finally {
@@ -330,9 +333,10 @@ export const PageTreeItem = React.memo(function PageTreeItem({
     const nextPrivate = !item.isPrivate;
     const toastId = toast.loading(nextPrivate ? "Protecting page..." : "Unprotecting page...");
     try {
-      await patch(`/api/pages/${item.id}`, { isPrivate: nextPrivate });
+      const answer = await patch(`/api/pages/${item.id}`, { isPrivate: nextPrivate });
       await mutate();
       toast.success(nextPrivate ? "Page is now private" : "Page is now visible to all drive members", { id: toastId });
+      noticeStillPublished(answer, "private");
     } catch {
       toast.error("Error updating page privacy.", { id: toastId });
     }
@@ -667,6 +671,7 @@ export const PageTreeItem = React.memo(function PageTreeItem({
       </div>
 
       <DeletePageDialog
+        pageId={item.id}
         isOpen={isConfirmTrashOpen}
         onClose={() => setConfirmTrashOpen(false)}
         onConfirm={handleDelete}
@@ -696,12 +701,14 @@ export const PageTreeItem = React.memo(function PageTreeItem({
         onSuccess={() => mutate()}
       />
 
-      <ShareDialog
-        pageId={item.id}
-        defaultTab="permissions"
-        open={isPermissionsOpen}
-        onOpenChange={setPermissionsOpen}
-      />
+      {isPermissionsOpen !== null && (
+        <ShareDialog
+          pageId={item.id}
+          defaultTab="permissions"
+          open={isPermissionsOpen}
+          onOpenChange={setPermissionsOpen}
+        />
+      )}
     </>
   );
 });

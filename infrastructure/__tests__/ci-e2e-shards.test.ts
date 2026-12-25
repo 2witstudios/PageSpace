@@ -13,7 +13,7 @@ const step = (job: string, name: string): Step => jobs[job].steps.find((candidat
 describe('CI e2e shards', () => {
   test('one check carries the required name, and runs whatever became of the shards', () => {
     expect(Object.values(jobs).filter((job) => job.name === 'E2E (agent-session user stories)')).toEqual([jobs.e2e]);
-    expect(jobs.e2e).toMatchObject({ needs: ['e2e-shard'], if: 'always()' });
+    expect(jobs.e2e).toMatchObject({ needs: ['e2e-shard'], if: '${{ !inputs.docs_only && always() }}' });
     expect(jobs['e2e-shard'].needs).toEqual(['e2e-build']);
   });
 

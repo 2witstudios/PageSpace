@@ -2,6 +2,7 @@
 
 import { useEffect, useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { takeDeviceTokenHandoff } from '@/lib/auth/device-token-handoff';
 import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
 import { forgetOpenTabs } from '@/lib/auth/session-end';
@@ -204,16 +205,7 @@ export function useAuth(): {
   });
 
   // Capture device token from cookie (set by OAuth/signup redirect) and persist to localStorage
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof document === 'undefined') return;
-
-    const match = document.cookie.match(/(?:^|;\s*)ps_device_token=([^;]+)/);
-    if (match?.[1]) {
-      localStorage.setItem('deviceToken', match[1]);
-      // Clear the short-lived cookie
-      document.cookie = 'ps_device_token=; Path=/; Max-Age=0';
-    }
-  }, []);
+  useEffect(() => takeDeviceTokenHandoff(), []);
 
   // Lazy device registration: if authenticated but no device token (e.g., magic link login),
   // register the device to enable session recovery when the cookie expires.

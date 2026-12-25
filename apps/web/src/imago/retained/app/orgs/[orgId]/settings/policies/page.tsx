@@ -258,7 +258,7 @@ function PoliciesBody({ orgId, orgName, role, lapsed }: OrgSettingsContext) {
               value={allowance}
               onFocus={() => setAllowanceFocused(true)}
               onBlur={() => setAllowanceFocused(false)}
-              onChange={(e) => setDraft({ orgId, text: e.target.value })}
+              onChange={(e) => setDraft(centsIn(e.target.value) === policies.seatAllowanceCents ? null : { orgId, text: e.target.value })}
             />
             <span className="whitespace-nowrap text-xs text-muted-foreground">credits a month</span>
             <Button

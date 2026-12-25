@@ -10,7 +10,6 @@ import { join } from 'node:path';
 
 const SRC = join(__dirname, '../../..');
 const CONSENT_SURFACES = [
-  'components/auth/OAuthButtons.tsx',
   'components/auth/AuthLegalNotice.tsx',
   'components/auth/MagicLinkForm.tsx',
   'components/auth/PasskeySignupButton.tsx',
@@ -27,6 +26,13 @@ describe('signup consent names third-party AI', () => {
       expect(source).not.toMatch(/\(Anthropic, OpenAI, Google, xAI\)/);
     });
   }
+
+  // Google and Apple have no form of their own, so the page around the buttons says it.
+  it.each(['signin/page.tsx', 'signup/SignUpClient.tsx'])('given auth/%s, which offers Google and Apple, should show the legal notice', (page) => {
+    const source = readFileSync(join(SRC, 'app/(standalone)/auth', page), 'utf8');
+    expect(source).toContain('<OAuthButtons');
+    expect(source).toContain('<AuthLegalNotice />');
+  });
 
   it('given the app, should no longer gate the first AI message behind a disclosure dialog', () => {
     expect(() => readFileSync(join(SRC, 'hooks/useAiDisclosureGate.tsx'), 'utf8')).toThrow();

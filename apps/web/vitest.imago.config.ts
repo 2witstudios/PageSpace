@@ -3,6 +3,10 @@ import path from 'path';
 
 const repoRoot = path.resolve(__dirname, '../..');
 
+// CI deals this suite out to several runners (--shard) and joins their results (--mergeReports).
+// A shard has part of the coverage, so the floors apply to the join and to an ordinary run only.
+const isShard = process.argv.some((arg) => arg.startsWith('--shard'));
+
 // Imago's unit tests, beside the config for the rest of this app (vitest.config.ts,
 // which leaves these files out). They run apart because they are written for a
 // different environment (node, no globals, no setup file) and hold their own
@@ -12,6 +16,8 @@ export default defineConfig({
   esbuild: { jsx: 'automatic' },
   test: {
     environment: 'node',
+    // Real CSS for KaTeX only: RichText.math.test.tsx checks what its stylesheet hides.
+    css: { include: [/katex/] },
     include: ['src/imago/**/*.test.{ts,tsx}', 'src/app/\\(imago\\)/**/*.test.{ts,tsx}'],
     // Need a live Postgres: run by vitest.imago.integration.config.ts (test:imago:integration).
     exclude: ['src/**/*.integration.test.{ts,tsx}'],
@@ -37,7 +43,7 @@ export default defineConfig({
       // Floors at what the suite measures; raise them as coverage rises,
       // never lower them to make a change fit. The layout is server-only and
       // proven against a running server instead.
-      thresholds: {
+      thresholds: isShard ? {} : {
         lines: 82,
         statements: 82,
         branches: 93,

@@ -141,6 +141,7 @@ fastlane/test_output/
 ## Test artifacts
 playwright-report/
 test-results/
+vitest-blobs/
 
 ## Load test credentials (contains real session tokens — never commit)
 tests/load/.k6-auth.json

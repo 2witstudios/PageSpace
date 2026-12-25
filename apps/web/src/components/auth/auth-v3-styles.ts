@@ -1,8 +1,5 @@
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
-
 /**
- * v3 utility strings for the signed-out and edge pages. Only applied inside the
- * Imago-enabled branch (see `isV3AuthEnabled`); the classic markup keeps its own classes.
+ * v3 utility strings for the signed-out and edge pages.
  *
  * Colours are theme tokens only, never literals: a literal keeps its light value while the
  * tokens beside it turn dark, which once shipped black buttons with black labels (IMX-1.11).
@@ -76,15 +73,12 @@ const CONTROL = `h-[42px] rounded-[10px] shadow-none [&_svg]:mr-0 ${DISABLED}`;
  * they match V3_SECONDARY_BUTTON. The colour is stated because an outline Button otherwise inherits
  * it, and the dark: pair because both controls set their own dark surface. A dark: border beats the
  * controls' own focus and invalid borders, so those are restated for dark.
- * Empty in classic, whose controls are unchanged.
  */
 export function authControlClass(): string {
-  return isV3AuthEnabled()
-    ? `${CONTROL} border-auth-border-strong bg-auth-card text-foreground dark:border-auth-border-strong dark:bg-auth-card dark:focus-visible:border-ring dark:aria-invalid:border-destructive`
-    : '';
+  return `${CONTROL} border-auth-border-strong bg-auth-card text-foreground dark:border-auth-border-strong dark:bg-auth-card dark:focus-visible:border-ring dark:aria-invalid:border-destructive`;
 }
 
 /** The same size with the primary action colours, for the shared Button's default variant. */
 export function authPrimaryClass(): string {
-  return isV3AuthEnabled() ? `${CONTROL} ${V3_ACTION_COLORS}` : '';
+  return `${CONTROL} ${V3_ACTION_COLORS}`;
 }
