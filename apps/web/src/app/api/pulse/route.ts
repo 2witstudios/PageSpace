@@ -229,6 +229,7 @@ export async function GET(req: Request) {
             .where(
               and(
                 inArray(pages.driveId, driveIds),
+                inArray(pages.id, accessiblePagesList),
                 eq(pages.isTrashed, false),
                 gte(pages.updatedAt, startOfToday)
               )
@@ -241,6 +242,7 @@ export async function GET(req: Request) {
             .where(
               and(
                 inArray(pages.driveId, driveIds),
+                inArray(pages.id, accessiblePagesList),
                 eq(pages.isTrashed, false),
                 gte(pages.updatedAt, startOfWeek)
               )

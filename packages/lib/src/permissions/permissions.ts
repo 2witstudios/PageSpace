@@ -1478,10 +1478,14 @@ const VIEWER_BATCH_SIZE = 200;
  * Same joins, pivoted over users instead of pages, and the same decision via
  * resolvePagePermissionRow, so the two can never disagree about who has access.
  * Fails closed: on error nobody is returned.
+ *
+ * Nobody views a trashed page. `trashedToo` answers as if it were not in the trash, for telling
+ * people who had it that it went there.
  */
 export async function getUsersWhoCanViewPage(
   pageId: string,
-  candidateUserIds: string[]
+  candidateUserIds: string[],
+  options: { trashedToo?: boolean } = {},
 ): Promise<Set<string>> {
   const viewers = new Set<string>();
   if (candidateUserIds.length === 0) return viewers;
@@ -1541,7 +1545,8 @@ export async function getUsersWhoCanViewPage(
 
       // An audience, not an access: deciding who else can see the page audits nobody.
       for (const row of await withEffectiveMembership(rows, { audit: false })) {
-        if (resolvePagePermissionRow(row, row.userId)?.canView) {
+        const considered = options.trashedToo ? { ...row, isTrashed: false } : row;
+        if (resolvePagePermissionRow(considered, row.userId)?.canView) {
           viewers.add(row.userId);
         }
       }

@@ -6,6 +6,7 @@ import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth
 import { SHELL_BRIDGE_ROUTES } from '@pagespace/lib/agent-workspaces/shells-contract';
 import { browserLoggers } from '@pagespace/lib/logging/logger-browser';
 import { isNodeEnvironment } from '@pagespace/lib/utils/environment';
+import { userDrivesRoom } from '@pagespace/lib/realtime/rooms';
 import type { AttachmentMeta } from '@pagespace/lib/types';
 import { maskIdentifier } from '@/lib/logging/mask';
 
@@ -169,7 +170,7 @@ export async function broadcastPageEvent(payload: PageEventPayload): Promise<voi
     return;
   }
 
-  // The drive's room can hold people who cannot open the page, and clients refetch what they show
+  // Realtime sends it to the people in the drive's room who can view the page; clients refetch what they show
   const { title: _title, ...untitled } = payload;
 
   try {
@@ -196,6 +197,32 @@ export async function broadcastPageEvent(payload: PageEventPayload): Promise<voi
       }
     );
   }
+}
+
+/**
+ * Tells people who can no longer view a page of the drive to reload its page tree. They no longer receive
+ * that page's own events, so this goes to their own rooms and names no page.
+ */
+export async function broadcastPageTreeChanged(driveId: string, userIds: string[]): Promise<void> {
+  const realtimeUrl = getEnvVar('INTERNAL_REALTIME_URL');
+  if (!realtimeUrl) return;
+
+  const results = await Promise.allSettled(userIds.map(async (userId) => {
+    const requestBody = JSON.stringify({
+      channelId: userDrivesRoom(userId),
+      event: 'page:updated',
+      payload: { driveId, operation: 'updated' },
+    });
+    const response = await fetch(`${realtimeUrl}/api/broadcast`, {
+      method: 'POST',
+      headers: createSignedBroadcastHeaders(requestBody),
+      body: requestBody,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error(`Broadcast HTTP ${response.status}`);
+  }));
+  const failedCount = results.filter((result) => result.status === 'rejected').length;
+  if (failedCount > 0) realtimeLogger.warn('Some page tree broadcasts failed', { driveId: maskIdentifier(driveId), failedCount });
 }
 
 /**
@@ -1199,7 +1226,8 @@ export async function broadcastActivityEvent(payload: ActivityEventPayload): Pro
   if (payload.driveId) {
     contexts.push({
       channelId: `activity:drive:${payload.driveId}`,
-      key: `drive:${payload.driveId}`,
+      // Per page: the drive's people are told only about pages they can view, so one page's event cannot stand in for another's.
+      key: `drive:${payload.driveId}:${payload.pageId ?? ''}`,
     });
   }
   if (payload.pageId) {
