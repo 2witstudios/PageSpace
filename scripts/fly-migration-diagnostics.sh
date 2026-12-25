@@ -22,6 +22,20 @@ capture_migration_diagnostics() {
           exit_event: ((.request.MonitorEvent.exit_event // .request.exit_event) | exit_fields)}]}
     ' "$MACHINE_JSON" > "$DIAGNOSTICS_DIR/events.json" || rm -f "$DIAGNOSTICS_DIR/events.json"
   fi
+  if [ -n "$MACHINE_ID" ] && [ "${PRINT_MOVE_CHATS:-}" = "true" ]; then
+    # This output is public: only the one line made for it gets through, never a count or another id.
+    # At the time limit it still runs: stopped first, so that its log is complete when it is read.
+    timeout 60 flyctl machine stop "$MACHINE_ID" --app "${MIGRATION_APP:-pagespace-web}" >/dev/null 2>&1
+    # Fly's log arrives a little after the machine stops.
+    local outcome=""
+    for _ in 1 2 3 4 5 6; do
+      outcome="$(timeout 30 flyctl logs --instance "$MACHINE_ID" --app "${MIGRATION_APP:-pagespace-web}" --no-tail 2>/dev/null |
+        grep -oE 'MOVE-CHATS ((dry-run|move|revert) [a-z0-9]{20,32}: (started|done|some left, run again|failed|stopped)|verify: (clean|found problems)(; runs( [a-z0-9]{20,32})+)?)' | tail -1 || true)"
+      case "$outcome" in "" | *": started") ;; *) break ;; esac
+      sleep 5
+    done
+    echo "${outcome:-No result in the log of machine $MACHINE_ID. Run verify to see where things stand.}"
+  fi
   if [ -n "$MACHINE_ID" ]; then
     # Logs can contain credentials unknown to this runner (inherited app secrets).
     # Keep only diagnostic vocabulary, never arbitrary message text or config.

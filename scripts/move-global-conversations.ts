@@ -42,6 +42,7 @@ export const USAGE = `Move assistant chats that are on no page onto their owner'
 
   --limit <n>       stop after n chats were moved (or put back)
   --batch-size <n>  people read at a time
+  --as-run <id>     the id this move gets, when whoever starts it wants to know it first
 
 Run it at a quiet hour, and not beside the retention or purge crons: it counts chats and messages before and after.
 Chats in use are skipped: run it again until none is left, then --verify, and --verify once more some minutes later.
@@ -102,6 +103,8 @@ export interface MoveOptions {
   userIds?: readonly string[];
   batchSize?: number;
   limit?: number;
+  /** The id this move gets; unset = a new one. */
+  asRun?: string;
   /** The run is a step of an upgrade (move-chats-on-upgrade.ts). Not on the command line. */
   upgrading?: boolean;
   /** Seam for tests: runs inside a chat's transaction, after its writes and before they are checked. */
@@ -125,11 +128,17 @@ export interface RunSummary {
   /** Revert only: chats that are not on their owner's Imago page now, left as they are. */
   elsewhere: number;
   failed: number;
+  /** Which chats and people those were. */
+  failures: string[];
   /** All chats, of every kind, and all messages of the people asked about, at the start and at the end. */
   before: Totals;
   after: Totals;
   /** There are fewer of either at the end. A move removes none, so something else did, or something is wrong. */
   fewer: boolean;
+  /** The slowest fingerprint of a chat, and the largest chats. A move takes two while the owner's row is locked. */
+  slowestMs: number;
+  mostMessages: number;
+  mostBytes: number;
   /** Why the run ended early, if it did. */
   stopped: string | null;
   /** Chats without a page that are left afterwards, for the people asked about. */
@@ -138,7 +147,7 @@ export interface RunSummary {
 
 const emptySummary = (dryRun: boolean, runId: string, before: Totals = { chats: 0, messages: 0 }): RunSummary => ({
   dryRun, runId, done: 0, messages: 0, skipped: { replying: 0, recent: 0, wakeup_firing: 0, locked: 0 },
-  provisioned: 0, settled: 0, elsewhere: 0, failed: 0, before, after: before, fewer: false, stopped: null, left: 0,
+  provisioned: 0, settled: 0, elsewhere: 0, failed: 0, failures: [], before, after: before, fewer: false, slowestMs: 0, mostMessages: 0, mostBytes: 0, stopped: null, left: 0,
 });
 
 /** The person's Imago page, when it is alive and in their Home drive. */
@@ -180,18 +189,21 @@ async function whyInUse(reader: Reader | MigrationDb, conversationId: string, ru
   return state.firing ? 'wakeup_firing' : null;
 }
 
-interface Fingerprint { messages: number; content: string; settings: string }
+interface Fingerprint { messages: number; bytes: number; ms: number; content: string; settings: string }
 
 /** Every column of every message, and every column of the chat but those a move sets. */
 async function fingerprintOf(reader: Reader, conversationId: string): Promise<Fingerprint> {
-  const { rows } = await reader.execute<{ messages: number; content: string; settings: string }>(sql`
-    SELECT
-      (SELECT count(*)::int FROM messages m WHERE m."conversationId" = c.id) AS messages,
-      (SELECT md5(coalesce(string_agg(md5(m::text), '' ORDER BY m.id), '')) FROM messages m WHERE m."conversationId" = c.id) AS content,
-      md5((to_jsonb(c) - ARRAY['type', 'contextId', 'isShared', 'chosenWalletId', 'rev'])::text) AS settings
-    FROM conversations c WHERE c.id = ${conversationId}`);
+  const started = performance.now();
+  const { rows } = await reader.execute<Omit<Fingerprint, 'ms'>>(sql`
+    SELECT all_messages.*, md5((to_jsonb(c) - ARRAY['type', 'contextId', 'isShared', 'chosenWalletId', 'rev'])::text) AS settings
+    FROM conversations c, LATERAL (
+      SELECT count(*)::int AS messages, coalesce(sum(octet_length(row)), 0)::float8 AS bytes,
+        md5(coalesce(string_agg(md5(row), '' ORDER BY id), '')) AS content
+      FROM (SELECT m.id, m::text AS row FROM messages m WHERE m."conversationId" = c.id OFFSET 0) each_message
+    ) all_messages
+    WHERE c.id = ${conversationId}`);
   if (!rows[0]) throw new ChatChangedError('the chat is gone');
-  return rows[0];
+  return { ...rows[0], ms: performance.now() - started };
 }
 
 /** Throws, and so takes the chat's transaction back, unless the chat has all it had. */
@@ -283,7 +295,7 @@ async function isPersonalWallet(tx: Tx, userId: string, walletId: string | null)
 }
 
 type Outcome =
-  | { kind: 'done'; messages: number }
+  | { kind: 'done'; size?: Fingerprint }
   | { kind: 'skip'; reason: SkipReason }
   /** No longer what this run is for: another run, or its owner, was first. */
   | { kind: 'nothing' }
@@ -326,7 +338,7 @@ async function moveChat(tx: Tx, userId: string, conversationId: string, runId: s
   });
   await beforeCheck?.(tx, conversationId);
   await checkUnchanged(tx, conversationId, before);
-  return { kind: 'done', messages: before.messages };
+  return { kind: 'done', size: before };
 }
 
 async function revertChat(tx: Tx, userId: string, conversationId: string, runId: string, beforeCheck: MoveOptions['beforeCheck']): Promise<Outcome> {
@@ -370,7 +382,7 @@ async function revertChat(tx: Tx, userId: string, conversationId: string, runId:
   await tx.delete(conversationMoves).where(eq(conversationMoves.conversationId, conversationId));
   await beforeCheck?.(tx, conversationId);
   await checkUnchanged(tx, conversationId, before);
-  return { kind: 'done', messages: before.messages };
+  return { kind: 'done', size: before };
 }
 
 /** Runs one chat's transaction and books how it ended. Returns false when the run must stop. */
@@ -384,6 +396,7 @@ async function runChat(summary: RunSummary, conversationId: string, work: () => 
       outcome = { kind: 'skip', reason: 'locked' };
     } else {
       summary.failed++;
+      summary.failures.push(`chat ${conversationId}`);
       const what = error instanceof ChatChangedError ? `it would have changed: ${error.message}` : describeError(error);
       console.error(`  chat ${conversationId}: FAILED, nothing of it was stored — ${what}`);
       if (error instanceof ChatChangedError) summary.stopped = `chat ${conversationId} would have changed`;
@@ -393,7 +406,11 @@ async function runChat(summary: RunSummary, conversationId: string, work: () => 
   }
   if (outcome.kind === 'done') {
     summary.done++;
-    summary.messages += outcome.messages;
+    const { messages, bytes, ms } = outcome.size ?? { messages: 0, bytes: 0, ms: 0 };
+    summary.messages += messages;
+    summary.slowestMs = Math.max(summary.slowestMs, ms);
+    summary.mostMessages = Math.max(summary.mostMessages, messages);
+    summary.mostBytes = Math.max(summary.mostBytes, bytes);
   } else if (outcome.kind === 'skip') {
     summary.skipped[outcome.reason]++;
     console.log(`  chat ${conversationId}: skipped (${outcome.reason})`);
@@ -512,10 +529,11 @@ async function settleLateWrites(db: MigrationDb, summary: RunSummary, userIds: r
         wakeupIds: added(sql`${conversationMoves.wakeupIds}`, wakeupIds),
         deliveryIds: added(sql`${conversationMoves.deliveryIds}`, deliveryIds),
       }).where(eq(conversationMoves.conversationId, id));
-      return { kind: 'done', messages: 0 };
+      return { kind: 'done' };
     }));
     summary.settled += counted.done;
     summary.failed += counted.failed;
+    summary.failures.push(...counted.failures);
     summary.skipped.locked += counted.skipped.locked;
     summary.stopped = counted.stopped;
     if (!goOn) return;
@@ -529,12 +547,12 @@ export async function hasWork(): Promise<boolean> {
   return row.work;
 }
 
-export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BATCH_SIZE, limit, upgrading = false, beforeCheck }: MoveOptions): Promise<RunSummary> {
+export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BATCH_SIZE, limit, asRun = createId(), upgrading = false, beforeCheck }: MoveOptions): Promise<RunSummary> {
   const rules = upgrading ? UPGRADING : BY_HAND;
   // Provisioning without it records people as unknown in the activity log, which cannot be corrected.
   if (!dryRun && (process.env.ENCRYPTION_KEY ?? '').length < MIN_ENCRYPTION_KEY_LENGTH) throw new UsageError('ENCRYPTION_KEY is missing or too short. Nothing was changed.');
   const db = getMigrationDb();
-  const summary = emptySummary(dryRun, createId(), await countTotals(userIds));
+  const summary = emptySummary(dryRun, asRun, await countTotals(userIds));
   console.log(`${dryRun ? '[DRY RUN] ' : ''}Moving chats, run ${summary.runId}\n`);
 
   await settleLateWrites(db, summary, userIds);
@@ -561,6 +579,7 @@ export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BAT
       if (provisioned) summary.provisioned++;
     } catch (error) {
       summary.failed++;
+      summary.failures.push(`user ${userId}`);
       console.error(`  user ${userId}: FAILED, none of ${chats.length} chat(s) was moved — ${describeError(error)}`);
       if (isDatabaseProblem(error)) summary.stopped = 'the database could not be used';
       continue;
@@ -585,7 +604,7 @@ async function inspectChat(tx: ReadOnlyTx, conversationId: string, type: 'global
   if (chat?.type !== type) return { kind: type === 'page' && chat ? 'elsewhere' : 'nothing' };
   const reason = await whyInUse(tx, conversationId, rules);
   if (reason) return { kind: 'skip', reason };
-  return { kind: 'done', messages: (await fingerprintOf(tx, conversationId)).messages };
+  return { kind: 'done', size: await fingerprintOf(tx, conversationId) };
 }
 
 export async function runRevert({ dryRun = false, userIds, limit, runId, beforeCheck }: MoveOptions & { runId: string }): Promise<RunSummary> {
@@ -607,25 +626,42 @@ export async function runRevert({ dryRun = false, userIds, limit, runId, beforeC
   return finish(summary, userIds, 'put back');
 }
 
+/** Ids printed in one line. */
+const SHOWN_IDS = 20;
+const shown = (ids: readonly string[]) => `${ids.slice(0, SHOWN_IDS).join(', ')}${ids.length > SHOWN_IDS ? ', …' : ''}`;
+
+/** Few lines, at the very end: a log that is read later may hold only the last ones. */
 function printSummary(summary: RunSummary, verb: string): void {
-  const { dryRun, runId, done, messages, skipped, provisioned, settled, elsewhere, failed, before, after, fewer, stopped, left } = summary;
+  const { dryRun, runId, done, messages, skipped, provisioned, settled, elsewhere, failed, failures, before, after, fewer, slowestMs, mostMessages, mostBytes, stopped, left } = summary;
   const inUse = SKIP_REASONS.reduce((sum, reason) => sum + skipped[reason], 0);
   console.log([
     `\n${stopped ? `STOPPED: ${stopped}` : 'Done'}${dryRun ? ' (dry run, nothing written)' : ''}. Run ${runId}`,
-    `  chats ${dryRun ? 'that would be ' : ''}${verb}: ${done}, with ${messages} message(s)`,
-    `  skipped, in use: ${inUse} (${SKIP_REASONS.map((reason) => `${reason} ${skipped[reason]}`).join(', ')})`,
-    ...(verb === 'moved'
-      ? [`  people given a Home drive or Imago page: ${provisioned}`, `  moved earlier, late writes put right: ${settled}`]
-      : [`  not on the Imago page now, left as they are: ${elsewhere}`]),
-    `  failed: ${failed}`,
-    `  chats without a page left: ${left}`,
-    `  of every kind: ${before.chats} chat(s) and ${before.messages} message(s) before, ${after.chats} and ${after.messages} after`,
-    ...(fewer ? ['  FEWER than before: find out why before going on. A person or a cron may have removed them.'] : []),
+    `  chats ${dryRun ? 'that would be ' : ''}${verb}: ${done}, with ${messages} message(s); chats without a page left: ${left}`,
+    `  skipped, in use: ${inUse} (${SKIP_REASONS.map((reason) => `${reason} ${skipped[reason]}`).join(', ')}); ${verb === 'moved'
+      ? `people given a Home drive or Imago page: ${provisioned}; moved earlier, late writes put right: ${settled}`
+      : `not on the Imago page now, left as they are: ${elsewhere}`}`,
+    `  failed: ${failed}${failures.length > 0 ? ` — ${shown(failures)}` : ''}`,
+    `  of every kind: ${before.chats} chat(s) and ${before.messages} message(s) before, ${after.chats} and ${after.messages} after${
+      fewer ? ' — FEWER than before: find out why before going on. A person or a cron may have removed them.' : ''}`,
+    `  slowest chat: ${Math.round(2 * slowestMs)} ms for its two fingerprints; largest chat: ${mostMessages} message(s), and ${Math.ceil(mostBytes / 1024)} KB`,
   ].join('\n'));
+}
+
+/**
+ * How a command ended, as the only line of the output that may go into a public log: no number and no id but the run's.
+ * scripts/fly-migration-diagnostics.sh lets exactly these through.
+ */
+export function publicResult(mode: string, summary: RunSummary): string {
+  const { dryRun, stopped, failed, fewer, skipped, left } = summary;
+  const unfinished = mode === 'move' ? left > 0 : SKIP_REASONS.some((reason) => skipped[reason] > 0);
+  const word = stopped ? 'stopped' : failed > 0 || fewer ? 'failed' : unfinished && !dryRun ? 'some left, run again' : 'done';
+  return `MOVE-CHATS ${dryRun ? 'dry-run' : mode} ${summary.runId}: ${word}`;
 }
 
 export interface VerifyReport {
   moved: number;
+  /** The runs that moved them, the oldest first, with how many. */
+  runs: { id: string; chats: number }[];
   /** What must be empty, as ids by what is wrong with them. */
   problems: Record<string, string[]>;
   /** Moved chats their owners have deleted, before the move or since. They stay deleted. */
@@ -633,9 +669,6 @@ export interface VerifyReport {
   /** Moved chats their owners have shared since. Their right, so only counted. */
   sharedSince: number;
 }
-
-/** Ids printed per problem. */
-const SHOWN_IDS = 20;
 
 const PROBLEMS: Record<string, SQL> = {
   'chats without a page left': sql`SELECT id FROM conversations WHERE type = 'global'`,
@@ -668,12 +701,15 @@ export async function runVerify(): Promise<VerifyReport> {
     const { rows: [counts] } = await tx.execute<{ moved: number; deleted: number; shared: number }>(sql`
       SELECT count(*)::int AS moved, (count(*) FILTER (WHERE NOT c."isActive"))::int AS deleted, (count(*) FILTER (WHERE c."isShared"))::int AS shared
       FROM conversation_moves mv JOIN conversations c ON c.id = mv."conversationId"`);
-    return { moved: counts.moved, problems, deleted: counts.deleted, sharedSince: counts.shared };
+    const { rows: runs } = await tx.execute<{ id: string; chats: number }>(sql`
+      SELECT "runId" AS id, count(*)::int AS chats FROM conversation_moves GROUP BY 1 ORDER BY min("movedAt"), 1`);
+    return { moved: counts.moved, runs, problems, deleted: counts.deleted, sharedSince: counts.shared };
   });
   const found = Object.entries(report.problems);
   console.log([
     `Moved chats: ${report.moved} (deleted by their owner: ${report.deleted}, shared by their owner since: ${report.sharedSince})`,
-    ...found.map(([name, ids]) => `  PROBLEM: ${name}: ${ids.length} — ${ids.slice(0, SHOWN_IDS).join(', ')}${ids.length > SHOWN_IDS ? ', …' : ''}`),
+    ...report.runs.map(({ id, chats }) => `  run ${id}: ${chats} chat(s)`),
+    ...found.map(([name, ids]) => `  PROBLEM: ${name}: ${ids.length} — ${shown(ids)}`),
     found.length === 0 ? 'Verified: nothing is left and nothing is wrong.' : 'Not finished.',
   ].join('\n'));
   return report;
@@ -693,6 +729,7 @@ export function parseArgs(argv: readonly string[]): Command {
   const userIds: string[] = [];
   const set = new Set<string>();
   let runId: string | undefined;
+  let asRun: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split('=', 2);
     const value = () => {
@@ -702,6 +739,7 @@ export function parseArgs(argv: readonly string[]): Command {
     };
     if (flag === '--user') userIds.push(value());
     else if (flag === '--run') runId = value();
+    else if (flag === '--as-run') asRun = value();
     else if (['--all', '--verify', '--revert', '--help'].includes(argv[i])) set.add(argv[i]);
     else rest.push(argv[i]);
   }
@@ -718,7 +756,8 @@ export function parseArgs(argv: readonly string[]): Command {
     return { mode: 'verify' };
   }
   if (all && userIds.length > 0) throw new UsageError('Use --all or --user, not both');
-  const options: MoveOptions = { ...common, ...(userIds.length > 0 && { userIds }) };
+  if (asRun !== undefined && (set.has('--revert') || !/^[a-z0-9]{20,32}$/.test(asRun))) throw new UsageError('--as-run goes with a move, and takes 20 to 32 small letters and digits');
+  const options: MoveOptions = { ...common, ...(userIds.length > 0 && { userIds }), ...(asRun !== undefined && { asRun }) };
   if (set.has('--revert')) {
     if (runId === undefined) throw new UsageError('--revert needs --run <id>');
     if (all) throw new UsageError('--revert puts back one run; --all does not go with it');
@@ -739,8 +778,17 @@ export async function main(argv: readonly string[]): Promise<number> {
     console.log(USAGE);
     return 0;
   }
-  if (command.mode === 'verify') return Object.keys((await runVerify()).problems).length > 0 ? 1 : 0;
-  const summary = command.mode === 'revert' ? await runRevert(command.options) : await runMove(command.options);
+  if (command.mode === 'verify') {
+    const { problems, runs } = await runVerify();
+    const clean = Object.keys(problems).length === 0;
+    console.log(`MOVE-CHATS verify: ${clean ? 'clean' : 'found problems'}${runs.length > 0 ? `; runs ${runs.map(({ id }) => id).join(' ')}` : ''}`);
+    return clean ? 0 : 1;
+  }
+  const runId = command.mode === 'revert' ? command.options.runId : command.options.asRun ?? createId();
+  // Before the first write, so that a run that dies halfway has said which one it was.
+  console.log(`MOVE-CHATS ${command.options.dryRun ? 'dry-run' : command.mode} ${runId}: started`);
+  const summary = command.mode === 'revert' ? await runRevert(command.options) : await runMove({ ...command.options, asRun: runId });
+  console.log(publicResult(command.mode, summary));
   return exitCodeOf(summary);
 }
 

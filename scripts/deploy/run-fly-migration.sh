@@ -23,6 +23,9 @@
 #
 # Required env: FLY_API_TOKEN
 # Optional env: DIAGNOSTICS_DIR (default: $RUNNER_TEMP/migration-diagnostics/<fly-app>)
+#               MIGRATION_MACHINE_NAME (default: migrations-<time>)
+#               MIGRATION_TIMEOUT_SECONDS (default: 900)
+#               PRINT_MOVE_CHATS=true prints how scripts/move-global-conversations.ts ended
 set -euo pipefail
 
 if [ "$#" -lt 3 ]; then
@@ -46,7 +49,7 @@ EVIDENCE_JQ="$SCRIPTS_DIR/fly-migration-succeeded.jq"
 
 FULL_GHCR_IMAGE="${GHCR_IMAGE}:${TAG}"
 FLY_IMAGE="registry.fly.io/${FLY_APP}:migrate-${TAG}"
-MACHINE_NAME="migrations-$(date +%s)"
+MACHINE_NAME="${MIGRATION_MACHINE_NAME:-migrations-$(date +%s)}"
 WORK_DIR="$(mktemp -d)"
 OUTPUT_FILE="$WORK_DIR/machine_output.txt"
 
@@ -104,7 +107,7 @@ fi
 # Poll for terminal state, then verify exit evidence: stopped alone does not prove success.
 # flyctl machine wait --state stopped hangs the full timeout when migrations fail because
 # the machine is already in "failed" state, not "stopped", so poll the REST API instead.
-TIMEOUT=900
+TIMEOUT="${MIGRATION_TIMEOUT_SECONDS:-900}"
 ELAPSED=0
 while [ "$ELAPSED" -lt "$TIMEOUT" ]; do
   HTTP_CODE=$(curl --connect-timeout 10 --max-time 30 -s -o "$MACHINE_JSON" -w "%{http_code}" \
