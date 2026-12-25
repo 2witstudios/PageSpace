@@ -42,7 +42,7 @@ vi.mock('../state', () => ({
 }));
 vi.mock('../window', () => ({ reloadMainWindow: vi.fn() }));
 vi.mock('../mcp-manager', () => ({ getMCPManager: vi.fn(() => ({ setOnToolsReady: vi.fn() })) }));
-vi.mock('../ws-client', () => ({ getWSClient: vi.fn() }));
+vi.mock('../ws-client', () => ({ getWSClient: vi.fn(), shutdownWSClient: vi.fn(), ensureWSClient: vi.fn() }));
 vi.mock('../logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../error-utils', () => ({ getErrorMessage: vi.fn((e: unknown) => String(e)) }));
 vi.mock('../auth-storage', () => ({
@@ -78,6 +78,7 @@ import {
   clearAuthExchangeState,
   evaluateAuthExchangeBinding,
 } from '../auth-exchange-state';
+import { ensureWSClient, shutdownWSClient } from '../ws-client';
 import { withLocalBridgeLoginEnded, withLocalBridgesStopped } from '../local-bridge';
 
 // The handler persists via an `as any` cast on the store; the real type does
@@ -701,6 +702,24 @@ describe('IPC Handlers', () => {
       expect(withLocalBridgesStopped).not.toHaveBeenCalled();
       expect(clearAuthSession).toHaveBeenCalledOnce();
       expect(session.defaultSession.clearStorageData).toHaveBeenCalledWith({ storages: ['cookies'] });
+    });
+
+    it.each([undefined, 'expired'])('closes the server connection before the login is cleared (reason: %s)', async (reason) => {
+      await getRegisteredHandler('auth:clear-auth')(trustedEvent, reason);
+      expect(shutdownWSClient).toHaveBeenCalledOnce();
+      expect(vi.mocked(shutdownWSClient).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(clearAuthSession).mock.invocationCallOrder[0]);
+      expect(ensureWSClient).not.toHaveBeenCalled();
+    });
+
+    it('leaves the connection alone when the sender is not the app', async () => {
+      await getRegisteredHandler('auth:clear-auth')(untrustedEvent);
+      expect(shutdownWSClient).not.toHaveBeenCalled();
+    });
+
+    it('the next sign-in starts the connection again', async () => {
+      vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
+      await getRegisteredHandler('auth:store-session')(trustedEvent, { sessionToken: 'ps_sess_test' });
+      expect(ensureWSClient).toHaveBeenCalledOnce();
     });
 
     it('any other reason is treated as a sign-out', async () => {

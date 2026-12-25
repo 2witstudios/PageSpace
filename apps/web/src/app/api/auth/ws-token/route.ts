@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { verifyAuth, getClientIP } from '@/lib/auth';
+import { getClientIP } from '@/lib/auth';
+import { requireAuth, isAuthError } from '@/lib/auth/auth-helpers';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { getWsTokenPolicy } from '@pagespace/lib/auth/token-lifecycle-policy';
@@ -18,14 +19,14 @@ const WS_TOKEN_RATE_LIMIT = {
 };
 
 export async function POST(request: Request) {
-  const user = await verifyAuth(request);
-  if (!user) {
+  const auth = await requireAuth(request);
+  if (isAuthError(auth)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   // Per-user rate limiting to prevent token flooding
   const rateLimit = await checkDistributedRateLimit(
-    `ws-token:user:${user.id}`,
+    `ws-token:user:${auth.userId}`,
     WS_TOKEN_RATE_LIMIT
   );
 
@@ -46,16 +47,19 @@ export async function POST(request: Request) {
 
   const clientIP = getClientIP(request);
   const wsPolicy = getWsTokenPolicy();
-  const token = await sessionService.createSession({
-    userId: user.id,
-    authentication: user.authentication ?? null,
+  const token = await sessionService.createSessionFrom({
+    userId: auth.userId,
+    authentication: auth.authentication ?? null,
     type: wsPolicy.type,
     scopes: wsPolicy.scopes,
     expiresInMs: wsPolicy.ttlMs,
     createdByService: 'desktop',
     createdByIp: clientIP,
-  });
-  auditRequest(request, { eventType: 'auth.token.created', userId: user.id, details: { tokenType: 'websocket' } });
+  }, auth.sessionId);
+  if (!token) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  auditRequest(request, { eventType: 'auth.token.created', userId: auth.userId, details: { tokenType: 'websocket' } });
 
   return NextResponse.json({ token });
 }

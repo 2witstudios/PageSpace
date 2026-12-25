@@ -5,6 +5,7 @@ vi.mock('electron', () => ({
 }));
 vi.mock('../app-url', () => ({ getAppOrigin: vi.fn(() => 'https://pagespace.ai') }));
 vi.mock('../logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock('../ws-client', () => ({ ensureWSClient: vi.fn() }));
 vi.mock('../auth-storage', () => ({ loadAuthSession: vi.fn() }));
 vi.mock('node-machine-id', () => ({ default: { machineIdSync: vi.fn(() => 'machine') } }));
 

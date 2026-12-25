@@ -538,7 +538,7 @@ describe('POST /api/auth/device/refresh', () => {
       expect(token).toBe('ps_sess_mock_session_token');
     });
 
-    it('returns 500 when web session validation fails', async () => {
+    it('returns 401 when the new web session has already ended', async () => {
       vi.mocked(validateDeviceToken).mockResolvedValue({
         ...mockDeviceRecord,
         platform: 'web',
@@ -549,8 +549,8 @@ describe('POST /api/auth/device/refresh', () => {
       const response = await POST(request);
       const body = await response.json();
 
-      expect(response.status).toBe(500);
-      expect(body.error).toContain('Failed to generate session');
+      expect(response.status).toBe(401);
+      expect(body.reason).toBe('invalid_device_token');
     });
   });
 
@@ -576,15 +576,15 @@ describe('POST /api/auth/device/refresh', () => {
       expect(token).toBe('ps_sess_mock_session_token');
     });
 
-    it('returns 500 when desktop session validation fails', async () => {
+    it('returns 401 when the new desktop session has already ended', async () => {
       vi.mocked(sessionService.validateSession).mockResolvedValue(null as never);
 
       const request = createRefreshRequest(validRefreshPayload);
       const response = await POST(request);
       const body = await response.json();
 
-      expect(response.status).toBe(500);
-      expect(body.error).toContain('Failed to generate session');
+      expect(response.status).toBe(401);
+      expect(body.reason).toBe('invalid_device_token');
     });
   });
 

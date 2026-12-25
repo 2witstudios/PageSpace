@@ -18,10 +18,11 @@ export async function POST(req: Request) {
   // the only credential left and must be invalidated. So this runs before any
   // no-session short-circuit. Web logout may send no body.
   const body = await req.json().catch(() => ({}));
-  const { deviceToken, deviceId, platform } = (body ?? {}) as {
+  const { deviceToken, deviceId, platform, reason } = (body ?? {}) as {
     deviceToken?: unknown;
     deviceId?: unknown;
     platform?: unknown;
+    reason?: unknown;
   };
 
   // Validate + revoke the session when one is present.
@@ -40,6 +41,7 @@ export async function POST(req: Request) {
     try {
       await sessionService.revokeSession(sessionToken, 'logout');
       sessionRevokeSucceeded = true;
+      if (sessionId) await sessionService.revokeSessionsFrom(sessionId, 'logout');
       loggers.auth.debug('Session revoked on logout', { userId });
     } catch (error) {
       loggers.auth.error('Failed to revoke session on logout', {
@@ -55,7 +57,7 @@ export async function POST(req: Request) {
   // session-derived userId (so it only fires for the caller's own device).
   // The device's sessions end together with its token.
   // A failure here must never break logout itself.
-  const revocationPlan = planLogoutDeviceRevocation({ deviceToken, userId, deviceId, platform, sessionDeviceId });
+  const revocationPlan = planLogoutDeviceRevocation({ deviceToken, userId, deviceId, platform, sessionDeviceId, reason });
 
   if (revocationPlan.strategy !== 'none') {
     try {

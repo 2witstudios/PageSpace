@@ -149,8 +149,9 @@ export async function POST(req: Request) {
     // Get session claims for CSRF generation
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
-      loggers.auth.error('Failed to validate newly created session');
-      return Response.json({ error: 'Failed to generate session.' }, { status: 500 });
+      // Ended since it was stored: by a sign-out, or with the account.
+      loggers.auth.warn('New session was no longer valid after mobile refresh');
+      return Response.json({ error: 'Invalid or expired device token.' }, { status: 401 });
     }
 
     const csrfToken = generateCSRFToken(sessionClaims.sessionId);

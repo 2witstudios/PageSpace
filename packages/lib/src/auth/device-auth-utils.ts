@@ -6,6 +6,7 @@ import { deviceTokens, users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { hashToken, getTokenPrefix } from './token-utils';
 import { isSharedDeviceId } from './token-lifecycle-policy';
+import { retryOnDeadlock } from '../utils/pg-errors';
 import { generateOpaqueToken, isValidTokenFormat, getTokenType } from './opaque-tokens';
 
 export type DeviceToken = typeof deviceTokens.$inferSelect;
@@ -260,9 +261,11 @@ const ROTATED_TOKEN_SIGN_OUT_MS = 5 * 60 * 1000;
  *
  * An id several devices may share (`isSharedDeviceId`) says nothing about which one is meant: then only the token
  * held is revoked, or the one that replaced it, and naming such an id alone does nothing.
+ *
+ * Locks the token, then the sessions. Re-authentication takes them the other way round, hence the one retry.
  */
 export async function signOutDevice(target: DeviceToSignOut): Promise<{ tokens: number; sessions: number }> {
-  return db.transaction(async (tx) => {
+  return retryOnDeadlock(() => db.transaction(async (tx) => {
     let device: { userId: string; deviceId: string; platform?: DeviceToken['platform'] };
     if ('deviceToken' in target) {
       // SECURITY: Hash-only lookup (no plaintext fallback)
@@ -300,13 +303,16 @@ export async function signOutDevice(target: DeviceToSignOut): Promise<{ tokens: 
     const now = new Date();
     const revoked = await tx.update(deviceTokens).set({ revokedAt: now, revokedReason: 'logout' }).where(ofDevice);
     // Admin-console sessions carry no device id, so they are never matched.
-    const ended = await tx.update(sessions).set({ revokedAt: now, revokedReason: 'logout' }).where(and(
+    const sessionsOfDevice = and(
       eq(sessions.userId, device.userId),
       eq(sessions.deviceId, device.deviceId),
       isNull(sessions.revokedAt),
-    ));
+    );
+    // Locked first, so the update also sees a session that was just being made from one of these.
+    await tx.select({ id: sessions.id }).from(sessions).where(sessionsOfDevice).orderBy(sessions.id).for('update');
+    const ended = await tx.update(sessions).set({ revokedAt: now, revokedReason: 'logout' }).where(sessionsOfDevice);
     return { tokens: revoked.rowCount ?? 0, sessions: ended.rowCount ?? 0 };
-  });
+  }), 2);
 }
 
 /**
@@ -450,6 +456,8 @@ export async function validateOrCreateDeviceToken(params: {
   deviceName?: string;
   userAgent?: string;
   ipAddress?: string;
+  /** The session asking for the token: refused with `CallingSessionEndedError` when it has ended. */
+  callingSessionId?: string;
 }): Promise<{
   deviceToken: string;
   deviceTokenRecordId: string;

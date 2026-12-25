@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import { authenticateRequestWithOptions, isAuthError, getClientIP, createWebDeviceToken } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { CallingSessionEndedError } from '@pagespace/db/transactions/auth-transactions';
 import { securityAudit } from '@pagespace/lib/audit/security-audit';
 import {
   checkDistributedRateLimit,
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
       deviceName: deviceName || req.headers.get('user-agent') || 'Web Browser',
       userAgent: req.headers.get('user-agent') || undefined,
       ipAddress: clientIP !== 'unknown' ? clientIP : undefined,
+      callingSessionId: auth.sessionId,
     });
 
     await resetDistributedRateLimit(`device:register:ip:${clientIP}`).catch(() => {});
@@ -79,6 +81,9 @@ export async function POST(req: Request) {
 
     return Response.json({ deviceToken });
   } catch (error) {
+    if (error instanceof CallingSessionEndedError) {
+      return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     loggers.auth.error('Device registration error', error as Error);
     return Response.json({ error: 'Failed to register device' }, { status: 500 });
   }

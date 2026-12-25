@@ -12,8 +12,10 @@ import { db } from '@pagespace/db/db';
 import { and, eq, isNull, sql } from '@pagespace/db/operators';
 import { deviceTokens, users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
-import { atomicDeviceTokenRotation } from '@pagespace/db/transactions/auth-transactions';
-import { createDeviceTokenRecord, generateDeviceToken, signOutDevice } from '../device-auth-utils';
+import { atomicDeviceTokenRotation, CallingSessionEndedError } from '@pagespace/db/transactions/auth-transactions';
+import { createDeviceTokenRecord, generateDeviceToken, signOutDevice, validateOrCreateDeviceToken } from '../device-auth-utils';
+import { reauthenticateSession } from '../reauthentication';
+import { sessionRepository } from '../session-repository';
 import { sessionService } from '../session-service';
 import { getTokenPrefix, hashToken } from '../token-utils';
 
@@ -40,23 +42,36 @@ const live = async (deviceId: string) => ({
 });
 const NOTHING = { tokens: 0, sessions: 0 };
 
-/** Runs `second` while `first`, holding the token's row, has not committed; resolves once `second` is seen waiting for it. */
-async function whileHolding<T>(tokenId: string, first: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<unknown>, second: () => Promise<T>): Promise<T> {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Resolves once another connection is seen waiting for this transaction. */
+async function isWaitedFor(tx: Tx): Promise<void> {
+  const { rows } = await tx.execute(sql`select pg_backend_pid() as pid`);
+  const pid = Number(rows[0].pid);
+  await expect.poll(async () => {
+    const blocked = await db.execute(sql`select count(*)::int as n from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`);
+    return Number(blocked.rows[0].n);
+  }, { timeout: 5_000 }).toBeGreaterThan(0);
+}
+
+/** Runs `second` while `first` has not committed; resolves once `second` is seen waiting for it. */
+async function whileOpen<T>(first: (tx: Tx) => Promise<unknown>, second: () => Promise<T>): Promise<T> {
   let waiting!: Promise<T>;
   await db.transaction(async (tx) => {
-    await tx.select().from(deviceTokens).where(eq(deviceTokens.id, tokenId)).for('update');
     await first(tx);
-    const { rows } = await tx.execute(sql`select pg_backend_pid() as pid`);
-    const pid = Number(rows[0].pid);
     waiting = second();
     waiting.catch(() => undefined);
-    await expect.poll(async () => {
-      const blocked = await db.execute(sql`select count(*)::int as n from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`);
-      return Number(blocked.rows[0].n);
-    }, { timeout: 5_000 }).toBeGreaterThan(0);
+    await isWaitedFor(tx);
   });
   return waiting;
 }
+
+/** `whileOpen`, with `first` holding the token's row. */
+const whileHolding = <T>(tokenId: string, first: (tx: Tx) => Promise<unknown>, second: () => Promise<T>): Promise<T> =>
+  whileOpen(async (tx) => {
+    await tx.select().from(deviceTokens).where(eq(deviceTokens.id, tokenId)).for('update');
+    await first(tx);
+  }, second);
 
 describe('a device signed out while its session is refreshed', () => {
   it('makes no session when signing out came first', async () => {
@@ -156,4 +171,158 @@ describe('a device signed out while its session is refreshed', () => {
     await db.update(deviceTokens).set({ tokenVersion: 7 }).where(eq(deviceTokens.id, old.id));
     expect(await refresh(old.deviceId, old.id)).toBeNull();
   });
+});
+
+const signIn = async (deviceId?: string) => {
+  const token = await sessionService.createSession({ authentication: null, userId, type: 'user', scopes: ['*'], expiresInMs: DAY, deviceId });
+  return (await sessionService.validateSession(token))!.sessionId;
+};
+const socketToken = (sessionId: string, type: 'mcp' | 'socket' = 'mcp') =>
+  sessionService.createSessionFrom({ authentication: null, userId, type, scopes: ['mcp:ws'], expiresInMs: DAY }, sessionId);
+const isUsable = async (token: string | null) => token !== null && (await sessionService.validateSession(token)) !== null;
+
+describe('a socket token made from a session', () => {
+  it.each(['mcp', 'socket'] as const)('ends with the device (%s)', async (type) => {
+    const { deviceId, token } = await device();
+    const socket = await socketToken(await signIn(deviceId), type);
+    expect(await isUsable(socket)).toBe(true);
+    await signOutDevice({ deviceToken: token });
+    expect(await isUsable(socket)).toBe(false);
+    expect(await live(deviceId)).toEqual(NOTHING);
+  });
+
+  it('is not made once signing out came first', async () => {
+    const { deviceId } = await device();
+    const sessionId = await signIn(deviceId);
+    const socket = await whileOpen(
+      (tx) => tx.update(sessions).set({ revokedAt: new Date() }).where(eq(sessions.id, sessionId)),
+      () => socketToken(sessionId),
+    );
+    expect(socket).toBeNull();
+    expect(await live(deviceId)).toEqual({ tokens: 1, sessions: 0 });
+  });
+
+  it('ends too when it was just being made as the device signed out', async () => {
+    const { deviceId, token } = await device();
+    const sessionId = await signIn(deviceId);
+    await whileOpen(
+      async (tx) => {
+        await tx.select().from(sessions).where(eq(sessions.id, sessionId)).for('share');
+        await tx.insert(sessions).values({ tokenHash: createId(), tokenPrefix: 'ps_mcp', userId, deviceId, type: 'mcp', tokenVersion: 0, expiresAt: new Date(Date.now() + DAY) });
+      },
+      () => signOutDevice({ deviceToken: token }),
+    );
+    expect(await live(deviceId)).toEqual(NOTHING);
+  });
+
+  it('leaves nothing in either order when both really run at once', async () => {
+    for (let i = 0; i < 10; i++) {
+      const { deviceId, token } = await device();
+      const sessionId = await signIn(deviceId);
+      await Promise.all([socketToken(sessionId), signOutDevice({ deviceToken: token })]);
+      expect(await live(deviceId)).toEqual(NOTHING);
+    }
+  });
+
+  it.each([undefined, 'unknown'])('ends with the session it was made from where that names no single device (%s)', async (deviceId) => {
+    const sessionId = await signIn(deviceId);
+    const other = await signIn(deviceId);
+    const [socket, others] = [await socketToken(sessionId), await socketToken(other)];
+    await sessionService.revokeSessionsFrom(sessionId, 'logout');
+    expect(await isUsable(socket)).toBe(false);
+    expect(await isUsable(others)).toBe(true);
+  });
+
+  it('is refused for an expired session, and for another person\'s', async () => {
+    const sessionId = await signIn();
+    expect(await sessionRepository.insertSessionFrom({ tokenHash: createId(), tokenPrefix: 'ps_mcp', userId: createId(), type: 'mcp', tokenVersion: 0, expiresAt: new Date(Date.now() + DAY) }, sessionId)).toBe(false);
+    await db.update(sessions).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(sessions.id, sessionId));
+    expect(await socketToken(sessionId)).toBeNull();
+  });
+});
+
+describe('a device registered from a session', () => {
+  const register = (deviceId: string, callingSessionId: string) => validateOrCreateDeviceToken({
+    providedDeviceToken: null, authentication: null, userId, deviceId, platform: 'web', tokenVersion: 0, callingSessionId,
+  });
+
+  it('gets no token when signing out came first, and an existing one stays as it was', async () => {
+    const { deviceId, id } = await device('web');
+    const sessionId = await signIn(deviceId);
+    const before = await db.select().from(deviceTokens).where(eq(deviceTokens.id, id));
+    await expect(whileOpen(
+      (tx) => tx.update(sessions).set({ revokedAt: new Date() }).where(eq(sessions.id, sessionId)),
+      () => register(deviceId, sessionId),
+    )).rejects.toBeInstanceOf(CallingSessionEndedError);
+    expect(await db.select().from(deviceTokens).where(eq(deviceTokens.id, id))).toEqual(before);
+
+    const fresh = createId();
+    await expect(register(fresh, sessionId)).rejects.toBeInstanceOf(CallingSessionEndedError);
+    expect(await live(fresh)).toEqual(NOTHING);
+  });
+
+  it('loses its token again when registering came first', async () => {
+    const deviceId = createId();
+    const sessionId = await signIn(deviceId);
+    const { deviceTokenRecordId } = await register(deviceId, sessionId);
+    const ended = await whileOpen(
+      async (tx) => {
+        await tx.select().from(deviceTokens).where(eq(deviceTokens.id, deviceTokenRecordId)).for('update');
+        await tx.select().from(sessions).where(eq(sessions.id, sessionId)).for('share');
+      },
+      () => signOutDevice({ userId, deviceId }),
+    );
+    expect(ended).toEqual({ tokens: 1, sessions: 1 });
+    expect(await live(deviceId)).toEqual(NOTHING);
+  });
+});
+
+describe('the order rows are locked in', () => {
+  const signInAgain = (deviceId: string) => validateOrCreateDeviceToken({
+    providedDeviceToken: null, authentication: null, userId, deviceId, platform: 'ios', tokenVersion: 0,
+  });
+
+  it('a refresh waits for a sign-in that holds the person, before it holds the token', async () => {
+    const { deviceId, id } = await device();
+    const session = await whileOpen(
+      (tx) => tx.select().from(users).where(eq(users.id, userId)).for('update'),
+      async () => {
+        const refreshing = refresh(deviceId, id);
+        // The token's row is still free for the one that holds the person.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await db.transaction((tx) => tx.select().from(deviceTokens).where(eq(deviceTokens.id, id)).for('update', { noWait: true }));
+        return refreshing;
+      },
+    );
+    expect(session).toMatch(/^ps_sess_/);
+  });
+
+  it('a sign-in waits for a refresh that came first', async () => {
+    const { deviceId, id } = await device();
+    const again = await whileOpen(
+      async (tx) => {
+        await tx.select().from(users).where(eq(users.id, userId)).for('key share');
+        await tx.select().from(deviceTokens).where(eq(deviceTokens.id, id)).for('update');
+      },
+      () => signInAgain(deviceId),
+    );
+    expect(again.deviceTokenRecordId).toBe(id);
+  });
+
+  it('refresh, sign-in and sign-out of one device never fail each other', async () => {
+    for (let i = 0; i < 10; i++) {
+      const { deviceId, id } = await device();
+      await Promise.all([refresh(deviceId, id), signInAgain(deviceId), refresh(deviceId, id), signOutDevice({ userId, deviceId })]);
+    }
+  });
+
+  it('signs out though a re-authentication holds the session and wants the token', async () => {
+    for (let i = 0; i < 2; i++) {
+      const { deviceId, token } = await device();
+      const sessionId = await signIn(deviceId);
+      const fresh = { authenticatedAtMs: Date.now(), assurance: 'single_factor' as const };
+      await Promise.allSettled([reauthenticateSession({ sessionId, userId, fresh }), signOutDevice({ deviceToken: token })]);
+      expect(await live(deviceId)).toEqual(NOTHING);
+    }
+  }, 15_000); // Postgres takes a second to notice each deadlock.
 });

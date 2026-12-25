@@ -9,13 +9,14 @@ vi.mock('@/lib/analytics/device-fingerprint', () => ({
 
 const platform = vi.hoisted(() => ({ name: 'web' as 'web' | 'ios' | 'desktop' }));
 const storeSession = vi.hoisted(() => vi.fn());
+const clearSession = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/platform-storage', () => ({
   getPlatformStorage: () => ({
     platform: platform.name,
     getSessionToken: async () => null,
     getStoredSession: async () => ({ sessionToken: 'old', csrfToken: null, deviceId: 'device-1', deviceToken: 'dt_old' }),
     storeSession,
-    clearSession: async () => undefined,
+    clearSession,
     getDeviceInfo: async () => ({ deviceId: 'device-1', userAgent: 'ua' }),
     usesBearer: () => platform.name !== 'web',
     dispatchAuthEvent: vi.fn(),
@@ -33,6 +34,7 @@ describe('signing out and session refresh', () => {
   beforeEach(() => {
     vi.resetModules();
     fetchMock.mockReset();
+    clearSession.mockReset();
     storeSession.mockReset().mockResolvedValue(undefined);
     storage.clear();
     storage.set('deviceToken', 'dt_old');
@@ -96,6 +98,22 @@ describe('signing out and session refresh', () => {
     await authFetch.fetch('/api/pages/p1').catch(() => undefined);
 
     expect(fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('refresh'))).toEqual([]);
+  });
+
+  it.each(PLATFORMS)('%s: a refresh refused after a sign-out asks for no second logout', async (name) => {
+    platform.name = name;
+    let answer: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const { authFetch, leaveWithoutReturn } = await load();
+
+    const refresh = authFetch.refreshAuthSession();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    leaveWithoutReturn();
+    answer(Response.json({ reason: 'invalid_device_token' }, { status: 401 }));
+
+    expect(await refresh).toEqual({ success: false, shouldLogout: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(clearSession).not.toHaveBeenCalled();
   });
 
   it.each(PLATFORMS)('%s: the answer of a refresh already running is not kept after a sign-out', async (name) => {

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { NextResponse } from 'next/server';
 
 /**
  * Contract tests for POST /api/auth/ws-token
@@ -13,19 +14,23 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  *     429: { error: string, retryAfter: number } with Retry-After header
  *
  * Dependencies mocked at service seam:
- *   - @/lib/auth: verifyAuth, getClientIP
- *   - @pagespace/lib: sessionService.createSession
+ *   - @/lib/auth: getClientIP
+ *   - @/lib/auth/auth-helpers: requireAuth, isAuthError
+ *   - @pagespace/lib: sessionService.createSessionFrom
  *   - @pagespace/lib/security/distributed-rate-limit: checkDistributedRateLimit
  */
 
+vi.mock('@/lib/auth/auth-helpers', () => ({
+  requireAuth: vi.fn(),
+  isAuthError: (result: unknown) => result instanceof Response,
+}));
 vi.mock('@/lib/auth', () => ({
-  verifyAuth: vi.fn(),
   getClientIP: vi.fn().mockReturnValue('127.0.0.1'),
 }));
 
 vi.mock('@pagespace/lib/auth/session-service', () => ({
   sessionService: {
-    createSession: vi.fn().mockResolvedValue('ps_sess_mock_ws_token'),
+    createSessionFrom: vi.fn().mockResolvedValue('ps_sess_mock_ws_token'),
   },
 }));
 
@@ -47,31 +52,32 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
   auditRequest: vi.fn(),
 }));
 
-import { verifyAuth, getClientIP } from '@/lib/auth';
+import { getClientIP } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth/auth-helpers';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import { POST } from '../route';
 
 describe('/api/auth/ws-token', () => {
   const mockUser = {
-    id: 'test-user-id',
+    userId: 'test-user-id',
     role: 'user' as const,
     tokenVersion: 1,
-    adminRoleVersion: 0,
-    authTransport: 'cookie' as const,
+    tokenType: 'session' as const,
+    sessionId: 'test-session-id',
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
 
     // Default: authenticated user, rate limit allowed
-    vi.mocked(verifyAuth).mockResolvedValue(mockUser);
+    vi.mocked(requireAuth).mockResolvedValue(mockUser);
     vi.mocked(getClientIP).mockReturnValue('127.0.0.1');
     vi.mocked(checkDistributedRateLimit).mockResolvedValue({
       allowed: true,
       attemptsRemaining: 9,
     });
-    vi.mocked(sessionService.createSession).mockResolvedValue('ps_sess_mock_ws_token');
+    vi.mocked(sessionService.createSessionFrom).mockResolvedValue('ps_sess_mock_ws_token');
   });
 
   describe('successful token creation', () => {
@@ -108,7 +114,7 @@ describe('/api/auth/ws-token', () => {
 
       // Assert — SECURITY (L5): narrow, user-scoped, short-lived token (NOT a
       // 90-day type:'service' mcp:* token the processor would also accept).
-      expect(sessionService.createSession).toHaveBeenCalledWith({
+      expect(sessionService.createSessionFrom).toHaveBeenCalledWith({
         authentication: null,
         userId: 'test-user-id',
         type: 'mcp',
@@ -116,7 +122,7 @@ describe('/api/auth/ws-token', () => {
         expiresInMs: 7 * 24 * 60 * 60 * 1000,
         createdByService: 'desktop',
         createdByIp: '192.168.1.100',
-      });
+      }, 'test-session-id');
     });
 
     it('POST_doesNotMintServiceTypeOrWildcardScopeOr90DayTtl', async () => {
@@ -130,7 +136,7 @@ describe('/api/auth/ws-token', () => {
       await POST(request);
 
       // Assert — regression guard against the L5 finding
-      const args = vi.mocked(sessionService.createSession).mock.calls[0][0];
+      const args = vi.mocked(sessionService.createSessionFrom).mock.calls[0][0];
       expect(args.type).not.toBe('service');
       expect(args.scopes).not.toContain('mcp:*');
       expect(args.scopes).not.toContain('*');
@@ -156,9 +162,16 @@ describe('/api/auth/ws-token', () => {
   });
 
   describe('authentication errors (401)', () => {
+    it('POST_whenTheSessionHasEnded_returns401', async () => {
+      vi.mocked(sessionService.createSessionFrom).mockResolvedValueOnce(null);
+      const response = await POST(new Request('http://localhost/api/auth/ws-token', { method: 'POST' }));
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: 'Unauthorized' });
+    });
+
     it('POST_withNoAuth_returns401', async () => {
       // Arrange
-      vi.mocked(verifyAuth).mockResolvedValue(null);
+      vi.mocked(requireAuth).mockResolvedValue(new NextResponse('Unauthorized', { status: 401 }));
 
       const request = new Request('http://localhost/api/auth/ws-token', {
         method: 'POST',
@@ -175,7 +188,7 @@ describe('/api/auth/ws-token', () => {
 
     it('POST_withInvalidSession_returns401AndSkipsRateLimit', async () => {
       // Arrange
-      vi.mocked(verifyAuth).mockResolvedValue(null);
+      vi.mocked(requireAuth).mockResolvedValue(new NextResponse('Unauthorized', { status: 401 }));
 
       const request = new Request('http://localhost/api/auth/ws-token', {
         method: 'POST',
@@ -188,7 +201,7 @@ describe('/api/auth/ws-token', () => {
       // Assert
       expect(response.status).toBe(401);
       expect(checkDistributedRateLimit).not.toHaveBeenCalled();
-      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(sessionService.createSessionFrom).not.toHaveBeenCalled();
     });
   });
 
@@ -252,7 +265,7 @@ describe('/api/auth/ws-token', () => {
       await POST(request);
 
       // Assert
-      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(sessionService.createSessionFrom).not.toHaveBeenCalled();
     });
   });
 });

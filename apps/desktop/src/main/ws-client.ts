@@ -163,6 +163,8 @@ export class WSClient {
 
     // Get opaque WebSocket token (authenticated via session token)
     const token = await this.getWSToken();
+    // Closed while the token was fetched.
+    if (this.isIntentionallyClosed) return;
     if (!token) {
       logger.error('Cannot connect without WS token', {});
       this.scheduleReconnect();
@@ -440,6 +442,11 @@ export function initializeWSClient(): void {
   setTimeout(() => {
     wsClient?.connect();
   }, 2000);
+}
+
+/** Start the client unless it runs: signing out shuts it down, and the next sign-in needs it again. */
+export function ensureWSClient(): void {
+  if (!wsClient) initializeWSClient();
 }
 
 /**

@@ -556,7 +556,7 @@ describe('/api/auth/mobile/refresh', () => {
       expect(await response.json()).not.toHaveProperty('sessionToken');
     });
 
-    it('returns 500 when session validation fails', async () => {
+    it('returns 401 when the new session has already ended', async () => {
       vi.mocked(sessionService.validateSession).mockResolvedValue(null);
 
       const request = new Request('http://localhost/api/auth/mobile/refresh', {
@@ -568,8 +568,8 @@ describe('/api/auth/mobile/refresh', () => {
       const response = await POST(request);
       const body = await response.json();
 
-      expect(response.status).toBe(500);
-      expect(body.error).toBe('Failed to generate session.');
+      expect(response.status).toBe(401);
+      expect(body.error).toBe('Invalid or expired device token.');
     });
   });
 

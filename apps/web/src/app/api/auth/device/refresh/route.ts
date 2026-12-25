@@ -221,8 +221,9 @@ export async function POST(req: Request) {
     if (deviceRecord.platform === 'web') {
       const sessionClaims = await sessionService.validateSession(sessionToken);
       if (!sessionClaims) {
-        loggers.auth.error('Failed to validate newly created session during web device refresh');
-        return Response.json({ error: 'Failed to generate session.' }, { status: 500 });
+        // Ended since it was stored: by a sign-out, or with the account.
+        loggers.auth.warn('New session was no longer valid after web device refresh');
+        return Response.json({ error: 'Invalid or expired device token.', reason: 'invalid_device_token' }, { status: 401 });
       }
 
       // Retire the session this refresh just replaced (best-effort; the new
@@ -246,8 +247,9 @@ export async function POST(req: Request) {
     // Mobile/desktop: Return session token in JSON (no refresh token - devices use device tokens)
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
-      loggers.auth.error('Failed to validate newly created session during device refresh');
-      return Response.json({ error: 'Failed to generate session.' }, { status: 500 });
+      // Ended since it was stored: by a sign-out, or with the account.
+      loggers.auth.warn('New session was no longer valid after device refresh');
+      return Response.json({ error: 'Invalid or expired device token.', reason: 'invalid_device_token' }, { status: 401 });
     }
 
     // Retire the session this refresh just replaced (best-effort; the new

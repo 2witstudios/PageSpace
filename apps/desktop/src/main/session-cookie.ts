@@ -4,6 +4,7 @@ import { logger } from './logger';
 import { getOrLoadSession, withAuthSessionMutation } from './auth-session';
 import { saveAuthSession, type StoredAuthSession } from './auth-storage';
 import { setCachedSession } from './state';
+import { ensureWSClient } from './ws-client';
 
 /** apps/web's session cookie name (apps/web/src/lib/auth/cookie-config.ts). */
 export const SESSION_COOKIE_NAME = 'session';
@@ -66,6 +67,7 @@ export function commitAuthSession(stored: StoredAuthSession, origin: string): Pr
     if (origin !== getAppOrigin()) return false;
     setCachedSession({ ...stored, origin });
     await setSessionCookie(stored.sessionToken, origin);
+    ensureWSClient();
     return origin === getAppOrigin();
   });
 }

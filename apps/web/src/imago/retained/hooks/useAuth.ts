@@ -86,6 +86,7 @@ export function useAuth(): {
       try {
         const { getPlatformStorage } = await import('@/lib/auth/platform-storage');
         const storage = getPlatformStorage();
+        logoutBody = { platform: storage.platform };
         const stored = await withinDeviceLimit(storage.getStoredSession());
         logoutBody = {
           deviceToken: stored?.deviceToken ?? undefined,

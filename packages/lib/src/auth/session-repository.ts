@@ -9,6 +9,9 @@ import { deviceTokens, users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { ADMIN_SESSION_SERVICE } from './constants';
 
+/** `resourceType` of a session made from another one; its `resourceId` is that session's id. */
+export const CALLING_SESSION_RESOURCE = 'session';
+
 export interface SessionUserRecord {
   id: string;
   tokenVersion: number;
@@ -124,6 +127,8 @@ export const sessionRepository = {
   // before, and this refuses, or after, and ends the session too. False when refused.
   insertSessionForDevice: async (values: typeof sessions.$inferInsert, deviceTokenId: string): Promise<boolean> =>
     db.transaction(async (tx) => {
+      // The person's row before the token's, the order device sign-in takes them in.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, values.userId)).for('key share');
       const [device] = await tx.select().from(deviceTokens).where(eq(deviceTokens.id, deviceTokenId)).for('update');
       const isGood = device !== undefined
         && device.revokedAt === null
@@ -132,6 +137,27 @@ export const sessionRepository = {
         && device.tokenVersion === values.tokenVersion;
       if (!isGood) return false;
       await tx.insert(sessions).values(values);
+      return true;
+    }),
+
+  // Insert a session made from another one (a socket credential), only while that one is live. It carries
+  // the calling session's device and id, so whatever ends either ends it too. The calling session stays
+  // locked until the new one is there. False when refused.
+  insertSessionFrom: async (values: typeof sessions.$inferInsert, callingSessionId: string): Promise<boolean> =>
+    db.transaction(async (tx) => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, values.userId)).for('key share');
+      const [calling] = await tx.select().from(sessions).where(eq(sessions.id, callingSessionId)).for('share');
+      const isLive = calling !== undefined
+        && calling.revokedAt === null
+        && calling.expiresAt.getTime() > Date.now()
+        && calling.userId === values.userId;
+      if (!isLive) return false;
+      await tx.insert(sessions).values({
+        ...values,
+        deviceId: calling.deviceId,
+        resourceType: CALLING_SESSION_RESOURCE,
+        resourceId: calling.id,
+      });
       return true;
     }),
 

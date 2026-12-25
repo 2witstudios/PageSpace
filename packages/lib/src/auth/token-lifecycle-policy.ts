@@ -168,6 +168,8 @@ export interface LogoutRevocationInput {
   platform?: unknown;
   /** The device the session itself was created for, as the server recorded it. */
   sessionDeviceId?: string | null;
+  /** `'expired'` when the login ended on its own; the person did not sign out. */
+  reason?: unknown;
 }
 
 export type LogoutRevocationPlan =
@@ -183,7 +185,9 @@ export type LogoutRevocationPlan =
  *  2. Otherwise, if we have the authenticated userId plus a deviceId and a valid
  *     platform, revoke that user's device token(s) for that device.
  *  3. Otherwise, if the session names its own device, revoke that user's token(s) for it on
- *     any platform: a client whose store could not be read sends neither token nor id.
+ *     any platform: a client whose store could not be read sends neither token nor id. Only for
+ *     a sign-out: it always names its platform, while a login that expired says so, or (older
+ *     clients) sends no body at all, and ends this session alone.
  *  4. Otherwise there is nothing safe to target (e.g. a plain web logout with no
  *     device context) — revoke nothing beyond the session.
  */
@@ -200,7 +204,8 @@ export function planLogoutDeviceRevocation(input: LogoutRevocationInput): Logout
   }
 
   const sessionDeviceId = input.sessionDeviceId?.trim() ?? '';
-  if (userId.length > 0 && !isSharedDeviceId(sessionDeviceId)) {
+  const isSignOut = input.reason !== 'expired' && isDevicePlatform(input.platform);
+  if (isSignOut && userId.length > 0 && !isSharedDeviceId(sessionDeviceId)) {
     return { strategy: 'by-device', userId, deviceId: sessionDeviceId };
   }
 

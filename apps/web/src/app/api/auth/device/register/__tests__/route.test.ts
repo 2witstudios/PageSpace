@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+const { CallingSessionEndedError } = vi.hoisted(() => ({ CallingSessionEndedError: class extends Error {} }));
+vi.mock('@pagespace/db/transactions/auth-transactions', () => ({ CallingSessionEndedError }));
+
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: { error?: unknown }) => 'error' in result),
@@ -144,8 +147,14 @@ describe('POST /api/auth/device/register', () => {
         userId: 'user-123',
         deviceId: 'device-abc',
         tokenVersion: 0,
+        callingSessionId: 'session-123',
       }),
     );
+  });
+
+  it('returns 401 when the session that asks has ended', async () => {
+    vi.mocked(createWebDeviceToken).mockRejectedValue(new CallingSessionEndedError());
+    expect((await POST(createRequest({ deviceId: 'device-abc' }))).status).toBe(401);
   });
 
   it.each([

@@ -665,17 +665,22 @@ class AuthFetch {
     const wasLeft = () => signOutsStarted() !== signOutsBefore;
     const storage = this.getStorage();
 
-    if (storage.usesBearer()) {
-      // Desktop uses its own specialized refresh logic with power state handling
-      if (storage.platform === 'desktop') {
-        return this.refreshDesktopSession(wasLeft);
+    const refresh = () => {
+      if (storage.usesBearer()) {
+        // Desktop uses its own specialized refresh logic with power state handling
+        if (storage.platform === 'desktop') {
+          return this.refreshDesktopSession(wasLeft);
+        }
+        // iOS/Android use unified bearer refresh
+        return this.refreshBearerSession(wasLeft);
       }
-      // iOS/Android use unified bearer refresh
-      return this.refreshBearerSession(wasLeft);
-    }
 
-    // Web: Session-based auth with sliding window expiry
-    return this.refreshWebSession(wasLeft);
+      // Web: Session-based auth with sliding window expiry
+      return this.refreshWebSession(wasLeft);
+    };
+    const result = await refresh();
+    // Whatever it found, someone who has signed out needs no second logout.
+    return wasLeft() ? NOT_KEPT : result;
   }
 
   /**
@@ -773,6 +778,7 @@ class AuthFetch {
           }),
           signal: controller.signal,
         });
+        if (wasLeft()) return NOT_KEPT;
 
         // response.json() below reads the body over the same signal — the controller must stay
         // armed (clearTimeout deferred to the outer finally) through this whole block, not just
@@ -858,6 +864,7 @@ class AuthFetch {
           userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
         }),
       });
+      if (wasLeft()) return NOT_KEPT;
 
       if (response.ok) {
         let refreshData: { deviceToken?: string; csrfToken?: string } | null = null;
@@ -1018,6 +1025,8 @@ class AuthFetch {
       });
       return { kind: 'result', result: { success: false, shouldLogout: false } };
     }
+
+    if (wasLeft()) return { kind: 'result', result: NOT_KEPT };
 
     if (response.status === 401) {
       const reason = await this.readServerLogoutReason(response);

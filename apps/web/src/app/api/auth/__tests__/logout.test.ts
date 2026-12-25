@@ -25,6 +25,7 @@ vi.mock('@pagespace/lib/auth/session-service', () => ({
       scopes: ['*'],
     }),
     revokeSession: vi.fn().mockResolvedValue(undefined),
+    revokeSessionsFrom: vi.fn().mockResolvedValue(0),
     revokeAllUserSessions: vi.fn().mockResolvedValue(0),
     createSession: vi.fn().mockResolvedValue('ps_sess_mock_session_token'),
   },
@@ -330,6 +331,18 @@ describe('/api/auth/logout', () => {
       }));
 
       expect(vi.mocked(signOutDevice).mock.calls).toEqual([[{ userId: 'test-user-id', deviceId: 'device-of-session', platform: undefined }]]);
+    });
+
+    it.each([
+      ['a login that expired', { reason: 'expired' }],
+      ['an older client, which sends no body', undefined],
+    ])('ends only this session, and what was made from it, for %s', async (_, body) => {
+      vi.mocked(sessionService.validateSession).mockResolvedValue({ sessionId: 'test-session-id', userId: 'test-user-id', deviceId: 'device-of-session' } as never);
+      await POST(new Request('http://localhost/api/auth/logout', { method: 'POST', body: body && JSON.stringify(body) }));
+
+      expect(signOutDevice).not.toHaveBeenCalled();
+      expect(sessionService.revokeSession).toHaveBeenCalledWith('ps_sess_mock_session_token', 'logout');
+      expect(sessionService.revokeSessionsFrom).toHaveBeenCalledWith('test-session-id', 'logout');
     });
 
     it('does not revoke any device token for a plain web logout (no device context)', async () => {

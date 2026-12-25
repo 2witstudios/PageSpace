@@ -53,7 +53,7 @@ vi.mock('../app-url', () => ({
 }));
 vi.mock('../window', () => ({ reloadMainWindow: vi.fn() }));
 vi.mock('../mcp-manager', () => ({ getMCPManager: vi.fn(() => ({ setOnToolsReady: vi.fn() })) }));
-vi.mock('../ws-client', () => ({ getWSClient: vi.fn() }));
+vi.mock('../ws-client', () => ({ getWSClient: vi.fn(), shutdownWSClient: vi.fn(), ensureWSClient: vi.fn() }));
 vi.mock('../logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../error-utils', () => ({
   getErrorMessage: vi.fn((e: unknown) => String(e)),

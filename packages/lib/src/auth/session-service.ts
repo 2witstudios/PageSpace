@@ -2,7 +2,7 @@ import { parseVerifiedAuthentication, type VerifiedAuthentication } from './auth
 import { generateOpaqueToken, isValidTokenFormat, type TokenType } from './opaque-tokens';
 import { hashToken } from './token-utils';
 import { IDLE_TIMEOUT_MS } from './constants';
-import { sessionRepository } from './session-repository';
+import { CALLING_SESSION_RESOURCE, sessionRepository } from './session-repository';
 import { loggers } from '../logging/logger-config';
 import { type AccessActor, credentialActor } from '../permissions/access-actor';
 
@@ -105,6 +105,23 @@ export class SessionService {
   async createSessionForDevice(options: CreateSessionOptions, deviceTokenId: string): Promise<string | null> {
     const { token, values } = await this.prepareSession(options);
     return (await sessionRepository.insertSessionForDevice(values, deviceTokenId)) ? token : null;
+  }
+
+  /**
+   * `createSession` for a credential made from the session that asks for it: null, creating nothing,
+   * when that session has ended. The new one takes its device, and ends with it.
+   */
+  async createSessionFrom(
+    options: Omit<CreateSessionOptions, 'deviceId' | 'resourceType' | 'resourceId'>,
+    callingSessionId: string,
+  ): Promise<string | null> {
+    const { token, values } = await this.prepareSession(options);
+    return (await sessionRepository.insertSessionFrom(values, callingSessionId)) ? token : null;
+  }
+
+  /** End every session made from this one (`createSessionFrom`). */
+  async revokeSessionsFrom(callingSessionId: string, reason: string): Promise<number> {
+    return this.revokeResourceSessions(CALLING_SESSION_RESOURCE, callingSessionId, reason);
   }
 
   private async prepareSession(options: CreateSessionOptions) {
