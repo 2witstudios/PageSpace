@@ -88,6 +88,7 @@ import {
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { sendPushNotification } from '../push-notifications';
+import { getClosedNoticeIds } from '../closed-notices';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -227,6 +228,18 @@ describe('createNotification', () => {
       body: 'Test message',
       badge: 0,
     }));
+  });
+
+  it('should still send the alert, without a badge number, when the unread count cannot be read', async () => {
+    setupInsertChain(mockNotification);
+    vi.mocked(getClosedNoticeIds).mockRejectedValueOnce(new Error('database down'));
+
+    await createNotification({ userId: 'user-1', type: 'PAGE_SHARED', title: 'Test', message: 'Test message' });
+
+    await vi.waitFor(() => expect(sendPushNotification).toHaveBeenCalled());
+    const [, payload] = vi.mocked(sendPushNotification).mock.calls[0];
+    expect(payload).toMatchObject({ title: 'Test', body: 'Test message' });
+    expect(payload).not.toHaveProperty('badge');
   });
 
   it('includes pageId and driveId in push notification data', async () => {

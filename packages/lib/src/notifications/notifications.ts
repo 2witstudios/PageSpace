@@ -25,8 +25,12 @@ import { deriveBadgeCount } from './derive-badge-count';
 
 async function sendBadgedPush(userId: string, payload: PushNotificationPayload) {
   try {
-    const badge = deriveBadgeCount(await getUnreadNotificationCount(userId));
-    await sendPushNotification(userId, { ...payload, badge });
+    // The alert matters more than its number: without a count, the device keeps the badge it has
+    const badge = await getUnreadNotificationCount(userId).then(deriveBadgeCount, (error) => {
+      console.error('Failed to count unread notifications for a push:', error);
+      return undefined;
+    });
+    await sendPushNotification(userId, badge === undefined ? payload : { ...payload, badge });
   } catch (error) {
     console.error('Failed to send badged push notification:', error);
   }

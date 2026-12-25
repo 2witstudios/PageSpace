@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     });
     const countOnly = searchParams.get('countOnly') === 'true';
 
-    const closedIds = await getClosedNoticeIds(userId, { unreadOnly: countOnly, readViewable: viewableByPrincipal(auth) });
+    const closedIds = await getClosedNoticeIds(userId, { unreadOnly: countOnly, readViewable: viewableByPrincipal(auth, { throwOnError: true }) });
 
     if (countOnly) {
       const count = await getUnreadNotificationCount(userId, closedIds);

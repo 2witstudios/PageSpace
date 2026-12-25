@@ -144,7 +144,7 @@ export async function GET(req: Request) {
 
   try {
     // The files and tasks badges count what the notification list shows
-    const closedNoticeIds = await getClosedNoticeIds(userId, { unreadOnly: true, readViewable: viewableByPrincipal(auth) });
+    const closedNoticeIds = await getClosedNoticeIds(userId, { unreadOnly: true, readViewable: viewableByPrincipal(auth, { throwOnError: true }) });
     const [dmResult, channelUnreadCount, fileMentionResult, taskResult, calendarResult] =
       await Promise.all([
         // Unread DMs from other participants (top-level messages only)
