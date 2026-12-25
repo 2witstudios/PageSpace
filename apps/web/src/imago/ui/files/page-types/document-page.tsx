@@ -8,10 +8,9 @@ import Toolbar from '@/imago/retained/components/editors/Toolbar';
 import type { DocumentToolbarState } from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentView';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { PhoneToolbarDock } from '@/imago/ui/frame/phone/phone-toolbar-dock';
-import { usePageContentSocket } from '@/imago/retained/hooks/usePageContentSocket';
-import { usePage, useTakeFreshPage } from '../page-object/page-object';
+import { usePage } from '../page-object/page-object';
 import { FindStrip, useFindShortcut } from './find-in-page';
-import { SaveStatus, type PageTypeProps } from './shared';
+import { SaveStatus, useFreshPageForView, type PageTypeProps } from './shared';
 
 const DocumentView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/document/DocumentView'), { ssr: false });
 
@@ -60,10 +59,7 @@ export function DocumentTitle({ pageId }: { readonly pageId: string }) {
  */
 export function DocumentPage({ page, driveId, pageId }: PageTypeProps) {
   useFindShortcut(pageId);
-  const takeFreshPage = useTakeFreshPage();
-  // The view's code may still be loading, and it cannot hear of a change until then: a change
-  // meanwhile uses up the answer, so the view asks again.
-  usePageContentSocket(pageId, driveId, { onContentUpdated: takeFreshPage });
+  const takeFreshPage = useFreshPageForView(pageId, driveId);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <DocumentView

@@ -30,11 +30,13 @@ function readEditor(pageId: string) {
 interface CanvasPageViewProps {
   pageId: string;
   driveId: string;
+  /** Gives the page if it was fetched just now for this opening, else null; it is then fetched here. */
+  takeFreshPage?: () => unknown;
 }
 
 const MonacoEditor = dynamic(() => import('@/imago/retained/components/editors/MonacoEditor'), { ssr: false });
 
-const CanvasPageView = ({ pageId, driveId }: CanvasPageViewProps) => {
+const CanvasPageView = ({ pageId, driveId, takeFreshPage }: CanvasPageViewProps) => {
   // The tab itself is chosen in the page strip (ui/files/page-types/canvas-page.tsx); this
   // view only renders the body for it.
   const { activeTab, isReadOnly } = useCanvasTab(pageId);
@@ -122,13 +124,13 @@ const CanvasPageView = ({ pageId, driveId }: CanvasPageViewProps) => {
     if (activeTab === 'view') forceSaveRef.current().catch(console.error);
   }, [activeTab]);
 
-  // Initialize document when component mounts (fetches from API if not cached)
+  // Initialize document when component mounts (from the page just fetched, else from the API)
   useEffect(() => {
     if (!hasInitializedRef.current) {
       hasInitializedRef.current = true;
-      initializeAndActivate();
+      initializeAndActivate({ fresh: takeFreshPage?.() });
     }
-  }, [pageId, initializeAndActivate]);
+  }, [pageId, initializeAndActivate, takeFreshPage]);
 
   // Reset initialization flag when pageId changes
   useEffect(() => {

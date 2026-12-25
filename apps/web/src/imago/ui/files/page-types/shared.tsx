@@ -7,9 +7,21 @@ import { Button } from '@/components/ui/button';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { TreePage } from '@/hooks/usePageTree';
+import { usePageContentSocket } from '@/imago/retained/hooks/usePageContentSocket';
+import { useTakeFreshPage } from '../page-object/page-object';
 
 /** What every page-type module receives from the page view. */
 export type PageTypeProps = { readonly page: TreePage; readonly driveId: string; readonly pageId: string };
+
+/**
+ * useTakeFreshPage for a view whose code loads on its own. The view cannot hear of a change until
+ * it is there: a change meanwhile uses up the answer, so the view asks again.
+ */
+export const useFreshPageForView = (pageId: string, driveId: string): (() => unknown) => {
+  const takeFreshPage = useTakeFreshPage();
+  usePageContentSocket(pageId, driveId, { onContentUpdated: takeFreshPage });
+  return takeFreshPage;
+};
 
 /** Classic's header save status for one page, read from the same document store. */
 export function SaveStatus({ pageId }: { readonly pageId: string }) {
