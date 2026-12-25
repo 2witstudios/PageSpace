@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { cookies, headers } from 'next/headers';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getHomeDrive, listAccessibleDrives } from '@pagespace/lib/services/drive-service';
+import { readBuiltinAgents, type BuiltinAgentPointer } from '@/lib/agents/builtin-agent-pointers';
 import { FirstPaint } from '@/imago/ui/frame/viewport/first-paint';
 import { servedTier, TIER_COOKIE_NAME } from '@/imago/ui/frame/viewport/served-tier';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
@@ -8,9 +10,21 @@ import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { NativeBootstrap } from '@/imago/lib/native/native-bootstrap';
 import { ReloadForNewPerson } from '@/imago/lib/auth/reload-for-new-person';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
+import { KnownAgents } from '@/imago/ui/chat/use-chat-data/known-agents';
 import type { DriveSummary } from '@/imago/ui/frame/drives/drives';
 import { RetainedProvider } from '@/imago/retained-adapters/retained-provider';
 import { Shell } from '@/imago/ui/frame/shell/shell';
+
+/** The viewer's Imago agents, or null when there is no Imago to open: the client's own request is what provisions one. */
+const initialAgentsOf = async (userId: string): Promise<readonly BuiltinAgentPointer[] | null> => {
+  try {
+    const { agents } = await readBuiltinAgents(userId);
+    return agents.some((agent) => agent.key === 'imago' && agent.pageId !== null) ? agents : null;
+  } catch (error) {
+    loggers.api.error('Error reading built-in agents for the shell:', error as Error, { userId });
+    return null;
+  }
+};
 
 /**
  * Every stage, drive-scoped or user-level, shares this one layout, so moving
@@ -29,11 +43,12 @@ import { Shell } from '@/imago/ui/frame/shell/shell';
  */
 export default async function ShellLayout({ children }: Readonly<{ children: ReactNode }>) {
   const viewer = await getViewer();
-  const [jar, requestHeaders, home, drives] = await Promise.all([
+  const [jar, requestHeaders, home, drives, initialAgents] = await Promise.all([
     cookies(),
     headers(),
     getHomeDrive(viewer.userId),
     listAccessibleDrives(viewer.actor),
+    initialAgentsOf(viewer.userId),
   ]);
   const initialDrives: DriveSummary[] = drives.map(({ id, name, kind, avatarUrl, color, orgId }) => ({ id, name, kind, avatarUrl, color, orgId }));
   return (
@@ -44,7 +59,9 @@ export default async function ShellLayout({ children }: Readonly<{ children: Rea
           <NativeBootstrap accountId={viewer.userId}>
             <RetainedProvider homeDriveId={home?.id ?? null}>
               <FirstPaint tier={servedTier(jar.get(TIER_COOKIE_NAME)?.value, requestHeaders.get('user-agent'))}>
-                <Shell homeDriveId={home?.id ?? null} initialDrives={initialDrives}>{children}</Shell>
+                <KnownAgents agents={initialAgents}>
+                  <Shell homeDriveId={home?.id ?? null} initialDrives={initialDrives}>{children}</Shell>
+                </KnownAgents>
               </FirstPaint>
             </RetainedProvider>
           </NativeBootstrap>

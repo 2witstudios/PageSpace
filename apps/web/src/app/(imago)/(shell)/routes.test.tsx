@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { isValidElement, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import type { KnownAgentsProps } from '@/imago/ui/chat/use-chat-data/known-agents';
 import type { Shell as ShellComponent } from '@/imago/ui/frame/shell/shell';
 import type { FirstPaintProps } from '@/imago/ui/frame/viewport/first-paint';
 import { FileObject } from '@/imago/ui/files/file-object/file-object';
@@ -24,6 +25,8 @@ vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive, listAcce
 // (packages/lib/src/permissions); here it is the drive gate's seam.
 const getUserDriveAccess = vi.hoisted(() => vi.fn());
 vi.mock('@pagespace/lib/permissions/permissions', () => ({ getUserDriveAccess }));
+const readBuiltinAgents = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/agents/builtin-agent-pointers', () => ({ readBuiltinAgents }));
 
 // What the first paint is drawn from: the remembered frame and the user agent.
 const request = vi.hoisted(() => ({ tier: undefined as string | undefined, userAgent: null as string | null }));
@@ -117,6 +120,8 @@ beforeEach(() => {
   listAccessibleDrives.mockReset();
   listAccessibleDrives.mockResolvedValue([driveRow('d-alpha', 'Alpha', 'STANDARD'), driveRow('home-1', 'Home', 'HOME')]);
   getUserDriveAccess.mockReset();
+  readBuiltinAgents.mockReset();
+  readBuiltinAgents.mockResolvedValue({ agents: [{ key: 'imago', pageId: 'imago-1', title: 'Imago' }], recorded: true });
   request.tier = undefined;
   request.userAgent = null;
 });
@@ -132,9 +137,9 @@ const shellIn = async (layout: (props: { children: ReactNode }) => Promise<React
   return shell as ReactElement<ShellProps>;
 };
 
-/** What that Shell's first paint is given: the element around it. */
+/** What that Shell's first paint is given: the element around the chat's agents. */
 const firstPaintIn = async (layout: (props: { children: ReactNode }) => Promise<ReactNode>) =>
-  wrappers(await layout({ children: 'route' })).at(-2)?.props as unknown as FirstPaintProps;
+  wrappers(await layout({ children: 'route' })).at(-3)?.props as unknown as FirstPaintProps;
 
 describe('the (shell) layout', () => {
   test('mounts the shell behind the auth gate', async () => {
@@ -147,13 +152,14 @@ describe('the (shell) layout', () => {
     const { NativeBootstrap } = await import('@/imago/lib/native/native-bootstrap');
     const { RetainedProvider } = await import('@/imago/retained-adapters/retained-provider');
     const { FirstPaint } = await import('@/imago/ui/frame/viewport/first-paint');
+    const { KnownAgents } = await import('@/imago/ui/chat/use-chat-data/known-agents');
     const { ReloadForNewPerson } = await import('@/imago/lib/auth/reload-for-new-person');
 
     assert({
       given: 'the providers that need a signed-in viewer',
-      should: 'nest them around the shell: one cache, then whom the page is for, then the socket that fetches its token through it, then the native app, then what the first paint is drawn from',
+      should: 'nest them around the shell: one cache, then whom the page is for, then the socket that fetches its token through it, then the native app, then what the first paint is drawn from and whom the chat is with',
       actual: providersOf(await ShellLayout({ children: 'route' })),
-      expected: [ImagoSWRProvider, ReloadForNewPerson, RealtimeProvider, NativeBootstrap, RetainedProvider, FirstPaint, Shell],
+      expected: [ImagoSWRProvider, ReloadForNewPerson, RealtimeProvider, NativeBootstrap, RetainedProvider, FirstPaint, KnownAgents, Shell],
     });
     getViewer.mockClear();
     getHomeDrive.mockClear();
@@ -214,6 +220,23 @@ describe('the (shell) layout', () => {
       should: 'serve the phone frame, the remembered one and desktop',
       actual: [await served(undefined, iphone), await served('desktop', iphone), await served(undefined, null)],
       expected: ['phone', 'desktop', 'desktop'],
+    });
+  });
+
+  test('the viewer’s Imago agents', async () => {
+    getViewer.mockResolvedValue(viewer);
+    const { default: ShellLayout } = await import('./layout');
+    const agents = async () => (wrappers(await ShellLayout({ children: 'route' })).at(-2) as ReactElement<KnownAgentsProps>).props.agents;
+    const known = await agents();
+    readBuiltinAgents.mockResolvedValue({ agents: [{ key: 'imago', pageId: null, title: 'Imago' }], recorded: false });
+    const none = await agents();
+    readBuiltinAgents.mockRejectedValue(new Error('database away'));
+
+    assert({
+      given: 'an account with its Imago, one without, and a failed read',
+      should: 'hand the chat the first, and leave the client to ask for the others',
+      actual: [known, none, await agents()],
+      expected: [[{ key: 'imago', pageId: 'imago-1', title: 'Imago' }], null, null],
     });
   });
 
