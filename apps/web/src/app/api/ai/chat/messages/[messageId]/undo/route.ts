@@ -7,6 +7,7 @@ import { maskIdentifier } from '@/lib/logging/mask';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { previewAiUndo, executeAiUndo, type AiUndoPreview } from '@/services/api';
 import { rollbackBusyResponse } from '@/services/api/rollback-slots';
+import { closeLostAccess } from '@/services/api/rollback/close-lost-access';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
 import { messageRepository } from '@/lib/repositories/message-repository';
@@ -308,6 +309,7 @@ export async function POST(
 
     // Broadcast real-time updates for affected pages and channels
     if (mode === 'messages_and_changes') {
+      await closeLostAccess(preview.activitiesAffected.map(({ id }) => id));
       const broadcastedPages = new Set<string>();
       const broadcastedChannels = new Set<string>();
       for (const activity of preview.activitiesAffected) {

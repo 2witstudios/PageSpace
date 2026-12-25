@@ -33,6 +33,7 @@ vi.mock('@/lib/logging/mask', () => ({
   maskIdentifier: vi.fn((id: string) => id),
 }));
 
+vi.mock('@/services/api/rollback/close-lost-access', () => ({ closeLostAccess: vi.fn() }));
 vi.mock('@/lib/websocket', () => ({
   broadcastPageEvent: vi.fn(),
   createPageEventPayload: vi.fn(),
