@@ -3,6 +3,7 @@ import { z } from 'zod/v4';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
+import { IMAGO_PAGE_DELETE_ERROR, findBuiltinImagoPages } from '@pagespace/lib/agents/imago-page-care';
 import {
   findProtectedMemoryPages,
   MEMORY_PAGE_DELETE_ERROR,
@@ -88,6 +89,9 @@ export async function DELETE(request: Request) {
     const protectedIds = await findProtectedMemoryPages(sourcePages.map((p) => p.id));
     if (protectedIds.size > 0) {
       return NextResponse.json({ error: MEMORY_PAGE_DELETE_ERROR }, { status: 403 });
+    }
+    if ((await findBuiltinImagoPages(sourcePages.map((p) => p.id))).size > 0) {
+      return NextResponse.json({ error: IMAGO_PAGE_DELETE_ERROR }, { status: 403 });
     }
 
     const rootIds = sourcePages.map((page) => page.id);

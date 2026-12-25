@@ -119,6 +119,8 @@ vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
 }));
 vi.mock('@pagespace/lib/services/page-version-service', () => ({ computePageStateHash: vi.fn(), createPageVersion: vi.fn() }));
 vi.mock('@pagespace/lib/pages/circular-reference-guard', () => ({ validatePageMove: vi.fn(async () => ({ valid: true })) }));
+// Covered against a real database in app/api/pages/__tests__/imago-page.integration.test.ts.
+vi.mock('@pagespace/lib/agents/imago-page-care', () => ({ IMAGO_PAGE_DELETE_ERROR: 'imago', findBuiltinImagoPages: vi.fn(async () => new Set()) }));
 vi.mock('@pagespace/lib/memory/memory-pages', () => ({
   isProtectedMemoryPage: vi.fn(async () => false),
   MEMORY_PAGE_DELETE_ERROR: '',

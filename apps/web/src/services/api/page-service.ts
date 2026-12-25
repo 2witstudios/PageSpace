@@ -26,6 +26,7 @@ import { readSheetDocument } from '@pagespace/lib/sheets/store';
 import { ensureTaskItemForPage, ensureTaskListForPage, syncTaskItemOnMove } from './task-sync-service';
 import { PLACEMENT_REFUSED, isLivePlaceInDrive, mayPlacePage } from './page-placement';
 import { DescendantDeleteForbiddenError, approveTrashTree, trashPageOnly, trashTree, type DeletablePages } from './page-trash-tree';
+import { IMAGO_PAGE_DELETE_ERROR, findBuiltinImagoPages } from '@pagespace/lib/agents/imago-page-care';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
@@ -619,6 +620,9 @@ export const pageService = {
     // content; the personalization toggle is the way to stop it being used.
     if (await isProtectedMemoryPage(pageId)) {
       return { success: false, error: MEMORY_PAGE_DELETE_ERROR, status: 403 };
+    }
+    if ((await findBuiltinImagoPages([pageId])).size > 0) {
+      return { success: false, error: IMAGO_PAGE_DELETE_ERROR, status: 403 };
     }
 
     // Get page info before trashing

@@ -5,6 +5,7 @@
 import { and, eq, ne } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveRoles } from '@pagespace/db/schema/members';
+import { IMAGO_PAGE_DELETE_ERROR, findBuiltinImagoPages } from '@pagespace/lib/agents/imago-page-care';
 import { findProtectedMemoryPages, MEMORY_PAGE_DELETE_ERROR, MEMORY_PAGE_MOVE_ERROR } from '@pagespace/lib/memory/memory-pages';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { countRoleHolders } from '@pagespace/lib/permissions/role-holders';
@@ -68,6 +69,7 @@ async function blockedPageWrite(deps: RollbackDeps, actor: AccessActor, activity
   if (trashes || moves) {
     const isMemoryPage = (await findProtectedMemoryPages([activity.pageId])).size > 0;
     if (isMemoryPage) return trashes ? MEMORY_PAGE_DELETE_ERROR : MEMORY_PAGE_MOVE_ERROR;
+    if (trashes && (await findBuiltinImagoPages([activity.pageId])).size > 0) return IMAGO_PAGE_DELETE_ERROR;
   }
   if (moves) {
     // The rule of a direct move (mayPlacePage), with the folder read in the rollback's transaction: a step before this

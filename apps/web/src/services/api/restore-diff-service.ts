@@ -2,6 +2,7 @@ import { db } from '@pagespace/db/db';
 import { eq, and } from '@pagespace/db/operators';
 import { driveBackups, driveBackupPages, pageVersions } from '@pagespace/db/schema/versioning';
 import { pages } from '@pagespace/db/schema/core';
+import { findBuiltinImagoPages } from '@pagespace/lib/agents/imago-page-care';
 import { readSnapshotWithheld } from './backup-sign-in-gate';
 
 export type RestoreDiff = {
@@ -129,6 +130,7 @@ export async function fetchAndComputeRestoreDiff(
       type: pages.type,
       parentId: pages.parentId,
       position: pages.position,
+      isTrashed: pages.isTrashed,
     })
     .from(pages)
     .where(eq(pages.driveId, driveId));
@@ -136,10 +138,19 @@ export async function fetchAndComputeRestoreDiff(
   // D-OW-62: a page the snapshot withheld (a memory page its taker could not read) is not in the backup by design, not
   // because it was deleted since: the restore leaves it exactly as it is — not trashed, its permissions untouched.
   const withheldAtSnapshot = new Set(readSnapshotWithheld(backup.metadata).pageIds);
-  const restorablePages = currentPages.filter(p => !withheldAtSnapshot.has(p.id));
 
+  // A restore doesn't trash the live Imago page: not when the backup is older than the page, nor when the page was in
+  // the trash at the time.
+  const livePageIds = currentPages.filter(p => !p.isTrashed).map(p => p.id);
+  const liveImago = await findBuiltinImagoPages(livePageIds, dbInstance);
   const backupPageMap = new Map<string, BackupPageRow>(
-    backupPageRows.map(row => [row.pageId, row as BackupPageRow]),
+    backupPageRows.map(row => [
+      row.pageId,
+      (liveImago.has(row.pageId) ? { ...row, isTrashed: false, trashedAt: null } : row) as BackupPageRow,
+    ]),
+  );
+  const restorablePages = currentPages.filter(
+    p => !withheldAtSnapshot.has(p.id) && !(liveImago.has(p.id) && !backupPageMap.has(p.id)),
   );
 
   const diff = computeRestoreDiff(

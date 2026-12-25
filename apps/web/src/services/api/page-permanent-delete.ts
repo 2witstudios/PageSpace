@@ -4,11 +4,16 @@ import { favorites, pages } from '@pagespace/db/schema/core';
 import { pagePermissions } from '@pagespace/db/schema/members';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { channelMessages } from '@pagespace/db/schema/chat';
+import { findImagoPagesToKeep } from '@pagespace/lib/agents/imago-page-care';
 import { findProtectedMemoryPages } from '@pagespace/lib/memory/memory-pages';
 import { deleteConversationsForPages, type DbHandle } from '@pagespace/lib/repositories/conversation-cleanup';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
 import { applyPageMutation, type PageMutationContext } from './page-mutation-service';
 import { syncTaskItemOnMove } from './task-sync-service';
+
+/** The pages nobody erases one by one: memory pages, and Imago with the pages that still hold its chats. */
+const findPagesToKeep = async (ids: string[]): Promise<Set<string>> =>
+  new Set([...await findProtectedMemoryPages(ids), ...await findImagoPagesToKeep(ids)]);
 
 type PageRow = Pick<typeof pages.$inferSelect, 'id' | 'parentId' | 'type' | 'title' | 'driveId' | 'revision' | 'isTrashed'>;
 
@@ -35,12 +40,12 @@ export interface PermanentDeleteApproval {
   rootId: string;
   /** The root and the pages in the trash below it. */
   erase: ReadonlySet<string>;
-  /** Memory pages below stay, also when they are in the trash. */
+  /** Memory pages and Imago below stay, also when they are in the trash. */
   protectedIds: ReadonlySet<string>;
 }
 
 /**
- * Splits what is below the root: pages in the trash go with it. A live page or a memory page stays, with everything
+ * Splits what is below the root: pages in the trash go with it. A live page or a protected one stays, with everything
  * under it, so the walk stops there.
  */
 async function splitTree(
@@ -53,10 +58,10 @@ async function splitTree(
   let level = [rootId];
   while (level.length > 0) {
     const children = (await childrenOf(level)).filter((child) => !erase.has(child.id));
-    const memory = await protectedAmong(children.map((child) => child.id));
+    const protectedIds = await protectedAmong(children.map((child) => child.id));
     level = [];
     for (const child of children) {
-      if (!child.isTrashed || memory.has(child.id)) {
+      if (!child.isTrashed || protectedIds.has(child.id)) {
         kept.push(child);
       } else {
         erase.add(child.id);
@@ -81,7 +86,7 @@ export async function approvePermanentDelete(
     rootId,
     (parentIds) => db.select(columns).from(pages).where(inArray(pages.parentId, parentIds)),
     async (ids) => {
-      const found = await findProtectedMemoryPages(ids);
+      const found = await findPagesToKeep(ids);
       for (const id of found) protectedIds.add(id);
       return found;
     },
@@ -198,11 +203,11 @@ export async function erasePageTree(
 
 const expiredBefore = (olderThan: Date) => and(eq(pages.isTrashed, true), isNotNull(pages.trashedAt), lt(pages.trashedAt, olderThan));
 
-/** The pages the scheduled purge erases for this cutoff, to remove their public files first. Memory pages always stay. */
+/** The pages the scheduled purge erases for this cutoff, to remove their public files first. Memory pages and Imago always stay. */
 export async function listExpiredTrashedPageIds(olderThan: Date): Promise<string[]> {
   const ids = (await db.select({ id: pages.id }).from(pages).where(expiredBefore(olderThan))).map((row) => row.id);
-  const memory = await findProtectedMemoryPages(ids);
-  return ids.filter((id) => !memory.has(id));
+  const keep = await findPagesToKeep(ids);
+  return ids.filter((id) => !keep.has(id));
 }
 
 /**
@@ -217,7 +222,9 @@ export async function purgeExpiredTrashedPages(olderThan: Date, listed: readonly
     // Under lock, so a page restored meanwhile is not among them.
     const rows = await tx.select(columns).from(pages).where(and(expiredBefore(olderThan), inArray(pages.id, [...listed]))).for('update');
     const published = await publishedAmong(tx, rows.map((row) => row.id));
-    const ids = rows.map((row) => row.id).filter((id) => !published.has(id));
+    // Asked again under the lock: a chat may have reached a replaced Imago page since the list was made.
+    const imago = await findImagoPagesToKeep(rows.map((row) => row.id), tx);
+    const ids = rows.map((row) => row.id).filter((id) => !published.has(id) && !imago.has(id));
     if (ids.length === 0) return 0;
 
     const erased = new Set(ids);

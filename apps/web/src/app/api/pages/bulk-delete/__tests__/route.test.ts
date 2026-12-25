@@ -95,6 +95,8 @@ vi.mock('@pagespace/db/operators', () => ({
   inArray: vi.fn((a: unknown, b: unknown) => [a, b]),
 }));
 
+// Covered against a real database in app/api/pages/__tests__/imago-page.integration.test.ts.
+vi.mock('@pagespace/lib/agents/imago-page-care', () => ({ IMAGO_PAGE_DELETE_ERROR: 'imago', findBuiltinImagoPages: vi.fn(async () => new Set()) }));
 // The memory-page guard queries personalization pointers. Left unmocked it
 // resolves through @pagespace/lib's BUILT dist, whose `@pagespace/db/db` import
 // the db mock above does not intercept — so this route test would quietly reach

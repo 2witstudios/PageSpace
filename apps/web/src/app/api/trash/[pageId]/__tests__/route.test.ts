@@ -36,6 +36,8 @@ vi.mock('@/services/api/page-permanent-delete', () => ({
   erasePageTree: vi.fn(),
   keptPagesText: () => '',
 }));
+// Covered against a real database in app/api/pages/__tests__/imago-page.integration.test.ts.
+vi.mock('@pagespace/lib/agents/imago-page-care', () => ({ IMAGO_PAGE_DELETE_ERROR: 'imago', findImagoPagesToKeep: async () => new Set() }));
 vi.mock('@pagespace/lib/memory/memory-pages', () => ({ MEMORY_PAGE_DELETE_ERROR: 'memory', isProtectedMemoryPage: async () => false }));
 vi.mock('@/lib/websocket', () => ({ broadcastPageEvent: vi.fn(), createPageEventPayload: vi.fn() }));
 vi.mock('@/lib/auth', () => ({
