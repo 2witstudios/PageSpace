@@ -197,6 +197,21 @@ describe('old profile text beside pages that exist (Postgres)', () => {
     expect(await findProtectedMemoryPages([bioPageId, earlier.id])).toEqual(new Set([bioPageId]));
   });
 
+  it.each([
+    ['put in the trash', (id: string) => db.update(pages).set({ isTrashed: true, trashedAt: new Date() }).where(eq(pages.id, id))],
+    ['deleted for good', (id: string) => db.delete(pages).where(eq(pages.id, id))],
+  ])('should not come back at the next sign-in once it was %s', async (_label, remove) => {
+    const { userId, bioPageId, homeId, earlier } = await withEarlierText();
+    await remove(earlier.id);
+    const left = await earlierIn(homeId);
+
+    await provisionHomeDriveIfNeeded(userId);
+
+    expect(await earlierIn(homeId)).toEqual(left);
+    expect(await profileOf(userId)).toMatchObject(EMPTY_COLUMNS);
+    expect((await pageOf(bioPageId)).content).toBe('My own words.');
+  });
+
   it('should withhold it from the same sign-ins as the memory pages', async () => {
     const { userId, bioPageId, earlier } = await withEarlierText();
     expect(await getDerivedPageOrgIds([earlier.id])).toEqual(new Map());
