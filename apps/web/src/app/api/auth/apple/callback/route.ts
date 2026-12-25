@@ -70,9 +70,13 @@ function signinRetryUrl(
  * the person on a browser page. 303 because Apple's callback is a POST. Returns
  * null for non-desktop platforms, so the caller falls back to its web redirect.
  */
-function desktopAuthErrorResponse(platform: string, shell: unknown): NextResponse | null {
+function desktopAuthErrorResponse(
+  platform: string,
+  shell: unknown,
+  errorCode: string = 'oauth_error',
+): NextResponse | null {
   if (platform !== 'desktop') return null;
-  return NextResponse.redirect(`${desktopDeepLink(shell, 'auth-error')}?error=oauth_error`, {
+  return NextResponse.redirect(`${desktopDeepLink(shell, 'auth-error')}?error=${errorCode}`, {
     status: 303,
   });
 }
@@ -82,6 +86,11 @@ function desktopAuthErrorResponse(platform: string, shell: unknown): NextRespons
  * Apple uses response_mode=form_post, so this receives a POST request.
  */
 export async function POST(req: Request) {
+  // Kept outside the try so the catch can send a desktop failure back to the app
+  // through its error deep link, once the signed state has identified the
+  // platform and shell. Defaults route non-desktop failures to the browser.
+  let errorPlatform = 'web';
+  let errorShell: unknown = undefined;
   try {
     // Desktop sign-in completes in the system browser. Apple posts this callback
     // from the browser via response_mode=form_post, so a desktop-shell webview
@@ -137,6 +146,8 @@ export async function POST(req: Request) {
       ? (verifiedState.returnUrl || '/d')
       : '/d';
     const platform = verifiedState.platform || 'web';
+    errorPlatform = platform;
+    errorShell = verifiedState.shell;
     const deviceId = verifiedState.deviceId;
     const deviceName = verifiedState.deviceName;
 
@@ -182,7 +193,10 @@ export async function POST(req: Request) {
       DISTRIBUTED_RATE_LIMITS.LOGIN
     );
     if (!ipRateLimit.allowed) {
-      return NextResponse.redirect(new URL('/auth/signin?error=rate_limit', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell, 'rate_limit') ??
+        NextResponse.redirect(new URL('/auth/signin?error=rate_limit', baseUrl), { status: 303 })
+      );
     }
 
     // Verify the ID token with Apple. This callback finishes web sign-ins only,
@@ -190,7 +204,10 @@ export async function POST(req: Request) {
     // native client is not accepted here.
     if (!process.env.APPLE_SERVICE_ID) {
       loggers.auth.error('Apple callback missing APPLE_SERVICE_ID');
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+      );
     }
     const verificationResult = await verifyAppleIdToken(idToken, {
       audiences: [process.env.APPLE_SERVICE_ID],
@@ -200,7 +217,10 @@ export async function POST(req: Request) {
       loggers.auth.error('Apple ID token verification failed', {
         error: verificationResult.error,
       });
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+      );
     }
 
     // Tie the returned token to the sign-in that started it: Apple echoed the
@@ -252,7 +272,10 @@ export async function POST(req: Request) {
 
     if (!email) {
       loggers.auth.error('Missing required email from Apple');
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+      );
     }
 
     // Parse user info (Apple only sends this on first authorization)
@@ -382,7 +405,10 @@ export async function POST(req: Request) {
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
       loggers.auth.error('Failed to validate newly created session', { userId: user.id });
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+      );
     }
 
     // TN3194: keep a revocable refresh token so account deletion can revoke the
@@ -424,6 +450,7 @@ export async function POST(req: Request) {
       email: maskEmail(email),
       ip: clientIP,
       provider: 'apple',
+      platform,
       userAgent: req.headers.get('user-agent')
     });
 
@@ -458,7 +485,10 @@ export async function POST(req: Request) {
           userId: user.id,
           email: maskEmail(user.email),
         });
-        return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+        return (
+          desktopAuthErrorResponse(platform, verifiedState.shell) ??
+          NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+        );
       }
 
       const { deviceToken: deviceTokenValue } = await validateOrCreateDeviceToken({
@@ -471,14 +501,6 @@ export async function POST(req: Request) {
         deviceName: deviceName || req.headers.get('user-agent') || 'Desktop App',
         userAgent: req.headers.get('user-agent') || undefined,
         ipAddress: clientIP !== 'unknown' ? clientIP : undefined,
-      });
-
-      trackAuthEvent(user.id, 'login', {
-        email: maskEmail(email),
-        ip: clientIP,
-        provider: 'apple-oauth',
-        platform: 'desktop',
-        userAgent: req.headers.get('user-agent'),
       });
 
       const csrfToken = generateCSRFToken(sessionClaims.sessionId);
@@ -581,6 +603,9 @@ export async function POST(req: Request) {
       details: { reason: 'apple_oauth_error' },
     });
     const errorRedirectBase = process.env.NEXTAUTH_URL || process.env.WEB_APP_URL || req.url;
-    return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', errorRedirectBase), { status: 303 });
+    return (
+      desktopAuthErrorResponse(errorPlatform, errorShell) ??
+      NextResponse.redirect(new URL('/auth/signin?error=oauth_error', errorRedirectBase), { status: 303 })
+    );
   }
 }

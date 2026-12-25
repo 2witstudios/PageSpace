@@ -7,6 +7,7 @@ import { isDesktopPlatform } from '@/lib/desktop-auth';
 import { landSignedIn } from '@/lib/imago/land-signed-in';
 import { withInviteError } from '@/lib/auth/invite-error';
 import { currentDesktopShell, type DesktopShell } from '@/lib/auth/desktop-shell';
+import { signinErrorMessage } from '@/app/(standalone)/auth/signin/signin-errors';
 
 const EXTERNAL_AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -221,7 +222,10 @@ export function useOAuthSignIn({ onStart, onError, inviteToken, returnUrl }: Use
         const removeListener = window.electron.on('auth-error', (...args: unknown[]) => {
           const errorData = args[0] as { error?: string } | undefined;
           cancelExternalAuth();
-          reportError(errorData?.error || 'Authentication failed');
+          // The deep link carries either a known error code (auth-error links)
+          // or a full sentence (exchange refusals). Turn known codes into their
+          // sign-in copy; leave full sentences as they are.
+          reportError(errorData?.error ? signinErrorMessage(errorData.error) : 'Authentication failed');
         });
         cleanupRef.current = removeListener;
 
