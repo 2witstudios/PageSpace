@@ -4,6 +4,7 @@ import {
   buildPreview,
   evaluateEligibility,
   evaluateCreateNoOp,
+  isRoleChangeRecordedAsDrive,
   type EligibilityContext,
 } from '../preview-eligibility';
 
@@ -42,6 +43,23 @@ describe('buildPreview', () => {
         targetValues: { a: 1 },
         changes: [],
         affectedResources: [],
+      },
+    });
+  });
+
+  it.each([[true, true], [false, false]])('keeps the values out of a preview that cannot run (needs force: %s)', (requiresForce, showsChanges) => {
+    const changes = [{ id: 'a', label: 'Title' }];
+    const preview = buildPreview(
+      { action: 'rollback', targetValues: { a: 1 }, changes, affectedResources: [{ type: 'page', id: 'p', title: 'Page' }] },
+      { currentValues: { a: 2 }, requiresForce, reason: 'no' }
+    );
+    assert({
+      given: `a preview that cannot run and ${requiresForce ? 'can be forced' : 'cannot be forced'}`,
+      should: `leave out the values and resources, and ${showsChanges ? 'keep' : 'leave out'} the changes`,
+      actual: preview,
+      expected: {
+        action: 'rollback', canExecute: false, reason: 'no', warnings: [], hasConflict: false, conflictFields: [], requiresForce, isNoOp: false,
+        currentValues: null, targetValues: null, changes: showsChanges ? changes : [], affectedResources: [],
       },
     });
   });
@@ -201,5 +219,29 @@ describe('evaluateCreateNoOp', () => {
       actual: evaluateCreateNoOp({ ...base, isCreateNoOp: true, shouldBeTrashed: true, hasUndoGroup: true, allowUndoGroupSkip: false }),
       expected: { kind: 'error', reason: 'Page is already in trash' },
     });
+  });
+});
+
+describe('isRoleChangeRecordedAsDrive', () => {
+  const createdAt = new Date('2026-01-01T00:00:00.000Z');
+  const after = (ms: number) => new Date(createdAt.getTime() + ms);
+  const update = { resourceType: 'drive', operation: 'update', isAiGenerated: true, resourceTitle: 'Team — role "Editor"', timestamp: after(3_600_000) };
+  const create = { ...update, operation: 'create', isAiGenerated: false, resourceTitle: null };
+
+  it.each([
+    ['an AI entry of a drive with the title of a role change', update, true],
+    ['an AI entry with a role name on two lines', { ...update, resourceTitle: 'Team — role "Edi\ntor"' }, true],
+    ['an AI entry with another title', { ...update, resourceTitle: 'Team' }, false],
+    ['an AI entry without a title', { ...update, resourceTitle: null }, false],
+    ['the title of a role change on an entry that is not the AI\'s', { ...update, isAiGenerated: false }, false],
+    ['the title of a role change on an entry of a page', { ...update, resourceType: 'page' }, false],
+    ['a creation logged long after the drive was made', create, true],
+    ['an AI creation without a title logged long after the drive was made', { ...create, isAiGenerated: true }, true],
+    ['a creation logged just over a minute after the drive was made', { ...create, timestamp: after(60_001) }, true],
+    ['a creation logged a minute after the drive was made', { ...create, timestamp: after(60_000) }, false],
+    ['an AI creation with the drive\'s title, logged as the drive was made', { ...create, isAiGenerated: true, resourceTitle: 'Team', timestamp: after(0) }, false],
+    ['a late creation of a page', { ...create, resourceType: 'page' }, false],
+  ])('tells %s', (given, activity, expected) => {
+    assert({ given, should: `answer ${expected}`, actual: isRoleChangeRecordedAsDrive(activity, { createdAt }), expected });
   });
 });
