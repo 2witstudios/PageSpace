@@ -163,10 +163,34 @@ describe('migrate.ts', () => {
       expect(processExitSpy).toHaveBeenCalledWith(1);
     });
 
-    it('given a plain db:migrate, as in production, should run every migration and no move', async () => {
-      vi.stubEnv('MOVE_CHATS_DURING_MIGRATE', undefined);
-      await migrate();
-      expect(steps).toEqual(['migration', 'migration', 'migration']);
+    describe('given nothing asks for the move', () => {
+      const chatsLeft = (left: boolean) => mockPoolQuery.mockImplementation(async (query: string) => ({
+        rows: [{ acquired: true, present: query.includes("to_regclass('conversations')"), left: left && query.includes("type = 'global'") }],
+      }));
+
+      it('and chats are left, should stop before the first migration and say what to do', async () => {
+        chatsLeft(true);
+        await migrate();
+        expect(steps).toEqual([]);
+        expect(processExitSpy).toHaveBeenCalledWith(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Update the Compose file') }));
+      });
+
+      it('and none is left, as on a new install, should migrate', async () => {
+        chatsLeft(false);
+        await migrate();
+        expect(steps).toEqual(['migration', 'migration', 'migration']);
+      });
+
+      it('because a person moves them, as in production, should warn about what is left and migrate', async () => {
+        vi.stubEnv('CHATS_MOVED_BY_HAND', 'true');
+        vi.stubEnv('MOVE_CHATS_DURING_MIGRATE', '1');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        chatsLeft(true);
+        await migrate();
+        expect(steps).toEqual(['migration', 'migration', 'migration']);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('still has chats without a page'));
+      });
     });
 
     it('given a release that still has the chats, should not move them', async () => {

@@ -235,7 +235,7 @@ jobs:
         run: |
           scripts/deploy/run-fly-migration.sh pagespace-web-staging \
             ghcr.io/2witstudios/pagespace-migrate "$RELEASE_IMAGE_TAG" \
-            -- --env "BILLING_CUTOVER_OFFLINE=$BILLING_CUTOVER_OFFLINE"
+            -- --env "BILLING_CUTOVER_OFFLINE=$BILLING_CUTOVER_OFFLINE" --env CHATS_MOVED_BY_HAND=true
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           FLY_NO_UPDATE_CHECK: "true"
@@ -362,11 +362,12 @@ jobs:
       # never :latest, which could have moved since the build. The script waits for
       # clean exit evidence (scripts/fly-migration-succeeded.jq) and its EXIT trap
       # captures sanitized diagnostics before destroying the one-shot machine.
+      # CHATS_MOVED_BY_HAND: here a person moves chats without a page (packages/db/src/chat-move-gate.ts).
       - name: Run migrations
         run: |
           scripts/deploy/run-fly-migration.sh pagespace-web \
             ghcr.io/2witstudios/pagespace-migrate "$RELEASE_IMAGE_TAG" \
-            -- --env "BILLING_CUTOVER_OFFLINE=$BILLING_CUTOVER_OFFLINE"
+            -- --env "BILLING_CUTOVER_OFFLINE=$BILLING_CUTOVER_OFFLINE" --env CHATS_MOVED_BY_HAND=true
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           FLY_NO_UPDATE_CHECK: "true"

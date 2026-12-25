@@ -12,15 +12,23 @@ if [ -z "$NAME" ]; then
   exit 0
 fi
 
+SEEN=""
 for _ in 1 2 3 4 5 6; do
   # By name: a job can be cancelled before flyctl has told the id.
   if MACHINES="$(curl --connect-timeout 10 --max-time 30 -fsS -H "Authorization: Bearer ${FLY_API_TOKEN:?}" \
     "https://api.machines.dev/v1/apps/pagespace-web/machines")" &&
     ID="$(jq -er --arg name "$NAME" 'if type == "array" then [.[] | select(.name == $name and .state != "destroyed") | .id] | first // "none" else error("no list") end' <<<"$MACHINES")"; then
+    # Fly may still be making a machine that isn't listed yet, so one that was never seen is looked for twice.
+    if [ "$ID" = none ] && [ -z "$SEEN" ]; then
+      SEEN=once-not
+      sleep 10
+      continue
+    fi
     if [ "$ID" = none ]; then
       echo "The machine $NAME is gone."
       exit 0
     fi
+    SEEN=yes
     echo "Removing machine $ID ($NAME)..."
     timeout 60 flyctl machine destroy "$ID" --app pagespace-web --force || true
   fi

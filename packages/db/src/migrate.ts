@@ -5,7 +5,7 @@ import { getMigrationPool } from "./db";
 import { assertOrgFundingCutoverOffline, assertPersonalBillingCutoverOffline } from "./personal-cutover-gate";
 import { withMigrationLock } from "./migration-lock";
 import { runMigrations } from "./migration-runner";
-import { CHAT_MOVE_GATE, MOVE_CHATS_ENV, moveChats, movesChats, splitMigrations } from "./chat-move-gate";
+import { CHAT_MOVE_GATE, CHATS_LEFT_REFUSAL, CHATS_LEFT_SQL, CHATS_LEFT_WARNING, decideChatMove, moveChats, splitMigrations } from "./chat-move-gate";
 
 /**
  * Main-DB migration entrypoint. The per-migration-transaction logic lives in
@@ -44,6 +44,13 @@ async function main() {
         { fundingTableExists: funding.rows[0]?.funding === true, hasOrgSubscriptions },
         process.env.BILLING_CUTOVER_OFFLINE,
       );
+      const chatMove = decideChatMove(CHAT_MOVE_GATE, process.env);
+      if (chatMove === "warn" || chatMove === "refuse") {
+        const { rows: [table] } = await client.query<{ present: boolean }>(`SELECT to_regclass('conversations') IS NOT NULL AS present`);
+        const left = table?.present === true && (await client.query<{ left: boolean }>(CHATS_LEFT_SQL)).rows[0]?.left === true;
+        if (left && chatMove === "refuse") throw new Error(CHATS_LEFT_REFUSAL);
+        if (left) console.warn(CHATS_LEFT_WARNING);
+      }
       const run = (some: typeof migrations) => runMigrations(
         drizzle(client),
         some,
@@ -52,7 +59,7 @@ async function main() {
       );
       await run(first);
       // Under the same lock, so that two upgrades at once don't move beside each other.
-      if (movesChats(CHAT_MOVE_GATE, process.env[MOVE_CHATS_ENV])) moveChats();
+      if (chatMove === "move") moveChats();
       if (rest.length > 0) await run(rest);
     });
   } finally {

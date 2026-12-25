@@ -148,6 +148,16 @@ describe('remove-move-machine.sh, after a cancelled run', () => {
     expect(readFileSync(join(dir, 'destroyed'), 'utf8')).toBe('mine\n');
   });
 
+  it('should look twice for a machine it never saw, since Fly may still be making it', () => {
+    writeFileSync(join(dir, 'name'), 'move-chats-1');
+    web();
+    // The machine appears while the script waits for its second look.
+    fake('sleep', `[ -e "${dir}/slept" ] || { touch "${dir}/slept"; echo '[{"id":"late","name":"move-chats-1","state":"started"}]' > "${dir}/machines.json"; }`);
+    fake('flyctl', `[ "$2" = destroy ] && echo "$3" >> "${dir}/destroyed" && echo '[]' > "${dir}/machines.json"`);
+    expect(remove()).toMatchObject({ status: 0, output: expect.stringContaining('is gone') });
+    expect(readFileSync(join(dir, 'destroyed'), 'utf8')).toBe('late\n');
+  });
+
   it('should fail loudly when the machine stays or the list cannot be read, and pass when none was started', () => {
     expect(remove()).toMatchObject({ status: 0, output: 'No machine was started.\n' });
     writeFileSync(join(dir, 'name'), 'move-chats-1');

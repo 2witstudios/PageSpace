@@ -294,10 +294,12 @@ describe('TenantLifecycle', () => {
 
     const MIGRATE = 'run --rm --no-deps -T migrate'
     const CHECK = expect.stringContaining('exec -T postgres sh -c')
+    const ASK = `run --rm --no-deps -T migrate sh -c '[ ! -f scripts/chats-to-move.ts ] || exec bun scripts/chats-to-move.ts'`
     const READY = [
       'pull migrate web realtime processor cron',
       'up -d --no-recreate --wait postgres postgres-admin',
       CHECK,
+      ASK,
     ]
     const RECREATE = ['processor', 'web', 'realtime', 'cron'].map((s) => `up -d --no-deps ${s}`)
 
@@ -344,7 +346,7 @@ describe('TenantLifecycle', () => {
       expect(seen).toEqual([
         ...READY, MIGRATE, expect.stringContaining('exec bun scripts/backfill-imago-agents.ts'), MIGRATE, ...RECREATE,
       ])
-      expect(seen[4]).toContain('[ -n "$ENCRYPTION_KEY" ] ||')
+      expect(seen[5]).toContain('[ -n "$ENCRYPTION_KEY" ] ||')
     })
 
     test('given the Home drive backfill fails, should not migrate again or recreate anything', async () => {
@@ -354,7 +356,7 @@ describe('TenantLifecycle', () => {
       })
 
       await expect(upgrade).rejects.toThrow('upgrade-backfill-home-drives failed (exit 1): user u1: FAILED — Error 40001')
-      expect(seen).toHaveLength(5)
+      expect(seen).toHaveLength(6)
     })
 
     const WARNING = 'Imago backfill warning: 1 account(s) have no working Imago agent yet: u1. Everyone else can use PageSpace.'
@@ -401,6 +403,38 @@ describe('TenantLifecycle', () => {
       expect(seen).toEqual([...READY, MIGRATE])
     })
 
+    describe('given a release that moves chats', () => {
+      const YES = { ...OK, stdout: 'CHATS_TO_MOVE=yes\n' }
+      const STOP = 'stop cron web realtime processor'
+
+      test('should stop the app before migrating, and start the new one after', async () => {
+        const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : OK))
+        await upgrade
+        expect(seen).toEqual([...READY, STOP, MIGRATE, ...RECREATE])
+      })
+
+      test('and none to move, should not stop it', async () => {
+        const { seen, upgrade } = runUpgrade((action) => (action === ASK ? { ...OK, stdout: 'CHATS_TO_MOVE=no\n' } : OK))
+        await upgrade
+        expect(seen).toEqual([...READY, MIGRATE, ...RECREATE])
+      })
+
+      test('and a move that fails, should say that the app is stopped and how to go on', async () => {
+        const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : action === MIGRATE ? { stdout: 'Moving chats stopped: 1 chat(s) are left', stderr: '', exitCode: 1 } : OK))
+        const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
+        expect(error.publicMessage).toMatch(/The app is STOPPED.*Run the upgrade again, or start the version from before/)
+        expect(error.message).toContain('1 chat(s) are left')
+        expect(seen).toEqual([...READY, STOP, MIGRATE])
+      })
+
+      test('and an answer that cannot be had, should change nothing', async () => {
+        const { seen, upgrade } = runUpgrade((action) => (action === ASK ? { stdout: '', stderr: 'boom', exitCode: 1 } : OK))
+        const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
+        expect(error.publicMessage).toContain('what was running still is')
+        expect(seen).toEqual(READY)
+      })
+    })
+
     test('given chats that could not be moved, should say how many and why, and recreate nothing', async () => {
       const reason = 'Moving chats stopped: 2 chat(s) are left (failed 0, replying 2, recent 0, wakeup_firing 0, locked 0). Each is as it was.'
       const { seen, upgrade } = runUpgrade((action) =>
@@ -418,7 +452,7 @@ describe('TenantLifecycle', () => {
       const { seen, upgrade } = runUpgrade((action) => (action === MIGRATE ? STOPPED_ON_0411 : OK))
 
       await expect(upgrade).rejects.toThrow('upgrade-migrate failed')
-      expect(seen).toHaveLength(6)
+      expect(seen).toHaveLength(7)
     })
 
     test('given another failure that prints the SQL of 0411, should not run the backfill', async () => {
@@ -441,7 +475,7 @@ describe('TenantLifecycle', () => {
 
       expect(error.step).toBe('recreate-web')
       expect(error.publicMessage).toContain('mix of old and new')
-      expect(seen).toHaveLength(6)
+      expect(seen).toHaveLength(7)
     })
 
     test('given migration 0256 is still pending, should refuse before migrating', async () => {
@@ -450,7 +484,7 @@ describe('TenantLifecycle', () => {
       )
 
       await expect(upgrade).rejects.toThrow('0256 is pending')
-      expect(seen).toEqual(READY)
+      expect(seen).toEqual(READY.slice(0, -1))
     })
 
     test('given an upgrade is already running, should refuse a second one and allow one afterwards', async () => {

@@ -130,6 +130,25 @@ migrate_database() {
   return "$status"
 }
 
+# Whether migrating moves chats (scripts/chats-to-move.ts). An older image, without that script, moves none.
+chats_to_move() {
+  # shellcheck disable=SC2016
+  run_in_migrate sh -c '[ ! -f scripts/chats-to-move.ts ] || exec bun scripts/chats-to-move.ts'
+}
+
+APP_SERVICES=(cron web realtime processor)
+APP_STOPPED=""
+
+# Nobody may write in a chat while it is moved, so the app is stopped first, and only for that.
+stop_app_to_move_chats() {
+  local answer
+  answer="$(chats_to_move)" || return 1
+  grep -q '^CHATS_TO_MOVE=yes' <<<"$answer" || return 0
+  echo "This release moves chats while it migrates. Stopping the app until that is done..."
+  APP_STOPPED=yes
+  compose stop "${APP_SERVICES[@]}"
+}
+
 # Support DRY_RUN for testing
 if [[ "${DRY_RUN:-}" == "1" ]]; then
   echo "DRY_RUN: command=$COMMAND slug=$SLUG project=$PROJECT env_file=$ENV_FILE"
@@ -167,7 +186,16 @@ case "$COMMAND" in
     fi
     compose pull
     echo "Migrating databases..."
-    if ! { prepare_databases && migrate_database; }; then
+    if ! { prepare_databases && stop_app_to_move_chats && migrate_database; }; then
+      if [[ -n "$APP_STOPPED" ]]; then
+        cat >&2 <<EOF
+Error: The migration of ${PROJECT} failed, and its app is STOPPED. Nothing is lost: a chat is moved whole or not at all.
+Either remove the cause named above and run the same command again, or start the version from before:
+  docker start \$(docker compose -p ${PROJECT} -f ${COMPOSE_FILE} --env-file ${ENV_FILE} ps -aq ${APP_SERVICES[*]})
+See infrastructure/UPGRADE.md, "Chats move onto the Imago page".
+EOF
+        exit 1
+      fi
       echo "Error: The migration of ${PROJECT} failed. No service was recreated, so what was running still is. See infrastructure/UPGRADE.md" >&2
       exit 1
     fi

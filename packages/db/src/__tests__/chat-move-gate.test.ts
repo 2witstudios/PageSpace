@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
-import { movesChats, splitMigrations } from '../chat-move-gate';
+import { CHATS_LEFT_REFUSAL, decideChatMove, splitMigrations } from '../chat-move-gate';
 
 const folder = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
-describe('movesChats', () => {
-  it('given either the release or the Compose files don\'t ask for it, should not move anything', () => {
-    expect(movesChats({ onUpgrade: true, before: null }, '1')).toBe(true);
-    for (const env of [undefined, '', '0', 'true']) expect(movesChats({ onUpgrade: true, before: null }, env)).toBe(false);
-    expect(movesChats({ onUpgrade: false, before: null }, '1')).toBe(false);
+describe('decideChatMove', () => {
+  const on = { onUpgrade: true, before: null };
+
+  it('should move only when the release and the Compose files ask for it, and never where a person does it', () => {
+    expect(decideChatMove(on, { MOVE_CHATS_DURING_MIGRATE: '1' })).toBe('move');
+    expect(decideChatMove(on, { MOVE_CHATS_DURING_MIGRATE: '1', CHATS_MOVED_BY_HAND: 'true' })).toBe('warn');
+    expect(decideChatMove(on, { CHATS_MOVED_BY_HAND: 'true' })).toBe('warn');
+    for (const env of [{}, { MOVE_CHATS_DURING_MIGRATE: '0' }, { MOVE_CHATS_DURING_MIGRATE: 'true' }, { CHATS_MOVED_BY_HAND: 'false' }]) expect(decideChatMove(on, env)).toBe('refuse');
+    for (const env of [{}, { MOVE_CHATS_DURING_MIGRATE: '1' }, { CHATS_MOVED_BY_HAND: 'true' }]) expect(decideChatMove({ onUpgrade: false, before: null }, env)).toBe('nothing');
+  });
+
+  it('should refuse in one line that says what to do, in the form the control plane keeps', () => {
+    expect(CHATS_LEFT_REFUSAL).toMatch(/^Moving chats stopped: [^\n]*Compose file[^\n]*UPGRADE\.md\.$/);
   });
 });
 

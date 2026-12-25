@@ -59,6 +59,7 @@
     "move-global-conversations.ts",
     "__tests__/move-global-conversations*.test.ts",
     "move-chats-on-upgrade.ts",
+    "chats-to-move.ts",
     "__tests__/move-chats-*.test.ts",
     "backfill-home-envs.ts",
     "__tests__/backfill-home-envs.test.ts",

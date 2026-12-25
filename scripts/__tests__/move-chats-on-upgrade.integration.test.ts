@@ -8,6 +8,7 @@ import { aiStreamSessions } from '@pagespace/db/schema/ai-streams';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
 import { closePool, createTestDb, runMigrations, truncateAll, type TestDb } from './setup';
+import { chatsToMove } from '../chats-to-move';
 import { moveChatsOnUpgrade } from '../move-chats-on-upgrade';
 import { runMove } from '../move-global-conversations';
 
@@ -80,6 +81,25 @@ describe('moving chats during an upgrade', () => {
     expect(why).toMatch(/^1 chat\(s\) are left \(failed 0, replying 1, /);
     expect(why).not.toContain(busy.id);
     expect([await typeOf(busy.id), await typeOf(quiet.id)]).toEqual(['global', 'page']);
+  });
+
+  it('should stop when a chat or message is missing afterwards', async () => {
+    const [one, two] = [await chat(80 * MINUTE), await chat(80 * MINUTE)];
+    let first = true;
+    vi.mocked(console.log).mockImplementation((line: unknown) => {
+      // While the first person's chat is being reported, the second person's message disappears.
+      if (first && String(line).startsWith('  user ')) { first = false; gone = db.delete(messages).where(eq(messages.conversationId, String(line).includes(one.userId) ? two.id : one.id)).then(() => undefined); }
+    });
+    let gone: Promise<undefined> | undefined;
+    expect(await moveChatsOnUpgrade(NO_WAIT)).toMatch(/^there are fewer chats or messages than before \(2 and 2 before, 2 and 1 after\)/);
+    await gone;
+  });
+
+  it('should tell beforehand whether there is anything to move, once the release asks for it', async () => {
+    const [on, off] = [{ onUpgrade: true, before: null }, { onUpgrade: false, before: null }];
+    expect(await chatsToMove(on)).toBe(false);
+    await chat(80 * MINUTE);
+    expect([await chatsToMove(on), await chatsToMove(off), await chatsToMove()]).toEqual([true, false, false]);
   });
 
   it('should wait for a chat in use and then move it', async () => {

@@ -615,6 +615,19 @@ describe('the end of the output', () => {
     for (const argv of [['--all', '--as-run', 'X'], ['--revert', '--run', given, '--as-run', given]]) expect(() => parseArgs(argv)).toThrow(UsageError);
   });
 
+  it('should say that some are left while a run is not wholly put back, but not for chats that are elsewhere', async () => {
+    const { id: userId, homeId } = await person();
+    const ids = [await chatOf(userId), await chatOf(userId), await chatOf(userId)].sort();
+    const { runId } = await runMove(everyone);
+    await main(['--revert', '--run', runId, '--limit', '1']);
+    expect(last()).toBe(`MOVE-CHATS revert ${runId}: some left, run again`);
+    const other = await factories.createPage(homeId, { type: 'AI_CHAT' });
+    await db.update(conversations).set({ contextId: other.id, updatedAt: ago(5 * HOUR) }).where(eq(conversations.id, ids[1]));
+    expect(await main(['--revert', '--run', runId])).toBe(0);
+    expect(last()).toBe(`MOVE-CHATS revert ${runId}: done`);
+    expect((await chatRow(ids[1])).contextId).toBe(other.id);
+  });
+
   it('should name what failed in the last few lines', async () => {
     const { id: userId } = await person();
     const [first, second] = [await chatOf(userId), await chatOf(userId)].sort();

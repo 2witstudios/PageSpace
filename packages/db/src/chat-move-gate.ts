@@ -11,17 +11,39 @@ import type { RunnableMigration } from './migration-runner';
  * scripts/__tests__/move-chats-on-upgrade.test.ts compares it with the code, so neither can change alone.
  * `before` is the journal tag of the migration after which the database refuses them: the move runs once everything
  * before it is applied. Null while there is none; then the move runs after the last migration.
+ *
+ * An install that skips releases runs the move of the NEW release on tables that lack every migration from `before` on.
+ * So a later migration that adds a column to a table the move reads or writes (conversations, messages, pages, drives,
+ * users, wallets, agent_wakeups, agent_message_deliveries, conversation_compactions, conversation_moves,
+ * user_builtin_agents) makes it fail there: nothing is lost, but the upgrade stops. Such a migration has to come with a
+ * minimum version in infrastructure/UPGRADE.md.
  */
 export interface ChatMoveGate { onUpgrade: boolean; before: string | null }
 
 export const CHAT_MOVE_GATE: ChatMoveGate = { onUpgrade: false, before: null };
 
-/** Set by both Compose files and nowhere else. Without it, `db:migrate` only migrates. */
+/** Set by both Compose files and nowhere else. */
 export const MOVE_CHATS_ENV = 'MOVE_CHATS_DURING_MIGRATE';
+/** Set by the deploy workflow and nowhere else: there a person moves the chats. It wins over the other one. */
+export const MOVED_BY_HAND_ENV = 'CHATS_MOVED_BY_HAND';
 
-export function movesChats(gate: ChatMoveGate, env: string | undefined): boolean {
-  return gate.onUpgrade && env === '1';
+export const CHATS_LEFT_SQL = `SELECT EXISTS (SELECT 1 FROM conversations WHERE type = 'global') AS left`;
+
+/**
+ * What `db:migrate` does about chats without a page. 'refuse' is for whoever set neither variable, such as an install
+ * with an older Compose file: going on would leave its chats where the app no longer shows them.
+ */
+export function decideChatMove(gate: ChatMoveGate, env: Record<string, string | undefined>): 'nothing' | 'move' | 'warn' | 'refuse' {
+  if (!gate.onUpgrade) return 'nothing';
+  if (env[MOVED_BY_HAND_ENV] === 'true') return 'warn';
+  return env[MOVE_CHATS_ENV] === '1' ? 'move' : 'refuse';
 }
+
+export const CHATS_LEFT_WARNING = 'WARNING: this database still has chats without a page, and this release does not show them. Move them now.';
+/** The control plane keeps this line (`SAFE_OUTPUT` in tenant-lifecycle.ts). */
+export const CHATS_LEFT_REFUSAL =
+  `Moving chats stopped: this database has chats without a page, and nothing here moves them. Nothing was migrated. ` +
+  `Update the Compose file to this release, which sets ${MOVE_CHATS_ENV}=1, and stop the app while it runs. See infrastructure/UPGRADE.md.`;
 
 /** The migrations up to the one tagged `before`, and from it on. */
 export function splitMigrations<T extends RunnableMigration>(

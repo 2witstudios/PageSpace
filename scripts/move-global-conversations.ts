@@ -127,6 +127,8 @@ export interface RunSummary {
   settled: number;
   /** Revert only: chats that are not on their owner's Imago page now, left as they are. */
   elsewhere: number;
+  /** Revert only: chats of the run that are still on the page, but for those elsewhere. */
+  notPutBack: number;
   failed: number;
   /** Which chats and people those were. */
   failures: string[];
@@ -147,7 +149,7 @@ export interface RunSummary {
 
 const emptySummary = (dryRun: boolean, runId: string, before: Totals = { chats: 0, messages: 0 }): RunSummary => ({
   dryRun, runId, done: 0, messages: 0, skipped: { replying: 0, recent: 0, wakeup_firing: 0, locked: 0 },
-  provisioned: 0, settled: 0, elsewhere: 0, failed: 0, failures: [], before, after: before, fewer: false, slowestMs: 0, mostMessages: 0, mostBytes: 0, stopped: null, left: 0,
+  provisioned: 0, settled: 0, elsewhere: 0, notPutBack: 0, failed: 0, failures: [], before, after: before, fewer: false, slowestMs: 0, mostMessages: 0, mostBytes: 0, stopped: null, left: 0,
 });
 
 /** The person's Imago page, when it is alive and in their Home drive. */
@@ -623,6 +625,9 @@ export async function runRevert({ dryRun = false, userIds, limit, runId, beforeC
       : db.transaction((tx) => revertChat(tx, userId, id, runId, beforeCheck)));
     if (!goOn) break;
   }
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(conversationMoves)
+    .where(and(eq(conversationMoves.runId, runId), userIds && inArray(conversationMoves.userId, [...userIds])));
+  summary.notPutBack = Math.max(0, n - summary.elsewhere);
   return finish(summary, userIds, 'put back');
 }
 
@@ -632,14 +637,14 @@ const shown = (ids: readonly string[]) => `${ids.slice(0, SHOWN_IDS).join(', ')}
 
 /** Few lines, at the very end: a log that is read later may hold only the last ones. */
 function printSummary(summary: RunSummary, verb: string): void {
-  const { dryRun, runId, done, messages, skipped, provisioned, settled, elsewhere, failed, failures, before, after, fewer, slowestMs, mostMessages, mostBytes, stopped, left } = summary;
+  const { dryRun, runId, done, messages, skipped, provisioned, settled, elsewhere, failed, failures, before, after, fewer, slowestMs, mostMessages, mostBytes, stopped, left, notPutBack } = summary;
   const inUse = SKIP_REASONS.reduce((sum, reason) => sum + skipped[reason], 0);
   console.log([
     `\n${stopped ? `STOPPED: ${stopped}` : 'Done'}${dryRun ? ' (dry run, nothing written)' : ''}. Run ${runId}`,
     `  chats ${dryRun ? 'that would be ' : ''}${verb}: ${done}, with ${messages} message(s); chats without a page left: ${left}`,
     `  skipped, in use: ${inUse} (${SKIP_REASONS.map((reason) => `${reason} ${skipped[reason]}`).join(', ')}); ${verb === 'moved'
       ? `people given a Home drive or Imago page: ${provisioned}; moved earlier, late writes put right: ${settled}`
-      : `not on the Imago page now, left as they are: ${elsewhere}`}`,
+      : `not on the Imago page now, left as they are: ${elsewhere}; of this run still to put back: ${notPutBack}`}`,
     `  failed: ${failed}${failures.length > 0 ? ` — ${shown(failures)}` : ''}`,
     `  of every kind: ${before.chats} chat(s) and ${before.messages} message(s) before, ${after.chats} and ${after.messages} after${
       fewer ? ' — FEWER than before: find out why before going on. A person or a cron may have removed them.' : ''}`,
@@ -652,8 +657,8 @@ function printSummary(summary: RunSummary, verb: string): void {
  * scripts/fly-migration-diagnostics.sh lets exactly these through.
  */
 export function publicResult(mode: string, summary: RunSummary): string {
-  const { dryRun, stopped, failed, fewer, skipped, left } = summary;
-  const unfinished = mode === 'move' ? left > 0 : SKIP_REASONS.some((reason) => skipped[reason] > 0);
+  const { dryRun, stopped, failed, fewer, left, notPutBack } = summary;
+  const unfinished = (mode === 'move' ? left : notPutBack) > 0;
   const word = stopped ? 'stopped' : failed > 0 || fewer ? 'failed' : unfinished && !dryRun ? 'some left, run again' : 'done';
   return `MOVE-CHATS ${dryRun ? 'dry-run' : mode} ${summary.runId}: ${word}`;
 }
