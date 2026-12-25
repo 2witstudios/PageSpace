@@ -10,6 +10,9 @@ export const hasScope = (section: Section): section is ScopedSection =>
 
 export const ALL_DRIVES_SCOPE = 'all';
 export const SCOPE_PARAM = 'scope';
+/** The chat address that shows the list of chats on a phone; wider, the list is already beside the chat. */
+export const LIST_PARAM = 'list';
+export const CHATS_LIST = 'chats';
 export const CLOSE_PAGE_INTENT = '_imagoClose';
 
 /** A route can name an object in one drive while the sidebar browses across drives. */
@@ -25,18 +28,20 @@ export const addressWithSearch = (pathname: string, search: string): string => {
   return query === '' ? pathname : `${pathname}?${query}`;
 };
 
-const withScope = (href: string, scope: string): string => {
+const withParam = (href: string, name: string, value: string): string => {
   const [address, hash] = href.split(/#(.*)/s, 2);
   const at = address.indexOf('?');
   const pathname = at === -1 ? address : address.slice(0, at);
   const params = new URLSearchParams(at === -1 ? '' : address.slice(at + 1));
-  params.set(SCOPE_PARAM, scope);
+  params.set(name, value);
   return addressWithSearch(pathname, params.toString()) + (hash === undefined ? '' : `#${hash}`);
 };
 
 export const withAllDrives = (href: string, allDrives: boolean): string =>
-  allDrives ? withScope(href, ALL_DRIVES_SCOPE) : href;
+  allDrives ? withParam(href, SCOPE_PARAM, ALL_DRIVES_SCOPE) : href;
+
+export const withChatsList = (href: string): string => withParam(href, LIST_PARAM, CHATS_LIST);
 
 /** DMs have no owning drive. Keep an explicitly selected sidebar drive on their user-level URLs. */
 export const withDmScope = (href: string, driveId: string | null): string =>
-  driveId === null ? href : withScope(href, `drive:${driveId}`);
+  driveId === null ? href : withParam(href, SCOPE_PARAM, `drive:${driveId}`);

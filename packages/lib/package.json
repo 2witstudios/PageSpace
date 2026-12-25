@@ -474,6 +474,8 @@
     "./utils/utils": "./dist/utils/utils.js",
     "./utils/hash-utils": "./dist/utils/hash-utils.js",
     "./utils/enums": "./dist/utils/enums.js",
+    "./utils/compact-line-diff": "./dist/utils/compact-line-diff.js",
+    "./services/sandbox/secret-file": "./dist/services/sandbox/secret-file.js",
     "./config/env-validation": "./dist/config/env-validation.js",
     "./services/page-content-store": "./dist/services/page-content-store.js",
     "./services/page-version-service": "./dist/services/page-version-service.js",
@@ -1302,6 +1304,12 @@
       ],
       "utils/enums": [
         "./dist/utils/enums.d.ts"
+      ],
+      "utils/compact-line-diff": [
+        "./dist/utils/compact-line-diff.d.ts"
+      ],
+      "services/sandbox/secret-file": [
+        "./dist/services/sandbox/secret-file.d.ts"
       ],
       "config/env-validation": [
         "./dist/config/env-validation.d.ts"

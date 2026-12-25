@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeCompactLineDiff,
+  computeFileDiff,
+  countFileChanges,
   isCompactLineDiff,
   COMPACT_DIFF_CONTEXT_LINES,
   COMPACT_DIFF_MAX_SIDE_CHARS,
@@ -123,5 +125,40 @@ describe('isCompactLineDiff', () => {
     expect(isCompactLineDiff('diff')).toBe(false);
     expect(isCompactLineDiff({ removed: 'x' })).toBe(false);
     expect(isCompactLineDiff({ ...computeCompactLineDiff('a', 'b'), added: [1] })).toBe(false);
+  });
+});
+
+describe('computeFileDiff', () => {
+  it('given a new file, shows only its lines, with no blank line for the last newline', () => {
+    expect(computeFileDiff('', 'a\nb\n')).toMatchObject({ removed: [], removedCount: 0, added: ['a', 'b'], addedCount: 2, oldLineCount: 0, newLineCount: 2 });
+  });
+
+  it('given a file emptied, shows only what was removed', () => {
+    expect(computeFileDiff('a\n', '')).toMatchObject({ removed: ['a'], added: [], newLineCount: 0 });
+  });
+
+  it('given the same text, reports no change', () => {
+    expect(computeFileDiff('a\n', 'a\n')).toMatchObject({ removedCount: 0, addedCount: 0 });
+    expect(computeFileDiff('', '')).toMatchObject({ removedCount: 0, addedCount: 0, newLineCount: 0 });
+  });
+
+  it('given a newline at the end of only one side, does not count it as a line, and says so', () => {
+    expect(computeFileDiff('a\nb', 'a\nb\nc\n')).toMatchObject({ added: ['c'], addedCount: 1, removedCount: 0, finalNewline: 'added' });
+    expect(computeFileDiff('a\n', 'a')).toMatchObject({ addedCount: 0, removedCount: 0, finalNewline: 'removed' });
+    expect(computeFileDiff('a\n', 'b\n')).not.toHaveProperty('finalNewline');
+    expect(computeFileDiff('', 'a\n')).not.toHaveProperty('finalNewline');
+  });
+
+  it('given a blank line added at the end, counts it', () => {
+    expect(computeFileDiff('a\n', 'a\n\n')).toMatchObject({ added: [''], addedCount: 1 });
+  });
+});
+
+describe('countFileChanges', () => {
+  it('counts the lines that changed, not the ones between them', () => {
+    expect(countFileChanges('a\nb\nc\n', 'A\nb\nC\nd\n')).toEqual({ added: 3, removed: 2 });
+    expect(countFileChanges('', 'a\nb\n')).toEqual({ added: 2, removed: 0 });
+    expect(countFileChanges('a\n', 'a\n')).toEqual({ added: 0, removed: 0 });
+    expect(countFileChanges('a\na\n', 'a\n')).toEqual({ added: 0, removed: 1 });
   });
 });
