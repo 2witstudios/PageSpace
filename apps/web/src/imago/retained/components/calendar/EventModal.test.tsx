@@ -603,3 +603,36 @@ describe('EventModal — agent marker on attendees (Agent Signup 2c)', () => {
     });
   });
 });
+
+describe('EventModal — who the trigger runs as after saving', () => {
+  const NOTICE = 'After you save, this will run as you, with your access and sign-ins.';
+  const shownAfter = async (runsAsSomeoneElse: boolean) => {
+    vi.clearAllMocks();
+    useEditingStore.getState().clearAllSessions();
+    cannedFetch({ trigger: { ...remoteTrigger(), runsAsSomeoneElse } });
+    const { unmount } = renderModal({ event: baseEvent() });
+    await userEvent.click(await screen.findByRole('button', { name: /Agent trigger\s*Triage Bot at start/i }));
+    const prompt = await waitFor(() => screen.getByDisplayValue('remote-prompt'));
+    await userEvent.type(screen.getByDisplayValue('Standup'), ' moved');
+    const shown = [screen.queryByText(NOTICE) !== null];
+    await userEvent.type(prompt, ' more');
+    shown.push(screen.queryByText(NOTICE) !== null);
+    unmount();
+    return shown;
+  };
+
+  test('shown only when the edit would move it', async () => {
+    assert({
+      given: 'a trigger that runs as someone else: a new event title, then a new prompt',
+      should: 'show the line for the prompt only',
+      actual: await shownAfter(true),
+      expected: [false, true],
+    });
+    assert({
+      given: 'a trigger that already runs as the person editing',
+      should: 'never show the line',
+      actual: await shownAfter(false),
+      expected: [false, false],
+    });
+  });
+});

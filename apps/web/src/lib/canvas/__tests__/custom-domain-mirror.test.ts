@@ -34,6 +34,7 @@ vi.mock('@pagespace/db/schema/published-pages', () => ({
   publishedPages: { driveId: 'publishedPages.driveId' },
 }));
 
+vi.mock('../site-lock', () => ({ withSiteLock: (_driveId: string, fn: (signal: AbortSignal) => unknown) => fn(new AbortController().signal) }));
 vi.mock('../published-storage', () => ({
   buildPublishedKey: vi.fn((prefix: string, path: string) =>
     path ? `published/${prefix}/${path}/index.html` : `published/${prefix}/index.html`,
@@ -273,7 +274,6 @@ describe('mirror404ToHosts', () => {
     avatarUrl: null,
     color: null,
     publishDefaultOgImageUrl: null,
-    ownerId: 'owner-1',
   };
 
   beforeEach(() => {

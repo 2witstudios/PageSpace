@@ -10,12 +10,14 @@ import { imagoHref } from '@/imago/retained-adapters/navigation';
 import type { ConversationAgent } from '@/imago/lib/own-conversation';
 import { useRouter } from '@/imago/routing/navigation';
 import { renderButton } from '../../components/button/button.render';
-import { withAllDrives } from '../../frame/drives/section-scope';
+import { useBrowsingScope } from '../../frame/drives/browsing-scope';
+import { withScope } from '../../frame/drives/section-scope';
 import { renderEmptyState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
 
 /**
  * Opens one of the viewer's conversations in the Console: in the session it already has, or in
- * a new one. Home's Console with All drives, since a session can live in any drive or in none.
+ * a new one. The Console keeps the viewer's drive choice: that drive's, or Home's with All drives.
+ * Either shows the session, which can live in any drive or in none.
  * With no session to be had it opens as the Console's own list would open it then.
  */
 export function OpenConversation({ homeDriveId, conversationId, agent, messageId = null, otherwise }: {
@@ -28,6 +30,7 @@ export function OpenConversation({ homeDriveId, conversationId, agent, messageId
   readonly otherwise: string;
 }): ReactNode {
   const router = useRouter();
+  const scope = useBrowsingScope() ?? null;
   const { mutate } = useSWRConfig();
   const [defaultDown, setDefaultDown] = useState(false);
   // A claim can take seconds. A viewer who has gone elsewhere meanwhile stays there.
@@ -44,7 +47,7 @@ export function OpenConversation({ homeDriveId, conversationId, agent, messageId
         if (messageId !== null) revealMessage(messageId);
         const query = new URLSearchParams({ workspace: outcome.sessionId, c: conversationId });
         if (agent !== null) query.set('agent', agent.pageId);
-        return router.replace(withAllDrives(`/${encodeURIComponent(homeDriveId)}/agents?${query}`, true));
+        return router.replace(withScope(`/${encodeURIComponent(scope ?? homeDriveId)}/agents?${query}`, scope));
       }
       case 'gone':
         return router.replace(otherwise);
@@ -59,7 +62,7 @@ export function OpenConversation({ homeDriveId, conversationId, agent, messageId
         return router.replace(href === null ? otherwise : imagoHref(href));
       }
     }
-  }, [agent, conversationId, homeDriveId, messageId, mutate, otherwise, router]);
+  }, [agent, conversationId, homeDriveId, messageId, mutate, otherwise, router, scope]);
 
   // Once per visit: a second claim would race the first for the same conversation.
   const asked = useRef(false);

@@ -1,5 +1,5 @@
 import { IMAGO_FIXED_ROUTES } from '@pagespace/lib/imago/imago-routes';
-import { ALL_DRIVES_SCOPE, CHATS_LIST, hasScope, LIST_PARAM, SCOPE_PARAM } from '../drives/section-scope';
+import { CHATS_LIST, hasScope, LIST_PARAM, SCOPE_PARAM, scopeDriveOf, scopeNamed } from '../drives/section-scope';
 
 /**
  * The slot between the rail and the object. `list` is the wide stage-2 pane;
@@ -46,7 +46,7 @@ export const driveToolTitles: Readonly<Record<DriveTool, string>> = {
 export type Stage = {
   /** The drive the URL names; null on the user-level routes (/dm, /account). */
   readonly driveId: string | null;
-  /** Sidebar override. Null means All drives, independent of the object owner in driveId. */
+  /** The viewer's drive choice where the path does not say it: null for All drives, else another drive than driveId. */
   readonly scopeDriveId?: string | null;
   readonly section: Section;
   readonly list: ListPane;
@@ -216,14 +216,8 @@ export const stageFor = (address: string): Stage => {
   const params = new URLSearchParams(search);
   const route = stageForPath(pathname);
   const stage: Stage = route.section === 'chat' && params.get(LIST_PARAM) === CHATS_LIST ? { ...route, chats: true } : route;
-  if (!hasScope(stage.section)) return stage;
-  const scope = params.get(SCOPE_PARAM);
-  if (scope === ALL_DRIVES_SCOPE && stage.driveId !== null) return { ...stage, scopeDriveId: null };
-  if (stage.section === 'messages' && stage.driveId === null && scope?.startsWith('drive:')) {
-    const driveId = scope.slice('drive:'.length);
-    if (isId(driveId)) return { ...stage, scopeDriveId: driveId };
-  }
-  return stage;
+  const scope = scopeNamed(params.get(SCOPE_PARAM));
+  return scope === undefined || scope === scopeDriveOf(stage) ? stage : { ...stage, scopeDriveId: scope };
 };
 
 /**
@@ -307,7 +301,7 @@ export const chatContextFor = (
   const { object } = stage;
   const tool = toolOf(stage);
   if (tool !== null) {
-    return { density, contextLabel: `${stage.scopeDriveId === null ? 'All drives' : drive ?? 'Drive'} ${driveToolTitles[tool].toLowerCase()} in context`, placeholder: 'Ask anything…' };
+    return { density, contextLabel: `${hasScope(tool) && stage.scopeDriveId === null ? 'All drives' : drive ?? 'Drive'} ${driveToolTitles[tool].toLowerCase()} in context`, placeholder: 'Ask anything…' };
   }
   if (stage.section === 'settings') {
     return { density, contextLabel: `${drive ?? 'Drive'} settings in context`, placeholder: 'Ask anything…' };

@@ -149,9 +149,10 @@ export default function QuickCreatePalette({ homeDriveId = null }: { homeDriveId
   const quickCreateParentOverride = useUIStore((s) => s.quickCreateParentOverride);
   const stage = stageFor(useRouteAddress());
   const browsingDriveId = scopeDriveOf(stage);
-  const driveId = quickCreateParentOverride
+  const namedDriveId = useUIStore((s) => s.quickCreateDriveId);
+  const driveId = namedDriveId ?? (quickCreateParentOverride
     ? owningDriveId ?? browsingDriveId ?? homeDriveId ?? undefined
-    : browsingDriveId ?? homeDriveId ?? owningDriveId;
+    : browsingDriveId ?? homeDriveId ?? owningDriveId);
   const quickCreateAnchor = useUIStore((s) => s.quickCreateAnchor);
   const openQuickCreate = useUIStore((s) => s.openQuickCreate);
   const closeQuickCreate = useUIStore((s) => s.closeQuickCreate);

@@ -1,8 +1,6 @@
 import { FullPageLink } from '@/components/auth/FullPageLink';
 import { AuthLayout } from '@/components/auth/AuthLayout';
-import { Button } from '@/components/ui/button';
 import { resolveShareToken } from '@pagespace/lib/permissions/share-link-service';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { V3_SECONDARY_BUTTON, V3_HEADING, V3_BODY, V3_ICON_BOX_NEUTRAL } from '@/components/auth/auth-v3-styles';
 import { DriveShareAccept } from './DriveShareAccept';
 import { PageShareAccept } from './PageShareAccept';
@@ -15,7 +13,7 @@ export default async function ShareLinkPage({ params }: ShareLinkPageProps) {
   const { token } = await params;
   const info = await resolveShareToken(token);
 
-  if (!info && isV3AuthEnabled()) {
+  if (!info) {
     return (
       <AuthLayout>
         <div>
@@ -32,28 +30,6 @@ export default async function ShareLinkPage({ params }: ShareLinkPageProps) {
           <FullPageLink href="/d" className={`${V3_SECONDARY_BUTTON} mt-6`}>
             Go to dashboard
           </FullPageLink>
-        </div>
-      </AuthLayout>
-    );
-  }
-
-  if (!info) {
-    return (
-      <AuthLayout>
-        <div className="text-center">
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-            This link is no longer valid
-          </h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            The link may have expired or been revoked. Ask the person who shared it to send a new one.
-          </p>
-          <div className="mt-8">
-            <FullPageLink href="/d">
-              <Button variant="outline" className="w-full">
-                Go to dashboard
-              </Button>
-            </FullPageLink>
-          </div>
         </div>
       </AuthLayout>
     );

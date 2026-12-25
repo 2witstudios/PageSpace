@@ -163,8 +163,10 @@ async function runTurn(provider: Provider, params: {
   enforce?: boolean;
   /** Requests (0-based) answered with a 503 first. */
   outageAt?: number;
+  /** From this request (0-based) on, the refusal arrives inside a 200 stream, as OpenRouter sends it. */
+  refuseInStreamFrom?: number;
 }) {
-  const { outputs, maxSteps = 100, enforce = true, outageAt } = params;
+  const { outputs, maxSteps = 100, enforce = true, outageAt, refuseInStreamFrom = Infinity } = params;
   const statuses: number[] = [];
   const replayed: number[] = [];
   let steps = 0;
@@ -182,6 +184,9 @@ async function runTurn(provider: Provider, params: {
       return new Response('{"error":{"message":"down"}}', { status: 503, headers: { 'content-type': 'application/json' } });
     }
     statuses.push(200);
+    if (statuses.length > refuseInStreamFrom) {
+      return sse([{ id: 'gen', error: { code: 400, message: 'Provider returned error' }, choices: [] }], true);
+    }
     const step = steps++;
     return provider.respond(check.sign(), step < outputs.length ? `call_${step}` : undefined);
   }) as typeof fetch;
@@ -245,6 +250,13 @@ describe.each([
   it('survives a provider outage right after the cap moved', async () => {
     const { run, statuses } = await runTurn(provider, { outputs: Array.from({ length: 6 }, () => BIG), outageAt: 5 });
     expect({ statuses, outcome: run.finalOutcome }).toEqual({ statuses: [...ALL_OK(5), 503, 200, 200], outcome: 'clean' });
+  });
+});
+
+describe('a request OpenRouter refuses inside the stream', () => {
+  it('is sent once, and ends the turn', async () => {
+    const { run, statuses } = await runTurn(claudeViaOpenRouter, { outputs: [SMALL, SMALL], refuseInStreamFrom: 1 });
+    expect({ requests: statuses.length, outcome: run.finalOutcome }).toEqual({ requests: 2, outcome: 'terminal' });
   });
 });
 

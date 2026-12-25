@@ -2,7 +2,7 @@ import type { PageTypeValue } from '@pagespace/lib/utils/enums';
 import type { AgentConversation } from '../../../chat/chat-model/chat';
 import { drivePageHref, type RecentRow } from '../../../files/recents/recents';
 import type { DirectThread } from '../../../messages/message-model/message';
-import { withAllDrives, withDmScope } from '../../drives/section-scope';
+import { withScope } from '../../drives/section-scope';
 import type { Stage } from '../../stage/stage';
 
 /** How many the sidebar shows. */
@@ -42,14 +42,13 @@ const pageHref = ({ id, driveId, type }: RecentRow): string => {
 /** Pages, channels, DMs and chats in one list, newest first. */
 export const recentItems = ({ pages, threads, chats, driveId }: RecentSources): readonly RecentItem[] => {
   const items: RecentItem[] = [
-    // Opening another drive's page would change the drive the sidebar looks at.
-    ...pages.filter((page) => driveId === null || page.driveId === driveId).map((page): RecentItem => ({
+    ...pages.map((page): RecentItem => ({
       key: `page:${page.id}`,
       kind: 'page',
       id: page.id,
       title: page.type === 'CHANNEL' ? `#${page.title}` : page.title,
       at: page.viewedAt,
-      href: withAllDrives(pageHref(page), driveId === null),
+      href: withScope(pageHref(page), driveId),
       type: page.type,
     })),
     ...threads.flatMap(({ id, name, avatarUrl, accountType, lastMessageAt }): RecentItem[] =>
@@ -59,7 +58,7 @@ export const recentItems = ({ pages, threads, chats, driveId }: RecentSources): 
         id,
         title: name,
         at: lastMessageAt,
-        href: withDmScope(`/dm/${encodeURIComponent(id)}`, driveId),
+        href: withScope(`/dm/${encodeURIComponent(id)}`, driveId),
         avatarUrl,
         accountType,
       }]),

@@ -76,6 +76,7 @@ import {
   peekAuthExchangeState,
   peekAuthExchange,
   clearAuthExchangeState,
+  evaluateAuthExchangeBinding,
 } from '../auth-exchange-state';
 import { withLocalBridgeLoginEnded, withLocalBridgesStopped } from '../local-bridge';
 
@@ -636,6 +637,53 @@ describe('IPC Handlers', () => {
       const after = peekAuthExchange();
       expect(after?.required).toBe(false);
       expect(after?.state).not.toBe(boundState);
+    });
+  });
+
+  describe('auth:open-external and the passkey return it leaves bindable', () => {
+    beforeEach(() => {
+      clearAuthExchangeState();
+      vi.mocked(shell.openExternal).mockResolvedValue(undefined);
+      vi.mocked(getAppOrigin).mockReturnValue('https://pagespace.ai');
+    });
+
+    // Models how deep-links evaluates the returning pagespace://auth-exchange link.
+    const decideReturn = (received: string | null) => {
+      const pending = peekAuthExchange();
+      return evaluateAuthExchangeBinding(received, pending?.state ?? null, {
+        requireState: pending?.required ?? false,
+      });
+    };
+    const openExternal = (url: string) => getRegisteredHandler('auth:open-external')({}, url);
+    const PASSKEY_SIGNIN = 'https://pagespace.ai/auth/passkey-external?deviceId=d&deviceName=Mac';
+    const PASSKEY_REGISTER = 'https://pagespace.ai/auth/passkey-register-external?deviceId=d&deviceName=Mac';
+
+    it('a passkey sign-in open accepts a return that carries no state', async () => {
+      await openExternal(PASSKEY_SIGNIN);
+      expect(peekAuthExchange()?.required).toBe(false);
+      expect(decideReturn(null).accepted).toBe(true);
+    });
+
+    it('a passkey sign-in open after a bound flow still accepts a return that carries no state', async () => {
+      beginBoundExchangeFlow();
+      await openExternal(PASSKEY_SIGNIN);
+      expect(peekAuthExchange()?.required).toBe(false);
+      expect(decideReturn(null).accepted).toBe(true);
+    });
+
+    it('a passkey register open leaves a pending bound flow, and its matching return still completes', async () => {
+      const boundState = beginBoundExchangeFlow();
+      await openExternal(PASSKEY_REGISTER);
+      expect(peekAuthExchange()).toEqual({ state: boundState, required: true });
+      expect(decideReturn(boundState).accepted).toBe(true);
+    });
+
+    it('a passkey register open with nothing pending starts no flow, so an unsolicited return is refused', async () => {
+      await openExternal(PASSKEY_REGISTER);
+      expect(peekAuthExchangeState()).toBeNull();
+      const decision = decideReturn(null);
+      expect(decision.accepted).toBe(false);
+      expect(decision.reason).toBe('no-flow-in-progress');
     });
   });
 

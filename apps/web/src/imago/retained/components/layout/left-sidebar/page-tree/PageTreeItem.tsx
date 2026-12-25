@@ -55,6 +55,8 @@ import { MovePageDialog } from "@/imago/retained/components/dialogs/MovePageDial
 import { CopyPageDialog } from "@/imago/retained/components/dialogs/CopyPageDialog";
 import { ShareDialog } from "@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog";
 import { patch, del, post } from "@/lib/auth/auth-fetch";
+import { noticeStillPublished } from "@/lib/canvas/still-published-notice";
+import { refusalReason } from "@/imago/api/errors";
 import { Projection } from "@/lib/tree/sortable-tree";
 import { cn } from "@/lib/utils";
 import { treeKeyAction, treeKeyTarget } from "@/lib/tree/tree-keyboard";
@@ -99,6 +101,8 @@ interface WrapperProps {
 
 export interface PageTreeItemProps {
   item: TreePage;
+  /** The drive of the tree the row is in. The address can name another one: All drives shows every drive's tree. */
+  driveId: string;
   depth: number;
   isActive: boolean;
   isOver: boolean;
@@ -127,6 +131,7 @@ export interface PageTreeItemProps {
 
 export const PageTreeItem = React.memo(function PageTreeItem({
   item,
+  driveId,
   depth,
   isActive,
   isOver,
@@ -157,7 +162,8 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const [isRenameOpen, setRenameOpen] = useState(false);
   const [isMoveOpen, setMoveOpen] = useState(false);
   const [isCopyOpen, setCopyOpen] = useState(false);
-  const [isPermissionsOpen, setPermissionsOpen] = useState(false);
+  // Null until first asked for: a mounted ShareDialog, even closed, asks the server what the viewer may do, once per row.
+  const [isPermissionsOpen, setPermissionsOpen] = useState<boolean | null>(null);
   const [isActionsOpen, setActionsOpen] = useState(false);
   const params = useParams();
   const { addFavorite, removeFavorite, isFavorite } = useFavorites();
@@ -167,7 +173,6 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const isTablet = useIsTablet();
   const hideTabActions = isNative && !isTablet;
   const hasChildren = item.children && item.children.length > 0;
-  const driveId = params.driveId as string;
 
   // Front page of the drive's published site (owner/admin, where the drive can publish).
   // Primitive selectors: a tree row only re-renders when these booleans flip,
@@ -213,7 +218,7 @@ export const PageTreeItem = React.memo(function PageTreeItem({
     togglePageSelection(pageInfo);
   }, [togglePageSelection, pageInfo]);
 
-  const linkHref = `/dashboard/${params.driveId}/${item.id}`;
+  const linkHref = `/dashboard/${driveId}/${item.id}`;
 
   // Handle Cmd/Ctrl+click or middle-click to open in new tab
   const handleLinkClick = useCallback((e: MouseEvent<HTMLAnchorElement>) => {
@@ -266,9 +271,10 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const handleDelete = async (trashChildren: boolean) => {
     const toastId = toast.loading("Moving page to trash...");
     try {
-      await del(`/api/pages/${item.id}`, { trash_children: trashChildren });
+      const answer = await del(`/api/pages/${item.id}`, { trash_children: trashChildren });
       await mutate();
       toast.success("Page moved to trash.", { id: toastId });
+      noticeStillPublished(answer, "trash");
     } catch {
       toast.error("Error moving page to trash.", { id: toastId });
     } finally {
@@ -279,22 +285,22 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const handleRestore = async () => {
     const toastId = toast.loading("Restoring page...");
     try {
-      await post(`/api/pages/${item.id}/restore`);
+      const { message } = await post<{ message: string }>(`/api/pages/${item.id}/restore`);
       await mutate();
-      toast.success("Page restored.", { id: toastId });
-    } catch {
-      toast.error("Error restoring page.", { id: toastId });
+      toast.success(message, { id: toastId });
+    } catch (error) {
+      toast.error(refusalReason(error) ?? "Error restoring page.", { id: toastId });
     }
   };
 
   const handlePermanentDelete = async () => {
     const toastId = toast.loading("Permanently deleting page...");
     try {
-      await del(`/api/trash/${item.id}`);
+      const { message } = await del<{ message: string }>(`/api/trash/${item.id}`);
       await mutate();
-      toast.success("Page permanently deleted.", { id: toastId });
-    } catch {
-      toast.error("Error permanently deleting page.", { id: toastId });
+      toast.success(message, { id: toastId });
+    } catch (error) {
+      toast.error(refusalReason(error) ?? "Error permanently deleting page.", { id: toastId });
     }
   };
 
@@ -329,9 +335,10 @@ export const PageTreeItem = React.memo(function PageTreeItem({
     const nextPrivate = !item.isPrivate;
     const toastId = toast.loading(nextPrivate ? "Protecting page..." : "Unprotecting page...");
     try {
-      await patch(`/api/pages/${item.id}`, { isPrivate: nextPrivate });
+      const answer = await patch(`/api/pages/${item.id}`, { isPrivate: nextPrivate });
       await mutate();
       toast.success(nextPrivate ? "Page is now private" : "Page is now visible to all drive members", { id: toastId });
+      noticeStillPublished(answer, "private");
     } catch {
       toast.error("Error updating page privacy.", { id: toastId });
     }
@@ -666,6 +673,7 @@ export const PageTreeItem = React.memo(function PageTreeItem({
       </div>
 
       <DeletePageDialog
+        pageId={item.id}
         isOpen={isConfirmTrashOpen}
         onClose={() => setConfirmTrashOpen(false)}
         onConfirm={handleDelete}
@@ -695,12 +703,15 @@ export const PageTreeItem = React.memo(function PageTreeItem({
         onSuccess={() => mutate()}
       />
 
-      <ShareDialog
-        pageId={item.id}
-        defaultTab="permissions"
-        open={isPermissionsOpen}
-        onOpenChange={setPermissionsOpen}
-      />
+      {isPermissionsOpen !== null && (
+        <ShareDialog
+          driveId={driveId}
+          pageId={item.id}
+          defaultTab="permissions"
+          open={isPermissionsOpen}
+          onOpenChange={setPermissionsOpen}
+        />
+      )}
     </>
   );
 });

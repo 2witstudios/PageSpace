@@ -15,8 +15,7 @@ const DOT_TONE = {
 
 /**
  * The v3 sign-in status pill: a rounded card with a coloured dot, shown above the
- * sign-in heading for error and notice query params. Used instead of a sonner toast
- * on the Imago-enabled frame only.
+ * sign-in heading for error and notice query params.
  */
 export function AuthStatusPill({ tone, children }: AuthStatusPillProps) {
   return (

@@ -56,8 +56,9 @@ describe('the org Drives directory for a plain Member (D-OW-25)', () => {
     for (const name of ['Handbook', 'Roadmap', 'Payroll']) {
       expect(within(mine).getByText(name)).toBeTruthy();
     }
+    // Each names its drive as the choice, so opening one shows its own pages whatever was chosen before.
     expect(within(mine).getAllByRole('link', { name: 'Open' }).map((a) => a.getAttribute('href'))).toEqual([
-      '/d_open', '/d_joined', '/d_private',
+      '/d_open?scope=drive%3Ad_open', '/d_joined?scope=drive%3Ad_joined', '/d_private?scope=drive%3Ad_private',
     ]);
     const ask = section('Ask to join');
     expect(within(ask).getByText('Finance')).toBeTruthy();

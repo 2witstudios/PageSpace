@@ -14,11 +14,10 @@ import {
   broadcastDriveMemberEvent,
   createDriveMemberEventPayload,
 } from '@/lib/websocket';
-import {
-  kickForDriveMembershipRevocation,
-  kickForPagePermissionRevocation,
-} from '@pagespace/lib/permissions/revocation-kick';
 import { db } from '@pagespace/db/db';
+import type { RollbackResult } from '@/services/api/rollback-service';
+import { rollbackBusyResponse, withRollbackSlot } from '@/services/api/rollback-slots';
+import { closeLostAccess } from '@/services/api/rollback/close-lost-access';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { actorFromAuth } from '@/lib/auth/request-actor';
@@ -98,9 +97,16 @@ export async function POST(
 
   // Fix 9: Execute rollback within transaction for atomicity
   loggers.api.debug('[Rollback:Route] Executing rollback in transaction');
-  const result = await db.transaction(async (tx) => {
-    return executeRollback(activityId, actorFromAuth(auth), rollbackContext as RollbackContext, { tx, force });
-  });
+  let result: RollbackResult;
+  try {
+    result = await withRollbackSlot(auth.userId, () => db.transaction(async (tx) => {
+      return executeRollback(activityId, actorFromAuth(auth), rollbackContext as RollbackContext, { tx, force });
+    }));
+  } catch (error) {
+    const busy = rollbackBusyResponse(error);
+    if (busy) return busy;
+    throw error;
+  }
 
   // Fire deferred workflow trigger after transaction commit
   result.deferredWorkflowTrigger?.();
@@ -124,6 +130,8 @@ export async function POST(
     context: rollbackContext,
     force,
   } });
+
+  await closeLostAccess([activityId]);
 
   // Broadcast real-time updates for affected resources
   const activity = await getActivityById(activityId);
@@ -178,28 +186,6 @@ export async function POST(
             driveName: activity.resourceTitle ?? undefined,
           })
         );
-
-        // If member was removed via rollback, kick from real-time rooms
-        // through the centralized hook (#2158) — best-effort, never throws.
-        if (memberOperation === 'member_removed') {
-          await kickForDriveMembershipRevocation({
-            userId: targetUserId,
-            driveId: activity.driveId,
-            driveName: activity.resourceTitle ?? undefined,
-            reason: 'member_removed',
-          });
-        }
-      }
-    } else if (activity.resourceType === 'permission' && activity.pageId) {
-      // Permission rollbacks - if revoking access, kick from page rooms
-      const targetUserId = (activity.metadata as Record<string, unknown>)?.targetUserId as string | undefined;
-      if (targetUserId && activity.operation === 'permission_grant') {
-        // Rolling back a permission grant = revoking access
-        await kickForPagePermissionRevocation({
-          userId: targetUserId,
-          pageId: activity.pageId,
-          reason: 'permission_revoked',
-        });
       }
     } else if (activity.resourceType === 'role' && activity.driveId) {
       // Fix 16: Role changes affect all drive members - broadcast drive update

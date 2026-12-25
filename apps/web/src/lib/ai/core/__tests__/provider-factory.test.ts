@@ -85,7 +85,8 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOllama } from 'ollama-ai-provider-v2';
 import { createAnthropic } from '@ai-sdk/anthropic';
-import { generateText } from 'ai';
+import { generateText, streamText } from 'ai';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { validateLocalProviderURL } from '@pagespace/lib/security/url-validator';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 
@@ -579,6 +580,58 @@ describe('provider-factory', () => {
           ['claude-opus-5', undefined, false],
           ['claude-opus-4-8', undefined, false],
         ]);
+      });
+
+      describe('when the API reports input it changed', () => {
+        const dropped = [
+          { type: 'thinking_dropped', path: 'messages.1.content.0', reason: 'prefix_binding_mismatch' },
+          { type: 'thinking_dropped', path: 'messages.3.content.0', reason: 'prefix_binding_mismatch' },
+          { type: 'thinking_dropped', path: 'messages.5.content.0', reason: 'model_binding_mismatch' },
+        ];
+
+        /** Answers 'secret reply' once, streamed or whole, and returns the text the caller got. */
+        async function reply(input_transformations: object[] | undefined, streamed: boolean): Promise<string> {
+          process.env.ANTHROPIC_DEFAULT_API_KEY = 'sk-ant-test';
+          const { createAnthropic: realCreateAnthropic } = await vi.importActual<typeof import('@ai-sdk/anthropic')>('@ai-sdk/anthropic');
+          const message = { id: 'msg', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, input_transformations };
+          const events = [
+            { type: 'message_start', message: { ...message, content: [], stop_reason: null } },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'secret reply' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } },
+            { type: 'message_stop' },
+          ];
+          const real = realCreateAnthropic({
+            apiKey: 'sk-ant-test',
+            fetch: (async () =>
+              streamed
+                ? new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+                : Response.json({ ...message, content: [{ type: 'text', text: 'secret reply' }], stop_reason: 'end_turn' })) as typeof fetch,
+          });
+          mockAnthropicModel.mockImplementationOnce((id: string) => real(id) as never);
+          const result = await createAIProvider('user-123', { selectedProvider: 'anthropic_direct', selectedModel: 'claude-opus-5-5' }, { driveId: null });
+          if (isProviderError(result)) throw new Error(result.error);
+          const call = { model: result.model, prompt: 'secret prompt', maxRetries: 0 };
+          return streamed ? await streamText(call).text : (await generateText(call)).text;
+        }
+
+        it.each([['streamed', true], ['whole', false]])('logs only the model and the counts (%s reply)', async (_name, streamed) => {
+          const warn = vi.spyOn(loggers.ai, 'warn').mockImplementation(() => undefined);
+          expect(await reply(dropped, streamed)).toBe('secret reply');
+          expect(warn.mock.calls).toEqual([
+            [expect.any(String), { model: 'claude-opus-5-5', count: 3, reasons: { prefix_binding_mismatch: 2, model_binding_mismatch: 1 } }],
+          ]);
+          warn.mockRestore();
+        });
+
+        it.each([['streamed', true], ['whole', false]])('logs nothing when it changed nothing (%s reply)', async (_name, streamed) => {
+          const warn = vi.spyOn(loggers.ai, 'warn').mockImplementation(() => undefined);
+          await reply([], streamed);
+          await reply(undefined, streamed);
+          expect(warn).not.toHaveBeenCalled();
+          warn.mockRestore();
+        });
       });
 
       it('passes ANTHROPIC_BASE_URL through as baseURL when set', async () => {

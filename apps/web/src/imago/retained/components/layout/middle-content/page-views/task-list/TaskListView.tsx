@@ -28,6 +28,7 @@ import { groupTasksByStatus, type TaskStatusGroup } from './task-groups';
 import type { TaskListPageFilter } from '@/imago/retained/stores/useLayoutStore';
 import { TreePage } from '@/hooks/usePageTree';
 import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import type { TaskEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import {
@@ -945,12 +946,13 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
     if (!canEdit) return;
 
     try {
-      await del(`/api/pages/${loc.listPageId}/tasks/${loc.taskId}`);
+      const answer = await del(`/api/pages/${loc.listPageId}/tasks/${loc.taskId}`);
       mutateTasks();
       // Deleting the last open sub-task unblocks this page's own task just as
       // completing it would; without this the header keeps refusing.
       refreshSelfTask();
       toast.success('Task deleted');
+      noticeStillPublished(answer, 'trash');
     } catch {
       toast.error('Failed to delete task');
     }

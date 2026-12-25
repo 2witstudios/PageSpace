@@ -2,15 +2,21 @@ import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db';
 import { audit } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { pageRepository } from '@pagespace/lib/repositories/page-repository';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
+import { regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
+import { removePublishedFiles } from '@/lib/canvas/remove-published-files';
 import { reapOrphanedFiles } from '@/lib/storage/reap-orphaned-files';
+import { listExpiredTrashedPageIds, purgeExpiredTrashedPages } from '@/services/api/page-permanent-delete';
 
 /**
  * Cron endpoint to hard-delete pages that have been in the trash for 30+ days.
  *
  * Implements Art. 17 GDPR erasure: trashed pages are soft-deleted immediately,
  * then permanently removed after the 30-day retention window.
+ *
+ * A page's public files go before the page. When one can't be removed its page
+ * stays in the trash, the rest are purged, and the run answers 500 so it
+ * pages; the next run tries again.
  *
  * Authentication: HMAC-signed request with X-Cron-Timestamp, X-Cron-Nonce, X-Cron-Signature headers.
  *
@@ -31,7 +37,12 @@ export async function GET(request: Request) {
     const now = new Date();
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    const pagesPurged = await pageRepository.purgeExpiredTrashedPages(thirtyDaysAgo);
+    const listed = await listExpiredTrashedPageIds(thirtyDaysAgo);
+    const removal = await removePublishedFiles(listed);
+    const failed = new Set(removal.failedPageIds);
+    const pagesPurged = await purgeExpiredTrashedPages(thirtyDaysAgo, listed.filter((id) => !failed.has(id)));
+    for (const driveId of removal.driveIds) await regeneratePublishedSiteFiles(driveId);
+    const pagesKept = failed.size;
 
     // Purging the page rows orphans the files they backed. Reap inline so the
     // 30-day purge frees the uploader's storage cap immediately instead of
@@ -51,8 +62,15 @@ export async function GET(request: Request) {
       eventType: 'data.delete',
       resourceType: 'cron_job',
       resourceId: 'purge_trashed_pages',
-      details: { pagesPurged, filesReaped },
+      details: { pagesPurged, filesReaped, ...(pagesKept > 0 && { pagesKept }) },
     });
+
+    if (pagesKept > 0) {
+      return NextResponse.json(
+        { success: false, error: `${pagesKept} page(s) kept: public files could not be removed`, pagesPurged, pagesKept, filesReaped },
+        { status: 500 },
+      );
+    }
 
     return NextResponse.json({
       success: true,

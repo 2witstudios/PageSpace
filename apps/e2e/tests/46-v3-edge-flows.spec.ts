@@ -11,12 +11,10 @@ import { imagoAccountPath, imagoPath } from '../fixtures/imago.fixture';
 import { hashToken, getTokenPrefix } from '@pagespace/lib/auth/token-utils';
 
 /**
- * IMX-1.2: the Imago-styled (v3) sign-in and edge pages, end to end, as the web image ships them
- * (NEXT_PUBLIC_IMAGO_V3_AUTH=true, set on CI's web build exactly as docker-images.yml sets it).
+ * IMX-1.2: the Imago-styled (v3) sign-in and edge pages, end to end, as the web image ships them.
  *
- * Every page here renders through AuthLayout, whose v3 branch is AuthFrame; its root carries
- * `data-auth-frame`, so that attribute is the stable proof a page shipped in the v3 look (the
- * classic branch renders AuthShell or nothing, never the attribute).
+ * Every page here renders through AuthLayout and its AuthFrame, whose root carries
+ * `data-auth-frame`: the stable proof a page shipped in the v3 look.
  *
  * It runs against web as it ships, so every page below hands people on to Imago's addresses.
  *

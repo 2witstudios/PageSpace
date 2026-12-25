@@ -85,7 +85,7 @@ export async function getDriveIdsForUser(
 export async function getUserAccessLevel(
   actor: AccessActor,
   pageId: unknown,
-  options: { silent?: boolean } = {}
+  options: { silent?: boolean; throwOnError?: boolean } = {}
 ): Promise<PermissionLevel | null> {
   const pageIdResult = parsePageId(pageId);
   // An invalid id opens nothing; the resolver logs why (when not silent) and refuses it without a query.
@@ -94,9 +94,12 @@ export async function getUserAccessLevel(
   return resolveAccessLevel(actor.userId, pageIdResult.data, options);
 }
 
-/** Check if the actor can view a page */
-export async function canUserViewPage(actor: AccessActor, pageId: string): Promise<boolean> {
-  const perms = await getUserAccessLevel(actor, pageId);
+/**
+ * Check if the actor can view a page. A failed check reads as no access; with `throwOnError` it throws instead, for a
+ * caller that must tell the two apart.
+ */
+export async function canUserViewPage(actor: AccessActor, pageId: string, options: { throwOnError?: boolean } = {}): Promise<boolean> {
+  const perms = await getUserAccessLevel(actor, pageId, options);
   return perms?.canView ?? false;
 }
 
@@ -169,14 +172,16 @@ export async function getUserDrivePermissions(
  * access (including pages in an org drive whose sign-in policy the actor's credential fails).
  * A scoped caller can bind each page to the drive it admitted. Both the sign-in gate and the grants query
  * use those drive IDs, so a move cannot turn a grant in a different drive into access through the old scope.
+ * A failed check reads as no access; with `throwOnError` it throws instead.
  */
 export async function getBatchPagePermissions(
   actor: AccessActor,
   pageIds: string[],
   expectedDriveByPage?: ReadonlyMap<string, string>,
+  { throwOnError = false }: { throwOnError?: boolean } = {},
 ): Promise<Map<string, PermissionLevel>> {
   const allowed = await filterResourcesForActor(actor, pageIds, expectedDriveByPage);
-  const results = await resolveBatchPagePermissions(actor.userId, pageIds.filter((id) => allowed.has(id)), expectedDriveByPage);
+  const results = await resolveBatchPagePermissions(actor.userId, pageIds.filter((id) => allowed.has(id)), expectedDriveByPage, { audit: true, throwOnError });
   for (const pageId of pageIds) {
     if (!allowed.has(pageId)) results.set(pageId, { canView: false, canEdit: false, canShare: false, canDelete: false });
   }
@@ -320,7 +325,7 @@ const VIEW_ONLY: PermissionLevel = { canView: true, canEdit: false, canShare: fa
 async function resolveAccessLevel(
   userId: unknown,
   pageId: unknown,
-  options: { silent?: boolean } = {}
+  options: { silent?: boolean; throwOnError?: boolean } = {}
 ): Promise<PermissionLevel | null> {
   const { silent = true } = options;
 
@@ -473,6 +478,7 @@ async function resolveAccessLevel(
       pageId: validPageId,
       error: error instanceof Error ? error.message : String(error)
     });
+    if (options.throwOnError) throw error;
     return null;
   }
 }
@@ -1487,10 +1493,14 @@ const VIEWER_BATCH_SIZE = 200;
  * Same joins, pivoted over users instead of pages, and the same decision via
  * resolvePagePermissionRow, so the two can never disagree about who has access.
  * Fails closed: on error nobody is returned.
+ *
+ * Nobody views a trashed page. `trashedToo` answers as if it were not in the trash, for telling
+ * people who had it that it went there.
  */
 export async function getUsersWhoCanViewPage(
   pageId: string,
-  candidateUserIds: string[]
+  candidateUserIds: string[],
+  options: { trashedToo?: boolean } = {},
 ): Promise<Set<string>> {
   const viewers = new Set<string>();
   if (candidateUserIds.length === 0) return viewers;
@@ -1550,7 +1560,8 @@ export async function getUsersWhoCanViewPage(
 
       // An audience, not an access: deciding who else can see the page audits nobody.
       for (const row of await withEffectiveMembership(rows, { audit: false })) {
-        if (resolvePagePermissionRow(row, row.userId)?.canView) {
+        const considered = options.trashedToo ? { ...row, isTrashed: false } : row;
+        if (resolvePagePermissionRow(considered, row.userId)?.canView) {
           viewers.add(row.userId);
         }
       }

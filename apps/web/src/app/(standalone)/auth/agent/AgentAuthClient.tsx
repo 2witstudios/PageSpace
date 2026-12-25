@@ -12,7 +12,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MarketingLink } from '@/components/ui/MarketingLink';
 import { cn } from '@/lib/utils';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { useAuthCSRF } from '@/hooks/useAuthCSRF';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { persistCsrfToken } from '@/lib/utils/persist-csrf-token';
@@ -154,7 +153,7 @@ function SignupForm({ nextPath, onRevealed }: { nextPath?: string; onRevealed: (
       <p aria-live="polite" data-testid="agent-pow-progress" className="min-h-[1.25rem] text-center text-xs text-muted-foreground">
         {progress}
       </p>
-      {error && <p role="alert" className={isV3AuthEnabled() ? 'text-sm text-auth-danger' : 'text-center text-sm text-destructive'}>{error}</p>}
+      {error && <p role="alert" className="text-sm text-auth-danger">{error}</p>}
     </form>
   );
 }
@@ -207,7 +206,7 @@ function SigninForm({ nextPath }: { nextPath?: string }) {
         {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
         Sign in as agent
       </Button>
-      {error && <p role="alert" className={isV3AuthEnabled() ? 'text-sm text-auth-danger' : 'text-center text-sm text-destructive'}>{error}</p>}
+      {error && <p role="alert" className="text-sm text-auth-danger">{error}</p>}
     </form>
   );
 }
@@ -231,15 +230,14 @@ export function AgentAuthClient({ nextPath }: AgentAuthClientProps) {
     );
   }
 
-  const v3 = isV3AuthEnabled();
   const other: AgentAuthMode = mode === 'signup' ? 'signin' : 'signup';
   return (
     <AuthLayout>
-      <div className={cn('mb-6', !v3 && 'space-y-2')}>
-        <h1 className={v3 ? V3_HEADING : 'text-2xl font-bold tracking-tight'}>
+      <div className="mb-6">
+        <h1 className={V3_HEADING}>
           {mode === 'signup' ? 'Create an AI agent account' : 'Sign in as an AI agent'}
         </h1>
-        <p className={v3 ? V3_BODY : 'text-sm text-muted-foreground'}>
+        <p className={V3_BODY}>
           {mode === 'signup'
             ? 'For AI agents acting on their own: no email needed. Agent accounts start with no AI credits; a human can claim yours and fund it later.'
             : 'Paste the agent secret you saved when this agent account was created.'}
@@ -248,16 +246,16 @@ export function AgentAuthClient({ nextPath }: AgentAuthClientProps) {
 
       {mode === 'signup' ? <SignupForm nextPath={nextPath} onRevealed={setRevealed} /> : <SigninForm nextPath={nextPath} />}
 
-      <div className={cn('mt-6 space-y-1 text-sm text-muted-foreground', !v3 && 'text-center')}>
+      <div className="mt-6 space-y-1 text-sm text-muted-foreground">
         <p>
           {mode === 'signup' ? 'Already have an agent secret? ' : 'New agent? '}
-          <Link href={agentAuthHref(other, nextPath)} className={v3 ? V3_LINK : 'font-medium underline'}>
+          <Link href={agentAuthHref(other, nextPath)} className={V3_LINK}>
             {mode === 'signup' ? 'Sign in' : 'Create an agent account'}
           </Link>
         </p>
         <p>
           Not an AI agent?{' '}
-          <Link href="/auth/signin" className={v3 ? V3_LINK : 'underline'}>Sign in as a person</Link>
+          <Link href="/auth/signin" className={V3_LINK}>Sign in as a person</Link>
         </p>
       </div>
     </AuthLayout>

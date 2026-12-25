@@ -65,6 +65,9 @@ vi.mock('../../organizations/automation-ownership', () => ({
   prepareAutomationsForAccountDeletion: vi.fn().mockResolvedValue([]),
   ownerLeftAutomationAuditEvents: vi.fn((items: Array<{ id: string }>) => items.map((i) => ({ eventType: 'org.automation.owner_left', resourceId: i.id }))),
 }));
+// Proven against Postgres in apps/web lib/canvas/__tests__/remove-published-files.integration.test.ts.
+const lockUnpublishedDrives = vi.hoisted(() => vi.fn());
+vi.mock('../still-published', () => ({ lockUnpublishedDrives }));
 vi.mock('../conversation-cleanup', () => ({
   deleteConversationsForDrive: vi.fn().mockResolvedValue({ conversations: 0, messages: 0 }),
 }));
@@ -222,7 +225,7 @@ describe('accountRepository.deleteUser', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   function setupTxDelete(where: ReturnType<typeof vi.fn>) {
-    const tx = { delete: vi.fn().mockReturnValue({ where }) };
+    const tx = { delete: vi.fn().mockReturnValue({ where }), select: vi.fn(() => ({ from: () => ({ where: async () => [{ id: 'drive-1' }] }) })) };
     vi.mocked(db.transaction).mockImplementation(async (fn) => fn(tx as unknown as Parameters<typeof fn>[0]));
     return tx;
   }
@@ -231,6 +234,7 @@ describe('accountRepository.deleteUser', () => {
     setupTxDelete(vi.fn().mockResolvedValue(undefined));
 
     await expect(accountRepository.deleteUser('user-1')).resolves.toBeUndefined();
+    expect(lockUnpublishedDrives).toHaveBeenCalledWith(expect.anything(), ['drive-1']);
   });
 
   it('propagates DB errors', async () => {
@@ -282,96 +286,49 @@ describe('accountRepository.deleteUser', () => {
 });
 
 // ---------------------------------------------------------------------------
-// checkAndDeleteSoloDrives
+// checkAndDeleteSoloDrives (a member joining meanwhile: remove-published-files.integration.test.ts in apps/web)
 // ---------------------------------------------------------------------------
 describe('accountRepository.checkAndDeleteSoloDrives', () => {
+  type Row = { id: string; name: string; members: number };
+  const deleteFn = vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) }));
+
+  /** Every read answers with these drives, the plain id list as well as the member count. */
+  function ownedDrives(rows: Row[]) {
+    const where = () => Object.assign(Promise.resolve(rows), { groupBy: async () => rows });
+    const select = vi.fn(() => ({ from: () => ({ where, leftJoin: () => ({ where }) }) }));
+    vi.mocked(db.select).mockImplementation(select as unknown as typeof db.select);
+    vi.mocked(db.transaction).mockImplementation(async (fn) => fn({ select, delete: deleteFn } as unknown as Parameters<typeof fn>[0]));
+  }
+
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('returns empty multiMemberDriveNames when user has no owned drives', async () => {
-    vi.mocked(db.transaction).mockImplementation(async (fn) => {
-      const tx = {
-        query: { drives: { findMany: vi.fn().mockResolvedValue([]) } },
-        select: vi.fn(),
-        delete: vi.fn(),
-      };
-      return fn(tx as unknown as Parameters<typeof fn>[0]);
-    });
-
-    const result = await accountRepository.checkAndDeleteSoloDrives('user-1');
-    expect(result).toEqual({ multiMemberDriveNames: [] });
+    ownedDrives([]);
+    expect(await accountRepository.checkAndDeleteSoloDrives('user-1', async () => undefined)).toEqual({ multiMemberDriveNames: [] });
   });
 
-  it('deletes solo drives and returns empty when all are solo', async () => {
-    const deleteFn = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
-
-    vi.mocked(db.transaction).mockImplementation(async (fn) => {
-      const tx = {
-        query: {
-          drives: { findMany: vi.fn().mockResolvedValue([{ id: 'drive-1', name: 'Solo Drive' }]) },
-        },
-        select: vi.fn().mockReturnValue({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([{ count: '1' }]), // 1 member = solo
-          }),
-        }),
-        delete: deleteFn,
-      };
-      return fn(tx as unknown as Parameters<typeof fn>[0]);
+  it('removes the sites of solo drives outside the transaction, then deletes them', async () => {
+    ownedDrives([{ id: 'drive-1', name: 'Solo Drive', members: 1 }]);
+    const removeSites = vi.fn(async (_driveId: string) => {
+      expect(db.transaction).not.toHaveBeenCalled();
     });
-
-    const result = await accountRepository.checkAndDeleteSoloDrives('user-1');
-    expect(result).toEqual({ multiMemberDriveNames: [] });
+    expect(await accountRepository.checkAndDeleteSoloDrives('user-1', removeSites)).toEqual({ multiMemberDriveNames: [] });
+    expect(removeSites).toHaveBeenCalledWith('drive-1');
+    expect(lockUnpublishedDrives).toHaveBeenCalledWith(expect.anything(), ['drive-1']);
+    expect(deleteFn).toHaveBeenCalledTimes(1);
   });
 
-  it('returns multiMemberDriveNames when drives have multiple members', async () => {
-    vi.mocked(db.transaction).mockImplementation(async (fn) => {
-      const tx = {
-        query: {
-          drives: { findMany: vi.fn().mockResolvedValue([{ id: 'drive-1', name: 'Team Drive' }]) },
-        },
-        select: vi.fn().mockReturnValue({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([{ count: '3' }]), // 3 members = multi
-          }),
-        }),
-        delete: vi.fn(),
-      };
-      return fn(tx as unknown as Parameters<typeof fn>[0]);
-    });
-
-    const result = await accountRepository.checkAndDeleteSoloDrives('user-1');
-    expect(result).toEqual({ multiMemberDriveNames: ['Team Drive'] });
+  it('deletes nothing when the sites cannot be removed', async () => {
+    ownedDrives([{ id: 'drive-1', name: 'Solo Drive', members: 1 }]);
+    await expect(accountRepository.checkAndDeleteSoloDrives('user-1', async () => { throw new Error('storage down'); })).rejects.toThrow('storage down');
+    expect(deleteFn).not.toHaveBeenCalled();
   });
 
-  it('handles mix of solo and multi-member drives - returns multi names and does not delete', async () => {
-    vi.mocked(db.transaction).mockImplementation(async (fn) => {
-      const tx = {
-        query: {
-          drives: {
-            findMany: vi.fn().mockResolvedValue([
-              { id: 'drive-1', name: 'Solo Drive' },
-              { id: 'drive-2', name: 'Team Drive' },
-            ]),
-          },
-        },
-        select: vi.fn()
-          .mockReturnValueOnce({
-            from: vi.fn().mockReturnValue({
-              where: vi.fn().mockResolvedValue([{ count: '1' }]),
-            }),
-          })
-          .mockReturnValueOnce({
-            from: vi.fn().mockReturnValue({
-              where: vi.fn().mockResolvedValue([{ count: '5' }]),
-            }),
-          }),
-        delete: vi.fn(),
-      };
-      return fn(tx as unknown as Parameters<typeof fn>[0]);
-    });
-
-    const result = await accountRepository.checkAndDeleteSoloDrives('user-1');
-    expect(result.multiMemberDriveNames).toContain('Team Drive');
-    expect(result.multiMemberDriveNames).not.toContain('Solo Drive');
+  it('returns the names of multi-member drives, and touches nothing', async () => {
+    ownedDrives([{ id: 'drive-1', name: 'Solo Drive', members: 1 }, { id: 'drive-2', name: 'Team Drive', members: 5 }]);
+    const removeSites = vi.fn(async (_driveId: string) => undefined);
+    expect(await accountRepository.checkAndDeleteSoloDrives('user-1', removeSites)).toEqual({ multiMemberDriveNames: ['Team Drive'] });
+    expect(removeSites).not.toHaveBeenCalled();
+    expect(deleteFn).not.toHaveBeenCalled();
   });
 });

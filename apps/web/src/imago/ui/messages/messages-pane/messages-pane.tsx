@@ -3,7 +3,7 @@
 import type { ChannelThread, DirectThread } from '../message-model/message';
 import { withAccountType } from '../message-model/account-type';
 import { useAllChannels, useDirectThreads, useDriveChannels, useThreadReplyCount } from '../use-messages/use-messages';
-import { withAllDrives, withDmScope } from '../../frame/drives/section-scope';
+import { withAllDrives, withScope } from '../../frame/drives/section-scope';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
 import { channelsByDrive, DIRECT_GROUP, driveGroup } from './message-groups';
 import {
@@ -46,7 +46,7 @@ const directRow = (thread: DirectThread, selectedConversationId: string | null, 
   kind: 'dm',
   // The other person's user row can be gone; the row still needs a name.
   name: thread.name || 'Unknown user',
-  href: withDmScope(`/dm/${segment(thread.id)}`, driveId),
+  href: withScope(`/dm/${segment(thread.id)}`, driveId),
   avatarUrl: thread.avatarUrl,
   ...withAccountType('accountType', thread.accountType),
   otherUserId: thread.otherUserId,

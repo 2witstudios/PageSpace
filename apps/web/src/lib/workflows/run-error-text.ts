@@ -35,7 +35,7 @@ const asWritten = (messages: readonly string[]): [string, string][] => messages.
 /** What we write ourselves about a run or a trigger, as sentences the drive's owner can act on. */
 const KNOWN: ReadonlyMap<string, string> = new Map([
   ...(Object.keys(SKIP_SENTENCES) as AutomationSkipCode[]).map((code): [string, string] => [AUTOMATION_SKIP_ERRORS[code], SKIP_SENTENCES[code]]),
-  ['Agent page not found', 'Its agent no longer exists.'],
+  ['Agent page not found', "Its agent wasn't found, or the person this runs as can't open it."],
   ['Agent page is in trash', 'Its agent is in the trash.'],
   ['Workflow has ai steps but no effective agent page', 'It has a step for an agent, but no agent is chosen.'],
   ['ai step has no agentPageId (step or workflow)', 'It has a step for an agent, but no agent is chosen.'],

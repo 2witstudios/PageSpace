@@ -16,6 +16,7 @@ import {
   createTaskTriggerWorkflow,
   recomputeTaskTriggerMetadata,
 } from '@/lib/workflows/task-trigger-helpers';
+import { RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
 import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -117,8 +118,9 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
           return { success: false, error: 'You must be the event creator or a drive admin to manage triggers on this event.' };
         }
 
+        let nowRunsAsSaver: boolean;
         try {
-          await upsertCalendarTriggerWorkflow(db, {
+          ({ nowRunsAsSaver } = await upsertCalendarTriggerWorkflow(db, {
             driveId: event.driveId,
             scheduledById: userId,
             calendarEventId,
@@ -128,7 +130,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
             canViewPage: (id) => canActorViewPage(ctx, id),
             recurrenceRule: event.recurrenceRule,
             recurrenceExceptions: event.recurrenceExceptions ?? [],
-          });
+          }));
         } catch (err) {
           return triggerRefusal(err);
         }
@@ -137,7 +139,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
         void broadcastCalendarEvent({ eventId: calendarEventId, driveId: event.driveId, operation: 'updated', userId, attendeeIds });
 
         logger.info('Calendar trigger set on existing event', { calendarEventId, agentPageId });
-        return { success: true, calendarEventId, summary: `Agent trigger set on event "${event.title}". The agent will run at ${event.startAt.toISOString()}.` };
+        return { success: true, calendarEventId, summary: `Agent trigger set on event "${event.title}". The agent will run at ${event.startAt.toISOString()}.${nowRunsAsSaver ? ` ${RUNS_AS_SAVER_NOTE}` : ''}` };
       }
 
       // --- Create new scheduling event ---
@@ -312,8 +314,9 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
         return { success: false, error: 'The task must have a due date set before a due_date trigger can be attached. Set the task\'s due date first via update_task.' };
       }
 
+      let nowRunsAsSaver: boolean;
       try {
-        await createTaskTriggerWorkflow({
+        ({ nowRunsAsSaver } = await createTaskTriggerWorkflow({
           database: db,
           driveId: taskListPage.driveId,
           userId,
@@ -323,7 +326,7 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
           canViewPage: (id) => canActorViewPage(ctx, id),
           dueDate: task.dueDate,
           timezone: ctx.timezone ?? 'UTC',
-        });
+        }));
       } catch (err) {
         return triggerRefusal(err);
       }
@@ -335,9 +338,9 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
         success: true,
         taskId,
         triggerType,
-        summary: triggerType === 'due_date'
+        summary: (triggerType === 'due_date'
           ? `Agent trigger set on task. The agent will run at the task's due date (${task.dueDate?.toISOString() ?? 'unknown'}).`
-          : 'Agent trigger set on task. The agent will run when the task is marked complete.',
+          : 'Agent trigger set on task. The agent will run when the task is marked complete.') + (nowRunsAsSaver ? ` ${RUNS_AS_SAVER_NOTE}` : ''),
       };
     },
   }),

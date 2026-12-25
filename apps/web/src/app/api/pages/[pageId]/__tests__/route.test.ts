@@ -34,6 +34,7 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@/lib/websocket', () => ({
   broadcastPageEvent: vi.fn(),
+  broadcastPageTreeChanged: vi.fn(),
   createPageEventPayload: vi.fn((driveId, pageId, type, data) => ({
     driveId,
     pageId,
@@ -130,7 +131,7 @@ vi.mock('@pagespace/lib/utils/api-utils', () => ({
 
 import { pageService } from '@/services/api';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, isMCPAuthResult, canPrincipalSharePage } from '@/lib/auth';
-import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
+import { broadcastPageEvent, broadcastPageTreeChanged, createPageEventPayload } from '@/lib/websocket';
 import { kickForPagePermissionRevocation } from '@pagespace/lib/permissions/revocation-kick';
 import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
@@ -668,6 +669,7 @@ describe('PATCH /api/pages/[pageId]', () => {
         userId: 'member_2', pageId: mockPageId, reason: 'page_private',
       });
       expect(kickForPagePermissionRevocation).toHaveBeenCalledTimes(2);
+      expect(broadcastPageTreeChanged).toHaveBeenCalledWith(mockDriveId, ['member_1', 'member_2']);
     });
 
     it('does not kick members who retain access via custom role or an explicit grant when page transitions false→true', async () => {

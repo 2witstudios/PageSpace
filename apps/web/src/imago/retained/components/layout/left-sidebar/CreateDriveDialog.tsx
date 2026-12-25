@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "@/imago/retained-adapters/navigation";
+import { chooseDrive } from '@/imago/ui/frame/drives/section-scope';
 import { toast } from "sonner";
 import { post } from '@/lib/auth/auth-fetch';
 import { sessionGuard } from '@/lib/auth/session-end';
@@ -69,7 +70,7 @@ export default function CreateDriveDialog({ isOpen, setIsOpen, contextOrgId }: C
       setCurrentDrive(newDrive.id);
       // Force a refresh to ensure all drives have correct data
       await fetchDrives();
-      router.push(`/dashboard/${newDrive.id}`);
+      router.push(chooseDrive(`/dashboard/${newDrive.id}`, newDrive.id));
       setDriveName("");
       setIsOpen(false);
     } catch (error) {

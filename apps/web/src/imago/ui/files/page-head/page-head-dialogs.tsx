@@ -9,6 +9,7 @@ import { MovePageDialog } from '@/imago/retained/components/dialogs/MovePageDial
 import { CopyPageDialog } from '@/imago/retained/components/dialogs/CopyPageDialog';
 import { ShareDialog } from '@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog';
 import { del, patch } from '@/lib/auth/auth-fetch';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import { pageKey, usePage } from '../page-object/page-object';
 import { menuPageOf } from '../page-actions/page-actions';
@@ -58,9 +59,10 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
   const trash = async (trashChildren: boolean) => {
     const toastId = toast.loading('Moving page to trash...');
     try {
-      await del(`/api/pages/${pageId}`, { trash_children: trashChildren });
+      const answer = await del(`/api/pages/${pageId}`, { trash_children: trashChildren });
       await refresh();
       toast.success('Page moved to trash.', { id: toastId });
+      noticeStillPublished(answer, 'trash');
     } catch {
       toast.error('Error moving page to trash.', { id: toastId });
     } finally {
@@ -80,6 +82,7 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
         description="Enter a new name for your page."
       />
       <DeletePageDialog
+        pageId={pageId}
         isOpen={dialog === 'trash'}
         onClose={onClose}
         onConfirm={(trashChildren) => void trash(trashChildren)}
@@ -88,6 +91,7 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
       <MovePageDialog isOpen={dialog === 'move'} onClose={onClose} pages={selected} onSuccess={() => void refresh()} />
       <CopyPageDialog isOpen={dialog === 'copy'} onClose={onClose} pages={selected} onSuccess={() => void refresh()} />
       <ShareDialog
+        driveId={driveId}
         pageId={pageId}
         defaultTab={dialog === 'share' ? 'share' : 'permissions'}
         open={dialog === 'permissions' || dialog === 'share'}
@@ -100,4 +104,4 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
 }
 
 /** Void action: the menu's Add child page opens the create palette under this page. */
-export const openAddChild = (pageId: string): void => useUIStore.getState().openQuickCreate(pageId, null);
+export const openAddChild = (pageId: string, driveId?: string): void => useUIStore.getState().openQuickCreate(pageId, null, driveId);

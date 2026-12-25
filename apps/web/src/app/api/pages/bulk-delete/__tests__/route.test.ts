@@ -22,6 +22,7 @@ vi.mock('@/lib/auth', () => ({
   isAuthError: vi.fn((result: unknown) => result !== null && typeof result === 'object' && 'error' in (result as Record<string, unknown>)),
   getAllowedDriveIds: vi.fn(() => []),
   isMCPAuthResult: vi.fn(() => false),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, ids: string[]) => new Map(ids.map((id) => [id, { canView: true, canEdit: true, canShare: true, canDelete: true }]))),
   canPrincipalDeletePage: vi.fn(async (auth: { userId: string }, pageId: string) => {
     const { canUserDeletePage } = await import('@pagespace/lib/permissions/permissions');
     return canUserDeletePage(credentialActor(auth.userId, null), pageId);
@@ -82,6 +83,7 @@ vi.mock('@pagespace/db/db', () => {
       query: {
         pages: { findMany: vi.fn() },
       },
+      select: txSelect,
       transaction,
     },
     __test__: { txUpdate, txUpdateSet, txUpdateWhere, txQueryPagesFindMany, txSelect, txSelectFrom, txSelectWhere, transaction },
@@ -374,11 +376,9 @@ describe('DELETE /api/pages/bulk-delete', () => {
     });
 
     it('trashes children recursively when trashChildren is true', async () => {
-      txQueryPagesFindMany
-        .mockResolvedValueOnce([
-          { id: 'child-1', type: 'DOCUMENT', parentId: 'page-1' },
-        ])
-        .mockResolvedValue([]);
+      const child = [{ id: 'child-1', isTrashed: false }];
+      // The tree is read twice: to ask for permission, and again inside the transaction.
+      txSelectWhere.mockResolvedValueOnce(child).mockResolvedValueOnce([]).mockResolvedValueOnce(child).mockResolvedValue([]);
 
       await DELETE(createRequest(validBody));
 

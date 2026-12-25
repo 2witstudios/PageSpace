@@ -1,5 +1,5 @@
-import { APICallError, type FinishReason, type ModelMessage, type UIMessageChunk } from 'ai';
-import { isContextOverflowError } from './context-overflow-error';
+import { type FinishReason, type ModelMessage, type UIMessageChunk } from 'ai';
+import { candidateErrors, isContextOverflowError } from './context-overflow-error';
 import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
 
 // Envelope/framing chunk types that carry no assistant content. Everything else
@@ -139,8 +139,15 @@ function canContinueFromCompletedSteps(args: ClassifyAttemptArgs): boolean {
   );
 }
 
-/** The provider refused the request itself as invalid: sent again unchanged, it is refused again. */
-const isInvalidRequest = (error: unknown): boolean => APICallError.isInstance(error) && error.statusCode === 400;
+/**
+ * The provider refused the request itself as invalid: sent again unchanged, it is refused again.
+ * After SDK retries the refusal is inside a `RetryError`, whose last error comes first here. Once
+ * OpenRouter has answered 200 it reports a failure inside the stream, with the status as `code`.
+ */
+const isInvalidRequest = (error: unknown): boolean =>
+  candidateErrors(error)
+    .map(({ statusCode, code }) => statusCode ?? code)
+    .find((status) => typeof status === 'number') === 400;
 
 /**
  * Classify a single agent attempt. See the table in the plan/README for the full

@@ -12,7 +12,6 @@ import { sessionRepository } from '@/lib/repositories/session-repository';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { ConsentScopeCard } from '@/components/auth/ConsentScopeCard';
 import { V3_BODY, V3_HEADING } from '@/components/auth/auth-v3-styles';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { getViewerDisplayName } from '@/lib/auth/viewer-display-name';
 import { ConsentActions } from './ConsentActions';
 
@@ -67,26 +66,18 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
   const client = authorizeParams.clientId ? getRegisteredClient(authorizeParams.clientId) : null;
   const result = validateAuthorizeRequest(authorizeParams, client);
 
-  const v3 = isV3AuthEnabled();
-  const signedInAs = v3 ? await getViewerDisplayName(session.userId) : undefined;
+  const signedInAs = await getViewerDisplayName(session.userId);
   const frame = signedInAs ? { signedInAs } : {};
 
   if (!result.ok) {
     if (result.kind === 'no_redirect') {
       const message = result.error === 'invalid_client' ? 'Unknown client.' : 'Invalid or unregistered redirect_uri.';
       return (
-        <AuthLayout classic="bare" {...frame}>
-          {v3 ? (
-            <div>
-              <h1 className={V3_HEADING}>Authorization error</h1>
-              <p className={V3_BODY}>{message}</p>
-            </div>
-          ) : (
-            <div className="mx-auto max-w-md py-16 text-center">
-              <h1 className="text-xl font-semibold">Authorization error</h1>
-              <p className="mt-2 text-muted-foreground">{message}</p>
-            </div>
-          )}
+        <AuthLayout {...frame}>
+          <div>
+            <h1 className={V3_HEADING}>Authorization error</h1>
+            <p className={V3_BODY}>{message}</p>
+          </div>
         </AuthLayout>
       );
     }
@@ -182,8 +173,8 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
         : `${result.client.name} is requesting access`;
 
   return (
-    <AuthLayout classic="bare" {...frame}>
-      <div className={v3 ? undefined : 'mx-auto max-w-md py-16'}>
+    <AuthLayout {...frame}>
+      <div>
         <ConsentScopeCard title={title} firstParty={result.client.firstParty} scopeDescriptions={scopeDescriptions}>
           <ConsentActions
             clientId={authorizeParams.clientId!}

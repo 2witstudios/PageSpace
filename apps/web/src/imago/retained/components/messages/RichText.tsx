@@ -2,13 +2,40 @@
 
 import { memo, useMemo, useState, useRef, useEffect, useCallback, AnchorHTMLAttributes, HTMLAttributes, TableHTMLAttributes, ReactNode, MouseEvent } from 'react';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
-import { Streamdown, defaultRemarkPlugins } from 'streamdown';
+import 'katex/dist/katex.min.css';
+import { Streamdown, defaultRehypePlugins, defaultRemarkPlugins, type StreamdownProps } from 'streamdown';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { isInternalUrl, openExternalUrl } from '@/lib/navigation/app-navigation';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { preprocessCommandTokens } from '@/lib/commands/command-chip-model';
 import { CommandChip } from './CommandChip';
+
+type RehypePlugins = NonNullable<StreamdownProps['rehypePlugins']>;
+
+/** The largest size a formula may ask for (`\rule`), in em, so no message can cover the page. */
+const MAX_FORMULA_EM = 30;
+
+/**
+ * Streamdown's own plugins, with formulas drawn AFTER the message's HTML is
+ * sanitized. Streamdown draws them before, and its sanitizer then strips every
+ * class and style from the formula, which leaves the text of the drawn copy and
+ * of the hidden copy for screen readers in a row: `x2+y2x^2 + y^2`. KaTeX's own
+ * output needs no sanitizing: it escapes its input, and without its `trust`
+ * option it writes no links, classes or styles of the author's.
+ */
+function rehypePluginsWithFormulas(): RehypePlugins {
+  const { katex, harden, ...beforeFormulas } = defaultRehypePlugins;
+  const [draw, options] = Array.isArray(katex) ? katex : [katex];
+  if (typeof draw !== 'function') return Object.values(defaultRehypePlugins);
+  // Not `draw` itself: on seeing that, Streamdown loads the stylesheet imported above a second time.
+  const drawFormulas: typeof draw = function (...args) {
+    return draw.apply(this, args);
+  };
+  return [...Object.values(beforeFormulas), [drawFormulas, { ...(options as object), maxSize: MAX_FORMULA_EM }], harden];
+}
+
+const REHYPE_PLUGINS = rehypePluginsWithFormulas();
 
 interface RouterLike {
   push: (url: string) => void;
@@ -226,6 +253,10 @@ function CustomUnorderedList({ children, className, ...props }: HTMLAttributes<H
 }
 
 function CustomSpan({ children, ...props }: HTMLAttributes<HTMLSpanElement> & { children?: ReactNode }) {
+  // A formula lays out its own spans: it takes no wrapping or width rules, and a wide one scrolls.
+  if (props.className?.split(' ').includes('katex-display')) {
+    return <span {...props} className={cn(props.className, 'overflow-x-auto overflow-y-hidden py-2')}>{children}</span>;
+  }
   return (
     <span className="min-w-0 max-w-full [overflow-wrap:break-word] [hyphens:auto]" {...props}>
       {children}
@@ -363,6 +394,7 @@ export const RichText = memo(
         mode={isStreaming ? 'streaming' : 'static'}
         components={streamdownComponents}
         remarkPlugins={remarkPlugins}
+        rehypePlugins={REHYPE_PLUGINS}
         className={className}
         controls={false}
       >

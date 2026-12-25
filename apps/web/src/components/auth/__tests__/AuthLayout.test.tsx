@@ -1,12 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 
-vi.mock('../AuthShell', () => ({
-  AuthShell: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="classic-shell">{children}</div>
-  ),
-}));
-
 const { mockOnPrem, mockIsNative, mockIsDesktop } = vi.hoisted(() => ({
   mockIsDesktop: vi.fn(() => false),
   mockOnPrem: vi.fn(() => false),
@@ -23,31 +17,13 @@ import { AuthLayout } from '../AuthLayout';
 
 describe('AuthLayout', () => {
   afterEach(() => {
-    vi.unstubAllEnvs();
     mockOnPrem.mockReturnValue(false);
     mockIsNative.mockReturnValue(false);
     mockIsDesktop.mockReturnValue(false);
   });
 
-  it('given Imago is off, renders the classic AuthShell unchanged', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
+  it('renders one card headed by the PageSpace logo', () => {
     render(<AuthLayout><p>card</p></AuthLayout>);
-    expect(screen.getByTestId('classic-shell')).toBeInTheDocument();
-    expect(screen.queryByTestId('auth-frame-brand')).not.toBeInTheDocument();
-  });
-
-  it('given Imago is off and a page that never had a shell, renders it bare as before', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
-    render(<AuthLayout classic="bare"><p>card</p></AuthLayout>);
-    expect(screen.getByText('card')).toBeInTheDocument();
-    expect(screen.queryByTestId('classic-shell')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('auth-frame-brand')).not.toBeInTheDocument();
-  });
-
-  it('given Imago is on, renders one card headed by the PageSpace logo', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
-    render(<AuthLayout><p>card</p></AuthLayout>);
-    expect(screen.queryByTestId('classic-shell')).not.toBeInTheDocument();
     const card = screen.getByTestId('auth-frame-card');
     const brand = within(card).getByTestId('auth-frame-brand');
     const logo = within(brand).getByRole('img', { name: 'PageSpace' });
@@ -58,8 +34,7 @@ describe('AuthLayout', () => {
     expect(within(card).getByText('card')).toBeInTheDocument();
   });
 
-  it('given the v3 frame, fades the glow in from the page color, so no band shows under the status bar', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('fades the glow in from the page color, so no band shows under the status bar', () => {
     const { container } = render(<AuthLayout>x</AuthLayout>);
     const frame = container.querySelector('[data-auth-frame]');
     // The fade must be the topmost layer, from the opaque page color to that same color at zero alpha
@@ -68,8 +43,7 @@ describe('AuthLayout', () => {
     expect(frame?.className).not.toContain('transparent');
   });
 
-  it('given the v3 frame, shows the site links under the card, with working cookie preferences', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('shows the site links under the card, with working cookie preferences', () => {
     render(<AuthLayout>x</AuthLayout>);
     const footer = within(screen.getByRole('contentinfo'));
     expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
@@ -88,7 +62,6 @@ describe('AuthLayout', () => {
   });
 
   it('given a native app, keeps only Terms and Privacy: it has no cookie banner and is already the download', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     mockIsNative.mockReturnValue(true);
     render(<AuthLayout>x</AuthLayout>);
     const footer = within(screen.getByRole('contentinfo'));
@@ -97,7 +70,6 @@ describe('AuthLayout', () => {
   });
 
   it('given the desktop app, offers only the iPhone app and keeps the cookie preferences', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     mockIsDesktop.mockReturnValue(true);
     render(<AuthLayout>x</AuthLayout>);
     const footer = within(screen.getByRole('contentinfo'));
@@ -106,8 +78,7 @@ describe('AuthLayout', () => {
     expect(footer.getByRole('button', { name: 'Cookie preferences' })).toBeInTheDocument();
   });
 
-  it('given the v3 frame, tells the animations inside it to follow the reduced-motion setting', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('tells the animations inside it to follow the reduced-motion setting', () => {
     function Probe() {
       return <p>{`motion: ${useContext(MotionConfigContext).reducedMotion}`}</p>;
     }
@@ -116,21 +87,13 @@ describe('AuthLayout', () => {
   });
 
   it('given on-prem, which has no marketing site, shows no site links', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     mockOnPrem.mockReturnValue(true);
     render(<AuthLayout>x</AuthLayout>);
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
   });
 
-  it('given a signed-in viewer, shows the Signed in as avatar only in the v3 frame', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('given a signed-in viewer, shows the Signed in as avatar', () => {
     render(<AuthLayout signedInAs="Ada Lovelace">x</AuthLayout>);
     expect(screen.getByRole('img', { name: 'Signed in as Ada Lovelace' })).toHaveTextContent('A');
-  });
-
-  it('given any non-true flag value, stays classic', () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', '1');
-    render(<AuthLayout>x</AuthLayout>);
-    expect(screen.getByTestId('classic-shell')).toBeInTheDocument();
   });
 });

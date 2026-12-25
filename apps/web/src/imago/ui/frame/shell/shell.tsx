@@ -18,10 +18,11 @@ import { AvatarMenu } from '../avatar-menu/avatar-menu';
 import { BrandChip } from '../brand-chip/brand-chip';
 import { trackOpenPages } from '../access-revoked/open-pages';
 import { useAccessRevoked } from '../access-revoked/use-access-revoked';
-import { DRIVES, driveStatus, drivesFrom, type DriveSummary } from '../drives/drives';
+import { BrowsingScopeProvider, useBrowsingScope } from '../drives/browsing-scope';
+import { DRIVES, driveStatus, drivesFrom, listedScope, type DriveSummary } from '../drives/drives';
 import { useLiveDrives } from '../drives/use-live-drives';
-import { ScopeSwitch } from '../drives/scope-switch';
-import { addressWithSearch, hasScope, scopeDriveOf, withDmScope } from '../drives/section-scope';
+import { PlaceDrive, ScopeSwitch } from '../drives/scope-switch';
+import { addressWithSearch, carryScope, hasScope, scopeDriveOf, withScope } from '../drives/section-scope';
 import { HomeDriveProvider } from '../drives/home-drive-context';
 import { DRIVE_NOT_FOUND, renderNotFound } from '../not-found/not-found.render';
 import { renderPaneHeader } from '../pane/pane-header';
@@ -125,6 +126,7 @@ const rowsFor = (stage: Stage, homeDriveId: string | null): ReactNode => {
     return (
       <TasksPane
         driveId={anchorDriveId}
+        objectDriveId={stage.driveId}
         sidebarDriveId={scopeDriveId}
         selectedPageId={stage.object?.kind === 'page' ? stage.object.pageId : null}
         selectedViewId={stage.object?.kind === 'taskView' ? stage.object.viewId : null}
@@ -138,7 +140,7 @@ const rowsFor = (stage: Stage, homeDriveId: string | null): ReactNode => {
 const headActionsFor = (stage: Stage, homeDriveId: string | null): ReactNode => {
   const sidebarDriveId = scopeDriveOf(stage);
   const createDriveId = sidebarDriveId ?? homeDriveId;
-  if (stage.section === 'messages') return renderNewMessageLink(withDmScope('/dm/new', sidebarDriveId));
+  if (stage.section === 'messages') return renderNewMessageLink(withScope('/dm/new', sidebarDriveId));
   if (stage.section === 'tasks' && createDriveId !== null) {
     return <NewTaskListAction driveId={createDriveId} sidebarDriveId={sidebarDriveId} />;
   }
@@ -163,8 +165,9 @@ const listFor = (stage: Stage, list: ListPaneSlot | 'drawer', homeDriveId: strin
   if (list === 'closed') return null;
   const variant: PaneVariant = list;
   const scopeDriveId = scopeDriveOf(stage);
+  // The drive choice filters no chats: it is by the message box, where it says what Imago looks at.
+  if (stage.section === 'chat') return <ChatHistory drawer={variant === 'drawer'} onPick={head.onChatPick} leading={head.leading} trailing={head.trailing} />;
   const scope = hasScope(stage.section) ? <ScopeSwitch stage={stage} driveId={scopeDriveId} /> : null;
-  if (stage.section === 'chat') return <ChatHistory scope={scope} drawer={variant === 'drawer'} onPick={head.onChatPick} leading={head.leading} trailing={head.trailing} />;
   const tool = toolOf(stage);
   if (tool !== null) {
     return stage.driveId === null ? null : (
@@ -182,7 +185,7 @@ const listFor = (stage: Stage, list: ListPaneSlot | 'drawer', homeDriveId: strin
   // The navs are never a drawer section: Drive settings sits behind the drawer's footer.
   if (stage.section === 'settings') {
     return stage.driveId === null || variant === 'drawer' ? null : (
-      <DriveSettingsNavPane driveId={stage.driveId} variant={variant} leading={head.leading} trailing={head.trailing} />
+      <DriveSettingsNavPane driveId={stage.driveId} scope={<PlaceDrive stage={stage} />} variant={variant} leading={head.leading} trailing={head.trailing} />
     );
   }
   if (stage.section === 'account') return variant === 'drawer' ? null : <AccountNavPane variant={variant} leading={head.leading} trailing={head.trailing} />;
@@ -194,6 +197,7 @@ const listFor = (stage: Stage, list: ListPaneSlot | 'drawer', homeDriveId: strin
         createDriveId={scopeDriveId ?? homeDriveId}
         scope={scope}
         selectedPageId={stage.object?.kind === 'page' ? stage.object.pageId : null}
+        object={stage.object?.kind === 'page' && stage.driveId !== null ? { driveId: stage.driveId, id: stage.object.pageId } : null}
         variant={variant}
         title={stageTitle(stage)}
         leading={head.leading}
@@ -232,7 +236,7 @@ const opener = (stage: Stage, columns: Columns, at: Columns['showSidebarIn']): R
 export function Shell({ initialDrives, ...props }: ShellProps) {
   return (
     <SWRConfig value={{ fallback: { [DRIVES]: initialDrives }, use: [trackOpenPages] }}>
-      <HomeDriveProvider value={props.homeDriveId}><ShellFrame {...props} /></HomeDriveProvider>
+      <HomeDriveProvider value={props.homeDriveId}><BrowsingScopeProvider><ShellFrame {...props} /></BrowsingScopeProvider></HomeDriveProvider>
     </SWRConfig>
   );
 }
@@ -255,18 +259,15 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const current = addressWithSearch(pathname, search);
   // A tapped section shows at once: the frame follows its address from the tap, in the router's own
   // transition, so it lets go exactly when the route lands (or the navigation is given up).
+  const browsing = useBrowsingScope();
   const [going, setGoing] = useOptimistic<string | null>(null);
-  const go = (href: string) => startTransition(() => setGoing(href));
+  const go = (href: string) => startTransition(() => setGoing(carryScope(href, browsing)));
   const address = going ?? current;
   const [shownPath, shownSearch = ''] = address.split(/\?(.*)/s, 2);
   // Another query is the same page: it stays mounted, with whatever is being written in it.
   const arriving = shownPath !== pathname;
-  const parsedStage = stageFor(address);
-  // A DM's optional sidebar drive lives outside the route's drive access gate.
-  const sidebarDriveId = scopeDriveOf(parsedStage);
-  const unlistedDmScope = parsedStage.driveId === null && sidebarDriveId !== null
-    && driveStatus(drives, sidebarDriveId) !== 'listed';
-  const routeStage = unlistedDmScope ? { ...parsedStage, scopeDriveId: null } : parsedStage;
+  // The drive choice lives outside the route's drive access gate.
+  const routeStage = listedScope(stageFor(address), drives);
   const selection = parseAgentSelection(shownSearch);
   const stage = consoleStage(routeStage, selection.sessionId !== null);
   // The Console's session bar reads the drives its pane lists: every drive when Console is switched to All drives.
@@ -338,7 +339,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   // A phone has no columns: every screen's head opens the drawer, and Ask (Imago) ends the head
   // on every screen that is not a chat. On a list or a tool, Ask opens the drive's chat.
   const phoneDrive = railDrive(stage, homeDriveId);
-  const phoneChatHref = railHref(driveHomeHref(phoneDrive), stage, 'chat');
+  const phoneChatHref = railHref(driveHomeHref(phoneDrive), stage);
   const phoneAsk = phoneChatHref === null ? null : <PhoneAsk href={phoneChatHref} />;
   const phoneLeading = <OpenSidebar />;
   const objectLeading = phone ? phoneLeading : opener(stage, columns, 'page');
@@ -385,9 +386,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
       </div>
     </section>
   );
-  const chatLeading = phone && stage.section === 'chat'
-    ? <>{phoneLeading}<ScopeSwitch stage={stage} driveId={scopeDriveOf(stage)} /></>
-    : phone ? phoneLeading : quiet ? null : opener(stage, columns, 'imago');
+  const chatLeading = phone ? phoneLeading : quiet ? null : opener(stage, columns, 'imago');
   const chatColumn = (
     <ChatPane
       stage={stage}

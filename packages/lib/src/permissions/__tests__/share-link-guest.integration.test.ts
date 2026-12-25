@@ -221,7 +221,7 @@ describe('redeemPageShareLink → GUEST (integration)', () => {
     // (updateDriveLastAccessed), so the guest is the drive's second row.
     await factories.createDriveMember(drive.id, owner.id, { role: 'OWNER' });
 
-    expect(await accountRepository.checkAndDeleteSoloDrives(owner.id)).toEqual({ multiMemberDriveNames: [] });
+    expect(await accountRepository.checkAndDeleteSoloDrives(owner.id, async () => undefined)).toEqual({ multiMemberDriveNames: [] });
     expect(await db.select({ id: drives.id }).from(drives).where(eq(drives.id, drive.id))).toEqual([]);
   });
 

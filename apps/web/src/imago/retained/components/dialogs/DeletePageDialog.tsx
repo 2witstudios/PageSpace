@@ -8,8 +8,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { TrashSiteNote } from "./TrashSiteNote";
 
 interface DeletePageDialogProps {
+  pageId: string;
   isOpen: boolean;
   onClose: () => void;
   onConfirm: (trashChildren: boolean) => void;
@@ -17,6 +19,7 @@ interface DeletePageDialogProps {
 }
 
 export function DeletePageDialog({
+  pageId,
   isOpen,
   onClose,
   onConfirm,
@@ -32,6 +35,7 @@ export function DeletePageDialog({
               ? "This will move the page and everything inside it to the trash. You can restore it later, or choose to keep the contents by moving the page only."
               : "This action will move the page to the trash. You can restore it later."}
           </AlertDialogDescription>
+          <TrashSiteNote pageIds={[pageId]} />
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

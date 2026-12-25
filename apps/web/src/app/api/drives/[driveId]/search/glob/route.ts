@@ -113,9 +113,7 @@ export async function GET(
       {
         includeTypes: includeTypes?.length ? includeTypes : undefined,
         maxResults,
-        authorizeView: tokenViewablePageIds
-          ? async (pageId: string) => tokenViewablePageIds.has(pageId)
-          : undefined,
+        viewablePageIds: tokenViewablePageIds ?? undefined,
       }
     );
 

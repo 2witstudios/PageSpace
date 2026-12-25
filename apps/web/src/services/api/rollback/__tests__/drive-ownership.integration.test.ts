@@ -1,9 +1,9 @@
 /**
  * Rollback and redo of a drive `ownership_transfer` against a REAL Postgres.
  *
- * The transfer route hands a drive over through `transferDriveOwnership`, and
+ * The transfer route hands a drive over through `transferPersonalDriveInTx`, and
  * rolling the transfer back, or redoing it, changes the owner again through
- * the same helper (IMG-4.5 review, finding 1). Since IMG-10.10 that helper has
+ * the same function (IMG-4.5 review, finding 1). Since IMG-10.10 that has
  * nothing to do for Imago — Imago reaches a drive through its user, and the
  * per-drive setting is each user's own — so a transfer, its rollback and its
  * redo must leave both users' Imago choices exactly as they were. These tests
@@ -55,6 +55,8 @@ async function transferred() {
   await provisionImagoAgents(to.id);
   expect((await setImagoDriveAccess(credentialActor(from.id, null), drive.id, false)).ok).toBe(true);
   await transferDriveOwnership(drive.id, from.id, to.id);
+  // The new owner added the former one as an admin, as anyone receiving a drive must be
+  await factories.createDriveMember(drive.id, from.id, { role: 'ADMIN', acceptedAt: new Date() });
   return { from, to, drive };
 }
 

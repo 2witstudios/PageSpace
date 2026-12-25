@@ -27,6 +27,8 @@ interface CodePageViewProps {
    * fetched page's real driveId explicitly.
    */
   driveId?: string;
+  /** Gives the page if it was fetched just now for this opening, else null; it is then fetched here. */
+  takeFreshPage?: () => unknown;
   /**
    * Controlled language, for a caller (the v3 Page tools strip) that renders the Language
    * select itself. Without `onLanguageChange` the view keeps its own choice and the select
@@ -45,7 +47,7 @@ function detectLanguageFromTitle(title: string): string {
   return detectLanguageFromFilename(title);
 }
 
-const CodePageView = ({ pageId, driveId: driveIdProp, language: languageProp, onLanguageChange }: CodePageViewProps) => {
+const CodePageView = ({ pageId, driveId: driveIdProp, takeFreshPage, language: languageProp, onLanguageChange }: CodePageViewProps) => {
   const { permissions } = usePermissions(pageId);
   const isReadOnly = permissions?.canEdit !== true;
   const [internalLanguage, setInternalLanguage] = useState('plaintext');
@@ -96,9 +98,9 @@ const CodePageView = ({ pageId, driveId: driveIdProp, language: languageProp, on
   useEffect(() => {
     if (!hasInitializedRef.current) {
       hasInitializedRef.current = true;
-      initializeAndActivate();
+      initializeAndActivate({ fresh: takeFreshPage?.() });
     }
-  }, [pageId, initializeAndActivate]);
+  }, [pageId, initializeAndActivate, takeFreshPage]);
 
   // Reset initialization flag when pageId changes
   useEffect(() => {

@@ -124,12 +124,13 @@ async function writeOrgPowerDriveAction(
 /**
  * decideDriveLeadAuthority with its IO: the user's role in the drive's org (read only for an org
  * drive the user does not lead), and the audit event when org
- * Owner/Admin power is what allows the action.
+ * Owner/Admin power is what allows the action. `audit: false` asks without acting (a preview), so it records nothing.
  */
 export async function loadDriveLeadAuthority(
   actor: AccessActor,
   drive: RelationshipDrive,
   action: DriveLeadAction,
+  options: { audit: boolean } = { audit: true },
 ): Promise<DriveLeadAuthority> {
   if (!(await checkActorDriveAuthentication(actor, drive.id)).allowed) return { allowed: false };
   const { userId } = actor;
@@ -137,7 +138,7 @@ export async function loadDriveLeadAuthority(
   if (drive.orgId === null) return { allowed: false };
 
   const authority = decideDriveLeadAuthority({ userId, drive, orgRole: await orgRoleIn(drive.orgId, userId) });
-  if (authority.allowed && authority.via !== 'lead') await writeOrgPowerDriveAction(userId, drive, action, authority);
+  if (options.audit && authority.allowed && authority.via !== 'lead') await writeOrgPowerDriveAction(userId, drive, action, authority);
   return authority;
 }
 

@@ -52,11 +52,6 @@ vi.mock('@/stores/useAuthStore', () => ({
   },
 }));
 
-// AuthShell animates with motion/react; keep the DOM plain.
-vi.mock('@/components/auth/AuthShell', () => ({
-  AuthShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
 import { MagicLinkRedeem } from '../MagicLinkRedeem';
 
 const okResponse = (body: Record<string, unknown>) =>

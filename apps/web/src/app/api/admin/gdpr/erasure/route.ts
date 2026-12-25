@@ -5,6 +5,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { accountRepository } from '@pagespace/lib/repositories/account-repository';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
 import { lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
+import { clearSitesAtLodging } from '@/lib/erasure/clear-sites';
 import { enqueueAccountErasure } from '@/lib/erasure/enqueue';
 import { actorFromVerifiedUser } from '@/lib/auth/request-actor';
 
@@ -66,6 +67,7 @@ export const POST = withAdminAuth(async (admin, request) => {
     // genuinely in flight, so report them unchanged.
     if (existing.status === 'blocked') {
       await dataSubjectRequestRepository.setForceDelete(existing.id);
+      await clearSitesAtLodging(existing.id, userId, { forceDelete: true });
       try {
         const jobId = await enqueueAccountErasure({
           requestId: existing.id,

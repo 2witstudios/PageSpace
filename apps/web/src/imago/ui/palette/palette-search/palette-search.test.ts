@@ -14,7 +14,7 @@ describe('searchPath()', () => {
 
   test('every drive', () => {
     assert({
-      given: '"All workspaces" picked, with or without an open drive',
+      given: '"All drives" picked, with or without an open drive',
       should: 'ask for every drive the viewer can reach and name none',
       actual: [
         searchPath({ query: 'road', driveId: 'd-1', allDrives: true }),

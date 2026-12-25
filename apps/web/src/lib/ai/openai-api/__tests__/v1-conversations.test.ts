@@ -275,13 +275,13 @@ describe('validateConversationAccess', () => {
     });
   });
 
-  test('conversation belonging to a different user returns 403', () => {
+  test('conversation belonging to a different user answers like a missing one', () => {
     const result = validateConversationAccess(makeConversation({ userId: 'other-user' }), 'user-1');
     assert({
       given: 'a conversation owned by a different user',
-      should: 'return ok:false with status 403',
-      actual: { ok: result.ok, status: result.ok ? undefined : result.status },
-      expected: { ok: false, status: 403 },
+      should: 'return the same result as for no conversation',
+      actual: result,
+      expected: validateConversationAccess(null, 'user-1'),
     });
   });
 

@@ -319,6 +319,31 @@ describe('SPEND-6 automations, triggers and scheduled workflows spend the drive 
     await expectNoPersonCharged(w);
   });
 
+  it('an agent its creator can no longer view stops every executor with the missing-agent error on the run, and a manual Run is judged as the presser', async () => {
+    if (!dbAvailable) return;
+    const w = (world = await build());
+    await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, w.agentId));
+
+    const ran = await runEveryAutomation(w);
+    const missing = { status: 'error', error: 'Agent page not found' };
+    for (const workflowId of [w.hourlyId, w.taskWorkflowId, w.webhookWorkflowId, w.calendarWorkflowId]) {
+      expect(await lastRun(workflowId)).toMatchObject(missing);
+    }
+    expect(ran.webhook).toMatchObject({ success: false, error: missing.error });
+    expect(ran.calendar).toMatchObject({ success: false, error: missing.error });
+    const [taskTrigger] = await db.select().from(taskTriggers).where(eq(taskTriggers.id, w.taskTriggerId));
+    expect(taskTrigger).toMatchObject({ isEnabled: false, lastFireError: missing.error });
+    expect(generateTextMock).not.toHaveBeenCalled();
+    expect(await usageRows(w)).toEqual([]);
+    expect(await liveHolds(w)).toEqual([]);
+
+    const pressRun = async (userId: string) => {
+      session.userId = userId;
+      return (await manualRun(new Request(`https://example.com/api/workflows/${w.hourlyId}/run`, { method: 'POST' }), { params: Promise.resolve({ workflowId: w.hourlyId }) })).json();
+    };
+    expect(await pressRun(w.lenaId)).toMatchObject({ success: true });
+  });
+
   it('a creator who leaves the org: their org-drive automations are disabled and flagged owner-left, and none runs — on any executor', async () => {
     if (!dbAvailable) return;
     const w = (world = await build());

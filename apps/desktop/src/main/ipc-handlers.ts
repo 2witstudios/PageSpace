@@ -220,14 +220,25 @@ export function registerIPCHandlers(): void {
         console.warn('[Auth IPC] Blocked open-external for URL not in allowlist:', parsed.hostname, parsed.pathname);
         return { success: false, error: `URL "${parsed.hostname}${parsed.pathname}" is not allowed` };
       }
-      // This is a desktop-initiated login: an auth flow must be in progress so
-      // the returning pagespace://auth-exchange deep link is bound to it (L9).
-      // For an OAuth open that follows a renderer `auth:begin-bound-exchange`,
-      // keep the state the renderer recorded and forwarded to the server, so the
-      // matched return completes it. Otherwise (passkey handoff, or an OAuth open
-      // with no renderer begin) start a fresh single-use flow rather than reuse
-      // any stale pending one.
-      if (!(isOAuthProvider && consumeAwaitingOpen())) {
+      // A desktop sign-in completes through the returning pagespace://auth-exchange
+      // deep link, so an auth flow must be in progress for it to bind to (L9).
+      // That applies to an OAuth provider open and to a passkey sign-in open
+      // (/auth/passkey-external), both of which return an exchange code. A passkey
+      // registration open (/auth/passkey-register-external) returns through
+      // pagespace://passkey-registered and never exchanges a code, so it leaves
+      // the exchange flow untouched rather than discarding a sign-in in progress.
+      const isPasskeyRegister = parsed.pathname === '/auth/passkey-register-external';
+      if (isOAuthProvider) {
+        // For an OAuth open that follows a renderer `auth:begin-bound-exchange`,
+        // keep the state the renderer recorded and forwarded to the server, so the
+        // matched return completes it. Otherwise start a fresh single-use flow
+        // rather than reuse any stale pending one.
+        if (!consumeAwaitingOpen()) {
+          beginAuthExchangeFlow();
+        }
+      } else if (isPasskeyHandoff && !isPasskeyRegister) {
+        // Passkey sign-in: start a fresh single-use flow (the last sign-in
+        // started wins).
         beginAuthExchangeFlow();
       }
       await shell.openExternal(url);

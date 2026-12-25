@@ -1,10 +1,10 @@
 /**
  * Agent Signup Phase 3 (US2, US9): the muted "Are you an AI agent?" link on
- * /auth/signin, in the cloud block after the magic-link toggle AND in the
+ * /auth/signin, in the cloud block after the email-link button AND in the
  * on-prem block after "No passkey yet?", carrying `next`, and only when the
  * server says the agent door is open. Without it, the page is unchanged.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { AgentDoorProvider } from '@/components/agent-auth/AgentDoorContext';
@@ -53,19 +53,15 @@ describe('sign-in page — agent link', () => {
     mockInAppSpy.mockReturnValue({ isInApp: false, appName: undefined });
     mockParams.current = new URLSearchParams();
   });
-  afterEach(() => vi.unstubAllEnvs());
-
-  it.each([['classic', 'false', 'Or use a magic link'], ['v3', 'true', 'Email me a sign-in link']])('given the %s cloud page and an open door, should show the link after the magic-link toggle', async (_label, v3, toggleName) => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', v3);
+  it('given the cloud page and an open door, should show the link after the email-link button', async () => {
     render(withDoor(true, <SignInPage />));
     const link = await screen.findByRole('link', { name: AGENT_LINK });
     expect(link).toHaveAttribute('href', '/auth/agent?mode=signin');
-    const toggle = screen.getByRole('button', { name: toggleName });
+    const toggle = screen.getByRole('button', { name: 'Email me a sign-in link' });
     expect(toggle.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('given v3, should show it as a short "AI agent?" that keeps its full name', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('given an open door, should show it as a short "AI agent?" that keeps its full name', async () => {
     render(withDoor(true, <SignInPage />));
     expect(await screen.findByRole('link', { name: AGENT_LINK })).toHaveTextContent(/^AI agent\?$/);
   });

@@ -9,6 +9,7 @@ import { eq, and } from '@pagespace/db/operators';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { applyPageUpdateWithRevision } from './page-mutation';
+import { findMovedUpChildren, moveBackUnder } from './moved-up-children';
 import { applyDriveOwnerChange } from './drive-owner';
 import { pickConversationTable } from './page-mutation-plan';
 import {
@@ -22,9 +23,9 @@ import {
 } from './rollback-plans';
 import type { RollbackDeps, PageUpdateContext, PageChangeResult } from './deps';
 import type { ReentryDecision } from '@pagespace/lib/permissions/guest-holds';
-import { assertRestoredLeadEligible } from './lead-eligibility';
 import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
+import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
 
 /** POL-2: the result of a rollback or redo write the org's guests policy did not let through (nothing was written). */
 function guestPolicySkip(decision: ReentryDecision, ids: Record<string, string>): Record<string, unknown> {
@@ -105,18 +106,9 @@ export async function rollbackPageChange(
   }
 
   const { updateData, restoreOrphanedChildren } = plan;
+  const movedUp = restoreOrphanedChildren ? await findMovedUpChildren(deps, activity.pageId) : [];
   const pageMutationMeta = await applyPageUpdateWithRevision(deps, activity.pageId, updateData, pageUpdateContext);
-
-  if (restoreOrphanedChildren) {
-    const restoredChildren = await deps.db
-      .select({ id: pages.id })
-      .from(pages)
-      .where(eq(pages.originalParentId, activity.pageId));
-
-    for (const child of restoredChildren) {
-      await applyPageUpdateWithRevision(deps, child.id, { parentId: activity.pageId, originalParentId: null }, pageUpdateContext);
-    }
-  }
+  await moveBackUnder(deps, activity.pageId, movedUp, pageUpdateContext);
 
   return { restoredValues: updateData, pageMutationMeta };
 }
@@ -152,8 +144,7 @@ export async function rollbackDriveChange(
     return { trashed: true, driveId: activity.driveId, pagesTrashed: true };
   }
 
-  await assertRestoredLeadEligible(deps, activity.driveId, plan.updateData);
-  const fields = await applyDriveOwnerChange(deps, activity.driveId, plan.updateData);
+  const fields = await applyDriveOwnerChange(deps, activity.driveId, plan.updateData, pageUpdateContext);
   await deps.db
     .update(drives)
     .set({ ...fields, updatedAt: deps.clock() })
@@ -271,14 +262,17 @@ export async function rollbackRoleChange(
       return { deleted: true, roleId: plan.roleId, affectedMemberUserIds: affectedMembers.map(m => m.userId) };
     }
     case 'insert-role': {
+      if (plan.values.isDefault) await clearDefaultRole(deps.db, plan.values.driveId);
       await deps.db.insert(driveRoles).values(plan.values);
       deps.logger.info('[RollbackService] Re-created deleted role', { driveId: activity.driveId, roleId: plan.values.id, name: plan.values.name });
       return { ...plan.values };
     }
     case 'update-role': {
+      if (plan.set.isDefault === true && activity.driveId) await clearDefaultRole(deps.db, activity.driveId);
       await deps.db.update(driveRoles).set(plan.set).where(eq(driveRoles.id, plan.roleId));
       deps.logger.info('[RollbackService] Restored previous role values', { driveId: activity.driveId, roleId: plan.roleId, restoredFields: Object.keys(plan.set) });
-      return plan.set;
+      // Not the time of writing: a redo compares these with the role as it is
+      return Object.fromEntries(Object.entries(plan.set).filter(([field]) => field !== 'updatedAt'));
     }
   }
 }

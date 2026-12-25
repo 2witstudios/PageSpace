@@ -52,6 +52,10 @@ export const apiErrorFrom = (status: number, body: unknown): ApiError =>
     details: stringField(body, 'details'),
   });
 
+/** Why the server refused a write (400 or 403), in its own words; null when the write failed for another reason. */
+export const refusalReason = (error: unknown): string | null =>
+  error instanceof Error && 'status' in error && (error.status === 400 || error.status === 403) ? error.message : null;
+
 export const isCsrfRejection = (status: number, body: unknown): boolean => {
   const code = stringField(body, 'code');
   return status === 403 && code !== null && CSRF_REJECTION_CODES.has(code);

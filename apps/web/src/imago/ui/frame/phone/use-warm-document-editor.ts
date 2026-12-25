@@ -5,6 +5,8 @@ import { useConversationMessagesStore } from '@/imago/retained/stores/useConvers
 
 /** Long enough for the first screen's own requests to have gone out. */
 const SETTLE_MS = 2500;
+/** How much longer to wait for a chat to turn up: its conversation list can be slow to arrive. */
+const NO_CHAT_MS = 10_000;
 /** Safari has no requestIdleCallback: there, a timer that fires on time means nothing else is running. */
 const CHECK_MS = 250;
 const LATE_MS = 50;
@@ -33,21 +35,35 @@ export const whenIdle = (run: () => void): (() => void) => {
   return () => window.clearTimeout(timer);
 };
 
-const chatIsLoading = (): boolean =>
-  Object.values(useConversationMessagesStore.getState().byConversationId).some((entry) => entry.loadStatus === 'loading');
+/** Whether a chat is waiting for its messages, or has not started to: its conversation is not known yet. */
+const chatPhase = (): 'none' | 'loading' | 'settled' => {
+  const entries = Object.values(useConversationMessagesStore.getState().byConversationId);
+  if (entries.length === 0) return 'none';
+  return entries.some((entry) => entry.loadStatus === 'loading') ? 'loading' : 'settled';
+};
 
-/** Runs once no chat is waiting for its messages. Returns the way to call it off. */
-export const whenNoChatLoads = (run: () => void): (() => void) => {
-  if (!chatIsLoading()) {
-    run();
-    return () => {};
-  }
-  const stop = useConversationMessagesStore.subscribe(() => {
-    if (chatIsLoading()) return;
+/**
+ * Runs once the first chat has its messages. A new chat has none to load, so with no chat in
+ * sight it waits NO_CHAT_MS and no longer. Returns the way to call it off.
+ */
+export const whenChatSettled = (run: () => void): (() => void) => {
+  let waited = false;
+  let done = false;
+  const callOff = (): void => {
+    done = true;
+    window.clearTimeout(timer);
     stop();
+  };
+  const look = (): void => {
+    const phase = chatPhase();
+    if (done || phase === 'loading' || (phase === 'none' && !waited)) return;
+    callOff();
     run();
-  });
-  return stop;
+  };
+  const timer = window.setTimeout(() => { waited = true; look(); }, NO_CHAT_MS);
+  const stop = useConversationMessagesStore.subscribe(look);
+  look();
+  return callOff;
 };
 
 /** What a document page needs before its text can be read: its view, and the editor that draws the text. */
@@ -59,7 +75,7 @@ const loadDocumentPage = (): void => {
 };
 
 /**
- * Fetches a document page's code once the first screen has settled, no chat is loading and the
+ * Fetches a document page's code once the first screen and its chat have settled and the
  * browser is idle, so the first page opened need not wait for it. Never on a connection that is
  * saving data, nor on 2G or 3G.
  */
@@ -68,8 +84,9 @@ export const useWarmDocumentEditor = (enabled: boolean, load: () => void = loadD
     if (!enabled || savesData((navigator as Navigator & { connection?: Connection }).connection)) return;
     let callOff = (): void => {};
     const timer = window.setTimeout(() => {
-      const stop = whenNoChatLoads(() => { callOff = whenIdle(load); });
-      if (chatIsLoading()) callOff = stop;
+      let settled = false;
+      const stop = whenChatSettled(() => { settled = true; callOff = whenIdle(load); });
+      if (!settled) callOff = stop;
     }, SETTLE_MS);
     return () => { window.clearTimeout(timer); callOff(); };
   }, [enabled, load]);

@@ -156,6 +156,24 @@ describe('loadAppShell (integration)', () => {
     expect(treeIds).toEqual([folder.id, child.id].sort());
   });
 
+  it('lists only the pages a member can view, one below a page they cannot view at the root', async () => {
+    const owner = await factories.createUser();
+    const member = await factories.createUser();
+    const drive = await factories.createDrive(owner.id);
+    await factories.createDriveMember(drive.id, member.id, { role: 'MEMBER', acceptedAt: new Date() });
+    const open = await factories.createPage(drive.id, { type: 'FOLDER' });
+    const openChild = await factories.createPage(drive.id, { type: 'DOCUMENT', parentId: open.id });
+    const closed = await factories.createPage(drive.id, { type: 'FOLDER', isPrivate: true });
+    const shared = await factories.createPage(drive.id, { type: 'DOCUMENT', parentId: closed.id, isPrivate: true });
+    await factories.createPagePermission(shared.id, member.id, { canView: true });
+
+    const treeOf = async (userId: string) => new Map(
+      (await loadAppShell(credentialActor(userId, null), { activeDriveId: drive.id })).activeDrive?.tree.map((n) => [n.id, n.parentId]),
+    );
+    expect(await treeOf(member.id)).toEqual(new Map([[open.id, null], [openChild.id, open.id], [shared.id, null]]));
+    expect(await treeOf(owner.id)).toEqual(new Map([[open.id, null], [openChild.id, open.id], [closed.id, null], [shared.id, closed.id]]));
+  });
+
   it('omits activeDrive when the user has no access to the requested drive', async () => {
     const callerUser = await factories.createUser();
     const stranger = await factories.createUser();

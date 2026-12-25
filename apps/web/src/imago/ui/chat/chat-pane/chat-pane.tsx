@@ -52,6 +52,8 @@ import { headControlClass } from '../../frame/controls/controls-class';
 import { useConversationMenu } from '../conversation-menu/conversation-menu';
 import { conversationMenuLabel } from '../conversation-menu/conversation-menu-model';
 import { chatColumnClass, chatHostClass } from './chat-pane-class';
+import { ScopeSwitch } from '../../frame/drives/scope-switch';
+import { scopeDriveOf } from '../../frame/drives/section-scope';
 
 export type ChatPaneProps = {
   readonly stage: Stage;
@@ -80,6 +82,16 @@ function ImagoModel() {
     <RetainedSurface fill={false}>
       <ProviderModelSelector provider={provider} model={model} onChange={setProviderSettings} />
     </RetainedSurface>
+  );
+}
+
+/** The drive choice where it matters to a chat: what Imago reads when nothing is open. It filters no chats. */
+function LookingAt({ stage }: { readonly stage: Stage }) {
+  return (
+    <p className="flex min-w-0 items-center text-xs text-ink-muted">
+      <span className="flex-none">Imago is looking at:</span>
+      <ScopeSwitch stage={stage} driveId={scopeDriveOf(stage)} />
+    </p>
   );
 }
 
@@ -193,7 +205,7 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
       render: (slots) => <Hello {...slots} invitation={invitation} driveId={stage.driveId} driveName={driveName} onLookAround={first.finish} />,
     } : undefined}
     starters={looking ? SKIPPED_STARTERS : undefined} onStarter={startsTour}
-    aboveComposer={<><FirstBar conversationId={conversationId} agentId={agentId} onShown={onFirstShown} />{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></Shown></div>;
+    aboveComposer={<>{stage.section === 'chat' && !helloShown ? <LookingAt stage={stage} /> : null}<FirstBar conversationId={conversationId} agentId={agentId} onShown={onFirstShown} />{sideChatEmpty ? <SideChatEmpty agentName={agentName} /> : null}<OutOfCreditsAlert conversationId={conversationId} /><ChipsRow conversationId={conversationId} agentId={agentId} driveId={stage.driveId ?? undefined} agentName={headerAgent?.title ?? agentName} /></>} /></Shown></div>;
   return renderChatPane({
     density: context.density,
     placement,
@@ -213,7 +225,7 @@ export function ChatPane({ stage, placement, driveName, homeDriveId, leading = n
           if (next !== undefined) dispatch(transactions.selectAgent, next);
         }}
         model={<ImagoModel />}
-        allAgentsHref={railHref(consoleDriveId === null ? null : `/${encodeURIComponent(consoleDriveId)}/agents`, stage, 'agents')}
+        allAgentsHref={railHref(consoleDriveId === null ? null : `/${encodeURIComponent(consoleDriveId)}/agents`, stage)}
         onNewAgent={stage.driveId === null ? null : () => useUIStore.getState().openQuickCreate(null)}
       />
     ),

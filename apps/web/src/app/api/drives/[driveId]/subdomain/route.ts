@@ -14,6 +14,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
 import { getPlan } from '@/lib/subscription/plans';
 import { orgEntitlementTier } from '@pagespace/lib/billing/spend-target';
+import { PublishHiddenError } from '@pagespace/lib/organizations/published-visibility';
 import { isOrgLapsedForDrive } from '@pagespace/lib/organizations/status';
 import { resolvePersonalCapabilityTier } from '@pagespace/lib/billing/deployment-capability';
 import { changePublishSubdomain, PublishError, PUBLISH_HOST } from '@/lib/canvas/publish-page';
@@ -109,7 +110,7 @@ export async function PATCH(
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid subdomain' }, { status: 400 });
     }
 
-    const result = await changePublishSubdomain(driveId, parsed.data.subdomain, actorFromAuth(auth));
+    const result = await changePublishSubdomain(driveId, parsed.data.subdomain);
 
     auditRequest(request, {
       eventType: 'data.write',
@@ -130,7 +131,7 @@ export async function PATCH(
     });
   } catch (error) {
     loggers.api.error('Error changing subdomain:', error as Error);
-    if (error instanceof PublishError) {
+    if (error instanceof PublishError || error instanceof PublishHiddenError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
     }
     return NextResponse.json({ error: 'Failed to change subdomain' }, { status: 500 });

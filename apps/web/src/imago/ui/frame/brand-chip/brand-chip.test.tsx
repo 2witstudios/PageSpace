@@ -176,7 +176,7 @@ describe('BrandChip', () => {
       given: 'Beta picked while looking at Alpha’s tasks',
       should: 'navigate to Beta’s tasks (the retained adapter rewrites the classic path to imago) and post the access',
       actual: [web.pushed, web.calls.includes('POST /api/drives/d-beta/access')],
-      expected: [['/d-beta/tasks'], true],
+      expected: [['/d-beta/tasks?scope=drive%3Ad-beta'], true],
     });
   });
 });

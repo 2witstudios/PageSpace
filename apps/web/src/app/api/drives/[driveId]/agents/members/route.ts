@@ -6,10 +6,13 @@ import { eq } from '@pagespace/db/operators';
 import { driveAgentMembers, driveRoles } from '@pagespace/db/schema/members';
 import { pages } from '@pagespace/db/schema/core';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 
 /**
  * GET /api/drives/{driveId}/agents/members
- * List all agent drive members with their role and page title.
+ * List agent drive members with their role and page title. Owners and admins manage the list, so they get every row.
+ * Other members get the drive's own agents they can view, and the guest agents (homed in another drive) added for
+ * them to talk to, as in the @-mention picker (guest-agent-members.ts). Agents in trash are listed to managers only.
  * Static segment "members" takes Next.js priority over [agentPageId].
  */
 export async function GET(
@@ -39,6 +42,8 @@ export async function GET(
         customRoleId: driveAgentMembers.customRoleId,
         includeContext: driveAgentMembers.includeContext,
         title: pages.title,
+        homeDriveId: pages.driveId,
+        isTrashed: pages.isTrashed,
         customRoleName: driveRoles.name,
         customRoleColor: driveRoles.color,
       })
@@ -47,7 +52,15 @@ export async function GET(
       .leftJoin(driveRoles, eq(driveAgentMembers.customRoleId, driveRoles.id))
       .where(eq(driveAgentMembers.driveId, driveId));
 
-    const agentMembers = rows.map((row) => ({
+    const canManage = access.isOwner || access.isAdmin;
+    const viewable = canManage
+      ? new Set<string>()
+      : await viewableByPrincipal(auth)(rows.filter((row) => row.homeDriveId === driveId).map((row) => row.agentPageId));
+    const listed = canManage
+      ? rows
+      : rows.filter((row) => row.isTrashed === false && (row.homeDriveId !== driveId || viewable.has(row.agentPageId)));
+
+    const agentMembers = listed.map((row) => ({
       id: row.id,
       agentPageId: row.agentPageId,
       role: row.role,

@@ -88,7 +88,8 @@ test('resolves an object by its actual drive, retaining one shell and one chat',
   await hydrated(page);
   await page.evaluate(() => { document.documentElement.dataset.shellProof = 'kept'; });
   await page.getByRole('complementary', { name: 'Imago', exact: true }).getByRole('link', { name: '@Cross-drive object', exact: true }).click();
-  await expect(page).toHaveURL(addressIs(imagoPath(other.id, `files/${crossDrivePage.id}`)));
+  // Opening another drive's page keeps the drive chosen.
+  await expect(page).toHaveURL(addressIs(`${imagoPath(other.id, `files/${crossDrivePage.id}`)}?scope=drive%3A${user.homeDriveId}`));
   await expect(page.locator('.retained-ui .tiptap').first()).toContainText('Resolved in its own drive.');
   await expect(page.locator('aside[aria-label="Imago"]')).toHaveCount(1);
   await expect(page.locator('[data-section]')).toHaveCount(1);

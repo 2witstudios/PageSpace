@@ -20,6 +20,7 @@ import { fetchWithAuth, put, del } from '@/lib/auth/auth-fetch';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { useEditingSession } from '@/stores/useEditingSession';
 import { AgentTriggerSection } from '@/imago/retained/components/agent-triggers/AgentTriggerSection';
+import { RunsAsSaverNotice, changesTrigger } from '@/imago/retained/components/agent-triggers/RunsAsSaverNotice';
 
 type TriggerType = 'due_date' | 'completion';
 
@@ -38,6 +39,7 @@ interface TriggerRow {
   lastFireError: string | null;
   instructionPageId: string | null;
   contextPageIds: string[] | null;
+  runsAsSomeoneElse?: boolean;
 }
 
 type LastRunStatus = 'never_run' | 'success' | 'error';
@@ -327,6 +329,8 @@ export function TaskAgentTriggersDialog({
                             : ''}
                         </p>
                       )}
+
+                      {existing?.runsAsSomeoneElse && changesTrigger({ ...existing, contextPageIds: existing.contextPageIds ?? [] }, section) && <RunsAsSaverNotice />}
 
                       <div className="flex items-center justify-end gap-2">
                         {existing?.isEnabled && (

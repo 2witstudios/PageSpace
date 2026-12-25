@@ -1460,6 +1460,7 @@ body.keyboard-open {
 @source "../../lib/ai/streams/streamSessionRegistry.ts";
 @source "../../lib/ai/streams/synthesizeAssistantMessage.ts";
 @source "../../lib/ai/tools/ask-user-tools.ts";
+@source "../../lib/ai/tools/mask-secrets.ts";
 @source "../../lib/ai/tools/tool-labels.ts";
 @source "../../lib/analytics/client-tracker.ts";
 @source "../../lib/analytics/device-fingerprint.ts";
@@ -1471,6 +1472,7 @@ body.keyboard-open {
 @source "../../lib/auth/current-person.ts";
 @source "../../lib/auth/desktop-return.ts";
 @source "../../lib/auth/desktop-shell.ts";
+@source "../../lib/auth/device-token-handoff.ts";
 @source "../../lib/auth/invite-error.ts";
 @source "../../lib/auth/org-sign-in-denial.ts";
 @source "../../lib/auth/platform-storage/android-storage.ts";
@@ -1524,7 +1526,6 @@ body.keyboard-open {
 @source "../../lib/hotkeys/registry.ts";
 @source "../../lib/iap/apple-store-core.ts";
 @source "../../lib/iap/apple-store.ts";
-@source "../../lib/imago/v3-auth-enabled.ts";
 @source "../../lib/keychain-plugin.ts";
 @source "../../lib/logging/client-logger.ts";
 @source "../../lib/mentions/mentionConfig.ts";

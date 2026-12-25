@@ -65,6 +65,7 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
     auditRequest: vi.fn(),
 }));
 
+vi.mock('@/services/api/rollback/close-lost-access', () => ({ closeLostAccess: vi.fn() }));
 // Mock websocket broadcasts
 vi.mock('../../../../../../lib/websocket', () => ({
   broadcastPageEvent: vi.fn(),

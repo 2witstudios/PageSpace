@@ -3,7 +3,6 @@ import { notFound, redirect } from 'next/navigation';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { getSessionFromCookies } from '@/lib/auth/cookie-config';
 import { AuthLayout } from '@/components/auth/AuthLayout';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { getViewerDisplayName } from '@/lib/auth/viewer-display-name';
 import { isAgentDoorOpen } from '@/lib/agent-auth/door';
 import { ClaimFlow } from './ClaimFlow';
@@ -42,20 +41,11 @@ export default async function ClaimPage({ searchParams }: ClaimPageProps) {
     redirect(`/auth/signin?next=${encodeURIComponent(nextTarget)}`);
   }
 
-  // The v3 entry heading is rendered by ClaimFlow so it can change per step.
-  const v3 = isV3AuthEnabled();
-  const signedInAs = v3 ? await getViewerDisplayName(session.userId) : undefined;
+  // ClaimFlow renders the heading, so it can change per step.
+  const signedInAs = await getViewerDisplayName(session.userId);
 
   return (
-    <AuthLayout classic="bare" {...(signedInAs ? { signedInAs } : {})}>
-      {!v3 && (
-        <>
-          <h1 className="text-xl font-semibold">Claim an AI agent</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Enter the code your agent gave you. Claiming an agent links it to your account, and you pay for its AI usage.
-          </p>
-        </>
-      )}
+    <AuthLayout {...(signedInAs ? { signedInAs } : {})}>
       <ClaimFlow initialUserCode={userCode} />
     </AuthLayout>
   );

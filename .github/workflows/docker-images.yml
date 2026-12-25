@@ -100,8 +100,6 @@ jobs:
               NEXT_PUBLIC_PUBLISH_EDGE_IPV6=2a09:8280:1::118:198f:0
               NEXT_PUBLIC_PUBLISH_EDGE_CNAME_TARGET=pagespace-proxy.fly.dev
               NEXT_PUBLIC_COOKIE_DOMAIN=.pagespace.ai
-              # Imago-styled sign-in and edge pages (IMX-1.2).
-              NEXT_PUBLIC_IMAGO_V3_AUTH=true
           - service: migrate
             dockerfile: apps/web/Dockerfile.migrate
             context: .

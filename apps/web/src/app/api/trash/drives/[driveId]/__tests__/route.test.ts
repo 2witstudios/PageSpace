@@ -75,6 +75,8 @@ vi.mock('@/lib/drives/drive-avatar-storage', () => ({
   mintDriveAvatarToken: (...args: unknown[]) => mockMintDriveAvatarToken(...args),
   callDriveAvatarStorage: (...args: unknown[]) => mockCallDriveAvatarStorage(...args),
 }));
+// Covered on real Postgres in lib/canvas/__tests__/remove-published-files.integration.test.ts.
+vi.mock('@pagespace/lib/repositories/still-published', () => ({ lockUnpublishedDrives: vi.fn(), DriveStillPublishedError: class extends Error {} }));
 vi.mock('@/lib/drives/drive-trash-sites', () => ({
   purgeDriveSites: (...args: unknown[]) => mockPurgeDriveSites(...args),
   deleteDriveTrashHold: (...args: unknown[]) => mockDeleteDriveTrashHold(...args),

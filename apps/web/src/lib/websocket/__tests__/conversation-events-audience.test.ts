@@ -413,6 +413,7 @@ describe('broadcast emit-site registry (repo-wide source scan)', () => {
       'inbox:${payload.operation}',
       'page',
       'page:${payload.operation}',
+      'page:updated',
       'shell_activity',
       'task',
       'thread_reply_count_updated',

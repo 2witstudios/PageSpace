@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react"
+import { toast } from "sonner"
 import { ShareDialog } from "./ShareDialog"
+import { fetchWithAuth, patch } from "@/lib/auth/auth-fetch"
+import { EMPTY_PUBLISH_STATUS, usePublishStatusStore } from "@/stores/usePublishStatusStore"
 
 const orgState = vi.hoisted(() => ({ lapsed: false }))
 vi.mock("@/hooks/useOrgLapsed", () => ({
@@ -16,11 +19,11 @@ vi.mock("@/hooks/usePage", () => ({
   usePageStore: (selector: (state: { pageId: string }) => unknown) => selector({ pageId: "plan" }),
 }))
 
-vi.mock("@/hooks/usePageTree", () => ({
-  usePageTree: () => ({
-    tree: [{ id: "plan", title: "Q4 Launch Plan", type: "DOCUMENT", isPrivate: false, children: [] }],
-  }),
-}))
+vi.mock("@/hooks/usePageTree", () => {
+  // One tree for every render, as the real hook keeps it.
+  const tree = [{ id: "plan", title: "Q4 Launch Plan", type: "DOCUMENT", isPrivate: false, children: [] }]
+  return { usePageTree: () => ({ tree }) }
+})
 
 vi.mock("@/imago/retained-adapters/navigation", () => ({
   useParams: () => ({ driveId: "studio" }),
@@ -71,6 +74,40 @@ vi.mock("@/lib/auth/auth-fetch", () => ({
   patch: vi.fn(),
 }))
 
+describe("ShareDialog, a published page made private", () => {
+  afterEach(cleanup)
+
+  it("says under the switch that it is still published, with Unpublish", async () => {
+    vi.mocked(patch).mockResolvedValue({})
+    usePublishStatusStore.getState().setStatus("plan", { ...EMPTY_PUBLISH_STATUS, published: true, canEdit: true, available: true, url: "https://x.test" })
+    const fetchStatus = vi.fn(async () => undefined)
+    usePublishStatusStore.setState({ fetchStatus })
+    render(<ShareDialog pageId="plan" />)
+    fireEvent.click(screen.getByRole("button", { name: /Share/ }))
+    const toggle = await screen.findByRole("switch", { name: "Toggle page privacy" })
+    expect(screen.queryByText(/still published/)).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(await screen.findByText(/This page is still published/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Unpublish" }))
+    await waitFor(() => expect(screen.queryByText(/still published/)).toBeNull())
+    expect(fetchWithAuth).toHaveBeenCalledWith("/api/pages/plan/publish", { method: "DELETE" })
+  })
+})
+
+describe("ShareDialog, a published page closing to the person who made it private", () => {
+  afterEach(cleanup)
+
+  it("tells them it is still published, and who can unpublish it", async () => {
+    vi.mocked(patch).mockResolvedValue({ stillPublished: [{ pageId: "plan", title: "Q4 Launch Plan", canUnpublish: false }] })
+    const warning = vi.spyOn(toast, "warning")
+    render(<ShareDialog pageId="plan" />)
+    fireEvent.click(screen.getByRole("button", { name: /Share/ }))
+    fireEvent.click(await screen.findByRole("switch", { name: "Toggle page privacy" }))
+    await waitFor(() => expect(warning).toHaveBeenCalledWith("“Q4 Launch Plan” is private, but still published.", expect.anything()))
+  })
+})
+
 describe("ShareDialog (re-skinned share dialog)", () => {
   afterEach(() => {
     cleanup()
@@ -88,6 +125,14 @@ describe("ShareDialog (re-skinned share dialog)", () => {
     expect(screen.getByRole("button", { name: "Copy page id" })).toBeTruthy()
     expect(screen.getByText("Private page")).toBeTruthy()
     expect(screen.getByRole("switch", { name: "Toggle page privacy" })).toBeTruthy()
+  })
+
+  it("asks for the roles of the drive it is given, not the address's", async () => {
+    vi.mocked(fetchWithAuth).mockClear()
+    render(<ShareDialog pageId="plan" driveId="lab" />)
+    fireEvent.click(screen.getByRole("button", { name: /Share/ }))
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith("/api/drives/lab/roles"))
+    expect(fetchWithAuth).not.toHaveBeenCalledWith("/api/drives/studio/roles")
   })
 
   it("offers Share and Permissions tabs, and switches to the Permissions list", async () => {

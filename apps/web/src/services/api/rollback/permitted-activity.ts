@@ -7,6 +7,7 @@
 import type { RollbackContext } from '@pagespace/lib/permissions/rollback-permissions';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { getActivityById } from './activity-repo';
+import { checkRollbackAccess } from './rollback-access';
 import type { RollbackDeps } from './deps';
 import type { ActivityLogForRollback } from './types';
 
@@ -22,7 +23,7 @@ export async function getPermittedActivity(
     return null;
   }
 
-  const permission = await deps.canUserRollback(actor, activity, context);
+  const permission = await checkRollbackAccess(actor, activity, context, { audit: false }, deps.canUserRollback);
   deps.logger.debug('[Rollback:Access] Permission check result', {
     activityId,
     context,
