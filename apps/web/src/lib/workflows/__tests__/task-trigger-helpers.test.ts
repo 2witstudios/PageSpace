@@ -562,6 +562,7 @@ describe('task-trigger-helpers', () => {
       database: db as typeof db,
       driveId: 'drive-1',
       canViewPage: async () => true,
+      isAgentClosed: async () => false,
       userId: 'user-1',
       taskId: 'task-1',
       taskMetadata: null,

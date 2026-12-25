@@ -50,6 +50,7 @@ vi.mock('@/lib/repositories/conversation-repository', () => ({
       userId: 'user-1',
       isActive: true,
       title: null,
+      type: 'page',
       contextId: null,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -371,7 +372,7 @@ describe('POST /api/v1/chat/completions', () => {
   test('SPEND-7 (partial) an API client thread is a session in its own drive: it spends there with its stored source, and drive_context cannot move it', async () => {
     const { conversationRepository } = await import('@/lib/repositories/conversation-repository');
     vi.mocked(conversationRepository.getConversation).mockResolvedValueOnce({
-      id: 'conv-abc', userId: 'user-1', isActive: true, type: 'client', contextId: 'drive-a', title: null, createdAt: new Date(), updatedAt: new Date(),
+      id: 'conv-abc', userId: 'user-1', isActive: true, type: 'client', agentPageId: null, contextId: 'drive-a', title: null, createdAt: new Date(), updatedAt: new Date(),
     } as never);
     const { isPrincipalDriveMember } = await import('@/lib/auth');
     vi.mocked(isPrincipalDriveMember).mockImplementation(async (_auth, driveId: string) => driveId === 'drive-a' || driveId === 'drive-b');
@@ -383,7 +384,7 @@ describe('POST /api/v1/chat/completions', () => {
   test('SPEND-7 (partial) a client thread opened in a drive the caller cannot use is refused 403 at use — its drive is never taken on trust (D-OW-64)', async () => {
     const { conversationRepository } = await import('@/lib/repositories/conversation-repository');
     vi.mocked(conversationRepository.getConversation).mockResolvedValueOnce({
-      id: 'conv-abc', userId: 'user-1', isActive: true, type: 'client', contextId: 'drive-not-mine', title: null, createdAt: new Date(), updatedAt: new Date(),
+      id: 'conv-abc', userId: 'user-1', isActive: true, type: 'client', agentPageId: null, contextId: 'drive-not-mine', title: null, createdAt: new Date(), updatedAt: new Date(),
     } as never);
     vi.mocked(canConsumeAI).mockClear();
     const response = await POST(makeRequest({ ...validBody, conversation_id: 'conv-abc' }));

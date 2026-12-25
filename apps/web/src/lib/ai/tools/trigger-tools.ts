@@ -24,7 +24,7 @@ import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { broadcastTaskEvent } from '@/lib/websocket';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorManageDrive, driveDeniedByAppToken, canActorEditPage, canActorViewPage, toolActor } from './actor-permissions';
+import { canActorManageDrive, driveDeniedByAppToken, canActorEditPage, canActorViewPage, isChatPageClosed, toolActor } from './actor-permissions';
 import { parseDateTime, normalizeTimezone } from '../core/timestamp-utils';
 import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-triggers';
 
@@ -128,6 +128,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
             timezone: event.timezone ?? 'UTC',
             agentTrigger,
             canViewPage: (id) => canActorViewPage(ctx, id),
+            isAgentClosed: (id) => isChatPageClosed(ctx, id),
             recurrenceRule: event.recurrenceRule,
             recurrenceExceptions: event.recurrenceExceptions ?? [],
           }));
@@ -165,7 +166,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
       const endAt = new Date(parsedAt.getTime() + 60 * 60 * 1000);
 
       try {
-        await validateCalendarAgentTrigger(db, { driveId, agentTrigger, canViewPage: (id) => canActorViewPage(ctx, id) });
+        await validateCalendarAgentTrigger(db, { driveId, agentTrigger, canViewPage: (id) => canActorViewPage(ctx, id), isAgentClosed: (id) => isChatPageClosed(ctx, id) });
       } catch (err) {
         return triggerRefusal(err);
       }
@@ -324,6 +325,7 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
           taskMetadata: task.metadata as Record<string, unknown> | null,
           agentTrigger: { agentPageId, prompt, instructionPageId: instructionPageId ?? undefined, contextPageIds: contextPageIds ?? [], triggerType },
           canViewPage: (id) => canActorViewPage(ctx, id),
+          isAgentClosed: (id) => isChatPageClosed(ctx, id),
           dueDate: task.dueDate,
           timezone: ctx.timezone ?? 'UTC',
         }));

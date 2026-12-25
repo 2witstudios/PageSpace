@@ -13,6 +13,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, checkMCPCreateScope, isPrincipalDriveMember, getPrincipalDriveIds, canPrincipalViewPage, isScopedMCPAuth } from '@/lib/auth';
+import { isChatPageClosedTo } from '@/lib/auth/chat-page-scope';
 import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { hideEventLinks } from '@/lib/calendar/hide-event-links';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
@@ -611,6 +612,7 @@ export async function POST(request: Request) {
           driveId: data.driveId,
           agentTrigger: data.agentTrigger,
           canViewPage: (id) => canPrincipalViewPage(auth, id),
+          isAgentClosed: (id) => isChatPageClosedTo(auth, id),
         });
         agentPageId = validated.agentPageId;
       } catch (err) {

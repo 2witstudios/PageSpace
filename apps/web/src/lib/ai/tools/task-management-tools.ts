@@ -7,7 +7,7 @@ import { taskLists, taskItems, taskStatusConfigs } from '@pagespace/db/schema/ta
 import { seedInheritedTaskStatusConfigs } from '@/services/api/task-sync-service';
 import type { ToolExecutionContext } from '../core/types';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { canActorViewPage, viewableByActor } from './actor-permissions';
+import { canActorViewPage, isChatPageClosed, viewableByActor } from './actor-permissions';
 import { canActorEditPage } from './actor-permissions';
 import { PageType } from '@pagespace/lib/utils/enums';
 import {
@@ -259,6 +259,7 @@ Agent Triggers:
                 taskMetadata: updatedTask.metadata as Record<string, unknown> | null,
                 agentTrigger,
                 canViewPage: (id) => canActorViewPage(context as ToolExecutionContext, id),
+                isAgentClosed: (id) => isChatPageClosed(context as ToolExecutionContext, id),
                 dueDate: updatedTask.dueDate,
                 timezone: taskTimezone,
               }));

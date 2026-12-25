@@ -43,6 +43,7 @@ import { validateInferenceRequest } from '@/lib/ai/openai-api/validate-inference
 import { adaptToOpenAIChunk } from '@/lib/ai/openai-api/adapt-to-openai-chunk';
 import { buildToolSummaryEvent } from '@/lib/ai/openai-api/build-tool-summary-event';
 import { validateConversationAccess } from '@/lib/ai/openai-api/v1-conversations';
+import { authorizePageConversation, type PageConversationFacts } from '@/lib/ai/core/authorize-page-conversation';
 import { extractToolCallsFromSteps } from '@/lib/ai/openai-api/extract-tool-calls-from-steps';
 import { resolveHoldDisposition } from '@/lib/ai/openai-api/resolve-hold-disposition';
 import { describeErrorCause } from '@/lib/ai/openai-api/describe-error-cause';
@@ -70,6 +71,17 @@ const AUTH_OPTIONS = { allow: ['mcp'] as const, requireCSRF: false };
 
 // Runtime-toggled tools that must stay directly callable even in search mode.
 const ALWAYS_UPFRONT_TOOLS = new Set(['web_search']);
+
+/**
+ * Whether the caller's own conversation is not one of this agent page's. A client thread no agent has
+ * claimed yet belongs to none: the first call it is used in claims it.
+ */
+function belongsElsewhere(conversation: PageConversationFacts, userId: string, pageId: string): boolean {
+  if (conversation.type === 'client' && conversation.agentPageId === null) return false;
+  return !authorizePageConversation(conversation, { userId, pageId }).allowed;
+}
+
+const conversationNotFound = () => NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
 
 export async function POST(request: Request): Promise<Response> {
   // 1. Authenticate — MCP tokens only; no session, no CSRF, no browser session ID
@@ -175,7 +187,10 @@ export async function POST(request: Request): Promise<Response> {
 
   // 5c. Conversation ownership check — if a conversation_id is provided the caller
   // must own the conversations row. This prevents one user from appending messages
-  // into another user's thread.
+  // into another user's thread. In both modes it must also be a conversation of THIS
+  // agent page: the scope and permission checks above answered for `pageId` alone, so
+  // a conversation of another page (or an account-wide one, which has no page) is
+  // refused before anything is stamped or saved.
   //
   // client_manages_history callers (e.g. pi) manage their own context window and may
   // supply a brand-new conversation_id. When the row doesn't exist yet we auto-create it
@@ -190,17 +205,16 @@ export async function POST(request: Request): Promise<Response> {
     if (clientManagesHistory) {
       if (conv) {
         // Row exists — apply the same isActive + ownership checks as the normal path.
-        if (!conv.isActive || conv.userId !== authResult.userId) {
-          return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-        }
+        if (!conv.isActive || conv.userId !== authResult.userId) return conversationNotFound();
+        if (belongsElsewhere(conv, authResult.userId, pageId)) return conversationNotFound();
         isConversationShared = conv.isShared === true;
       } else {
         // First use: create the row then re-read to verify ownership, guarding against
         // the unlikely TOCTOU case where two requests race on the same new UUID.
         await conversationRepository.createConversation(incomingConversationId, authResult.userId, pageId);
         const owned = await conversationRepository.getConversation(incomingConversationId);
-        if (!owned || !owned.isActive || owned.userId !== authResult.userId) {
-          return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+        if (!owned || !owned.isActive || owned.userId !== authResult.userId || belongsElsewhere(owned, authResult.userId, pageId)) {
+          return conversationNotFound();
         }
         // newly created rows are always isShared: false — isConversationShared stays false
       }
@@ -209,6 +223,7 @@ export async function POST(request: Request): Promise<Response> {
       if (!convAccess.ok) {
         return NextResponse.json({ error: convAccess.message }, { status: convAccess.status });
       }
+      if (conv && belongsElsewhere(conv, authResult.userId, pageId)) return conversationNotFound();
       isConversationShared = conv?.isShared === true;
       // A `type='client'` thread (the shape `POST /api/v1/conversations`
       // mints) is created before anyone knows which agent it will talk to —
@@ -220,7 +235,12 @@ export async function POST(request: Request): Promise<Response> {
       // later request naming a different agent matches no row rather than
       // re-anchoring a thread whose permissions already follow the first page.
       if (conv?.type === 'client') {
-        await conversationRepository.stampClientConversationPage(incomingConversationId, pageId);
+        const stamp = await conversationRepository.stampClientConversationPage(incomingConversationId, pageId);
+        if (stamp === 'noop' && conv.agentPageId === null) {
+          // Another request claimed the thread after it was read: only the page it went to may go on.
+          const claimed = await conversationRepository.getConversation(incomingConversationId);
+          if (claimed?.agentPageId !== pageId) return conversationNotFound();
+        }
         clientThreadDriveId = conv.contextId;
       }
     }

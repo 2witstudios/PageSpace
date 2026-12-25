@@ -6,6 +6,7 @@ import { calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, canPrincipalViewPage, isPrincipalDriveOwnerOrAdmin, getPrincipalDriveIds, isScopedMCPAuth, type AuthResult } from '@/lib/auth';
+import { isChatPageClosedTo } from '@/lib/auth/chat-page-scope';
 import { isUserMemberOfAnyEventDrive, getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
 import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { hideEventLinks } from '@/lib/calendar/hide-event-links';
@@ -300,6 +301,7 @@ export async function PATCH(
           driveId: event.driveId,
           agentTrigger: data.agentTrigger,
           canViewPage: (id) => canPrincipalViewPage(auth, id),
+          isAgentClosed: (id) => isChatPageClosedTo(auth, id),
           calendarEventId: eventId,
         });
       } catch (err) {

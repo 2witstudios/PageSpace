@@ -34,10 +34,12 @@ export function isLimitedToDrives(auth: AuthResult): boolean {
   return isManageKeysOnly(auth) || isScopedOAuthAuth(auth) || isDriveScopedPrincipal(auth);
 }
 
-export function accountLevelRefusal(): NextResponse {
+export function accountLevelRefusal(
+  error = 'This credential is limited to specific drives and cannot read account-wide conversations. Use a key with access to all drives.',
+): NextResponse {
   return NextResponse.json(
     {
-      error: 'This credential is limited to specific drives and cannot read account-wide conversations. Use a key with access to all drives.',
+      error,
       code: 'token_scope_refused',
     },
     { status: 403 },

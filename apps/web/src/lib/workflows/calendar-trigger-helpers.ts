@@ -7,7 +7,7 @@ import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { expandOccurrences, type RecurrenceRule } from './recurrence-utils';
 import { editTakesOver, lockWorkflowForEdit } from './run-definition';
 import { DEFAULT_TRIGGER_PROMPT } from './core/run-definition';
-import { validateAgentTrigger, type AgentTriggerPayload, type CanViewPage } from './agent-trigger-shared';
+import { validateAgentTrigger, type AgentTriggerPayload, type CanViewPage, type IsAgentClosed } from './agent-trigger-shared';
 
 const TRIGGER_HORIZON_DAYS = 180;
 
@@ -107,6 +107,7 @@ export interface ValidateCalendarAgentTriggerParams {
   driveId: string;
   agentTrigger: CalendarAgentTriggerInput;
   canViewPage: CanViewPage;
+  isAgentClosed: IsAgentClosed;
   /** The event whose trigger is being edited, if it exists: the pages already on its trigger are not checked again. */
   calendarEventId?: string;
 }
@@ -132,6 +133,7 @@ export async function validateCalendarAgentTrigger(
     driveId: params.driveId,
     agentTrigger: params.agentTrigger,
     canViewPage: params.canViewPage,
+    isAgentClosed: params.isAgentClosed,
     kept,
     entityLabel: 'event',
   });
@@ -423,12 +425,13 @@ export async function upsertCalendarTriggerWorkflowInTx(
  */
 export async function upsertCalendarTriggerWorkflow(
   database: typeof DbType,
-  params: UpsertCalendarTriggerWorkflowParams & { canViewPage: CanViewPage },
+  params: UpsertCalendarTriggerWorkflowParams & { canViewPage: CanViewPage; isAgentClosed: IsAgentClosed },
 ): Promise<CalendarTriggerWorkflowResult> {
   await validateCalendarAgentTrigger(database, {
     driveId: params.driveId,
     agentTrigger: params.agentTrigger,
     canViewPage: params.canViewPage,
+    isAgentClosed: params.isAgentClosed,
     calendarEventId: params.calendarEventId,
   });
 

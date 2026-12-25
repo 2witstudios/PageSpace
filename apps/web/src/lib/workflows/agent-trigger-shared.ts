@@ -39,6 +39,11 @@ export type AgentTriggerPayload = z.infer<typeof agentTriggerBaseSchema>;
 
 export type CanViewPage = (pageId: string) => Promise<boolean>;
 
+/** Whether an agent's chats are closed to whoever is saving (`imago-chat-access.ts`): then they can't set it to run either. */
+export type IsAgentClosed = (agentPageId: string) => Promise<boolean>;
+
+export const AGENT_NEEDS_WHOLE_ACCOUNT = 'This agent works with your whole account. Use a key with access to all drives to set it to run.';
+
 export interface KeptPages {
   instructionPageId: string | null;
   contextPageIds: string[] | null;
@@ -49,6 +54,7 @@ export interface ValidateAgentTriggerParams {
   agentTrigger: AgentTriggerPayload;
   /** Whether whoever is saving can view a page, by their own credential. A page they can't view is refused as not found. */
   canViewPage: CanViewPage;
+  isAgentClosed: IsAgentClosed;
   /** The pages already saved on the trigger being edited. They are left to the run, which leaves out any its person can't view. */
   kept?: KeptPages | null;
   /**
@@ -83,7 +89,8 @@ export async function contextPagesUsable(
  * Pre-write validation shared by task, calendar, and cron trigger creation:
  *  - at least a prompt or an instruction page is provided,
  *  - the context list is within MAX_CONTEXT_PAGES,
- *  - the agent is an AI_CHAT page in the same drive, not trashed, and one the person saving can view,
+ *  - the agent is an AI_CHAT page in the same drive, not trashed, and one the person saving can view
+ *    and whose chats their credential opens,
  *  - the instruction and context pages all live in the same drive, aren't trashed,
  *    and are pages the person saving can view (pages already on the trigger being edited are not checked again).
  *
@@ -94,7 +101,7 @@ export async function validateAgentTrigger(
   database: typeof DbType,
   params: ValidateAgentTriggerParams,
 ): Promise<{ agentPageId: string }> {
-  const { driveId, agentTrigger, canViewPage, kept, entityLabel } = params;
+  const { driveId, agentTrigger, canViewPage, isAgentClosed, kept, entityLabel } = params;
   const promptText = agentTrigger.prompt?.trim() ?? '';
 
   if (!promptText && !agentTrigger.instructionPageId) {
@@ -112,6 +119,7 @@ export async function validateAgentTrigger(
   });
   if (!agent || !(await canViewPage(agent.id))) throw new AgentTriggerInputError('Agent page not found or not an AI agent');
   if (agent.driveId !== driveId) throw new AgentTriggerInputError(`Agent must be in the same drive as the ${entityLabel}`);
+  if (await isAgentClosed(agent.id)) throw new AgentTriggerInputError(AGENT_NEEDS_WHOLE_ACCOUNT);
 
   if (agentTrigger.instructionPageId && agentTrigger.instructionPageId !== kept?.instructionPageId) {
     const instrPage = await database.query.pages.findFirst({

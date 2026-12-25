@@ -181,6 +181,50 @@ describe('routes, with a credential for the whole account', () => {
   });
 });
 
+describe('a completion that names a conversation of another page', () => {
+  const ask = (conversationId: string, history: boolean, key = driveKey) =>
+    completions.POST(request('/x', bearer(key), 'POST', {
+      model: `ps-agent://${plain.pageId}`, messages: [{ role: 'user', content: 'x' }], conversation_id: conversationId, client_manages_history: history,
+    }));
+  const stored = () => db.select({ id: messages.id }).from(messages).where(eq(messages.userId, userId));
+
+  describe.each([['the server keeps the history', false], ['the client keeps the history', true]])('%s', (_name, history) => {
+    it('should refuse, and save and stamp nothing', async () => {
+      const accountWide = createId();
+      const otherAgent = await factories.createPage(homeId, { title: 'Other', type: 'AI_CHAT' });
+      const elsewhere = createId();
+      await db.insert(conversations).values([
+        { id: accountWide, userId, type: 'global' },
+        { id: elsewhere, userId, type: 'page', contextId: otherAgent.id },
+      ]);
+      const before = await stored();
+
+      for (const id of [imago.conversationId, imago.clientThreadId, accountWide, elsewhere]) {
+        for (const key of [driveKey, accountKey]) {
+          const response = await ask(id, history, key);
+          expect(response.status, await response.clone().text()).toBe(404);
+        }
+      }
+
+      expect(await stored()).toHaveLength(before.length);
+      const [row] = await db.select().from(conversations).where(eq(conversations.id, accountWide));
+      expect(row.agentPageId).toBeNull();
+    });
+
+    it('should go on with the page\'s own conversation, and with a client thread no agent has yet', async () => {
+      const unclaimed = createId();
+      await db.insert(conversations).values({ id: unclaimed, userId, type: 'client', contextId: homeId });
+
+      for (const id of [plain.conversationId, plain.clientThreadId, unclaimed]) {
+        expect((await ask(id, history)).status).not.toBe(404);
+      }
+      const [row] = await db.select().from(conversations).where(eq(conversations.id, unclaimed));
+      expect(row.agentPageId).toBe(history ? null : plain.pageId);
+      await db.delete(conversations).where(eq(conversations.id, unclaimed));
+    });
+  });
+});
+
 describe('lists that span pages', () => {
   const threadIds = async (key: string) => {
     const response = await v1List.GET(request('/api/v1/conversations', bearer(key)));
@@ -286,5 +330,32 @@ describe('tools', () => {
     expect(await run(tools.spawn_session, { name: 'w', prompt: 'x', agent: imago.pageId }, true))
       .toMatchObject({ success: false, reason: 'agent_not_found' });
     expect(createWorkerSession).not.toHaveBeenCalled();
+  });
+
+  it('pane tools: should neither name nor close an Imago chat for the limited run', async () => {
+    const pane = (chats: Chats, nodeId: string) => ({
+      nodeId, nodeType: 'pane' as const, parentId: 'root', position: 0, axis: null, kind: 'chat' as const, targetId: chats.conversationId, name: chats.text, fraction: null,
+    });
+    const applyLayoutCommand = vi.fn(async () => ({ ok: true as const, changed: true }));
+    const tools = createSessionTools({
+      findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
+      checkWorkspaceAccess: async () => ({ allowed: true }),
+      readPaneGrid: async () => ({ nodes: [pane(imago, 'pane-imago'), pane(plain, 'pane-plain')] }),
+      applyLayoutCommand,
+    } as Partial<SessionToolsDeps> as SessionToolsDeps);
+    const inGrid = (tool: unknown, input: unknown, limited: boolean) =>
+      (tool as { execute: (input: unknown, options: unknown) => Promise<Record<string, unknown>> }).execute(input, {
+        toolCallId: '1', messages: [],
+        experimental_context: { ...context(limited), presentationHost: { grid: { workspaceId: 'ws', nodeId: 'pane-plain' } } },
+      });
+
+    const listing = await inGrid(tools.list_panes, {}, true);
+    expect(listing).toMatchObject({ success: true, nodes: [{ nodeId: 'pane-imago', targetId: null, name: '' }, { targetId: plain.conversationId, name: plain.text }] });
+    expect(JSON.stringify(await inGrid(tools.list_panes, {}, false))).toContain(imago.conversationId);
+
+    expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, true)).toMatchObject({ success: false, reason: 'unknown_node' });
+    expect(applyLayoutCommand).not.toHaveBeenCalled();
+    expect(await inGrid(tools.close_pane, { nodeId: 'pane-plain' }, true)).toMatchObject({ success: true });
+    expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, false)).toMatchObject({ success: true });
   });
 });

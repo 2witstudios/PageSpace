@@ -22,7 +22,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorViewPage, driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
+import { canActorViewPage, isChatPageClosed, driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
 import { normalizeTimezone, formatDateInTimezone, parseDateTime } from '../core/timestamp-utils';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { OrgLapsedError, checkCalendarVisibilityMayLoosen, checkDriveMayLoosen } from '@pagespace/lib/permissions/org-lapse-guard';
@@ -547,6 +547,7 @@ export const calendarWriteTools = {
               driveId: event.driveId,
               agentTrigger,
               canViewPage: (id) => canActorViewPage(ctx as ToolExecutionContext, id),
+              isAgentClosed: (id) => isChatPageClosed(ctx as ToolExecutionContext, id),
               calendarEventId: eventId,
             });
           } catch (err) {

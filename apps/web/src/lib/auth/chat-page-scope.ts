@@ -1,5 +1,7 @@
 import type { NextResponse } from 'next/server';
 import { imagoChatsClosedTo } from '@/lib/ai/core/imago-chat-access';
+import { AGENT_NEEDS_WHOLE_ACCOUNT } from '@/lib/workflows/agent-trigger-shared';
+import { runsAgentClosedTo, type WorkflowAgents } from '@/lib/workflows/workflow-agents';
 import { checkMCPPageScope, type AuthResult } from './index';
 import { accountLevelRefusal, isLimitedToDrives } from './account-level-read';
 
@@ -18,5 +20,15 @@ export async function checkChatPageScope(auth: AuthResult, pageId: string): Prom
 
 /** The second half alone, for a chat that was reached by its own id and not through its page. */
 export async function refuseImagoChat(auth: AuthResult, pageId: string | null): Promise<NextResponse | null> {
-  return (await imagoChatsClosedTo(isLimitedToDrives(auth), pageId)) ? accountLevelRefusal() : null;
+  return (await isChatPageClosedTo(auth, pageId)) ? accountLevelRefusal() : null;
+}
+
+/** The same question for a caller that words its own refusal. */
+export function isChatPageClosedTo(auth: AuthResult, pageId: string | null): Promise<boolean> {
+  return imagoChatsClosedTo(isLimitedToDrives(auth), pageId);
+}
+
+/** Refuse to save or change workflows that run a built-in Imago page, under the same rule. */
+export async function refuseImagoWorkflows(auth: AuthResult, workflows: readonly WorkflowAgents[]): Promise<NextResponse | null> {
+  return (await runsAgentClosedTo(isLimitedToDrives(auth), workflows)) ? accountLevelRefusal(AGENT_NEEDS_WHOLE_ACCOUNT) : null;
 }

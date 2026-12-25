@@ -41,6 +41,7 @@ vi.mock('@/lib/repositories/conversation-repository', () => ({
       userId: 'user-1',
       isActive: true,
       title: null,
+      type: 'page',
       contextId: null,
       createdAt: new Date(),
       updatedAt: new Date(),

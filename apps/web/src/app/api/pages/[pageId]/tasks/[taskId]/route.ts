@@ -4,6 +4,7 @@ import { eq, and } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { taskItems, taskLists, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope } from '@/lib/auth';
+import { isChatPageClosedTo } from '@/lib/auth/chat-page-scope';
 import { canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
@@ -335,6 +336,7 @@ export async function PATCH(
           taskMetadata: task.metadata as Record<string, unknown> | null,
           agentTrigger: normalizedAgentTrigger,
           canViewPage: (id) => canPrincipalViewPage(auth, id),
+          isAgentClosed: (id) => isChatPageClosedTo(auth, id),
           dueDate: task.dueDate,
           timezone: resolvedTimezone,
         });

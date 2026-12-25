@@ -7,7 +7,7 @@ import { executeWorkflow, type WorkflowExecutionInput } from './workflow-executo
 import { creditAdmission } from './workflow-credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
-import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload, type CanViewPage } from './agent-trigger-shared';
+import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload, type CanViewPage, type IsAgentClosed } from './agent-trigger-shared';
 import { editTakesOver, lockWorkflowForEdit } from './run-definition';
 import { DEFAULT_TRIGGER_PROMPT } from './core/run-definition';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
@@ -24,6 +24,7 @@ export interface CreateTaskTriggerWorkflowParams {
   taskMetadata: Record<string, unknown> | null;
   agentTrigger: AgentTriggerInput;
   canViewPage: CanViewPage;
+  isAgentClosed: IsAgentClosed;
   dueDate: Date | null;
   timezone: string;
 }
@@ -94,7 +95,7 @@ export function claimedTrigger(trigger: { id: string; lastFiredAt: Date | null }
  * An edit that changes what the run does also makes `userId` the person it runs as (run-definition.ts).
  */
 export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflowParams): Promise<TaskTriggerWorkflowResult> {
-  const { database, driveId, userId, taskId, taskMetadata, agentTrigger, canViewPage, dueDate, timezone } = params;
+  const { database, driveId, userId, taskId, taskMetadata, agentTrigger, canViewPage, isAgentClosed, dueDate, timezone } = params;
   const triggerType = agentTrigger.triggerType;
 
   if (triggerType === 'due_date' && !dueDate) {
@@ -110,6 +111,7 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
     driveId,
     agentTrigger,
     canViewPage,
+    isAgentClosed,
     kept,
     entityLabel: 'task list',
   });

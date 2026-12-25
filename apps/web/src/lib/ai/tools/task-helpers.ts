@@ -7,7 +7,7 @@ import type { ToolExecutionContext } from '../core/types';
 import { unpublishTrashed } from '@/lib/canvas/find-still-published';
 import { trashedSiteForAgent } from '@/lib/canvas/still-published';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { canActorEditPage, canActorViewPage, viewableByActor } from './actor-permissions';
+import { canActorEditPage, canActorViewPage, isChatPageClosed, viewableByActor } from './actor-permissions';
 import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
 import { resolveVisibleSlot } from '@/lib/tasks/visible-slot';
 import {
@@ -593,6 +593,7 @@ export async function createTask(
         taskMetadata: newTask.metadata as Record<string, unknown> | null,
         agentTrigger,
         canViewPage: (id) => canActorViewPage(context, id),
+        isAgentClosed: (id) => isChatPageClosed(context, id),
         dueDate: parsedDueDate,
         timezone: taskTimezone,
       });

@@ -88,7 +88,7 @@ import { environmentIdSchema } from '@pagespace/lib/services/sandbox/environment
 import { nameEnvironmentOnResult, type SandboxEnvironmentTarget, type SandboxResultEnvironment } from '@pagespace/lib/services/sandbox/tool-runners';
 import type { ToolExecutionContext } from '../core/types';
 import { isChatPageClosed, isMcpScoped, nullableDriveDeniedForActor } from './actor-permissions';
-import { closedImagoPagesAmong } from '../core/imago-chat-access';
+import { closedImagoChatsAmong, closedImagoPagesAmong } from '../core/imago-chat-access';
 import type { AgentToolSurface } from '../core/agent-tool-surface';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { toolActor } from './actor-permissions';
@@ -1020,6 +1020,21 @@ async function withoutClosedWorkers<L extends { workers: Array<{ agent: { agentI
   }));
 }
 
+function layoutRefusal(reason: string): Record<string, unknown> {
+  return {
+    success: false,
+    error: `Could not rearrange the layout (${reason}). Call list_panes to re-read it and try again.`,
+    reason,
+  };
+}
+
+/** The panes that show a chat closed to this credential: `list_panes` names what they show no more than `list_sessions` does. */
+async function closedPanes(context: ToolExecutionContext | undefined, nodes: PaneGridNodeEntry[]): Promise<ReadonlySet<string>> {
+  const chats = nodes.filter((node) => node.kind === 'chat' && node.targetId !== null);
+  const closed = await closedImagoChatsAmong(context !== undefined && isMcpScoped(context), chats.map((node) => node.targetId as string));
+  return new Set(chats.filter((node) => closed.has(node.targetId as string)).map((node) => node.nodeId));
+}
+
 /**
  * The drive ceiling the CALLING credential is already under, to be carried
  * across the dispatch hop.
@@ -1431,6 +1446,11 @@ export function createSessionTools(deps: SessionToolsDeps): {
     const opened = await openOwnGrid(context);
     if (!opened.ok) return opened.error;
     if (!deps.applyLayoutCommand) return NO_GRID;
+    if (command.type === 'close' && context && isMcpScoped(context)) {
+      const layout = await deps.readPaneGrid?.(opened.workspaceId, opened.viewer, opened.source);
+      if (!layout) return NO_GRID;
+      if ((await closedPanes(context, layout.nodes)).has(command.nodeId)) return layoutRefusal('unknown_node');
+    }
 
     const result = await deps.applyLayoutCommand({
       workspaceId: opened.workspaceId,
@@ -1440,13 +1460,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
       command,
       source: opened.source,
     });
-    if (!result.ok) {
-      return {
-        success: false,
-        error: `Could not rearrange the layout (${result.reason}). Call list_panes to re-read it and try again.`,
-        reason: result.reason,
-      };
-    }
+    if (!result.ok) return layoutRefusal(result.reason);
     return {
       success: true,
       changed: result.changed,
@@ -2366,7 +2380,12 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // is reading, so the model sees exactly what this user's own GET would.
         const layout = await deps.readPaneGrid(opened.workspaceId, opened.viewer, opened.source);
         if (!layout) return NO_GRID;
-        return { success: true, workspaceId: opened.workspaceId, nodes: layout.nodes };
+        const closed = await closedPanes(readContext(options), layout.nodes);
+        return {
+          success: true,
+          workspaceId: opened.workspaceId,
+          nodes: layout.nodes.map((node) => (closed.has(node.nodeId) ? { ...node, targetId: null, name: '' } : node)),
+        };
       },
     }),
 
