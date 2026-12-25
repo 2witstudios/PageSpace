@@ -285,7 +285,7 @@ describe('fieldClassesIn()', () => {
   });
 
   test('a field that takes its classes from another file', () => {
-    const code = `import { fieldClass } from './styles'; export const F = () => <input className={fieldClass} />;`;
+    const code = `import { fieldClass } from 'some-package'; export const F = () => <input className={fieldClass} />;`;
     assert({
       given: 'an imported class name',
       should: 'refuse, so the field is not left out unnoticed',
