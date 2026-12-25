@@ -1415,7 +1415,6 @@ body.keyboard-open {
 @source "../../components/dialogs/MovePageDialog.tsx";
 @source "../../components/dialogs/RenameDialog.tsx";
 @source "../../components/dialogs/TrashSiteNote.tsx";
-@source "../../components/dialogs/useMoveCheck.ts";
 @source "../../components/drives/DriveMark.tsx";
 @source "../../components/drives/OrgDriveCard.tsx";
 @source "../../components/editors/LinkButton.tsx";
@@ -1876,7 +1875,6 @@ body.keyboard-open {
 @source "../../hooks/voice/useAudioLevel.ts";
 @source "../../hooks/voice/useVoiceBinding.ts";
 @source "../../lib/account/post-deletion-destination.ts";
-@source "../../lib/agent-workspaces/workspace-label.ts";
 @source "../../lib/agents/agent-selection.ts";
 @source "../../lib/agents/build-session-chat-request.ts";
 @source "../../lib/agents/builtin-agent-pointers.ts";
@@ -2088,7 +2086,6 @@ body.keyboard-open {
 @source "../../lib/orgs/pending-setup.ts";
 @source "../../lib/orgs/run-org-setup.ts";
 @source "../../lib/orgs/sign-in-policy-ui.ts";
-@source "../../lib/pages/moved-agents-note.ts";
 @source "../../lib/pointer-capability.ts";
 @source "../../lib/realtime/conversation-apply.ts";
 @source "../../lib/realtime/conversation-rev-sync.ts";
