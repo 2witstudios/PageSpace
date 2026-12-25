@@ -4,12 +4,12 @@ import { calendarEventDrives } from '@pagespace/db/schema/calendar';
 import { canUserViewPage, getBatchPagePermissions } from '@pagespace/lib/permissions/permissions';
 import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorViewPage, drivesOfActingAgent, resolveActingAgentId, toolActor, viewableByActor } from './actor-permissions';
+import { canActorViewPage, drivesOfActingAgent, isConfinedRun, isRunLimitedToDrives, resolveActingAgentId, toolActor, viewableByActor } from './actor-permissions';
 
 /**
  * What the calendar tools let a page agent reach: a drive it belongs to, as far as the person it acts for may. The
  * person's own rules are the tools'; this adds the agent's, and changes nothing for any other caller. Events in no
- * drive are the person's own and stay theirs.
+ * drive are the person's own: a run with the whole account has them, one limited to drives does not.
  */
 
 type EventInDrive = { id: string; driveId: string | null };
@@ -17,12 +17,28 @@ type EventInDrive = { id: string; driveId: string | null };
 export const agentIsInDrive = async (context: ToolExecutionContext, driveId: string): Promise<boolean> =>
   (await drivesOfActingAgent(context, [driveId])).length > 0;
 
+/** Whether this run was started by the event's own trigger. It may read and update that one event wherever it is. */
+export const isOwnRunEvent = (context: ToolExecutionContext, event: { id: string }): boolean =>
+  context.triggeredByEventId === event.id;
+
+/** Whether the event is in no drive and so closed to a run limited to drives, by its key or by its schedule. */
+export const isClosedPersonalEvent = (context: ToolExecutionContext, event: { driveId: string | null }): boolean =>
+  event.driveId === null && isRunLimitedToDrives(context);
+
+/** The same where a drive-limited key keeps its person's events (lists, free/busy, RSVP): only a scheduled or triggered run is refused. */
+export const isPersonalEventClosedToRun = (context: ToolExecutionContext, event: { driveId: string | null }): boolean =>
+  event.driveId === null && isConfinedRun(context);
+
 /** Whether the caller may change an event of this drive: an event is its home drive's, wherever else it is shared. */
 export const agentMayChangeEvent = async (context: ToolExecutionContext, event: { driveId: string | null }): Promise<boolean> =>
   event.driveId === null || agentIsInDrive(context, event.driveId);
 
-/** The events that are in a drive of the agent's, whether that is their home or one they are shared into. */
-export async function eventsOpenToAgent<T extends EventInDrive>(context: ToolExecutionContext, events: T[]): Promise<T[]> {
+/**
+ * The events that are in a drive of the agent's, whether that is their home or one they are shared into, and the one
+ * whose trigger started the run. A scheduled or triggered run gets none of the person's events in no drive.
+ */
+export async function eventsOpenToAgent<T extends EventInDrive>(context: ToolExecutionContext, found: T[]): Promise<T[]> {
+  const events = found.filter((event) => !isPersonalEventClosedToRun(context, event) || isOwnRunEvent(context, event));
   const inDrives = events.filter((event) => event.driveId !== null);
   if (inDrives.length === 0 || !(await resolveActingAgentId(context))) return events;
 
@@ -33,7 +49,7 @@ export async function eventsOpenToAgent<T extends EventInDrive>(context: ToolExe
   const placed = [...inDrives.map((event) => ({ eventId: event.id, driveId: event.driveId as string })), ...shares];
   const own = new Set(await drivesOfActingAgent(context, [...new Set(placed.map(({ driveId }) => driveId))]));
   const open = new Set(placed.filter(({ driveId }) => own.has(driveId)).map(({ eventId }) => eventId));
-  return events.filter((event) => event.driveId === null || open.has(event.id));
+  return events.filter((event) => event.driveId === null || open.has(event.id) || isOwnRunEvent(context, event));
 }
 
 /** The events without the id of a home drive the agent is not in: it reached them through a drive they are shared into. */

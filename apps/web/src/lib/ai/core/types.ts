@@ -110,6 +110,9 @@ export interface ToolExecutionContext {
   // drive-membership role caps what tools may do, on top of the drive scope.
   mcpTokenId?: string;
 
+  /** The calendar event whose own trigger started this run. The run may read and update that one event (`isOwnRunEvent`). */
+  triggeredByEventId?: string;
+
   // Chat source identification - determines sender identity for channel messages
   chatSource?: {
     type: 'global' | 'page';

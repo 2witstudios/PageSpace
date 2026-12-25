@@ -10,8 +10,8 @@ import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-trig
 import { isUserDriveMember, getDriveIdsForUser } from '@pagespace/lib/permissions/permissions';
 import { isUserMemberOfAnyEventDrive, listEventDrives, getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
 import type { ToolExecutionContext } from '../core/types';
-import { driveDeniedByAppToken, driveReadableByModel, drivesOfActingAgent, filterDriveIdsByAppTokenScope, isMcpScoped, resolveActingAgentId, toolActor } from './actor-permissions';
-import { agentIsInDrive, eventsOpenToAgent, hideHomeDrives, viewableInCalendar } from './calendar-agent-drives';
+import { driveDeniedByAppToken, driveReadableByModel, drivesOfActingAgent, filterDriveIdsByAppTokenScope, resolveActingAgentId, toolActor } from './actor-permissions';
+import { agentIsInDrive, eventsOpenToAgent, hideHomeDrives, isClosedPersonalEvent, isOwnRunEvent, viewableInCalendar } from './calendar-agent-drives';
 import { normalizeTimezone, getTimezoneOffsetMinutes, formatDateInTimezone, isNaiveISODatetime, parseNaiveDatetimeInTimezone } from '../core/timestamp-utils';
 import { hideEventLinks } from '@/lib/calendar/hide-event-links';
 import { expandRecurringEvents } from '../../workflows/recurrence-utils';
@@ -40,9 +40,9 @@ async function canAccessEvent(
     const accessible = await filterDriveIdsByAppTokenScope(context, allDriveIds);
     if (accessible.length === 0) return false;
   }
-  // A drive-scoped token has no identity power over the owner's PERSONAL
+  // A run limited to drives has no identity power over the owner's PERSONAL
   // (drive-less) events — it belongs to a workspace, not to all of you.
-  if (context && !event.driveId && isMcpScoped(context)) {
+  if (context && isClosedPersonalEvent(context, event) && !isOwnRunEvent(context, event)) {
     return false;
   }
 
@@ -64,7 +64,7 @@ async function canAccessEvent(
 
   // Check membership in home drive OR any shared drive for DRIVE-visible events
   if (event.visibility === 'DRIVE') {
-    if (await resolveActingAgentId(context)) {
+    if (!isOwnRunEvent(context, event) && (await resolveActingAgentId(context))) {
       // One drive must hold both the agent and the person.
       const own = await drivesOfActingAgent(context, await getAllDriveIdsForEvent(event.id));
       return (await Promise.all(own.map((id) => isUserDriveMember(actor, id)))).includes(true);

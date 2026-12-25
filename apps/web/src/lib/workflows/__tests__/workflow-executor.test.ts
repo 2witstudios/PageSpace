@@ -1012,6 +1012,12 @@ describe('executeWorkflow', () => {
     expect(saveCall.content).not.toContain('Stored workflow prompt');
   });
 
+  test('a run started by a calendar event names that event to its tools', async () => {
+    setupSelectChain([mockAgent], [mockDrive]);
+    await executeWorkflow(createInputFixture({ eventContext: { calendarEventId: 'event_1' } }));
+    expect(vi.mocked(generateText).mock.calls[0][0]).toMatchObject({ experimental_context: { triggeredByEventId: 'event_1' } });
+  });
+
   test('saves user and assistant messages to database', async () => {
     setupSelectChain([mockAgent], [mockDrive]);
 
