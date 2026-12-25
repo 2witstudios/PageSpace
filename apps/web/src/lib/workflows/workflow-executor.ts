@@ -723,6 +723,7 @@ async function runExecution(
     const configuredPageIds = input.contextPageIds ?? [];
     const pageAccess = await getBatchPagePermissions(workflowActor(input), configuredPageIds);
     const contextPageIds = configuredPageIds.filter((id) => pageAccess.get(id)?.canView);
+    let loadedContextPages = 0;
     if (contextPageIds.length > 0) {
       const validContextPages = await db
         .select({ id: pages.id, type: pages.type, title: pages.title, content: pages.content })
@@ -747,7 +748,9 @@ async function runExecution(
           userMessage += `\n\n## ${page.title}\n${body || '(empty)'}`;
         }
       }
+      loadedContextPages = validContextPages.length;
     }
+    if (loadedContextPages < new Set(configuredPageIds).size) userMessage += `\n\n${CONTEXT_PAGE_UNAVAILABLE}`;
 
     // 4b. Inject task context when this fire was triggered by a task event
     if (input.taskContext) {
@@ -759,9 +762,11 @@ async function runExecution(
 
     // 4c. Load instruction page content if present
     if (input.instructionPageId) {
-      const instrContent = await loadInstructionPage(input.instructionPageId, workflowActor(input));
-      if (instrContent) {
-        userMessage += '\n\n--- Detailed Instructions ---\n' + instrContent;
+      const instructions = await loadInstructionPage(input.instructionPageId, workflowActor(input));
+      if (instructions === null) {
+        userMessage += `\n\n${INSTRUCTION_PAGE_UNAVAILABLE}`;
+      } else if (instructions) {
+        userMessage += '\n\n--- Detailed Instructions ---\n' + instructions;
       }
     }
 
@@ -1253,15 +1258,17 @@ async function buildTaskContext(taskItemId: string, triggerType: 'due_date' | 'c
   return parts.join('\n');
 }
 
+/** Said in a run's prompt, and so in its saved conversation, when a page it was given is gone or its actor can't view it. */
+const CONTEXT_PAGE_UNAVAILABLE = 'Note: a context page was unavailable and was left out of this run.';
+const INSTRUCTION_PAGE_UNAVAILABLE = 'Note: the instruction page was unavailable and was left out of this run.';
+
+/** The instruction page's text ('' when it is empty), or null when it is gone or the actor can't view it. */
 async function loadInstructionPage(pageId: string, actor: AccessActor): Promise<string | null> {
   const [instrPage] = await db
-    .select({ title: pages.title, content: pages.content, driveId: pages.driveId, isTrashed: pages.isTrashed })
+    .select({ title: pages.title, content: pages.content, isTrashed: pages.isTrashed })
     .from(pages)
     .where(eq(pages.id, pageId));
 
-  if (!instrPage || instrPage.isTrashed || !instrPage.content) return null;
-
-  if (!instrPage.driveId || !(await canUserViewPage(actor, pageId))) return null;
-
-  return `## ${instrPage.title}\n${instrPage.content}`;
+  if (!instrPage || instrPage.isTrashed || !(await canUserViewPage(actor, pageId))) return null;
+  return instrPage.content ? `## ${instrPage.title}\n${instrPage.content}` : '';
 }

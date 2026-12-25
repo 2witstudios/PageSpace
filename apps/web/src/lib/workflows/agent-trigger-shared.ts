@@ -51,6 +51,27 @@ export interface ValidateAgentTriggerParams {
   entityLabel: string;
 }
 
+export const CONTEXT_PAGES_REFUSED = 'Some context pages were not found or are not in the same drive';
+
+/** Whether every context page is in the drive, not in trash, and one the person saving can view. */
+export async function contextPagesUsable(
+  database: typeof DbType,
+  driveId: string,
+  contextPageIds: readonly string[],
+  canViewPage: CanViewPage,
+): Promise<boolean> {
+  const ids = [...new Set(contextPageIds)];
+  if (ids.length === 0) return true;
+  const found = await database.query.pages.findMany({
+    where: and(inArray(pages.id, ids), eq(pages.driveId, driveId), eq(pages.isTrashed, false)),
+    columns: { id: true },
+    limit: ids.length,
+  });
+  if (found.length !== ids.length) return false;
+  for (const id of ids) if (!(await canViewPage(id))) return false;
+  return true;
+}
+
 /**
  * Pre-write validation shared by task, calendar, and cron trigger creation:
  *  - at least a prompt or an instruction page is provided,
@@ -95,20 +116,8 @@ export async function validateAgentTrigger(
     }
   }
 
-  if (contextPageIds.length > 0) {
-    // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-    const validPages = await database.query.pages.findMany({
-      where: and(
-        inArray(pages.id, contextPageIds),
-        eq(pages.driveId, driveId),
-        eq(pages.isTrashed, false),
-      ),
-      columns: { id: true },
-    });
-    const viewable = await Promise.all(validPages.map((page) => canViewPage(page.id)));
-    if (viewable.filter(Boolean).length !== new Set(contextPageIds).size) {
-      throw new AgentTriggerInputError('Some context pages were not found or are not in the same drive');
-    }
+  if (!(await contextPagesUsable(database, driveId, contextPageIds, canViewPage))) {
+    throw new AgentTriggerInputError(CONTEXT_PAGES_REFUSED);
   }
 
   return { agentPageId: agent.id };

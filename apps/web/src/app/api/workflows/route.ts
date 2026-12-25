@@ -11,6 +11,7 @@ import { pages } from '@pagespace/db/schema/core'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
+import { CONTEXT_PAGES_REFUSED, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { runErrorText } from '@/lib/workflows/run-error-text';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
@@ -202,6 +203,10 @@ export async function POST(request: Request) {
     if (!instructionPage || !(await canPrincipalViewPage(auth, instructionPage.id))) {
       return NextResponse.json({ error: 'Instruction page not found in this drive' }, { status: 400 });
     }
+  }
+
+  if (!(await contextPagesUsable(db, data.driveId, data.contextPageIds, (id) => canPrincipalViewPage(auth, id)))) {
+    return NextResponse.json({ error: CONTEXT_PAGES_REFUSED }, { status: 400 });
   }
 
   // Explicit body value wins, else the caller's profile timezone, else UTC —

@@ -54,6 +54,8 @@ vi.mock('@/lib/websocket', async (importOriginal) => {
 // The tool registry and the workflow executor import each other; load the registry first, as the app's agent routes do.
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { executeWorkflow } from '@/lib/workflows/workflow-executor';
+import { POST as createWorkflow } from '@/app/api/workflows/route';
+import { PATCH as updateWorkflow } from '@/app/api/workflows/[workflowId]/route';
 import { PUT as putTaskTrigger } from '@/app/api/tasks/[taskId]/triggers/route';
 import { POST as createTask } from '@/app/api/pages/[pageId]/tasks/route';
 import { PATCH as updateTask } from '@/app/api/pages/[pageId]/tasks/[taskId]/route';
@@ -131,6 +133,8 @@ describe('the pages a run reads', () => {
 
     const owners = await promptOf(f, f.owner.id, { contextPageIds });
     for (const body of ['OPEN-BODY', 'SHARED-BODY', 'CLOSED-BODY']) expect(owners).toContain(body);
+    expect(members).toContain('a context page was unavailable');
+    expect(owners).not.toContain('unavailable');
   });
 
   it('a scheduled run is given the instruction page only when its creator can view it', async () => {
@@ -142,6 +146,16 @@ describe('the pages a run reads', () => {
     const refused = await promptOf(f, f.member.id, { instructionPageId: f.closed.id });
     expect(refused).not.toContain('CLOSED-BODY');
     expect(refused).not.toContain('Detailed Instructions');
+    expect(refused).not.toContain('Closed');
+    expect(refused).toContain('the instruction page was unavailable');
+
+    // An empty page the creator can view is not an unavailable one; one they can't view answers as one in trash does.
+    await db.update(pages).set({ content: '' }).where(inArray(pages.id, [f.open.id, f.closed.id]));
+    expect(await promptOf(f, f.member.id, { instructionPageId: f.open.id })).not.toContain('unavailable');
+    const withoutTime = (prompt: string) => prompt.replace(/"role":"system".*?"role":"user"/s, '');
+    await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, f.open.id));
+    expect(withoutTime(await promptOf(f, f.member.id, { instructionPageId: f.closed.id, contextPageIds: [f.closed.id] })))
+      .toBe(withoutTime(await promptOf(f, f.member.id, { instructionPageId: f.open.id, contextPageIds: [createId()] })));
   });
 
   it('a manual run is given the pages the person who pressed Run can view', async () => {
@@ -226,6 +240,23 @@ describe('the pages a saved trigger accepts', () => {
 
     expect(await save(f, f.member.id, { contextPageIds: [f.open.id, f.shared.id], instructionPageId: f.shared.id })).toEqual({ ok: true, body: '' });
     expect(await savedCount()).toBe(1);
+  });
+
+  it('the workflow routes accept pages the caller can view, and an edit keeps the pages already stored', async () => {
+    const f = await fixture();
+    const elsewhere = await factories.createPage((await factories.createDrive(f.owner.id)).id, { title: 'Elsewhere' });
+    const base = { driveId: f.drive.id, name: 'Digest', agentPageId: f.agent.id, prompt: 'Go.', cronExpression: '0 9 * * *', timezone: 'UTC' };
+    const create = async (contextPageIds: string[]) => createWorkflow(await request(f.owner.id, 'POST', '/api/workflows', { ...base, contextPageIds }));
+    const edit = async (id: string, body: unknown) => updateWorkflow(await request(f.owner.id, 'PATCH', `/api/workflows/${id}`, body), params({ workflowId: id }));
+
+    expect(await answer(await create([elsewhere.id]))).toEqual(await answer(await create([createId()])));
+    const created = await create([f.open.id, f.closed.id]);
+    expect(created.status).toBe(201);
+    const { id } = await created.json() as { id: string };
+
+    expect((await edit(id, { contextPageIds: [f.open.id, elsewhere.id] }))?.status).toBe(400);
+    await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, f.closed.id));
+    expect((await edit(id, { name: 'Renamed', contextPageIds: [f.open.id, f.closed.id, f.shared.id] }))?.status).toBe(200);
   });
 
   it('a trashed page answers a person who cannot view it as an unknown one', async () => {

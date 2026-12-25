@@ -10,6 +10,7 @@ import { eq, and } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
+import { CONTEXT_PAGES_REFUSED, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
 import { AUTOMATION_OWNER_LEFT_CODE } from '@pagespace/lib/permissions/automation-ownership';
@@ -120,6 +121,13 @@ export async function PATCH(
     if (!instructionPage || !(await canPrincipalViewPage(auth, instructionPage.id))) {
       return NextResponse.json({ error: 'Instruction page not found in this drive' }, { status: 400 });
     }
+  }
+
+  // The form sends the whole list back, so pages already on the workflow are left to the run's own check: one that
+  // has since gone to trash must not block an unrelated edit.
+  const addedContextPageIds = (data.contextPageIds ?? []).filter((id) => !workflow.contextPageIds?.includes(id));
+  if (!(await contextPagesUsable(db, workflow.driveId, addedContextPageIds, (id) => canPrincipalViewPage(auth, id)))) {
+    return NextResponse.json({ error: CONTEXT_PAGES_REFUSED }, { status: 400 });
   }
 
   // Validate replacement steps: allowlist, $payload path syntax, ref-free
