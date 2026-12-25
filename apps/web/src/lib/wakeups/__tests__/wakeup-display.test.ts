@@ -76,6 +76,14 @@ describe('pendingWakeupsChipLabel', () => {
     expect(pendingWakeupsChipLabel('Imago', [item({ kind: 'watch', fireAt: null, watchTarget: 'Page Roadmap' })], opts)).toBe('Imago is watching Page Roadmap');
   });
 
+  it('should lead with a watch that gets changes, and say so when every watch is quiet', () => {
+    const quiet = item({ id: '1', kind: 'watch', fireAt: null, watchTarget: 'Page Roadmap', quiet: 'not-in-drive' });
+    const live = item({ id: '2', kind: 'watch', fireAt: null, watchTarget: 'Page Budget' });
+    expect(pendingWakeupsChipLabel('Imago', [quiet, live], opts)).toBe('Imago is watching Page Budget · +1 more');
+    expect(pendingWakeupsChipLabel('Imago', [quiet], opts)).toBe('Quiet watch · Page Roadmap');
+    expect(pendingWakeupsChipLabel('Imago', [{ ...quiet, watchTarget: null }, { ...quiet, id: '3' }], opts)).toBe('Quiet watch · +1 more');
+  });
+
   it('given nothing pending, should render no chip', () => {
     expect(pendingWakeupsChipLabel('Imago', [], opts)).toBeNull();
   });

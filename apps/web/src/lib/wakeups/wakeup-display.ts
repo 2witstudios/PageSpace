@@ -50,7 +50,7 @@ export function wakeupTurnLabel(data: WakeupTurnData | null, options: DisplayOpt
   return `Scheduled wakeup — set ${setAt}${origin}`;
 }
 
-/** The chip above the composer: the soonest wakeup, then how many more. */
+/** The chip above the composer: the soonest wakeup, else a watch that gets changes, else a quiet one; then how many more. */
 export function pendingWakeupsChipLabel(agentName: string, items: WakeupListItem[], options: DisplayOptions): string | null {
   if (items.length === 0) return null;
   const timed = items
@@ -61,7 +61,9 @@ export function pendingWakeupsChipLabel(agentName: string, items: WakeupListItem
   if (timed.length > 0) {
     return `${agentName} will check back ${formatWakeupWhen(timed[0].fireAt as string, options)}${suffix}`;
   }
-  const watch = items.find((item) => item.kind === 'watch');
+  const watches = items.filter((item) => item.kind === 'watch');
+  const watch = watches.find((item) => !item.quiet) ?? watches[0];
+  if (watch?.quiet) return `Quiet watch${watch.watchTarget ? ` · ${watch.watchTarget}` : ''}${suffix}`;
   return `${agentName} is watching ${watch?.watchTarget ?? 'for changes'}${suffix}`;
 }
 
