@@ -250,44 +250,6 @@ describe('trashing a page with the pages below it', () => {
     expect(await trashed(root, memory)).toEqual([true, false]);
   });
 
-  it.each(surfaces)('%s leaves what is inside a kept memory folder', async (_name, trash) => {
-    if (!dbAvailable) return;
-    caller.auth = session(w.owner);
-    const root = await page('Root', null, { type: 'FOLDER' });
-    const folder = await page('Memory', root, { type: 'FOLDER' });
-    const inside = await page('Notes', folder);
-    await db.insert(userPersonalization).values({ userId: w.owner, memoryFolderId: folder });
-    expect(await trash(root)).toEqual({ ok: true, error: null });
-    expect(await trashed(root, folder, inside)).toEqual([true, false, false]);
-  });
-
-  it.each(surfaces)('%s also counts a live page below one that is already in the trash', async (_name, trash) => {
-    if (!dbAvailable) return;
-    const root = await page('Root', null, { type: 'FOLDER' });
-    await grant(root, { canDelete: true });
-    const old = await page('Old', root, { isTrashed: true, trashedAt: new Date() });
-    const live = await page('Live', old);
-    expect(await trash(root)).toEqual({ ok: false, error: expect.stringContaining(REFUSED) });
-    expect(await trashed(root, live)).toEqual([false, false]);
-    await grant(live, { canDelete: true });
-    expect(await trash(root)).toEqual({ ok: true, error: null });
-    expect(await trashed(root, live)).toEqual([true, true]);
-  });
-
-  it.each([['the parent first', false], ['the child first', true]])('bulk delete without children, %s, moves them above both picked pages', async (_name, childFirst) => {
-    if (!dbAvailable) return;
-    caller.auth = session(w.owner);
-    const top = await page('Top', null, { type: 'FOLDER' });
-    const ids = childFirst ? { child: 'a', parent: 'b' } : { child: 'b', parent: 'a' };
-    const parent = await page('Parent', top, { id: `${ids.parent}${createId()}`, type: 'FOLDER' });
-    const child = await page('Child', parent, { id: `${ids.child}${createId()}`, type: 'FOLDER' });
-    const leaf = await page('Leaf', child);
-    const pageIds = childFirst ? [child, parent] : [parent, child];
-    expect(await viaRoute(await bulkDelete(request('DELETE', { pageIds, trashChildren: false })))).toEqual({ ok: true, error: null });
-    expect(await trashed(parent, child, leaf)).toEqual([true, true, false]);
-    expect((await stored(leaf)).parentId).toBe(top);
-  });
-
   it('bulk delete refuses the whole batch when one page has a page below the caller may not delete', async () => {
     if (!dbAvailable) return;
     const alone = await page('Alone', null);

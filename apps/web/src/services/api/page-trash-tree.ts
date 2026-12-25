@@ -1,9 +1,7 @@
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { inArray } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { findProtectedMemoryPages } from '@pagespace/lib/memory/memory-pages';
-import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
-import { applyPageMutation, type PageMutationContext } from './page-mutation-service';
 
 type Executor = Pick<typeof db, 'select'>;
 
@@ -68,33 +66,4 @@ export async function approvedTrashTree(tx: Executor, rootIds: string[], approva
   const below = await livePagesBelow(tx, rootIds, async (ids) => new Set(ids.filter((id) => approval.protectedIds.has(id))));
   if (below.some((id) => !approval.deletable.has(id))) throw new DescendantDeleteForbiddenError();
   return below;
-}
-
-/** Trash a page with the approved pages below it, deepest first. Says how many pages below went with it. */
-export async function trashTree(
-  pageId: string,
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  approval: TrashTreeApproval,
-  context: PageMutationContext,
-): Promise<{ triggers: DeferredWorkflowTrigger[]; trashedBelow: number }> {
-  const triggers: DeferredWorkflowTrigger[] = [];
-  const below = await approvedTrashTree(tx, [pageId], approval);
-
-  for (const id of [...below].reverse().concat(pageId)) {
-    const [pageRecord] = await tx.select({ revision: pages.revision }).from(pages).where(eq(pages.id, id)).limit(1);
-    if (!pageRecord) continue;
-
-    const result = await applyPageMutation({
-      pageId: id,
-      operation: 'trash',
-      updates: { isTrashed: true, trashedAt: new Date() },
-      updatedFields: ['isTrashed', 'trashedAt'],
-      expectedRevision: pageRecord.revision,
-      context,
-      tx: tx as unknown as typeof db,
-    });
-    if (result.deferredTrigger) triggers.push(result.deferredTrigger);
-  }
-
-  return { triggers, trashedBelow: below.length };
 }

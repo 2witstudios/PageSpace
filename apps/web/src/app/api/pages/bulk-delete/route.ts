@@ -95,20 +95,6 @@ export async function DELETE(request: Request) {
         })
       : null;
 
-    // A picked page before the picked page it is in: when their children stay, those move up one step at a time and
-    // end above both.
-    const picked = new Map(sourcePages.map((page) => [page.id, page]));
-    const depth = (page: (typeof sourcePages)[number]): number => {
-      const above = new Set([page.id]);
-      let parent = page.parentId === null ? undefined : picked.get(page.parentId);
-      while (parent && !above.has(parent.id)) {
-        above.add(parent.id);
-        parent = parent.parentId === null ? undefined : picked.get(parent.parentId);
-      }
-      return above.size;
-    };
-    const deepestFirst = [...sourcePages].sort((a, b) => depth(b) - depth(a));
-
     // Track affected drives for broadcast events
     const affectedDriveIds = new Set<string>();
 
@@ -123,7 +109,7 @@ export async function DELETE(request: Request) {
         }
       }
 
-      for (const page of deepestFirst) {
+      for (const page of sourcePages) {
         affectedDriveIds.add(page.driveId);
 
         // Trash the page
