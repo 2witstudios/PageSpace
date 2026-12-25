@@ -12,7 +12,8 @@ import { CHAT_MAX_BODY_BYTES } from '../chat-body-limit';
 // full by the existing route suites, which pass unchanged, so what is worth
 // asserting here is only what is new:
 //
-//   * the global URL always runs the global strategy (unchanged);
+//   * the global URL runs the global strategy, except for a chat on the
+//     person's own Imago page, which is a page turn;
 //   * `/api/ai/chat` with a `chatId` always runs the page strategy, with NO
 //     extra conversation read (unchanged);
 //   * `/api/ai/chat` with no `chatId` but a conversation that resolves to a
@@ -27,12 +28,16 @@ import { CHAT_MAX_BODY_BYTES } from '../chat-body-limit';
 const runPageChatTurn = vi.fn(async (_ctx: unknown) => new Response('page', { status: 200 }));
 const runGlobalChatTurn = vi.fn(async (_ctx: unknown) => new Response('global', { status: 200 }));
 const getConversation = vi.fn(async (_id: string): Promise<unknown> => null);
+const findOwnImagoHomeDriveId = vi.fn(async (_userId: string, _pageId: string): Promise<string | null> => null);
 const authenticateRequestWithOptions = vi.fn(async (_req: Request, _opts: unknown): Promise<unknown> => null);
 
 vi.mock('../page-chat-turn', () => ({ runPageChatTurn: (ctx: unknown) => runPageChatTurn(ctx) }));
 vi.mock('../global-chat-turn', () => ({ runGlobalChatTurn: (ctx: unknown) => runGlobalChatTurn(ctx) }));
 vi.mock('@/lib/repositories/conversation-repository', () => ({
   conversationRepository: { getConversation: (id: string) => getConversation(id) },
+}));
+vi.mock('@/lib/ai/core/imago-agent-context', () => ({
+  findOwnImagoHomeDriveId: (userId: string, pageId: string) => findOwnImagoHomeDriveId(userId, pageId),
 }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: (req: Request, opts: unknown) => authenticateRequestWithOptions(req, opts),
@@ -71,10 +76,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   authenticateRequestWithOptions.mockResolvedValue(SESSION_AUTH);
   getConversation.mockResolvedValue(null);
+  findOwnImagoHomeDriveId.mockImplementation(async (userId, pageId) => (userId === 'user-1' && pageId === 'my-imago' ? 'my-home' : null));
 });
 
 describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
-  it('runs the global strategy for every turn on the global URL, and passes the [id] segment through', async () => {
+  it('runs the global strategy on the global URL, and passes the [id] segment through', async () => {
     const res = await handle(post({ messages: [USER] }), {
       surface: 'global-messages',
       urlConversationId: 'conv-from-url',
@@ -86,8 +92,60 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
       urlConversationId: 'conv-from-url',
       browserSessionId: 'browser-abc123',
     });
-    // The global surface never consults the conversation to choose a strategy.
-    expect(getConversation).not.toHaveBeenCalled();
+  });
+
+  describe('a chat on an Imago page that arrives by the global URL', () => {
+    const MINE = { id: 'conv-1', type: 'page', contextId: 'my-imago', userId: 'user-1', isActive: true };
+    const send = (body: Record<string, unknown> = {}, urlConversationId = 'conv-1') =>
+      handle(post({ messages: [USER], ...body }), { surface: 'global-messages', urlConversationId });
+
+    it('runs the page strategy with the translated body, and nothing only the page URL reads', async () => {
+      getConversation.mockResolvedValue(MINE);
+      const carried = {
+        contextRef: { routeType: 'drive', driveId: 'd1' }, presentation: { host: 'x' }, isReadOnly: true,
+        webSearchEnabled: true, imageGenEnabled: false, showPageTree: true, mcpTools: [],
+      };
+
+      const res = await send({
+        ...carried, conversationId: 'conv-1', chatId: 'another-page', pageContext: { pageId: 'claimed' },
+        selectedProvider: 'openai', selectedModel: 'some/model',
+      }, 'conv-stale-segment');
+
+      expect(await res.text()).toBe('page');
+      expect(runGlobalChatTurn).not.toHaveBeenCalled();
+      expect(getConversation).toHaveBeenCalledWith('conv-1');
+      const [ctx] = runPageChatTurn.mock.calls[0] as [{ body: unknown; intent: { kind: string } }];
+      expect(ctx.body).toEqual({ ...carried, chatId: 'my-imago', conversationId: 'conv-1' });
+      expect(ctx.intent.kind).toBe('user_message');
+    });
+
+    it('finds the chat by the URL when the body names none', async () => {
+      getConversation.mockResolvedValue(MINE);
+      expect(await (await send()).text()).toBe('page');
+      expect((runPageChatTurn.mock.calls[0] as [{ body: unknown }])[0].body).toEqual({ chatId: 'my-imago', conversationId: 'conv-1' });
+    });
+
+    it.each([
+      ['a global chat', { ...MINE, type: 'global', contextId: null }],
+      ['a chat on another page', { ...MINE, contextId: 'my-agent' }],
+      ['a chat on someone else\'s Imago page', { ...MINE, contextId: 'their-imago' }],
+      ['someone else\'s chat on my Imago page', { ...MINE, userId: 'user-2' }],
+      ['an API client thread', { ...MINE, type: 'client', agentPageId: 'my-imago' }],
+      ['a deleted chat', { ...MINE, isActive: false }],
+      ['no row at all', null],
+    ])('never runs the page strategy for %s', async (_label, row) => {
+      getConversation.mockResolvedValue(row);
+      expect(await (await send()).text()).toBe('global');
+      expect(runPageChatTurn).not.toHaveBeenCalled();
+    });
+
+    it('leaves a failed lookup, and a body with the retired location field, to the global strategy', async () => {
+      getConversation.mockRejectedValueOnce(new Error('connection reset'));
+      expect(await (await send()).text()).toBe('global');
+      getConversation.mockResolvedValue(MINE);
+      expect(await (await send({ locationContext: {} })).text()).toBe('global');
+      expect(runPageChatTurn).not.toHaveBeenCalled();
+    });
   });
 
   it('runs the page strategy for a chatId turn, without a conversation lookup', async () => {
