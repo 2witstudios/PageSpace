@@ -258,7 +258,7 @@ describe('[D-OW-36] an org drive\'s automations outlive their creator (real Post
 
     const nextRunAt = new Date(Date.now() + 1_800_000);
     expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'workflow', id: w.hourlyId, newOwnerId: w.lenaId, nextRunAt: () => nextRunAt }))
-      .toEqual({ ok: true });
+      .toEqual({ ok: true, enabled: true });
     expect(await workflowRow(w.hourlyId)).toMatchObject({ createdBy: w.lenaId, ownerLeftAt: null, isEnabled: true, nextRunAt });
     expect(await runOwner(w.hourlyId)).toEqual({ runs: true, ownerId: w.lenaId });
     expect(audit.events).toContainEqual(expect.objectContaining({
@@ -276,10 +276,10 @@ describe('[D-OW-36] an org drive\'s automations outlive their creator (real Post
     expect(await db.select().from(creditLedger).where(eq(creditLedger.userId, w.marcusId))).toEqual([]);
 
     // A reassigned calendar-trigger workflow is scheduled by its new owner too.
-    expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.jonoId, kind: 'workflow', id: w.calendarWorkflowId, newOwnerId: w.lenaId })).toEqual({ ok: true });
+    expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.jonoId, kind: 'workflow', id: w.calendarWorkflowId, newOwnerId: w.lenaId })).toEqual({ ok: true, enabled: true });
     expect((await db.select().from(calendarTriggers).where(eq(calendarTriggers.id, w.calendarTriggerId)))[0]).toMatchObject({ scheduledById: w.lenaId });
     // And a page webhook is switched back on under its new owner.
-    expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'page_webhook', id: w.webhookId, newOwnerId: w.lenaId })).toEqual({ ok: true });
+    expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'page_webhook', id: w.webhookId, newOwnerId: w.lenaId })).toEqual({ ok: true, enabled: true });
     expect(await webhookRow(w.webhookId)).toMatchObject({ createdBy: w.lenaId, ownerLeftAt: null, isEnabled: true });
   });
 
@@ -291,19 +291,19 @@ describe('[D-OW-36] an org drive\'s automations outlive their creator (real Post
     await leaveOrganization(w.marcusId, w.orgId);
     await db.transaction(async (tx) => {
       await tx.update(pages).set({ driveId: w.sideId }).where(eq(pages.id, agent.id));
-      await switchOffWorkflowsLeftBy(tx, [{ id: agent.id, driveId: w.productId }]);
+      await switchOffWorkflowsLeftBy(tx, [{ id: agent.id, driveId: w.productId }], w.sideId);
     });
     const reassign = (id: string) => reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'workflow', id, newOwnerId: w.lenaId, nextRunAt: () => new Date(Date.now() + 60_000) });
     const read = async (id: string) => (await db.select().from(workflows).where(eq(workflows.id, id)))[0];
 
     for (const id of [w.hourlyId, w.calendarWorkflowId]) {
-      expect(await reassign(id)).toEqual({ ok: true });
+      expect(await reassign(id)).toEqual({ ok: true, enabled: false });
       expect(await read(id)).toMatchObject({ createdBy: w.lenaId, ownerLeftAt: null, isEnabled: false, nextRunAt: null });
     }
 
     await db.update(workflows).set({ ownerLeftAt: new Date() }).where(eq(workflows.id, w.hourlyId));
     await db.insert(driveAgentMembers).values({ driveId: w.productId, agentPageId: agent.id, role: 'MEMBER', addedBy: w.lenaId });
-    await reassign(w.hourlyId);
+    expect(await reassign(w.hourlyId)).toEqual({ ok: true, enabled: true });
     expect(await read(w.hourlyId)).toMatchObject({ isEnabled: true, nextRunAt: expect.any(Date) });
   });
 
@@ -399,7 +399,7 @@ describe('[D-OW-36] an org drive\'s automations outlive their creator (real Post
     world = await build();
     const w = world;
     await leaveOrganization(w.marcusId, w.orgId);
-    expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'workflow', id: w.hourlyId, newOwnerId: w.lenaId })).toEqual({ ok: true });
+    expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'workflow', id: w.hourlyId, newOwnerId: w.lenaId })).toEqual({ ok: true, enabled: true });
     await leaveOrganization(w.lenaId, w.orgId);
     const row = await workflowRow(w.hourlyId);
     expect(row).toMatchObject({ createdBy: w.lenaId, isEnabled: false });
@@ -462,7 +462,7 @@ describe('[D-OW-36] an org drive\'s automations outlive their creator (real Post
 
     // An Admin reassigns one to Lena: it runs as her, under her cap.
     await setDriveWalletCap(credentialActor(w.anaId, null), w.productId, w.lenaId, { dailyCents: 30, monthlyCents: null }, 'session');
-    expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'workflow', id: w.hourlyId, newOwnerId: w.lenaId })).toEqual({ ok: true });
+    expect(await reassignOwnerLeftAutomation({ orgId: w.orgId, actorId: w.anaId, kind: 'workflow', id: w.hourlyId, newOwnerId: w.lenaId })).toEqual({ ok: true, enabled: true });
     const owner = await runOwner(w.hourlyId);
     expect(owner).toEqual({ runs: true, ownerId: w.lenaId });
     const gate = await gateAs(w.lenaId, w.productId);

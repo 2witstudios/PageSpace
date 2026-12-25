@@ -22,7 +22,9 @@ import {
   listWakeups,
   loadBoundConversation,
 } from '@/lib/wakeups/wakeup-service';
-import { watchBar, type WatchBar } from '@/lib/wakeups/watching-agents';
+import { QUIET_TEXT } from '@/lib/wakeups/wakeup-display';
+import type { WatchBar } from '@/lib/wakeups/wakeup-shared';
+import { watchBar } from '@/lib/wakeups/watching-agents';
 import { agentsCanBeAddedTo } from '@pagespace/lib/agents/agent-drive-reach';
 
 const logger = loggers.ai.child({ module: 'wakeup-tools' });
@@ -205,7 +207,7 @@ Give exactly one of pageIds, folderIds (everything inside those folders, at any 
   }),
 
   list_wakeups: tool({
-    description: 'List your pending wakeups and active watches for this user: when each fires next (or what a watch observes), its prompt, and whether it belongs to this conversation. Use the ids with cancel_wakeup.',
+    description: 'List your pending wakeups and active watches for this user: when each fires next (or what a watch observes, and why it is quiet if it gets no changes now), its prompt, and whether it belongs to this conversation. Use the ids with cancel_wakeup.',
     inputSchema: z.object({}),
     execute: async (_input, { experimental_context }) => {
       const ctx = contextOf(experimental_context);
@@ -220,6 +222,7 @@ Give exactly one of pageIds, folderIds (everything inside those folders, at any 
           createdBy: item.createdBy,
           nextFire: item.fireAt ? formatOwnerLocalTime(new Date(item.fireAt), ctx.timezone) : null,
           watching: item.watchTarget,
+          quiet: item.quiet && QUIET_TEXT[item.quiet],
           expires: item.expiresAt ? formatOwnerLocalTime(new Date(item.expiresAt), ctx.timezone) : null,
           inThisConversation: item.conversationId === ctx.conversationId,
           conversationTitle: item.conversationTitle,

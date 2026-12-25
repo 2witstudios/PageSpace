@@ -268,6 +268,9 @@ async function lockAutomation(tx: Tx, kind: AutomationKind, id: string): Promise
 
 export type OwnerLeftAutomationResult = OwnerLeftAutomationDecision;
 
+/** Handed over, and whether it is switched on: a workflow whose agent has left its drive stays off. */
+export type ReassignOwnerLeftAutomationResult = { ok: true; enabled: boolean } | Extract<OwnerLeftAutomationDecision, { ok: false }>;
+
 export interface ReassignOwnerLeftAutomationInput {
   orgId: string;
   actorId: string;
@@ -284,7 +287,7 @@ export interface ReassignOwnerLeftAutomationInput {
  * scheduled by them too. One whose agent has moved to another drive stays off until it has an agent of its drive. Owner/Admin only, for an accepted member who can reach the drive
  * (permissions/automation-ownership). Audited `org.automation.reassigned`, staged in the transaction.
  */
-export async function reassignOwnerLeftAutomation(input: ReassignOwnerLeftAutomationInput): Promise<OwnerLeftAutomationResult> {
+export async function reassignOwnerLeftAutomation(input: ReassignOwnerLeftAutomationInput): Promise<ReassignOwnerLeftAutomationResult> {
   return transactionWithOrgAudit(async (tx, audit) => {
     const roles = await lockOrgRoles(tx, input.orgId, [input.actorId, input.newOwnerId]);
     const actorRole = roles.get(input.actorId) ?? null;
@@ -297,10 +300,11 @@ export async function reassignOwnerLeftAutomation(input: ReassignOwnerLeftAutoma
       automation,
       action: { kind: 'reassign', newOwner: standing ? { isOrgMember: standing.isOrgMember, isDriveMember: standing.isDriveMember } : null },
     });
-    if (!decision.ok || !automation) return decision;
+    if (!decision.ok) return decision;
+    if (!automation) return { ok: false, status: 404, reason: 'not_found' };
 
+    const isEnabled = input.kind !== 'workflow' || !(await staysOffSinceItsAgentLeft(tx, input.id));
     if (input.kind === 'workflow') {
-      const isEnabled = !(await staysOffSinceItsAgentLeft(tx, input.id));
       const nextRunAt = isEnabled && automation.cronExpression && input.nextRunAt
         ? input.nextRunAt(automation.cronExpression, automation.timezone ?? 'UTC')
         : null;
@@ -312,7 +316,7 @@ export async function reassignOwnerLeftAutomation(input: ReassignOwnerLeftAutoma
     } else {
       await tx
         .update(pageWebhooks)
-        .set({ createdBy: input.newOwnerId, ownerLeftAt: null, isEnabled: true })
+        .set({ createdBy: input.newOwnerId, ownerLeftAt: null, isEnabled })
         .where(eq(pageWebhooks.id, input.id));
     }
     await audit({
@@ -324,7 +328,7 @@ export async function reassignOwnerLeftAutomation(input: ReassignOwnerLeftAutoma
       driveId: automation.driveId,
       details: { newOwnerId: input.newOwnerId },
     });
-    return decision;
+    return { ok: true, enabled: isEnabled };
   });
 }
 

@@ -468,7 +468,7 @@ export async function movePagesToDrive(
         });
 
         // After the tasks that moved took their own workflows along: what still names the old drive stays behind.
-        leftWorkflows = await switchOffWorkflowsLeftBy(tx, agents);
+        leftWorkflows = await switchOffWorkflowsLeftBy(tx, agents, targetDriveId);
       }
 
       // POL-2 (independent review of #2762, P1-2): page grants travel with their pages, so pages moved INTO an org

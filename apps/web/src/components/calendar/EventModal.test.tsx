@@ -47,6 +47,7 @@ const remoteTrigger = () => ({
   contextPageIds: [],
   lastFiredAt: null,
   lastFireError: null,
+  switchedOffReason: null,
 });
 
 const baseEvent = (overrides: Partial<CalendarEvent> = {}): CalendarEvent => ({
@@ -157,7 +158,7 @@ describe('EventModal — agent trigger disclosure', () => {
 
   test('says why an agent that has left the drive no longer runs', async () => {
     const reason = 'Its agent and its workflow are no longer in the same drive.';
-    cannedFetch({ trigger: { ...remoteTrigger(), agentPageId: 'gone', lastFireError: reason } });
+    cannedFetch({ trigger: { ...remoteTrigger(), agentPageId: 'gone', lastFiredAt: '2026-05-04T15:00:00Z', switchedOffReason: reason } });
     renderModal({ event: baseEvent() });
     await userEvent.click(await screen.findByRole('button', { name: /Agent trigger/i }));
 
@@ -166,6 +167,12 @@ describe('EventModal — agent trigger disclosure', () => {
       should: 'show the reason',
       actual: (await screen.findByText(reason)).textContent,
       expected: reason,
+    });
+    assert({
+      given: 'a last run that went well',
+      should: 'still show it as one',
+      actual: screen.getByText(/Last run:/).textContent?.startsWith('Last run: success'),
+      expected: true,
     });
   });
 

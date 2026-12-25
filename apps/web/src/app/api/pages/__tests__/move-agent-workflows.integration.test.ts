@@ -78,11 +78,13 @@ import { GET as listWorkflows } from '../../workflows/route';
 import { PATCH as patchWorkflow } from '../../workflows/[workflowId]/route';
 import { POST as runWorkflow } from '../../workflows/[workflowId]/run/route';
 import { GET as readEventTrigger, PUT as saveEventTrigger } from '../../calendar/events/[eventId]/triggers/route';
+import { POST as addZoomTrigger } from '../../integrations/zoom/triggers/route';
 import { PATCH as patchZoomTrigger } from '../../integrations/zoom/triggers/[id]/route';
 import { POST as workflowCron } from '../../cron/workflows/route';
 import { POST as calendarCron } from '../../cron/calendar-triggers/route';
 import { workflowTools } from '@/lib/ai/tools/workflow-tools';
 import { fireCompletionTrigger } from '@/lib/workflows/task-trigger-helpers';
+import { countWorkflowsLeftBy, switchOffWorkflowsLeftBy } from '@pagespace/lib/agents/agent-workflows';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 const REASON = 'Its agent and its workflow are no longer in the same drive.';
@@ -239,13 +241,22 @@ describe('an agent set on a calendar event', () => {
     const shown = async () => (await (await readEventTrigger(new Request('http://localhost/'), at('eventId', eventId))).json()).trigger;
 
     expect(await runsOfDay()).toEqual([]);
-    expect(await shown()).toMatchObject({ workflowId: id, lastFireError: REASON });
+    expect(await shown()).toMatchObject({ workflowId: id, lastFireError: null, switchedOffReason: REASON });
 
     await calendarCron(post('cron/calendar-triggers', {}));
     await calendarCron(post('cron/calendar-triggers', {}));
     expect(started()).not.toContain(id);
     expect(await runsOfDay()).toMatchObject([{ status: 'cancelled', endedAt: expect.any(Date) }]);
-    expect(await shown()).toMatchObject({ lastFireError: REASON });
+    expect(await shown()).toMatchObject({ switchedOffReason: REASON });
+  });
+
+  it('still says how its last run went, and apart from that why it is off', async () => {
+    const { id, eventId, triggerId } = await event();
+    await db.insert(workflowRuns).values({ workflowId: id, sourceTable: 'calendarTriggers', sourceId: triggerId, status: 'success', endedAt: new Date() });
+    const read = async () => (await (await readEventTrigger(new Request('http://localhost'), at('eventId', eventId))).json()).trigger;
+    expect(await read()).toMatchObject({ lastRunStatus: 'success', lastFireError: null, switchedOffReason: null });
+    await move(w.agent);
+    expect(await read()).toMatchObject({ lastRunStatus: 'success', lastFireError: null, switchedOffReason: REASON });
   });
 
   it('starts again once the event is given an agent of the drive', async () => {
@@ -303,6 +314,18 @@ describe('a workflow started by Zoom', () => {
     expect((await toggle()).status).toBe(200);
     expect((await read()).isEnabled).toBe(true);
   });
+
+  it('gets no Zoom trigger while its agent is not in the drive', async () => {
+    const id = await workflow();
+    await db.insert(zoomConnections).values({ userId: w.owner, accessToken: 'x', zoomUserId: 'u', zoomAccountId: 'a', zoomEmail: 'z@example.test' });
+    await move(w.agent);
+    const add = async () => addZoomTrigger(post('', { workflowId: id, eventType: 'recording.transcript_completed' }));
+    const refused = await add();
+    expect([refused.status, (await refused.json()).error]).toEqual([409, REASON]);
+    expect(await db.select().from(webhookTriggers).where(eq(webhookTriggers.workflowId, id))).toEqual([]);
+    await join(w.agent, w.from);
+    expect((await add()).status).toBe(201);
+  });
 });
 
 describe('telling whoever moves the agent', () => {
@@ -317,6 +340,15 @@ describe('telling whoever moves the agent', () => {
 
     expect(await check(w.agent)).toEqual({ count: 1, canReturn: true, workflows: 3 });
     expect((await move(w.agent)).movedAgents).toEqual({ count: 1, canReturn: true, workflows: 3 });
+  });
+
+  it('leaves out an agent that is in the new drive already', async () => {
+    const settled = await agentIn(w.to);
+    const [left, kept] = [await workflow(), await workflow({ driveId: w.to, agentPageId: settled })];
+    const agents = [{ id: w.agent, driveId: w.from }, { id: settled, driveId: w.to }];
+    expect(await countWorkflowsLeftBy(agents, [], w.to)).toBe(1);
+    expect((await db.transaction((tx) => switchOffWorkflowsLeftBy(tx, agents, w.to))).map(({ id }) => id)).toEqual([left]);
+    expect([await isOn(left), await isOn(kept)]).toEqual([false, true]);
   });
 
   it('records them with the agent', async () => {

@@ -330,7 +330,7 @@ describe('every org mutation writes its event', () => {
 
     // ── leaving: removal, a chosen leave, ownership, and the org's deletion ──────────
     expect((await removeMember({ orgId, actorId: jono.id, targetId: dana.id })).ok).toBe(true);
-    expect(await reassignOwnerLeftAutomation({ orgId, actorId: jono.id, kind: 'workflow', id: danaDigest.id, newOwnerId: marcus.id })).toEqual({ ok: true });
+    expect(await reassignOwnerLeftAutomation({ orgId, actorId: jono.id, kind: 'workflow', id: danaDigest.id, newOwnerId: marcus.id })).toEqual({ ok: true, enabled: true });
     expect(await deleteOwnerLeftAutomation({ orgId, actorId: jono.id, kind: 'workflow', id: danaNudge.id })).toEqual({ ok: true });
     // [D-OW-27] Dana deletes her account: her address stays suppressed until an Admin clears it.
     await accountRepository.deleteUser(dana.id);

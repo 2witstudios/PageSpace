@@ -1,0 +1,1 @@
+- **You can see why a watch or workflow is quiet.** Settings > Scheduled and the agent itself say when a watch gets no changes because its agent isn't in the drive. An event keeps showing how its last run went after its agent moved away. An automation that stays off after you hand it to a new owner says why.

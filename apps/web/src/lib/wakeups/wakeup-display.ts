@@ -3,7 +3,7 @@
  * every function takes `now` (and, for tests, a locale and zone) explicitly.
  */
 
-import type { WakeupListItem, WakeupTurnData } from './wakeup-shared';
+import type { WakeupListItem, WakeupTurnData, WatchBar } from './wakeup-shared';
 
 export interface DisplayOptions {
   now: Date;
@@ -65,15 +65,23 @@ export function pendingWakeupsChipLabel(agentName: string, items: WakeupListItem
   return `${agentName} is watching ${watch?.watchTarget ?? 'for changes'}${suffix}`;
 }
 
+/** Why a watch gets no changes at present, said to the person and to the agent. */
+export const QUIET_TEXT: Record<WatchBar, string> = {
+  'imago-off': 'Imago is off in that drive',
+  'not-their-imago': 'this Imago works only for the person it belongs to',
+  'not-in-drive': "the agent isn't in that drive",
+};
+
 /** One row's "when" in a listing: next fire, or what a watch observes and until when. */
 export function wakeupScheduleText(item: WakeupListItem, options: DisplayOptions): string {
   if (item.kind === 'at') {
     return item.fireAt ? `Fires ${formatWakeupWhen(item.fireAt, options)}` : 'Firing now';
   }
   const parts: string[] = [];
-  if (item.pendingChangeCount > 0 && item.fireAt) {
+  if (item.quiet) parts.push(QUIET_TEXT[item.quiet]);
+  else if (item.pendingChangeCount > 0 && item.fireAt) {
     parts.push(`${item.pendingChangeCount} ${item.pendingChangeCount === 1 ? 'change' : 'changes'} queued · fires ${formatWakeupWhen(item.fireAt, options)}`);
   }
   if (item.expiresAt) parts.push(`until ${formatWakeupWhen(item.expiresAt, options)}`);
-  return parts.length > 0 ? `Watching · ${parts.join(' · ')}` : 'Watching';
+  return [item.quiet ? 'Quiet' : 'Watching', ...parts].join(' · ');
 }

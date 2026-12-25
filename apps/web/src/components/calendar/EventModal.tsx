@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { AGENT_LEFT_DRIVE_TEXT } from '@pagespace/lib/permissions/automation-ownership';
 import { format } from 'date-fns';
 import { AlertCircle, Bot, CalendarIcon, Check, ChevronRight, CircleHelp, Clock, MapPin, Trash2, UserPlus, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
@@ -178,6 +177,8 @@ interface EventTriggerRow {
   contextPageIds: string[] | null;
   lastFiredAt: string | null;
   lastFireError: string | null;
+  /** Why it is off, apart from how its last run went. */
+  switchedOffReason?: string | null;
   runsAsSomeoneElse?: boolean;
 }
 
@@ -1108,8 +1109,8 @@ export function EventModal({
                               : ''}
                           </p>
                         )}
-                        {existingTrigger?.lastFireError === AGENT_LEFT_DRIVE_TEXT && (
-                          <p className="text-xs text-muted-foreground">{existingTrigger.lastFireError}</p>
+                        {existingTrigger?.switchedOffReason && (
+                          <p className="text-xs text-muted-foreground">{existingTrigger.switchedOffReason}</p>
                         )}
                       </>
                     )}
