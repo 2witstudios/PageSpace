@@ -807,6 +807,7 @@
     "./organizations/published-visibility": "./dist/organizations/published-visibility.js",
     "./organizations/published-visibility-core": "./dist/organizations/published-visibility-core.js",
     "./permissions/guest-holds": "./dist/permissions/guest-holds.js",
+    "./permissions/others-access": "./dist/permissions/others-access.js",
     "./permissions/guest-admission": "./dist/permissions/guest-admission.js",
     "./permissions/org-lapse-guard": "./dist/permissions/org-lapse-guard.js",
     "./permissions/lock-actor-access": "./dist/permissions/lock-actor-access.js",
@@ -1852,6 +1853,9 @@
       ],
       "permissions/guest-holds": [
         "./dist/permissions/guest-holds.d.ts"
+      ],
+      "permissions/others-access": [
+        "./dist/permissions/others-access.d.ts"
       ],
       "permissions/guest-admission": [
         "./dist/permissions/guest-admission.d.ts"

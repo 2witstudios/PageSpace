@@ -579,7 +579,7 @@ async function moveWithinDrive(params: {
  * The Home drive is not special-cased: relocating content the assistant filed in
  * Home (generated images, drafts) into the workspace it belongs to is the reason
  * this path exists. drive-guards blocks rename/trash/share/publish on Home, never
- * move, and the REST path has always permitted it.
+ * move, and the REST path has always permitted it. Into Home, what let others in is removed (movePagesToDrive).
  */
 async function moveAcrossDrives(params: {
   context: ToolExecutionContext;
@@ -674,7 +674,8 @@ async function moveAcrossDrives(params: {
     message:
       `Moved "${page.title}"${descendants > 0 ? ` and ${descendants} nested page${descendants === 1 ? '' : 's'}` : ''}` +
       ` from workspace "${sourceDriveName}" to "${targetDrive.name}"` +
-      (newParentId ? ` under "${newParentTitle ?? 'the destination folder'}".` : ' at the top level.'),
+      (newParentId ? ` under "${newParentTitle ?? 'the destination folder'}".` : ' at the top level.') +
+      (isHomeDrive(targetDrive) ? ' Nobody else has access to a page in Home.' : ''),
   };
 }
 
@@ -1361,7 +1362,7 @@ export const pageWriteTools = {
    * Move a page to a different parent, reorder position, or another drive
    */
   move_page: tool({
-    description: "Move a page — and everything nested under it — to a different parent folder, a different position, or a DIFFERENT WORKSPACE. Pass targetDriveId to relocate across workspaces: use this to move content you created in the user's personal Home workspace (a generated image, a draft plan, notes) into the shared workspace where the work actually lives. Call list_drives to get workspace IDs. Omit targetDriveId to move within the current workspace. Omit pageId to move the page currently in view. Cross-workspace moves carry the whole subtree, keep sharing grants, and append at the end of the destination folder (position is ignored).",
+    description: "Move a page — and everything nested under it — to a different parent folder, a different position, or a DIFFERENT WORKSPACE. Pass targetDriveId to relocate across workspaces: use this to move content you created in the user's personal Home workspace (a generated image, a draft plan, notes) into the shared workspace where the work actually lives. Call list_drives to get workspace IDs. Omit targetDriveId to move within the current workspace. Omit pageId to move the page currently in view. Cross-workspace moves carry the whole subtree, keep sharing grants (except into a Home workspace, which is private: other people's access, invites and share links are removed), and append at the end of the destination folder (position is ignored).",
     inputSchema: z.object({
       title: z.string().describe('The title of the page being moved for display context'),
       pageId: z.string().optional().describe('The unique ID of the page to move. Defaults to the page currently in view if omitted.'),

@@ -133,6 +133,8 @@ export interface PermissionInsertValues {
   canDelete: boolean;
   grantedBy: string | null;
   note: string | null;
+  /** Only when the entry recorded one. */
+  expiresAt?: Date | null;
 }
 
 export type PermissionRollbackPlan =
@@ -170,6 +172,7 @@ export function planPermissionRollback(activity: ActivityLogForRollback): Permis
           canDelete: (previousValues.canDelete as boolean) ?? false,
           grantedBy: previousValues.grantedBy as string | null,
           note: previousValues.note as string | null,
+          ...(previousValues.expiresAt ? { expiresAt: new Date(previousValues.expiresAt as string) } : {}),
         },
       };
 
