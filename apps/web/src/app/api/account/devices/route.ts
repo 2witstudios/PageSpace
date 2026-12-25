@@ -1,12 +1,14 @@
 import { db } from '@pagespace/db/db'
 import { eq, sql, and, isNull, gt } from '@pagespace/db/operators'
 import { users, deviceTokens } from '@pagespace/db/schema/auth';
+import { sessions } from '@pagespace/db/schema/sessions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { getUserDeviceTokens, revokeAllUserDeviceTokens, createDeviceTokenRecord, revokeExpiredDeviceTokens } from '@pagespace/lib/auth/device-auth-utils';
+import { closeConnectionsOfEndedSessions } from '@pagespace/lib/realtime/kick-client';
 import { isValidTokenFormat, getTokenType } from '@pagespace/lib/auth/opaque-tokens';
 import { getClientIP } from '@pagespace/lib/security/client-ip';
 import { parseVerifiedAuthentication, type VerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
@@ -139,13 +141,14 @@ export async function DELETE(req: Request) {
     // Get the new tokenVersion value
     const newTokenVersion = user.tokenVersion + 1;
 
-    // Bump tokenVersion to invalidate all access/refresh tokens
-    await db
-      .update(users)
-      .set({
-        tokenVersion: newTokenVersion,
-      })
-      .where(eq(users.id, userId));
+    // Bump tokenVersion to invalidate all access/refresh tokens. The session asking moves along with it: it stays
+    // signed in. Together, as a request in between would find that session out of date and revoke it.
+    await db.transaction(async (tx) => {
+      await tx.update(users).set({ tokenVersion: newTokenVersion }).where(eq(users.id, userId));
+      if (auth.tokenType === 'session') {
+        await tx.update(sessions).set({ tokenVersion: newTokenVersion }).where(and(eq(sessions.id, auth.sessionId), eq(sessions.userId, userId)));
+      }
+    });
 
     // Create new device token with incremented tokenVersion (if current device was valid)
     let newDeviceToken: string | undefined;
@@ -205,6 +208,8 @@ export async function DELETE(req: Request) {
       // No current device token, revoke all
       await revokeAllUserDeviceTokens(userId, 'user_action');
     }
+
+    void closeConnectionsOfEndedSessions(userId);
 
     loggers.auth.info(`User ${userId} revoked all other devices`);
 

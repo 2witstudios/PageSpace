@@ -21,6 +21,10 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
   logger: { child: vi.fn(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() })) },
 }));
 
+// The look for ended sessions has its own suite
+const mockCloseEndedSessions = vi.hoisted(() => vi.fn().mockResolvedValue(0));
+vi.mock('../ended-sessions', () => ({ closeEndedSessions: mockCloseEndedSessions }));
+
 // Mock the socket-registry module
 vi.mock('../socket-registry', () => {
   return {
@@ -281,6 +285,22 @@ describe('handleKickRequest', () => {
 
     expect(result.status).toBe(400);
     expect((result.body as { error: string }).error).toContain('reason');
+  });
+
+  it('given ended sessions and no room, should have every connection of that person looked at, whatever its rooms', () => {
+    mockedRegistry.getSocketsForUser.mockReturnValue(['socket-1', 'socket-2']);
+    const io = createMockIo(new Map());
+
+    const result = handleKickRequest(io, JSON.stringify({ userId: 'user-1', reason: 'session_revoked' }));
+
+    expect(result).toEqual({ status: 200, body: { success: true, kickedCount: 0, rooms: [] } });
+    expect(mockedRegistry.getSocketsForUser).toHaveBeenCalledWith('user-1');
+    expect(mockCloseEndedSessions.mock.calls).toEqual([[io, ['socket-1', 'socket-2']]]);
+  });
+
+  it('given ended sessions of nobody, should return 400', () => {
+    expect(handleKickRequest(createMockIo(new Map()), JSON.stringify({ reason: 'session_revoked' })).status).toBe(400);
+    expect(mockCloseEndedSessions).not.toHaveBeenCalled();
   });
 
   it('given valid payload with no active sockets, should return 200 with 0 kicked count', () => {

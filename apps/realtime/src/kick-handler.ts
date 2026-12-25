@@ -5,7 +5,7 @@
  * Supports multiple revocation scenarios:
  * - Drive member removal: kick from the drive-scoped rooms
  * - Page permission revocation: kick from specific page room
- * - Full user revocation: kick from all rooms
+ * - Ended sessions (`session_revoked`): close the connections made from them
  *
  * Requests arrive via POST /api/kick from the centralized revocation hook
  * (@pagespace/lib/permissions/revocation-kick). Kicks are a BEST-EFFORT
@@ -17,14 +17,15 @@
 
 import { Server, Socket } from 'socket.io';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { KICK_REASONS, type KickPayload, type KickResult } from '@pagespace/lib/realtime/kick-client';
+import { KICK_REASONS, type KickPayload, type KickResult, type SessionEndKickPayload } from '@pagespace/lib/realtime/kick-client';
+import { closeEndedSessions } from './ended-sessions';
 import { socketRegistry } from './socket-registry';
 
 export type { KickPayload, KickResult };
 
 interface ParseResult {
   success: boolean;
-  payload?: KickPayload;
+  payload?: KickPayload | SessionEndKickPayload;
   error?: string;
 }
 
@@ -38,20 +39,27 @@ interface ValidationResult {
  */
 export function parseKickRequest(body: string): ParseResult {
   try {
-    const payload = JSON.parse(body) as KickPayload;
+    const payload = JSON.parse(body) as KickPayload | SessionEndKickPayload;
     return { success: true, payload };
   } catch {
     return { success: false, error: 'Invalid JSON' };
   }
 }
 
+/** Whether this asks for the connections of ended sessions: it names no room. */
+function isSessionEndKick(payload: KickPayload | SessionEndKickPayload): payload is SessionEndKickPayload {
+  return payload.reason === 'session_revoked' && !('roomPattern' in payload);
+}
+
 /**
  * Validate the kick payload has required fields
  */
-export function validateKickPayload(payload: KickPayload): ValidationResult {
+export function validateKickPayload(payload: KickPayload | SessionEndKickPayload): ValidationResult {
   if (!payload.userId || typeof payload.userId !== 'string' || payload.userId.trim() === '') {
     return { valid: false, error: 'Missing or invalid userId' };
   }
+
+  if (isSessionEndKick(payload)) return { valid: true };
 
   if (!payload.roomPattern || typeof payload.roomPattern !== 'string' || payload.roomPattern.trim() === '') {
     return { valid: false, error: 'Missing or invalid roomPattern' };
@@ -215,8 +223,15 @@ export function handleKickRequest(
     };
   }
 
+  const { payload } = parseResult;
+  if (isSessionEndKick(payload)) {
+    // Answered at once; the check goes on by itself and never throws.
+    void closeEndedSessions(io, socketRegistry.getSocketsForUser(payload.userId));
+    return { status: 200, body: { success: true, kickedCount: 0, rooms: [] } };
+  }
+
   // Execute kick
-  const result = executeKick(io, parseResult.payload);
+  const result = executeKick(io, payload);
 
   return {
     status: 200,

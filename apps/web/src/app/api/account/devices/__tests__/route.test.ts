@@ -15,8 +15,11 @@ vi.mock('@pagespace/db/db', () => ({
       deviceTokens: { findFirst: vi.fn() },
     },
     update: vi.fn(),
+    transaction: vi.fn(async (run: (tx: unknown) => unknown) => run((await import('@pagespace/db/db')).db)),
   },
 }));
+vi.mock('@pagespace/db/schema/sessions', () => ({ sessions: { id: 'id', userId: 'userId', tokenVersion: 'tokenVersion' } }));
+vi.mock('@pagespace/lib/realtime/kick-client', () => ({ closeConnectionsOfEndedSessions: vi.fn() }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((a, b) => ({ eq: [a, b] })),
   and: vi.fn((...args: unknown[]) => ({ and: args })),

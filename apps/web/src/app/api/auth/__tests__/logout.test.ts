@@ -39,6 +39,8 @@ vi.mock('@pagespace/lib/auth/device-auth-utils', () => ({
   signOutDevice: vi.fn().mockResolvedValue({ tokens: 1, sessions: 0 }),
 }));
 
+vi.mock('@pagespace/lib/realtime/kick-client', () => ({ closeConnectionsOfEndedSessions: vi.fn() }));
+
 // Mock cookie utilities
 vi.mock('@/lib/auth/cookie-config', () => ({
   getSessionFromCookies: vi.fn().mockReturnValue('ps_sess_mock_session_token'),
@@ -73,6 +75,7 @@ vi.mock('@pagespace/lib/monitoring/activity-tracker', () => ({
 }));
 
 import { sessionService } from '@pagespace/lib/auth/session-service';
+import { closeConnectionsOfEndedSessions } from '@pagespace/lib/realtime/kick-client';
 import { signOutDevice } from '@pagespace/lib/auth/device-auth-utils';
 import { getSessionFromCookies, appendClearCookies } from '@/lib/auth/cookie-config';
 import { getClientIP } from '@/lib/auth';
@@ -343,6 +346,13 @@ describe('/api/auth/logout', () => {
       expect(signOutDevice).not.toHaveBeenCalled();
       expect(sessionService.revokeSession).toHaveBeenCalledWith('ps_sess_mock_session_token', 'logout');
       expect(sessionService.revokeSessionsFrom).toHaveBeenCalledWith('test-session-id', 'logout');
+    });
+
+    it('has the open connections of what ended closed, once the device token is gone too', async () => {
+      await POST(new Request('http://localhost/api/auth/logout', { method: 'POST', body: JSON.stringify({ deviceToken: 'ps_dev_caller_token' }) }));
+
+      expect(vi.mocked(closeConnectionsOfEndedSessions).mock.calls).toEqual([['test-user-id']]);
+      expect(vi.mocked(closeConnectionsOfEndedSessions).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(signOutDevice).mock.invocationCallOrder[0]);
     });
 
     it('does not revoke any device token for a plain web logout (no device context)', async () => {

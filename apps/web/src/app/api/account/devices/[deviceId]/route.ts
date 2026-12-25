@@ -6,7 +6,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
-import { revokeDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
+import { revokeDeviceToken, signOutDevice } from '@pagespace/lib/auth/device-auth-utils';
 import { getActorInfo, logTokenActivity } from '@pagespace/lib/monitoring/activity-logger';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
@@ -47,6 +47,14 @@ export async function DELETE(
 
     // Revoke the device token
     await revokeDeviceToken(deviceId, 'user_action');
+    // And end what the device is signed in with. This device then signs itself out (`requiresLogout`), which closes
+    // its connections. A row revoked earlier says nothing about who uses the device since.
+    if (!device.revokedAt) {
+      await signOutDevice(
+        { userId, deviceId: device.deviceId, platform: device.platform },
+        { keepConnections: isCurrentDevice },
+      );
+    }
 
     loggers.auth.info(`User ${userId} revoked device ${deviceId}`, {
       platform: device.platform,

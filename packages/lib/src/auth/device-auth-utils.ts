@@ -7,6 +7,7 @@ import { sessions } from '@pagespace/db/schema/sessions';
 import { hashToken, getTokenPrefix } from './token-utils';
 import { isSharedDeviceId } from './token-lifecycle-policy';
 import { retryOnDeadlock } from '../utils/pg-errors';
+import { closeConnectionsOfEndedSessions } from '../realtime/kick-client';
 import { generateOpaqueToken, isValidTokenFormat, getTokenType } from './opaque-tokens';
 
 export type DeviceToken = typeof deviceTokens.$inferSelect;
@@ -263,9 +264,16 @@ const ROTATED_TOKEN_SIGN_OUT_MS = 5 * 60 * 1000;
  * held is revoked, or the one that replaced it, and naming such an id alone does nothing.
  *
  * Locks the token, then the sessions. Re-authentication takes them the other way round, hence the one retry.
+ *
+ * Open connections made from those sessions are closed as well, unless `keepConnections`: for a device that is told
+ * to sign itself out, and has things to finish first.
  */
-export async function signOutDevice(target: DeviceToSignOut): Promise<{ tokens: number; sessions: number }> {
-  return retryOnDeadlock(() => db.transaction(async (tx) => {
+export async function signOutDevice(
+  target: DeviceToSignOut,
+  { keepConnections = false }: { keepConnections?: boolean } = {},
+): Promise<{ tokens: number; sessions: number }> {
+  let ownerId: string | undefined;
+  const signedOut = await retryOnDeadlock(() => db.transaction(async (tx) => {
     let device: { userId: string; deviceId: string; platform?: DeviceToken['platform'] };
     if ('deviceToken' in target) {
       // SECURITY: Hash-only lookup (no plaintext fallback)
@@ -293,6 +301,7 @@ export async function signOutDevice(target: DeviceToSignOut): Promise<{ tokens: 
       device = target;
     }
 
+    ownerId = device.userId;
     const ofDevice = and(
       eq(deviceTokens.userId, device.userId),
       eq(deviceTokens.deviceId, device.deviceId),
@@ -313,6 +322,8 @@ export async function signOutDevice(target: DeviceToSignOut): Promise<{ tokens: 
     const ended = await tx.update(sessions).set({ revokedAt: now, revokedReason: 'logout' }).where(sessionsOfDevice);
     return { tokens: revoked.rowCount ?? 0, sessions: ended.rowCount ?? 0 };
   }), 2);
+  if (ownerId && !keepConnections) void closeConnectionsOfEndedSessions(ownerId);
+  return signedOut;
 }
 
 /**

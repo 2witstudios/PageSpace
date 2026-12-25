@@ -487,6 +487,34 @@ describe('createRealtimeClient lifecycle', () => {
     }
   });
 
+  test('a session that ended', () => {
+    const sockets = fakeSockets();
+    const timers = fakeTimers();
+    const client = track(
+      createRealtimeClient({
+        url: 'http://localhost:3001',
+        fetchToken: async () => 'ps_sock_1',
+        connectSocket: sockets.connectSocket,
+        schedule: timers.schedule,
+      }),
+    );
+    const socket = client.socket() as FakeSocket;
+    socket.deliver('session_ended');
+    socket.deliver('disconnect', 'io server disconnect');
+    const waiting = timers.live().map((t) => t.delay);
+    timers.runAll();
+    const reconnected = [...socket.calls];
+    client.disconnect();
+    socket.deliver('session_ended');
+
+    assert({
+      given: 'realtime closing the connection because its session ended, then the same after disconnect()',
+      should: 'connect once more after the first delay (which asks for a new token), and not after disconnect()',
+      actual: { waiting, reconnected, afterwards: timers.live().length },
+      expected: { waiting: [RETRY_DELAY_MS], reconnected: ['connect'], afterwards: 0 },
+    });
+  });
+
   test('backoff', () => {
     const sockets = fakeSockets();
     const timers = fakeTimers();

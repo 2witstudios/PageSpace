@@ -140,6 +140,8 @@ import { canViewDriveWallet } from '@pagespace/lib/permissions/spend-standing';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { socketRegistry } from './socket-registry';
 import { handleKickRequest } from './kick-handler';
+import { closeEndedSessions, startSessionSweep } from './ended-sessions';
+import { heldSessionOf } from '@pagespace/lib/auth/ended-sessions';
 import { createDriveQueue, parseRecheckRequest, recheckDrive } from './drive-recheck';
 import { authorizeBroadcastAudience } from './broadcast-audience';
 import { presenceTracker, type PresenceViewer } from './presence-tracker';
@@ -1194,6 +1196,7 @@ io.use(async (socket: AuthSocket, next) => {
       socket.data.user = { id: sessionClaims.userId, name: 'Unknown', avatarUrl: null };
       // SEC-2/3: the credential's ceremony evidence rides with the socket for every access check it makes.
       socket.data.actor = credentialActor(sessionClaims.userId, sessionClaims.authentication);
+      socket.data.session = heldSessionOf(sessionClaims);
       await populateUserMetadata(socket);
       loggers.realtime.info('Socket.IO: User authenticated via socket token', { userId: sessionClaims.userId });
       return next();
@@ -1214,6 +1217,7 @@ io.use(async (socket: AuthSocket, next) => {
 
       socket.data.user = { id: sessionClaims.userId, name: 'Unknown', avatarUrl: null };
       socket.data.actor = credentialActor(sessionClaims.userId, sessionClaims.authentication);
+      socket.data.session = heldSessionOf(sessionClaims);
       await populateUserMetadata(socket);
       loggers.realtime.info('Socket.IO: User authenticated via session token', { userId: sessionClaims.userId });
       return next();
@@ -1260,6 +1264,8 @@ io.on('connection', (socket: AuthSocket) => {
   // Register socket in the registry for permission revocation tracking
   if (user?.id) {
     socketRegistry.registerSocket(user.id, socket.id);
+    // The session may have ended between the handshake and here, where a kick finds this socket from now on.
+    void closeEndedSessions(io, [socket.id]);
   }
 
   // Auto-join user's personal rooms on connection
@@ -1900,6 +1906,7 @@ io.on('connection', (socket: AuthSocket) => {
 });
 
 const PORT = process.env.PORT || 3001;
+startSessionSweep(io);
 httpServer.listen(PORT, () => {
   loggers.realtime.info(`Socket.IO server ready on port ${PORT}`, { port: PORT });
 });

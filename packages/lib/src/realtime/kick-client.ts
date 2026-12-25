@@ -52,6 +52,16 @@ export interface KickPayload {
   };
 }
 
+/**
+ * Asks realtime to look at the connections of one person and close those whose session has ended. It names no
+ * session: realtime reads which have ended itself (`findEndedSessions`), so a connection made from a session that is
+ * still good stays.
+ */
+export interface SessionEndKickPayload {
+  userId: string;
+  reason: 'session_revoked';
+}
+
 export interface KickResult {
   success: boolean;
   kickedCount: number;
@@ -122,5 +132,29 @@ export async function kickUserFromRooms(payload: KickPayload): Promise<KickResul
       { roomPattern: payload.roomPattern, reason: payload.reason },
     );
     return { success: false, kickedCount: 0, rooms: [], error: 'Network error' };
+  }
+}
+
+const SESSION_END_KICK_TIMEOUT_MS = 10_000;
+
+/**
+ * Call once a change that ends sessions of this person has committed. Never throws, and need not be awaited: the
+ * change stands without it, and realtime also looks for ended sessions on its own, about once a minute.
+ */
+export async function closeConnectionsOfEndedSessions(userId: string): Promise<void> {
+  const realtimeUrl = process.env.INTERNAL_REALTIME_URL;
+  if (!realtimeUrl) return;
+  try {
+    const payload: SessionEndKickPayload = { userId, reason: 'session_revoked' };
+    const body = JSON.stringify(payload);
+    const response = await fetch(`${realtimeUrl}/api/kick`, {
+      method: 'POST',
+      headers: createSignedBroadcastHeaders(body),
+      body,
+      signal: AbortSignal.timeout(SESSION_END_KICK_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`Kick HTTP ${response.status}`);
+  } catch (error) {
+    loggers.auth.error('Could not have the connections of ended sessions closed', error instanceof Error ? error : undefined);
   }
 }

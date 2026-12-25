@@ -1,0 +1,2 @@
+- **Live updates follow the session they belong to.** When a session ends, the live connection opened from it now closes promptly in every tab and on every device, and connections from your other sessions stay open. Removing a device in settings signs that device out at once, and signing out everywhere else keeps the device you are using signed in.
+- **Each new browser profile counts as its own device.** Two profiles on one computer no longer share a device, so signing in or out in one leaves the other alone. Browsers you already use stay signed in.

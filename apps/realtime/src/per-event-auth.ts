@@ -14,6 +14,7 @@
  */
 
 import { getUserAccessLevel } from '@pagespace/lib/permissions/permissions';
+import type { HeldSession } from '@pagespace/lib/auth/ended-sessions';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import type { Socket } from 'socket.io';
@@ -173,6 +174,8 @@ export interface AuthSocket extends Socket {
      * socket's session carried at connect. Every join and per-event check asks the org sign-in policy of it.
      */
     actor?: AccessActor;
+    /** The session the connection was made from: it closes when that one ends (./ended-sessions.ts). */
+    session?: HeldSession;
   };
 }
 
