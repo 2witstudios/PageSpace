@@ -535,6 +535,29 @@ describe('apiFetch() 401', () => {
     });
   });
 
+  test('a page brought back by Back after a chosen sign-out', async () => {
+    const handlers = new Map<string, (event: { persisted: boolean }) => void>();
+    vi.stubGlobal('window', { addEventListener: (name: string, handler: (event: { persisted: boolean }) => void) => { handlers.set(name, handler); } });
+    try {
+      leaveWithoutReturn();
+      const refreshesAfter = async (persisted: boolean) => {
+        handlers.get('pageshow')?.({ persisted });
+        const browser = fakeBrowser({ '/api/drives': unauthorized }, { refreshSession: async () => true });
+        await rejection(browser.client.apiFetch('/api/drives'));
+        return browser.refreshes.length;
+      };
+      assert({
+        given: 'an ordinary page load, then a page the browser had kept whole',
+        should: 'refresh the session on a 401 again only for the kept one: it is not signing out any more',
+        actual: [await refreshesAfter(false), await refreshesAfter(true)],
+        expected: [0, 1],
+      });
+    } finally {
+      arrivedAtSignin();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('next= comes from the browser path only', async () => {
     const fromBody = fakeBrowser({
       '/api/x': () =>

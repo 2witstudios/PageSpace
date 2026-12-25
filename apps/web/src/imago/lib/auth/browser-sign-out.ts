@@ -25,10 +25,10 @@ export function deviceSessionOf(storage: PlatformStorage, local: Pick<Storage, '
     },
     clear: async () => {
       try {
-        await storage.clearSession();
-      } finally {
-        // A web-flow sign-in inside the app's WebView leaves its token here too.
+        // A web-flow sign-in inside the app's WebView leaves its token here too. First: the store can hang.
         local?.removeItem(LEGACY_DEVICE_TOKEN_KEY);
+      } finally {
+        await storage.clearSession();
       }
     },
   };

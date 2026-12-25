@@ -42,7 +42,7 @@ describe('deviceSessionOf()', () => {
       given: 'clearing it',
       should: "clear the Keychain and web's legacy device-token key, as classic's logout does",
       actual: log,
-      expected: ['clear-store', 'remove:deviceToken'],
+      expected: ['remove:deviceToken', 'clear-store'],
     });
   });
 

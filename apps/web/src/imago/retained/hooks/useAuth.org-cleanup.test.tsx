@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useAuth } from './useAuth';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
+import { DEVICE_STORE_TIMEOUT_MS } from '@/lib/auth/device-time-limit';
 import { arrivedAtSignin, signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 
-const mocks = vi.hoisted(() => ({ push: vi.fn(), endSession: vi.fn(), reset: vi.fn(), post: vi.fn() }));
+const mocks = vi.hoisted(() => ({ push: vi.fn(), endSession: vi.fn(), reset: vi.fn(), post: vi.fn(), native: false }));
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push, replace: vi.fn() }) }));
 vi.mock('@/stores/useAuthStore', () => {
   const state = { user: null, isLoading: false, isAuthenticated: false, isRefreshing: false, hasHydrated: true, setHydrated: vi.fn(), endSession: mocks.endSession, setLoading: vi.fn() };
@@ -13,8 +14,8 @@ vi.mock('@/stores/useAuthStore', () => {
 });
 vi.mock('./useTokenRefresh', () => ({ useTokenRefresh: () => ({ refreshToken: vi.fn(), startTokenRefresh: vi.fn(), stopTokenRefresh: vi.fn() }) }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ post: mocks.post, clearSessionCache: vi.fn() }));
-vi.mock('@/lib/auth/platform-storage', () => ({ getPlatformStorage: () => ({ platform: 'web', getStoredSession: async () => null }) }));
-vi.mock('@/lib/capacitor-bridge', () => ({ hasNativeCapability: () => false }));
+vi.mock('@/lib/auth/platform-storage', () => ({ getPlatformStorage: () => ({ platform: 'web', getStoredSession: () => mocks.native ? new Promise(() => {}) : Promise.resolve(null), clearSession: () => new Promise(() => {}) }) }));
+vi.mock('@/lib/capacitor-bridge', () => ({ hasNativeCapability: () => mocks.native }));
 vi.mock('@/lib/analytics', () => ({ getOrCreateDeviceId: vi.fn(), getDeviceName: vi.fn() }));
 vi.mock('@/stores/useTabsStore', () => ({ useTabsStore: { setState: vi.fn() } }));
 vi.mock('@/hooks/useDrive', () => ({ useDriveStore: { getState: () => ({ reset: mocks.reset }) } }));
@@ -33,6 +34,22 @@ describe('organization privacy on retained logout', () => {
     expect(localStorage.getItem('unrelated')).toBe('keep');
     expect(useOrgReauthStore.getState().denials).toEqual([]);
     expect(mocks.endSession).toHaveBeenCalled();
+    expect(mocks.push).toHaveBeenCalledWith('/auth/signin');
+  });
+});
+
+describe('a device store that hangs', () => {
+  afterEach(() => { mocks.native = false; vi.useRealTimers(); });
+
+  it('is given up on, both to read and to clear, so logging out still reaches sign-in', async () => {
+    mocks.native = true;
+    vi.useFakeTimers();
+    const { result } = renderHook(useAuth);
+    let done = false;
+    void result.current.actions.logout().then(() => { done = true; });
+    // The store is loaded on demand between the two waits, so time passes until it is over.
+    await act(async () => { for (let i = 0; i < 20 && !done; i++) await vi.advanceTimersByTimeAsync(DEVICE_STORE_TIMEOUT_MS / 2); });
+    expect(mocks.post).toHaveBeenCalledTimes(1);
     expect(mocks.push).toHaveBeenCalledWith('/auth/signin');
   });
 });

@@ -1,7 +1,8 @@
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { DEVICE_READ_TIMEOUT_MS, LOGOUT_ENDPOINT, signOut, type DeviceSession } from './sign-out';
+import { DEVICE_STORE_TIMEOUT_MS } from '@/lib/auth/device-time-limit';
+import { LOGOUT_ENDPOINT, signOut, type DeviceSession } from './sign-out';
 
 type Call = { input: string; init?: RequestInit };
 
@@ -204,12 +205,33 @@ describe('signOut()', () => {
         device: { platform: 'ios', read: () => new Promise(() => {}), clear: async () => {} },
       });
       const done = signOut(io);
-      await vi.advanceTimersByTimeAsync(DEVICE_READ_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(DEVICE_STORE_TIMEOUT_MS);
       await done;
 
       assert({
         given: 'a Keychain read that never settles (it can hang at app launch)',
         should: 'give up on it after the timeout and still sign out',
+        actual: { sent: io.calls.length, navigations: io.navigations },
+        expected: { sent: 1, navigations: ['/auth/signin'] },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a device store that hangs while it is cleared', async () => {
+    vi.useFakeTimers();
+    try {
+      const io = recorder(async () => new Response(null, { status: 200 }), {
+        device: { platform: 'ios', read: async () => null, clear: () => new Promise(() => {}) },
+      });
+      const done = signOut(io);
+      await vi.advanceTimersByTimeAsync(DEVICE_STORE_TIMEOUT_MS);
+      await done;
+
+      assert({
+        given: 'a Keychain remove that never settles',
+        should: 'give up on it after the timeout and still leave for sign-in',
         actual: { sent: io.calls.length, navigations: io.navigations },
         expected: { sent: 1, navigations: ['/auth/signin'] },
       });

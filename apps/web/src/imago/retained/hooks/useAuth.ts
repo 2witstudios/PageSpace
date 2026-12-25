@@ -7,6 +7,7 @@ import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
 import { useTokenRefresh } from './useTokenRefresh';
 import { purgePendingSetups } from '@/lib/orgs/pending-setup';
 import { leaveWithoutReturn, leftForSignin } from '@/lib/auth/resolve-signin-next';
+import { withinDeviceLimit } from '@/lib/auth/device-time-limit';
 import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
@@ -85,7 +86,7 @@ export function useAuth(): {
       try {
         const { getPlatformStorage } = await import('@/lib/auth/platform-storage');
         const storage = getPlatformStorage();
-        const stored = await storage.getStoredSession();
+        const stored = await withinDeviceLimit(storage.getStoredSession());
         logoutBody = {
           deviceToken: stored?.deviceToken ?? undefined,
           deviceId: stored?.deviceId ?? undefined,
@@ -100,7 +101,7 @@ export function useAuth(): {
     } finally {
       if (typeof window !== 'undefined' && window.electron?.isDesktop) {
         try {
-          await window.electron.auth.clearAuth();
+          await withinDeviceLimit(window.electron.auth.clearAuth());
         } catch (err) {
           console.error('Failed to clear desktop auth session', err);
         }
@@ -124,7 +125,7 @@ export function useAuth(): {
           const { hasNativeCapability } = await import('@/lib/capacitor-bridge');
           if (hasNativeCapability('secureStore')) {
             const { getPlatformStorage } = await import('@/lib/auth/platform-storage');
-            await getPlatformStorage().clearSession();
+            await withinDeviceLimit(getPlatformStorage().clearSession());
           }
         } catch (err) {
           console.error('Failed to clear native secure-storage session', err);
