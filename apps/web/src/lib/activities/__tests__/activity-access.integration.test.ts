@@ -208,6 +208,21 @@ describe('the activity feed — AI chats', () => {
     expect(await feedIds(member, drive())).toEqual([]);
   });
 
+  it('should list a shared chat that was deleted for its owner only, with its messages', async () => {
+    const { activityId, conversationId } = await logMessage(editor.id, { pageId: privatePage, isShared: true });
+    const aboutChat = await log({ userId: editor.id, resourceType: 'conversation', resourceId: conversationId, pageId: privatePage, resourceTitle: null });
+    for (const who of [owner, editor]) expect(await feedIds(who, drive())).toEqual([aboutChat, activityId]);
+
+    await db.update(conversations).set({ isActive: false }).where(eq(conversations.id, conversationId));
+
+    expect(await feedIds(editor, drive())).toEqual([aboutChat, activityId]);
+    for (const who of [owner, admin]) {
+      expect(await feedIds(who, drive())).toEqual([]);
+      expect(await one(who, activityId)).toEqual(NOT_FOUND);
+      expect((await history(who, privatePage)).body.pagination.total).toBe(0);
+    }
+  });
+
   it('should list a global assistant message on its owner’s dashboard only', async () => {
     const { activityId } = await logMessage(member.id, { pageId: null });
     expect(await feedIds(member, 'context=user')).toEqual([activityId]);

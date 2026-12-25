@@ -26,8 +26,11 @@ import { WALLET_READ_AUTH, WALLET_WRITE_AUTH, refuseScopedTokenForAccountRead, w
  *      conversation's drive now (400 otherwise); the gate re-checks it on every call and refuses
  *      it if it stops being one.
  *      `createGlobalDraft: true` materializes a local global draft only after the session's
- *      drive and wallet checks. Its selected source is part of the insert; viewing creates
- *      nothing, and empty drafts remain outside the message-based history listing.
+ *      drive and wallet checks. Its selected source is part of the insert, and empty drafts
+ *      remain outside the message-based history listing.
+ *
+ * Viewing never creates a chat. It may create the Home of someone who has none, where their new
+ * chat will spend.
  *
  * The drive is the conversation's own (a drive or page conversation). A GLOBAL conversation has
  * none, so `?driveId=` names the drive the person is choosing for; it only lists options (which

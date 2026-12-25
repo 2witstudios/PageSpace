@@ -142,6 +142,8 @@ export async function resolveOrCreateConversation(
 
   // A concurrent insert won the race — select the winner. Locked for the same
   // reason as the initial SELECT above.
+  // It can also be a DELETED row: the insert collides on its id and is swallowed, and this
+  // SELECT, unlike the first, has no isActive filter. So the isActive check below is needed.
   const [winner] = await db
     .select()
     .from(conversations)

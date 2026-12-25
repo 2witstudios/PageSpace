@@ -1,0 +1,1 @@
+- **Activity of deleted chats.** When someone deletes a chat they shared, its activity is no longer listed for the people it was shared with.
