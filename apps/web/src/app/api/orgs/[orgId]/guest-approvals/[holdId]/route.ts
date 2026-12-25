@@ -27,6 +27,7 @@ const decisionSchema = z.object({ decision: z.enum(['approve', 'decline']) });
 const PAGE_GRANT_REFUSALS = {
   NOT_A_PAGE_GRANT: 'This request cannot be approved.',
   PAGE_GONE: 'The page this person was asked onto no longer exists, so there is nothing to approve.',
+  ROLE_GONE: 'The role this person had was deleted, so nobody was let in. Invite them with another role.',
   POLICY_OFF: GUESTS_OFF_MESSAGE,
   SCOPE_CHANGED: 'This request no longer belongs to this organization.',
 } as const;
@@ -35,6 +36,7 @@ const PAGE_GRANT_REFUSALS = {
 const PAGE_GRANT_REFUSAL_CODES = {
   NOT_A_PAGE_GRANT: 'not_a_page_grant',
   PAGE_GONE: 'page_gone',
+  ROLE_GONE: 'role_gone',
   POLICY_OFF: 'org_policy',
   SCOPE_CHANGED: 'not_found',
 } as const satisfies Record<keyof typeof PAGE_GRANT_REFUSALS, OrgApiErrorCode>;
@@ -169,7 +171,7 @@ async function approve(request: Request, orgId: string, approverId: string, clai
       broadcastPageEvent(createPageEventPayload(granted.driveId, pageId, 'updated'))
         .catch((error: Error) => loggers.api.error('Page grant approved; broadcast failed', error));
     }
-    return NextResponse.json({ decided: 'approved', driveId: granted.driveId, pageIds: granted.pageIds });
+    return NextResponse.json({ decided: 'approved', driveId: granted.driveId, pageIds: granted.pageIds, ...(granted.roleGone && { roleGone: true }) });
   }
 
   if (claim.origin === 'page_invite') {

@@ -47,6 +47,8 @@ export interface PolicySuspensionItem {
   driveId: string;
   /** Only guests: the person whose access is suspended. */
   userId?: string;
+  /** Only restored guests: a custom role they had was deleted meanwhile, so what they had through it did not come back. */
+  roleGone?: true;
 }
 
 export interface SuspensionOutcome {
@@ -212,7 +214,7 @@ export async function applySuspension(executor: Executor, orgId: string, policie
         add(await reconcileIntegrations(executor, orgId, targets.integrations.restrictTo));
         break;
       case 'guests': {
-        const toGuest = (r: { holdId: string; driveId: string; userId: string | null }): PolicySuspensionItem => ({ kind: 'guests', resourceType: 'guest_hold', id: r.holdId, driveId: r.driveId, ...(r.userId ? { userId: r.userId } : {}) });
+        const toGuest = (r: { holdId: string; driveId: string; userId: string | null; roleGone?: true }): PolicySuspensionItem => ({ kind: 'guests', resourceType: 'guest_hold', id: r.holdId, driveId: r.driveId, ...(r.userId ? { userId: r.userId } : {}), ...(r.roleGone && { roleGone: r.roleGone }) });
         if (targets.guests) add({ suspended: (await suspendOrgGuests(executor, orgId)).map(toGuest), restored: [] });
         else add({ suspended: [], restored: (await restoreOrgGuests(executor, orgId)).map(toGuest) });
         break;

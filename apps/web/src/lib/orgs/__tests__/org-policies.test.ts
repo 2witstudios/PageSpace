@@ -36,6 +36,9 @@ describe('policyChangeSummary', () => {
     expect(policyChangeSummary({ suspended: { guests: 1, integrations: 3 }, restored: {}, blocked: { publishedApps: 2 } })).toBe(
       'Saved. 1 guest suspended, 3 service connections suspended. 2 published apps now blocked.',
     );
+    expect(policyChangeSummary({ suspended: {}, restored: { guests: 3 }, blocked: {}, restoredWithoutRole: 1 })).toBe(
+      'Saved. 3 guests restored. 1 guest got less back, because their role was deleted.',
+    );
     expect(policyChangeSummary({ suspended: {}, restored: {}, blocked: {} })).toBe('Saved.');
     expect(policyChangeSummary({ suspended: { publicShareLinks: 0 }, restored: {}, blocked: {} })).toBe('Saved.');
   });

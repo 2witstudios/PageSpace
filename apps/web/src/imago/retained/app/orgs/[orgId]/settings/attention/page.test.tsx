@@ -13,12 +13,14 @@ const mocks = vi.hoisted(() => ({
   reassignAutomation: vi.fn(),
   deleteAutomation: vi.fn(),
   toastError: vi.fn(),
+  toastWarning: vi.fn(),
+  toastSuccess: vi.fn(),
 }));
 
 vi.mock('@/imago/retained-adapters/navigation', async (original) => ({ ...(await original<object>()), useParams: () => ({ orgId: 'org_nw' }), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/imago/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
 vi.mock('swr', async (importOriginal) => ({ ...(await importOriginal<typeof import('swr')>()), useSWRConfig: () => ({ mutate: vi.fn() }) }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: mocks.toastError } }));
+vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, warning: mocks.toastWarning, error: mocks.toastError } }));
 vi.mock('@/imago/retained/hooks/useOrgs', () => ({
   useOrg: () => ({ org: { organization: { id: 'org_nw', name: 'Northwind Labs', slug: 'n', avatarUrl: null, ownerId: 'u', createdAt: '' }, viewer: { userId: 'u', role: mocks.role }, billingNotice: mocks.notice }, isLoading: false, mutate: vi.fn() }),
   useOrgRealtime: vi.fn(),
@@ -67,6 +69,15 @@ describe('Needs your attention', () => {
     await waitFor(() => expect(mocks.decideGuestApproval).toHaveBeenCalledWith('org_nw', 'h1', 'approve'));
     await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
     await waitFor(() => expect(mocks.decideGuestApproval).toHaveBeenCalledWith('org_nw', 'h1', 'decline'));
+  });
+
+  it('POL-2 (partial): an approval without the role that was deleted says so', async () => {
+    mocks.toastSuccess.mockClear();
+    mocks.decideGuestApproval.mockResolvedValue({ decided: 'approved', roleGone: true });
+    render(<OrgAttentionPage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith('The role Nadia Fox had was deleted', expect.anything()));
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
   });
 
   it('SEAT-9 (partial) D-OW-33: approving is disabled while lapsed; declining still works', async () => {

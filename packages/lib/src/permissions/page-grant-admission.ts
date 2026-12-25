@@ -18,8 +18,8 @@ import { grantStillLive, reinsertHeldAccess, type ClaimedGuestApproval } from '.
 import { publishOrgAuditEvents, stageOrgAuditEvents, type OrgAuditEvent, type StagedOrgAuditEvent } from '../audit/org-audit';
 
 export type ApprovedPageGrant =
-  | { ok: true; driveId: string; userId: string; pageIds: string[] }
-  | { ok: false; error: 'NOT_A_PAGE_GRANT' | 'POLICY_OFF' | 'PAGE_GONE' | 'SCOPE_CHANGED' }
+  | { ok: true; driveId: string; userId: string; pageIds: string[]; /** Less than was asked: a custom role in the request was deleted meanwhile. */ roleGone?: true }
+  | { ok: false; error: 'NOT_A_PAGE_GRANT' | 'POLICY_OFF' | 'PAGE_GONE' | 'ROLE_GONE' | 'SCOPE_CHANGED' }
   | { ok: false; error: 'ORG_LAPSED'; message: string };
 
 /**
@@ -56,7 +56,9 @@ export async function completeApprovedPageGrant(claim: ClaimedGuestApproval, app
     if (grants.length === 0 && !member && tokenScopes.length === 0) return { ok: false, error: 'PAGE_GONE' } as const;
     // Access the person already held before it was queued (a drive or pages moved into the org, a restore): their
     // member row and token scopes come back as they were.
-    if (member || tokenScopes.length > 0) await reinsertHeldAccess(tx, claim.driveId, { member, grants: [], tokenScopes });
+    const back = member || tokenScopes.length > 0 ? await reinsertHeldAccess(tx, claim.driveId, { member, grants: [], tokenScopes }) : null;
+    // Nothing was written then, and nobody was let in: no approval is recorded.
+    if (back?.roleGone && !back.member && back.keys === 0 && grants.length === 0) return { ok: false, error: 'ROLE_GONE' } as const;
     // The sharer may have deleted their account while the request waited; the grant then has no granter, as a live
     // grant would after ON DELETE SET NULL.
     const invitedBy = claim.request.invitedBy ?? null;
@@ -70,7 +72,7 @@ export async function completeApprovedPageGrant(claim: ClaimedGuestApproval, app
         .onConflictDoUpdate({ target: [pagePermissions.pageId, pagePermissions.userId], set: { ...flags, grantedBy, grantedAt: new Date() } });
     }
     if (approval) staged = await stageOrgAuditEvents(tx, [approval]);
-    return { ok: true, driveId: claim.driveId, userId, pageIds: grants.map((p) => p.pageId) } as const;
+    return { ok: true, driveId: claim.driveId, userId, pageIds: grants.map((p) => p.pageId), ...(back?.roleGone && { roleGone: true as const }) } as const;
   });
   await publishOrgAuditEvents(staged);
   return granted;

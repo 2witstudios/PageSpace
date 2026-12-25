@@ -266,6 +266,18 @@ describe('the approval queue routes', () => {
     expect(requestGuestApproval).not.toHaveBeenCalled();
   });
 
+  it('POL-2 (partial) a queued guest whose role was deleted: 409 when nothing is left to give, and said so when they got less', async () => {
+    as('ADMIN');
+    vi.mocked(claimPendingGuestApproval).mockResolvedValue(claim({ origin: 'page_grant' }) as never);
+    vi.mocked(completeApprovedPageGrant).mockResolvedValue({ ok: false, error: 'ROLE_GONE' });
+    const refused = await decide({ decision: 'approve' });
+    expect([refused.status, (await refused.json()).code]).toEqual([409, 'role_gone']);
+    expect(requestGuestApproval).not.toHaveBeenCalled();
+
+    vi.mocked(completeApprovedPageGrant).mockResolvedValue({ ok: true, driveId: 'drive_1', userId: 'user_chris', pageIds: ['p1'], roleGone: true });
+    expect(await (await decide({ decision: 'approve' })).json()).toEqual({ decided: 'approved', driveId: 'drive_1', pageIds: ['p1'], roleGone: true });
+  });
+
   it('POL-2 (partial) approving a queued page invitation by email sends it through the SAME handler as the share-invite route, as the original sharer', async () => {
     as('ADMIN');
     vi.mocked(claimPendingGuestApproval).mockResolvedValue(claim({
