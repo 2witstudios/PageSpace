@@ -21,7 +21,7 @@ import { WEBHOOK_DAILY_EXPOSURE_CAP_CENTS, CREDIT_HOLD_ESTIMATE_CENTS } from '@p
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
-import { resolveSteps, hasAiStep, countAiSteps } from '@/lib/workflows/core/step-plan';
+import { resolveSteps, hasAiStep, countAiSteps, stepAgentPageIds } from '@/lib/workflows/core/step-plan';
 import { frameWebhookPayloadPrompt } from './webhook-payload-framing';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 
@@ -151,14 +151,7 @@ export async function executePageWebhookTrigger(
     //    drive the agent was moved into, so a moved agent must be rejected,
     //    not written to across drives.
     if (needsAi) {
-      const agentIds = [
-        ...new Set(
-          steps
-            .filter((step): step is Extract<typeof step, { kind: 'ai' }> => step.kind === 'ai')
-            .map((step) => step.agentPageId ?? workflow.agentPageId)
-            .filter((id): id is string => Boolean(id))
-        ),
-      ];
+      const agentIds = stepAgentPageIds(steps, workflow.agentPageId);
       if (agentIds.length === 0) {
         return {
           success: false,
@@ -213,13 +206,15 @@ export async function executePageWebhookTrigger(
     const spend = automationSpend(workflow.driveId);
     let holdId: string | undefined;
     let walletId: string | undefined;
+    let onOwnKey = false;
     if (needsAi) {
       const [owner] = await db
         .select({ subscriptionTier: users.subscriptionTier })
         .from(users)
         .where(eq(users.id, ownerId));
       // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold.
-      const gate = (await runsOnOwnKey({ userId: ownerId, driveId: workflow.driveId }))
+      onOwnKey = await runsOnOwnKey({ userId: ownerId, driveId: workflow.driveId, agentPageIds: stepAgentPageIds(steps, workflow.agentPageId) });
+      const gate = onOwnKey
         ? { allowed: true as const, reason: 'ok' as const, holdId: undefined, walletId: undefined }
         : await canConsumeAI(
         ownerId,
@@ -276,7 +271,7 @@ export async function executePageWebhookTrigger(
     // would report done while the hold still counts (and never throws: a failed release is the hold's TTL to clean up).
     let result: WorkflowExecutionResult;
     try {
-      result = await executeWorkflow(input, { creditSpend: { spend, walletId } });
+      result = await executeWorkflow(input, { creditSpend: { spend, walletId, ...(onOwnKey ? { onOwnKey: true as const } : {}) } });
     } finally {
       if (holdId) await releaseHold(holdId).catch(() => {});
     }
