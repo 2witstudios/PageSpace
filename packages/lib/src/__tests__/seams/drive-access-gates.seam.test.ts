@@ -228,6 +228,9 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     killWorker: { ownerCompares: 1, reason: NOT_A_DRIVE("streamOwnerId is a worker stream's owner") },
     resolveCallerSessionForWorker: { ownerCompares: 1, reason: NOT_A_DRIVE("ownerId is an agent conversation's owner") },
   },
+  'apps/web/src/lib/workflows/run-definition.ts': {
+    runsAsSomeoneElse: { ownerCompares: 1, reason: NOT_A_DRIVE('the person an automation runs as (automationRunOwner) compared with the viewer, only to tell a form; grants nothing') },
+  },
   'apps/web/src/lib/ai/tools/session-tools.ts': {
     execute: { ownerCompares: 1, reason: NOT_A_DRIVE("opened.row.ownerId is an agent session's owner") },
     openAddressableSession: { ownerCompares: 1, reason: NOT_A_DRIVE("row.ownerId is an agent session's owner") },
