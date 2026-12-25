@@ -36,7 +36,7 @@ export type SearchScope = {
   readonly query: string;
   /** The drive the palette searches; null on a stage with no drive and no Home drive yet. */
   readonly driveId: string | null;
-  /** "All workspaces": every drive the viewer can reach. */
+  /** "All drives": every drive the viewer can reach. */
   readonly allDrives: boolean;
 };
 

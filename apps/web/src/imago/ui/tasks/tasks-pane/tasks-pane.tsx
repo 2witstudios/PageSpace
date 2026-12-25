@@ -9,7 +9,7 @@ import { listProgress } from '../task-tree/task-tree';
 import { useDriveTaskLists, useDriveTasks, useTaskList, useTaskViewCounts } from '../use-tasks/use-tasks';
 import { withAllDrives } from '../../frame/drives/section-scope';
 import { taskHref } from '../task-object/task-route';
-import { DriveList } from '../../frame/drives/drive-list';
+import { DriveBranch, DriveList } from '../../frame/drives/drive-list';
 import { ListGroup } from '../../components/list-group/list-group';
 import { taskViews, taskViewHref } from '../task-views/task-views';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
@@ -17,11 +17,16 @@ import { groundSections } from '../tasks-ground/ground-rows';
 import { groundEdits } from '../tasks-ground/ground-edits';
 import { renderNewListButton, renderTaskGlance, renderTaskListRow, renderTaskViews, renderTasksPane } from './tasks-pane.render';
 import { listMeta } from './list-meta';
+import { tasksPaneMessageClass } from './tasks-pane-class';
+import { usePhone } from '../../frame/viewport/use-viewport-tier';
+import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { TaskSiblings, useTaskHolder } from './task-siblings';
 
 export type TasksPaneProps = {
   readonly driveId: string;
   readonly sidebarDriveId: string | null;
+  /** The open list's drive, whose row is open for it in All drives. */
+  readonly objectDriveId?: string | null;
   /** The list open as the object, if any. */
   readonly selectedPageId: string | null;
   /** The smart view open as the object, if any. */
@@ -95,13 +100,25 @@ function TaskListRow({ driveId, pageId, title, selected }: TaskListRowProps) {
   });
 }
 
+/** One drive's task lists, under its row in All drives. */
+function DriveTaskLists({ driveId, selectedPageId }: { readonly driveId: string; readonly selectedPageId: string | null }) {
+  const { lists, error, retry } = useDriveTaskLists(driveId);
+  if (lists === undefined) return renderTasksPane(error === undefined ? { state: 'loading' } : { state: 'error', retry });
+  if (lists.length === 0) return <p className={tasksPaneMessageClass}>No task lists</p>;
+  return lists.map((entry) => (
+    <TaskListRow key={entry.pageId} driveId={driveId} pageId={entry.pageId} title={entry.title} selected={entry.pageId === selectedPageId} />
+  ));
+}
+
 /**
  * The Tasks section's pane: the smart views with counts, then the drive's task lists with their
- * progress. Switched to All drives, the views and glance read every drive and the lists give way
- * to the drives to pick from.
+ * progress. In All drives, the views and glance read every drive and the lists sit under their
+ * drives, each drive's asked for when it is opened.
  */
-export function TasksPane({ driveId, sidebarDriveId, selectedPageId, selectedViewId }: TasksPaneProps) {
+export function TasksPane({ driveId, sidebarDriveId, objectDriveId = null, selectedPageId, selectedViewId }: TasksPaneProps) {
   const allDrives = sidebarDriveId === null;
+  const phone = usePhone();
+  const roomy = useTouchDevice() || phone;
   const { lists, error, retry } = useDriveTaskLists(sidebarDriveId);
   const { counts } = useTaskViewCounts(driveId, allDrives);
   const holder = useTaskHolder(driveId, allDrives ? null : selectedPageId);
@@ -117,14 +134,23 @@ export function TasksPane({ driveId, sidebarDriveId, selectedPageId, selectedVie
     })),
   });
   const glance = <TaskGlance driveId={sidebarDriveId ?? driveId} sidebarDriveId={sidebarDriveId} />;
-  // All drives lists the drives even beside an open task: the scope, not the open list, decides the pane.
+  // All drives keeps its list of drives even beside an open task: the scope, not the open list, decides the pane.
   if (sidebarDriveId === null) {
     return (
       <>
         {views}
         {glance}
-        <ListGroup label="Drives">
-          <DriveList section="tasks" />
+        <ListGroup label="Task lists">
+          <DriveList row={(drive) => (
+            <DriveBranch
+              key={drive.id}
+              drive={drive}
+              section="tasks"
+              object={selectedPageId === null || objectDriveId === null ? null : { driveId: objectDriveId, id: selectedPageId }}
+              roomy={roomy}
+              body={() => <DriveTaskLists driveId={drive.id} selectedPageId={selectedPageId} />}
+            />
+          )} />
         </ListGroup>
       </>
     );

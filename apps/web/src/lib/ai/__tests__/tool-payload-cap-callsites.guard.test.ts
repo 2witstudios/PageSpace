@@ -125,6 +125,14 @@ const passesTools = (slice: string) => /\btools\s*:/.test(slice);
 const capsItsPayloads = (slice: string) =>
   /\b(?:capStepToolPayloads|agentLoopPrepareStep)\s*\(/.test(slice);
 
+/**
+ * Capping rewrites what signed thinking was bound to, so a loop that caps must also guard it. The
+ * chat turns get their guard from the retry shell, in the call options they spread.
+ */
+const guardsItsThinking = (slice: string) =>
+  /\bthinkingGuard\s*\(\s*capStepToolPayloads\s*\(/.test(slice) ||
+  /\bagentLoopPrepareStep\s*\([^)]*\.\.\.opts\b/.test(slice);
+
 const SOURCE_FILES = allSourceFiles(SRC_DIR);
 
 describe('per-step tool-payload cap call-site guard', () => {
@@ -183,6 +191,22 @@ describe('per-step tool-payload cap call-site guard', () => {
         'run until the context window is gone (#2461). Add `prepareStep: ({ messages }) => ' +
         '({ messages: capStepToolPayloads(messages) })`, or `agentLoopPrepareStep(' +
         'stableBoundaryIndex)` if the loop also marks cache breakpoints.',
+    ).toEqual([]);
+  });
+
+  it('every multi-step tool loop leaves out thinking the cap invalidated', () => {
+    const offenders: string[] = [];
+    for (const file of SOURCE_FILES) {
+      for (const slice of modelCallSlices(readFileSync(file, 'utf8'))) {
+        if (isMultiStep(slice) && passesTools(slice) && !guardsItsThinking(slice)) offenders.push(srcRelPath(file));
+      }
+    }
+    expect(
+      offenders,
+      'These multi-step tool loops rewrite earlier tool payloads without `createThinkingGuard`. Newer ' +
+        'Claude models refuse signed thinking whose earlier context changed, so the turn dies with a 400 ' +
+        '(#3399). Create one guard per turn and send `thinkingGuard(capStepToolPayloads(messages), model)`, ' +
+        'or spread the retry shell\'s call options into `agentLoopPrepareStep`.',
     ).toEqual([]);
   });
 });

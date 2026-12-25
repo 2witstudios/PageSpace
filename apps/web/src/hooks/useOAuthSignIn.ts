@@ -7,6 +7,7 @@ import { isDesktopPlatform } from '@/lib/desktop-auth';
 import { landSignedIn } from '@/lib/imago/land-signed-in';
 import { withInviteError } from '@/lib/auth/invite-error';
 import { currentDesktopShell, type DesktopShell } from '@/lib/auth/desktop-shell';
+import { signinErrorMessage } from '@/app/(standalone)/auth/signin/signin-errors';
 
 const EXTERNAL_AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -24,6 +25,12 @@ export interface OAuthSigninBodyInput {
    * two register different protocol schemes.
    */
   shell?: DesktopShell;
+  /**
+   * The desktop app's single-use auth-exchange state. Round-trips through the
+   * signed OAuth state and comes back on the return deep link, so the app
+   * completes only the return for the sign-in it started. Desktop only.
+   */
+  exchangeState?: string;
 }
 
 export const buildOAuthSigninBody = ({
@@ -33,6 +40,7 @@ export const buildOAuthSigninBody = ({
   inviteToken,
   returnUrl,
   shell,
+  exchangeState,
 }: OAuthSigninBodyInput): Record<string, string> => ({
   platform,
   deviceId,
@@ -40,6 +48,7 @@ export const buildOAuthSigninBody = ({
   ...(inviteToken && { inviteToken }),
   ...(returnUrl && { returnUrl }),
   ...(shell && { shell }),
+  ...(exchangeState && { exchangeState }),
 });
 
 export interface PostNativeAuthRedirectInput {
@@ -148,6 +157,33 @@ export function useOAuthSignIn({ onStart, onError, inviteToken, returnUrl }: Use
 
   const initiateWebOAuth = async (endpoint: string, provider: OAuthProvider) => {
     const { platform, deviceId, deviceName, shell } = await getDeviceInfo();
+    // On desktop, record a single-use exchange state before the sign-in starts
+    // and send it along; the callback echoes it on the return deep link so this
+    // instance completes only the sign-in it started. Gate on `beginBoundExchange`,
+    // which a shell exposes only when its openExternal preserves that state. On a
+    // shell without it the renderer forwards none, so the return stays on the
+    // in-progress gate (which is what those shells expect).
+    const beginBoundExchange =
+      platform === 'desktop' ? window.electron?.auth?.beginBoundExchange : undefined;
+    let exchangeState: string | undefined;
+    if (beginBoundExchange) {
+      // The shell exposes this, so it is expected to record a flow and return
+      // its state. A null (untrusted sender — no flow recorded) or a thrown
+      // error would leave the return unbindable: surface a retryable error
+      // rather than quietly downgrade to an unbound sign-in. A shell WITHOUT the
+      // capability forwards no state and legitimately uses the in-progress gate.
+      let state: string | null = null;
+      try {
+        state = await beginBoundExchange();
+      } catch {
+        state = null;
+      }
+      if (!state) {
+        reportError('The desktop app could not prepare for sign-in. Please try again.');
+        return;
+      }
+      exchangeState = state;
+    }
     const body = buildOAuthSigninBody({
       platform,
       deviceId,
@@ -155,6 +191,7 @@ export function useOAuthSignIn({ onStart, onError, inviteToken, returnUrl }: Use
       inviteToken,
       returnUrl,
       shell,
+      exchangeState,
     });
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -185,7 +222,10 @@ export function useOAuthSignIn({ onStart, onError, inviteToken, returnUrl }: Use
         const removeListener = window.electron.on('auth-error', (...args: unknown[]) => {
           const errorData = args[0] as { error?: string } | undefined;
           cancelExternalAuth();
-          reportError(errorData?.error || 'Authentication failed');
+          // The deep link carries either a known error code (auth-error links)
+          // or a full sentence (exchange refusals). Turn known codes into their
+          // sign-in copy; leave full sentences as they are.
+          reportError(errorData?.error ? signinErrorMessage(errorData.error) : 'Authentication failed');
         });
         cleanupRef.current = removeListener;
 

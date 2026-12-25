@@ -12,6 +12,7 @@ import { dispatch, transactions } from '@/imago/ui/store/transactions';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { pointers, conversationsPage, agentConversation } from '../chat-model/fixtures';
 import { chatPaths } from '../chat-api/chat-api';
+import { KnownAgents } from '../use-chat-data/known-agents';
 import { ChatHistory } from './chat-history';
 beforeEach(() => { setUiState(createInitialState()); useRetainedChatSelection.getState().select(null); });
 afterEach(unmountAll);
@@ -74,4 +75,30 @@ it('marks no chat as open while one from the Console is shown (IMX-4.6)', async 
   expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   act(() => useRetainedChatSelection.getState().select({ sessionId: null, conversationId: 'past', agentId: null, driveId: null, isReadOnly: false }));
   expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(0);
+});
+const failed = () => Response.json({ error: 'no' }, { status: 400 });
+const showWith = async (known: boolean, conversations: () => Response) => {
+  const web = fakeWeb({
+    [`GET ${chatPaths.builtinAgents}`]: failed,
+    [`GET ${chatPaths.conversations('p-imago', 0)}`]: conversations,
+  });
+  const container = mount(
+    <ImagoSWRProvider client={web.client}>
+      <KnownAgents agents={known ? pointers().agents : null}><ChatHistory /></KnownAgents>
+    </ImagoSWRProvider>,
+  );
+  await waitFor(() => expect(web.count(`GET ${chatPaths.builtinAgents}`)).toBe(1));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+  return container;
+};
+it('keeps the chats of an agent it knows when asking for the agents fails', async () => {
+  const container = await showWith(true, () => Response.json(conversationsPage([agentConversation('c1')])));
+  expect(container.textContent).toContain('Chat c1');
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+it('shows an error when no agent is known, and when the chats cannot be loaded', async () => {
+  for (const known of [false, true]) {
+    const container = await showWith(known, failed);
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  }
 });

@@ -13,7 +13,9 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { MEMORY_PAGE_DELETE_ERROR, isProtectedMemoryPage } from '@pagespace/lib/memory/memory-pages';
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
-import { PermanentDeleteForbiddenError, approvePermanentDelete, erasePageTree, keptPagesText } from '@/services/api/page-permanent-delete';
+import { regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
+import { removePublishedFiles } from '@/lib/canvas/remove-published-files';
+import { PermanentDeleteForbiddenError, StillPublishedError, approvePermanentDelete, erasePageTree, keptPagesText } from '@/services/api/page-permanent-delete';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 
@@ -45,13 +47,23 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
     const approval = await approvePermanentDelete(pageId, (id) => canPrincipalDeletePage(auth, id));
     const actorInfo = await getActorInfo(userId);
 
-    const { kept, triggers, fileIds } = await db.transaction((tx) => erasePageTree(tx, approval, {
-      userId,
-      actorEmail: actorInfo.actorEmail,
-      actorDisplayName: actorInfo.actorDisplayName ?? undefined,
-      changeGroupId: createChangeGroupId(),
-      changeGroupType: 'user',
-    }));
+    // The public files of exactly the pages that go, and only once they may: the rows that say where they are go along.
+    const removal = await removePublishedFiles([...approval.erase]);
+    let erased: Awaited<ReturnType<typeof erasePageTree>>;
+    try {
+      if (removal.failedPageIds.length > 0) throw new StillPublishedError();
+      erased = await db.transaction((tx) => erasePageTree(tx, approval, {
+        userId,
+        actorEmail: actorInfo.actorEmail,
+        actorDisplayName: actorInfo.actorDisplayName ?? undefined,
+        changeGroupId: createChangeGroupId(),
+        changeGroupType: 'user',
+      }));
+    } finally {
+      // The sitemap and 404 page follow whatever was taken down, also when the delete stopped here. Never throws.
+      for (const siteDriveId of removal.driveIds) await regeneratePublishedSiteFiles(siteDriveId);
+    }
+    const { kept, triggers, fileIds } = erased;
     for (const trigger of triggers) trigger();
     for (const moved of kept) {
       await broadcastPageEvent(createPageEventPayload(moved.driveId, moved.id, 'moved', { title: moved.title, parentId: moved.parentId }));
@@ -86,6 +98,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
     return NextResponse.json({ message: `Page permanently deleted.${keptPagesText(kept.length)}`, kept: kept.length });
   } catch (error) {
     if (error instanceof PermanentDeleteForbiddenError) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error instanceof StillPublishedError) return NextResponse.json({ error: error.message }, { status: 503 });
     loggers.api.error('Error permanently deleting page:', error as Error);
     return NextResponse.json({ error: 'Failed to permanently delete page' }, { status: 500 });
   }

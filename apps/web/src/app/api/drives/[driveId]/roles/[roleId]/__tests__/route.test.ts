@@ -30,7 +30,7 @@ vi.mock('@pagespace/lib/services/drive-role-service', async () => {
 
 // Its behaviour is covered by ../../../__tests__/role-change-live-access.integration.test.ts
 vi.mock('@/services/api/close-role-access', () => ({
-  closingLostPages: (_driveId: string, _roleId: string, write: () => Promise<unknown>) => write(),
+  closingLostPages: (_driveId: string, write: () => Promise<unknown>) => write(),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -319,6 +319,7 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(updateDriveRole).mockResolvedValue({
         role: createRoleFixture({ id: mockRoleId, name: 'Updated', driveId: mockDriveId }),
         previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -382,6 +383,7 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(updateDriveRole).mockResolvedValue({
         role: createRoleFixture({ id: mockRoleId, name: 'Updated', driveId: mockDriveId }),
         previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -457,6 +459,7 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(updateDriveRole).mockResolvedValue({
         role: createRoleFixture({ id: mockRoleId, name: 'Updated', driveId: mockDriveId }),
         previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
 
@@ -494,6 +497,7 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(updateDriveRole).mockResolvedValue({
         role: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
         previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
         wasDefault: false,
       });
     });
@@ -631,7 +635,7 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       vi.mocked(getRoleById).mockResolvedValue(
         createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId })
       );
-      vi.mocked(updateDriveRole).mockResolvedValue({ role: updatedRole, previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }), wasDefault: false });
+      vi.mocked(updateDriveRole).mockResolvedValue({ role: updatedRole, previousRole: createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId }), replacedDefaultRoleId: null, wasDefault: false });
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles/${mockRoleId}`, {
         method: 'PATCH',

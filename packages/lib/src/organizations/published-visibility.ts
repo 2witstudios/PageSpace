@@ -10,12 +10,15 @@
  */
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from '@pagespace/db/operators';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
 import { contentSiteHolds, type ContentSiteHoldSource } from '@pagespace/db/schema/content-safety';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
+import { dataSubjectRequests } from '@pagespace/db/schema/data-subject-requests';
+import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { loggers } from '../logging/logger-config';
 import { listLedDrivesWithSharing } from '../permissions/led-drives-sharing';
+import { erasureUnderWay } from './owner-candidate';
 import { getOrgPolicies, listOrgsSettingPolicyKeys } from './policy-reader';
 import {
   PARKED_PREFIX,
@@ -52,6 +55,30 @@ export class PublishHeldError extends PublishHiddenError {
     super(prefix, 'Publishing is not available for this site.');
     this.name = 'PublishHeldError';
   }
+}
+
+export const PUBLISH_CLOSING = "This drive's owner is deleting their account, so nothing can be published here.";
+
+/** A write refused because the account that leads the drive is being deleted, and the drive with it. */
+export class PublishClosingError extends PublishHiddenError {
+  constructor(prefix: string) {
+    super(prefix, PUBLISH_CLOSING);
+    this.name = 'PublishClosingError';
+  }
+}
+
+/**
+ * Whether the drive goes away with its lead's account: a personal drive whose lead has an erasure under way. An org
+ * drive stays (it passes to the org Owner), and a blocked request deletes nothing until an admin decides.
+ */
+export async function isDriveClosing(driveId: string, executor: Executor = db): Promise<boolean> {
+  const [request] = await executor
+    .select({ id: dataSubjectRequests.id })
+    .from(dataSubjectRequests)
+    .innerJoin(drives, eq(drives.ownerId, dataSubjectRequests.userId))
+    .where(and(eq(drives.id, driveId), isNull(drives.orgId), erasureUnderWay()))
+    .limit(1);
+  return request !== undefined;
 }
 
 /** The subset of `driveIds` whose published sites are held (content_site_holds). */
@@ -119,6 +146,7 @@ export async function assertPrefixWritable(prefix: string, executor: Executor = 
   const visibility = await ownerVisibility(owner, executor);
   if (visibility === 'held') throw new PublishHeldError(prefix);
   if (visibility === 'policy') throw new PublishHiddenError(prefix);
+  if (await isDriveClosing(owner.driveId, executor)) throw new PublishClosingError(prefix);
 }
 
 export interface PrefixOutcome {
@@ -430,6 +458,41 @@ export async function listDrivePublishPrefixes(driveId: string, executor: Execut
   const [drive] = await executor.select({ id: drives.id, sub: drives.publishSubdomain }).from(drives).where(eq(drives.id, driveId)).limit(1);
   if (!drive) return [];
   return (await prefixesOfDrives([drive], executor)).map((p) => p.prefix);
+}
+
+/** A published file that goes with a drive but is not under one of the drive's own addresses. */
+export interface OutlyingPublishedFile {
+  pageId: string;
+  artifactKey: string;
+  /** The site it belongs to is another drive's (a page that moved in and is still published where it came from). */
+  onOtherDriveSite: boolean;
+}
+
+/**
+ * The published files that clearing a drive's prefixes (listDrivePublishPrefixes) would miss: pages of the drive
+ * stored under an address it no longer has, and pages living in the drive but published on another drive's site.
+ * Their records go with the drive all the same.
+ */
+export async function listOutlyingPublishedFiles(driveId: string, executor: Executor = db): Promise<OutlyingPublishedFile[]> {
+  const own = (await listDrivePublishPrefixes(driveId, executor)).map((prefix) => `${PUBLISHED_PREFIX}${prefix}/`);
+  const rows = await executor
+    .select({ pageId: publishedPages.pageId, artifactKey: publishedPages.artifactKey, siteDriveId: publishedPages.driveId })
+    .from(publishedPages)
+    .innerJoin(pages, eq(pages.id, publishedPages.pageId))
+    .where(or(eq(publishedPages.driveId, driveId), eq(pages.driveId, driveId)));
+
+  const outlying: OutlyingPublishedFile[] = [];
+  for (const row of rows) {
+    const onOtherDriveSite = row.siteDriveId !== driveId;
+    if (!onOtherDriveSite) {
+      if (own.some((prefix) => row.artifactKey.startsWith(prefix))) continue;
+      // An address the drive gave up may be another drive's by now, and so may the file there.
+      const owner = await resolvePrefixOwner(row.artifactKey.split('/')[1] ?? '', executor);
+      if (owner && owner.driveId !== driveId) continue;
+    }
+    outlying.push({ pageId: row.pageId, artifactKey: row.artifactKey, onOtherDriveSite });
+  }
+  return outlying;
 }
 
 /**

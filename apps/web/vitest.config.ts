@@ -2,6 +2,10 @@ import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
+// CI deals this suite out to several runners (--shard) and joins their results (--mergeReports).
+// A shard has part of the coverage, so the floors apply to the join and to an ordinary run only.
+const isShard = process.argv.some((arg) => arg.startsWith('--shard'));
+
 export default defineConfig({
   plugins: [react()],
   test: {
@@ -48,7 +52,7 @@ export default defineConfig({
         '**/drizzle/**',
         '**/node_modules/**',
       ],
-      thresholds: {
+      thresholds: isShard ? {} : {
         // The /* ratchet:start */.../* ratchet:end */ markers below are load-bearing:
         // ../../scripts/coverage-ratchet.mjs matches this exact comment-delimited region
         // to rewrite only these four scalars and never touch the per-glob keys after
@@ -102,7 +106,7 @@ export default defineConfig({
         // Native-shell signin recovery (wave 1, D1): the pure decision core is gated at 100%
         // branch. Per-file (not a dir glob) — useSigninRecovery.ts alongside it is the effectful
         // shell.
-        'src/app/\\(classic\\)/auth/signin/signin-recovery.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
+        'src/app/\\(standalone\\)/auth/signin/signin-recovery.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
         // Persisted-store cleanup decision core (#2142): pure, no storage access,
         // so its full branch matrix is gated at 100%. clear-user-stores.ts beside
         // it is the effectful shell.

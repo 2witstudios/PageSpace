@@ -14,6 +14,7 @@ import { overflowRecoveryBudget, trimModelMessagesToBudget } from './context-ove
 import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
 import { needsFinalReply, stepHasReplyText, stoppedEarly, withEveryToolCallAnswered, type ReplyStep } from './final-reply';
 import { pipeUIMessageStreamStrippingStart } from './stream-pipe-utils';
+import { createThinkingGuard, type ThinkingGuard } from './thinking-guard';
 import { TURN_ERROR_PART_TYPE, turnErrorMessage, type StoppedEarlyReason, type TurnErrorData } from '@/lib/ai/shared/turn-error';
 
 /**
@@ -54,6 +55,11 @@ export interface AgentCallOptions {
    * use it in place of their own, and must not take a timeout for a user stop in `onAbort`.
    */
   abortSignal?: AbortSignal;
+  /**
+   * Set on every call: the turn's one guard for signed thinking (thinking-guard.ts). A retry or a
+   * continuation must know what the calls before it were sent.
+   */
+  thinkingGuard?: ThinkingGuard;
 }
 
 /**
@@ -324,6 +330,7 @@ export async function runAgentWithRetry(
     }
   };
 
+  const thinkingGuard = createThinkingGuard();
   const accumulatedSteps: ProviderMetadataCarrier[] = [];
   let accumulatedUsage: LanguageModelUsage | undefined;
   let attempts = 0;
@@ -386,12 +393,11 @@ export async function runAgentWithRetry(
         abortSignal.addEventListener('abort', forwardAbort, { once: true });
       }
       restartStallTimer();
-      aiResult = buildStreamText(
-        messages,
-        stallMs === undefined
-          ? callOptions
-          : { ...callOptions, abortSignal: closing.signal },
-      );
+      aiResult = buildStreamText(messages, {
+        ...callOptions,
+        thinkingGuard,
+        ...(stallMs === undefined ? {} : { abortSignal: closing.signal }),
+      });
       await pipeUIMessageStreamStrippingStart(aiResult, writer, {
         suppressStart: true,
         suppressFinish: true,

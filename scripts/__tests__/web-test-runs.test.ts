@@ -27,6 +27,17 @@ describe('planRuns', () => {
     ]);
   });
 
+  it("given a shard's blob file, or the directory to merge, should keep Imago's blobs apart: a merge reads every file in the directory", () => {
+    expect(planRuns(['--shard=2/4', '--outputFile.blob=vitest-blobs/classic/2.json'])).toEqual([
+      ['run', '--shard=2/4', '--outputFile.blob=vitest-blobs/classic/2.json'],
+      ['run', ...IMAGO, '--shard=2/4', '--outputFile.blob=vitest-blobs/imago/2.json'],
+    ]);
+    expect(planRuns(['--mergeReports=vitest-blobs/classic'])).toEqual([
+      ['run', '--mergeReports=vitest-blobs/classic'],
+      ['run', ...IMAGO, '--mergeReports=vitest-blobs/imago'],
+    ]);
+  });
+
   it('given a classic path, should run classic only', () => {
     expect(planRuns(['--', 'src/lib/auth/a.test.ts', '--reporter=dot'])).toEqual([
       ['run', 'src/lib/auth/a.test.ts', '--reporter=dot'],

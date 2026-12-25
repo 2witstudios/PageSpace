@@ -1,0 +1,6 @@
+- **Imago keeps your choice of drive.** All drives, or one drive, now stays chosen wherever you go: your account, notifications, drive settings, and pages opened from Recent, search or a notification. Only choosing another drive changes it.
+  - **Pages and Tasks show every drive in one tree.** In All drives, tap a drive to open it in place, and as many as you like stay open. New page on a drive's row makes the page there.
+  - **One search for every page.** The search box in Pages finds pages in all your drives, and Search starts on the drive you have chosen.
+  - **One tap between All drives and your last drive.** The arrow beside it opens the full list, the same one the drive tile opens.
+  - **Drive settings, Members, Workflows and Trash name their drive.** Pick another at the top without changing what the rest of the app shows.
+  - **Chat says what Imago is looking at,** by the message box. Your own activity across drives is now called Your activity.

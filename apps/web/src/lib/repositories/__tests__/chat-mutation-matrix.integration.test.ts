@@ -774,8 +774,9 @@ describe('chat mutation matrix — one message table', () => {
 
       const purged = await purgeExpiredTrashedPages(
         new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+        [parent.pageId],
       );
-      expect(purged).toBeGreaterThanOrEqual(1);
+      expect(purged).toBe(1);
 
       // The purged page is gone, and so is everything that referred to it.
       const remaining = await db.select({ id: pages.id }).from(pages)

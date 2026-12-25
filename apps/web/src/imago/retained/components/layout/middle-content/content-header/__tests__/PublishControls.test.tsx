@@ -52,6 +52,13 @@ describe('PublishControls on the shared publish actions', () => {
     expect(await screen.findByRole('button', { name: 'Publish' })).toBeTruthy();
   });
 
+  it.each([[true, 1], [false, 0]])('says beside Publish that a private page becomes public (private: %s)', async (isPrivate, lines) => {
+    state.status = { published: false, available: true, canEdit: true };
+    render(<PublishControls pageId="plan" variant="strip" isPrivate={isPrivate} />);
+    await screen.findByRole('button', { name: 'Publish' });
+    expect(screen.queryAllByText('Private in this drive. Publishing makes it public on the web.')).toHaveLength(lines);
+  });
+
   it('the panel explains when publishing is unavailable', async () => {
     state.status = { published: false, available: false, canEdit: true };
     render(<PublishControls pageId="plan" variant="panel" />);

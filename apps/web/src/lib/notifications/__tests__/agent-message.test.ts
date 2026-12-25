@@ -22,7 +22,7 @@ describe('AGENT_MESSAGE in the web notification surfaces (SLP-2.1)', () => {
 
   it('given a Global Assistant message (no agent page), opens that conversation', () => {
     expect(resolveDestination(agentMessage({ pageId: null, driveId: null, metadata: { agentPageId: null, conversationId: 'conv-9', messageId: 'msg-9', agentName: 'Global Assistant' } })))
-      .toBe('/c/conv-9');
+      .toBe('/c/conv-9?messageId=msg-9');
   });
 
   it('is a high-signal toast: it pops up on "All" and on "Mentions & DMs", never on "Off"', () => {

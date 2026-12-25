@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import '@/imago/retained/test/setup';
 /**
- * The app shell's org listener follows the org the screen belongs to (Layout: useOrgRealtime(useSurfaceOrgId())),
- * so the lapse banner on an org drive turns on — and off again — when org:changed arrives, without a reload.
+ * The banner listens for the org the screen belongs to, so the lapse banner on an org drive turns on — and off again — when org:changed arrives, without a reload.
  * The real useOrg / useOrgRealtime / SWR run here; only the socket and the network are faked.
  */
 import { render, screen, waitFor, act } from '@testing-library/react';
@@ -36,15 +35,7 @@ vi.mock('@/hooks/useMyOrganizations', () => ({
   useMyOrganizations: () => ({ refresh: vi.fn(), orgById: (id: string | null | undefined) => (id && mocks.memberOf.includes(id) ? { id } : null) }),
 }));
 
-import { useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
-import { useSurfaceOrgId } from '@/imago/retained/hooks/useSurfaceOrgId';
 import { OrgSurfaceBanner } from '@/imago/retained/components/orgs/OrgSurfaceBanner';
-
-/** The two lines of Layout this test stands for: the listener on the screen's org, and the banner. */
-function Shell() {
-  useOrgRealtime(useSurfaceOrgId());
-  return <OrgSurfaceBanner />;
-}
 
 const serverSends = (payload: unknown) => act(() => mocks.handlers.get('org:changed')?.forEach((h) => h(payload)));
 const orgReads = () => mocks.fetchJSON.mock.calls.filter(([url]) => String(url).startsWith('/api/orgs/org_1')).length;
@@ -64,7 +55,7 @@ beforeEach(() => {
 
 describe('the lapse banner follows org:changed live', () => {
   it('SEAT-9 (partial) X-4 (partial) on an org drive the banner appears when the org lapses and goes when it is paid, with no reload', async () => {
-    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Shell /></SWRConfig>);
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><OrgSurfaceBanner /></SWRConfig>);
     await waitFor(() => expect(orgReads()).toBe(1));
     expect(screen.queryByRole('status')).toBeNull();
 
@@ -78,7 +69,7 @@ describe('the lapse banner follows org:changed live', () => {
   });
 
   it('a change to another org leaves this screen alone; a guest on the drive never reads the org', async () => {
-    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Shell /></SWRConfig>);
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><OrgSurfaceBanner /></SWRConfig>);
     await waitFor(() => expect(orgReads()).toBe(1));
     serverSends({ orgId: 'org_2', change: 'status' });
     await new Promise((r) => setTimeout(r, 20));
@@ -87,7 +78,7 @@ describe('the lapse banner follows org:changed live', () => {
 
   it('SEAT-9 (partial) a guest on an org drive makes no org request at all', async () => {
     mocks.memberOf = [];
-    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Shell /></SWRConfig>);
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><OrgSurfaceBanner /></SWRConfig>);
     serverSends({ orgId: 'org_1', change: 'status' });
     await new Promise((r) => setTimeout(r, 20));
     expect(mocks.fetchJSON).not.toHaveBeenCalled();

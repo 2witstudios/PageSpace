@@ -9,7 +9,7 @@ import { agentIdOf } from '../../metal/page-icon';
 import { fileIcon } from '../../files/tree-view/tree-view';
 import type { DriveSummary } from '../../frame/drives/drives';
 import { railDrive } from '../../frame/rail/rail-items';
-import { scopeDriveOf, withAllDrives } from '../../frame/drives/section-scope';
+import { scopeDriveOf, withScope } from '../../frame/drives/section-scope';
 import type { Stage } from '../../frame/stage/stage';
 import type { UiState } from '../../store/state';
 import { getUiState, useUiState } from '../../store/store';
@@ -51,7 +51,7 @@ const rowFor = (result: PaletteResult, names: ReadonlyMap<string, string> | null
  * The ⌘K command palette, mounted once by the shell. ⌘K (Ctrl-K off Apple)
  * opens it from anywhere and closes it again; closing gives focus back to
  * whatever had it. It searches the drive the rail is in, or with "All
- * workspaces" every drive, through apps/web's permission-filtered search,
+ * drives" every drive, through apps/web's permission-filtered search,
  * and lists only what that search answers; with nothing typed, that is the
  * recently updated pages. Picking a result goes to
  * its imago route; an agent opens its drive's chat talking to it.
@@ -92,11 +92,11 @@ export function CommandPalette({ stage, homeDriveId, drives, delayMs }: CommandP
         return;
       }
       returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      dispatch(openPalette, undefined);
+      dispatch(openPalette, allDrivesScope);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [close]);
+  }, [close, allDrivesScope]);
 
   useEffect(() => {
     if (open) inputRef.current?.focus();
@@ -120,7 +120,8 @@ export function CommandPalette({ stage, homeDriveId, drives, delayMs }: CommandP
       dispatch(chatPlugin.transactions.selectAgent, agent);
     }
     close();
-    router.push(withAllDrives(href, allDrivesScope));
+    // An agent's chat is at its drive's own address, which must not read as choosing that drive.
+    router.push(withScope(href, scopeDriveOf(stage)));
   };
 
   return renderPalette({

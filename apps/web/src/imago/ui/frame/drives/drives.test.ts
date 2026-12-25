@@ -1,7 +1,8 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { stageFor } from '../stage/stage';
-import { driveStatus, drivesFrom, switchDriveHref, type DriveSummary } from './drives';
+import { driveStatus, drivesFrom, lastDriveOf, listedScope, switchDriveHref, switchScopeHref, type DriveSummary } from './drives';
+import { scopeDriveOf } from './section-scope';
 
 /** A drive as apps/web's GET /api/drives returns it (DriveWithAccess, JSON). */
 const apiDrive = (id: string, name: string, kind: 'HOME' | 'STANDARD' = 'STANDARD') => ({
@@ -188,6 +189,52 @@ describe('drivesFrom() — who manages a drive (IMX-6.2)', () => {
       should: 'mark the first two as managed',
       actual: (drivesFrom(body, null) ?? []).map((drive) => [drive.id, drive.canManage === true]),
       expected: [['d-admin', true], ['d-member', false], ['d-own', true]],
+    });
+  });
+});
+
+describe('switchScopeHref()', () => {
+  test('choosing in each kind of place', () => {
+    const chosen = (path: string) => [switchScopeHref(stageFor(path), null, 'home'), switchScopeHref(stageFor(path), 'beta', 'home')];
+    assert({
+      given: 'All drives, then Beta, chosen in a section, on a one-drive place, in a DM and on the account',
+      should: 'keep the place, a one-drive place on its own drive, and name the choice',
+      actual: ['/alpha/files/plan', '/alpha/settings/general', '/dm/c1', '/account/billing'].map(chosen),
+      expected: [
+        ['/home/files?scope=all', '/beta/files?scope=drive%3Abeta'],
+        ['/alpha/settings?scope=all', '/beta/settings?scope=drive%3Abeta'],
+        ['/home/messages?scope=all', '/beta/messages?scope=drive%3Abeta'],
+        ['/home?scope=all', '/beta?scope=drive%3Abeta'],
+      ],
+    });
+  });
+});
+
+describe('lastDriveOf()', () => {
+  test('the drive All drives goes back to', () => {
+    const drives: readonly DriveSummary[] = [
+      { id: 'home', name: 'Home', kind: 'HOME' },
+      { id: 'a', name: 'A', kind: 'STANDARD', lastAccessedAt: '2026-12-02T00:00:00Z' },
+      { id: 'b', name: 'B', kind: 'STANDARD', lastAccessedAt: '2026-12-01T00:00:00Z' },
+    ];
+    assert({
+      given: 'B chosen before, a chosen drive that has gone, none chosen, no drive ever opened, and no drives',
+      should: 'be B, then the one opened most recently, then Home, then none',
+      actual: [lastDriveOf(drives, 'b'), lastDriveOf(drives, 'gone'), lastDriveOf(drives, null), lastDriveOf(drives.map(({ lastAccessedAt: _, ...drive }) => drive), null), lastDriveOf([], null)],
+      expected: ['b', 'a', 'a', 'home', null],
+    });
+  });
+});
+
+describe('listedScope()', () => {
+  test('a choice the viewer cannot reach', () => {
+    const drives: readonly DriveSummary[] = [{ id: 'a', name: 'A', kind: 'STANDARD' }];
+    const choice = (path: string) => scopeDriveOf(listedScope(stageFor(path), drives));
+    assert({
+      given: 'a listed drive, one that is gone, and a gone drive the path itself names',
+      should: 'be that drive, All drives, and the path\u2019s own (the not-found screen is for it)',
+      actual: [choice('/account?scope=drive%3Aa'), choice('/a/files/p?scope=drive%3Agone'), choice('/gone/files')],
+      expected: ['a', null, 'gone'],
     });
   });
 });

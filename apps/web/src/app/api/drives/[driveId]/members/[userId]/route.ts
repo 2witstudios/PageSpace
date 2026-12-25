@@ -32,7 +32,7 @@ import { pages } from '@pagespace/db/schema/core'
 import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
-import { closeAfterMemberChange } from '@/services/api/close-role-access';
+import { recheckDriveRooms } from '@pagespace/lib/realtime/recheck-client';
 import { waitBriefly } from '@/services/api/wait-briefly';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
@@ -202,7 +202,7 @@ export async function PATCH(
     }
 
     // Every save replaces the person's page permissions too, so it can end access without a new role
-    await waitBriefly(closeAfterMemberChange(driveId, userId));
+    await waitBriefly(recheckDriveRooms(driveId));
 
     return NextResponse.json({
       success: true,

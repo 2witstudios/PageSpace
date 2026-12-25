@@ -37,6 +37,9 @@ vi.mock('@pagespace/db/db', () => ({
 vi.mock('@pagespace/lib/repositories/conversation-cleanup', () => ({
   deleteConversationsForDrive: vi.fn().mockResolvedValue({ conversations: 0, messages: 0 }),
 }));
+// Covered on real Postgres in lib/canvas/__tests__/remove-published-files.integration.test.ts.
+vi.mock('@pagespace/lib/repositories/still-published', () => ({ lockUnpublishedDrives: vi.fn(), DriveStillPublishedError: class extends Error {} }));
+vi.mock('@/lib/drives/drive-trash-sites', () => ({ purgeDriveSites: vi.fn() }));
 // The transfer write (locked re-check, owner change, stored bytes) has its own live-DB coverage in
 // `packages/lib/src/services/__tests__/storage-attribution.integration.test.ts`.
 vi.mock('@pagespace/lib/services/personal-drive-transfer', () => ({ transferPersonalDriveInTx: vi.fn() }));

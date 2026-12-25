@@ -68,6 +68,19 @@ describe('SocketRegistry', () => {
     });
   });
 
+  describe('getPeopleByRoom', () => {
+    it('should name each person once per room, and no room that nobody is in', () => {
+      registry.registerSocket('ana', 'ana-1');
+      registry.registerSocket('ana', 'ana-2');
+      registry.registerSocket('ben', 'ben-1');
+      for (const socketId of ['ana-1', 'ana-2', 'ben-1', 'nobody']) registry.trackRoomJoin(socketId, 'one');
+      registry.trackRoomJoin('ben-1', 'two');
+      registry.trackRoomJoin('ana-1', 'left');
+      registry.trackRoomLeave('ana-1', 'left');
+      expect(registry.getPeopleByRoom()).toEqual(new Map([['one', new Set(['ana', 'ben'])], ['two', new Set(['ben'])]]));
+    });
+  });
+
   describe('getSocketsForUser', () => {
     it('given user with no sockets, should return empty array', () => {
       expect(registry.getSocketsForUser('nonexistent')).toEqual([]);

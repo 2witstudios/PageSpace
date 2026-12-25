@@ -103,7 +103,7 @@ export async function POST(
       driveWidePermissions: driveWidePermissions ?? null,
     });
     // A new default role replaces the one that everyone without a role had on an organization's open drive
-    const newRole = await (isDefault ? closingLostPages(driveId, null, create) : create());
+    const { role: newRole, replacedDefaultRoleId } = await (isDefault ? closingLostPages(driveId, create) : create());
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -119,10 +119,12 @@ export async function POST(
       roleId: newRole.id,
       roleName: newRole.name,
       driveId,
+      replacedDefaultRoleId,
       fields: {
         name: newRole.name,
         description: newRole.description,
         color: newRole.color,
+        isDefault: newRole.isDefault,
         position: newRole.position,
       },
       permissions: newRole.permissions,

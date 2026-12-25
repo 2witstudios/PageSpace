@@ -277,6 +277,14 @@ export const useDocumentSaving = (pageId: string) => {
   };
 };
 
+/** A page as GET /api/pages/[pageId] answers it, if it is this page and says which revision its text is. */
+const contentOf = (page: unknown, pageId: string): { content: string; contentMode: 'html' | 'markdown'; contentRevision: number } | null => {
+  if (typeof page !== 'object' || page === null) return null;
+  const { id, content, contentMode, contentRevision } = page as Record<string, unknown>;
+  if (id !== pageId || typeof content !== 'string' || typeof contentRevision !== 'number') return null;
+  return { content, contentMode: contentMode === 'markdown' ? 'markdown' : 'html', contentRevision };
+};
+
 export const useDocument = (pageId: string) => {
   const documentState = useDocumentState(pageId);
   const saving = useDocumentSaving(pageId);
@@ -294,8 +302,15 @@ export const useDocument = (pageId: string) => {
    * Fetch the page and make it the active document. Resolves true when real content is available afterwards
    * (fetched, or already cached when the fetch fails). With `emptyOnFailure: false` a failed fetch stores
    * nothing, so a caller can show the failure instead of an empty document an autosave could write back.
+   * `fresh` is the page as it was fetched a moment ago, if it was: it is used instead of fetching again.
    */
-  const initializeAndActivate = useCallback(async (options?: { emptyOnFailure?: boolean }): Promise<boolean> => {
+  const initializeAndActivate = useCallback(async (options?: { emptyOnFailure?: boolean; fresh?: unknown }): Promise<boolean> => {
+    const known = contentOf(options?.fresh, pageId);
+    if (known !== null) {
+      useDocumentManagerStore.getState().upsertDocument(pageId, known.content, known.contentMode, known.contentRevision);
+      setActiveDocument(pageId);
+      return true;
+    }
     const emptyOnFailure = options?.emptyOnFailure ?? true;
     const hasCachedDocument = () => useDocumentManagerStore.getState().documents.has(pageId);
     setIsLoading(true);

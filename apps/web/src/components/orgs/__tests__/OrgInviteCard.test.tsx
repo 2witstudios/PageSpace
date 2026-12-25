@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '@/lib/auth/auth-fetch';
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), post: vi.fn(), logout: vi.fn(), assign: vi.fn() }));
@@ -100,9 +100,6 @@ describe('ORG-3 (partial) the org invitation page', () => {
 });
 
 describe('the org invitation in the v3 card (IMX-1.13)', () => {
-  beforeEach(() => vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true'));
-  afterEach(() => vi.unstubAllEnvs());
-
   const heading = () => screen.getByRole('heading', { level: 1 });
 
   it('given sign_up, shows the left-aligned heading, the terms once and the measured primary button', () => {

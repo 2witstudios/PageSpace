@@ -26,7 +26,9 @@ export function planRuns(args) {
   if (paths.length === 0 || paths.some(isImagoPath)) {
     const own = given
       .filter((arg) => !isPath(arg) || isImagoPath(arg))
-      .map((arg) => (arg.startsWith('--outputFile') ? arg.replace(/vitest-(?=[^/]*$)/, 'vitest-imago-') : arg));
+      .map((arg) => (arg.startsWith('--outputFile') ? arg.replace(/vitest-(?=[^/]*$)/, 'vitest-imago-') : arg))
+      // A sharded run's blobs: `--mergeReports` reads a whole directory, so each suite has its own.
+      .map((arg) => arg.replace('vitest-blobs/classic', 'vitest-blobs/imago'));
     runs.push(['run', ...IMAGO_CONFIG, ...own, ...tolerant]);
   }
   return runs;

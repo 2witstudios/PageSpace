@@ -49,15 +49,18 @@ vi.mock('@pagespace/db/schema/published-pages', () => ({
   publishedPages: { id: 'pp.id', pageId: 'pp.pageId', driveId: 'pp.driveId', path: 'pp.path', artifactKey: 'pp.artifactKey' },
 }));
 
+vi.mock('@pagespace/lib/organizations/published-visibility', () => ({ resolvePrefixOwner: async () => null }));
+
 const deletePublishedArtifact = vi.hoisted(() => vi.fn(async (_key: string) => undefined));
-vi.mock('@/lib/canvas/published-storage', () => ({ deletePublishedArtifact }));
+vi.mock('@/lib/canvas/published-storage', () => ({ deletePublishedArtifact, buildPublishedKey: vi.fn() }));
 
 const deletePageFromCustomHosts = vi.hoisted(() => vi.fn(async (_p: { isHomePage: boolean }) => undefined));
 vi.mock('@/lib/canvas/custom-domain-mirror', () => ({ deletePageFromCustomHosts }));
 
 const clearPublishedHomeRoot = vi.hoisted(() => vi.fn(async (_driveId: string) => undefined));
 const regeneratePublishedSiteFiles = vi.hoisted(() => vi.fn(async (_driveId: string) => undefined));
-vi.mock('@/lib/canvas/publish-page', () => ({ clearPublishedHomeRoot, regeneratePublishedSiteFiles }));
+// The first takes the site lock, the second is for a caller that holds it.
+vi.mock('@/lib/canvas/publish-page', () => ({ clearPublishedHomeRoot, regeneratePublishedSiteFiles, regenerateSiteFilesInTurn: regeneratePublishedSiteFiles }));
 
 import { unpublishPage, unpublishStrandedPage } from '../unpublish-page';
 

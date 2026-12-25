@@ -126,6 +126,8 @@ export interface SheetToolsControls {
 interface SheetViewProps {
   // Tree nodes carry no content; a page fetched from /api/pages does.
   page: TreePage & { content?: string | null };
+  /** Gives the page if it was fetched just now for this opening, else null; it is then fetched here. */
+  takeFreshPage?: () => unknown;
   /** Renders the page's tools strip; the sheet's history and size live here, so it reaches them through this. */
   renderTools: (controls: SheetToolsControls) => React.ReactNode;
 }
@@ -137,7 +139,7 @@ const FORMAT_SHORTCUTS: Record<string, FormatCommand> = {
   u: { kind: 'toggle', field: 'underline' },
 };
 
-const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => {
+const SheetViewComponent: React.FC<SheetViewProps> = ({ page, takeFreshPage, renderTools }) => {
   const initialSheet = useMemo(() => sanitizeSheetData(parseSheetContent(page.content)), [page.content]);
   const {
     sheet,
@@ -228,7 +230,7 @@ const SheetViewComponent: React.FC<SheetViewProps> = ({ page, renderTools }) => 
     conflict,
     resolveConflict,
     isResolvingConflict,
-  } = useSheetPersistence({ pageId: page.id, socket, resetHistory });
+  } = useSheetPersistence({ pageId: page.id, socket, resetHistory, takeFreshPage });
 
   // Editing is blocked either by permissions or by a load failure. When the
   // stored content could not be parsed we must not let edits through: saving

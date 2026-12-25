@@ -19,7 +19,7 @@ const palette = (state: UiState) => {
 };
 
 const typed = (query: string, active = 0): UiState =>
-  setPaletteActive(setPaletteQuery(openPalette(createInitialState(), undefined), query), active);
+  setPaletteActive(setPaletteQuery(openPalette(createInitialState(), false), query), active);
 
 describe('palettePlugin', () => {
   test('the empty shell', () => {
@@ -41,7 +41,7 @@ describe('palettePlugin', () => {
   });
 
   test('opening and closing', () => {
-    const open = openPalette(createInitialState(), undefined);
+    const open = openPalette(createInitialState(), false);
     assert({
       given: 'a palette opened, then closed with a query typed and the third row highlighted',
       should: 'open empty, and close back to empty with the highlight at the top',
@@ -53,6 +53,16 @@ describe('palettePlugin', () => {
     });
   });
 
+  test('what it searches', () => {
+    const once = togglePaletteAllDrives(openPalette(createInitialState(), true), undefined);
+    assert({
+      given: 'a palette opened in All drives, switched to one drive, closed and opened in All drives again',
+      should: 'start on the current choice each time',
+      actual: [openPalette(createInitialState(), true), openPalette(closePalette(once, undefined), true)].map((state) => palette(state).paletteAllDrives),
+      expected: [true, true],
+    });
+  });
+
   test('no change', () => {
     const open = typed('road', 1);
     const closed = createInitialState();
@@ -60,7 +70,7 @@ describe('palettePlugin', () => {
       given: 'an open palette opened again, a closed one closed, and the same query and row set again',
       should: 'return the same snapshot each time',
       actual: [
-        openPalette(open, undefined) === open,
+        openPalette(open, true) === open,
         closePalette(closed, undefined) === closed,
         setPaletteQuery(open, 'road') === open,
         setPaletteActive(open, 1) === open,
@@ -81,7 +91,7 @@ describe('palettePlugin', () => {
   test('every drive', () => {
     const once = togglePaletteAllDrives(typed('road', 2), undefined);
     assert({
-      given: '"All workspaces" picked, then the drive again',
+      given: '"All drives" picked, then the drive again',
       should: 'search every drive with the highlight at the top, then the open drive again, keeping the query',
       actual: [palette(once), palette(togglePaletteAllDrives(once, undefined))],
       expected: [

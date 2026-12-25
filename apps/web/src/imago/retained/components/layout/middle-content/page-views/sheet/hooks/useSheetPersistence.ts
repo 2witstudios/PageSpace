@@ -19,9 +19,11 @@ export interface UseSheetPersistenceParams {
   socket: Socket | null;
   /** Reset the undo/redo history to a freshly loaded sheet. */
   resetHistory: (sheet: SheetData) => void;
+  /** Gives the page if it was fetched just now for this opening, else null; it is then fetched here. */
+  takeFreshPage?: () => unknown;
 }
 
-export const useSheetPersistence = ({ pageId, socket, resetHistory }: UseSheetPersistenceParams) => {
+export const useSheetPersistence = ({ pageId, socket, resetHistory, takeFreshPage }: UseSheetPersistenceParams) => {
   const {
     document: documentState,
     initializeAndActivate,
@@ -64,13 +66,13 @@ export const useSheetPersistence = ({ pageId, socket, resetHistory }: UseSheetPe
   useEffect(() => {
     let cancelled = false;
     setFetchFailedPageId(null);
-    void initializeAndActivate({ emptyOnFailure: false }).then((loaded) => {
+    void initializeAndActivate({ emptyOnFailure: false, fresh: takeFreshPage?.() }).then((loaded) => {
       if (!cancelled) setFetchFailedPageId(loaded ? null : pageId);
     });
     return () => {
       cancelled = true;
     };
-  }, [initializeAndActivate, pageId, loadAttempt]);
+  }, [initializeAndActivate, pageId, loadAttempt, takeFreshPage]);
 
   const retryLoad = useCallback(() => setLoadAttempt((attempt) => attempt + 1), []);
 

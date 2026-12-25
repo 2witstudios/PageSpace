@@ -35,7 +35,7 @@ import { cn } from '@/lib/utils';
 import { useChatColumnClass } from './chat-column';
 import { useRovingMessageFocus } from './useRovingMessageFocus';
 import type { PendingStream } from '@/stores/usePendingStreamsStore';
-import { REVEAL_MESSAGE_EVENT } from '@/hooks/useScrollToMessage';
+import { useAnswerRevealMessage } from '@/hooks/useScrollToMessage';
 
 // Threshold for enabling virtualization - below this count, regular rendering is fine
 const VIRTUALIZATION_THRESHOLD = 50;
@@ -162,20 +162,7 @@ const ChatMessagesAreaInner = forwardRef<ChatMessagesAreaRef, ChatMessagesAreaPr
       }
     }, [findCurrentMessageId, messages, shouldVirtualize]);
 
-    // A notification deep link to a message (SLP-2.1, useScrollToMessage) asks for it by id. A
-    // virtualized list has no DOM row for an off-screen message, so bring it into view here; the
-    // hook then finds the row and outlines it.
-    useEffect(() => {
-      if (!shouldVirtualize) return;
-      const onReveal = (event: Event) => {
-        const messageId = (event as CustomEvent<{ messageId?: string }>).detail?.messageId;
-        if (!messageId) return;
-        const index = messages.findIndex((m) => m.id === messageId);
-        if (index >= 0) virtualizerRef.current?.scrollToIndex(index, { align: 'center' });
-      };
-      window.addEventListener(REVEAL_MESSAGE_EVENT, onReveal);
-      return () => window.removeEventListener(REVEAL_MESSAGE_EVENT, onReveal);
-    }, [messages, shouldVirtualize]);
+    useAnswerRevealMessage(messages, shouldVirtualize, (index) => virtualizerRef.current?.scrollToIndex(index, { align: 'center' }));
 
     // Dedup remote streams whose messageId has already landed in `messages`
     // (handles the brief frame at completion when the real message has been

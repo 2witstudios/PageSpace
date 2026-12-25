@@ -7,9 +7,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useConsentStore } from '@/stores/useConsentStore';
 import { V3_ACTION_COLORS } from '@/components/auth/auth-v3-styles';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 
-// v3 (Imago-enabled) look, per the Cookie consent board. Classic markup keeps its own classes.
+// The look of the Cookie consent board.
 const V3 = {
   dialog:
     'fixed inset-x-4 bottom-4 z-[100] rounded-xl border border-border bg-background/95 p-4 text-foreground shadow-[0_10px_30px_rgb(0_0_0/0.12)] backdrop-blur-[12px]',
@@ -32,7 +31,6 @@ export function CookieBanner() {
   const rejectNonEssential = useConsentStore((s) => s.rejectNonEssential);
   const saveCustom = useConsentStore((s) => s.saveCustom);
 
-  const imago = isV3AuthEnabled();
   const [customizing, setCustomizing] = useState(false);
   // Seed from the stored decision so a reopened banner reflects current choices.
   const [analytics, setAnalytics] = useState(
@@ -47,14 +45,10 @@ export function CookieBanner() {
       role="dialog"
       aria-label="Cookie consent"
       aria-live="polite"
-      className={
-        imago
-          ? V3.dialog
-          : 'fixed inset-x-0 bottom-0 z-[100] border-t border-border bg-background/95 p-4 shadow-lg backdrop-blur md:inset-x-4 md:bottom-4 md:rounded-xl md:border'
-      }
+      className={V3.dialog}
     >
       <div className="mx-auto flex max-w-3xl flex-col gap-3">
-        <div className={imago ? V3.copy : 'text-sm text-muted-foreground'}>
+        <div className={V3.copy}>
           <p>
             We use strictly necessary cookies to run PageSpace, plus optional cookies for analytics
             and preferences. Analytics includes session replay: a recording of how you use the pages,
@@ -72,34 +66,32 @@ export function CookieBanner() {
         </div>
 
         {customizing && (
-          <div className={imago ? V3.panel : 'flex flex-col gap-2 rounded-lg border border-border p-3'}>
-            <div className={imago ? `${V3.row} opacity-70` : 'flex items-start gap-2 opacity-70'}>
-              <Checkbox id="consent-necessary" checked disabled className={imago ? '' : 'mt-0.5'} />
-              <Label htmlFor="consent-necessary" className={imago ? V3.label : 'text-xs font-normal leading-snug'}>
+          <div className={V3.panel}>
+            <div className={`${V3.row} opacity-70`}>
+              <Checkbox id="consent-necessary" checked disabled />
+              <Label htmlFor="consent-necessary" className={V3.label}>
                 Strictly necessary — required to run the app (always on)
               </Label>
             </div>
-            <div className={imago ? V3.row : 'flex items-start gap-2'}>
+            <div className={V3.row}>
               <Checkbox
                 id="consent-analytics"
                 checked={analytics}
                 onCheckedChange={(c) => setAnalytics(c === true)}
-                className={imago ? '' : 'mt-0.5'}
               />
-              <Label htmlFor="consent-analytics" className={imago ? V3.label : 'text-xs font-normal leading-snug'}>
+              <Label htmlFor="consent-analytics" className={V3.label}>
                 Analytics — helps us understand product usage and fix errors, and includes session
                 replay: some visits, and visits with an error, are recorded with text hidden and media
                 blocked
               </Label>
             </div>
-            <div className={imago ? V3.row : 'flex items-start gap-2'}>
+            <div className={V3.row}>
               <Checkbox
                 id="consent-preferences"
                 checked={preferences}
                 onCheckedChange={(c) => setPreferences(c === true)}
-                className={imago ? '' : 'mt-0.5'}
               />
-              <Label htmlFor="consent-preferences" className={imago ? V3.label : 'text-xs font-normal leading-snug'}>
+              <Label htmlFor="consent-preferences" className={V3.label}>
                 Preferences — remembers choices and enables third-party sign-in (Google)
               </Label>
             </div>
@@ -110,7 +102,7 @@ export function CookieBanner() {
           {customizing ? (
             <Button
               size="sm"
-              className={imago ? `${V3.button} ${V3.primary}` : undefined}
+              className={`${V3.button} ${V3.primary}`}
               onClick={() => saveCustom({ analytics, preferences })}
             >
               Save choices
@@ -119,7 +111,7 @@ export function CookieBanner() {
             <Button
               size="sm"
               variant="ghost"
-              className={imago ? `${V3.button} ${V3.ghost}` : undefined}
+              className={`${V3.button} ${V3.ghost}`}
               onClick={() => setCustomizing(true)}
             >
               Customize
@@ -128,14 +120,14 @@ export function CookieBanner() {
           <Button
             size="sm"
             variant="outline"
-            className={imago ? `${V3.button} ${V3.outline}` : undefined}
+            className={`${V3.button} ${V3.outline}`}
             onClick={() => rejectNonEssential()}
           >
             Reject optional
           </Button>
           <Button
             size="sm"
-            className={imago ? `${V3.button} ${V3.primary}` : undefined}
+            className={`${V3.button} ${V3.primary}`}
             onClick={() => acceptAll()}
           >
             Accept all

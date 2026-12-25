@@ -1,0 +1,1 @@
+- **Code pages, canvases and sheets open with one request fewer.** Like documents, they show their content as soon as the page arrives, without asking for it a second time.

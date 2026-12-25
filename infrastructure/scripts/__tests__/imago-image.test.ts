@@ -87,8 +87,10 @@ describe('apps/web/Dockerfile', () => {
 describe('self-host (docker-compose.yml web)', () => {
   const web = services('docker-compose.yml').web;
 
-  it('should build the Imago look for sign-in by default (IMX-2.4)', () => {
-    expect(web.build?.args).toContain('NEXT_PUBLIC_IMAGO_V3_AUTH=${NEXT_PUBLIC_IMAGO_V3_AUTH:-true}');
+  it('should offer no switch back to the old sign-in look (IMX-2.4)', () => {
+    for (const file of ['docker-compose.yml', '.env.onprem.example', '.env.example', 'apps/web/Dockerfile', '.github/workflows/docker-images.yml']) {
+      expect(read(file), file).not.toContain('IMAGO_V3_AUTH');
+    }
   });
 
   it("should build the browser code for the .env's deployment mode, so on-prem shows no cloud billing", () => {
@@ -138,16 +140,13 @@ describe('tenants (IMX-3.10)', () => {
   });
 });
 
-describe('on-prem env template and upgrade note (IMX-2.4)', () => {
-  it('given .env.onprem.example, should turn the Imago look on', () => {
-    expect(read('.env.onprem.example').split('\n')).toContain('NEXT_PUBLIC_IMAGO_V3_AUTH=true');
-  });
-
+describe('the self-host upgrade note (IMX-2.4)', () => {
   it('given UPGRADE.md, should say how to upgrade', () => {
     const doc = read('infrastructure/UPGRADE.md');
     const section = doc.slice(doc.indexOf('Imago is the default'), doc.indexOf('## Personal billing final cutover'));
     expect(section).toContain('docker compose up -d');
     expect(section).toContain('WEB_APP_URL');
+    expect(section).toMatch(/`NEXT_PUBLIC_IMAGO_V3_AUTH`[^.]*do nothing: delete them/);
     expect(section).toContain('run --rm migrate bun scripts/backfill-imago-agents.ts');
     // Imago must not be live before accounts have their agent.
     expect(section.indexOf('backfill-imago-agents.ts')).toBeLessThan(section.indexOf('4. Start:'));
@@ -160,7 +159,7 @@ describe('test.yml after pu/imago merges (IMG-10.7)', () => {
   const workflow = readWorkflow('test.yml');
 
   it('should name no branch that is deleted at the final merge', () => {
-    expect(workflow.on.push?.branches).not.toContain('pu/imago');
+    expect(readWorkflow('test-scope.yml').on.push?.branches).not.toContain('pu/imago');
     expect(workflow.on.pull_request?.branches).not.toContain('pu/imago');
   });
 

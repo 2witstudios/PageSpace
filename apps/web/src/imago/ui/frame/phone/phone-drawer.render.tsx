@@ -67,12 +67,13 @@ export type PhoneDrawerRenderProps = {
   readonly onDismiss: () => void;
   /** Escape and the focus trap, bound by the container. */
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
-  /** Void action, before any press in the drawer: a followed link closes it. */
-  readonly onClickCapture?: (event: MouseEvent<HTMLDivElement>) => void;
   /** Void action, once a press in the drawer has reached what it is on. */
   readonly onClick?: (event: MouseEvent<HTMLDivElement>) => void;
   readonly panelRef?: Ref<HTMLDivElement>;
 };
+
+/** Big screens, rarely opened from here: fetched when tapped, not beside the page someone opened the drawer for. */
+const FETCHED_ON_TAP: ReadonlySet<DrawerRow['id']> = new Set(['calendar', 'agents']);
 
 /** A section row is a link to its landing route; with no drive to link into it is a disabled button. */
 const renderRow = (row: DrawerRow): ReactNode => {
@@ -91,7 +92,7 @@ const renderRow = (row: DrawerRow): ReactNode => {
   ) : (
     <Link
       href={href}
-      prefetch={true}
+      prefetch={!FETCHED_ON_TAP.has(row.id)}
       className={phoneDrawerRowClass(row.selected)}
       aria-label={row.name}
       aria-current={row.selected ? 'true' : undefined}
@@ -188,7 +189,6 @@ export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
         tabIndex={-1}
         className={phoneDrawerClass}
         onKeyDown={props.onKeyDown}
-        onClickCapture={props.onClickCapture}
         onClick={props.onClick}
       >
         <div className={phoneDrawerSpineClass}>

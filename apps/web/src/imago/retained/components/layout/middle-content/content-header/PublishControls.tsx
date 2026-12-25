@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
 import { PublishSettingsDialog, dialogSettingsOf } from './PublishSettingsDialog';
 import { usePublishActions } from './usePublishActions';
+import { PRIVATE_PUBLISH_NOTE } from '@/imago/ui/files/page-actions/page-actions-model';
 
 interface PublishControlsProps {
   pageId: string;
@@ -20,9 +21,11 @@ interface PublishControlsProps {
    *  render an explanatory message instead. 'strip': the page toolbar strip's
    *  publish status chip and primary update action (no settings dialog). */
   variant?: 'header' | 'panel' | 'strip';
+  /** A private page says beside Publish that publishing makes it public. */
+  isPrivate?: boolean;
 }
 
-const PublishControls = ({ pageId, contentDirty, variant = 'header' }: PublishControlsProps) => {
+const PublishControls = ({ pageId, contentDirty, variant = 'header', isPrivate = false }: PublishControlsProps) => {
   const params = useParams<{ driveId?: string }>();
   const driveId = params?.driveId;
   // Shared across every surface showing this page's publish state (this
@@ -81,14 +84,17 @@ const PublishControls = ({ pageId, contentDirty, variant = 'header' }: PublishCo
 
   if (!status.published || !status.url) {
     return (
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => handlePublish()}
-        disabled={isBusy}
-      >
-        {isBusy ? 'Publishing…' : 'Publish'}
-      </Button>
+      <>
+        {isPrivate && <span className="text-xs text-muted-foreground">{PRIVATE_PUBLISH_NOTE}</span>}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => handlePublish()}
+          disabled={isBusy}
+        >
+          {isBusy ? 'Publishing…' : 'Publish'}
+        </Button>
+      </>
     );
   }
 

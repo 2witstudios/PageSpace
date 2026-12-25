@@ -11,6 +11,7 @@ import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-s
 import { deleteConversationsForDrive } from '@pagespace/lib/repositories/conversation-cleanup';
 import { loadDriveLeadAuthority } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { DriveStillPublishedError, lockUnpublishedDrives } from '@pagespace/lib/repositories/still-published';
 import { deleteDriveTrashHold, purgeDriveSites } from '@/lib/drives/drive-trash-sites';
 import { callDriveAvatarStorage, mintDriveAvatarToken } from '@/lib/drives/drive-avatar-storage';
 
@@ -69,6 +70,7 @@ export async function DELETE(
     // Its published and parked site objects go first, while the subdomain and custom domain rows still name them.
     await purgeDriveSites(drive.id);
     await db.transaction(async (tx) => {
+      await lockUnpublishedDrives(tx, [drive.id]);
       await deleteConversationsForDrive(tx, drive.id);
       await deleteDriveTrashHold(drive.id, tx);
       await tx.delete(drives).where(eq(drives.id, drive.id));
@@ -93,6 +95,9 @@ export async function DELETE(
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof DriveStillPublishedError) {
+      return NextResponse.json({ error: 'A page was published in this drive just now, so the drive was not deleted. Try again.' }, { status: 409 });
+    }
     loggers.api.error('Error permanently deleting drive:', error as Error);
     return NextResponse.json({ error: 'Failed to permanently delete drive' }, { status: 500 });
   }

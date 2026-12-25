@@ -137,8 +137,6 @@ services:
         # host-only ps_consent while marketing bakes Domain=localhost — the duplicate
         # host-only/domain-scoped cookie state that persistConsentToCookie deletes around.
         - NEXT_PUBLIC_COOKIE_DOMAIN=${NEXT_PUBLIC_COOKIE_DOMAIN:-localhost}
-        # Imago v3 look for sign-in and other signed-out pages (IMX-1.2): on by default.
-        - NEXT_PUBLIC_IMAGO_V3_AUTH=${NEXT_PUBLIC_IMAGO_V3_AUTH:-true}
         - NEXT_PUBLIC_DEPLOYMENT_MODE=${DEPLOYMENT_MODE:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"

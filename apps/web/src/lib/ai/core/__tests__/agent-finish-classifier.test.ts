@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import { APICallError, type ModelMessage } from 'ai';
+import { APICallError, RetryError, type ModelMessage } from 'ai';
 import { assert } from '@/test/riteway';
 import {
   classifyAttempt,
@@ -294,6 +294,76 @@ describe('classifyAttempt — context overflow (CHAT-7)', () => {
         { kind: 'retry', reason: 'provider-error' },
         { kind: 'terminal', reason: 'provider-error' },
       ],
+    });
+  });
+});
+
+describe('classifyAttempt — a request the provider calls invalid (#3399)', () => {
+  const refused = (statusCode: number) =>
+    new APICallError({ message: 'refused', url: 'x', requestBodyValues: {}, statusCode, isRetryable: false });
+  const betweenSteps = {
+    finishReason: 'error' as const,
+    emittedContent: true,
+    inFlightStepEmittedContent: false,
+    stepCount: 1,
+    responseMessages: [{ role: 'assistant' as const, content: 'step one' }],
+  };
+
+  it('is not sent again unchanged', () => {
+    assert({
+      given: 'a 400 on the first step, and a 400 between steps',
+      should: 'end the turn with a provider error both times',
+      actual: [
+        classifyAttempt(base({ finishReason: 'error', caughtError: refused(400) })),
+        classifyAttempt(base({ ...betweenSteps, caughtError: refused(400) })),
+      ],
+      expected: [
+        { kind: 'terminal', reason: 'provider-error' },
+        { kind: 'terminal', reason: 'provider-error' },
+      ],
+    });
+  });
+
+  it('is recognised behind the failures the SDK retried first', () => {
+    const afterRetries = (...statusCodes: number[]) => {
+      const errors = statusCodes.map(refused);
+      return new RetryError({ message: 'failed after retries', reason: 'errorNotRetryable', errors });
+    };
+    assert({
+      given: 'a 503 then a 400, and two 503s, each wrapped in a RetryError',
+      should: 'end the turn on the 400 and try again after the 503s',
+      actual: [afterRetries(503, 400), afterRetries(503, 503)].map((caughtError) =>
+        classifyAttempt(base({ finishReason: 'error', caughtError })),
+      ),
+      expected: [
+        { kind: 'terminal', reason: 'provider-error' },
+        { kind: 'retry', reason: 'provider-error' },
+      ],
+    });
+  });
+
+  it('is recognised when OpenRouter reports it inside the stream', () => {
+    // After its 200 OK, OpenRouter sends the status as `code` on a plain object.
+    assert({
+      given: 'an in-stream error with code 400, one with code 502, and one with a word for a code',
+      should: 'end the turn only on the 400',
+      actual: [400, 502, 'server_error'].map((code) =>
+        classifyAttempt(base({ finishReason: 'error', caughtError: { code, message: 'refused' } })),
+      ),
+      expected: [
+        { kind: 'terminal', reason: 'provider-error' },
+        { kind: 'retry', reason: 'provider-error' },
+        { kind: 'retry', reason: 'provider-error' },
+      ],
+    });
+  });
+
+  it('does not cover failures that can pass on another try', () => {
+    assert({
+      given: 'a 503 between steps',
+      should: 'still continue from the finished steps',
+      actual: classifyAttempt(base({ ...betweenSteps, caughtError: refused(503) })),
+      expected: { kind: 'continue', reason: 'provider-error' },
     });
   });
 });

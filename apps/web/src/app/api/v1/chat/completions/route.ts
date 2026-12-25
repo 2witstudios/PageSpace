@@ -61,6 +61,7 @@ import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
 import { prepareHistoryForModel, finishModelRequest } from '@/lib/ai/core/context-assembly';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
+import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 export const maxDuration = 300;
@@ -712,6 +713,7 @@ export async function POST(request: Request): Promise<Response> {
       });
     };
 
+    const thinkingGuard = createThinkingGuard();
     const aiResult = streamText({
       model: providerResult.model,
       system: systemPrompt + (callerSystemPrompt ? `\n\n${callerSystemPrompt}` : '') + toolDiscoveryPrompt,
@@ -721,8 +723,8 @@ export async function POST(request: Request): Promise<Response> {
       // Per-step cap: history is prepared once, but this loop runs many model
       // calls, so one run's oversized tool payloads would otherwise accumulate
       // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-      prepareStep: ({ messages: stepMessages, steps }) => ({
-        messages: capStepToolPayloads(stepMessages),
+      prepareStep: ({ messages: stepMessages, steps, model: stepModel }) => ({
+        messages: thinkingGuard(capStepToolPayloads(stepMessages), stepModel),
         // After a silent finish call, force one text-only reply step (see final-reply.ts).
         ...forceReplyStep(steps, FINISH_TOOL_NAME),
       }),

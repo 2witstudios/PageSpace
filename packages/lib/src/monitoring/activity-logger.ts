@@ -1000,7 +1000,7 @@ export function logMemberActivity(
   });
 }
 
-type RoleFields = Partial<{ name: string; description: string | null; color: string | null; position: number }>;
+type RoleFields = Partial<{ name: string; description: string | null; color: string | null; isDefault: boolean; position: number }>;
 
 /**
  * Convenience wrapper for drive role operations.
@@ -1014,7 +1014,7 @@ export function logRoleActivity(
     roleName?: string;
     driveId: string;
     driveName?: string;
-    /** The role's other fields that the change set, and what they were. Not whether it is the default: an undo never changes that. */
+    /** The role's other fields that the change set, and what they were. */
     fields?: RoleFields;
     previousFields?: RoleFields;
     /** In full: undoing the change writes them back. */
@@ -1022,6 +1022,8 @@ export function logRoleActivity(
     previousPermissions?: Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }>;
     driveWidePermissions?: { canView: boolean; canEdit: boolean; canShare: boolean } | null;
     previousDriveWidePermissions?: { canView: boolean; canEdit: boolean; canShare: boolean } | null;
+    /** The role that was the default until this change: undoing the change makes it the default again. */
+    replacedDefaultRoleId?: string | null;
     // For reorder operations
     previousOrder?: string[];
     newOrder?: string[];
@@ -1061,7 +1063,9 @@ export function logRoleActivity(
     driveId: data.driveId,
     previousValues,
     newValues,
-    metadata: operation === 'role_reorder' ? { driveName: data.driveName } : undefined,
+    metadata: operation === 'role_reorder'
+      ? { driveName: data.driveName }
+      : data.replacedDefaultRoleId ? { replacedDefaultRoleId: data.replacedDefaultRoleId } : undefined,
   }).catch(() => {
     // Silent fail - already logged in logActivity
   });

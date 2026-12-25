@@ -9,7 +9,7 @@ import {
   useCanvasTab,
   type CanvasTab,
 } from '@/imago/retained/components/layout/middle-content/page-views/canvas/useCanvasTab';
-import type { PageTypeProps } from './shared';
+import { useFreshPageForView, type PageTypeProps } from './shared';
 
 const CanvasPageView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/canvas/CanvasPageView'), { ssr: false });
 
@@ -46,15 +46,16 @@ function CanvasTabs({ pageId }: { readonly pageId: string }) {
  */
 export function CanvasPage({ page, pageId }: PageTypeProps) {
   const isDirty = useDocumentManagerStore((state) => state.documents.get(pageId)?.isDirty ?? false);
+  const takeFreshPage = useFreshPageForView(pageId, page.driveId);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ToolbarStrip label="Page tools">
         <CanvasTabs pageId={pageId} />
         <div className="flex-1" />
-        <PublishControls pageId={pageId} contentDirty={isDirty} variant="strip" />
+        <PublishControls pageId={pageId} contentDirty={isDirty} isPrivate={page.isPrivate} variant="strip" />
       </ToolbarStrip>
       <div className="flex min-h-0 flex-1 flex-col">
-        <CanvasPageView pageId={pageId} driveId={page.driveId} />
+        <CanvasPageView pageId={pageId} driveId={page.driveId} takeFreshPage={takeFreshPage} />
       </div>
     </div>
   );

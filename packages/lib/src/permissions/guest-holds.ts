@@ -452,9 +452,17 @@ const nullIfGone = <T extends Record<string, unknown>>(row: T, column: keyof T, 
   typeof row[column] === 'string' && !alive.has(row[column] as string) ? { ...row, [column]: null } : row;
 
 /**
+ * A MEMBER row whose custom role was deleted while it was out. Without the role it would be a plain member's, who can
+ * view every page that isn't private, so it is not put back.
+ */
+const lostItsRole = (row: { role?: string | null; customRoleId?: string | null }, liveRoles: Set<string>): boolean =>
+  row.role === 'MEMBER' && typeof row.customRoleId === 'string' && !liveRoles.has(row.customRoleId);
+
+/**
  * Re-insert a held person's snapshot onto `driveId` in the live tables: the member row, the grants whose page is
  * still in THAT drive (a page moved elsewhere while held does not take the grant with it), and the token scopes
- * whose token still exists. A row that exists again (the person came back some other way) is left as it is.
+ * whose token still exists. A row whose custom role is gone stays out (lostItsRole). A row that exists again (the
+ * person came back some other way) is left as it is.
  */
 export async function reinsertHeldAccess(
   executor: Executor,
@@ -466,7 +474,7 @@ export async function reinsertHeldAccess(
   const scopes = (snapshot.tokenScopes ?? []).map((t) => revive(t as typeof mcpTokenDrives.$inferInsert, ['createdAt']));
   const liveUsers = await existing(executor, users, [member?.invitedBy, ...grants.map((g) => g.grantedBy), ...scopes.map((t) => t.addedBy)]);
   const liveRoles = await existing(executor, driveRoles, [member?.customRoleId, ...scopes.map((t) => t.customRoleId)]);
-  if (member) {
+  if (member && !lostItsRole(member, liveRoles)) {
     const row = nullIfGone(nullIfGone(member, 'invitedBy', liveUsers), 'customRoleId', liveRoles);
     await executor.insert(driveMembers).values({ ...row, driveId }).onConflictDoNothing({ target: [driveMembers.driveId, driveMembers.userId] });
   }
@@ -480,7 +488,7 @@ export async function reinsertHeldAccess(
   }
   if (scopes.length > 0) {
     const liveTokens = await existing(executor, mcpTokens, scopes.map((t) => t.tokenId));
-    const insertable = scopes.filter((t) => liveTokens.has(t.tokenId)).map((t) => nullIfGone(nullIfGone({ ...t, driveId }, 'addedBy', liveUsers), 'customRoleId', liveRoles));
+    const insertable = scopes.filter((t) => liveTokens.has(t.tokenId) && !lostItsRole(t, liveRoles)).map((t) => nullIfGone(nullIfGone({ ...t, driveId }, 'addedBy', liveUsers), 'customRoleId', liveRoles));
     if (insertable.length > 0) await executor.insert(mcpTokenDrives).values(insertable).onConflictDoNothing({ target: [mcpTokenDrives.tokenId, mcpTokenDrives.driveId] });
   }
   return { grants: restored };

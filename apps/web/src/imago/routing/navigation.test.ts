@@ -7,7 +7,7 @@ const next = vi.hoisted(() => ({
   redirect: vi.fn(),
 }));
 
-vi.mock('react', async (real) => ({ ...(await real<typeof import('react')>()), useMemo: (make: () => unknown) => make() }));
+vi.mock('react', async (real) => ({ ...(await real<typeof import('react')>()), useMemo: (make: () => unknown) => make(), useContext: () => undefined }));
 vi.mock('next/navigation', () => ({
   usePathname: () => next.pathname,
   useRouter: () => next.router,

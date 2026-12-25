@@ -1,0 +1,1 @@
+- **Self-host:** `NEXT_PUBLIC_IMAGO_V3_AUTH` no longer does anything. Sign-in, sign-up, invitations, share links and the other signed-out pages always have the Imago look, already the default in Docker Compose and the published image. If you had set it to `false`, you get that look at your next build. You can delete it from your `.env`.

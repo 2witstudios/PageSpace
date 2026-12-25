@@ -183,6 +183,7 @@ const AUDIT_EXEMPT_ROUTES = new Map<string, string>([
   ['pages/[pageId]/tasks/reorder', 'Task reorder — follow-up'],
   ['pages/[pageId]/tasks/statuses', 'Task status list — follow-up'],
   ['pages/[pageId]/view', 'Page view endpoint — follow-up'],
+  ['pages/trash-check', 'Read-only yes/no for the trash confirm dialog, answered only to someone who may delete every page asked about; the trash action itself is audited'],
   ['pages/tree', 'Page tree navigation — follow-up'],
 
   // --- Account sub-routes (status checks) ---

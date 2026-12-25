@@ -28,6 +28,8 @@ interface PageTreeProps {
   searchQuery?: string;
   /** Phone rows are 44px tall (C-Resp-Phone-Tree). */
   roomyRows?: boolean;
+  /** One of several drives' trees in a list: as tall as its pages, with no refresh pull of its own. */
+  nested?: boolean;
 }
 
 // Extend TreePage to satisfy TreeItem interface
@@ -40,6 +42,7 @@ export default function PageTree({
   isTrashView = false,
   searchQuery = "",
   roomyRows = false,
+  nested = false,
 }: PageTreeProps) {
   const { tree: fetchedTree, isLoading, mutate: internalMutate } = usePageTreeSocket(driveId, isTrashView);
   const tree = initialTree ?? fetchedTree;
@@ -164,8 +167,8 @@ export default function PageTree({
   );
 
   const handleOpenCreateDialog = useCallback((parentId: string | null) => {
-    openQuickCreate(parentId);
-  }, [openQuickCreate]);
+    openQuickCreate(parentId, null, driveId);
+  }, [openQuickCreate, driveId]);
 
   // File drop handlers (native HTML5 drag events)
   const handleFileDragEnter = useCallback((e: React.DragEvent) => {
@@ -319,7 +322,7 @@ export default function PageTree({
           onDragOver={handleFileDragOver}
           onDrop={handleFileDropEvent}
         >
-          <nav aria-label="File tree" className="px-1 py-2 min-h-[200px]">
+          <nav aria-label="File tree" className={nested ? "px-1 pb-1" : "px-1 py-2 min-h-[200px]"}>
             <SortableTree
               items={displayedTree as SortableTreePage[]}
               collapsedIds={collapsedIds}

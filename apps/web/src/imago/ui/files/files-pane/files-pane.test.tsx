@@ -61,7 +61,7 @@ it('lists this drive’s favorites and recents above the pages (IMC-1.8)', async
     refreshSession: async () => false,
   });
   const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId="d1" createDriveId="d1" scope={null} selectedPageId="plan" variant="tree" title="Files" /></ImagoSWRProvider>);
-  await act(() => vi.waitFor(() => { if (!container.textContent?.includes('#launch-ops')) throw new Error('not loaded'); }, { timeout: 1000 }));
+  await act(() => vi.waitFor(() => { if (!container.textContent?.includes('#launch-ops')) throw new Error('not loaded: ' + container.textContent); }, { timeout: 1000 }));
   // The group labels fold their groups; the head's scope switch opens a menu instead.
   const groups = [...container.querySelectorAll('button[aria-expanded]:not([aria-haspopup])')].map((button) => button.textContent);
   const rows = [...container.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('aria-current')]);
@@ -70,7 +70,7 @@ it('lists this drive’s favorites and recents above the pages (IMC-1.8)', async
   expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Search pages');
   vi.useRealTimers();
 });
-it('switched to All drives, lists every drive’s favorites and recents, then the drives to pick from', async () => {
+it('switched to All drives, lists every drive’s favorites and recents, then every drive’s pages, found by one search', async () => {
   const { createApiClient } = await import('@/imago/api/client');
   const { ImagoSWRProvider } = await import('@/imago/api/swr-provider');
   const { act } = await import('react');
@@ -89,25 +89,45 @@ it('switched to All drives, lists every drive’s favorites and recents, then th
       { id: 'd1', name: 'Studio', kind: 'STANDARD' },
       { id: 'd2', name: 'Ops', kind: 'STANDARD' },
     ],
+    '/api/mentions/search': [{ id: 'notes', type: 'page', label: 'Stage notes', data: { pageType: 'DOCUMENT', driveId: 'd2' } }],
   };
+  const asked: string[] = [];
+  drive.permission = true;
   const client = createApiClient({
-    fetch: async (input) => Response.json(bodies[new URL(input, 'http://x').pathname] ?? {}),
+    fetch: async (input) => {
+      asked.push(String(input));
+      return Response.json(bodies[new URL(input, 'http://x').pathname] ?? {});
+    },
     navigate: () => {},
     location: () => ({ pathname: '/imago/d1/files' }),
     refreshSession: async () => false,
   });
   const container = mount(<ImagoSWRProvider client={client}><FilesPane driveId={null} createDriveId="d1" scope={null} selectedPageId={null} variant="tree" title="Files" /></ImagoSWRProvider>);
-  await act(() => vi.waitFor(() => { if (!container.textContent?.includes('#launch-ops') || !container.querySelector('a[href="/d2/files"]')) throw new Error('not loaded'); }, { timeout: 1000 }));
-  const groups = [...container.querySelectorAll('button[aria-expanded]:not([aria-haspopup])')].map((button) => button.textContent);
-  const pages = [...container.querySelectorAll('a[href*="/files/"]')].map((link) => [link.textContent, link.getAttribute('href')]);
-  const drives = () => [...container.querySelectorAll('a[href$="/files"]')].map((link) => link.getAttribute('href'));
-  const listed = drives();
+  // Each try in an act of its own: an update made inside one long act lands only when it ends.
+  const waitFor = async (ready: () => boolean) => {
+    for (let tries = 0; tries < 100 && !ready(); tries += 1) await act(() => new Promise<void>((resolve) => { setTimeout(resolve, 10); }));
+    expect(ready()).toBe(true);
+  };
+  const row = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find((button) => button.textContent?.endsWith(name));
+  await waitFor(() => container.textContent?.includes('#launch-ops') === true && row('Studio') !== undefined);
+  const pages = () => [...container.querySelectorAll('a[href*="/files/"]')].map((link) => [link.textContent, link.getAttribute('href')]);
+  const trees = () => [...container.querySelectorAll('[data-retained-tree]')].map((tree) => tree.getAttribute('data-retained-tree'));
+  expect(pages()).toEqual([['Q4 Launch PlanStudio', '/d1/files/plan?scope=all'], ['ElsewhereOps', '/d2/files/other?scope=all'], ['#launch-opsOps · 2h', '/d2/files/ops?scope=all']]);
+  // No drive's tree is asked for until its row is opened, and opening a second leaves the first.
+  expect(trees()).toEqual([]);
+  click(row('Studio')!);
+  click(row('Ops')!);
+  expect(trees()).toEqual(['d2', 'd1']);
+  // New page on a drive's row makes it there.
+  click(container.querySelector('[aria-label="New page in Studio"]')!);
+  expect([useUIStore.getState().quickCreateOpen, useUIStore.getState().quickCreateDriveId]).toEqual([true, 'd1']);
+  expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Search pages in all drives');
+  typeInto(container.querySelector('input')!, 'notes');
+  await waitFor(() => container.textContent?.includes('Stage notes') === true);
+  expect(pages()).toEqual([['Stage notesOps', '/d2/files/notes?scope=all']]);
+  expect(asked.at(-1)).toBe('/api/mentions/search?q=notes&types=page%2Cuser&crossDrive=true');
+  expect(row('Ops')).toBeUndefined();
   typeInto(container.querySelector('input')!, 'stu');
-  expect(groups).toEqual(['Favorites', 'Recents', 'Drives']);
-  expect(pages).toEqual([['Q4 Launch PlanStudio', '/d1/files/plan?scope=all'], ['ElsewhereOps', '/d2/files/other?scope=all'], ['#launch-opsOps · 2h', '/d2/files/ops?scope=all']]);
-  expect(listed).toEqual(['/d2/files', '/d1/files']);
-  expect(drives()).toEqual(['/d1/files']);
-  expect(container.querySelector('[data-retained-tree]')).toBeNull();
-  expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Search drives');
+  expect([row('Studio') !== undefined, row('Ops')]).toEqual([true, undefined]);
   vi.useRealTimers();
 });

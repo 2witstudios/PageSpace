@@ -10,12 +10,14 @@ import {
 import { db } from '@pagespace/db/db'
 import { and, eq, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core';
-import { authenticateRequestWithOptions, isAuthError, getAllowedDriveIds, isMCPAuthResult, canPrincipalDeletePage, getPrincipalBatchPagePermissions } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, getAllowedDriveIds, isMCPAuthResult, canPrincipalDeletePage, canPrincipalEditPage, canPrincipalViewPage, getPrincipalBatchPagePermissions } from '@/lib/auth';
 import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
 import { syncTaskItemOnMove } from '@/services/api/task-sync-service';
 import { DescendantDeleteForbiddenError, approveTrashTree, approvedTrashTree } from '@/services/api/page-trash-tree';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { unpublishTrashed } from '@/lib/canvas/find-still-published';
+import { trashedSiteFields } from '@/lib/canvas/still-published';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
@@ -197,11 +199,18 @@ export async function DELETE(request: Request) {
       );
     }
 
-    auditRequest(request, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: 'bulk', details: { count: pageIds.length } });
+    const site = await unpublishTrashed(pageIds, {
+      below: trashChildren,
+      canView: (id) => canPrincipalViewPage(auth, id),
+      canEdit: (id) => canPrincipalEditPage(auth, id),
+    });
+
+    auditRequest(request, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: 'bulk', details: { count: pageIds.length, unpublished: site.unpublished } });
 
     return NextResponse.json({
       success: true,
       trashedCount: pageIds.length,
+      ...trashedSiteFields(site),
     });
   } catch (error) {
     if (error instanceof DescendantDeleteForbiddenError) {

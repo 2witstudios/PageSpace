@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { assert } from './riteway.js';
 import { createTestSigner } from './support/control-signer.js';
 import { startBrowserControlWorker, type BrowserControlWorker } from '../browser-control-worker.js';
-import { createBrowserDriver } from '../browser-driver-client.js';
+import { createBrowserDriver, removeProfile } from '../browser-driver-client.js';
 import type { ControlActor, ControlCommand } from '../control-instruction.js';
 import type { BrowserControlResponse, BrowserOperation } from '../browser-operation.js';
 import { sealFill, type FillSealKey, type SealedFill } from '@pagespace/lib/agent-accounts/password/fill-seal';
@@ -243,7 +243,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const { worker, profileRoot } of workers) {
     await worker.close();
-    await rm(profileRoot, { recursive: true, force: true });
+    await removeProfile(profileRoot);
   }
   await new Promise((done) => site?.close(done));
   await rm(certDir, { recursive: true, force: true });

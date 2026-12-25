@@ -5,7 +5,7 @@ import type { MultiSelection } from './use-multi-select';
 
 const state = vi.hoisted(() => ({
   client: { apiFetch: vi.fn(), apiStream: vi.fn() },
-  toast: { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn() },
+  toast: { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 
 vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => state.client }));
@@ -74,6 +74,14 @@ describe('MultiSelectToolbar (IMC-9.6)', () => {
       json: { pageIds: ['a', 'b', 'c'], trashChildren: true },
     });
     expect(sel.exit).toHaveBeenCalled();
+  });
+
+  it('says which trashed pages could not be taken off the public site', async () => {
+    state.client.apiFetch.mockResolvedValue({ trashedCount: 3, stillPublished: [{ pageId: 'a', title: 'Pricing', canUnpublish: true }] });
+    render(<MultiSelectToolbar selection={selection()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }));
+    await waitFor(() => expect(state.toast.warning).toHaveBeenCalledWith('“Pricing” could not be taken off the public site.', expect.anything()));
   });
 
   it('a failed trash keeps the selection and says so', async () => {

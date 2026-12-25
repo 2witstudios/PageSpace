@@ -10,6 +10,7 @@ import { TasksPane } from './tasks-pane';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => router }));
+vi.mock('@/hooks/useTouchDevice', () => ({ useTouchDevice: () => false }));
 
 afterEach(() => {
   unmountAll();
@@ -88,30 +89,35 @@ describe('TasksPane beside an open task', () => {
 });
 
 describe('TasksPane switched to All drives', () => {
-  test('beside an open task, the drives to pick from', async () => {
+  test('each drive opens to its own lists, the open one’s already open', async () => {
+    const lists = (id: string, title: string) => () =>
+      Response.json({ mode: 'ls', pages: [{ id, title, type: 'TASK_LIST', hasChildren: false, isTaskLinked: false }] });
     const web = fakeWeb({
       'GET /api/drives': () =>
         Response.json([
           { id: 'd1', name: 'Studio', kind: 'STANDARD' },
           { id: 'd2', name: 'Ops', kind: 'STANDARD' },
+          { id: 'd3', name: 'Quiet', kind: 'STANDARD' },
         ]),
+      [DRIVE]: lists('l1', 'Launch'),
+      'GET /api/drives/d2/pages?ls=true&recursive=true': lists('l2', 'Repairs'),
+      'GET /api/drives/d3/pages?ls=true&recursive=true': () => { throw new Error('Quiet was never opened'); },
     });
     const container = mount(
       <ImagoSWRProvider client={web.client}>
-        <TasksPane driveId="d1" sidebarDriveId={null} selectedPageId="page-p" selectedViewId={null} />
+        <TasksPane driveId="home" sidebarDriveId={null} objectDriveId="d1" selectedPageId="l1" selectedViewId={null} />
       </ImagoSWRProvider>,
     );
-    await settle(() => {
-      if (container.querySelectorAll('a[href$="/tasks"]').length !== 2) throw new Error('drives not loaded');
-    });
+    const links = () => [...container.querySelectorAll('a[href*="/tasks/l"]')].map((link) => [link.getAttribute('href'), link.getAttribute('aria-current')]);
+    await settle(() => { if (links().length !== 1) throw new Error('the open drive is not loaded'); });
+    const first = links();
+    act(() => [...container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find((button) => button.textContent?.endsWith('Ops'))?.click());
+    await settle(() => { if (links().length !== 2) throw new Error('Ops is not loaded'); });
     assert({
-      given: 'Tasks switched to All drives while a task is open',
-      should: 'list both drives as choices while the task is open',
-      actual: {
-        drives: [...container.querySelectorAll('a[href$="/tasks"]')].map((link) => [link.textContent, link.getAttribute('aria-current')]),
-        siblings: container.querySelector('[aria-label="To Do"]') === null,
-      },
-      expected: { drives: [['OOps', null], ['SStudio', null]], siblings: true },
+      given: 'a list of Studio open in All drives, then Ops’s row pressed',
+      should: 'show Studio’s lists with the open one marked, then Ops’s beside them, and ask nothing of the third drive',
+      actual: [first, links(), web.requests.filter((request) => request.url.includes('/d3/'))],
+      expected: [[['/d1/tasks/l1', 'page']], [['/d2/tasks/l2', null], ['/d1/tasks/l1', 'page']], []],
     });
   });
 });

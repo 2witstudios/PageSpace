@@ -14,16 +14,19 @@ import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { useFavorites } from '../favorites/favorites';
 import { ageLabel, drivePageHref, useRecents } from '../recents/recents';
 import { PaneGroup, PaneRow } from './pane-groups';
-import { DriveList } from '../../frame/drives/drive-list';
+import { DriveBranch, DriveList, type OpenObject } from '../../frame/drives/drive-list';
 import { withAllDrives } from '../../frame/drives/section-scope';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
 import { renderNewPageButton } from './files-pane.render';
+import { FoundPages } from './found-pages';
 
 export type FilesPaneProps = {
   readonly driveId: string | null;
   readonly createDriveId: string | null;
   readonly scope: ReactNode;
   readonly selectedPageId: string | null;
+  /** The open page and its drive, whose row is open for it in All drives. */
+  readonly object?: OpenObject | null;
   readonly variant: PaneVariant;
   readonly title: string;
   /** The phone screen's Open sidebar, ahead of the title. */
@@ -39,11 +42,12 @@ const filterClass = 'mx-px mb-2 flex h-filter flex-none items-center gap-2 round
  * The Files pane (IMC-1.8, SPEC v3 "Pane (Files tree pane)"): head "Files" with New page and
  * Close sidebar; "Search pages"; then Favorites (this drive's favorite pages), Recents (with
  * their ages) and Pages, classic's page tree reused as it is, each group folding under its
- * label. Switched to All drives, Favorites and Recents are every drive's, each naming its drive,
- * and Pages gives way to the drives to pick from. On a phone (its own screen, or the drawer's
+ * label. In All drives, Favorites and Recents are every drive's, each naming its drive, and Pages
+ * is one tree with the drives at its top, each loaded when it is opened; the search finds pages
+ * in all of them. On a phone (its own screen, or the drawer's
  * list) and on any touch screen (an iPad too) the rows are 44px, a finger's target.
  */
-export function FilesPane({ driveId, createDriveId, scope, selectedPageId, variant, title, leading, trailing }: FilesPaneProps) {
+export function FilesPane({ driveId, createDriveId, scope, selectedPageId, object = null, variant, title, leading, trailing }: FilesPaneProps) {
   const phone = usePhone();
   const touch = useTouchDevice();
   const roomy = phone || touch;
@@ -60,21 +64,25 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
   const recents = useRecents(driveId, 3);
   const driveName = (id: string): string | undefined => driveNames?.get(id);
   const now = new Date();
-  const canCreate = drives.find((drive) => drive.id === createDriveId)?.canCreatePages === true;
+  const mayCreateIn = (id: string | null) => drives.find((drive) => drive.id === id)?.canCreatePages === true;
+  const canCreate = mayCreateIn(createDriveId);
+  const needle = filter.trim().toLowerCase();
+  const searching = allDrives && needle !== '';
+  const namesADrive = [...(driveNames?.values() ?? [])].some((name) => name.toLowerCase().includes(needle));
   const actions = renderNewPageButton({ create: (anchor) => useUIStore.getState().openQuickCreate(null, anchor), disabled: !canCreate });
   const body = (
     <>
       <label className={filterClass}>
         {renderIcon({ name: 'search', size: 14 })}
         <input
-          aria-label={allDrives ? 'Search drives' : 'Search pages'}
-          placeholder={allDrives ? 'Search drives' : 'Search pages'}
+          aria-label="Search pages"
+          placeholder={allDrives ? 'Search pages in all drives' : 'Search pages'}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
           className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none"
         />
       </label>
-      {favorites.length === 0 ? null : (
+      {favorites.length === 0 || searching ? null : (
         <PaneGroup label="Favorites" stateKey={`${controlsKey}:Favorites`}>
           {favorites.map((page) => (
             <PaneRow key={page.id} driveId={page.driveId} pageId={page.id} href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)} title={page.title} type={page.type} current={page.id === selectedPageId} meta={driveName(page.driveId)} roomy={roomy} />
@@ -82,7 +90,7 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
         </PaneGroup>
       )}
       {/* The phone sidebar has Recent over every section's list. */}
-      {recents.length === 0 || variant === 'drawer' ? null : (
+      {recents.length === 0 || searching || variant === 'drawer' ? null : (
         <PaneGroup label="Recents" stateKey={`${controlsKey}:Recents`}>
           {recents.map((page) => (
             <PaneRow
@@ -99,9 +107,28 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
           ))}
         </PaneGroup>
       )}
-      {driveId === null ? (
-        <PaneGroup label="Drives" stateKey={`${controlsKey}:Drives`}>
-          <DriveList section="files" filter={filter} />
+      {searching ? <FoundPages query={filter} selectedPageId={selectedPageId} roomy={roomy} driveName={driveName} /> : null}
+      {searching && !namesADrive ? null : driveId === null ? (
+        <PaneGroup label={searching ? 'Drives' : 'Pages'} stateKey={`${controlsKey}:Pages`}>
+          <DriveList filter={filter} row={(drive) => (
+            <DriveBranch
+              key={drive.id}
+              drive={drive}
+              section="files"
+              object={object}
+              roomy={roomy}
+              action={renderNewPageButton({
+                label: `New page in ${drive.name}`,
+                create: (anchor) => useUIStore.getState().openQuickCreate(null, anchor, drive.id),
+                disabled: !mayCreateIn(drive.id),
+              })}
+              body={() => (
+                <RetainedSurface fill={false} className="bg-transparent">
+                  <PageTree driveId={drive.id} roomyRows={roomy} nested />
+                </RetainedSurface>
+              )}
+            />
+          )} />
         </PaneGroup>
       ) : (
         <PaneGroup label="Pages" stateKey={`${controlsKey}:Pages`}>

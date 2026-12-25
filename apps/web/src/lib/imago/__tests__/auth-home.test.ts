@@ -1,14 +1,8 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { authHomePath } from '../auth-home';
 
 describe('authHomePath', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it.each([['true'], [undefined]])(
-    'given the v3 look is %s, should land on /d',
-    (v3) => {
-      vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', v3);
-      expect(authHomePath()).toBe('/d');
-    },
-  );
+  it('should land on /d', () => {
+    expect(authHomePath()).toBe('/d');
+  });
 });

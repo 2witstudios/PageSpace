@@ -50,7 +50,7 @@ import { DELETE } from '../[pageId]/route';
 import { pageReorderService } from '@/services/api/page-reorder-service';
 import { MEMORY_PAGE_DELETE_ERROR } from '@pagespace/lib/memory/memory-pages';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
-import { approvePermanentDelete, erasePageTree, purgeExpiredTrashedPages } from '@/services/api/page-permanent-delete';
+import { approvePermanentDelete, erasePageTree, listExpiredTrashedPageIds, purgeExpiredTrashedPages } from '@/services/api/page-permanent-delete';
 import { ensureTaskItemForPage } from '@/services/api/task-sync-service';
 
 const session = (userId: string): AuthResult =>
@@ -237,6 +237,11 @@ describe('the scheduled purge', () => {
   const cutoff = new Date(Date.now() - 30 * day);
   const expired = (title: string, parentId: string | null, over: Partial<typeof pages.$inferInsert> = {}) =>
     trash(title, parentId, { trashedAt: new Date(Date.now() - 31 * day), ...over });
+  /** Only this test's drive: other test files keep old pages in the trash of the same database. */
+  const purgeOwn = async () => {
+    const own = new Set((await db.select({ id: pages.id }).from(pages).where(eq(pages.driveId, w.team))).map((row) => row.id));
+    return purgeExpiredTrashedPages(cutoff, (await listExpiredTrashedPageIds(cutoff)).filter((id) => own.has(id)));
+  };
 
   it('erases only expired pages; the ones below that stay move to the nearest live page above', async () => {
     if (!dbAvailable) return;
@@ -248,7 +253,7 @@ describe('the scheduled purge', () => {
     const recent = await trash('Recent', old);
     const chat = await chatWith(live);
 
-    await purgeExpiredTrashedPages(cutoff);
+    await purgeOwn();
     expect(await existing(top, old, deeper, live, underLive, recent)).toEqual([true, false, false, true, true, true]);
     expect((await stored(live)).parentId).toBe(top);
     expect((await stored(underLive)).parentId).toBe(live);
@@ -264,9 +269,9 @@ describe('the scheduled purge', () => {
     const sub = await page('Sub', old, { type: 'TASK_LIST' });
     await db.transaction((tx) => ensureTaskItemForPage(tx, { pageId: sub, pageType: 'TASK_LIST', parentId: old, userId: w.owner }));
 
-    await purgeExpiredTrashedPages(cutoff);
+    await purgeOwn();
     // The next day's run finds it without its old parent.
-    await purgeExpiredTrashedPages(cutoff);
+    await purgeOwn();
     expect(await existing(old, memory, sub)).toEqual([false, true, true]);
     expect((await stored(memory)).parentId).toBeNull();
     expect(await db.select({ id: taskItems.id }).from(taskItems).where(eq(taskItems.pageId, sub))).toHaveLength(0);
@@ -280,7 +285,7 @@ describe('the scheduled purge', () => {
     const old = await expired('Old', folder);
     await db.insert(userPersonalization).values({ userId: w.owner, memoryFolderId: folder, bioPageId: memory });
 
-    await purgeExpiredTrashedPages(cutoff);
+    await purgeOwn();
     expect(await existing(folder, memory, old)).toEqual([true, true, false]);
     expect((await stored(memory)).parentId).toBe(folder);
   });
@@ -291,7 +296,7 @@ describe('the scheduled purge', () => {
     let purge: Promise<number> | undefined;
     await db.transaction(async (tx) => {
       await tx.update(pages).set({ isTrashed: false, trashedAt: null }).where(eq(pages.id, old));
-      purge = purgeExpiredTrashedPages(cutoff);
+      purge = purgeOwn();
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
     await purge;

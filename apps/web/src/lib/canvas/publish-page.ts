@@ -7,7 +7,7 @@ import { slugify } from '@pagespace/lib/utils/utils';
 import { validatePublishSubdomain, normalizeSubdomain } from '@pagespace/lib/validators/subdomain';
 import { db } from '@pagespace/db/db';
 import { throwIfLockLost } from '@pagespace/db/advisory-lock';
-import { eq, and, ne, inArray, isNotNull } from '@pagespace/db/operators';
+import { eq, and, ne, or, inArray, isNotNull } from '@pagespace/db/operators';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
@@ -40,6 +40,7 @@ import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags 
 import { PUBLISH_HOST, resolvePrimaryPublishedHost } from '@pagespace/lib/canvas/primary-host';
 import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords, deletePageFromCustomHosts } from './custom-domain-mirror';
 import { checkOrgActive } from '@pagespace/lib/organizations/status';
+import { PUBLISH_CLOSING, isDriveClosing } from '@pagespace/lib/organizations/published-visibility';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { publishingDecision } from '@pagespace/lib/organizations/sharing-decisions';
 import {
@@ -290,10 +291,10 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   // ------------------------------------------------------------------
   const page = await db.query.pages.findFirst({
     where: eq(pages.id, pageId),
-    columns: { id: true, type: true, title: true, content: true, contentMode: true, driveId: true, siteMode: true },
+    columns: { id: true, type: true, title: true, content: true, contentMode: true, driveId: true, siteMode: true, isTrashed: true },
   });
 
-  if (!page) {
+  if (!page || page.isTrashed) {
     throw new PublishError('Page not found', 404);
   }
 
@@ -326,6 +327,8 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   }
 
   await assertOrgMayPublish(drive.orgId);
+  // Every write into the site refuses this too; asked here first, before a publish record is made.
+  if (await isDriveClosing(drive.id)) throw new PublishError(PUBLISH_CLOSING, 403);
 
   // Resolve the drive's publish subdomain. The subdomain is a property of the
   // DRIVE, never of an individual publish request: once allocated it is always
@@ -462,8 +465,10 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   });
   const key = buildPublishedKey(subdomain, path);
 
-  // Written in turn with the drive's other publishes and address changes.
-  return withSiteLock(driveId, async (signal) => {
+  let left = null as LeftCopy | null;
+
+  // Written in turn with the drive's other publishes, unpublishes and address changes.
+  const result = await withSiteLock<PublishCanvasPageResult | 'address-changed'>(driveId, async (signal) => {
     const current = await siteAddress(driveId);
     if (current?.subdomain !== subdomain || current.primaryHost !== primaryHost) return 'address-changed';
     throwIfLockLost(signal, 'publishing a page');
@@ -483,25 +488,34 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // succeeds, so a failed upload never leaves the DB advertising metadata the
     // live artifact doesn't yet carry. (On first insert the override columns take
     // their defaults — null / noindex=false — until step 9 sets the real values.)
+    //
+    // The page is held while the row is written. A page moved to the trash before is refused; one moved there after
+    // has its row by then, so the unpublish that goes with the trash finds it and waits for this publish to finish.
     try {
-      await db
-        .insert(publishedPages)
-        .values({
-          driveId: page.driveId,
-          pageId,
-          path,
-          artifactKey: key,
-          publishedBy: userId,
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: publishedPages.pageId,
-          set: {
+      await db.transaction(async (tx) => {
+        const [current] = await tx.select({ isTrashed: pages.isTrashed }).from(pages).where(eq(pages.id, pageId)).for('share');
+        if (!current || current.isTrashed) throw new PublishError('Page not found', 404);
+        await tx
+          .insert(publishedPages)
+          .values({
+            driveId: page.driveId,
+            pageId,
             path,
             artifactKey: key,
             publishedBy: userId,
-          },
-        });
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: publishedPages.pageId,
+            set: {
+              // The page may have been published from another drive before.
+              driveId: page.driveId,
+              path,
+              artifactKey: key,
+              publishedBy: userId,
+            },
+          });
+      });
     } catch (err) {
       if (isUniqueViolation(err)) {
         throw new PublishError('Another page is already published at that path; choose a different path', 409);
@@ -544,14 +558,14 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
       })
       .where(eq(publishedPages.pageId, pageId));
 
-    if (previous?.artifactKey && previous.artifactKey !== key) {
-      await deleteOldCopy(previous.artifactKey, pageId, subdomain);
-    }
-    if (previous && (previous.path !== path || previous.driveId !== driveId)) {
-      // Step 11 writes this drive's roots again, so they stay up in between. In a drive the page has left they go.
-      await deletePageFromCustomHosts({
-        driveId: previous.driveId, pageId, path: previous.path, isHomePage: false, keepRoots: previous.driveId === driveId,
-      });
+    if (previous && previous.driveId !== driveId) {
+      left = previous;
+    } else if (previous) {
+      if (previous.artifactKey !== key) await deleteOldCopy(previous.artifactKey, pageId, subdomain);
+      if (previous.path !== path) {
+        // Step 11 writes the roots again, so they stay up in between.
+        await deletePageFromCustomHosts({ driveId, pageId, path: previous.path, isHomePage: false, keepRoots: true });
+      }
     }
 
     // ------------------------------------------------------------------
@@ -560,7 +574,7 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // The published page is already live and the DB is committed, so a failure to
     // refresh the crawl files must not roll back the publish — log and move on.
     // The next publish/unpublish regenerates them.
-    await regeneratePublishedSiteFiles(driveId, { pageId, actor });
+    await regenerateSiteFilesInTurn(driveId, { pageId, actor });
 
     // ------------------------------------------------------------------
     // 11. Mirror artifacts to active custom-domain host prefixes (best-effort)
@@ -588,6 +602,10 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
       heldAssets: prepared.heldAssets,
     };
   });
+
+  // After this drive's lock is released: two pages changing places would otherwise wait for each other.
+  if (left) await clearLeftDrive(pageId, left);
+  return result;
 }
 
 /**
@@ -624,7 +642,7 @@ export async function republishDriveCanonical(driveId: string): Promise<number> 
         });
       }
     }
-    if (refreshed > 0) await regeneratePublishedSiteFiles(driveId);
+    if (refreshed > 0) await regenerateSiteFilesInTurn(driveId);
     return refreshed;
   });
 }
@@ -721,6 +739,55 @@ async function deleteOldCopy(artifactKey: string, pageId: string, currentSubdoma
     if (taken) return;
   }
   await deleteQuietly(artifactKey);
+}
+
+/** Where a page was published in a drive it has left. */
+type LeftCopy = Pick<typeof publishedPages.$inferSelect, 'driveId' | 'path' | 'artifactKey'>;
+
+/**
+ * Remove a page's copies from the site of a drive it has left, now that it is published in another one. Its path there
+ * is free from the moment its record moved, so this takes that drive's turn and leaves what another page, or the page
+ * itself, has published there since. The page is live at its new place, so a failure is logged, not thrown.
+ */
+async function clearLeftDrive(pageId: string, left: LeftCopy): Promise<void> {
+  try {
+    await withSiteLock(left.driveId, async (signal) => {
+      const since = await db
+        .select({ pageId: publishedPages.pageId, driveId: publishedPages.driveId, path: publishedPages.path, artifactKey: publishedPages.artifactKey })
+        .from(publishedPages)
+        .where(or(
+          and(eq(publishedPages.driveId, left.driveId), or(eq(publishedPages.path, left.path), eq(publishedPages.pageId, pageId))),
+          eq(publishedPages.artifactKey, left.artifactKey),
+        ));
+      const site = await db.query.drives.findFirst({
+        where: eq(drives.id, left.driveId),
+        columns: { publishSubdomain: true, homePageId: true },
+      });
+      throwIfLockLost(signal, 'clearing a page from the drive it left');
+
+      const there = since.filter((row) => row.driveId === left.driveId);
+      const isBack = there.some((row) => row.pageId === pageId);
+      // The move took the page away as that drive's home page. Without a home page, a drive serves nothing at its root.
+      const hadRoot = !site?.homePageId || site.homePageId === pageId;
+      if (!since.some((row) => row.artifactKey === left.artifactKey)) await deleteQuietly(left.artifactKey);
+      if (hadRoot && !isBack && site?.publishSubdomain) await deleteQuietly(buildPublishedKey(site.publishSubdomain, ''));
+      await deletePageFromCustomHosts({
+        driveId: left.driveId,
+        pageId,
+        path: left.path,
+        isHomePage: hadRoot,
+        keepPath: there.some((row) => row.path === left.path),
+        keepRoots: isBack,
+      });
+      await regenerateSiteFilesInTurn(left.driveId);
+    });
+  } catch (err) {
+    loggers.api.error('Failed to clear a page from the drive it left', {
+      driveId: left.driveId,
+      pageId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 /** Remove the root and the site files at a subdomain the drive has left, unless another drive has it by now. */
@@ -901,7 +968,7 @@ async function changeSubdomainInTurn(
     await clearLeftSubdomain(driveId, oldSubdomain);
   }
   // Regenerate robots/sitemap/404 under the new prefix.
-  await regeneratePublishedSiteFiles(driveId);
+  await regenerateSiteFilesInTurn(driveId);
 
   // The old prefix is not cleared as a whole: once the DB pointer changes, the old
   // subdomain can be claimed by another drive, and prefix-wide deletion could remove
@@ -1117,8 +1184,27 @@ export async function renderDomainNotFoundOverride(params: {
   return true;
 }
 
-/** `publication`: the page being published now, if that is why the files are regenerated. */
+/**
+ * `regenerateSiteFilesInTurn`, for a caller that does not hold the drive's site lock. In turn with a move to the trash,
+ * so a 404 page being rendered from a page is not written back once that page is in the trash. Never throws.
+ */
 export async function regeneratePublishedSiteFiles(driveId: string, publication?: PagePublication): Promise<void> {
+  if (!isPublishConfigured()) return;
+  try {
+    await withSiteLock(driveId, () => regenerateSiteFilesInTurn(driveId, publication));
+  } catch (err) {
+    loggers.api.warn('Failed to regenerate published site files', {
+      driveId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/**
+ * The files themselves. The caller holds the drive's site lock. Never throws.
+ * `publication`: the page being published now, if that is why the files are regenerated.
+ */
+export async function regenerateSiteFilesInTurn(driveId: string, publication?: PagePublication): Promise<void> {
   try {
     if (!isPublishConfigured()) return;
 
@@ -1301,7 +1387,7 @@ async function syncHomeRootInTurn(driveId: string): Promise<void> {
   if (!drive.homePageId) {
     await deletePublishedArtifact(rootKey);
     // Regenerate so the sitemap stops advertising the now-dead `/` route.
-    await regeneratePublishedSiteFiles(driveId);
+    await regenerateSiteFilesInTurn(driveId);
     return;
   }
 
@@ -1315,7 +1401,7 @@ async function syncHomeRootInTurn(driveId: string): Promise<void> {
     // so `/` never serves content that is no longer the intended home page.
     await deletePublishedArtifact(rootKey);
     // Regenerate so the sitemap stops advertising the now-dead `/` route.
-    await regeneratePublishedSiteFiles(driveId);
+    await regenerateSiteFilesInTurn(driveId);
     return;
   }
 
@@ -1324,7 +1410,7 @@ async function syncHomeRootInTurn(driveId: string): Promise<void> {
   // that was deliberately published ever reaches the root.
   await copyPublishedArtifact(publishedRow.artifactKey, rootKey);
   // Regenerate site files so the sitemap advertises `/` for the home page.
-  await regeneratePublishedSiteFiles(driveId);
+  await regenerateSiteFilesInTurn(driveId);
 }
 
 /**
