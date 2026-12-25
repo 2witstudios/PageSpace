@@ -9,6 +9,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, isPrincipalDriveMember, getAllowedDriveIds } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { activityAccess } from '@/lib/activities/activity-access';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 
@@ -124,7 +125,7 @@ export async function GET(request: Request) {
       })
       .from(activityLogs)
       .leftJoin(users, eq(activityLogs.userId, users.id))
-      .where(whereCondition)
+      .where(and(whereCondition, (await activityAccess(auth, whereCondition)).rows))
       .orderBy(sortExpression);
 
     // Decrypt PII at the edge. The COALESCE may yield ciphertext (from users) or

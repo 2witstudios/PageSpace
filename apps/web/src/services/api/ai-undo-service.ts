@@ -21,6 +21,7 @@ import {
   previewRollback,
   type RollbackContext,
 } from './rollback-service';
+import { canUserRollback } from '@pagespace/lib/permissions/rollback-permissions';
 import type { ActivityActionPreview } from '@/types/activity-actions';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import type { BumpedConversationRow } from '@/lib/repositories/conversation-rev';
@@ -331,16 +332,22 @@ export async function previewAiUndo(
         context,
       });
 
+      // A change the person may not undo keeps its place, so the undo still stops there, but is not described.
+      const permission = await canUserRollback(actor, activity, context);
+      const resourceTitle = permission.canRollback ? activity.resourceTitle : null;
+
       let preview: ActivityActionPreview;
       try {
-        preview = await previewRollback(activity.id, actor, context, { undoGroupActivityIds });
+        preview = permission.canRollback
+          ? await previewRollback(activity.id, actor, context, { undoGroupActivityIds })
+          : fallbackPreview(permission.reason ?? 'Preview failed');
         if (!preview) {
           preview = fallbackPreview('Preview failed');
           warnings.push(`Could not preview undo for activity ${activity.id}`);
         }
       } catch (error) {
         preview = fallbackPreview('Preview failed');
-        warnings.push(`Failed to preview ${activity.operation} on ${activity.resourceTitle || activity.resourceType}: ${error instanceof Error ? error.message : String(error)}`);
+        warnings.push(`Failed to preview ${activity.operation} on ${resourceTitle || activity.resourceType}: ${error instanceof Error ? error.message : String(error)}`);
       }
 
       loggers.api.debug('[AiUndo:Preview] Activity eligibility result', {
@@ -367,16 +374,16 @@ export async function previewAiUndo(
         operation: activity.operation,
         resourceType: activity.resourceType,
         resourceId: activity.resourceId,
-        resourceTitle: activity.resourceTitle,
+        resourceTitle,
         pageId: activity.pageId,
         driveId: activity.driveId,
-        metadata: activity.metadata as Record<string, unknown> | null,
+        metadata: permission.canRollback ? activity.metadata as Record<string, unknown> | null : null,
         preview,
       });
 
       // Collect warnings
       if (!preview.canExecute && preview.reason) {
-        warnings.push(`Cannot undo ${activity.operation} on ${activity.resourceTitle || activity.resourceType}: ${preview.reason}`);
+        warnings.push(`Cannot undo ${activity.operation} on ${resourceTitle || activity.resourceType}: ${preview.reason}`);
       } else if (preview.warnings.length > 0) {
         warnings.push(...preview.warnings);
       }

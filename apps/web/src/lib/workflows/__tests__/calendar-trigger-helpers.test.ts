@@ -189,6 +189,7 @@ describe('validateCalendarAgentTrigger', () => {
 
   const baseInput = {
     driveId: 'drive-1',
+    canViewPage: async () => true,
     agentTrigger: {
       agentPageId: 'agent-1',
       prompt: 'Do work',
@@ -326,6 +327,7 @@ describe('upsertCalendarTriggerWorkflow', () => {
 
   const baseParams = {
     driveId: 'drive-1',
+    canViewPage: async () => true,
     scheduledById: 'user-1',
     calendarEventId: 'evt-1',
     triggerAt: new Date('2026-05-01T09:00:00Z'),

@@ -7,7 +7,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket/socket-utils';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorManageDrive } from './actor-permissions';
+import { canActorManageDrive, canActorViewPage } from './actor-permissions';
 import { agentTriggerBaseSchema, validateAgentTrigger } from '@/lib/workflows/agent-trigger-shared';
 import { AUTOMATION_OWNER_LEFT_ERROR } from '@pagespace/lib/permissions/automation-ownership';
 import {
@@ -78,7 +78,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
         throw new Error(tzCheck.error ?? `Invalid timezone: ${tz}`);
       }
 
-      await validateAgentTrigger(db, { driveId, agentTrigger, entityLabel: 'workflow' });
+      await validateAgentTrigger(db, { driveId, agentTrigger, canViewPage: (id) => canActorViewPage(ctx, id), entityLabel: 'workflow' });
 
       const nextRunAt = getNextRunDate(cronExpression, tz);
 
@@ -214,7 +214,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
           contextPageIds:
             agentTrigger.contextPageIds !== undefined ? agentTrigger.contextPageIds : (workflow.contextPageIds ?? []),
         };
-        await validateAgentTrigger(db, { driveId: workflow.driveId, agentTrigger: merged, entityLabel: 'workflow' });
+        await validateAgentTrigger(db, { driveId: workflow.driveId, agentTrigger: merged, canViewPage: (id) => canActorViewPage(ctx, id), entityLabel: 'workflow' });
         updates.agentPageId = merged.agentPageId;
         updates.prompt = merged.prompt?.trim() || DEFAULT_TRIGGER_PROMPT;
         updates.instructionPageId = merged.instructionPageId ?? null;

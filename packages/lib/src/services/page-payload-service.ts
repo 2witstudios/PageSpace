@@ -31,6 +31,7 @@ import { auditOrgPowerAccess, type OrgPowerRow } from '../permissions/accessible
 import { accessiblePageIdsSource } from '../permissions/accessible-page-ids-source';
 import { checkActorResourceAuthentication } from '../permissions/actor-authentication';
 import type { AccessActor } from '../permissions/access-actor';
+import { accessibleConversations } from '../permissions/accessible-conversations';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Runner = typeof db | Tx;
@@ -188,6 +189,7 @@ async function fetchChannelMessages(
 
 async function fetchChatMessages(
   runner: Runner,
+  actor: AccessActor,
   pageId: string,
 ): Promise<ChatMessageSummary[]> {
   // Excludes 'streaming' placeholders — this is a model-facing AI-payload context bag, not a
@@ -212,8 +214,7 @@ async function fetchChatMessages(
     .from(messages)
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))
     .where(and(
-      eq(conversations.type, 'page'),
-      eq(conversations.contextId, pageId),
+      await accessibleConversations(actor, and(eq(conversations.type, 'page'), eq(conversations.contextId, pageId))!),
       eq(messages.isActive, true),
       ne(messages.status, 'streaming')
     ))
@@ -234,14 +235,14 @@ async function fetchChatMessages(
     .reverse();
 }
 
-async function buildContext(runner: Runner, page: Page): Promise<PagePayloadContext> {
+async function buildContext(runner: Runner, actor: AccessActor, page: Page): Promise<PagePayloadContext> {
   switch (page.type) {
     case PageType.CHANNEL: {
       const messages = await fetchChannelMessages(runner, page.id);
       return { channelMessages: messages };
     }
     case PageType.AI_CHAT: {
-      const messages = await fetchChatMessages(runner, page.id);
+      const messages = await fetchChatMessages(runner, actor, page.id);
       return { chatMessages: messages };
     }
     case PageType.SHEET:
@@ -294,7 +295,7 @@ export async function loadPagePayload(
     }
     const [breadcrumb, context] = await Promise.all([
       fetchBreadcrumb(runner, userId, pageId),
-      buildContext(runner, page),
+      buildContext(runner, actor, page),
     ]);
     return { page, breadcrumb, context };
   };

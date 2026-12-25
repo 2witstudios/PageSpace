@@ -1,11 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
-const { mockUploadAttachment, mockToast, startEditing, endEditing } = vi.hoisted(() => ({
+const { mockUploadAttachment, mockToast } = vi.hoisted(() => ({
   mockUploadAttachment: vi.fn(),
   mockToast: { error: vi.fn(), success: vi.fn() },
-  startEditing: vi.fn(),
-  endEditing: vi.fn(),
 }));
 
 // The hook delegates the per-file presign -> PUT -> complete orchestration to
@@ -17,13 +15,10 @@ vi.mock('@/lib/upload/attachment-client', () => ({
 
 vi.mock('sonner', () => ({ toast: mockToast }));
 
-vi.mock('@/stores/useEditingStore', () => ({
-  useEditingStore: Object.assign(vi.fn(), {
-    getState: () => ({ startEditing, endEditing }),
-  }),
-}));
-
+import { useEditingStore } from '@/stores/useEditingStore';
 import { useAttachmentUpload } from '../useAttachmentUpload';
+
+const marks = () => useEditingStore.getState().getActiveSessions().map((s) => s.type);
 
 const attachment = {
   id: 'file-1',
@@ -42,9 +37,10 @@ const makeFile = (name = 'photo.png', type = 'image/png') => new File(['data'], 
 describe('useAttachmentUpload', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    useEditingStore.getState().clearAllSessions();
   });
 
-  it('uploads a file via uploadAttachment, stores it, and brackets in startEditing/endEditing', async () => {
+  it('uploads a file via uploadAttachment, stores it, and holds refreshes back no longer than that', async () => {
     mockUploadAttachment.mockResolvedValueOnce(ok());
     const onUploaded = vi.fn();
 
@@ -62,9 +58,7 @@ describe('useAttachmentUpload', () => {
     expect(result.current.attachments).toHaveLength(1);
     expect(result.current.isUploading).toBe(false);
     expect(onUploaded).toHaveBeenCalledWith(result.current.attachment);
-    expect(startEditing).toHaveBeenCalledTimes(1);
-    expect(endEditing).toHaveBeenCalledTimes(1);
-    expect(startEditing.mock.calls[0][1]).toBe('form');
+    expect(marks()).toEqual([]);
   });
 
   it('does nothing when uploadUrl is null', async () => {
@@ -75,7 +69,7 @@ describe('useAttachmentUpload', () => {
     });
 
     expect(mockUploadAttachment).not.toHaveBeenCalled();
-    expect(startEditing).not.toHaveBeenCalled();
+    expect(marks()).toEqual([]);
     expect(result.current.attachment).toBeNull();
     expect(result.current.attachments).toHaveLength(0);
   });
@@ -93,7 +87,7 @@ describe('useAttachmentUpload', () => {
 
     expect(mockToast.error).toHaveBeenCalledWith('File too large');
     expect(result.current.attachment).toBeNull();
-    expect(endEditing).toHaveBeenCalledTimes(1);
+    expect(marks()).toEqual([]);
   });
 
   it('releases the editing session when uploadAttachment throws', async () => {
@@ -109,7 +103,7 @@ describe('useAttachmentUpload', () => {
 
     expect(mockToast.error).toHaveBeenCalledWith('Failed to upload file. Please try again.');
     await waitFor(() => expect(result.current.isUploading).toBe(false));
-    expect(endEditing).toHaveBeenCalledTimes(1);
+    expect(marks()).toEqual([]);
   });
 
   it('clearAttachment resets all stored attachments', async () => {
@@ -162,15 +156,14 @@ describe('useAttachmentUpload', () => {
     });
 
     expect(mockUploadAttachment).toHaveBeenCalledTimes(1);
-    expect(startEditing).toHaveBeenCalledTimes(1);
-    expect(endEditing).not.toHaveBeenCalled();
+    expect(marks()).toEqual(['form']);
 
     await act(async () => {
       resolveFirst?.(ok());
       await Promise.resolve();
     });
 
-    expect(endEditing).toHaveBeenCalledTimes(1);
+    expect(marks()).toEqual([]);
   });
 
   it('stores successes and toasts per-file failures within one batch', async () => {

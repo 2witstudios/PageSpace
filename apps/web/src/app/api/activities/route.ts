@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
 import { db } from '@pagespace/db/db'
-import { eq, and, desc, count, gte, lt, inArray } from '@pagespace/db/operators'
+import { eq, and, desc, gte, lt, inArray } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { decryptUsersByIdOnce } from '@pagespace/lib/auth/user-repository';
 import { loggers } from '@pagespace/lib/logging/logger-config'
@@ -9,7 +9,8 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, checkMCPPageScope, canPrincipalViewPage, isPrincipalDriveMember, getAllowedDriveIds } from '@/lib/auth';
 import { optionalAbsoluteInstant, exclusiveEndBound } from '@/lib/validation/date-params';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
-import { activitySignInCondition } from '@/lib/activities/activity-sign-in-filter';
+import { countActivities } from '@/lib/activities/count-activities';
+import { ACTIVITY_FEED_COLUMNS, activityAccess, toFeedEntry, withoutDeletedChannelText } from '@/lib/activities/activity-access';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 
@@ -208,18 +209,14 @@ export async function GET(request: Request) {
       filterConditions.push(eq(activityLogs.resourceType, params.resourceType as typeof activityLogs.resourceType._.data));
     }
 
-    // SEC-2/3 (D-OW-45, D-OW-62): rows the credential may not read (an org drive its sign-in policy refuses, a memory
-    // page a contributing org withholds) are left out in SQL, so pages and counts stay exact.
-    const signIn = await activitySignInCondition(actorFromAuth(auth), filterConditions.length > 0 ? and(...filterConditions) : undefined);
-    if (signIn) filterConditions.push(signIn);
+    // Rows this request may not read are left out in SQL, so pages and counts stay exact.
+    const scope = and(...filterConditions);
+    const access = await activityAccess(auth, scope);
 
-    const finalWhereCondition = filterConditions.length > 0
-      ? and(...filterConditions)
-      : undefined;
-
-    // Fetch activities with user info
-    const activities = await db.query.activityLogs.findMany({
-      where: finalWhereCondition,
+    // Fetch activities with user info, and the total count for pagination
+    const [activities, total] = await Promise.all([db.query.activityLogs.findMany({
+      columns: ACTIVITY_FEED_COLUMNS,
+      where: and(scope, access.rowsById),
       with: {
         user: {
           columns: { id: true, name: true, email: true, image: true, accountType: true },
@@ -228,15 +225,7 @@ export async function GET(request: Request) {
       orderBy: [desc(activityLogs.timestamp)],
       limit: params.limit,
       offset: params.offset,
-    });
-
-    // Get total count for pagination
-    const [countResult] = await db
-      .select({ total: count() })
-      .from(activityLogs)
-      .where(finalWhereCondition);
-
-    const total = countResult?.total ?? 0;
+    }), countActivities(and(scope, access.rows))]);
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'activity', resourceId: params.driveId ?? params.pageId ?? '*', details: {
       context: params.context,
@@ -246,8 +235,8 @@ export async function GET(request: Request) {
     // Dedup: many activity rows commonly share the same actor, so decrypt
     // each unique user once instead of once per row.
     const decryptedUsersById = await decryptUsersByIdOnce(activities.map((activity) => activity.user));
-    const decryptedActivities = activities.map((activity) =>
-      activity.user ? { ...activity, user: decryptedUsersById.get(activity.user.id) ?? activity.user } : activity
+    const decryptedActivities = (await withoutDeletedChannelText(activities)).map((activity) =>
+      toFeedEntry(activity.user ? { ...activity, user: decryptedUsersById.get(activity.user.id) ?? activity.user } : activity)
     );
 
     return NextResponse.json({

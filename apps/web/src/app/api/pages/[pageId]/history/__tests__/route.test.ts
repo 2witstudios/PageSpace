@@ -43,15 +43,15 @@ vi.mock('@pagespace/lib/permissions/permissions', () => ({
     canUserViewPage: vi.fn(),
 }));
 
-// Mock the permission helper from lib/permissions
-vi.mock('@pagespace/lib/permissions/rollback-permissions', () => ({
-  isActivityEligibleForRollback: vi.fn(),
+// Which rows a person may read has its own integration test (activity-access); here it leaves nothing out.
+vi.mock('@/lib/activities/activity-access', () => ({
+  activityAccess: vi.fn(async () => ({ rows: undefined, rowsById: undefined })),
+  withoutDeletedChannelText: async (rows: object[]) => rows,
 }));
 
 import { getPageVersionHistory, getUserRetentionDays } from '../../../../../../services/api';
 import { authenticateRequestWithOptions } from '../../../../../../lib/auth';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
-import { isActivityEligibleForRollback } from '@pagespace/lib/permissions/rollback-permissions';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 // Test helpers
@@ -113,7 +113,6 @@ describe('GET /api/pages/[pageId]/history', () => {
       activities: [],
       total: 0,
     });
-    vi.mocked(isActivityEligibleForRollback).mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -403,18 +402,14 @@ describe('GET /api/pages/[pageId]/history', () => {
 
     it('returns versions with canRollback flag', async () => {
       const mockActivities = [
-        createMockActivity({ id: 'act_1', operation: 'update' }),
-        createMockActivity({ id: 'act_2', operation: 'create' }),
+        { ...createMockActivity({ id: 'act_1', operation: 'update' }), canRollback: true },
+        { ...createMockActivity({ id: 'act_2', operation: 'create' }), canRollback: false },
       ];
 
       vi.mocked(getPageVersionHistory).mockResolvedValue({
         activities: mockActivities,
         total: 2,
       } as never);
-
-      vi.mocked(isActivityEligibleForRollback)
-        .mockReturnValueOnce(true)
-        .mockReturnValueOnce(false);
 
       const response = await GET(createRequest(), { params: mockParams });
       const body = await response.json();

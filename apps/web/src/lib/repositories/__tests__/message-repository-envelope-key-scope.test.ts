@@ -87,6 +87,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 
 vi.mock('@pagespace/lib/ai/global-channel-id', () => ({
   globalChannelId: vi.fn((userId: string) => `user:${userId}:global`),
+  parseGlobalChannelId: vi.fn((channelId: string) => /^user:(.+):global$/.exec(channelId)?.[1] ?? null),
 }));
 
 vi.mock('@/lib/channels/notify-mentioned-users', () => ({
@@ -378,6 +379,7 @@ describe('global edit broadcasts carry what a reload would show', () => {
     const typed = [{ type: 'text', text: exploitText() }];
     expect(vi.mocked(broadcastAiMessageEdited)).toHaveBeenCalledWith(
       expect.objectContaining({ parts: typed }),
+      'user:attacker:global',
     );
     expect(vi.mocked(conversationEvents.messageUpdated)).toHaveBeenCalledWith(
       expect.anything(),

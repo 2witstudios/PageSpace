@@ -323,6 +323,9 @@ export function CopyPageDialog({
               </Label>
             </div>
           )}
+          {includeChildren && (
+            <p className="text-xs text-muted-foreground">Pages you can&apos;t open are not copied.</p>
+          )}
         </div>
 
         <DialogFooter>

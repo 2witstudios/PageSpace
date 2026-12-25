@@ -2,6 +2,13 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **`pages read-details` no longer prints a message count.** A page response no longer carries its
+  chat history.
+
 ## [1.14.0] — 2026-11-30
 
 ### Added

@@ -108,10 +108,6 @@ const EXEMPT = new Map<string, Exemption>([
     reason: 'Collects every holder of a role being deleted so each can be revalidated — including pending rows is the fail-safe direction.',
   }],
   // ── packages/lib/src ────────────────────────────────────────────────────
-  ['packages/lib/src/compliance/export/gdpr-export.ts', {
-    ormReads: 1,
-    reason: 'GDPR subject-access export of the user\'s OWN membership rows; pending invitations are the subject\'s personal data.',
-  }],
   ['packages/lib/src/repositories/account-repository.ts', {
     ormReads: 2,
     reason: 'Account deletion counts every row to decide whether a drive is solo; counting pending rows makes deletion MORE conservative.',

@@ -46,8 +46,10 @@ vi.mock('@/lib/activities/actor-account-types', () => ({
     rows.map((row) => ({ ...row, actorAccountType: (row.userId && accountTypes.get(row.userId)) || null }))),
 }));
 
-vi.mock('@pagespace/lib/permissions/rollback-permissions', () => ({
-  isActivityEligibleForRollback: vi.fn(),
+// Which rows a person may read has its own integration test (activity-access); here it leaves nothing out.
+vi.mock('@/lib/activities/activity-access', () => ({
+  activityAccess: vi.fn(async () => ({ rows: undefined, rowsById: undefined })),
+  withoutDeletedChannelText: async (rows: object[]) => rows,
 }));
 
 vi.mock('@/lib/logging/mask', () => ({
@@ -59,7 +61,6 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
 import { getDriveVersionHistory, getUserRetentionDays } from '@/services/api';
-import { isActivityEligibleForRollback } from '@pagespace/lib/permissions/rollback-permissions';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 // ============================================================================
@@ -98,7 +99,6 @@ describe('GET /api/drives/[driveId]/history', () => {
     vi.mocked(isDriveOwnerOrAdmin).mockResolvedValue(true);
     vi.mocked(getUserRetentionDays).mockResolvedValue(-1); // unlimited by default
     vi.mocked(getDriveVersionHistory).mockResolvedValue({ activities: [], total: 0 });
-    vi.mocked(isActivityEligibleForRollback).mockReturnValue(false);
   });
 
   describe('authentication', () => {
@@ -326,13 +326,10 @@ describe('GET /api/drives/[driveId]/history', () => {
 
     it('should return versions with rollback eligibility', async () => {
       const activities = [
-        { id: 'act_1', operation: 'create', resourceType: 'page' },
-        { id: 'act_2', operation: 'update', resourceType: 'page' },
+        { id: 'act_1', operation: 'create', resourceType: 'page', canRollback: true },
+        { id: 'act_2', operation: 'update', resourceType: 'page', canRollback: false },
       ];
       vi.mocked(getDriveVersionHistory).mockResolvedValue({ activities, total: 2 } as never);
-      vi.mocked(isActivityEligibleForRollback)
-        .mockReturnValueOnce(true)
-        .mockReturnValueOnce(false);
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/history`);
       const response = await GET(request, createContext(mockDriveId));

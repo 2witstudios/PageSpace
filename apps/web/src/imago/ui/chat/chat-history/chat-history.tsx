@@ -8,6 +8,7 @@
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSidebarControl } from '@/imago/ui/frame/list-pane/sidebar-controls';
+import { usePhone } from '@/imago/ui/frame/viewport/use-viewport-tier';
 import { useUiState } from '@/imago/ui/store/store';
 import type { UiState } from '@/imago/ui/store/state';
 import { dispatch, transactions } from '@/imago/ui/store/transactions';
@@ -27,13 +28,17 @@ export type ChatHistoryProps = {
   /** The phone drawer's recent chats. */
   readonly drawer?: boolean;
   /**
-   * Void action, after a chat or New chat is picked: the drawer shows the chat it picked, since a
-   * pick changes only shell state and no navigation would close it.
+   * Void action, after a chat or New chat is picked: a phone shows the chat it picked, since a
+   * pick changes only shell state and no navigation would leave the list.
    */
   readonly onPick?: () => void;
+  /** The phone screen's Open sidebar, ahead of the title, and its Ask, last in the head. */
+  readonly leading?: ReactNode;
+  readonly trailing?: ReactNode;
 };
 
-export function ChatHistory({ drawer = false, onPick, scope }: ChatHistoryProps = {}) {
+export function ChatHistory({ drawer = false, onPick, scope, leading, trailing }: ChatHistoryProps = {}) {
+  const phone = usePhone();
   const { agents, agentId, chosenAgent, error: agentsError } = useChatAgent();
   const { conversations, error, hasMore, isLoadingMore, loadMore, revalidate } = useAgentConversations(agentId);
   const chatConversationId = useUiState(selectConversation);
@@ -91,7 +96,9 @@ export function ChatHistory({ drawer = false, onPick, scope }: ChatHistoryProps 
     activeId: overriding ? null : activeId,
     selectConversation: (conversationId) => { useRetainedChatSelection.getState().select(null); dispatch(transactions.openConversation, conversationId); onPick?.(); },
     startNewChat: () => { useRetainedChatSelection.getState().select(null); dispatch(transactions.startNewChat, undefined); onPick?.(); },
-    hide: () => dispatch(transactions.collapseSection, 'chat'),
+    hide: phone ? undefined : () => dispatch(transactions.collapseSection, 'chat'),
+    leading,
+    trailing,
     loadMore: () => void loadMore(),
     retry: () => void revalidate(),
     filter,

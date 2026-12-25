@@ -271,7 +271,7 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     isConversationVisibleToViewer: { ownerCompares: 2, reason: NOT_A_DRIVE("workspaceOwnerId and conversation.ownerId are an agent workspace's and a conversation thread's owners") },
   },
   'packages/lib/src/compliance/export/gdpr-export.ts': {
-    collectUserDrives: { ownerCompares: 1, reads: 1, reason: "GDPR subject-access export of the subject's OWN drives and membership rows; pending invitations are the subject's personal data" },
+    collectUserDrives: { ownerCompares: 1, reads: 1, reason: "GDPR subject-access export of the subject's OWN drives and accepted membership rows, each resolved through loadUserDriveRelationships" },
     collectUserLocalEnvApprovals: { ownerCompares: 2, reason: LOCAL_MACHINE_OWNER('GDPR export labels whether the subject owns the machine, clicked, or both') },
   },
   'packages/lib/src/onboarding/home-drive.ts': {

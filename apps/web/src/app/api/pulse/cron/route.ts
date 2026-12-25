@@ -17,7 +17,7 @@ import { directMessages, dmConversations } from '@pagespace/db/schema/social'
 import { pulseSummaries } from '@pagespace/db/schema/dashboard';
 import { userAutomationPreferences } from '@pagespace/db/schema/automation-preferences';
 import { filterPulseEligible } from '@pagespace/lib/billing/automation-preferences';
-import { readReusablePulseSummaries } from '../source-admission';
+import { readReusablePulseSummaries, REUSABLE_SUMMARY } from '../source-admission';
 import { fetchCalendarContext, pulseSourceOrgIds } from '../calendar-context';
 import {
   groupActivitiesForDiff,
@@ -46,6 +46,7 @@ import { PULSE_SYSTEM_PROMPT } from '../pulse-prompt';
 import { modelContextName } from '@/lib/ai/core/model-context-name';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { HELD_DRIVES, automationActor } from '@pagespace/lib/permissions/access-actor';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 
 export async function POST(req: Request) {
   const authError = validateSignedCronRequest(req);
@@ -604,7 +605,10 @@ async function buildAndPersistPulse(
     .leftJoin(users, eq(users.id, messages.userId))
     .where(
       and(
-        eq(conversations.type, 'page'),
+        await accessibleConversations(actor, and(
+          eq(conversations.type, 'page'),
+          inArray(conversations.contextId, accessiblePagesList),
+        )!),
         inArray(pages.driveId, driveIds),
         eq(messages.role, 'user'),
         eq(messages.isActive, true),
@@ -988,6 +992,7 @@ What would be genuinely useful or interesting to say right now? Maybe it's an ob
     type: 'scheduled',
     orgIds: contributingOrgIds,
     contextData: {
+      ...REUSABLE_SUMMARY,
       workspace: contextData.workspace,
       workingOn: contextData.activitySummary.slice(0, 5).map(a => ({
         person: a.person,
