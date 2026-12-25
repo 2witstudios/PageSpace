@@ -1,2 +1,2 @@
-- **Automations use agents you can open.** A workflow, task trigger or calendar trigger can be saved with an agent page you can view, and it runs only while the person it runs as can view that agent. If they can't, the run stops and shows that its agent wasn't found.
+- **Automations use agents you can open.** A workflow, task trigger or calendar trigger can be saved with an agent page you can view, and it runs only while the person it runs as can view that agent. If they can't, the run stops and says that its agent wasn't found or can't be opened.
 - **Workflows accept up to 10 context pages**, the same limit as task and calendar triggers. A workflow that already has more can still be edited, but not given more.

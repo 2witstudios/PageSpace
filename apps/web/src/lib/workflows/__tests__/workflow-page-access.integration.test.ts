@@ -208,7 +208,7 @@ describe('the agent a run uses', () => {
     const refused = inStep ? { ...stopped, error: 'step 1 (ai): Agent page not found' } : stopped;
 
     expect(await run(f, f.member.id, f.closedAgent.id, { inStep })).toEqual(refused);
-    expect(runErrorText('error', refused.error)).toContain('Its agent no longer exists.');
+    expect(runErrorText('error', refused.error)).toContain("Its agent wasn't found, or the person this runs as can't open it.");
 
     const members = await run(f, f.member.id, f.sharedAgent.id, { inStep });
     expect(members).toMatchObject({ success: true, status: 'success', error: null });
