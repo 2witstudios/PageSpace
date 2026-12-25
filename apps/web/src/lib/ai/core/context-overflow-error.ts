@@ -50,6 +50,7 @@ const LIMIT_PATTERNS: readonly RegExp[] = [
 
 interface ErrorFields {
   message?: unknown;
+  code?: unknown;
   statusCode?: unknown;
   responseBody?: unknown;
   cause?: unknown;
@@ -65,7 +66,7 @@ const asFields = (error: unknown): ErrorFields | null =>
  * keeps every attempt's error (the last is the one that decided the outcome); other wrappers
  * keep the original under `cause`. Bounded so a cyclic `cause` chain cannot loop.
  */
-function candidateErrors(error: unknown): ErrorFields[] {
+export function candidateErrors(error: unknown): ErrorFields[] {
   const out: ErrorFields[] = [];
   const queue: unknown[] = [error];
   while (queue.length > 0 && out.length < 8) {

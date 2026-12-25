@@ -28,6 +28,7 @@ import { markManagedConversation, resolveModelKeySource, type ModelKeyDecision, 
 import { createPlaneInferenceFetch } from './plane-inference-fetch';
 import { BYOK_UNAVAILABLE_MESSAGE } from './byok-responses';
 import { getBackendProvider } from './provider-backend';
+import { changedInputWarning } from './changed-input-warning';
 import { checksThinkingPrefix } from './thinking-guard';
 import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
 import { AI_PROVIDERS, ONPREM_ALLOWED_PROVIDERS, resolveProviderModel } from './ai-providers-config';
@@ -329,13 +330,16 @@ export async function createAIProvider(
       });
       model = anthropicProvider(currentModel);
       // The agent loops keep signed thinking valid themselves (thinking-guard.ts). Should one miss a
-      // change, the API leaves the block out instead of refusing the turn. Adaptive thinking is what
-      // these models run anyway: the setting is not accepted without it.
+      // change, the API leaves the block out instead of refusing the turn, and that is logged.
+      // Adaptive thinking is what these models run anyway: the setting is not accepted without it.
       if (checksThinkingPrefix(currentModel)) {
         const anthropic = {
           thinking: { type: 'adaptive', blockBinding: { prefixMismatchBehavior: 'drop_block' } },
         } satisfies AnthropicLanguageModelOptions;
-        model = wrapLanguageModel({ model, middleware: defaultSettingsMiddleware({ settings: { providerOptions: { anthropic } } }) });
+        model = wrapLanguageModel({
+          model,
+          middleware: [defaultSettingsMiddleware({ settings: { providerOptions: { anthropic } } }), changedInputWarning],
+        });
       }
     } else {
       // Every cloud vendor is served through OpenRouter. The model id already
