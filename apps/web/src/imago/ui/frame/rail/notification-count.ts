@@ -37,15 +37,19 @@ export const useNotificationCount = (): number => useNotificationCountState().co
 
 /**
  * The same count, with whether it has loaded (the app-icon badge must not write the default 0
- * before it has) and a refetch that resolves with the fresh count.
+ * before it has) and a refetch that resolves with the fresh count, or null when none has ever loaded.
  */
 export const useNotificationCountState = (): {
   readonly count: number;
   readonly loaded: boolean;
-  readonly refresh: () => Promise<number>;
+  readonly refresh: () => Promise<number | null>;
 } => {
   const { data, mutate } = useSWR<unknown>(NOTIFICATION_COUNT);
   useSocketEvent('notification:new', () => void mutate());
   useRefetchOnReconnect(data, mutate);
-  return { count: notificationCount(data), loaded: data !== undefined, refresh: async () => notificationCount(await mutate()) };
+  const refresh = async () => {
+    const fresh = await mutate();
+    return fresh === undefined ? null : notificationCount(fresh);
+  };
+  return { count: notificationCount(data), loaded: data !== undefined, refresh };
 };

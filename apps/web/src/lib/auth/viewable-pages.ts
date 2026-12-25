@@ -3,8 +3,14 @@ import { getPrincipalAccessiblePagesInDrive, getPrincipalBatchPagePermissions, t
 /** Which of `pageIds` the reader can open. A tool call has its own: `viewableByActor`. */
 export type ReadViewablePages = (pageIds: string[]) => Promise<ReadonlySet<string>>;
 
-export const viewableByPrincipal = (auth: AuthResult): ReadViewablePages => async (pageIds) => {
-  const permissions = await getPrincipalBatchPagePermissions(auth, pageIds);
+/**
+ * A failed check reads as no page, which is safe where a page's content is at stake. With `throwOnError` it throws, for
+ * a request whose answer would then be wrong rather than shorter.
+ */
+export const viewableByPrincipal = (auth: AuthResult, options?: { throwOnError?: boolean }): ReadViewablePages => async (pageIds) => {
+  const permissions = options?.throwOnError
+    ? await getPrincipalBatchPagePermissions(auth, pageIds, { throwOnError: true })
+    : await getPrincipalBatchPagePermissions(auth, pageIds);
   return new Set(pageIds.filter((id) => permissions.get(id)?.canView));
 };
 

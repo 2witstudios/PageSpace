@@ -149,6 +149,11 @@ export const nextConfig: NextConfig = {
   // normalization rewrites percent-encoded 127.0.0.1 to localhost otherwise.
   skipMiddlewareUrlNormalize: true,
   experimental: {
+    // Off: Next otherwise loads all of the ~670 routes in one go right after "Ready", without giving
+    // the event loop a turn. Nothing is answered until it ends, and a database connection opened just
+    // before it runs into its 10 s limit although the database replied at once. A route now loads on
+    // its first request, and the server holds about half the memory after start.
+    preloadEntriesOnStart: false,
     // Next clones every request body middleware COULD read (ours never does) and cuts the
     // clone at this size — 10MB when unset — and the route then reads the CUT stream. A chat
     // body between 10MB and the route's own limit arrived as "Unterminated string in JSON",

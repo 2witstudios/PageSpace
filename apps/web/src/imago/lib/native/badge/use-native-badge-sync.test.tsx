@@ -9,7 +9,7 @@ const spies = vi.hoisted(() => ({
   set: vi.fn(async (_options: { count: number }) => undefined),
   checkPermissions: vi.fn(async () => ({ display: 'granted' })),
   capacitor: { platform: 'ios', capabilities: { badge: true }, isReady: true },
-  count: { value: 4 as number | null },
+  count: { value: 4 as number | null | 'fails' },
   fetches: 0,
 }));
 
@@ -29,6 +29,7 @@ const fetcher = (key: string) => {
   if (key !== NOTIFICATION_COUNT) throw new Error(`unexpected ${key}`);
   spies.fetches += 1;
   const value = spies.count.value;
+  if (value === 'fails') return Promise.reject(new Error('unavailable'));
   return value === null ? new Promise(() => undefined) : Promise.resolve({ count: value });
 };
 
@@ -151,6 +152,25 @@ describe('useNativeBadgeSync in Imago', () => {
       should: 'refetch the count and write it to the badge again',
       actual: [spies.fetches > before, counts().at(-1)],
       expected: [true, 1],
+    });
+  });
+
+  test('a resume whose read fails leaves the badge alone', async () => {
+    spies.count.value = 'fails';
+    await mount();
+    const before = spies.fetches;
+    for (const value of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    }
+    await settle();
+    assert({
+      given: 'the app coming back when the count has never loaded and still cannot be read',
+      should: 'ask again and not write a 0',
+      actual: [spies.fetches > before, counts()],
+      expected: [true, []],
     });
   });
 });

@@ -133,6 +133,18 @@ describe('ChatInput /btw interception', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('holds a side question while the source is checked again, then asks it once', () => {
+    const onSideQuestion = vi.fn();
+    const props = { value: '/btw why?', onChange: vi.fn(), onSend: vi.fn(), onStop: vi.fn(), onSideQuestion, isStreaming: false, payer: 'drive' };
+    const view = render(<ChatInput {...props} sendWaits />);
+    pressEnter();
+    expect(onSideQuestion).not.toHaveBeenCalled();
+    view.rerender(<ChatInput {...props} />);
+    view.rerender(<ChatInput {...props} />);
+    expect(onSideQuestion).toHaveBeenCalledTimes(1);
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
   it('routes a /btw line to onSideQuestion, not onSend, while streaming', () => {
     const onSideQuestion = vi.fn();
     const { onSend } = setup({ value: '/btw what changed?', isStreaming: true, onSideQuestion });

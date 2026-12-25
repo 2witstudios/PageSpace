@@ -414,10 +414,12 @@ export async function getPrincipalTreePermissions(
  * Batch page permissions for the principal. Like getBatchPagePermissions, the
  * result has an all-false entry for every requested id, so callers can read
  * `map.get(pageId)?.canView` without missing-entry handling.
+ * A failed check reads as no access; with `throwOnError` it throws instead.
  */
 export async function getPrincipalBatchPagePermissions(
   auth: AuthResult,
   pageIds: string[],
+  { throwOnError = false }: { throwOnError?: boolean } = {},
 ): Promise<Map<string, PermissionLevel>> {
   auth = resolveDispatchedPrincipal(auth);
   const deny: PermissionLevel = { canView: false, canEdit: false, canShare: false, canDelete: false };
@@ -431,7 +433,9 @@ export async function getPrincipalBatchPagePermissions(
   }
 
   if (!isScopedMCPAuth(auth) && !isScopedOAuthAuth(auth)) {
-    return getBatchPagePermissions(actorFromAuth(auth), pageIds);
+    return throwOnError
+      ? getBatchPagePermissions(actorFromAuth(auth), pageIds, undefined, { throwOnError })
+      : getBatchPagePermissions(actorFromAuth(auth), pageIds);
   }
 
   const results = new Map<string, PermissionLevel>();
@@ -442,7 +446,18 @@ export async function getPrincipalBatchPagePermissions(
 
   const actor = actorFromAuth(auth);
   if (isScopedMCPAuth(auth)) {
-    const scopedPermissions = await getAppBatchPagePermissions(actor, auth.tokenId, auth.allowedDriveIds, pageIds);
+    const scopedPermissions = throwOnError
+      ? await getAppBatchPagePermissions(actor, auth.tokenId, auth.allowedDriveIds, pageIds, { throwOnError })
+      : await getAppBatchPagePermissions(actor, auth.tokenId, auth.allowedDriveIds, pageIds);
+    for (const [pageId, permissions] of scopedPermissions) {
+      results.set(pageId, permissions);
+    }
+    return results;
+  }
+
+  // The drive listing below answers a failure with an empty list, so a caller that must know asks per page.
+  if (throwOnError) {
+    const scopedPermissions = await getScopedBatchPagePermissions(auth.driveScopes, actor, pageIds, { throwOnError });
     for (const [pageId, permissions] of scopedPermissions) {
       results.set(pageId, permissions);
     }

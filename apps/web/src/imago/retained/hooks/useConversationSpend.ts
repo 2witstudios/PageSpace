@@ -15,6 +15,8 @@ export interface ConversationSpend {
   canChoose?: boolean;
   options: SurfaceChoice[];
   resolved: SurfaceDecision;
+  /** Set here, never by the server: the answer to this person's own choice in this window. */
+  chosenHere?: true;
 }
 
 /** The realtime event a drive wallet's viewers hear (lib realtime/org-wallet-events; payloads carry no amounts). */
@@ -114,7 +116,7 @@ export function useConversationSpend(conversationId: string | null, options: { d
     async (walletId: string | null) => {
       if (!key) return;
       const next = await put<ConversationSpend>(key, { walletId, ...(isMissingDraft && options.isGlobal && { createGlobalDraft: true }) });
-      await mutate(next, { revalidate: false });
+      await mutate({ ...next, chosenHere: true }, { revalidate: false });
     },
     [key, mutate, isMissingDraft, options.isGlobal],
   );
@@ -125,8 +127,10 @@ export function useConversationSpend(conversationId: string | null, options: { d
   }, [key, mutate, previewDriveId, refreshPreview]);
 
   const canChoose = spend?.canChoose !== false;
+  // Known even while the choice's own `spend:preferences` event has the source read again (useSendGate).
+  const chosen = conversation?.chosenHere ? conversation.resolved : null;
 
-  return { spend, canChoose, isPending, isMissingDraft, error: lookupError, isLoading, choose, refresh };
+  return { spend, chosen, canChoose, isPending, isMissingDraft, error: lookupError, isLoading, choose, refresh };
 }
 
 /** `GET /api/wallets/drives/[driveId]` (Spec SPEND-2): a drive's options and what a new conversation there would spend. */

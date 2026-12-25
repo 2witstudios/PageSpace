@@ -2,7 +2,8 @@ import { purgePendingSetups } from '@/lib/orgs/pending-setup';
 import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
-import { leaveWithoutReturn } from '@/lib/auth/resolve-signin-next';
+import { leaveWithoutReturn, leftForSignin } from '@/lib/auth/resolve-signin-next';
+import { withinDeviceLimit } from '@/lib/auth/device-time-limit';
 import { SIGN_IN_PATH } from './sign-in-url';
 
 /**
@@ -12,13 +13,6 @@ import { SIGN_IN_PATH } from './sign-in-url';
  * revokes the device token named in the body (by value, or by device id).
  */
 export const LOGOUT_ENDPOINT = '/api/auth/logout';
-
-/**
- * How long sign-out waits to read the device store. The iOS Keychain can hang
- * during app launch (classic bounds the same read with the same 3s); a sign-out
- * that never finishes is worse than one that cannot name its device token.
- */
-export const DEVICE_READ_TIMEOUT_MS = 3000;
 
 /** What a device keeps to recover a session without the user: its long-lived device token. */
 export type DeviceCredentials = {
@@ -47,20 +41,6 @@ type SignOutIO = {
   unregisterPush: () => Promise<void>;
 };
 
-const readWithin = async (device: DeviceSession): Promise<DeviceCredentials | null> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), DEVICE_READ_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([device.read(), timeout]);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-};
-
 /**
  * Sign out, then land on sign-in.
  *
@@ -71,14 +51,14 @@ const readWithin = async (device: DeviceSession): Promise<DeviceCredentials | nu
  * server to revoke, and the device forgets it whatever the server answered.
  * The push token goes first, while the session it is authorised by still lives.
  *
- * Lands on sign-in even when any of this fails: the
+ * Lands on sign-in even when any of this fails, or the device store hangs: the
  * user asked to leave, and sign-in is where a still-valid session is noticed.
  */
 export async function signOut({ fetch, navigate, device, unregisterPush }: SignOutIO): Promise<void> {
   // First: from here on the session can end on screen at any moment.
   leaveWithoutReturn();
   try {
-    const stored = await readWithin(device);
+    const stored = await withinDeviceLimit(device.read()).catch(() => null);
     await unregisterPush().catch(() => undefined);
     await fetch(LOGOUT_ENDPOINT, {
       method: 'POST',
@@ -94,11 +74,12 @@ export async function signOut({ fetch, navigate, device, unregisterPush }: SignO
   } catch {
     // Nothing to recover: the cleanup and landing below happen either way.
   } finally {
-    await device.clear().catch(() => undefined);
+    await withinDeviceLimit(device.clear()).catch(() => undefined);
     purgePendingSetups();
     useOrgReauthStore.getState().dismiss();
     useAuthStore.getState().endSession();
     forgetOpenTabs();
     navigate(SIGN_IN_PATH);
+    leftForSignin();
   }
 }

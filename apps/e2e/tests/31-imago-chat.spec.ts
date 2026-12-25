@@ -376,9 +376,18 @@ test('a live reply and draft stay in the same chat through Files, Tasks, Message
   await composer(page).fill('A draft for after the reply');
   const scroller = chat(page).getByTestId('chat-messages-area').locator('..');
   await expect(chat(page).getByRole('button', { name: `Remove ${fileName}` })).toBeVisible();
+  // The thread glides after a send, and `wheel` returns before it scrolls. Both have to be over before
+  // the passage is lined up: a wheel that lands later takes it up to 180px further.
+  const scrollTop = () => scroller.evaluate(node => node.scrollTop);
+  let rested = -1;
+  await expect.poll(async () => {
+    const before = rested;
+    rested = await scrollTop();
+    return rested === before;
+  }, { message: 'the thread came to rest', intervals: [250] }).toBe(true);
   await scroller.hover({ position: { x: 20, y: 30 } });
   await page.mouse.wheel(0, -180);
-  await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(80);
+  await expect.poll(async () => Math.round(rested - await scrollTop()), 'the whole wheel landed').toBe(180);
   const passageOffset = (align = false) => scroller.evaluate((node, { passage, align }) => {
     const message = node.querySelector('[data-role="user"]');
     if (!message) throw new Error('No user message');

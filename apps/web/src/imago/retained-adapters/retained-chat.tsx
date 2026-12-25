@@ -31,6 +31,7 @@ import { HomeSuggestions } from '@/components/ai/chat/layouts/HomeSuggestions';
 import { useHomeSignals } from '@/imago/retained/hooks/useHomeSignals';
 import { SpendStrip } from '@/imago/ui/chat/spend-strip/spend-strip';
 import { useDriveSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useSendGate } from '@/imago/retained/hooks/useSendGate';
 import { OnboardingGate } from '@/imago/retained/components/onboarding/OnboardingGate';
 import { ChatColumnProvider, composerFootClass, useChatColumnClass } from '@/imago/retained/components/ai/shared/chat/chat-column';
 import { cn } from '@/lib/utils';
@@ -140,6 +141,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
   const firstSendPreviewResolved: boolean | undefined = page?.driveId
     ? firstSendDrivePreview.spend !== null
     : undefined;
+  const sendGate = useSendGate(page?.driveId ? `${selectedAgentId}:${page.driveId}` : null, firstSendDrivePreview);
   const restoreDraft = (text: string) => setInput(current => current === '' ? text : current);
   const adoptConversation = onConversationCreated ?? (id => dispatch(transactions.openConversation, id));
   const latest = useRef(agentId);
@@ -177,7 +179,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     const files = getFilesForSend();
     if (creating.current || !agentId || !page || permissions?.canEdit !== true || (!text.trim() && !files.length)) return;
     // JOURNEYS-2: unresolved source preview → no conversation, no charge. The strip above
-    // the composer shows the loading/retry state; the send resumes once it resolves.
+    // the composer shows the loading/retry state, and the composer holds a send made during a re-check.
     if (page.driveId && firstSendPreviewResolved === false) return;
     creating.current = true;
     setPreparing(true);
@@ -224,7 +226,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     const composer = <div data-clears-home-indicator="" className={cn('space-y-1.5 px-3 pt-2', composerFootClass, !firstRun && column)}>{aboveComposer}<SpendStrip conversationId={null} driveId={page.driveId} hasMessages={false} onChooseDraftSource={permissions?.canEdit === true && !preparing ? chooseDraftSource : undefined} /><ChatInput value={input}
       onChange={setInput} onSend={() => void prepareFirstSend()}
       disabled={preparing || permissions?.canEdit !== true}
-      sendDisabled={firstSendPreviewResolved === false} isStreaming={false} onStop={() => undefined} hideModelSelector variant="sidebar" showMention
+      {...sendGate} sendTarget={selectedAgentId ?? undefined} isStreaming={false} onStop={() => undefined} hideModelSelector variant="sidebar" showMention
       placeholder={firstRun ? HELLO_PLACEHOLDER : placeholder ?? `Message ${name}...`} inputLabel={`Message ${name}`} hasVision={hasVisionCapability(visionModel)}
       attachments={attachments} onAddFiles={addFiles} onRemoveFile={removeFile} driveId={page.driveId} crossDrive commandDriveId={page.driveId} {...mcpComposer} /></div>;
     if (firstRun) return <RetainedSurface><div className="@container flex h-full min-w-0 min-h-0 flex-col">{firstRun.render({

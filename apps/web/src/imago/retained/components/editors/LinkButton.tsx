@@ -6,7 +6,6 @@ import React from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { useKeyboardOver } from '@/imago/lib/native/keyboard-state';
 
 interface LinkButtonProps {
   editor: Editor | null;
@@ -28,7 +27,6 @@ export const normalizeUrl = (raw: string): string => {
 
 const LinkButton = ({ editor, variant = 'toolbar' }: LinkButtonProps) => {
   const [open, setOpen] = React.useState(false);
-  const keyboardOver = useKeyboardOver();
   const [value, setValue] = React.useState('');
   const inputId = React.useId();
 
@@ -118,7 +116,7 @@ const LinkButton = ({ editor, variant = 'toolbar' }: LinkButtonProps) => {
           <LinkIcon size={16} />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" collisionPadding={{ bottom: keyboardOver }} className="w-80 p-3">
+      <PopoverContent align="start" className="w-80 p-3">
         <div className="flex flex-col gap-2">
           <label className="text-xs font-medium text-muted-foreground" htmlFor={inputId}>
             URL

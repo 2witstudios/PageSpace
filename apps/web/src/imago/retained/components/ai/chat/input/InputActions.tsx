@@ -17,6 +17,10 @@ export interface InputActionsProps {
    * flag's — see useStopStream's docblock for why claiming otherwise is dishonest.
    */
   isStopping?: boolean;
+  /** A send was asked for and goes out once it is confirmed who pays: the button shows it as loading. */
+  isHeld?: boolean;
+  /** There is something to send, but nobody has been shown to pay yet: the button shows as loading too, and `disabled` keeps it from being pressed. */
+  isFindingPayer?: boolean;
   /** Send message handler */
   onSend: () => void;
   /** Stop streaming handler */
@@ -59,6 +63,8 @@ export interface InputActionsProps {
 export function InputActions({
   isStreaming,
   isStopping = false,
+  isHeld = false,
+  isFindingPayer = false,
   onSend,
   onStop,
   disabled = false,
@@ -72,15 +78,23 @@ export function InputActions({
   const shouldReduceMotion = useReducedMotion();
   const size = compact ? 'h-8 w-8' : 'h-9 w-9';
 
+  const isBusy = isHeld || isFindingPayer;
+  const sendIcon = isBusy ? (
+    <Loader2 className="h-4 w-4 animate-spin" />
+  ) : (
+    <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground phone:group-hover:text-background" />
+  );
+
   const queueSendButton =
-    isStreaming && onQueueSend && (!compact || canQueue || isQueueFull) ? (
+    isStreaming && onQueueSend && (!compact || canQueue || isQueueFull || isFindingPayer) ? (
       <button
         type="button"
         data-testid="chat-queue-send"
-        onClick={onQueueSend}
+        onClick={isHeld ? undefined : onQueueSend}
         disabled={!canQueue}
+        aria-busy={isBusy}
         className={cn(
-          'group relative flex items-center justify-center shrink-0 rounded-full disabled:opacity-50',
+          'group relative flex items-center justify-center shrink-0 rounded-full disabled:opacity-50 disabled:aria-busy:opacity-100',
           size,
           'bg-primary text-primary-foreground dark:bg-muted dark:text-muted-foreground',
         )}
@@ -99,7 +113,7 @@ export function InputActions({
               : 'Queue message'
         }
       >
-        <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground phone:group-hover:text-background" />
+        {sendIcon}
         {queuedCount > 0 && (
           <span
             data-testid="chat-queue-count"
@@ -146,20 +160,22 @@ export function InputActions({
   ) : (
     <button
       data-testid="chat-send"
-      onClick={onSend}
+      onClick={isHeld ? undefined : onSend}
       disabled={disabled}
+      // Busy says why a press waits or does nothing, and the strip says what for.
+      aria-busy={isBusy}
       className={cn(
-        'group flex items-center justify-center shrink-0 rounded-full disabled:opacity-50',
+        'group flex items-center justify-center shrink-0 rounded-full disabled:opacity-50 disabled:aria-busy:opacity-100',
         size,
         // Primary blue in light mode, muted in dark mode (consistent across variants)
         'bg-primary text-primary-foreground dark:bg-muted dark:text-muted-foreground',
         // Imago on a phone: an ink disc (light on dark), so the accent stays for focus and links.
         'phone:bg-foreground phone:text-background phone:dark:bg-foreground phone:dark:text-background'
       )}
-      title="Send message"
+      title={isHeld ? 'Sending once it is confirmed who pays…' : isFindingPayer ? 'Finding out who pays…' : 'Send message'}
       aria-label="Send message"
     >
-      <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground phone:group-hover:text-background" />
+      {sendIcon}
     </button>
   );
 

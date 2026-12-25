@@ -1,0 +1,4 @@
+- **Send shows when a chat is checking who pays.** Pressing Send or Enter during that check did nothing, with no sign why. If you write before a new chat shows which credits pay, Send now shows as loading until it does. When they are checked again later, your message waits and goes out as soon as the same credits are confirmed. If they have changed or can't be used, nothing is sent and your words stay in the composer.
+- **Lists in pop-ups stay above the keyboard in the iOS app.** Choosing a type for a new page, picking a page and similar searches now show their whole list over the keyboard, scrolling where it is long.
+- **Logging out in Safari starts afresh.** The next sign-in no longer goes back to the page you logged out from.
+- Fixed a grey band behind the chat composer in Safari.

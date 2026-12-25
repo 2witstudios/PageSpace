@@ -1,0 +1,1 @@
+- **Pages open a little sooner on a phone.** When the app opens straight on a page, the list behind it is drawn after the page's text. Opening the list or the sidebar shows it at once.

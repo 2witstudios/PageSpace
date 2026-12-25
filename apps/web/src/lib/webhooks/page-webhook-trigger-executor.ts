@@ -21,8 +21,9 @@ import { WEBHOOK_DAILY_EXPOSURE_CAP_CENTS, CREDIT_HOLD_ESTIMATE_CENTS } from '@p
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
-import { resolveSteps, hasAiStep, countAiSteps } from '@/lib/workflows/core/step-plan';
+import { resolveSteps, hasAiStep, countAiSteps, stepAgentPageIds } from '@/lib/workflows/core/step-plan';
 import { frameWebhookPayloadPrompt } from './webhook-payload-framing';
+import { startWithinOwnKeyCap } from './own-key-webhook-cap';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 
 const logger = loggers.api.child({ module: 'page-webhook-trigger-executor' });
@@ -151,14 +152,7 @@ export async function executePageWebhookTrigger(
     //    drive the agent was moved into, so a moved agent must be rejected,
     //    not written to across drives.
     if (needsAi) {
-      const agentIds = [
-        ...new Set(
-          steps
-            .filter((step): step is Extract<typeof step, { kind: 'ai' }> => step.kind === 'ai')
-            .map((step) => step.agentPageId ?? workflow.agentPageId)
-            .filter((id): id is string => Boolean(id))
-        ),
-      ];
+      const agentIds = stepAgentPageIds(steps, workflow.agentPageId);
       if (agentIds.length === 0) {
         return {
           success: false,
@@ -213,13 +207,16 @@ export async function executePageWebhookTrigger(
     const spend = automationSpend(workflow.driveId);
     let holdId: string | undefined;
     let walletId: string | undefined;
+    let onOwnKey = false;
     if (needsAi) {
       const [owner] = await db
         .select({ subscriptionTier: users.subscriptionTier })
         .from(users)
         .where(eq(users.id, ownerId));
-      // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold.
-      const gate = (await runsOnOwnKey({ userId: ownerId, driveId: workflow.driveId }))
+      // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold. It skips this
+      // gate, so step 8 applies the same daily ceiling to it (own-key-webhook-cap).
+      onOwnKey = await runsOnOwnKey({ userId: ownerId, driveId: workflow.driveId, agentPageIds: stepAgentPageIds(steps, workflow.agentPageId) });
+      const gate = onOwnKey
         ? { allowed: true as const, reason: 'ok' as const, holdId: undefined, walletId: undefined }
         : await canConsumeAI(
         ownerId,
@@ -274,9 +271,28 @@ export async function executePageWebhookTrigger(
     // Release the hold here so the user's spendable balance is accurate after
     // execution, whether it succeeds, fails, or throws. Awaited, or the trigger
     // would report done while the hold still counts (and never throws: a failed release is the hold's TTL to clean up).
+    //
+    // 8. A run on the owner's key starts only within the daily ceiling. The executor calls `admit` once the run's row
+    //    is claimed, which is when the next run in a burst can count this one.
     let result: WorkflowExecutionResult;
     try {
-      result = await executeWorkflow(input, { creditSpend: { spend, walletId } });
+      if (onOwnKey) {
+        const attempt = await startWithinOwnKeyCap({ ownerId, aiSteps: countAiSteps(steps) }, (onClaimed) =>
+          executeWorkflow(input, {
+            creditSpend: { spend, onOwnKey: true },
+            admit: async () => {
+              onClaimed();
+              return { admitted: true, release: () => {} };
+            },
+          }));
+        if (!attempt.started) {
+          logger.info('Page webhook trigger: skipped (daily limit on the owner\'s own key)', { triggerId: trigger.id });
+          return { success: false, durationMs: Date.now() - startTime, error: creditDeniedError('daily_cap_exceeded') };
+        }
+        result = attempt.result;
+      } else {
+        result = await executeWorkflow(input, { creditSpend: { spend, walletId } });
+      }
     } finally {
       if (holdId) await releaseHold(holdId).catch(() => {});
     }

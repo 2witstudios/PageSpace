@@ -1,6 +1,6 @@
 'use client';
 
-import React, { forwardRef, useRef, useImperativeHandle, useEffect, useCallback } from 'react';
+import React, { forwardRef, useRef, useImperativeHandle, useEffect, useCallback, useState } from 'react';
 import { AtSign, Lock } from 'lucide-react';
 import type { UIMessage } from 'ai';
 import { cn } from '@/lib/utils';
@@ -43,8 +43,21 @@ export interface ChatInputProps {
   isStopping?: boolean;
   /** Whether the input is disabled */
   disabled?: boolean;
-  /** Pause dispatch while the spend source resolves, keeping the draft editable. */
+  /** No spend source has been shown yet, or it could not be checked: a send does nothing, and the draft stays editable. */
   sendDisabled?: boolean;
+  /** With `sendDisabled`: the first source is being found. With something to send, Send shows as loading, so it is visible why it does nothing. */
+  isFindingPayer?: boolean;
+  /**
+   * The source shown is being checked again (useSendGate). A send is held, its button showing it as
+   * loading, and goes out once `payer` is confirmed.
+   */
+  sendWaits?: boolean;
+  /** Who pays, as last shown to the person. A held send is let go when this changes. */
+  payer?: string | null;
+  /** The source, now known, refuses to pay: a held send is let go, for the person to see why first. */
+  sendRefused?: boolean;
+  /** Names the conversation a send goes to: one held for another conversation is let go. */
+  sendTarget?: string;
   /** Placeholder text */
   /** The composer's accessible name, when it should not follow the placeholder. */
   inputLabel?: string;
@@ -128,6 +141,9 @@ export interface ChatInputProps {
   isQueueFull?: boolean;
 }
 
+/** A send asked for while the source shown was checked again. `payer` is who was shown to pay. */
+type HeldSend = { readonly value: string; readonly files: string; readonly target: string | undefined; readonly payer: string | null };
+
 export interface ChatInputRef {
   /** Focus the input */
   focus: () => void;
@@ -159,6 +175,11 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
       isStopping = false,
       disabled = false,
       sendDisabled = false,
+      isFindingPayer = false,
+      sendWaits = false,
+      payer = null,
+      sendRefused = false,
+      sendTarget,
       placeholder = 'Type your message...',
       inputLabel,
       driveId,
@@ -196,6 +217,7 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
   ) => {
     const effectiveDisabled = disabled || remoteStreamingUser !== null;
     const textareaRef = useRef<ChatTextareaRef>(null);
+    const [held, setHeld] = useState<HeldSend | null>(null);
 
     // Get settings from centralized store
     const webSearchEnabled = useAssistantSettingsStore((s) => s.webSearchEnabled);
@@ -252,19 +274,31 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
 
     const hasText = value.trim().length > 0;
     const hasImages = (attachments?.length ?? 0) > 0;
+    const attachedIds = (attachments ?? []).map((item) => item.id).join();
+    const isPreparingFiles = attachments?.some((item) => item.processing) ?? false;
     const isSideQuestion = /^\/btw\s+\S/.test(value.trim());
     const queueWired = onEnqueue !== undefined;
 
     // Issue #2676: during a stream the send verb is QUEUE, so the gate is no
     // longer `!isStreaming` — only the observer lock (`effectiveDisabled`)
     // blocks, exactly as before. Attachments still never send mid-stream.
+    // While the payer shown is checked again a send can be asked for: it is held until then (`sendWaits`).
     const canSend = (hasText || hasImages) && !effectiveDisabled && !sendDisabled && (!isStreaming || queueWired);
     // Queued = text-only v1: images keep their existing disabled-during-stream rule.
     const canQueue = queueWired && hasText && !hasImages && !effectiveDisabled && !sendDisabled && !isQueueFull;
 
+    // Loading explains why a send does nothing yet, so only with something to send: opening a chat
+    // shows no spinner. Mid-stream that is what could be queued.
+    const hasSendable = isStreaming ? hasText && !hasImages : hasText || hasImages;
+    const showsFinding = isFindingPayer && hasSendable && !effectiveDisabled;
+
     const handleSend = () => {
       if (effectiveDisabled || sendDisabled) return;
       if (!hasText && !hasImages) return;
+      if (sendWaits || (held !== null && isPreparingFiles)) {
+        setHeld({ value, files: attachedIds, target: sendTarget, payer });
+        return;
+      }
 
       if (!isStreaming) {
         keyboard.dismiss();
@@ -285,6 +319,20 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
       onEnqueue();
     };
 
+    // A held send goes out as pressed: what was typed, attached and aimed at then, on the payer shown
+    // then. Anything else lets it go and leaves the draft where it is. An image still being prepared
+    // would be left out of the message, so the send waits for that too.
+    const sendNow = useRef(handleSend);
+    sendNow.current = handleSend;
+    useEffect(() => {
+      if (held === null) return;
+      const isSame = held.value === value && held.files === attachedIds && held.target === sendTarget && held.payer === payer;
+      const canGo = isSame && !effectiveDisabled && !sendDisabled && !sendRefused;
+      if (canGo && (sendWaits || isPreparingFiles)) return;
+      setHeld(null);
+      if (canGo) sendNow.current();
+    }, [held, value, attachedIds, sendTarget, payer, sendDisabled, sendWaits, sendRefused, effectiveDisabled, isPreparingFiles]);
+
     // ESC during a stream = Stop (useStopStream -> /api/ai/abort); the abort's
     // terminal event then drains the queue automatically. A second ESC within
     // the window — or while the stop is still resolving — is the stronger
@@ -300,6 +348,7 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
       const now = Date.now();
       if (isStopping || now - lastEscapeAtRef.current < DOUBLE_ESC_INTERRUPT_MS) {
         lastEscapeAtRef.current = 0;
+        setHeld(null);
         onCancelQueue?.();
         return;
       }
@@ -334,6 +383,8 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
       <InputActions
         isStreaming={isStreaming}
         isStopping={isStopping}
+        isHeld={held !== null}
+        isFindingPayer={showsFinding}
         onSend={handleSend}
         onStop={onStop}
         disabled={!canSend}

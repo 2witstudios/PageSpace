@@ -165,3 +165,40 @@ test('JOURNEYS-2 native failed previews pause Enter without charging and recover
   const prior = new Set(before.map(row => row.id));
   await expect.poll(async () => (await getLedger(w.user.id, 'usage')).filter(row => !prior.has(row.id)).map(row => row.walletId), { timeout: 30_000 }).toEqual([w.walletId]);
 });
+
+test('JOURNEYS-2 Send shows as loading and nothing goes out until the payer is shown, then a press sends once on that payer', async ({ browser, baseURL }) => {
+  const w = await world();
+  const agentId = await createAgentPage(w.driveId, w.user.id);
+  await db.update(pages).set({ title: 'Slow preview' }).where(eq(pages.id, agentId));
+  const page = await open(browser, baseURL!, w.user, imagoPath(w.driveId, 'files'));
+  let answer = () => {};
+  const answered = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/wallets/**', async route => {
+    if (route.request().method() === 'GET') await answered;
+    await route.continue();
+  });
+  let turns = 0;
+  page.on('request', sent => { if (sent.method() === 'POST' && new URL(sent.url()).pathname === '/api/ai/chat') turns++; });
+  const chat = page.getByRole('complementary', { name: 'Imago', exact: true });
+  await chat.getByLabel('Choose agent: Imago', { exact: true }).click();
+  await chat.getByRole('radiogroup', { name: 'Agent', exact: true }).getByRole('radio', { name: /^Slow preview/ }).click();
+  await expect(chat.getByRole('status', { name: 'Resolving credit source', exact: true })).toBeVisible();
+  const before = new Set((await getLedger(w.user.id, 'usage')).map(row => row.id));
+  const input = chat.getByLabel('Message Slow preview', { exact: true });
+  await input.fill('Summarize the launch plan');
+  const sendButton = chat.getByRole('button', { name: 'Send message', exact: true });
+  await expect(sendButton).toHaveAttribute('aria-busy', 'true');
+  await expect(sendButton).toBeDisabled();
+  await input.press('Enter');
+  answer();
+  await expect(chat.getByRole('status', { name: 'Spending from', exact: true })).toContainText('Product wallet');
+  await expect(sendButton).toBeEnabled();
+  await expect(sendButton).toHaveAttribute('aria-busy', 'false');
+  await expect(input).toHaveValue('Summarize the launch plan');
+  expect(turns, 'an Enter from before the payer was shown sends nothing').toBe(0);
+  await input.press('Enter');
+  await expect.poll(async () => (await getLedger(w.user.id, 'usage')).filter(row => !before.has(row.id))
+    .map(row => ({ walletId: row.walletId, status: row.consumeStatus, isCharged: (row.appliedCents ?? 0) < 0 })), { timeout: 30_000 })
+    .toEqual([{ walletId: w.walletId, status: 'applied', isCharged: true }]);
+  expect(turns).toBe(1);
+});

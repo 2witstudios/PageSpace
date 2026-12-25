@@ -23,6 +23,9 @@ function Command({
       data-slot="command"
       className={cn(
         "bg-popover text-popover-foreground flex h-full w-full flex-col overflow-hidden rounded-md",
+        // In a popover, no taller than the room Radix measured (less its border), so the list scrolls
+        // and the search above it stays in sight. Elsewhere the variable is unset and nothing is capped.
+        "max-h-[calc(var(--radix-popover-content-available-height,200vh)-2px)]",
         className
       )}
       {...props}

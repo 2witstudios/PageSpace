@@ -770,6 +770,13 @@ describe('workflow run gate guards', () => {
     expect(run).toMatch(/automationRunUnreserved\(/);
   });
 
+  it('a run admitted on its creator\'s own key is checked again once its provider is known, before the model', () => {
+    const run = body(read('lib/workflows/workflow-executor.ts'), 'async function runExecution(');
+    const check = run.indexOf('automationRunUnreserved(');
+    expect(check).toBeGreaterThan(run.indexOf('await createAIProvider('));
+    expect(check).toBeLessThan(run.indexOf('generateText('));
+  });
+
   it('every trigger executor that gates before the claim calls the gate before executeWorkflow', () => {
     for (const rel of [
       'lib/workflows/calendar-trigger-executor.ts',

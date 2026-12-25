@@ -45,6 +45,7 @@ import { useDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
 import { useSideQuestion, parseSideQuestionInput } from '@/imago/retained/components/ai/btw/useSideQuestion';
 import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useSendGate } from '@/imago/retained/hooks/useSendGate';
 import { SideQuestionCard } from '@/imago/retained/components/ai/btw/SideQuestionCard';
 import type { AgentInfo } from '@/types/agent';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
@@ -199,6 +200,11 @@ export function SessionChatView({
     { driveId: spendScope?.driveId ?? null, isGlobal: spendScope?.isGlobal ?? false },
   );
   const sendPausedBySpend = isResolvingSpend || (Boolean(spendScope?.driveId) && spendPreview.spend === null);
+  // While the drive itself is being found nothing can be read yet; `retry` says that finding it failed.
+  const sendGate = useSendGate(
+    isResolvingSpend || spendScope?.driveId ? conversationId : null,
+    isResolvingSpend ? { spend: null, isPending: spendScope?.retry === undefined, error: null } : spendPreview,
+  );
 
   const handleSendClick = useCallback(async () => {
     const text = input;
@@ -289,7 +295,8 @@ export function SessionChatView({
         isStreaming={chat.displayIsStreaming}
         isStopping={chat.isStopping}
         disabled={isReadOnly}
-        sendDisabled={sendPausedBySpend}
+        {...sendGate}
+        sendTarget={conversationId}
         placeholder={isReadOnly ? 'View only' : imagoComposer?.placeholder ?? `Message ${name}...`}
         inputLabel={imagoComposer ? `Message ${name}` : undefined}
         hideModelSelector
@@ -386,8 +393,9 @@ export function SessionChatView({
             <ConversationScrollButton className={floats ? 'bottom-[calc(var(--composer-clear)+0.5rem)] z-20' : 'bottom-6 z-10'} />
           </Conversation>
         )}
+        {/* The fade blends in sRGB: in oklab, Tailwind's default, Safari greys a fade to transparent. */}
         {floats && (
-          <div ref={composerRef} data-testid="session-chat-composer" data-clears-home-indicator="" className={cn('pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background from-50% to-transparent px-3 pt-6', composerFootClass)}>
+          <div ref={composerRef} data-testid="session-chat-composer" data-clears-home-indicator="" className={cn('pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-linear-to-t/srgb from-background from-50% to-transparent px-3 pt-6', composerFootClass)}>
             <div className={cn('pointer-events-auto space-y-1.5', column)}>{composer}</div>
           </div>
         )}

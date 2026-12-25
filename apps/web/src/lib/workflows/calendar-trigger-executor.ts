@@ -122,9 +122,11 @@ export async function executeCalendarTrigger(
     const source = { table: 'calendarTriggers', triggerAt: trigger.triggerAt } as const;
     const spend = automationSpend(workflow.driveId);
     let gate: Awaited<ReturnType<typeof canConsumeAI>>;
+    let onOwnKey = false;
     try {
       // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold.
-      gate = (await runsOnOwnKey({ userId: scheduledById, driveId: workflow.driveId }))
+      onOwnKey = await runsOnOwnKey({ userId: scheduledById, driveId: workflow.driveId, agentPageIds: [workflow.agentPageId] });
+      gate = onOwnKey
         ? { allowed: true, reason: 'ok' }
         : await canConsumeAI(
         scheduledById,
@@ -186,7 +188,7 @@ export async function executeCalendarTrigger(
     // (and never throws: a failed release is the hold's TTL to clean up).
     let result: WorkflowExecutionResult;
     try {
-      result = await executeWorkflow(input, { creditSpend: { spend, walletId: gate.walletId } });
+      result = await executeWorkflow(input, { creditSpend: { spend, walletId: gate.walletId, ...(onOwnKey ? { onOwnKey: true as const } : {}) } });
     } finally {
       if (holdId) await releaseHold(holdId).catch(() => {});
     }

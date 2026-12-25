@@ -16,7 +16,8 @@
 // so `/api/drives` is web's route, not `/d/api/drives`.
 
 import { useAuthStore } from '@/stores/useAuthStore';
-import { signInLocation } from '@/imago/lib/auth/sign-in-url';
+import { SIGN_IN_PATH, signInLocation } from '@/imago/lib/auth/sign-in-url';
+import { isCleaningUpSignOut, isSigningOut } from '@/lib/auth/resolve-signin-next';
 import { imagoPathAt } from '@pagespace/lib/imago/imago-routes';
 import { refreshBrowserSession } from '@/imago/lib/auth/refresh-session';
 import {
@@ -107,19 +108,26 @@ export function createApiClient(io: ApiClientIO): ApiClient {
   let leaving = false;
   let refreshInFlight: Promise<boolean> | null = null;
 
-  /** Leave for sign-in, once however many requests fail. */
+  /**
+   * Leave for sign-in, once however many requests fail. Not while a sign-out cleans up: that is what
+   * ended the session, and it goes to a plain sign-in when it is done. Safari keeps the first
+   * address a page leaves for, so one with a way back, set from here, would win over that. After it,
+   * plain as well: the person may have stayed for unsaved text, but they did sign out.
+   */
   const leaveForSignIn = (): void => {
-    if (leaving) return;
+    if (leaving || isCleaningUpSignOut()) return;
     leaving = true;
+    if (isSigningOut()) return io.navigate(SIGN_IN_PATH);
     const { pathname } = io.location();
     io.navigate(signInLocation(imagoPathAt(pathname)));
   };
 
   // One refresh at a time, shared by every request that met a 401 while it
   // ran. A refresh that throws has not recovered anything. Once the page is
-  // leaving, nothing refreshes: the user is already on their way to sign-in.
+  // leaving, nothing refreshes: the user is already on their way to sign-in. Nor while they sign
+  // out: a new session would outlive the one being ended.
   const refreshSession = (): Promise<boolean> => {
-    if (leaving) return Promise.resolve(false);
+    if (leaving || isSigningOut()) return Promise.resolve(false);
     if (!refreshInFlight) {
       refreshInFlight = io
         .refreshSession()
