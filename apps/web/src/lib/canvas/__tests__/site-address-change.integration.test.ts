@@ -438,6 +438,50 @@ describe('publishing a page that is now in another drive', () => {
     expect(bucket.objects.get(`published/${w.from}/sitemap.xml`)).not.toContain('/about');
   });
 
+  describe('that was the home page of the drive it left', () => {
+    const republished = async (meanwhile?: (hostname: string) => Promise<void>) => {
+      const hostname = `${createId()}.example.com`;
+      await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active' });
+      await mirrorDriveToCustomHost(w.drive, hostname);
+      expect([at(w.from), at(hostname)]).toEqual([expect.stringContaining('Published home'), expect.stringContaining('Published home')]);
+      const other = (await factories.createDrive(w.owner, { publishSubdomain: w.to })).id;
+      created.driveIds.push(other);
+      await db.update(pages).set({ driveId: other }).where(eq(pages.id, w.home));
+      await db.update(drives).set({ homePageId: null }).where(eq(drives.id, w.drive));
+      await meanwhile?.(hostname);
+      await publishCanvasPage({ pageId: w.home, driveId: other, actor: credentialActor(w.owner, null), path: 'home' });
+      expect(at(w.to, 'home')).toBeDefined();
+      expect([at(w.from, 'home'), at(hostname, 'home')]).toEqual([undefined, undefined]);
+      return hostname;
+    };
+
+    it('leaves nothing at that drive\'s roots', async () => {
+      const hostname = await republished();
+      expect([at(w.from), at(hostname)]).toEqual([undefined, undefined]);
+      expect([at(w.from, 'about'), at(hostname, 'about')]).not.toContain(undefined);
+    });
+
+    it('keeps the roots of a drive that has another home page by now', async () => {
+      const hostname = await republished(async (host) => {
+        await db.update(drives).set({ homePageId: w.about }).where(eq(drives.id, w.drive));
+        await publishCanvasPage({ pageId: w.about, driveId: w.drive, actor: credentialActor(w.owner, null), path: 'about' });
+        await mirrorDriveToCustomHost(w.drive, host);
+      });
+      expect(at(w.from)).toBe(at(w.from, 'about'));
+      expect(at(hostname)).toBe(at(hostname, 'about'));
+      expect([at(w.from), at(hostname)]).not.toContain(undefined);
+    });
+
+    it('keeps the root of a domain with its own landing page', async () => {
+      const hostname = await republished(async (host) => {
+        await db.update(customDomains).set({ publishLandingPageId: w.about }).where(eq(customDomains.hostname, host));
+        await mirrorDriveToCustomHost(w.drive, host);
+      });
+      expect(at(w.from)).toBeUndefined();
+      expect(at(hostname)).toContain('Published about');
+    });
+  });
+
   it('finishes when two pages change places', async () => {
     const { other, publish } = await moved();
     const back = (await factories.createPage(other, { title: 'Back', type: 'CANVAS', content: '<p>Back</p>' })).id;
