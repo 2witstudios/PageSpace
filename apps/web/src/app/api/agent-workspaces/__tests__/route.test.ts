@@ -1016,6 +1016,13 @@ describe('POST /api/agent-workspaces — blank name auto-generates a unique one'
     );
   });
 
+  it.each([[false, 'Agent'], [true, 'Research Bot']])('given a private agent, in the own Home %s, should derive the label "%s"', async (inHome, name) => {
+    mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Research Bot', type: 'AI_CHAT', driveId: 'drive-1', isPrivate: true });
+    mockIsOwnHomeDrive.mockResolvedValue(inHome);
+    expect((await spawn({ driveId: 'drive-1', agentPageId: 'agent-1' })).status).toBe(201);
+    expect(inHome ? mockSpawnAutoSession : mockSpawnSession).toHaveBeenCalledWith(expect.objectContaining({ name }));
+  });
+
   it("given a blank name with firstThing: 'shell', should derive the base label \"Shell\"", async () => {
     const response = await spawn({ driveId: 'drive-1', firstThing: 'shell' });
     expect(response.status).toBe(201);

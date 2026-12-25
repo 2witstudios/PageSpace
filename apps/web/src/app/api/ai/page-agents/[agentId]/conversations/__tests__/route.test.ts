@@ -128,7 +128,7 @@ const mockAgent = () => ({
   type: 'AI_CHAT',
   driveId: mockDriveId,
   defaultEnvId: null,
-  sandboxEnabled: false,
+  sandboxEnabled: false, isPrivate: false,
 });
 
 const createRequest = (agentId: string, method: string, body?: Record<string, unknown>) =>

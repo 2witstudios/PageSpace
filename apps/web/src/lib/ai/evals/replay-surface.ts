@@ -183,13 +183,13 @@ function resolveModel(agent: ReplayAgentConfig): { provider: string; model: stri
 }
 
 async function prepareMessages(history: UIMessage[], tools: ToolSet, system: string, model: { provider: string; model: string }) {
-  // `user: null` makes compaction a passthrough (it would otherwise read state
-  // from the database) — the audit's conversations are short enough that
+  // `user: null` makes compaction a passthrough — the audit's conversations are short enough that
   // production would not have compacted most of them either.
   const prepared = await prepareHistoryForModel({
     history,
     conversationId: 'replay',
     source: 'page',
+    summaryState: null,
     model: model.model,
     provider: model.provider,
     systemPrompt: system,

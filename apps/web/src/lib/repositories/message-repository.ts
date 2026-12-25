@@ -70,6 +70,8 @@ import {
   type ToolResult,
 } from '@/lib/ai/core/message-utils';
 import { changeSummarisedMessage } from '@/lib/ai/core/compaction/change-message';
+import { dropUndoneFromSummary } from '@/lib/ai/core/compaction/compaction-repository';
+import { compactionScopeOf } from '@/lib/ai/core/compaction/compaction-scope';
 import { chatEventRoom } from '@/lib/websocket/chat-event-room';
 import {
   conversationEvents,
@@ -678,7 +680,7 @@ async function resolveRegenerateTarget(
   args: { conversationId: string; userMessageId: string },
 ): Promise<
   | { outcome: 'user_message_not_found' | 'not_latest_user_message' }
-  | { outcome: 'ok'; later: { id: string; role: string; status: string }[] }
+  | { outcome: 'ok'; later: { id: string; role: string; status: string; createdAt: Date }[] }
 > {
   const [userMessage] = await executor
     .select({ id: messages.id })
@@ -693,7 +695,7 @@ async function resolveRegenerateTarget(
   if (!userMessage) return { outcome: 'user_message_not_found' };
 
   const later = await executor
-    .select({ id: messages.id, role: messages.role, status: messages.status })
+    .select({ id: messages.id, role: messages.role, status: messages.status, createdAt: messages.createdAt })
     .from(messages)
     .where(and(eq(messages.conversationId, args.conversationId), eq(messages.isActive, true), rowsAfterMessage(userMessage.id)))
     .orderBy(asc(messages.createdAt), asc(messages.id));
@@ -1349,7 +1351,8 @@ export const messageRepository = {
    *   3. resolve the user message INSIDE this conversation — id-scoped to it, active, `user`
    *      role — and refuse one that is not the conversation's LATEST user message, because
    *      superseding the replies after an earlier one would tombstone a later turn too;
-   *   4. tombstone each active, settled reply after it, bumping the rev ONCE PER ROW.
+   *   4. tombstone each active, settled reply after it, bumping the rev ONCE PER ROW;
+   *   5. take the superseded replies out of the chat's summary, which may quote them.
    *
    * ONE BUMP PER ROW, not one per batch: each `conversation:message_deleted` carries the
    * post-write rev and a subscriber applies only `watermark + 1`, so N events sharing one rev
@@ -1377,7 +1380,12 @@ export const messageRepository = {
   > {
     const written = await db.transaction(async (tx) => {
       const [conversation] = await tx
-        .select({ isActive: conversations.isActive })
+        .select({
+          isActive: conversations.isActive,
+          type: conversations.type,
+          contextId: conversations.contextId,
+          agentPageId: conversations.agentPageId,
+        })
         .from(conversations)
         .where(eq(conversations.id, args.conversationId))
         .for('update');
@@ -1390,12 +1398,19 @@ export const messageRepository = {
       const { later } = target;
 
       const superseded: { id: string; row: BumpedConversationRow | null }[] = [];
+      let firstSupersededAt: Date | null = null;
       for (const reply of later) {
         if (reply.role !== 'assistant' || reply.status === 'streaming') continue;
         const { outcome, row } = await tombstoneAndRebump(tx, args.conversationId, (t) =>
           mutateUnifiedMessageById(t, reply.id, { isActive: false }),
         );
-        if (outcome === 'written') superseded.push({ id: reply.id, row });
+        if (outcome !== 'written') continue;
+        superseded.push({ id: reply.id, row });
+        firstSupersededAt ??= reply.createdAt;
+      }
+      // A summary cannot exist without its chat's row.
+      if (conversation && firstSupersededAt) {
+        await dropUndoneFromSummary(tx, args.conversationId, compactionScopeOf(conversation), firstSupersededAt);
       }
       return { outcome: 'superseded' as const, superseded };
     });

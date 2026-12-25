@@ -212,4 +212,30 @@ describe('the chats of a shared workspace', () => {
     expect(await reads(world.host.id)).toEqual(all);
     expect(await reads(world.author.id)).toEqual(all);
   });
+
+  it('send_session and kill_session reach the chats read_session does; stopping one is for its author and who runs the drive or workspace', async () => {
+    if (!dbAvailable) return;
+    const world = await sharedWorkspace();
+    const sent: string[] = [];
+    const stopped: string[] = [];
+    const tools = createSessionTools({
+      ...buildSessionToolsDeps(),
+      dispatch: async ({ conversationId }) => { sent.push(conversationId); return { ok: true, waited: false }; },
+      killWorker: async ({ conversationId }) => { stopped.push(conversationId); return { ok: true, spriteTornDown: false }; },
+    });
+    const useAll = async (userId: string) => {
+      sent.length = 0;
+      stopped.length = 0;
+      for (const sessionId of Object.values(world.chats)) {
+        const options = { toolCallId: createId(), messages: [], experimental_context: { userId, accessActor: actorOf(userId) } };
+        await tools.send_session.execute?.({ sessionId, input: 'hello' }, options);
+        await tools.kill_session.execute?.({ sessionId }, options);
+      }
+      return { sent: [...sent], stopped: [...stopped] };
+    };
+    const all = Object.values(world.chats);
+    expect(await useAll(world.colleague.id)).toEqual({ sent: [world.chats.openShared], stopped: [] });
+    expect(await useAll(world.host.id)).toEqual({ sent: all, stopped: all });
+    expect(await useAll(world.author.id)).toEqual({ sent: all, stopped: all });
+  });
 });

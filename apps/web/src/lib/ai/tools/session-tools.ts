@@ -1010,7 +1010,8 @@ async function withinCredentialScope(
 
 /**
  * The same listings without the workers whose chats are closed to this run
- * (`isChatPageClosed`), so a listing never names one the verbs refuse.
+ * (`isChatPageClosed`). A chat that is only private to its author stays listed,
+ * under a neutral name and without its agent; the verbs refuse that one.
  */
 async function withoutClosedWorkers<L extends { workers: Array<{ sessionId: string; agent: { agentId: string } | null }> }>(
   context: ToolExecutionContext | undefined,

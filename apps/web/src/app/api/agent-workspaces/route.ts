@@ -64,6 +64,7 @@ import {
 } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { listShellsBulk, spawnShell } from '@/lib/agent-workspaces/workspace-shells-runtime';
 import { findWorkspaceOfConversation, checkSessionAccess } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { AGENT_WORKSPACE_LABEL, workspaceLabelOf } from '@/lib/agent-workspaces/workspace-label';
 import { readWorkspaceNodesBulk } from '@/lib/agent-workspaces/workspace-node-runtime';
 import { sessionQuotaExceeded } from '@/lib/agent-workspaces/quota-response';
 import { isWorkspaceInCredentialScope } from '@/lib/agent-workspaces/credential-scope';
@@ -414,10 +415,10 @@ export async function POST(request: Request) {
     );
   }
 
-  // The agent's title, when one is being spawned into — the base label a
-  // blank `name` derives from (see below). Captured here rather than
-  // re-fetched, since the lookup already happened for validation.
-  let agentTitle: string | null = null;
+  // The agent, when one is being spawned into — a blank `name` derives from it
+  // (see below). Captured here rather than re-fetched, since the lookup already
+  // happened for validation.
+  let namedAgent: AiAgent | null = null;
   // The claimed conversation's own title/type, for name derivation below —
   // only ever set on the `wantsClaim` path.
   let claimTitle: string | null = null;
@@ -488,7 +489,7 @@ export async function POST(request: Request) {
       driveId = agent.driveId;
       const denied = await denyIfCannotViewAgent(request, auth, row.contextId);
       if (denied) return denied;
-      agentTitle = agent.title;
+      namedAgent = agent;
       // Same default-env resolution as the direct-mint branch below — a
       // claimed page conversation's agent is exactly as entitled to its
       // configured default as a freshly minted one (review — chatgpt-codex-
@@ -530,7 +531,7 @@ export async function POST(request: Request) {
     }
     const denied = await denyIfCannotViewAgent(request, auth, agentPageId);
     if (denied) return denied;
-    agentTitle = agent.title;
+    namedAgent = agent;
     imagoHomeDriveId = await findOwnImagoHomeDriveId(actor.userId, agentPageId);
     if (imagoHomeDriveId === null) {
       envId = applyAgentDefaultEnv(envId, envIdWasProvided, agent);
@@ -598,6 +599,10 @@ export async function POST(request: Request) {
   if (rawName.length > 0) {
     name = rawName.slice(0, MAX_SESSION_NAME_LENGTH);
   } else {
+    const agentLabel = async () => namedAgent === null ? AGENT_WORKSPACE_LABEL : workspaceLabelOf(namedAgent, {
+      isOwnImago: imagoHomeDriveId !== null,
+      inOwnHome: await isOwnHomeDrive(auth.userId, namedAgent.driveId),
+    });
     const baseLabel = wantsShellFirst
       ? 'Shell'
       : wantsClaim
@@ -605,9 +610,9 @@ export async function POST(request: Request) {
         // 'Imago' — that terminal fallback is for the GLOBAL
         // claim case only (review finding — CodeRabbit: a titleless page
         // claim was misnaming a drive-scoped session after the assistant).
-        ? (claimTitle?.trim() || (claimIsGlobal ? 'Imago' : (agentTitle ?? 'Agent')))
+        ? (claimTitle?.trim() || (claimIsGlobal ? 'Imago' : await agentLabel()))
         : agentPageId !== null
-          ? (agentTitle ?? 'Agent')
+          ? await agentLabel()
           : 'Imago';
     const existingSessions = await listSessions({ ownerId: auth.userId });
     const existingNames = existingSessions.map((session) => session.name);

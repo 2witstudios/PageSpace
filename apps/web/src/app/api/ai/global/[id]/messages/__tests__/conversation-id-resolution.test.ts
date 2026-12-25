@@ -313,6 +313,7 @@ vi.mock('@/lib/ai/core/tool-utils', () => ({
 vi.mock('@/lib/ai/tools/finish-tool', () => ({ finishTool: {}, FINISH_TOOL_NAME: 'finish' }));
 vi.mock('@/lib/ai/tools/tool-search-tool', () => ({ createToolSearchTool: vi.fn().mockReturnValue({}) }));
 vi.mock('@/lib/ai/core/compaction/prepare-context', () => ({
+  readSummaryBeforeHistory: vi.fn().mockResolvedValue(null),
   prepareConversationContext: vi.fn().mockImplementation(
     ({ messages }: { messages: unknown[] }) =>
       Promise.resolve({ messages, scheduleCompaction: () => {}, pendingCompaction: null }),
