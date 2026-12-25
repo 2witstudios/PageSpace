@@ -77,7 +77,8 @@ export, and a check that fails fails the export.
 
 A download by the user themselves writes the same org-admin access event that
 opening a page writes (`org-admin-access-audit.ts`): once per private
-organization drive that their organization role opens. The admin export writes
+organization drive that their organization role opens, including a drive they
+are no member of when a task list they made there carries tasks. The admin export writes
 only its own `data.export` event, since the user opened nothing.
 
 What the user wrote or did is always listed: their messages, files, activity,
