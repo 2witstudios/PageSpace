@@ -43,6 +43,7 @@ export const USAGE = `Move assistant chats that are on no page onto their owner'
   --limit <n>       stop after n chats were moved (or put back)
   --batch-size <n>  people read at a time
 
+Run it at a quiet hour, and not beside the retention or purge crons: it counts chats and messages before and after.
 Chats in use are skipped: run it again until none is left, then --verify, and --verify once more some minutes later.
 --revert needs a version of the app that still has assistant chats without a page.`;
 
@@ -53,8 +54,15 @@ const MIN_ENCRYPTION_KEY_LENGTH = 32;
 const QUIET_MINUTES = 15;
 /** A running reply has a row until it ends. After twice the longest a stream may live, the row was left by a crash. */
 const STREAM_GONE_MINUTES = 120;
-/** How long a chat may keep the run, and its owner's row, waiting. */
-const LOCK_TIMEOUT = '5s';
+/** How long a run waits for a person's row. It holds nothing then, so nobody can be waiting for it. */
+const PERSON_TIMEOUT = '5s';
+/**
+ * For the locks a write takes by itself (a foreign key, a unique index) once the person's row is held. A turn that holds
+ * the chat may want that row next, and Postgres ends one of the two after its `deadlock_timeout`, 1 s by default: this
+ * gives up long before, so it is never the turn. The locks the script asks for don't wait at all.
+ */
+const HELD_TIMEOUT = '20ms';
+const noWait = { noWait: true } as const;
 
 const LOCK_NOT_AVAILABLE = '55P03';
 const DEADLOCK_DETECTED = '40P01';
@@ -82,6 +90,8 @@ export interface MoveOptions {
   beforeCheck?: (tx: Tx, conversationId: string) => Promise<void>;
 }
 
+export interface Totals { chats: number; messages: number }
+
 export interface RunSummary {
   dryRun: boolean;
   runId: string;
@@ -97,15 +107,20 @@ export interface RunSummary {
   /** Revert only: chats that are not on their owner's Imago page now, left as they are. */
   elsewhere: number;
   failed: number;
+  /** All chats, of every kind, and all messages of the people asked about, at the start and at the end. */
+  before: Totals;
+  after: Totals;
+  /** There are fewer of either at the end. A move removes none, so something else did, or something is wrong. */
+  fewer: boolean;
   /** Why the run ended early, if it did. */
   stopped: string | null;
   /** Chats without a page that are left afterwards, for the people asked about. */
   left: number;
 }
 
-const emptySummary = (dryRun: boolean, runId: string): RunSummary => ({
+const emptySummary = (dryRun: boolean, runId: string, before: Totals = { chats: 0, messages: 0 }): RunSummary => ({
   dryRun, runId, done: 0, messages: 0, skipped: { replying: 0, recent: 0, wakeup_firing: 0, locked: 0 },
-  provisioned: 0, settled: 0, elsewhere: 0, failed: 0, stopped: null, left: 0,
+  provisioned: 0, settled: 0, elsewhere: 0, failed: 0, before, after: before, fewer: false, stopped: null, left: 0,
 });
 
 /** The person's Imago page, when it is alive and in their Home drive. */
@@ -121,7 +136,7 @@ async function liveImagoPage(reader: Reader | MigrationDb, userId: string): Prom
 }
 
 /** Why a chat must be left for the next run, or null. */
-async function whyInUse(reader: Reader, conversationId: string): Promise<SkipReason | null> {
+async function whyInUse(reader: Reader | MigrationDb, conversationId: string): Promise<SkipReason | null> {
   const { rows } = await reader.execute<{ replying: boolean; recent: boolean; firing: boolean }>(sql`
     SELECT
       EXISTS (SELECT 1 FROM ai_stream_sessions s WHERE s.conversation_id = ${conversationId} AND s.status = 'streaming'
@@ -167,16 +182,18 @@ async function checkUnchanged(tx: Tx, conversationId: string, before: Fingerprin
 }
 
 /**
- * The locks for one chat, in the order provisioning takes them: the person, then the chat. The advisory lock is the one
- * a turn holds while it starts. A turn that finds it busy goes on without it, so it is held for one short transaction
- * and `whyInUse` decides as well. Returns the chat, or null when it is gone, or 'locked'.
+ * The locks for one chat, in the order provisioning takes them: the person, then the chat. A turn takes them the other
+ * way round, so nothing is waited for once the person's row is held: what is busy makes the chat 'locked', for the next
+ * run. The advisory lock is the one a turn holds while it starts. A turn that finds it busy goes on without it, so it is
+ * held for one short transaction and `whyInUse` decides as well. Returns the chat, or null when it is gone, or 'locked'.
  */
 async function lockChat(tx: Tx, userId: string, conversationId: string) {
-  await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`));
+  await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${PERSON_TIMEOUT}'`));
   await lockImagoUser(tx, userId);
+  await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${HELD_TIMEOUT}'`));
   const { rows } = await tx.execute<{ free: boolean }>(sql`SELECT pg_try_advisory_xact_lock(hashtext(${`ai-send:${conversationId}`})) AS free`);
   if (!rows[0].free) return 'locked' as const;
-  const [chat] = await tx.select().from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId))).for('update');
+  const [chat] = await tx.select().from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId))).for('update', noWait);
   return chat ?? null;
 }
 
@@ -184,10 +201,10 @@ async function lockChat(tx: Tx, userId: string, conversationId: string) {
 const lockPendingWakeups = (tx: Tx, conversationId: string, page: SQL) => tx
   .select({ id: agentWakeups.id })
   .from(agentWakeups)
-  // 'firing' too: a row claimed while this waited comes back with its new status, and `whyInUse` then sees it.
+  // 'firing' too: `whyInUse` then sees it, and a row that was claimed a moment ago is not taken for a pending one.
   .where(and(eq(agentWakeups.conversationId, conversationId), inArray(agentWakeups.status, ['pending', 'firing']), page))
   .orderBy(agentWakeups.id)
-  .for('update');
+  .for('update', noWait);
 
 /** Only the agent page: a watch's drive is the drive it watches, and a chat without a page gave the others none. */
 async function pointWakeups(tx: Tx, ids: string[], agentPageId: string | null): Promise<void> {
@@ -198,11 +215,14 @@ async function pointWakeups(tx: Tx, ids: string[], agentPageId: string | null): 
 /** Messages held for the night. Finished ones are history and stay as they are. */
 async function pointHeldDeliveries(tx: Tx, conversationId: string, page: SQL, agentPageId: string | null): Promise<string[]> {
   const rows = await tx
-    .update(agentMessageDeliveries)
-    .set({ agentPageId })
+    .select({ id: agentMessageDeliveries.id })
+    .from(agentMessageDeliveries)
     .where(and(eq(agentMessageDeliveries.conversationId, conversationId), eq(agentMessageDeliveries.outcome, 'held'), page))
-    .returning({ id: agentMessageDeliveries.id });
-  return rows.map((row) => row.id);
+    .orderBy(agentMessageDeliveries.id)
+    .for('update', noWait);
+  const ids = rows.map((row) => row.id);
+  if (ids.length > 0) await tx.update(agentMessageDeliveries).set({ agentPageId }).where(inArray(agentMessageDeliveries.id, ids));
+  return ids;
 }
 
 const lockSummaries = (tx: Tx, conversationId: string) => tx
@@ -210,7 +230,7 @@ const lockSummaries = (tx: Tx, conversationId: string) => tx
   .from(conversationCompactions)
   .where(eq(conversationCompactions.conversationId, conversationId))
   .orderBy(conversationCompactions.source)
-  .for('update');
+  .for('update', noWait);
 
 const dropSummaries = (tx: Tx, conversationId: string, source?: 'page' | 'global') => tx
   .delete(conversationCompactions)
@@ -249,6 +269,9 @@ type Outcome =
   | { kind: 'elsewhere' };
 
 async function moveChat(tx: Tx, userId: string, conversationId: string, runId: string, beforeCheck: MoveOptions['beforeCheck']): Promise<Outcome> {
+  // Asked first without a lock, so that a chat in use is not touched at all; asked again once it is locked.
+  const busy = await whyInUse(tx, conversationId);
+  if (busy) return { kind: 'skip', reason: busy };
   const chat = await lockChat(tx, userId, conversationId);
   if (chat === 'locked') return { kind: 'skip', reason: 'locked' };
   if (chat?.type !== 'global') return { kind: 'nothing' };
@@ -277,7 +300,7 @@ async function moveChat(tx: Tx, userId: string, conversationId: string, runId: s
   await tx.insert(conversationMoves).values({
     conversationId, userId, targetPageId: page.id, runId, previousSummary, wakeupIds, deliveryIds,
     previousContextId: chat.contextId, previousIsShared: chat.isShared, previousChosenWalletId: chat.chosenWalletId,
-    // After the chat was locked, so that a message written while this waited is not new.
+    // After the chat was locked, so that a message written while this waited for the person is not new.
     movedAt: utcNow,
   });
   await beforeCheck?.(tx, conversationId);
@@ -286,6 +309,9 @@ async function moveChat(tx: Tx, userId: string, conversationId: string, runId: s
 }
 
 async function revertChat(tx: Tx, userId: string, conversationId: string, runId: string, beforeCheck: MoveOptions['beforeCheck']): Promise<Outcome> {
+  // Asked first without a lock, so that a chat in use is not touched at all; asked again once it is locked.
+  const busy = await whyInUse(tx, conversationId);
+  if (busy) return { kind: 'skip', reason: busy };
   const chat = await lockChat(tx, userId, conversationId);
   if (chat === 'locked') return { kind: 'skip', reason: 'locked' };
   const [move] = await tx.select().from(conversationMoves).where(and(eq(conversationMoves.conversationId, conversationId), eq(conversationMoves.runId, runId)));
@@ -380,9 +406,46 @@ async function countLeft(userIds: readonly string[] | undefined): Promise<number
   return row.n;
 }
 
-/** A missing Home drive or Imago page, made by the functions sign-in uses. Returns whether there was anything to make. */
-async function provisionIfNeeded(db: MigrationDb, userId: string, dryRun: boolean): Promise<boolean> {
-  if ((await liveImagoPage(db, userId))?.hasReach) return false;
+/** All chats and messages of the people asked about, whatever kind they are. */
+async function countTotals(userIds: readonly string[] | undefined): Promise<Totals> {
+  const theirs = userIds && inArray(conversations.userId, [...userIds]);
+  const { rows: [row] } = await getMigrationDb().execute<{ chats: number; messages: number }>(theirs
+    ? sql`SELECT (SELECT count(*)::int FROM ${conversations} WHERE ${theirs}) AS chats,
+        (SELECT count(*)::int FROM messages m WHERE m."conversationId" IN (SELECT ${conversations.id} FROM ${conversations} WHERE ${theirs})) AS messages`
+    : sql`SELECT (SELECT count(*)::int FROM conversations) AS chats, (SELECT count(*)::int FROM messages) AS messages`);
+  return row;
+}
+
+/** The end of a run: what is left, and whether all that was there still is. */
+async function finish(summary: RunSummary, userIds: readonly string[] | undefined, verb: 'moved' | 'put back'): Promise<RunSummary> {
+  summary.left = await countLeft(userIds);
+  summary.after = await countTotals(userIds);
+  summary.fewer = summary.after.chats < summary.before.chats || summary.after.messages < summary.before.messages;
+  printSummary(summary, verb);
+  return summary;
+}
+
+/**
+ * Why no new Imago page may be made for the person now, or null: their chats on the page it replaces come along, and
+ * that write waits for a chat while it holds the person's row, as at every sign-in.
+ */
+async function whyKeepPage(db: MigrationDb, userId: string): Promise<SkipReason | null> {
+  const chats = await db.select({ id: conversations.id }).from(conversations)
+    .innerJoin(userBuiltinAgents, and(eq(userBuiltinAgents.userId, userId), eq(userBuiltinAgents.key, 'imago'), eq(userBuiltinAgents.pageId, conversations.contextId)))
+    .where(and(eq(conversations.userId, userId), eq(conversations.type, 'page')));
+  for (const { id } of chats) {
+    const reason = await whyInUse(db, id);
+    if (reason) return reason;
+  }
+  return null;
+}
+
+/** A missing Home drive or Imago page, made by the functions sign-in uses. Returns whether there was anything to make, or why it must wait. */
+async function provisionIfNeeded(db: MigrationDb, userId: string, dryRun: boolean): Promise<boolean | SkipReason> {
+  const page = await liveImagoPage(db, userId);
+  if (page?.hasReach) return false;
+  const reason = page ? null : await whyKeepPage(db, userId);
+  if (reason) return reason;
   if (dryRun) return true;
   await provisionHomeDriveIfNeeded(userId);
   // The step above only logs an agent that could not be made; this one throws.
@@ -442,7 +505,7 @@ export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BAT
   // Provisioning without it records people as unknown in the activity log, which cannot be corrected.
   if (!dryRun && (process.env.ENCRYPTION_KEY ?? '').length < MIN_ENCRYPTION_KEY_LENGTH) throw new UsageError('ENCRYPTION_KEY is missing or too short. Nothing was changed.');
   const db = getMigrationDb();
-  const summary = emptySummary(dryRun, createId());
+  const summary = emptySummary(dryRun, createId(), await countTotals(userIds));
   console.log(`${dryRun ? '[DRY RUN] ' : ''}Moving chats, run ${summary.runId}\n`);
 
   await settleLateWrites(db, summary, userIds);
@@ -460,7 +523,13 @@ export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BAT
       continue;
     }
     try {
-      if (await provisionIfNeeded(db, userId, dryRun)) summary.provisioned++;
+      const provisioned = await provisionIfNeeded(db, userId, dryRun);
+      if (typeof provisioned === 'string') {
+        summary.skipped[provisioned] += chats.length;
+        console.log(`  user ${userId}: needs a new Imago page, and a chat on the old one is in use (${provisioned}); ${chats.length} chat(s) skipped`);
+        continue;
+      }
+      if (provisioned) summary.provisioned++;
     } catch (error) {
       summary.failed++;
       console.error(`  user ${userId}: FAILED, none of ${chats.length} chat(s) was moved — ${describeError(error)}`);
@@ -478,9 +547,7 @@ export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BAT
     console.log(`  user ${userId}: ${summary.done - doneBefore} of ${chats.length} chat(s)`);
   }
 
-  summary.left = await countLeft(userIds);
-  printSummary(summary, 'moved');
-  return summary;
+  return finish(summary, userIds, 'moved');
 }
 
 /** The dry run's look at one chat: the same reasons to skip it, without a lock. */
@@ -494,13 +561,13 @@ async function inspectChat(tx: ReadOnlyTx, conversationId: string, type: 'global
 
 export async function runRevert({ dryRun = false, userIds, limit, runId, beforeCheck }: MoveOptions & { runId: string }): Promise<RunSummary> {
   const db = getMigrationDb();
-  const summary = emptySummary(dryRun, runId);
   console.log(`${dryRun ? '[DRY RUN] ' : ''}Putting back the chats of run ${runId}\n`);
   const moves = await db
     .select({ id: conversationMoves.conversationId, userId: conversationMoves.userId }).from(conversationMoves)
     .where(and(eq(conversationMoves.runId, runId), userIds && inArray(conversationMoves.userId, [...userIds])))
     .orderBy(asc(conversationMoves.userId), asc(conversationMoves.conversationId));
   if (moves.length === 0) throw new UsageError(`No moved chat is recorded for run ${runId}${userIds ? ' and these people' : ''}. Nothing was changed.`);
+  const summary = emptySummary(dryRun, runId, await countTotals(userIds));
   for (const { id, userId } of moves) {
     if (limit !== undefined && summary.done >= limit) break;
     const goOn = await runChat(summary, id, () => dryRun
@@ -508,13 +575,11 @@ export async function runRevert({ dryRun = false, userIds, limit, runId, beforeC
       : db.transaction((tx) => revertChat(tx, userId, id, runId, beforeCheck)));
     if (!goOn) break;
   }
-  summary.left = await countLeft(userIds);
-  printSummary(summary, 'put back');
-  return summary;
+  return finish(summary, userIds, 'put back');
 }
 
 function printSummary(summary: RunSummary, verb: string): void {
-  const { dryRun, runId, done, messages, skipped, provisioned, settled, elsewhere, failed, stopped, left } = summary;
+  const { dryRun, runId, done, messages, skipped, provisioned, settled, elsewhere, failed, before, after, fewer, stopped, left } = summary;
   const inUse = SKIP_REASONS.reduce((sum, reason) => sum + skipped[reason], 0);
   console.log([
     `\n${stopped ? `STOPPED: ${stopped}` : 'Done'}${dryRun ? ' (dry run, nothing written)' : ''}. Run ${runId}`,
@@ -525,6 +590,8 @@ function printSummary(summary: RunSummary, verb: string): void {
       : [`  not on the Imago page now, left as they are: ${elsewhere}`]),
     `  failed: ${failed}`,
     `  chats without a page left: ${left}`,
+    `  of every kind: ${before.chats} chat(s) and ${before.messages} message(s) before, ${after.chats} and ${after.messages} after`,
+    ...(fewer ? ['  FEWER than before: find out why before going on. A person or a cron may have removed them.'] : []),
   ].join('\n'));
 }
 
@@ -532,6 +599,8 @@ export interface VerifyReport {
   moved: number;
   /** What must be empty, as ids by what is wrong with them. */
   problems: Record<string, string[]>;
+  /** Moved chats their owners have deleted, before the move or since. They stay deleted. */
+  deleted: number;
   /** Moved chats their owners have shared since. Their right, so only counted. */
   sharedSince: number;
 }
@@ -567,14 +636,14 @@ export async function runVerify(): Promise<VerifyReport> {
       const { rows } = await tx.execute<{ id: string }>(sql`${query} ORDER BY 1`);
       if (rows.length > 0) problems[name] = rows.map((row) => row.id);
     }
-    const { rows: [counts] } = await tx.execute<{ moved: number; shared: number }>(sql`
-      SELECT count(*)::int AS moved, (count(*) FILTER (WHERE c."isShared"))::int AS shared
+    const { rows: [counts] } = await tx.execute<{ moved: number; deleted: number; shared: number }>(sql`
+      SELECT count(*)::int AS moved, (count(*) FILTER (WHERE NOT c."isActive"))::int AS deleted, (count(*) FILTER (WHERE c."isShared"))::int AS shared
       FROM conversation_moves mv JOIN conversations c ON c.id = mv."conversationId"`);
-    return { moved: counts.moved, problems, sharedSince: counts.shared };
+    return { moved: counts.moved, problems, deleted: counts.deleted, sharedSince: counts.shared };
   });
   const found = Object.entries(report.problems);
   console.log([
-    `Moved chats: ${report.moved} (shared by their owner since: ${report.sharedSince})`,
+    `Moved chats: ${report.moved} (deleted by their owner: ${report.deleted}, shared by their owner since: ${report.sharedSince})`,
     ...found.map(([name, ids]) => `  PROBLEM: ${name}: ${ids.length} — ${ids.slice(0, SHOWN_IDS).join(', ')}${ids.length > SHOWN_IDS ? ', …' : ''}`),
     found.length === 0 ? 'Verified: nothing is left and nothing is wrong.' : 'Not finished.',
   ].join('\n'));
@@ -631,7 +700,10 @@ export function parseArgs(argv: readonly string[]): Command {
   return { mode: 'move', options };
 }
 
-/** 1 when something failed or stopped the run, or when a check found something; chats skipped as in use are not failures. */
+/** 1 when something failed, stopped the run or is missing afterwards; chats skipped as in use are not failures. */
+export const exitCodeOf = (summary: RunSummary): number => (summary.failed > 0 || summary.stopped !== null || summary.fewer ? 1 : 0);
+
+/** The exit code; for --verify, 1 when it found something. */
 export async function main(argv: readonly string[]): Promise<number> {
   const command = parseArgs(argv);
   if (command.mode === 'help') {
@@ -640,7 +712,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   if (command.mode === 'verify') return Object.keys((await runVerify()).problems).length > 0 ? 1 : 0;
   const summary = command.mode === 'revert' ? await runRevert(command.options) : await runMove(command.options);
-  return summary.failed > 0 || summary.stopped !== null ? 1 : 0;
+  return exitCodeOf(summary);
 }
 
 // Only when run directly. `main` is bun's; @types/node, which scripts/tsconfig.json checks against, lacks it.

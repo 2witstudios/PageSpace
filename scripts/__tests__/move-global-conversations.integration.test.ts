@@ -14,11 +14,12 @@ import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { aiStreamSessions } from '@pagespace/db/schema/ai-streams';
 import { conversationMoves } from '@pagespace/db/schema/conversation-moves';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
+import { pages } from '@pagespace/db/schema/core';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { closePool, createTestDb, runMigrations, truncateAll, type TestDb } from './setup';
-import { main, parseArgs, runMove, runRevert, runVerify, UsageError } from '../move-global-conversations';
+import { exitCodeOf, main, parseArgs, runMove, runRevert, runVerify, USAGE, UsageError } from '../move-global-conversations';
 
 const SECRET = 'words of a private chat';
 const HOUR = 3_600_000;
@@ -126,6 +127,10 @@ describe('moving a chat', () => {
     const before = await chatRow(id);
     await runMove(everyone);
     expect(await chatRow(id)).toMatchObject({ type: 'page', contextId: pageId, isActive: false, updatedAt: before.updatedAt });
+    await chatOf(userId);
+    await runMove(everyone);
+    expect(await runVerify()).toMatchObject({ moved: 2, deleted: 1, problems: {} });
+    expect(printed.join('\n')).toContain('deleted by their owner: 1');
   });
 
   it('should leave chats of every other kind alone', async () => {
@@ -157,7 +162,7 @@ describe('moving a chat', () => {
     const holder = await pool.connect();
     try {
       await holder.query('BEGIN');
-      await holder.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [id]);
+      await holder.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
       const running = runMove(everyone);
       await new Promise((resolve) => setTimeout(resolve, 700));
       const written = new Date();
@@ -283,6 +288,77 @@ describe('a chat in use', () => {
     expect(await runMove(everyone)).toMatchObject({ done: 2, left: 0 });
   });
 
+  it('should wait for nothing while it holds the person: a turn that holds one of the chat\'s rows may want that next', async () => {
+    const { id: userId, pageId } = await person();
+    const inRun = async (hold: string, id: string, run: () => Promise<unknown>) => {
+      const holder = await pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query(hold, [id]);
+        const started = Date.now();
+        expect(await run()).toMatchObject({ done: 0, settled: 0, failed: 0, skipped: { locked: 1 } });
+        // The person's row can be waited for up to 5 s; Postgres breaks a deadlock after 1 s.
+        expect(Date.now() - started).toBeLessThan(3_000);
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+    };
+    const rows = {
+      conversations: 'SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE',
+      agent_wakeups: 'SELECT 1 FROM agent_wakeups WHERE "conversationId" = $1 FOR UPDATE',
+      agent_message_deliveries: 'SELECT 1 FROM agent_message_deliveries WHERE "conversationId" = $1 FOR UPDATE',
+      conversation_compactions: 'SELECT 1 FROM conversation_compactions WHERE conversation_id = $1 FOR UPDATE',
+    };
+    const id = await chatOf(userId);
+    await wakeup(userId, id);
+    await delivery(userId, id);
+    await summary(id, 'global', 'used');
+    // The page: no lock is asked for, but a wakeup that points at it takes one.
+    const page = 'SELECT 1 FROM pages WHERE id IN (SELECT "pageId" FROM user_builtin_agents a JOIN conversations c ON c."userId" = a."userId" AND c.id = $1) FOR UPDATE';
+    for (const hold of [...Object.values(rows), page]) await inRun(hold, id, () => runMove(everyone));
+
+    const { runId } = await runMove(everyone);
+    for (const hold of Object.values(rows)) await inRun(hold, id, () => runRevert({ runId }));
+
+    // Written late for a moved chat, and put right by the next run.
+    await db.update(agentWakeups).set({ agentPageId: null }).where(eq(agentWakeups.conversationId, id));
+    await db.update(agentMessageDeliveries).set({ agentPageId: null }).where(eq(agentMessageDeliveries.conversationId, id));
+    await summary(id, 'global', 'late');
+    for (const hold of Object.values(rows)) await inRun(hold, id, () => runMove(everyone));
+    expect(await runMove(everyone)).toMatchObject({ settled: 1 });
+    expect((await chatRow(id)).contextId).toBe(pageId);
+  }, 60_000);
+
+  it('should see a chat in use before it locks anything', async () => {
+    const { id: userId } = await person();
+    const id = await chatOf(userId);
+    await stream(id, userId, ago(HOUR));
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
+      expect(await runMove(everyone)).toMatchObject({ done: 0, skipped: { replying: 1, locked: 0 } });
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+  });
+
+  it('should not replace an Imago page while a chat on it is in use', async () => {
+    const { id: userId, pageId } = await person();
+    const onPage = await chatOf(userId, { type: 'page', contextId: pageId });
+    const waiting = await chatOf(userId);
+    await stream(onPage, userId, ago(HOUR));
+    await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, pageId));
+    const before = await everything();
+    expect(await runMove(everyone)).toMatchObject({ done: 0, failed: 0, provisioned: 0, left: 1, skipped: { replying: 1 } });
+    expect(await everything()).toBe(before);
+    await db.delete(aiStreamSessions);
+    expect(await runMove(everyone)).toMatchObject({ done: 1, provisioned: 1, left: 0 });
+    expect((await chatRow(waiting)).contextId).toBe((await chatRow(onPage)).contextId);
+  });
+
   it('should not wait for ever for a reply that a crash cut off, or for a date in the future', async () => {
     const { id: userId } = await person();
     const crashed = await chatOf(userId);
@@ -357,24 +433,55 @@ describe('a run', () => {
   it('should get through beside turns that take the chat and then the person', async () => {
     const { id: userId } = await person();
     const ids = await Promise.all(Array.from({ length: 6 }, () => chatOf(userId)));
-    let running = true;
+    let [running, failedTurns] = [true, 0];
     const turns = (async () => {
       while (running) {
         for (const id of ids) {
           await db.transaction(async (tx) => {
             await tx.execute(sql`SELECT 1 FROM conversations WHERE id = ${id} FOR UPDATE`);
             await tx.execute(sql`SELECT 1 FROM users WHERE id = ${userId} FOR UPDATE`);
-          }).catch(() => undefined);
+          }).catch(() => { failedTurns++; });
         }
       }
     })();
     const result = await runMove(everyone);
+    // Again and again, so that many moves meet a turn halfway.
+    for (let round = 0; round < 15; round++) await runRevert({ runId: (await runMove(everyone)).runId }).catch(() => undefined);
     running = false;
     await turns;
+    expect(failedTurns).toBe(0);
     expect(result.failed).toBe(0);
     expect(result.done + result.skipped.locked).toBe(6);
     await runMove(everyone);
     expect((await runVerify())).toMatchObject({ moved: 6, problems: {} });
+  });
+});
+
+describe('the count of chats and messages', () => {
+  it('should cover every kind of chat of the people asked about, before and after', async () => {
+    const [one, two] = [await person(), await person()];
+    await chatOf(one.id);
+    await chatOf(one.id, { type: 'page', contextId: one.pageId, isActive: false });
+    await chatOf(two.id);
+    const { runId, ...only } = await runMove({ userIds: [one.id] });
+    expect(only).toMatchObject({ before: { chats: 2, messages: 4 }, after: { chats: 2, messages: 4 }, fewer: false });
+    expect(await runRevert({ runId, userIds: [one.id] })).toMatchObject({ before: { chats: 2, messages: 4 }, after: { chats: 2, messages: 4 } });
+    expect(await runMove({ dryRun: true })).toMatchObject({ before: { chats: 3, messages: 6 }, after: { chats: 3, messages: 6 } });
+    expect(printed.join('\n')).toContain('3 chat(s) and 6 message(s) before, 3 and 6 after');
+  });
+
+  it('should say so and end with 1 when there are fewer afterwards, and not mind more', async () => {
+    const { id: userId } = await person();
+    const [old, moved] = [await chatOf(userId, { type: 'client', contextId: 'x' }), await chatOf(userId)];
+    const more = await runMove({ beforeCheck: async () => { await db.insert(messages).values({ conversationId: old, role: 'user', content: 'x' }); } });
+    expect(more).toMatchObject({ before: { messages: 4 }, after: { messages: 5 }, fewer: false });
+    await runRevert({ runId: more.runId });
+    const fewer = await runMove({ beforeCheck: async () => { await db.delete(messages).where(eq(messages.conversationId, old)); } });
+    expect(fewer).toMatchObject({ done: 1, before: { chats: 2, messages: 5 }, after: { chats: 2, messages: 2 }, fewer: true });
+    expect(exitCodeOf(fewer)).toBe(1);
+    expect(exitCodeOf(more)).toBe(0);
+    expect(printed.join('\n')).toContain('FEWER than before');
+    expect(await messagesOf(moved)).toHaveLength(2);
   });
 });
 
@@ -470,6 +577,11 @@ describe('--verify', () => {
 });
 
 describe('the command line', () => {
+  it('should say when to run it', () => {
+    expect(USAGE).toMatch(/quiet hour/);
+    expect(USAGE).toMatch(/not beside the retention or purge crons/i);
+  });
+
   it('should refuse to move anybody unless told whom', () => {
     for (const argv of [[], ['--dry-run'], ['--limit', '5'], ['--all', '--user', 'a'], ['--user'], ['--user', '--all'], ['--percent', '1', '--all'], ['--run', 'r', '--all'], ['--revert'], ['--revert', '--run', 'r', '--all'], ['--verify', '--all']]) {
       expect(() => parseArgs(argv), argv.join(' ')).toThrow(UsageError);
