@@ -55,6 +55,9 @@ vi.mock('@pagespace/lib/auth/csrf-utils', () => ({
 vi.mock('@pagespace/lib/auth/exchange-codes', () => ({
   createExchangeCode: vi.fn().mockResolvedValue('mock-exchange-code'),
 }));
+vi.mock('@pagespace/lib/auth/desktop-signin-claim', () => ({
+  claimDesktopSignin: vi.fn().mockResolvedValue(true),
+}));
 vi.mock('@pagespace/lib/auth/constants', () => ({
   SESSION_DURATION_MS: 7 * 24 * 60 * 60 * 1000,
 }));
@@ -160,6 +163,8 @@ import { getClientIP, isSafeReturnUrl, createWebDeviceToken } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { validateOrCreateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
+import { createExchangeCode } from '@pagespace/lib/auth/exchange-codes';
+import { claimDesktopSignin } from '@pagespace/lib/auth/desktop-signin-claim';
 import { trackAuthEvent } from '@pagespace/lib/monitoring/activity-tracker';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { appendSessionCookie } from '@/lib/auth/cookie-config';
@@ -266,6 +271,10 @@ describe('POST /api/auth/apple/callback', () => {
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
     });
     vi.mocked(provisionHomeDriveIfNeeded).mockResolvedValue({ driveId: 'new-drive-id', created: false });
+    // Default: the desktop single-use claim succeeds. Tests that exercise a
+    // refused return override this per-case; re-prime it here so an override
+    // does not leak into later tests (beforeEach clears calls, not impls).
+    vi.mocked(claimDesktopSignin).mockResolvedValue(true);
 
     // vi.resetAllMocks() above wipes the vi.mock factory implementations of
     // the dispatcher; re-prime them so the route's await-and-destructure
@@ -1073,6 +1082,68 @@ describe('POST /api/auth/apple/callback', () => {
       const body = await response.text();
       expect(body).toContain('pagespace-coder://auth-exchange');
       expect(body).toContain('provider=apple');
+    });
+
+    it('applies a desktop return once: a second identical return is refused with no session, device-token or exchange-code work', async () => {
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+      });
+
+      // First return claims the sign-in on the server and completes.
+      const first = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+      expect(first.status).toBe(200);
+      expect(validateOrCreateDeviceToken).toHaveBeenCalled();
+      expect(createExchangeCode).toHaveBeenCalled();
+
+      // Reset call history and stand in for the claim already being present.
+      vi.clearAllMocks();
+      vi.mocked(claimDesktopSignin).mockResolvedValue(false);
+      const { revokeSessionsForLogin } = await import('@/lib/auth');
+
+      // The same return, replayed, is refused before any further work.
+      const second = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+      expect(second.status).toBe(303);
+      expect(second.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+      expect(revokeSessionsForLogin).not.toHaveBeenCalled();
+      expect(validateOrCreateDeviceToken).not.toHaveBeenCalled();
+      expect(createExchangeCode).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+    });
+
+    it('refuses a desktop return when the server claim cannot be recorded', async () => {
+      vi.mocked(claimDesktopSignin).mockResolvedValue(false);
+      const { revokeSessionsForLogin } = await import('@/lib/auth');
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+      });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+      expect(revokeSessionsForLogin).not.toHaveBeenCalled();
+      expect(validateOrCreateDeviceToken).not.toHaveBeenCalled();
+      expect(createExchangeCode).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+    });
+
+    it('does not claim on web or android returns; the browser flow is unaffected', async () => {
+      const webState = createSignedState({ returnUrl: '/d', platform: 'web' });
+      const webResponse = await POST(createCallbackRequest({ id_token: 'valid-token', state: webState }));
+      expect(webResponse.status).toBe(303);
+      expect(webResponse.headers.get('Location')).not.toContain('auth-error');
+      expect(sessionService.createSession).toHaveBeenCalled();
+      expect(claimDesktopSignin).not.toHaveBeenCalled();
+
+      vi.clearAllMocks();
+
+      const androidState = createSignedState({ returnUrl: '/d', platform: 'android' });
+      await POST(createCallbackRequest({ id_token: 'valid-token', state: androidState }));
+      expect(claimDesktopSignin).not.toHaveBeenCalled();
     });
   });
 

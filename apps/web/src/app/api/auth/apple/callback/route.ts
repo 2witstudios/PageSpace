@@ -2,6 +2,7 @@ import { z } from 'zod/v4';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { createExchangeCode } from '@pagespace/lib/auth/exchange-codes';
+import { claimDesktopSignin } from '@pagespace/lib/auth/desktop-signin-claim';
 import { validateOrCreateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
 import { SESSION_DURATION_MS } from '@pagespace/lib/auth/constants';
 import { verifyAppleIdToken } from '@pagespace/lib/auth/oauth-utils';
@@ -225,6 +226,26 @@ export async function POST(req: Request) {
         desktopAuthErrorResponse(platform, verifiedState.shell) ??
         NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState), { status: 303 })
       );
+    }
+
+    // Desktop return is applied once. The signed state carries the login nonce
+    // of the sign-in that started; claim it on the server before any account,
+    // session or device-token work. If the claim cannot be recorded, send the
+    // app back through its error deep link and do nothing else.
+    if (platform === 'desktop') {
+      const claimed = await claimDesktopSignin(verifiedState.nonce);
+      if (!claimed) {
+        loggers.auth.warn('Apple desktop sign-in return was not claimed', { provider: 'apple' });
+        auditRequest(req, {
+          eventType: 'auth.login.failure',
+          riskScore: 0.3,
+          details: { reason: 'desktop_signin_not_claimed', provider: 'apple' },
+        });
+        return (
+          desktopAuthErrorResponse(platform, verifiedState.shell) ??
+          NextResponse.redirect(signinRetryUrl(baseUrl, verifiedState), { status: 303 })
+        );
+      }
     }
 
     const { providerId: appleId, email, emailVerified } = verificationResult.userInfo;
