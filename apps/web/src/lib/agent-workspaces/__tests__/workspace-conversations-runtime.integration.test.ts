@@ -31,6 +31,7 @@ import { db } from '@pagespace/db/db';
 import { eq, sql } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { listAllConversationsPaginated } from '../workspace-conversations-runtime';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
@@ -147,6 +148,48 @@ describe('listAllConversationsPaginated — hasActiveMessage against a real Post
 
     expect(await listed()).toEqual([inDrive]);
     expect(await listed(true)).toEqual([inDrive, assistant].sort());
+  });
+
+  it("lists a chat on the owner's own Imago page in any drive when asked, and in its own drive always", async () => {
+    if (!dbAvailable) return;
+
+    const [owner, other] = [await factories.createUser(), await factories.createUser()];
+    const drive = await factories.createDrive(owner.id);
+    const [home, otherHome] = [await factories.createDrive(owner.id), await factories.createDrive(other.id)];
+    const [imago, otherImago, plain] = [
+      await factories.createPage(home.id, { type: 'AI_CHAT', title: 'Imago' }),
+      await factories.createPage(otherHome.id, { type: 'AI_CHAT', title: 'Imago' }),
+      await factories.createPage(home.id, { type: 'AI_CHAT', title: 'Plain' }),
+    ];
+    await db.insert(userBuiltinAgents).values([
+      { userId: owner.id, key: 'imago', pageId: imago.id },
+      { userId: other.id, key: 'imago', pageId: otherImago.id },
+      // Another built-in agent of the owner's is not the assistant.
+      { userId: owner.id, key: 'memory', pageId: plain.id },
+    ]);
+    const seed = async (userId: string, contextId: string) => {
+      const id = createId();
+      await db.insert(conversations).values({ id, userId, type: 'page', contextId, title: null, isActive: true });
+      await insertPageMessage({ conversationId: id, role: 'user', content: 'hi' });
+      return id;
+    };
+    const mine = await seed(owner.id, imago.id);
+    const withPlain = await seed(owner.id, plain.id);
+    await seed(owner.id, otherImago.id);
+    const theirs = await seed(other.id, otherImago.id);
+    const onMyPage = await seed(other.id, imago.id);
+    const list = async (ownerId: string, driveId: string, includeAssistant?: boolean) =>
+      (await listAllConversationsPaginated({ ownerId, driveId, includeAssistant })).conversations;
+    const ids = (rows: { conversationId: string }[]) => rows.map((row) => row.conversationId).sort();
+
+    expect(ids(await list(owner.id, drive.id))).toEqual([]);
+    expect(await list(owner.id, drive.id, true)).toEqual([
+      expect.objectContaining({ conversationId: mine, isAssistant: true, agentPageId: imago.id, pageTitle: 'Imago', driveId: home.id }),
+    ]);
+    expect(ids(await list(owner.id, home.id))).toEqual([mine, withPlain].sort());
+    expect((await list(owner.id, home.id)).filter((row) => row.isAssistant).map((row) => row.conversationId)).toEqual([mine]);
+    expect(ids(await list(other.id, drive.id, true))).toEqual([theirs]);
+    expect((await list(other.id, home.id)).map((row) => [row.conversationId, row.isAssistant])).toEqual([[onMyPage, false]]);
   });
 
   it('still excludes a type: "page" conversation with NO messages in either table', async () => {

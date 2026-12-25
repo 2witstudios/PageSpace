@@ -41,8 +41,10 @@ import { GET } from '../route';
  * strip is asserted rather than assumed — drop the strip in the route and every
  * `toEqual` below fails.
  */
-function wire<T extends { sortKeyValue?: unknown }>(row: T): Omit<T, 'sortKeyValue'> {
-  const { sortKeyValue: _sortKeyValue, ...rest } = row;
+function wire<T extends { sortKeyValue?: unknown; isAssistant?: unknown; sessionDriveId?: unknown }>(
+  row: T,
+): Omit<T, 'sortKeyValue' | 'isAssistant' | 'sessionDriveId'> {
+  const { sortKeyValue: _sortKeyValue, isAssistant: _isAssistant, sessionDriveId: _sessionDriveId, ...rest } = row;
   return rest;
 }
 
@@ -64,6 +66,8 @@ const GLOBAL_ROW = {
   sessionName: null,
   sessionEndedAt: null,
   driveId: null,
+  isAssistant: true,
+  sessionDriveId: null,
 };
 
 const PAGE_ROW = {
@@ -81,6 +85,8 @@ const PAGE_ROW = {
   sessionName: null,
   sessionEndedAt: null,
   driveId: 'drive-1',
+  isAssistant: false,
+  sessionDriveId: null,
 };
 
 // A `type: 'global'` conversation bound to a drive-scoped agent session —
@@ -102,6 +108,8 @@ const SESSION_GLOBAL_ROW = {
   sessionName: 'My Sandbox',
   sessionEndedAt: null,
   driveId: 'drive-2',
+  isAssistant: true,
+  sessionDriveId: 'drive-2',
 };
 
 beforeEach(() => {
@@ -419,6 +427,52 @@ describe('GET /api/agent-workspaces/conversations', () => {
         wire({ ...SESSION_GLOBAL_ROW, workspaceId: null, driveId: null, sessionName: null, sessionEndedAt: null }),
         wire(GLOBAL_ROW),
       ]);
+    });
+
+    describe("a chat on the requester's own Imago page, in a session of another drive", () => {
+      const IMAGO_PAGE_ROW = {
+        ...SESSION_GLOBAL_ROW, conversationId: 'conv-imago-page', type: 'page',
+        agentPageId: 'imago-page', pageTitle: 'Imago', driveId: 'home-drive',
+      };
+      const NO_SESSION = { workspaceId: null, sessionName: null, sessionEndedAt: null };
+      const list = async (query: string) => {
+        const response = await GET(new Request(`http://localhost/api/agent-workspaces/conversations${query}`));
+        return (await response.json()).conversations;
+      };
+      beforeEach(() => {
+        mockListAllConversationsPaginated.mockResolvedValue({
+          conversations: [IMAGO_PAGE_ROW],
+          pagination: { hasMore: false, nextCursor: null, limit: 20 },
+        });
+        mockGetBatchPagePermissions.mockResolvedValue(new Map([['imago-page', { canView: true }]]));
+        mockResolveDriveMembership.mockResolvedValue('none');
+      });
+
+      it('checks the drive of the session, not of the page', async () => {
+        mockResolveDriveMembership.mockResolvedValue('member');
+
+        expect(await list('?driveId=drive-2')).toEqual([wire(IMAGO_PAGE_ROW)]);
+        expect(mockResolveDriveMembership.mock.calls.map(([input]) => input.driveId)).toEqual(['drive-2']);
+      });
+
+      it.each(['', '?driveId=drive-2&includeAssistant=1', '?driveId=drive-3&includeAssistant=1', '?driveId=home-drive'])(
+        'hides the session but keeps the chat for "%s"',
+        async (query) => {
+          expect(await list(query)).toEqual([wire({ ...IMAGO_PAGE_ROW, ...NO_SESSION })]);
+        },
+      );
+
+      it('is not listed for the drive of the session alone', async () => {
+        expect(await list('?driveId=drive-2')).toEqual([]);
+      });
+
+      it('stays listed, without its page, when the page cannot be opened', async () => {
+        mockGetBatchPagePermissions.mockResolvedValue(new Map());
+
+        expect(await list('?driveId=drive-3&includeAssistant=1')).toEqual([
+          wire({ ...IMAGO_PAGE_ROW, ...NO_SESSION, pageTitle: null, driveId: null }),
+        ]);
+      });
     });
 
     it('keeps the row in full when driveId is scoped and access is NOT lost', async () => {

@@ -20,11 +20,11 @@
  */
 
 import { db } from '@pagespace/db/db'
-import { eq, and, or, desc, sql, lt, exists, isNull } from '@pagespace/db/operators'
+import { eq, and, desc, sql, lt, exists, isNull } from '@pagespace/db/operators'
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
-import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { createId } from '@paralleldrive/cuid2';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { invalidate as invalidateCompaction } from '@/lib/ai/core/compaction/compaction-repository';
 import { compactionScopeOf } from '@/lib/ai/core/compaction/compaction-scope';
 import { emitConversationLifecycle } from '@/lib/repositories/conversation-rev';
@@ -41,6 +41,7 @@ import {
   decodeCursor,
   olderThanCursor,
 } from '@/lib/conversations/conversation-recency';
+import { isAssistantChat } from '@/lib/conversations/assistant-chat';
 
 // Types
 export interface ConversationSummary {
@@ -215,8 +216,7 @@ const hasMessages = exists(
  * This person's assistant chats: the one condition behind the history listings
  * and the chat that is resumed, so they always agree on what belongs.
  *
- * Two kinds, in one query under one sort key: a `global` thread, and a `page`
- * thread on the person's OWN Imago page (`user_builtin_agents`). A chat that
+ * Two kinds (`isAssistantChat`), in one query under one sort key. A chat that
  * changes from the first kind to the second between two page loads keeps its
  * place in the order, so no page skips it or repeats it. Two lists joined
  * afterwards could do both.
@@ -225,19 +225,8 @@ const hasMessages = exists(
  * listing (`/api/ai/page-agents/{id}/conversations`), and a `client` thread
  * (`POST /api/v1/conversations`) belongs to an API caller.
  *
- * Functions, not module constants, for the reason `newestFirst` gives.
+ * A function, not a module constant, for the reason `newestFirst` gives.
  */
-const isAssistantChat = (userId: string) => or(
-  eq(conversations.type, 'global'),
-  and(
-    eq(conversations.type, 'page'),
-    sql`${conversations.contextId} IN (
-      SELECT ${userBuiltinAgents.pageId} FROM ${userBuiltinAgents}
-      WHERE ${userBuiltinAgents.userId} = ${userId} AND ${userBuiltinAgents.key} = 'imago'
-    )`,
-  ),
-);
-
 const assistantChatsOf = (userId: string) => and(
   eq(conversations.userId, userId),
   eq(conversations.isActive, true),
@@ -494,7 +483,15 @@ export const globalConversationRepository = {
     // a caller holding someone else's conversation ID must not be able to
     // disturb that conversation's compaction state.
     if (deletedConversation) {
-      await invalidateCompaction(conversationId, compactionScopeOf(deletedConversation));
+      // Guarded: the delete has committed, so a failed clean-up must not answer that it did not happen.
+      try {
+        await invalidateCompaction(conversationId, compactionScopeOf(deletedConversation));
+      } catch (error) {
+        loggers.api.warn('globalConversationRepository: compaction invalidation failed after delete', {
+          conversationId,
+          error: error instanceof Error ? error.message : 'unknown',
+        });
+      }
     }
 
     return deletedConversation || null;

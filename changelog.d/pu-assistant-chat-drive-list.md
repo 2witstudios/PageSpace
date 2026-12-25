@@ -1,0 +1,1 @@
+- **Past conversations list your Imago chats in every drive.** A chat on your own Imago page now shows there too, whichever drive is open. Only you see it.

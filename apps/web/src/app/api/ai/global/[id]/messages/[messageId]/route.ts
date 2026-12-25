@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
-import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { authenticateRequestWithOptions, canPrincipalViewPage, isAuthError, type AuthResult } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskIdentifier } from '@/lib/logging/mask';
@@ -21,10 +21,12 @@ const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 /**
  * Where the activity log files the change. A global conversation isn't page-backed: its id belongs to the
  * `conversations` table, so writing it to activity_logs.pageId violates the pages FK. Linkage is carried by
- * aiConversationId + metadata.conversationType. A chat on a page is filed under it, as the page route does.
+ * aiConversationId + metadata.conversationType. A chat on a page is filed under it, as the page route does,
+ * while the person can view that page: a chat outlives its owner's access to the page.
  */
-async function activityPlace(pageId: string | null) {
+async function activityPlace(auth: AuthResult, pageId: string | null) {
   if (pageId === null) return { pageId, driveId: null, conversationType: 'global' as const };
+  if (!(await canPrincipalViewPage(auth, pageId))) return { pageId: null, driveId: null, conversationType: 'ai_chat' as const };
   const page = await db.query.pages.findFirst({ where: eq(pages.id, pageId), columns: { driveId: true } });
   return { pageId, driveId: page?.driveId ?? null, conversationType: 'ai_chat' as const };
 }
@@ -107,7 +109,7 @@ async function editMessage(
       const actorInfo = await getActorInfo(userId);
       logMessageActivity(userId, 'message_update', {
         id: messageId,
-        ...await activityPlace(pageId),
+        ...await activityPlace(auth, pageId),
       }, actorInfo, {
         previousContent: originalContent,
         newContent: updatedContent,
@@ -208,7 +210,7 @@ async function deleteMessage(
       const actorInfo = await getActorInfo(userId);
       logMessageActivity(userId, 'message_delete', {
         id: messageId,
-        ...await activityPlace(pageId),
+        ...await activityPlace(auth, pageId),
       }, actorInfo, {
         previousContent: deletedContent,
         aiConversationId: conversationId,

@@ -88,7 +88,7 @@ type Assignable<_A extends _B, _B> = true;
  */
 type WireDTOWithRawType = Flatten<Omit<PastConversationDTO, 'type'> & { type: string }>;
 // What actually goes out is `toWireRow`'s OUTPUT, not the raw server row: the
-// row carries a server-only `sortKeyValue` (the ordering key the route mints
+// row carries server-only fields (among them the ordering key the route mints
 // its cursor from) that the strip removes. Tying the contract to the function's
 // return type rather than re-stating the omission here means a field added to
 // the row and forgotten in the strip is still a compile error — and that the
@@ -118,6 +118,8 @@ const BOUND_PAGE_ROW: PastConversationServerRow = {
   sessionEndedAt: null,
   driveId: 'drive-1',
   sortKeyValue: '2026-07-28 00:00:00.000000',
+  isAssistant: false,
+  sessionDriveId: 'drive-1',
 };
 
 const UNBOUND_GLOBAL_ROW: PastConversationServerRow = {
@@ -133,6 +135,8 @@ const UNBOUND_GLOBAL_ROW: PastConversationServerRow = {
   sessionEndedAt: null,
   driveId: null,
   sortKeyValue: '2026-07-26 00:00:00.000000',
+  isAssistant: true,
+  sessionDriveId: null,
 };
 
 async function fetchRows(): Promise<PastConversationDTO[]> {
