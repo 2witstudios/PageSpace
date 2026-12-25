@@ -37,11 +37,13 @@ vi.mock('@pagespace/db/operators', () => ({
   and: vi.fn((...conds) => ({ op: 'and', conds })),
   ne: vi.fn((field, value) => ({ op: 'ne', field, value })),
   inArray: vi.fn((field, values) => ({ op: 'inArray', field, values })),
-  sql: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
+  sql: Object.assign(vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
     op: 'sql', strings: Array.from(strings), values,
-  })),
+  })), { param: (value: unknown) => ({ param: value }) }),
   asc: vi.fn((field) => ({ op: 'asc', field })),
 }));
+// Which conversations the actor may open is tested against PostgreSQL (chat-history-access.integration.test.ts).
+vi.mock('@pagespace/lib/permissions/accessible-conversations', () => ({ accessibleConversations: vi.fn(async (_actor: unknown, scope: unknown) => scope) }));
 vi.mock('../actor-permissions', () => ({
   toolActor: (ctx: { userId: string; accessActor?: unknown }) => ctx.accessActor ?? { via: 'credential', userId: ctx.userId, authentication: null },
   canActorAccessDrive: mockCanActorAccessDrive,

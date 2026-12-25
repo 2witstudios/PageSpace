@@ -18,7 +18,7 @@ import { directMessages, dmConversations } from '@pagespace/db/schema/social'
 import { pulseSummaries } from '@pagespace/db/schema/dashboard';
 import { userAutomationPreferences } from '@pagespace/db/schema/automation-preferences';
 import { resolvePulseEnabled } from '@pagespace/lib/billing/automation-preferences';
-import { readReusablePulseSummaries } from '../source-admission';
+import { readReusablePulseSummaries, REUSABLE_SUMMARY } from '../source-admission';
 import { fetchCalendarContext, pulseSourceOrgIds } from '../calendar-context';
 import {
   groupActivitiesForDiff,
@@ -48,6 +48,7 @@ import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-
 
 import { PULSE_SYSTEM_PROMPT } from '../pulse-prompt';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { modelContextName } from '@/lib/ai/core/model-context-name';
 
 const AUTH_OPTIONS = { allow: ['session'] as const };
@@ -484,7 +485,10 @@ export async function POST(req: Request) {
       .leftJoin(users, eq(users.id, messages.userId))
       .where(
         and(
-          eq(conversations.type, 'page'),
+          await accessibleConversations(actorFromAuth(auth), and(
+            eq(conversations.type, 'page'),
+            inArray(conversations.contextId, accessiblePagesList),
+          )!),
           inArray(pages.driveId, driveIds),
           eq(messages.role, 'user'),
           eq(messages.isActive, true),
@@ -827,6 +831,7 @@ What would be genuinely useful or interesting to say right now? Maybe it's an ob
       type: 'on_demand',
       orgIds: contributingOrgIds,
       contextData: {
+        ...REUSABLE_SUMMARY,
         workspace: contextData.workspace,
         workingOn: contextData.activitySummary.slice(0, 5).map(a => ({
           person: a.person,

@@ -69,7 +69,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export const MAX_SUBTREE_DEPTH = 100;
 
 /**
- * The three authorization questions a cross-drive move asks, in the order the
+ * The authorization questions a cross-drive move asks, in the order the
  * service asks them. Callers supply the primitives: the REST route closes over
  * `canPrincipalEditPage` / its drive owner-admin block, the AI tool over
  * `canActorEditPage` / `canActorManageDrive`. The service owns the ORDER, the
@@ -80,8 +80,18 @@ export interface CrossDriveMoveAuthorizer {
   isDriveInScope(driveId: string): boolean | Promise<boolean>;
   /** Owner/admin on the DESTINATION drive. Never asked about a source drive. */
   canAdministerDrive(driveId: string): Promise<boolean>;
-  /** Edit access on ONE source page. Called once per source page, in order. */
+  /** Edit access on ONE page: each source page, in order, then the pages below them that change drive too. */
   canEditPage(pageId: string): Promise<boolean>;
+  /**
+   * Which of these pages below the moved ones the caller may edit, in one read. Any page it leaves out (it may not
+   * see the trash) is asked of `canEditPage`, so a caller without a batch read can omit it.
+   */
+  editablePages?(pageIds: string[]): Promise<ReadonlySet<string>>;
+  /**
+   * Delete access on ONE page. Asked of a channel that leaves its drive, moved itself or below a moved page: every
+   * member may edit an open channel, so they can post in it, and that is not enough to take it elsewhere.
+   */
+  canDeletePage(pageId: string): Promise<boolean>;
 }
 
 export interface CrossDriveMoveActivity {
@@ -112,6 +122,7 @@ export type CrossDriveMoveFailureCode =
   | 'SOURCE_PAGES_NOT_FOUND'
   | 'SOURCE_DRIVE_OUT_OF_SCOPE'
   | 'SOURCE_PAGE_FORBIDDEN'
+  | 'DESCENDANT_FORBIDDEN'
   | 'CIRCULAR_REFERENCE'
   | 'MEMORY_PAGE_PROTECTED'
   | 'SUBTREE_TOO_DEEP'
@@ -155,6 +166,26 @@ export type CrossDriveMoveResult =
 
 /** Internal signal: the cascade hit MAX_SUBTREE_DEPTH (almost certainly a parentId cycle). */
 class PageSubtreeTooDeepError extends Error {}
+
+/** Internal signal: the caller may not edit every page below the moved ones. The whole move rolls back. */
+class DescendantForbiddenError extends Error {}
+
+/**
+ * The pages below a moved page change drive with it, trash included, so the caller needs edit on each. Asked inside
+ * the transaction, of the pages it moved: the authorizer reads on another connection, which still sees them in their
+ * old drive, so a page moved in, or one whose access changed, before this point counts. A channel needs delete.
+ */
+async function assertMayMoveDescendants(tx: Tx, authorize: CrossDriveMoveAuthorizer, pageIds: string[]): Promise<void> {
+  if (pageIds.length === 0) return;
+  const editable = await authorize.editablePages?.(pageIds);
+  for (const id of pageIds) {
+    if (!editable?.has(id) && !(await authorize.canEditPage(id))) throw new DescendantForbiddenError();
+  }
+  const channels = await tx.select({ id: pages.id }).from(pages).where(and(inArray(pages.id, pageIds), eq(pages.type, PageType.CHANNEL)));
+  for (const { id } of channels) {
+    if (!(await authorize.canDeletePage(id))) throw new DescendantForbiddenError();
+  }
+}
 
 function fail(
   code: CrossDriveMoveFailureCode,
@@ -285,7 +316,8 @@ export async function movePagesToDrive(
   }
 
   for (const page of sourcePages) {
-    if (!(await authorize.canEditPage(page.id))) {
+    const takesChannelAway = page.type === PageType.CHANNEL && page.driveId !== targetDriveId;
+    if (!(await authorize.canEditPage(page.id)) || (takesChannelAway && !(await authorize.canDeletePage(page.id)))) {
       // The id the caller sent, never the title: a caller refused the edit may
       // not be able to view the page either (an Imago kept out of its drive).
       return fail(
@@ -391,6 +423,7 @@ export async function movePagesToDrive(
       if (cascadeRoots.length > 0) {
         movedDescendants = await cascadeDriveIdToDescendants(tx, cascadeRoots, targetDriveId);
         descendantCount = movedDescendants.length;
+        await assertMayMoveDescendants(tx, authorize, movedDescendants);
 
         // The roots' membership change is handled by syncTaskItemOnMove above, but a
         // descendant's parentId never changes, so no membership event fires for it even
@@ -457,6 +490,9 @@ export async function movePagesToDrive(
   } catch (error) {
     if (error instanceof PageSubtreeTooDeepError) {
       return fail('SUBTREE_TOO_DEEP', 400, error.message);
+    }
+    if (error instanceof DescendantForbiddenError) {
+      return fail('DESCENDANT_FORBIDDEN', 403, 'Some pages below this one can only be moved by a drive admin');
     }
     if (isOrgLapsedError(error)) return fail('ORG_LAPSED', 402, error.message);
     if (error instanceof OrgModelPolicyError) return { success: false, code: 'ORG_POLICY', status: error.refusal.status, message: error.message, policy: error.refusal.policy };

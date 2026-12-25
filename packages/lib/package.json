@@ -34,6 +34,7 @@
     "./onboarding/switch-notice": "./dist/onboarding/switch-notice.js",
     "./db/bounded-query": "./dist/db/bounded-query.js",
     "./db/like-pattern": "./dist/db/like-pattern.js",
+    "./db/in-ids": "./dist/db/in-ids.js",
     "./ai/model-context-windows": "./dist/ai/model-context-windows.js",
     "./ai/normalize-parts": "./dist/ai/normalize-parts.js",
     "./ai/context-window": "./dist/ai/context-window.js",
@@ -529,6 +530,7 @@
     "./content/page-types.config": "./dist/content/page-types.config.js",
     "./content/page-type-validators": "./dist/content/page-type-validators.js",
     "./documents/page-save": "./dist/documents/page-save.js",
+    "./content/ancestor-path": "./dist/content/ancestor-path.js",
     "./content/tree-utils": "./dist/content/tree-utils.js",
     "./content/anchoring/types": "./dist/content/anchoring/types.js",
     "./content/anchoring/text-projection": "./dist/content/anchoring/text-projection.js",
@@ -624,6 +626,7 @@
     "./permissions/member-drives": "./dist/permissions/member-drives.js",
     "./permissions/rollback-permissions": "./dist/permissions/rollback-permissions.js",
     "./permissions/conversation-access": "./dist/permissions/conversation-access.js",
+    "./permissions/accessible-conversations": "./dist/permissions/accessible-conversations.js",
     "./conversations/conversation-page": "./dist/conversations/conversation-page.js",
     "./permissions/enforced-context": "./dist/permissions/enforced-context.js",
     "./permissions/file-access": "./dist/permissions/file-access.js",
@@ -1462,6 +1465,9 @@
       ],
       "content/page-type-validators": [
         "./dist/content/page-type-validators.d.ts"
+      ],
+      "content/ancestor-path": [
+        "./dist/content/ancestor-path.d.ts"
       ],
       "content/tree-utils": [
         "./dist/content/tree-utils.d.ts"

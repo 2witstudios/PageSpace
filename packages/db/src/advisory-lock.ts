@@ -300,7 +300,7 @@ const WAIT_BACKOFF_MAX_MS = 200;
 export async function withBlockingAdvisoryLock<T>(
   pool: AdvisoryLockPool,
   lockKey: string,
-  fn: () => Promise<T>,
+  fn: (signal: AbortSignal) => Promise<T>,
   { timeoutMs, sleep = defaultSleep }: { timeoutMs: number; sleep?: (ms: number) => Promise<void> },
 ): Promise<WithAdvisoryLockResult<T>> {
   const deadline = Date.now() + Math.max(0, timeoutMs);

@@ -18,7 +18,8 @@ import { WorkflowList } from '@/imago/retained/components/workflows/WorkflowList
 import { WorkflowForm, type WorkflowFormData } from '@/imago/retained/components/workflows/WorkflowForm';
 import { synthesizeSteps } from '@/imago/retained/components/workflows/WorkflowStepsEditor';
 import { DeleteWorkflowDialog } from '@/components/workflows/DeleteWorkflowDialog';
-import type { Workflow } from '@/imago/retained/components/workflows/types';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { workflowRunsAsSomeoneElse, type Workflow } from '@/imago/retained/components/workflows/types';
 
 interface TaskListWorkflowsDialogProps {
   open: boolean;
@@ -37,6 +38,7 @@ export function TaskListWorkflowsDialog({
 }: TaskListWorkflowsDialogProps) {
   const { workflows, isLoading, mutate, runWorkflow, toggleWorkflow, deleteWorkflow } = useWorkflows(open ? driveId : '');
   const spendContext = useAutomationSpendContext(open ? driveId : null);
+  const currentUserId = useAuthStore((s) => s.user?.id);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Workflow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Workflow | null>(null);
@@ -168,6 +170,7 @@ export function TaskListWorkflowsDialog({
             }
           : { contextPageIds: [pageId] }}
         onSubmit={editing ? handleUpdate : handleCreate}
+        runsAsSomeoneElse={editing ? workflowRunsAsSomeoneElse(editing, currentUserId) : false}
       />
 
       <DeleteWorkflowDialog

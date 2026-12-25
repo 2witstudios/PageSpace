@@ -47,6 +47,7 @@ vi.mock('@/lib/auth', () => ({
   isAuthError: vi.fn(),
   checkMCPDriveScope: vi.fn(),
   isPrincipalDriveOwnerOrAdmin: vi.fn(),
+  canPrincipalViewPage: async (_auth: unknown, pageId: string) => pageId !== 'page_unviewable',
 }));
 
 vi.mock('@/lib/workflows/cron-utils', () => ({
@@ -439,6 +440,20 @@ describe('POST /api/workflows', () => {
     expect(response.status).toBe(400);
     const body = await response.json();
     expect(body.error).toBe('Agent page not found in this drive');
+  });
+
+  it('answers an agent the caller cannot view as one not found', async () => {
+    mockWhere.mockResolvedValue([{ id: 'page_unviewable', type: 'DOCUMENT', driveId: mockDriveId }]);
+
+    const response = await POST(new Request('https://example.com/api/workflows', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...validBody, agentPageId: 'page_unviewable' }),
+    }));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe('Agent page not found in this drive');
+    expect(mockInsert).not.toHaveBeenCalled();
   });
 
   it('should return 400 when agent page is not AI_CHAT', async () => {

@@ -564,7 +564,7 @@ async function moveWithinDrive(params: {
 
 /**
  * Cross-drive move. Bar mirrors POST /api/pages/bulk-move: edit access on the
- * SOURCE page plus owner/admin on the DESTINATION drive — deliberately NOT
+ * SOURCE page (delete, for a channel) plus owner/admin on the DESTINATION drive — deliberately NOT
  * owner/admin on the source, so this grants the agent exactly what the user can
  * already do through the Move dialog and nothing more.
  *
@@ -605,6 +605,7 @@ async function moveAcrossDrives(params: {
       // OWNER/ADMIN — and pull a whole subtree in on that weaker authority.
       canAdministerDrive: (driveId) => canActorAdministerDrive(context, driveId),
       canEditPage: (movedPageId) => canActorEditPage(context, movedPageId),
+      canDeletePage: (movedPageId) => canActorDeletePage(context, movedPageId),
     },
     activity: {
       isAiGenerated: true,

@@ -15,6 +15,7 @@ import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { runsAsSomeoneElse } from '@/lib/workflows/run-definition';
 import { publicTrigger } from '@/lib/workflows/run-error-text';
 
 const logger = loggers.api.child({ module: 'task-triggers-api' });
@@ -108,6 +109,8 @@ export async function GET(request: Request, context: { params: Promise<{ taskId:
       prompt: workflows.prompt,
       instructionPageId: workflows.instructionPageId,
       contextPageIds: workflows.contextPageIds,
+      createdBy: workflows.createdBy,
+      ownerLeftAt: workflows.ownerLeftAt,
     })
     .from(taskTriggers)
     .innerJoin(workflows, eq(taskTriggers.workflowId, workflows.id))
@@ -121,7 +124,13 @@ export async function GET(request: Request, context: { params: Promise<{ taskId:
     details: { count: rows.length },
   });
 
-  return NextResponse.json({ triggers: rows.map(publicTrigger) });
+  return NextResponse.json({
+    triggers: rows.map(({ createdBy, ownerLeftAt, ...row }) => ({
+      ...publicTrigger(row),
+      // The form is told only whether it runs as someone else, never who.
+      runsAsSomeoneElse: runsAsSomeoneElse({ createdBy, ownerLeftAt }, auth.userId),
+    })),
+  });
 }
 
 // PUT /api/tasks/[taskId]/triggers — upsert a single trigger for this task
@@ -185,6 +194,7 @@ export async function PUT(request: Request, context: { params: Promise<{ taskId:
         contextPageIds: parsed.data.contextPageIds ?? [],
         triggerType: parsed.data.triggerType,
       },
+      canViewPage: (id) => canPrincipalViewPage(auth, id),
       dueDate: ctx.task.dueDate,
       timezone,
     });

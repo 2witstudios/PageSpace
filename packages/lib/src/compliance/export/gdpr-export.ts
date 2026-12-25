@@ -2703,7 +2703,11 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
   // itself stays listed in drives.json); the manifest says so.
   const refusedDrives = await gate.refusedDrives(userDrives.map(d => d.id));
   // Which pages the subject can open is decided once, before any page, sheet or tag is read.
-  const pageIds = await openPagesInDrives(userId, userDrives.map(d => d.id).filter(id => !refusedDrives.has(id)));
+  const pageIds = await openPagesInDrives(
+    userId,
+    userDrives.map(d => d.id).filter(id => !refusedDrives.has(id)),
+    { audit: gate.subjectOpensContent },
+  );
 
   // Positional: this destructuring order must exactly match the Promise.all array
   // order below (each collector returns a differently-shaped array, so TypeScript
@@ -2783,7 +2787,14 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     });
   const userMessages = keepOutsideRefused(collectedMessages, messageDrive, 'orgDriveMessages');
   const userFiles = keepOutsideRefused(collectedFiles, f => f.driveId, 'orgDriveFiles');
-  const tasks: UserTaskExport[] = keepOutsideRefused(collectedTasks, taskDrive, 'orgDriveTasks')
+  const keptTasks = keepOutsideRefused(collectedTasks, taskDrive, 'orgDriveTasks');
+  if (gate.subjectOpensContent) {
+    // A list the subject made can be in a drive they hold no member row on, so `openPagesInDrives` did not see it. Its
+    // tasks may be other people's: recorded like any other content the subject opens (ORG-4).
+    const listPages = keptTasks.flatMap(list => list.pageId && list.items.length > 0 ? [list.pageId] : []);
+    await resolveExportPageAccess(userId, listPages, { audit: true });
+  }
+  const tasks: UserTaskExport[] = keptTasks
     .map(({ pageId: _pageId, ...list }) => list);
   const activity: UserActivityExport[] = keepOutsideRefused(collectedActivity, activityDrive, 'orgDriveActivity')
     .map(({ driveId: _driveId, pageId: _pageId, ...entry }) => entry);

@@ -759,6 +759,11 @@ export const conversationRepository = {
     return result[0] || null;
   },
 
+  /** The conversations rows that exist among `conversationIds`, in no particular order. */
+  async getConversations(conversationIds: string[]): Promise<(typeof conversations.$inferSelect)[]> {
+    return db.select().from(conversations).where(inArray(conversations.id, conversationIds)).limit(conversationIds.length);
+  },
+
   /**
    * Toggle sharing for a conversation. On UN-share, kicks every non-owner
    * socket out of the `conv:<id>` room (best-effort, alongside the existing

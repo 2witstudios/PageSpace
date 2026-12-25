@@ -46,6 +46,9 @@ import {
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
+import { createId } from '@paralleldrive/cuid2';
 
 const channelMentionLogger = loggers.ai.child({ module: 'channel-agent-mentions' });
 
@@ -505,8 +508,25 @@ function mentionActor(params: Pick<TriggerMentionedAgentResponsesParams, 'sender
   return params.sender;
 }
 
-function mentionConversationIdFor(channelId: string, agentId: string): string {
-  return `channel:${channelId}:agent:${agentId}`;
+/** How many of a sender's own mention conversations to look through before starting an unlinked one. */
+const MAX_OWN_MENTION_CONVERSATIONS = 50;
+
+/**
+ * The conversation a sender's mentions of `agentId` in this channel continue. Each sender has their own, so only an
+ * active one that belongs to the sender is used: the channel's older single conversation for the person who owns it,
+ * else the sender's per-person one. Ids are numbered (`…:user:<id>`, then `:2`, `:3`), so when one was deleted, or is
+ * somebody else's, the next free one is used and later mentions, two at the same moment included, find it again.
+ * When the sender's own can't be opened (the agent's organization refuses this sign-in), the reply starts a new one.
+ */
+async function mentionConversationIdFor(sender: AccessActor, channelId: string, agentId: string): Promise<string> {
+  const channelConversationId = `channel:${channelId}:agent:${agentId}`;
+  const ownId = `${channelConversationId}:user:${sender.userId}`;
+  const ownIds = Array.from({ length: MAX_OWN_MENTION_CONVERSATIONS }, (_, i) => (i === 0 ? ownId : `${ownId}:${i + 1}`));
+  const candidateIds = [channelConversationId, ...ownIds];
+  const existing = new Map((await conversationRepository.getConversations(candidateIds)).map((row) => [row.id, row]));
+  const current = candidateIds.map((id) => existing.get(id)).find((row) => row?.isActive && row.userId === sender.userId);
+  if (current) return await canAccessConversation(sender, current) ? current.id : createId();
+  return ownIds.find((id) => !existing.has(id)) ?? createId();
 }
 
 /**
@@ -665,26 +685,25 @@ export async function triggerMentionedAgentResponses(
 
     // Three gates, cheapest first, all before any model call: the agent's
     // allowlist lets it talk in channels; the mentioner may consult it (the
-    // same rule executeAskAgent applies — view its page, or it is a member of
-    // the channel's drive); and it can actually post in THIS channel as
+    // same rule executeAskAgent applies — view its page, or it is a guest agent
+    // of the channel's drive); and it can actually post in THIS channel as
     // itself (a plain MEMBER agent can, in a non-private channel — the same
     // rule as a member user).
     const eligibleAgentChecks = await Promise.all(
       mentionedAgents.map(async (agent) => {
         if (!canAgentSendChannelMessages(agent.enabledTools)) return { agent, eligible: false };
-        const conversationId = mentionConversationIdFor(params.channelId, agent.id);
+        const conversationId = await mentionConversationIdFor(mentionActor(params), params.channelId, agent.id);
         const mentionerContext = buildMentionerContext(params, conversationId, locationContext);
         if (!(await canActorConsultAgent(mentionerContext, agent.id, params.driveId ?? null))) {
           return { agent, eligible: false };
         }
         const actorContext = buildAgentActorContext(params, agent, conversationId, locationContext);
-        return { agent, eligible: await canActorEditPage(actorContext, params.channelId) };
+        return { agent, conversationId, eligible: await canActorEditPage(actorContext, params.channelId) };
       })
     );
 
-    const eligibleAgents = eligibleAgentChecks
-      .filter((entry) => entry.eligible)
-      .map((entry) => entry.agent);
+    const eligibleAgents = eligibleAgentChecks.flatMap(({ agent, conversationId, eligible }) =>
+      eligible && conversationId ? [{ ...agent, mentionConversationId: conversationId }] : []);
 
     if (eligibleAgents.length === 0) {
       return;
@@ -762,7 +781,7 @@ export async function triggerMentionedAgentResponses(
     // this skips askAgentExecute/generateText entirely for every one.
     for (const agent of eligibleAgents) {
       try {
-        const mentionConversationId = mentionConversationIdFor(params.channelId, agent.id);
+        const { mentionConversationId } = agent;
         let commandExecution: CommandExecutionData[] | undefined = isSoloHelpMention
           ? [{ label: 'help', status: 'used' as const }]
           : undefined;

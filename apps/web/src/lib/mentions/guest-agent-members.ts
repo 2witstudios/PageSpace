@@ -6,9 +6,10 @@
  * the one its page lives in (a "guest" agent, added via the drive's Agents
  * settings). The picker's page search is keyed on `pages.driveId`, so a guest
  * agent can never come back from it — and the requester usually cannot view
- * the agent's HOME page at all. Membership in the channel's drive is the
- * grant: the drive's agent-members list already shows every such agent to
- * every drive member, and the mention responder accepts the same grant.
+ * the agent's HOME page at all. A guest agent's membership in the channel's
+ * drive is the grant: the drive's agent-members list shows its guests to every
+ * drive member, and the mention responder accepts the same grant. An agent at
+ * home in the drive comes from the page search, which applies view permission.
  *
  * Decision helpers are pure; the one DB read is injected at the route.
  */

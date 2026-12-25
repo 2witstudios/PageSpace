@@ -9,6 +9,12 @@ import type { ActivityResourceType, ActivityOperation } from '@pagespace/lib/mon
 import type { ChangeGroupType } from '@pagespace/lib/monitoring/change-group';
 import type { PageContentFormat } from '@pagespace/lib/content/page-content-format';
 
+/** An activity as a history list shows it. */
+export type ActivityHistoryEntry = Omit<
+  ActivityLogForRollback,
+  'contentSnapshot' | 'contentRef' | 'contentFormat' | 'contentSize' | 'metadata' | 'streamId' | 'streamSeq' | 'stateHashBefore' | 'stateHashAfter'
+> & { canRollback: boolean };
+
 /**
  * Activity log with full details for rollback
  */

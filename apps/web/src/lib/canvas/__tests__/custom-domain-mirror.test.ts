@@ -273,7 +273,6 @@ describe('mirror404ToHosts', () => {
     avatarUrl: null,
     color: null,
     publishDefaultOgImageUrl: null,
-    ownerId: 'owner-1',
   };
 
   beforeEach(() => {

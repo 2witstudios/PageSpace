@@ -13,7 +13,8 @@ const {
   const mockWhere = vi.fn(() => ({ returning: mockReturning }));
   const mockSet = vi.fn(() => ({ where: mockWhere }));
   const mockSelectWhere = vi.fn().mockResolvedValue([]);
-  const mockFrom = vi.fn(() => ({ where: mockSelectWhere }));
+  // The join reads the pages already on the trigger: none here.
+  const mockFrom = vi.fn((): { where: typeof mockSelectWhere; innerJoin?: () => { where: () => Promise<never[]> } } => ({ where: mockSelectWhere, innerJoin: () => ({ where: async () => [] }) }));
   const mockUpdate = vi.fn(() => ({ set: mockSet }));
   const mockSelect = vi.fn(() => ({ from: mockFrom }));
   const mockDeleteWhere = vi.fn().mockResolvedValue(undefined);
@@ -83,6 +84,9 @@ vi.mock('@pagespace/db/schema/task-triggers', () => ({
   },
 }));
 
+// Who an edited workflow runs as is tested against PostgreSQL in workflow-run-person.integration.test.ts.
+const mockLockWorkflowForEdit = vi.hoisted(() => vi.fn());
+vi.mock('../run-definition', () => ({ lockWorkflowForEdit: mockLockWorkflowForEdit, editTakesOver: () => false }));
 vi.mock('../workflow-executor', () => ({
   executeWorkflow: vi.fn(),
 }));
@@ -177,7 +181,7 @@ describe('task-trigger-helpers', () => {
     mockWhere.mockImplementation(() => ({ returning: mockReturning }));
     mockReturning.mockResolvedValue([]);
     mockSelect.mockImplementation(() => ({ from: mockFrom }));
-    mockFrom.mockImplementation(() => ({ where: mockSelectWhere }));
+    mockFrom.mockImplementation(() => ({ where: mockSelectWhere, innerJoin: () => ({ where: async () => [] }) }));
     mockSelectWhere.mockResolvedValue([]);
     mockDelete.mockImplementation(() => ({ where: mockDeleteWhere }));
     mockDeleteWhere.mockResolvedValue(undefined);
@@ -557,6 +561,7 @@ describe('task-trigger-helpers', () => {
     const validParams = {
       database: db as typeof db,
       driveId: 'drive-1',
+      canViewPage: async () => true,
       userId: 'user-1',
       taskId: 'task-1',
       taskMetadata: null,
@@ -616,10 +621,7 @@ describe('task-trigger-helpers', () => {
 
     it('SPEND-6 (partial) re-saving the trigger of an owner-left workflow keeps the workflow switched off and says so ([D-OW-36], review #2831 P3-1)', async () => {
       const captured = makeTxMock({ existingTriggers: [{ workflowId: 'wf-old', id: 'trg-old' }] });
-      const where = vi.fn()
-        .mockResolvedValueOnce([{ workflowId: 'wf-old', id: 'trg-old' }])
-        .mockResolvedValueOnce([{ ownerLeftAt: new Date() }]);
-      captured.txSelect.mockImplementation(() => ({ from: vi.fn(() => ({ where })) }));
+      mockLockWorkflowForEdit.mockResolvedValueOnce({ ownerLeftAt: new Date() });
       mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(captured.tx));
 
       const result = await createTaskTriggerWorkflow(validParams);

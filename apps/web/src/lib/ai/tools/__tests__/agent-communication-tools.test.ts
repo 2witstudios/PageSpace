@@ -174,7 +174,7 @@ vi.mock('@/lib/repositories/message-repository', () => ({
 }));
 vi.mock('@/lib/repositories/conversation-repository', () => ({
   conversationRepository: {
-    createConversation: vi.fn().mockResolvedValue(undefined),
+    createConversation: vi.fn().mockResolvedValue('created'),
   },
 }));
 // The pro-model gate for the funder's tier (WAL-8, POL-8). Default: entitled.
@@ -439,7 +439,7 @@ describe('agent-communication-tools', () => {
       expect(result.error).toContain('not found');
     });
 
-    it('returns error when user lacks permission', async () => {
+    it('answers as an unknown agent when the user lacks permission', async () => {
       mockDb.query.pages.findFirst = vi.fn().mockResolvedValue({
         id: 'agent-1',
         title: 'Private Agent',
@@ -468,7 +468,8 @@ describe('agent-communication-tools', () => {
 
       if (!('error' in result)) throw new Error('Expected error result');
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Insufficient permissions');
+      expect(result.error).toContain('AI agent with ID "agent-1" not found');
+      expect(result.error).not.toContain('Private Agent');
     });
 
     it('authorizes through canActorConsultAgent, not the page view check, so a guest agent member of the current drive can be consulted', async () => {

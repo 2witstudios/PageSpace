@@ -34,7 +34,7 @@ describe('runErrorText', () => {
 
   it('should keep the causes the drive\'s owner can act on', () => {
     expect(runErrorText('error', 'Agent page is in trash')).toBe('Its agent is in the trash.');
-    expect(runErrorText('error', 'Agent page not found')).toBe('Its agent no longer exists.');
+    expect(runErrorText('error', 'Agent page not found')).toBe("Its agent wasn't found, or the person this runs as can't open it.");
     expect(runErrorText('error', 'Workflow has ai steps but no effective agent page')).toBe('It has a step for an agent, but no agent is chosen.');
     expect(runErrorText('error', 'step 2 (ai): ai step has no agentPageId (step or workflow)')).toBe("Step 2 didn't finish. It has a step for an agent, but no agent is chosen.");
     expect(runErrorText('error', 'Workflow run timed out (stuck in running state)')).toBe('It took too long and was stopped.');

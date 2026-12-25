@@ -5,7 +5,8 @@ vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
   getPrincipalDriveIds: vi.fn(),
-  getPrincipalBatchPagePermissions: vi.fn().mockResolvedValue(new Map()),
+  getPrincipalAccessiblePagesInDrive: vi.fn().mockResolvedValue([]),
+  getPrincipalBatchPagePermissions: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({

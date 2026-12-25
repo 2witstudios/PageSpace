@@ -24,7 +24,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const pageId = searchParams.get('pageId');
-    const conversationId = searchParams.get('conversationId'); // Optional filter
+    const conversationId = searchParams.get('conversationId'); // Optional: without it, every conversation on the page the caller may open
     // Stale-tab rollout protection: clients deployed before this PR never send this param, so
     // they never see 'streaming' placeholder rows — only updated clients that know how to
     // dedup them against a live stream bubble opt in. See Server Stream Durability epic PR 2.
@@ -56,6 +56,7 @@ export async function GET(request: Request) {
     // `chat_messages` was DROPPED by migration 0253 — there is no dual write
     // and no revert path.
     const dbMessages = await messageRepository.getMessagesForPage(
+      actor,
       pageId,
       conversationId || undefined,
       includeStreaming

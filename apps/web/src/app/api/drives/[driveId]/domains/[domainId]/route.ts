@@ -5,6 +5,7 @@ import {
   isAuthError,
   checkMCPDriveScope,
   isPrincipalDriveOwnerOrAdmin,
+  canPrincipalViewPage,
 } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -97,9 +98,11 @@ export async function PATCH(
     // Same gate as the drive-wide 404 page (packages/lib/src/services/drive-service.ts):
     // must exist, belong to this drive, be non-trashed, and be a CANVAS page —
     // the override is rendered through the canvas publish pipeline like the
-    // drive-wide default it's overriding.
+    // drive-wide default it's overriding. The person choosing it must be able to open it.
+    const mayChoose = async (pageId: string) =>
+      (await isValidDriveNotFoundPage(driveId, pageId)) && (await canPrincipalViewPage(auth, pageId));
     if (typeof body.data.publishLandingPageId === 'string') {
-      if (!(await isValidDriveNotFoundPage(driveId, body.data.publishLandingPageId))) {
+      if (!(await mayChoose(body.data.publishLandingPageId))) {
         return NextResponse.json(
           { error: 'Landing page must be a non-trashed Canvas page in this drive' },
           { status: 400 },
@@ -107,7 +110,7 @@ export async function PATCH(
       }
     }
     if (typeof body.data.publishNotFoundPageId === 'string') {
-      if (!(await isValidDriveNotFoundPage(driveId, body.data.publishNotFoundPageId))) {
+      if (!(await mayChoose(body.data.publishNotFoundPageId))) {
         return NextResponse.json(
           { error: '404 page must be a non-trashed Canvas page in this drive' },
           { status: 400 },
@@ -146,17 +149,16 @@ export async function PATCH(
           .returning();
       });
 
-      // Re-render every published page so the canonical/og:url baked into each
-      // artifact points at the NEW primary host. Each re-publish also regenerates
-      // the drive's sitemap/robots, so only refresh those separately when nothing
-      // was re-rendered (a drive with no published pages still needs its crawl
+      // Point the canonical/og:url baked into every published page at the NEW
+      // primary host. That also regenerates the drive's sitemap/robots, so only
+      // refresh those separately when no page was updated (a drive with no published pages still needs its crawl
       // files pointed at the new primary). Awaited so the published site is
       // consistent before we report success. Best-effort by contract (these log
       // and swallow failures); the try/catch is a final guard so a storage hiccup
       // never fails the primary change itself — the DB update has already
       // committed and the next publish re-bakes anything that lagged.
       try {
-        const refreshed = await republishDriveCanonical(driveId, actorFromAuth(auth));
+        const refreshed = await republishDriveCanonical(driveId);
         if (refreshed === 0) {
           await regeneratePublishedSiteFiles(driveId);
         }
@@ -195,7 +197,10 @@ export async function PATCH(
       // than failing the request — the DB update already committed either
       // way, and the next unrelated publish/backfill re-resolves it.
       try {
-        await mirrorDriveToCustomHost(driveId, target.hostname, renderDomainNotFoundOverride);
+        // Choosing the domain's 404 page publishes it, as the person who chose it.
+        const chosen = body.data.publishNotFoundPageId;
+        const publication = chosen ? { pageId: chosen, actor: actorFromAuth(auth) } : undefined;
+        await mirrorDriveToCustomHost(driveId, target.hostname, (params) => renderDomainNotFoundOverride(params, publication));
       } catch (err) {
         loggers.api.warn('Failed to re-mirror host after landing/404 override change', {
           driveId,

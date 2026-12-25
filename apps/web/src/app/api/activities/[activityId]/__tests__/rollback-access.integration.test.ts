@@ -278,10 +278,10 @@ describe('/api/activities/[activityId]/rollback-to-point — access', () => {
 });
 
 describe('GET /api/activities/[activityId] — rollback preview', () => {
-  it('given a viewer who cannot roll back, should carry the unknown-activity preview', async () => {
+  it('given a viewer who cannot roll back, should say so and carry nothing else', async () => {
     const id = await change();
     const response = await read(await activityDetail(new Request('http://localhost/api/activities/x?context=page', { headers: { cookie: viewer.cookie } }), params(id)));
     expect(response.status).toBe(200);
-    expect(response.body.preview).toEqual(NOT_FOUND_PREVIEW);
+    expect(response.body.preview).toEqual({ ...NOT_FOUND_PREVIEW, reason: 'You cannot undo this change' });
   });
 });
