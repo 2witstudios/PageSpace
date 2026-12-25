@@ -268,7 +268,8 @@ export async function rollbackRoleChange(
     case 'update-role': {
       await deps.db.update(driveRoles).set(plan.set).where(eq(driveRoles.id, plan.roleId));
       deps.logger.info('[RollbackService] Restored previous role values', { driveId: activity.driveId, roleId: plan.roleId, restoredFields: Object.keys(plan.set) });
-      return plan.set;
+      // Not the time of writing: a redo compares these with the role as it is
+      return Object.fromEntries(Object.entries(plan.set).filter(([field]) => field !== 'updatedAt'));
     }
   }
 }

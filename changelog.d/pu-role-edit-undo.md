@@ -1,0 +1,1 @@
+- **Undoing a change to a role restores its page permissions.** Edits and deletions of a role from before this update can't be undone; set the role up in the drive settings instead.

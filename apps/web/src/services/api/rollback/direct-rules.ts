@@ -10,15 +10,16 @@ import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
 import { isValidDriveHomePage } from '@pagespace/lib/services/drive-service';
+import { validateRolePermissions } from '@pagespace/lib/services/drive-role-service';
 import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import { agentModelSaveRefusal } from '@/lib/ai/core/org-model-policy';
 import type { ActivityOperation } from '@pagespace/lib/monitoring/activity-logger';
 import { isLivePlaceInDrive, PLACEMENT_REFUSED } from '../page-placement';
 import type { RollbackDeps } from './deps';
 import { findOwnerChangeRefusal } from './drive-owner';
-import { planMemberRedo, planPermissionRedo } from './redo-plans';
+import { planMemberRedo, planPermissionRedo, planRoleRedo } from './redo-plans';
 import { rollbackWrites } from './rollback-access';
-import { planMemberRollback, planPermissionRollback } from './rollback-plans';
+import { planMemberRollback, planPermissionRollback, planRoleRollback } from './rollback-plans';
 import { buildActionTargetValues, getEffectiveOperation, isRollingBackRollback } from './target-values';
 import type { ActivityLogForRollback } from './types';
 
@@ -32,6 +33,8 @@ export const HOME_PAGE_GONE_MESSAGE = 'The former home page is in the trash or n
 export const OWNER_MEMBERSHIP_MESSAGE = "The drive owner's membership cannot be changed.";
 export const OWNER_ROLE_MESSAGE = 'The owner role cannot be given back by undoing a change. Transfer the drive instead.';
 export const OWN_PERMISSIONS_MESSAGE = 'Cannot modify your own permissions';
+
+export const ROLE_NOT_RECORDED_MESSAGE = 'This role change was recorded without the details needed to undo it. Set the role up in the drive settings instead.';
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
 
@@ -131,6 +134,18 @@ async function blockedPermissionWrite(deps: RollbackDeps, actorId: string, activ
   return drive ? homeDriveActionError(drive, 'share') : null;
 }
 
+/** Older entries only say whether a role had any access to a page: writing that back would leave the role without it. */
+function blockedRoleWrite(deps: RollbackDeps, activity: ActivityLogForRollback): string | null {
+  const now = deps.clock();
+  const plan = planOf(activity, () => planRoleRollback(activity, now), (target, operation) => planRoleRedo(activity, target, operation, now));
+  if (!plan) return ROLE_NOT_RECORDED_MESSAGE;
+  if (plan.op === 'reorder' || plan.op === 'delete-role') return null;
+  if (plan.op === 'insert-role') return validateRolePermissions(plan.values.permissions) ? null : ROLE_NOT_RECORDED_MESSAGE;
+  if (!('permissions' in plan.set)) return null;
+  const recorded = isRollingBackRollback(activity) ? [plan.set.permissions] : [plan.set.permissions, activity.newValues?.permissions];
+  return recorded.every(validateRolePermissions) ? null : ROLE_NOT_RECORDED_MESSAGE;
+}
+
 /** Why this rollback may not be written, or null when nothing stands in its way. */
 export async function findBlockedWrite(deps: RollbackDeps, actor: AccessActor, activity: ActivityLogForRollback, options: BlockedWriteOptions = {}): Promise<string | null> {
   switch (activity.resourceType) {
@@ -143,6 +158,8 @@ export async function findBlockedWrite(deps: RollbackDeps, actor: AccessActor, a
       return blockedMemberWrite(deps, activity);
     case 'permission':
       return blockedPermissionWrite(deps, actor.userId, activity);
+    case 'role':
+      return blockedRoleWrite(deps, activity);
     default:
       return null;
   }

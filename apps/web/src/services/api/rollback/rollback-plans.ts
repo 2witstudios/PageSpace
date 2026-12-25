@@ -266,6 +266,8 @@ export function planMemberRollback(activity: ActivityLogForRollback, now: Date):
 
 // ─── Role ──────────────────────────────────────────────────────────────────
 
+type RolePermissions = Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }>;
+
 export interface RoleInsertValues {
   id: string;
   driveId: string;
@@ -273,7 +275,8 @@ export interface RoleInsertValues {
   description: string | null;
   color: string | null;
   isDefault: boolean;
-  permissions: Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }>;
+  permissions: RolePermissions;
+  driveWidePermissions: RolePermissions[string] | null;
   position: number;
   updatedAt: Date;
 }
@@ -324,13 +327,16 @@ export function planRoleRollback(activity: ActivityLogForRollback, now: Date): R
         color: previousValues.color as string | null,
         isDefault: (previousValues.isDefault as boolean) ?? false,
         permissions: (previousValues.permissions as RoleInsertValues['permissions']) || {},
+        driveWidePermissions: (previousValues.driveWidePermissions as RoleInsertValues['driveWidePermissions']) ?? null,
         position: (previousValues.position as number) ?? 0,
         updatedAt: now,
       },
     };
   }
 
-  const set = restoreFields(['name', 'description', 'color', 'isDefault', 'permissions', 'position'], previousValues);
+  // Older entries carry the permissions of the time also when the change was about something else
+  const changed = ['permissions', 'driveWidePermissions'].filter((field) => field in (activity.newValues ?? {}));
+  const set = restoreFields(['name', 'description', 'color', 'isDefault', 'position', ...changed], previousValues);
   if (Object.keys(set).length === 0) {
     throw new Error('No role values to restore');
   }
