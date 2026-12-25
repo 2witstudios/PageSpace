@@ -60,7 +60,10 @@ beforeEach(async () => {
   };
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true })));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 afterAll(async () => {
   await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
   await db.delete(drives).where(inArray(drives.ownerId, seeded));
@@ -71,10 +74,13 @@ type Tools = typeof roleManagementTools;
 /** Have the AI use a tool, and wait until that is in the log. */
 async function aiUses<Name extends keyof Tools>(name: Name, input: object): Promise<void> {
   const before = (await logged()).length;
+  await runTool(name, input);
+  await vi.waitFor(async () => expect(await logged()).toHaveLength(before + 1));
+}
+async function runTool<Name extends keyof Tools>(name: Name, input: object): Promise<void> {
   const context = { userId: ownerId, accessActor: credentialActor(ownerId, null), conversationId } as unknown as ToolExecutionContext;
   const execute = roleManagementTools[name].execute as unknown as (input: object, options: object) => Promise<{ success: boolean; error?: string }>;
   expect(await execute({ driveId, ...input }, { toolCallId: createId(), messages: [], experimental_context: context })).toMatchObject({ success: true });
-  await vi.waitFor(async () => expect(await logged()).toHaveLength(before + 1));
 }
 const logged = () => db.select().from(activityLogs).where(eq(activityLogs.userId, ownerId));
 const undoAll = async () => {
@@ -114,6 +120,26 @@ describe('undoing what the AI did to roles', () => {
     expect(await undoAll()).toMatchObject({ status: 200, body: { success: true } });
     expect(await rolesNow()).toEqual(before);
     expect(await inTrash()).toEqual({ drive: false, page: false });
+  });
+
+  it('should put back every permission when the AI made several changes at once, whichever took longer afterwards', async () => {
+    const roleId = await role();
+    const others = [(await factories.createPage(driveId)).id, (await factories.createPage(driveId)).id, (await factories.createPage(driveId)).id];
+    const before = await rolesNow();
+    // Telling the drive about the first change takes the longest
+    vi.stubEnv('INTERNAL_REALTIME_URL', 'http://realtime.test');
+    let delay = 160;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      delay /= 2;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      return Response.json({ success: true });
+    }));
+    await Promise.all(others.map((id) => runTool('set_role_page_permissions', { roleId, pageId: id, ...VIEW })));
+    // Each entry starts from what the one before it left
+    const entries = (await logged()).sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime() || a.chainSeq - b.chainSeq);
+    expect(entries.map(({ previousValues }) => Object.keys((previousValues as { permissions: object }).permissions).length)).toEqual([1, 2, 3]);
+    expect(await undoAll()).toMatchObject({ status: 200, body: { success: true } });
+    expect(await rolesNow()).toEqual(before);
   });
 
   const madeAndGone = async () => {

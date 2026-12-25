@@ -95,6 +95,7 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid driveWidePermissions structure' }, { status: 400 });
     }
 
+    const log = logRoleCreated(userId, await getActorInfo(userId));
     const create = () => createDriveRole(driveId, {
       name: trimmedName,
       description,
@@ -102,10 +103,9 @@ export async function POST(
       isDefault,
       permissions,
       driveWidePermissions: driveWidePermissions ?? null,
-    });
+    }, log);
     // A new default role replaces the one that everyone without a role had on an organization's open drive
-    const created = await (isDefault ? closingLostPages(driveId, create) : create());
-    const { role: newRole } = created;
+    const { role: newRole } = await (isDefault ? closingLostPages(driveId, create) : create());
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -114,10 +114,6 @@ export async function POST(
     } catch (broadcastError) {
       console.error('Failed to broadcast role create event for drive', driveId, broadcastError);
     }
-
-    // Log activity for audit trail
-    const actorInfo = await getActorInfo(userId);
-    logRoleCreated(userId, created, actorInfo);
 
     auditRequest(request, { eventType: 'authz.role.assigned', userId, resourceType: 'drive', resourceId: driveId, details: { roleName: newRole.name, operation: 'create' } });
 

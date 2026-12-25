@@ -133,7 +133,8 @@ export async function PATCH(
       ...(permissionsPatch !== undefined && { permissionsPatch }),
       ...(driveWidePermissions !== undefined && { driveWidePermissions }),
     };
-    const update = () => updateDriveRole(driveId, roleId, input);
+    const log = logRoleUpdated(userId, input, await getActorInfo(userId));
+    const update = () => updateDriveRole(driveId, roleId, input, log);
     const updated = await (accessMayChange ? closingLostPages(driveId, update) : update());
     const updatedRole = updated.role;
 
@@ -144,10 +145,6 @@ export async function PATCH(
     } catch (broadcastError) {
       console.error('Failed to broadcast role update event for drive', driveId, broadcastError);
     }
-
-    // Log activity for audit trail
-    const actorInfo = await getActorInfo(userId);
-    logRoleUpdated(userId, input, updated, actorInfo);
 
     auditRequest(request, { eventType: 'authz.role.assigned', userId, resourceType: 'drive', resourceId: driveId, details: { roleId, operation: 'update' } });
 
@@ -201,7 +198,8 @@ export async function DELETE(
     }
 
     const confirmed = new URL(request.url).searchParams.get('confirmed') === 'true';
-    const deletedRole = await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId, { confirmed }));
+    const log = logRoleDeleted(userId, await getActorInfo(userId));
+    await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId, { confirmed, log }));
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -210,10 +208,6 @@ export async function DELETE(
     } catch (broadcastError) {
       console.error('Failed to broadcast role delete event for drive', driveId, broadcastError);
     }
-
-    // Log activity for audit trail
-    const actorInfo = await getActorInfo(userId);
-    logRoleDeleted(userId, deletedRole, actorInfo);
 
     auditRequest(request, { eventType: 'authz.role.removed', userId, resourceType: 'drive', resourceId: driveId, details: { roleId } });
 

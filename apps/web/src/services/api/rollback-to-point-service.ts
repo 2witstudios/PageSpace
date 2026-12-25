@@ -141,7 +141,7 @@ export async function previewRollbackToPoint(
       .select()
       .from(activityLogs)
       .where(and(...conditions))
-      .orderBy(desc(activityLogs.timestamp));
+      .orderBy(desc(activityLogs.timestamp), desc(activityLogs.chainSeq));
 
     // Signing in or out leaves nothing to undo. Every other row stays: one that is refused stops the whole rollback.
     const activities = await withoutShortLivedRoles(logged.filter((activity) => !isSignInOperation(activity.operation)));

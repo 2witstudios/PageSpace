@@ -29,7 +29,7 @@ vi.mock('@/services/api/close-role-access', () => ({
 }));
 
 // What is logged is covered by app/api/drives/[driveId]/__tests__/role-edit-undo.integration.test.ts
-vi.mock('../log-role-change', () => ({ logRoleUpdated: vi.fn() }));
+vi.mock('../log-role-change', () => ({ logRoleUpdated: vi.fn(() => 'log') }));
 vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({ getActorInfo: vi.fn(async () => ({})) }));
 
 vi.mock('@pagespace/lib/services/drive-role-service', () => ({
@@ -73,7 +73,7 @@ describe('rolePermissionService', () => {
         permissionsPatch: {
           'page-1': { canView: true, canEdit: true, canShare: false },
         },
-      });
+      }, 'log');
       // Must NOT compute a full-map replace from the earlier `getRoleById` read —
       // that's the read-modify-write race this call site used to have (#1425).
       const call = mockUpdateDriveRole.mock.calls[0][2];
@@ -123,7 +123,7 @@ describe('rolePermissionService', () => {
       expect(result).toEqual({ success: true });
       expect(mockUpdateDriveRole).toHaveBeenCalledWith('drive-1', 'role-1', {
         permissionsPatch: { 'page-existing': null },
-      });
+      }, 'log');
       const call = mockUpdateDriveRole.mock.calls[0][2];
       expect(call.permissions).toBeUndefined();
     });

@@ -201,8 +201,8 @@ type RolePermResult = { success: true } | { success: false; error: string; statu
 // ============================================================================
 
 async function changeRole(actor: AccessActor, driveId: string, roleId: string, input: UpdateRoleInput): Promise<void> {
-  const result = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, input));
-  logRoleUpdated(actor.userId, input, result, await getActorInfo(actor.userId));
+  const log = logRoleUpdated(actor.userId, input, await getActorInfo(actor.userId));
+  await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, input, log));
 }
 
 export const rolePermissionService = {

@@ -1,15 +1,19 @@
 /**
  * The log entry of a change to one role, the same wherever it is made. Undoing the change writes the recorded values
  * back, so an entry holds what the change set and nothing else.
+ * Each is handed to the write, which logs it in its own transaction: look the actor up before.
  */
-import { logRoleActivity } from '@pagespace/lib/monitoring/activity-logger';
-import type { createDriveRole, DriveRole, updateDriveRole, UpdateRoleInput } from '@pagespace/lib/services/drive-role-service';
+import { logRoleActivityWithTx } from '@pagespace/lib/monitoring/activity-logger';
+import type { createDriveRole, deleteDriveRole, DriveRole, updateDriveRole, UpdateRoleInput } from '@pagespace/lib/services/drive-role-service';
 
-type Actor = Parameters<typeof logRoleActivity>[3];
+type Actor = Parameters<typeof logRoleActivityWithTx>[4];
+type CreatedLog = NonNullable<Parameters<typeof createDriveRole>[2]>;
+type UpdatedLog = NonNullable<Parameters<typeof updateDriveRole>[3]>;
+type DeletedLog = NonNullable<NonNullable<Parameters<typeof deleteDriveRole>[2]>['log']>;
 const fieldsOf = ({ name, description, color, isDefault, position }: DriveRole) => ({ name, description, color, isDefault, position });
 
-export function logRoleCreated(userId: string, { role, replacedDefaultRoleId }: Awaited<ReturnType<typeof createDriveRole>>, actor: Actor): void {
-  logRoleActivity(userId, 'create', {
+export const logRoleCreated = (userId: string, actor: Actor): CreatedLog => (tx, { role, replacedDefaultRoleId }) =>
+  logRoleActivityWithTx(tx, userId, 'create', {
     roleId: role.id,
     roleName: role.name,
     driveId: role.driveId,
@@ -18,21 +22,15 @@ export function logRoleCreated(userId: string, { role, replacedDefaultRoleId }: 
     permissions: role.permissions,
     driveWidePermissions: role.driveWidePermissions ?? null,
   }, actor);
-}
 
-export function logRoleUpdated(
-  userId: string,
-  input: UpdateRoleInput,
-  { role, previousRole, replacedDefaultRoleId }: Awaited<ReturnType<typeof updateDriveRole>>,
-  actor: Actor,
-): void {
+export const logRoleUpdated = (userId: string, input: UpdateRoleInput, actor: Actor): UpdatedLog => (tx, { role, previousRole, replacedDefaultRoleId }) => {
   const pickSet = (from: DriveRole) => ({
     ...(input.name !== undefined && { name: from.name }),
     ...(input.description !== undefined && { description: from.description }),
     ...(input.color !== undefined && { color: from.color }),
     ...(input.isDefault !== undefined && { isDefault: from.isDefault }),
   });
-  logRoleActivity(userId, 'update', {
+  return logRoleActivityWithTx(tx, userId, 'update', {
     roleId: role.id,
     roleName: role.name,
     driveId: role.driveId,
@@ -48,10 +46,10 @@ export function logRoleUpdated(
       previousDriveWidePermissions: previousRole.driveWidePermissions ?? null,
     }),
   }, actor);
-}
+};
 
-export function logRoleDeleted(userId: string, role: DriveRole, actor: Actor): void {
-  logRoleActivity(userId, 'delete', {
+export const logRoleDeleted = (userId: string, actor: Actor): DeletedLog => (tx, role) =>
+  logRoleActivityWithTx(tx, userId, 'delete', {
     roleId: role.id,
     roleName: role.name,
     driveId: role.driveId,
@@ -59,4 +57,3 @@ export function logRoleDeleted(userId: string, role: DriveRole, actor: Actor): v
     previousPermissions: role.permissions,
     previousDriveWidePermissions: role.driveWidePermissions ?? null,
   }, actor);
-}

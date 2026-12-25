@@ -53,10 +53,8 @@ async function requireDriveAdmin(
   return { ok: true, access: { ...access, drive: access.drive } };
 }
 
-type LoggingActor = Awaited<ReturnType<typeof getAiContextWithActor>>;
-
-/** The write has been made: tell the drive, and log it. */
-async function afterRoleChange(context: ToolExecutionContext, driveId: string, log: (actor: LoggingActor) => void): Promise<void> {
+/** The write has been made: tell the drive. */
+async function announceRoleChange(driveId: string): Promise<void> {
   // Broadcast is best-effort: the mutation has already committed, so a socket
   // failure must not surface as a tool error (mirrors the role API routes).
   try {
@@ -65,14 +63,14 @@ async function afterRoleChange(context: ToolExecutionContext, driveId: string, l
   } catch (broadcastError) {
     console.error('Failed to broadcast role change event for drive', driveId, broadcastError);
   }
-  log(await getAiContextWithActor(context));
 }
 
 /** Update a role, and close what its holders can no longer view. */
 async function changeRole(context: ToolExecutionContext, driveId: string, roleId: string, input: UpdateRoleInput): Promise<DriveRole> {
-  const result = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, input));
-  await afterRoleChange(context, driveId, (actor) => logRoleUpdated(context.userId, input, result, actor));
-  return result.role;
+  const log = logRoleUpdated(context.userId, input, await getAiContextWithActor(context));
+  const { role } = await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, input, log));
+  await announceRoleChange(driveId);
+  return role;
 }
 
 export const roleManagementTools = {
@@ -187,16 +185,15 @@ export const roleManagementTools = {
       if (!gate.ok) return gate.error;
 
       try {
-        const created = await createDriveRole(driveId, {
+        const log = logRoleCreated(userId, await getAiContextWithActor(context as ToolExecutionContext));
+        const { role } = await createDriveRole(driveId, {
           name,
           description: description ?? null,
           color: color ?? null,
           permissions: {},
           driveWidePermissions: driveWidePermissions ?? null,
-        });
-
-        const { role } = created;
-        await afterRoleChange(context as ToolExecutionContext, driveId, (actor) => logRoleCreated(userId, created, actor));
+        }, log);
+        await announceRoleChange(driveId);
 
         return {
           success: true,
@@ -281,8 +278,9 @@ export const roleManagementTools = {
       if (!gate.ok) return gate.error;
 
       try {
-        const role = await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId));
-        await afterRoleChange(context as ToolExecutionContext, driveId, (actor) => logRoleDeleted(userId, role, actor));
+        const log = logRoleDeleted(userId, await getAiContextWithActor(context as ToolExecutionContext));
+        const role = await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId, { log }));
+        await announceRoleChange(driveId);
 
         return {
           success: true,

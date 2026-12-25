@@ -294,7 +294,7 @@ export async function previewAiUndo(
           gte(activityLogs.timestamp, activityStartTime)
         )
       )
-      .orderBy(desc(activityLogs.timestamp)));
+      .orderBy(desc(activityLogs.timestamp), desc(activityLogs.chainSeq)));
 
     loggers.api.debug('[AiUndo:Preview] Found AI activities', {
       activitiesCount: activities.length,

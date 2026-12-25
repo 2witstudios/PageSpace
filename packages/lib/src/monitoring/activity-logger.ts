@@ -1002,11 +1002,8 @@ export function logMemberActivity(
 
 type RoleFields = Partial<{ name: string; description: string | null; color: string | null; isDefault: boolean; position: number }>;
 
-/**
- * Convenience wrapper for drive role operations.
- * Fire-and-forget - call without await.
- */
-export function logRoleActivity(
+/** The entry of a change to a drive role. */
+function roleActivity(
   userId: string,
   operation: 'create' | 'update' | 'delete' | 'role_reorder',
   data: {
@@ -1037,7 +1034,7 @@ export function logRoleActivity(
     aiConversationId?: string;
     metadata?: Record<string, unknown>;
   }
-): void {
+): ActivityLogInput {
   // Build previousValues and newValues based on operation type
   let previousValues: Record<string, unknown> | undefined;
   let newValues: Record<string, unknown> | undefined;
@@ -1063,7 +1060,7 @@ export function logRoleActivity(
     ...(data.replacedDefaultRoleId && { replacedDefaultRoleId: data.replacedDefaultRoleId }),
   };
 
-  logActivity({
+  return {
     userId,
     actorEmail: options?.actorEmail ?? 'unknown@system',
     actorDisplayName: options?.actorDisplayName,
@@ -1079,9 +1076,22 @@ export function logRoleActivity(
     aiModel: options?.aiModel,
     aiConversationId: options?.aiConversationId,
     metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
-  }).catch(() => {
+  };
+}
+
+/**
+ * Convenience wrapper for drive role operations.
+ * Fire-and-forget - call without await.
+ */
+export function logRoleActivity(...change: Parameters<typeof roleActivity>): void {
+  logActivity(roleActivity(...change)).catch(() => {
     // Silent fail - already logged in logActivity
   });
+}
+
+/** The same in the transaction of the change, so that entries are in the order of the changes. Fire the trigger once it has committed. */
+export function logRoleActivityWithTx(tx: typeof db, ...change: Parameters<typeof roleActivity>): Promise<DeferredWorkflowTrigger | undefined> {
+  return logActivityWithTx(roleActivity(...change), tx);
 }
 
 /**

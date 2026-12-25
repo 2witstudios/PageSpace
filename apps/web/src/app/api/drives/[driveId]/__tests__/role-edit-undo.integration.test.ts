@@ -17,6 +17,7 @@ import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { ORG_LAPSED_CODE, ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { getUserAccessLevel, getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
+import { createDriveRole, deleteDriveRole, updateDriveRole } from '@pagespace/lib/services/drive-role-service';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { defaultRollbackDeps } from '@/services/api/rollback/deps';
 import { redoRoleChange } from '@/services/api/rollback/redo-executors';
@@ -384,6 +385,23 @@ describe("the default role of an organization's open drive", () => {
     expect(await warnings(entry)).toEqual([holders, 'The default role is now “Readers”. It will no longer be the default.']);
   });
 
+  it.each<[string, (roleId: string) => Promise<Response>]>([
+    ["is below the organization's minimum", async (roleId) => {
+      await db.update(organizations).set({ policies: { openDriveRoleFloor: 'edit' } }).where(eq(organizations.id, orgId));
+      return changeRole(request('PATCH', { driveWidePermissions: VIEW }), onRole(roleId));
+    }],
+    ['gives more after the subscription has ended', async (roleId) => {
+      await endSubscription();
+      return changeRole(request('PATCH', { permissionsPatch: { [pageId]: { ...EDIT, canShare: true } } }), onRole(roleId));
+    }],
+  ])('should log nothing for a change that is refused because it %s', async (_why, change) => {
+    const roleId = await role({ isDefault: true, driveWidePermissions: EDIT });
+    const before = await roleNow(roleId);
+    expect((await change(roleId)).ok).toBe(false);
+    expect(await roleNow(roleId)).toEqual(before);
+    expect(await db.select({ id: activityLogs.id }).from(activityLogs).where(eq(activityLogs.resourceId, roleId))).toEqual([]);
+  });
+
   it('should be the former one again after an undo when the subscription has ended and that one gives less', async () => {
     const narrow = await role({ isDefault: true, driveWidePermissions: VIEW });
     const wide = await role({ driveWidePermissions: EDIT });
@@ -510,4 +528,18 @@ it.each([['with', VIEW], ['without', null]])('should keep such a page closed whe
   await save({ [shown]: VIEW });
   expect((await roleNow(roleId)).permissions).toEqual({ [hidden]: false, [shown]: VIEW });
   expect(await viewable()).toEqual([shown]);
+});
+
+describe('a change whose entry cannot be written', () => {
+  const failing = async () => { throw new Error('The log is full'); };
+
+  it('should not be made', async () => {
+    const roleId = await role();
+    const before = await roleNow(roleId);
+    await expect(updateDriveRole(driveId, roleId, { name: 'Other' }, failing)).rejects.toThrow('The log is full');
+    await expect(deleteDriveRole(driveId, roleId, { log: failing })).rejects.toThrow('The log is full');
+    await expect(createDriveRole(driveId, { name: 'New', permissions: {} }, failing)).rejects.toThrow('The log is full');
+    expect(await roleNow(roleId)).toEqual(before);
+    expect(await db.select({ id: driveRoles.id }).from(driveRoles).where(eq(driveRoles.driveId, driveId))).toEqual([{ id: roleId }]);
+  });
 });
