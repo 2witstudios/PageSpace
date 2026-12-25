@@ -1,4 +1,4 @@
-import { ASSISTANT_DEFAULT_UNAVAILABLE, type AssistantDefaultRecoveryMetadata } from '@pagespace/lib/drive-envs/env-contract';
+import { type ASSISTANT_DEFAULT_UNAVAILABLE, type ReachableEnvironment, type UnavailableEnvironmentDetails } from '@pagespace/lib/drive-envs/env-contract';
 /**
  * Agent code-execution tools: `list_environments`, `bash`, `writeFile`,
  * `readFile`, `editFile`.
@@ -49,7 +49,9 @@ import {
   readSandboxFile,
   editSandboxFile,
   MAX_WRITE_BYTES,
+  type ImageDelivery,
   type SandboxActorContext,
+  type SandboxToolDenialReason,
   type SandboxRunDeps,
 } from '@pagespace/lib/services/sandbox/tool-runners';
 import { MAX_COMMAND_BYTES } from '@pagespace/lib/services/sandbox/command-policy';
@@ -60,7 +62,9 @@ import {
 } from '@pagespace/lib/services/sandbox/environment-directory';
 import { DEFAULT_READ_LINES } from '@pagespace/lib/services/sandbox/execution-policy';
 import type { SandboxToolGateResult } from '@pagespace/lib/services/sandbox/tool-gate';
+import { MAX_MODEL_IMAGE_SIDE } from '@pagespace/lib/services/sandbox/file-content';
 import type { ToolExecutionContext } from '../core/types';
+import { toModelOutputForSandboxFile } from '../core/sandbox-file-output';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { RELAY_ADMISSION_MESSAGES, RELAY_MAX_DECLARED_ACCOUNTS } from '@pagespace/lib/agent-accounts/script-relay/decide-relay-admission';
 import { RELAY_ACCOUNTS_URL_ENV } from '@pagespace/lib/agent-accounts/script-relay/guest-stub';
@@ -69,6 +73,13 @@ import type { ResolveAccountRelay } from '@/lib/agent-accounts/account-relay';
 import { toolActor } from './tool-actor';
 
 export const MAX_PATH_LENGTH = 1024;
+
+/** Whether this run's model can be shown an image. Unknown (a workflow, a voice call) counts as no. */
+function imageDelivery(capabilities: ToolExecutionContext['modelCapabilities']): ImageDelivery {
+  if (!capabilities?.hasVision) return { show: false, why: 'This model cannot see images. Switch to a model that can, or read text from it with an OCR tool in that environment.' };
+  if (!capabilities.hasToolResultMedia) return { show: false, why: "This model's provider cannot receive images in tool results." };
+  return { show: true };
+}
 
 const ENVIRONMENT_ADDRESS =
   "Omit environmentId to use this conversation's current machine. An explicit id must be copied EXACTLY from the output of list_environments, never constructed, guessed or described. ";
@@ -141,7 +152,7 @@ export const editFileInputSchema = z
 /** Resolves the actor context for a turn, or an error to surface to the model. */
 export type ResolveSandboxContext = (
   context: ToolExecutionContext | undefined,
-) => Promise<SandboxActorContext | ({ error: string } & Partial<AssistantDefaultRecoveryMetadata>)>;
+) => Promise<SandboxActorContext | ({ error: string } & UnavailableEnvironmentDetails)>;
 
 /**
  * The call-time authz/quota gate, bound to the resolved actor context. Denies
@@ -175,7 +186,34 @@ export type ResolveEnvironmentTarget = (input: {
   /** Who drives the call; reaching a cloud env is asked of their credential. */
   actor: AccessActor;
   environmentId: string;
-}) => Promise<{ ok: true; target: SandboxEnvironmentTarget; payer: SandboxPayerCoordinates } | { ok: false; error: string; reason?: typeof ASSISTANT_DEFAULT_UNAVAILABLE }>;
+}) => Promise<{ ok: true; target: SandboxEnvironmentTarget; payer: SandboxPayerCoordinates } | EnvironmentRefusal>;
+
+export interface EnvironmentRefusal {
+  ok: false;
+  error: string;
+  reason?: typeof ASSISTANT_DEFAULT_UNAVAILABLE;
+  /** The conversation's own computer is in reach but cannot take a call now (offline, paused). */
+  unavailable?: { reason: SandboxToolDenialReason; environment: { id: string; label: string } };
+  /** Where the conversation could move, when it is its OWN environment that is unavailable. */
+  reachableEnvironments?: readonly ReachableEnvironment[];
+}
+
+/** The reason stays `local_server_denied`; its general words blame a setting, and a pause is not one. */
+export const PAUSED_COMPUTER_MESSAGE =
+  "This computer is paused, so nothing runs on it. Retrying will not help: its owner has to resume it on the environment's settings page.";
+
+/** What a tool returns for a refused environment: one shape for every tool that asks the resolver. */
+export function environmentRefusal(
+  { error, reason, unavailable, reachableEnvironments }: EnvironmentRefusal,
+  conversationId: string,
+): { error: string } & UnavailableEnvironmentDetails {
+  return {
+    error,
+    ...unavailable,
+    ...(reason && { reason, recovery: { kind: 'conversation', conversationId } }),
+    ...(reachableEnvironments && { reachableEnvironments }),
+  };
+}
 
 /**
  * WHO PAYS for this call, resolved from the TARGET rather than from the
@@ -310,7 +348,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     options: unknown,
   ): Promise<
     | { ok: true; ctx: SandboxActorContext; actor: AccessActor }
-    | { ok: false; error: { success: false; error: string; retryAfter?: number } & Partial<AssistantDefaultRecoveryMetadata> }
+    | { ok: false; error: { success: false; error: string; retryAfter?: number } & UnavailableEnvironmentDetails }
   > => {
     const rawContext = readContext(options);
     const ctx = await resolveContext(rawContext);
@@ -326,7 +364,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     options: unknown,
   ): Promise<
     | { ok: true; ctx: SandboxActorContext; actor: AccessActor }
-    | { ok: false; error: { success: false; error: string; retryAfter?: number } & Partial<AssistantDefaultRecoveryMetadata> }
+    | { ok: false; error: { success: false; error: string; retryAfter?: number } & UnavailableEnvironmentDetails }
   > => {
     const actor = await resolveActor(options);
     if (!actor.ok) return actor;
@@ -340,7 +378,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     options: unknown,
   ): Promise<
     | { ok: true; ctx: SandboxActorContext; actor: AccessActor }
-    | { ok: false; error: { success: false; error: string; retryAfter?: number } & Partial<AssistantDefaultRecoveryMetadata> }
+    | { ok: false; error: { success: false; error: string; retryAfter?: number } & UnavailableEnvironmentDetails }
   > => {
     const actor = await resolveActor(options);
     if (!actor.ok) return actor;
@@ -351,13 +389,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
     });
     if (!resolved.ok) return {
       ok: false,
-      error: {
-        success: false, error: resolved.error,
-        ...(resolved.reason && {
-          reason: resolved.reason,
-          recovery: { kind: 'conversation', conversationId: actor.ctx.conversationId },
-        }),
-      },
+      error: { success: false, ...environmentRefusal(resolved, actor.ctx.conversationId) },
     };
     // The gate runs on the TARGET's payer coordinates, not the conversation's.
     // A free-tier person's dashboard conversation acting in a Pro drive's
@@ -465,14 +497,17 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
         ENVIRONMENT_ADDRESS +
         `Read a file from the named environment. A relative path resolves from that environment's root and cannot escape it. ` +
         `Returns at most ${DEFAULT_READ_LINES} lines per call (override with limit); when a file is longer the result reports totalLines and a notice naming the offset that returns the next page, so page through rather than assuming the file ended. ` +
+        `An image file (PNG, JPEG, GIF or WebP, up to ${MAX_MODEL_IMAGE_SIDE} px per side) is shown to you as an image if you can see images; any other binary file is refused with what it is and what to do instead. ` +
         `Very long individual lines are shown clipped and marked, so do not build an editFile anchor from a clipped line. ` +
         `Note editFile matches against the whole file, including lines outside the window you read.`,
       inputSchema: readFileInputSchema,
       execute: async ({ environmentId, path, offset, limit }, options) => {
         const opened = await openAt(environmentId, options);
         if (!opened.ok) return opened.error;
-        return named(opened.ctx, await readSandboxFile({ path, offset, limit, ctx: opened.ctx, deps: runDeps(opened.actor) }));
+        const images = imageDelivery(readContext(options)?.modelCapabilities);
+        return named(opened.ctx, await readSandboxFile({ path, offset, limit, images, ctx: opened.ctx, deps: runDeps(opened.actor) }));
       },
+      toModelOutput: ({ output }) => toModelOutputForSandboxFile(output),
     }),
 
     editFile: tool({

@@ -1,5 +1,8 @@
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { resolveDeepLink } from '../deep-links';
+import { appIDs, claims as opensApp } from './aasa';
 
 describe('resolveDeepLink', () => {
   it('routes a claimed invite link to the in-app invite route', () => {
@@ -135,5 +138,183 @@ describe('resolveDeepLink', () => {
     it('still refuses a lookalike host', () => {
       expect(resolveDeepLink('https://pagespace.ai.evil.example/auth/magic-link/ps_magic_abc')).toBeNull();
     });
+  });
+});
+
+describe('links to the app\'s own screens', () => {
+  it.each([
+    ['home', '/d', '/d'],
+    ['a page in a drive', '/d/d1/files/p1', '/d/d1/files/p1'],
+    ['a page by its id', '/p/p1', '/p/p1'],
+    ['a direct message', '/dm/c1', '/dm/c1'],
+    ['a conversation', '/c/c1', '/c/c1'],
+    ['notifications', '/notifications', '/notifications'],
+    ['query and hash kept', '/account/connections?tab=pending#x', '/account/connections?tab=pending#x'],
+    ['an old page address', '/dashboard/d1/p1', '/d/d1/files/p1'],
+    ['a page linked in an earlier email', '/dashboard/d1/p1?x=1', '/d/d1/files/p1?x=1'],
+    ['a drive linked in an earlier email', '/dashboard/d1', '/d/d1'],
+    ['a message linked in an earlier email', '/dashboard/dms/c1', '/dm/c1'],
+    ['a message linked in an older email', '/dashboard/messages/c1', '/dm/c1'],
+    ['a connection request in an earlier email', '/dashboard/connections?tab=pending', '/account/connections?tab=pending'],
+    ['an old settings address', '/settings/ai', '/account/ai'],
+    ['an old imago address', '/imago/d1/files/p1', '/d/d1/files/p1'],
+  ])('opens %s', (_label, link, screen) => {
+    expect(resolveDeepLink(`https://pagespace.ai${link}`)).toEqual({ kind: 'screen', path: screen });
+  });
+
+  it('routes a share link, which answers signed-out visitors', () => {
+    expect(resolveDeepLink('https://pagespace.ai/s/tok')).toEqual({ kind: 'route', path: '/s/tok' });
+  });
+
+  it.each(['/', '/blog/post', '/dashboardx', '/s/a/b', '/s/%', '/oauth/consent', '/dashboard/d1/f1/view', '/d//evil.example'])(
+    'leaves %s to the browser',
+    (link) => {
+      expect(resolveDeepLink(`https://pagespace.ai${link}`)).toMatchObject({ kind: 'external' });
+    },
+  );
+});
+
+describe('the apple-app-site-association file', () => {
+  it('names the iOS app', () => {
+    expect(appIDs).toEqual(['M96WTV3CKX.ai.pagespace.ios']);
+  });
+
+  it.each([
+    '/invite/t', '/auth/magic-link/t', '/s/t', '/d', '/d/d1', '/d/d1/files/p1', '/dashboard/d1/p1', '/settings/ai', '/imago',
+    '/account/connections?tab=pending',
+    '/notifications', '/dm/c1', '/c/c1', '/p/p1', '/orgs/o1/settings',
+  ])('claims %s, and the resolver opens it in the app', (link) => {
+    expect(opensApp(link)).toBe(true);
+    expect(resolveDeepLink(`https://pagespace.ai${link}`)?.kind).toMatch(/^(route|screen)$/);
+  });
+
+  it.each([
+    '/', '/pricing', '/blog/x', '/docs', '/terms', '/api/auth/google/callback', '/auth/signin', '/oauth/consent', '/activate',
+    // Flows that started in Safari have to finish there.
+    '/d?auth=success', '/d/d1?invited=1&auth=success', '/account/integrations?connected=true', '/account/integrations?error=x',
+    '/account/billing', '/account/plan?checkout=pending', '/account/usage?credits=pending', '/orgs/o1/settings/billing',
+    '/orgs/o1/settings?redirect_status=succeeded', '/dashboard/d1/f1/view',
+    '/account/agent-accounts?agentAccount=connected', '/d/d1/files/p1?agentAccount=cancelled',
+    '/settings/billing', '/settings/plan', '/settings/integrations/google-calendar?connected=true', '/imago/account/billing',
+    '/dashboard?reauthenticate=1', '/account/account#step_up_token=x', '/admin/support',
+    // Approving a device or a computer.
+    '/activate?user_code=x', '/claim?user_code=x', '/account/local-envs/connect/x', '/settings/local-envs/connect/x', '/imago/account/local-envs/connect/x',
+    // Desktop and CLI sign-in.
+    '/auth/desktop-exchange', '/auth/passkey-external', '/auth/agent', '/api/auth/desktop/exchange', '/api/oauth/authorize',
+  ])('leaves %s to the browser', (link) => {
+    expect(opensApp(link)).toBe(false);
+  });
+
+  /** Every address an app serves, a parameter written as `x`. */
+  const routesIn = (dir: string, file: string): string[] =>
+    readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .filter((entry) => path.basename(entry) === file)
+      .map((entry) => {
+        const segments = path.dirname(entry).split(path.sep).filter((segment) => segment !== '.' && !segment.startsWith('('));
+        return `/${segments.map((segment) => (segment.startsWith('[') ? 'x' : segment)).join('/')}`;
+      });
+  const web = path.resolve(__dirname, '../../../app');
+  const marketing = path.resolve(__dirname, '../../../../../marketing/src/app');
+
+  it('claims exactly these pages: add a new page here only if a link to it should open the app', () => {
+    const pages = [...routesIn(web, 'page.tsx'), ...routesIn(marketing, 'page.tsx')];
+    expect(pages.length).toBeGreaterThan(100);
+    const claimed = [...new Set(pages.filter((link) => opensApp(link)))].sort();
+    expect(claimed.filter((link) => resolveDeepLink(`https://pagespace.ai${link}`)?.kind === 'external')).toEqual([]);
+    expect(claimed).toEqual([
+      '/account',
+      '/account/account',
+      '/account/activity',
+      '/account/agent-accounts',
+      '/account/agents',
+      '/account/ai',
+      '/account/backups',
+      '/account/backups/x/snapshot',
+      '/account/calendar',
+      '/account/claimed-agents',
+      '/account/commands',
+      '/account/connections',
+      '/account/display',
+      '/account/drives',
+      '/account/hotkeys',
+      '/account/legal',
+      '/account/legal/oss-licenses',
+      '/account/local-envs',
+      '/account/local-mcp',
+      '/account/mcp',
+      '/account/messages',
+      '/account/notifications',
+      '/account/organizations',
+      '/account/overview',
+      '/account/personalization',
+      '/account/privacy',
+      '/account/profile',
+      '/account/storage',
+      '/account/tasks',
+      '/account/trash',
+      '/account/usage',
+      '/account/wallets',
+      '/auth/magic-link/x',
+      '/c/x',
+      '/d',
+      '/d/x',
+      '/d/x/activity',
+      '/d/x/activity/view',
+      '/d/x/agents',
+      '/d/x/calendar',
+      '/d/x/calendar/view',
+      '/d/x/files',
+      '/d/x/files/browse/x',
+      '/d/x/files/x',
+      '/d/x/members',
+      '/d/x/members/all',
+      '/d/x/members/invite',
+      '/d/x/members/x',
+      '/d/x/messages',
+      '/d/x/messages/x',
+      '/d/x/settings',
+      '/d/x/settings/backups',
+      '/d/x/settings/commands',
+      '/d/x/settings/context',
+      '/d/x/settings/danger',
+      '/d/x/settings/domains',
+      '/d/x/settings/environments',
+      '/d/x/settings/general',
+      '/d/x/settings/integrations',
+      '/d/x/settings/overview',
+      '/d/x/settings/roles',
+      '/d/x/settings/wallet',
+      '/d/x/tasks',
+      '/d/x/tasks/view',
+      '/d/x/tasks/view/x',
+      '/d/x/tasks/x',
+      '/d/x/trash',
+      '/d/x/trash/view',
+      '/d/x/workflows',
+      '/d/x/workflows/view',
+      '/dm',
+      '/dm/new',
+      '/dm/x',
+      '/invite/x',
+      '/notifications',
+      '/orgs/x/drives',
+      '/orgs/x/settings',
+      '/orgs/x/settings/attention',
+      '/orgs/x/settings/audit',
+      '/orgs/x/settings/danger',
+      '/orgs/x/settings/drives',
+      '/orgs/x/settings/general',
+      '/orgs/x/settings/members',
+      '/orgs/x/settings/policies',
+      '/orgs/x/settings/security',
+      '/p/x',
+      '/s/x',
+    ]);
+  });
+
+  it('claims no route handler', () => {
+    const handlers = [...routesIn(web, 'route.ts'), ...routesIn(marketing, 'route.ts')];
+    expect(handlers.length).toBeGreaterThan(100);
+    expect(handlers.filter((link) => opensApp(link))).toEqual([]);
   });
 });

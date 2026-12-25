@@ -19,7 +19,7 @@ const base: PageActionsState = {
   isFavorite: false,
   isPrivate: false,
   isHomePage: false,
-  canManageDrive: false,
+  canSetFrontPage: false,
   surface: 'row',
   publish: null,
   browserTabs: true,
@@ -70,21 +70,21 @@ describe('pageActionGroups() (IMC-9.3)', () => {
     });
   });
 
-  test('the home page item is for owners and admins only', () => {
+  test('the site front page item is only for who can set it', () => {
     assert({
-      given: 'a viewer who can manage the drive, on a page that is not home',
-      should: 'offer Set as home page after Permissions',
-      actual: labelsOf({ ...base, canManageDrive: true }).at(0)?.slice(7),
-      expected: ['Permissions', 'Set as home page'],
+      given: 'a viewer who can set the front page, on another page',
+      should: 'offer Set as site front page after Permissions',
+      actual: labelsOf({ ...base, canSetFrontPage: true }).at(0)?.slice(7),
+      expected: ['Permissions', 'Set as site front page'],
     });
   });
 
-  test('the home page label flips when the page is home', () => {
+  test('the label flips when the page is the front page', () => {
     assert({
-      given: 'the drive home page',
-      should: 'offer Remove as home page',
+      given: 'the site front page',
+      should: 'offer Remove as site front page',
       actual: homePageLabel(true),
-      expected: 'Remove as home page',
+      expected: 'Remove as site front page',
     });
   });
 });

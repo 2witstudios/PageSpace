@@ -2689,6 +2689,13 @@
       "when": 1798084607292,
       "tag": "0414_mighty_warlock",
       "breakpoints": true
+    },
+    {
+      "idx": 384,
+      "version": "7",
+      "when": 1798140773607,
+      "tag": "0415_puzzling_logan",
+      "breakpoints": true
     }
   ]
 }

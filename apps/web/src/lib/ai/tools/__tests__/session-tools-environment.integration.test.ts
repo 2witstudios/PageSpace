@@ -23,6 +23,7 @@ import { accessLevelOps } from '@pagespace/lib/env-bridge/access-level';
 import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { ensureGlobalSandboxSession, findSessionForConversation } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { createDbSessionShellStore } from '@pagespace/lib/services/agent-workspaces/workspace-shells-store';
 import { buildSessionToolsDeps } from '../session-tools-runtime';
 import { createSessionTools } from '../session-tools';
 import { buildSandboxTools } from '../sandbox-tools-runtime';
@@ -177,5 +178,50 @@ describe('shells on a named environment', { timeout: 20_000 }, () => {
     }
     expect(shellIo.send).not.toHaveBeenCalled();
     expect(shellIo.read).not.toHaveBeenCalled();
+  });
+
+  it('holds a conversation in the computer\'s own workspace to terminals an assistant opened with approval', async () => {
+    if (!dbAvailable) return;
+    vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
+    const { owner, drive, conversationId, tools, call, shellIo } = await scenario();
+    const [machine] = await db.insert(driveEnvs)
+      .values({ driveId: drive.id, name: 'laptop', substrate: 'local', visibleToGlobalAssistant: true, createdBy: owner.id }).returning();
+    await db.insert(driveEnvLocal).values({
+      envId: machine.id, ownerId: owner.id, label: 'laptop', enrollmentId: `enr_${machine.id}`, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1',
+      enrolledAt: new Date(), lastSeenAt: new Date(), serverPolicy: { ops: accessLevelOps('ask_me'), checkpoint: false }, accessLevel: 'ask_me', effectiveAccessLevel: 'ask_me',
+    });
+    const own = await findSessionForConversation(conversationId);
+    await db.update(agentWorkspaces).set({ envId: machine.id }).where(eq(agentWorkspaces.id, own!.id));
+    const store = await createDbSessionShellStore();
+    const reserve = (name: string) => store.create({ workspaceId: own!.id, ownerId: owner.id, name, agentType: 'shell', command: null, now: new Date() });
+    const at = (ms: number) => new Date(Date.now() + ms);
+
+    // Before the column existed: nobody recorded, so the owner's.
+    const old = await reserve('old');
+    await db.update(agentWorkspaceShells).set({ openedBy: null, coldTail: 'private', coldTailHasOutput: true }).where(eq(agentWorkspaceShells.id, old.id));
+    const byHand = await reserve('by-hand');
+    await store.recordOpened({ id: byHand.id, openedBy: 'owner', openedAt: at(0) });
+    await store.recordColdTail({ id: byHand.id, tail: 'private', hasOutput: true, endedAt: at(10), openedBy: 'owner' });
+    const mine = await reserve('mine');
+    await store.recordOpened({ id: mine.id, openedBy: 'assistant_approved', openedAt: at(0) });
+
+    const listed = (await call(tools.list_sessions, {})).shells as Array<{ shellId: string; unavailable?: string }>;
+    expect(listed.filter((shell) => shell.unavailable === undefined).map((shell) => shell.shellId)).toEqual([mine.id]);
+    expect(listed).toHaveLength(3);
+    for (const shellId of [old.id, byHand.id]) {
+      expect(await call(tools.read_shell, { shellId })).toMatchObject({ success: false });
+      expect(await call(tools.send_shell, { shellId, keystrokes: 'ls\n' })).toMatchObject({ success: false });
+    }
+    expect(shellIo.read).not.toHaveBeenCalled();
+    expect(shellIo.send).not.toHaveBeenCalled();
+    expect(await call(tools.read_shell, { shellId: mine.id })).toMatchObject({ success: true });
+
+    // An assistant's terminal on the same shell takes the owner's output with it, and a late write cannot bring it back.
+    await store.recordOpened({ id: byHand.id, openedBy: 'assistant_approved', openedAt: at(20) });
+    await store.recordColdTail({ id: byHand.id, tail: 'private', hasOutput: true, endedAt: at(15), openedBy: 'owner' });
+    expect(await store.findById(byHand.id)).toMatchObject({ openedBy: 'assistant_approved', coldTail: null, coldTailHasOutput: false });
+
+    await db.update(driveEnvLocal).set({ accessLevel: 'full_access', effectiveAccessLevel: 'full_access' }).where(eq(driveEnvLocal.envId, machine.id));
+    expect(await call(tools.read_shell, { shellId: old.id })).toMatchObject({ success: true });
   });
 });

@@ -22,10 +22,17 @@ export default defineConfig({
       reportsDirectory: './coverage/imago',
       reportOnFailure: true,
       include: ['src/imago/**/*.{ts,tsx}', 'src/app/\\(imago\\)/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', '**/*.d.ts', 'src/imago/retained/**'],
-      // The provenance-locked classic copies keep their tests in this run, but
-      // their coverage belongs to web. These floors govern Imago's native code
-      // AND every new boundary adapter. The all-source audit and real
+      exclude: [
+        'src/**/*.test.{ts,tsx}',
+        '**/*.d.ts',
+        // All of src/imago/retained but the conversation message store, which has its own floors below.
+        'src/imago/retained/!(stores)/**',
+        'src/imago/retained/stores/!(conversationMessages)/**',
+        'src/imago/retained/stores/!(useConversationMessagesStore).ts',
+      ],
+      // The components and hooks that came from the classic UI (src/imago/retained)
+      // have their tests in this run, but no floor of their own. These floors
+      // govern Imago's native code AND every new boundary adapter. The all-source audit and real
       // retained-feature interactions are recorded in docs/imago/verification.md.
       // Floors at what the suite measures; raise them as coverage rises,
       // never lower them to make a change fit. The layout is server-only and
@@ -35,6 +42,9 @@ export default defineConfig({
         statements: 82,
         branches: 93,
         functions: 85,
+        // Pure decision modules, at 100% since they were written for the classic UI.
+        'src/imago/retained/stores/useConversationMessagesStore.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
+        'src/imago/retained/stores/conversationMessages/*.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
       },
     },
   },

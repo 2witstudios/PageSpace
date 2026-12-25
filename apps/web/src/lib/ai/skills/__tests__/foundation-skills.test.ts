@@ -193,6 +193,10 @@ describe('tool-calling', () => {
   it('looks ids up instead of asking', () => {
     expect(text()).toMatch(/instead of asking/);
   });
+
+  it('checks capabilities before proposing a plan that depends on them', () => {
+    expect(text()).toMatch(/before proposing a plan/i);
+  });
 });
 
 describe('page-editing', () => {

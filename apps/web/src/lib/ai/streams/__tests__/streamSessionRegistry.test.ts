@@ -422,6 +422,44 @@ describe('the poll fallback — the near-live view when the channel cannot serve
     expect(store().streams.has('msg-1')).toBe(true);
   });
 
+  describe('for the person who sent the message', () => {
+    type PollOptions = { confirmMissing: () => Promise<boolean>; onDenied: () => boolean };
+    const pollOptions = () => startStreamJoinPollFallback.mock.calls[0][5] as PollOptions;
+
+    it('given access is denied, should end the session and tell consumers to reload', async () => {
+      const ends: StreamSessionEnd[] = [];
+      onStreamSessionEnd((end) => ends.push(end));
+      openStreamSession(descriptor({ presentation: { update: vi.fn(), recover: vi.fn() } }));
+      await settle();
+      expect(pollOptions().onDenied()).toBe(true);
+      expect(ends).toMatchObject([{ messageId: 'msg-1', joinFailed: true }]);
+      expect(store().streams.has('msg-1')).toBe(false);
+    });
+
+    it.each([['pending', false], ['settled', true]] as const)('given the row is gone and the saved reply is %s, should answer %s to whether it is missing', async (reply, missing) => {
+      const recover = vi.fn().mockResolvedValue(reply);
+      openStreamSession(descriptor({ presentation: { update: vi.fn(), recover } }));
+      await settle();
+      await expect(pollOptions().confirmMissing()).resolves.toBe(missing);
+      expect(recover).toHaveBeenCalledOnce();
+    });
+
+    it('should show polled parts to the sender too', async () => {
+      const update = vi.fn();
+      openStreamSession(descriptor({ presentation: { update, recover: vi.fn() } }));
+      await settle();
+      pollCallbacks().onParts([{ type: 'text', text: 'polled' }]);
+      expect(update).toHaveBeenLastCalledWith([{ type: 'text', text: 'polled' }]);
+    });
+  });
+
+  it('given nobody waits for the reply here, should take a gone row as final', async () => {
+    openStreamSession(descriptor({ isOwn: false }));
+    await settle();
+    const { confirmMissing } = startStreamJoinPollFallback.mock.calls[0][5] as { confirmMissing: () => Promise<boolean> };
+    await expect(confirmMissing()).resolves.toBe(true);
+  });
+
   it('given the row vanishes from /active-streams, ends the session and tells consumers to reload', async () => {
     // That broadcast is best-effort, so when `chat:stream_complete` never arrives this poll
     // noticing the row disappear is the ONLY remaining signal. Without an end notification the

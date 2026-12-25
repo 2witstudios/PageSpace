@@ -9,15 +9,21 @@
  * - SameSite: Lax for Google (top-level GET callback), None+Secure for Apple
  *   (cross-site form_post). On http localhost the Apple cookie can't bind.
  * - each cookie holds a ring of up to MAX_RING recent nonces (concurrent tabs);
- *   each nonce is single-use and lives NONCE_TTL_MS.
+ *   a matched nonce is dropped from the ring (best-effort, client-side — see
+ *   {@link consumeOidcNonceIfValid}) and every nonce lives at most NONCE_TTL_MS.
  */
 import { serialize, parse } from 'cookie';
 import { randomBytes, createHash } from 'crypto';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { appendSessionCookie, createDeviceTokenHandoffCookie } from './cookie-config';
 
-/** The OAuth providers that run the web browser-binding flow. */
-export type OAuthLoginProvider = 'google' | 'apple';
+/**
+ * The browser-binding flows, each with its OWN cookie so they never evict one
+ * another. `google` and `apple` are the redirect sign-ins; `google-one-tap` is
+ * Google One Tap, kept separate so opening the sign-in page (which mints a
+ * `google` nonce) cannot push a One Tap nonce already in flight out of its ring.
+ */
+export type OAuthLoginProvider = 'google' | 'apple' | 'google-one-tap';
 
 /**
  * Whether a sign-in on this platform gets a web session (and so uses the nonce).
@@ -77,6 +83,46 @@ export function createLoginNonce(): string {
  */
 export function deriveOidcNonce(loginNonce: string): string {
   return createHash('sha256').update(loginNonce).digest('base64url');
+}
+
+/**
+ * One Tap binding: the credential Google returns carries an OIDC `nonce` claim
+ * equal to the hash (see {@link deriveOidcNonce}) of a login nonce we issued and
+ * set as the browser's per-provider cookie. Confirm the browser still holds the
+ * matching login nonce — proving the credential came back to the browser that
+ * requested it — then drop that nonce from the ring (re-setting the survivors,
+ * or clearing the cookie when none remain) and return true, so this browser is
+ * not offered the same nonce again.
+ *
+ * Note: removal is client-side only — there is no server-side record of used
+ * nonces, so enforcement rests on the browser applying the Set-Cookie. Two
+ * requests that carry the same ring before either response lands (a concurrent
+ * replay within the short TTL) can both match. The binding still ties a
+ * credential to the browser that requested it, which is the goal here; it is
+ * not a server-enforced one-time token.
+ *
+ * With no match it appends no header and leaves the ring intact, returning
+ * false, so other in-flight prompts keep their nonces. Unlike the redirect flow
+ * there is no signed state here, so the browser cookie is the only binding.
+ */
+export function consumeOidcNonceIfValid(params: {
+  req: Request;
+  headers: Headers;
+  provider: OAuthLoginProvider;
+  oidcNonce: unknown;
+}): boolean {
+  const { req, headers, provider, oidcNonce } = params;
+  if (typeof oidcNonce !== 'string' || oidcNonce.length === 0) return false;
+  const ring = readRing(req, provider);
+  const matchIndex = ring.findIndex((e) => secureCompare(deriveOidcNonce(e.n), oidcNonce));
+  if (matchIndex === -1) return false;
+
+  const remaining = ring.filter((_, i) => i !== matchIndex);
+  headers.append(
+    'Set-Cookie',
+    remaining.length ? serializeRing(remaining, provider) : clearCookie(provider),
+  );
+  return true;
 }
 
 function readRing(req: Request, provider: OAuthLoginProvider): NonceEntry[] {

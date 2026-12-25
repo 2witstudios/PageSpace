@@ -466,6 +466,19 @@ describe('SessionChat', () => {
     await waitFor(() => expect(handleSend).toHaveBeenCalledWith('hello', undefined, expect.any(Function)));
   });
 
+  it('JOURNEYS-2 a still-resolving preview shows the pending strip and pauses the send too', async () => {
+    const handleSend = vi.fn(async () => true);
+    chatState.current = baseChatState({ handleSend });
+    spendHook.current = { ...spendHook.current, spend: null, isPending: true, error: null };
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" />);
+
+    fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'hello' } });
+    fireEvent.click(screen.getByTestId('chat-send'));
+
+    expect(handleSend).not.toHaveBeenCalled();
+    expect(screen.getByTestId('composer-spend-strip-pending')).toBeTruthy();
+  });
+
   it('restores the draft when handleSend refuses (returns false) and the composer is still empty', async () => {
     const handleSend = vi.fn(async () => false);
     chatState.current = baseChatState({ handleSend });

@@ -83,7 +83,7 @@ export async function POST(request: Request) {
 
   const listener: PtyChannelListener = {
     onPending: ({ challengeId, expiresAt }) => emit({ type: 'pending', challengeId, expiresAt }),
-    onOpened: (sessionId) => emit({ type: 'opened', sessionId }),
+    onOpened: (sessionId, approved) => emit({ type: 'opened', sessionId, approved }),
     onData: (bytes) => {
       // Output the reader is not taking is held here, in this process: past the budget the terminal is ended rather than held without bound.
       const backlog = controllerRef?.desiredSize;

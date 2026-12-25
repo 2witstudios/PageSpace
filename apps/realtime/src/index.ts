@@ -543,9 +543,13 @@ const shellSessionDeps: ShellSessionDeps = {
     const store = await dbSessionShellStorePromise;
     await store.updateSpriteExecId({ id: shellId, spriteExecId: spriteExecId, now: new Date() });
   },
-  persistColdTail: async ({ shellId, tail, hasOutput, endedAt }) => {
+  persistOpened: async ({ shellId, openedBy, openedAt }) => {
     const store = await dbSessionShellStorePromise;
-    await store.recordColdTail({ id: shellId, tail, hasOutput, endedAt });
+    await store.recordOpened({ id: shellId, openedBy, openedAt });
+  },
+  persistColdTail: async ({ shellId, tail, hasOutput, endedAt, openedBy }) => {
+    const store = await dbSessionShellStorePromise;
+    await store.recordColdTail({ id: shellId, tail, hasOutput, endedAt, openedBy });
   },
   billing: defaultSandboxBillingDeps,
   // re-review P2-1: billing-window claims serialize per session ACROSS realtime instances.
@@ -600,7 +604,7 @@ const HEADLESS_ROWS = 24;
  * bills the session's payer, and writes a code-execution audit row.
  */
 const startHeadlessShell = async (
-  { shellId, actor, assistantConversationId }: { shellId: string; actor: AccessActor; assistantConversationId?: string },
+  { shellId, actor, assistantConversationId, requireApproval }: { shellId: string; actor: AccessActor; assistantConversationId?: string; requireApproval?: boolean },
   abandoned: () => boolean,
 ) => {
   const access = await shellCheckAuth({ actor, shellId });
@@ -611,6 +615,8 @@ const startHeadlessShell = async (
     target: { shellId },
     actor,
     assistantConversationId,
+    byAssistant: true,
+    requireApproval,
     cols: HEADLESS_COLS,
     rows: HEADLESS_ROWS,
     abandoned,

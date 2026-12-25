@@ -89,8 +89,8 @@ describe('pickerMaxHeight()', () => {
 });
 
 describe('positioningService.calculateInlinePosition (a picker at the caret in a rich editor)', () => {
-  const caretAt = (top: number) => {
-    const range = { getBoundingClientRect: () => ({ top, bottom: top + 20, left: 40, right: 41 }) };
+  const caretAt = (top: number, left = 40) => {
+    const range = { getBoundingClientRect: () => ({ top, bottom: top + 20, left, right: left + 1 }) };
     window.getSelection = () => ({ rangeCount: 1, getRangeAt: () => range }) as unknown as Selection;
   };
 
@@ -105,6 +105,18 @@ describe('positioningService.calculateInlinePosition (a picker at the caret in a
     caretAt(400);
     const position = positioningService.calculateInlinePosition({ element: document.createElement('div') });
     expect(position.top).toBe(426);
+  });
+
+  it('falls back to the element when nothing is selected', () => {
+    window.getSelection = () => null;
+    const position = positioningService.calculateInlinePosition({ element: anchor({ top: 100, bottom: 120, left: 50, width: 150 }) });
+    expect(position).toEqual({ top: 130, left: 70, width: 240 });
+  });
+
+  it('moves left when the caret is near the right edge', () => {
+    caretAt(400, 350);
+    const position = positioningService.calculateInlinePosition({ element: document.createElement('div') });
+    expect(position.left).toBe(390 - 240 - 20);
   });
 
   it('stays inside a visual viewport panned down', () => {

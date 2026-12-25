@@ -1,4 +1,4 @@
-import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE } from '@pagespace/lib/drive-envs/env-contract';
+import { ASSISTANT_DEFAULT_UNAVAILABLE, ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE, type ReachableEnvironment } from '@pagespace/lib/drive-envs/env-contract';
 import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/lib/billing/machine-funding';
 /**
  * Production wiring for the session + shell tool families.
@@ -39,6 +39,7 @@ import { assistantIsAskedFirst, resolveAssistantWorkspaceAccess } from '@/lib/dr
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { resolveUserAssistantIdentity } from '@/lib/ai/core/user-assistant-identity';
 import { authorizeAssistantWorkspace } from '@/lib/ai/core/assistant-workspace-access';
+import { SWITCH_ENVIRONMENT_HINT, listSwitchableEnvironments } from '@/lib/drive-envs/assistant-environment-default';
 import { conversationRanOnManagedKey } from '@/lib/ai/core/model-key-source';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
@@ -101,7 +102,6 @@ import { conversationRepository } from '@/lib/repositories/conversation-reposito
 import {
   getSessionShellStore,
   killShellById,
-  listShells,
   listShellsBulk,
   spawnShell,
 } from '@/lib/agent-workspaces/workspace-shells-runtime';
@@ -114,10 +114,13 @@ import {
   type SessionWorkspaceListing,
   type SessionToolsDeps,
   type TranscriptEntry,
+  TERMINAL_OPENED_BY_OWNER,
 } from './session-tools';
 import { createShellIo, realtimeShellIoTransport } from './shell-io';
 import { productionResolveEnvironmentTarget, productionSandboxGate, resolveSandboxActorContext } from './sandbox-tools-runtime';
+import { PAUSED_COMPUTER_MESSAGE } from './sandbox-tools';
 import { toolActor } from './tool-actor';
+import { terminalOpenToAssistants } from '@pagespace/lib/agent-workspaces/shells-contract';
 import type { ToolExecutionContext } from '../core/types';
 import { conversationMayReachPersistentEnvironments, ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
 import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel } from '@pagespace/lib/services/sandbox/environment-directory';
@@ -402,7 +405,7 @@ async function listWorkspaceWorkers({
       )
       .orderBy(desc(conversations.createdAt))
       .limit(MAX_SESSION_CONVERSATIONS),
-    listShells(workspaceId),
+    getSessionShellStore().then((shellStore) => shellStore.list(workspaceId)),
   ]);
 
   // An env-bound session reads its sandbox off the ENV's row (its own Sprite
@@ -415,6 +418,8 @@ async function listWorkspaceWorkers({
   // their environment's address, named as the directory names it.
   const ownFacts = row?.envId && shells.length > 0 ? await findSessionEnvironmentFacts(row.envId) : null;
   const environment = { id: callerConversationId, label: ownFacts ? sessionEnvironmentLabel(ownFacts) : OWN_SANDBOX_LABEL };
+
+  const asksFirst = env?.substrate === 'local' && shells.length > 0 && (await assistantIsAskedFirst(callerUserId, callerConversationId, env.id));
 
   return {
     sandbox: row ? deriveSandboxStatus(row, env) : 'none',
@@ -435,10 +440,11 @@ async function listWorkspaceWorkers({
       isCaller: worker.conversationId === callerConversationId,
     })),
     shells: shells.map((shell) => ({
-      shellId: shell.shellId,
+      shellId: shell.id,
       name: shell.name,
-      createdAt: shell.createdAt,
+      createdAt: shell.createdAt.toISOString(),
       environment,
+      ...(asksFirst && !terminalOpenToAssistants(shell.openedBy) && { unavailable: TERMINAL_OPENED_BY_OWNER }),
     })),
   };
 }
@@ -728,6 +734,13 @@ async function readSessionTranscript(input: {
 // The wired deps
 // ---------------------------------------------------------------------------
 
+/** Where the person's own assistant could move this conversation, and the words for it. Nothing for a page agent. */
+async function whereElse(actor: AccessActor, conversationId: string): Promise<{ hint: string; reachableEnvironments?: ReachableEnvironment[] }> {
+  if (!(await resolveUserAssistantIdentity(actor, conversationId))) return { hint: '' };
+  const reachableEnvironments = await listSwitchableEnvironments(actor, { conversationId }).catch(() => []);
+  return { hint: reachableEnvironments.length > 0 ? SWITCH_ENVIRONMENT_HINT : '', reachableEnvironments };
+}
+
 type CallerSessionResolution =
   | { ok: true; session: NonNullable<Awaited<ReturnType<typeof findSessionForConversation>>> }
   | { ok: false; reason: 'no_session' | 'session_limit_reached' | 'not_permitted' | 'assistant_default_unavailable' };
@@ -876,16 +889,20 @@ async function resolveWorkerPlacement(input: {
     const resolved = await resolveCallerSessionForWorker(callerConversationId, actor);
     if (!resolved.ok) {
       if (resolved.reason === 'assistant_default_unavailable') {
+        const { hint, ...reachable } = await whereElse(actor, callerConversationId);
         return {
-          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE, detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE,
+          ok: false, reason: ASSISTANT_DEFAULT_UNAVAILABLE, detail: ASSISTANT_DEFAULT_UNAVAILABLE_MESSAGE + hint,
           recovery: { kind: 'conversation', conversationId: callerConversationId },
+          ...reachable,
         };
       }
       if (resolved.reason === 'session_limit_reached') {
         return { ok: false, reason: 'session_limit_reached', detail: 'You are at your active-session limit — end an existing session first.' };
       }
       if (resolved.reason === 'not_permitted') {
-        return { ok: false, reason: 'not_permitted', detail: 'You are not permitted to start a session for this agent\'s drive.' };
+        // For an assistant this is its bound workspace: gone from reach, as `bash` there would say.
+        const { hint, ...reachable } = await whereElse(actor, callerConversationId);
+        return { ok: false, reason: 'not_permitted', detail: `You are not permitted to start a session for this agent's drive.${hint}`, ...reachable };
       }
       return { ok: false, reason: 'no_session', detail: 'This conversation has no session for a worker to join.' };
     }
@@ -1140,6 +1157,15 @@ function provisionFailureMessage(failure: Extract<Awaited<ReturnType<typeof prov
   return local ? DENIAL_MESSAGES[local] : `Could not provision ${place} (${failure.detail ?? failure.reason}).`;
 }
 
+/**
+ * Is the workspace on a computer its owner paused? Provisioning lets that
+ * through, because a pause is only asked at signing, so a shell would open and
+ * never answer.
+ */
+async function isOnPausedComputer(row: { envId: string | null }): Promise<boolean> {
+  return row.envId !== null && Boolean((await (await getDriveEnvStore()).findLocalByEnvId(row.envId))?.pausedAt);
+}
+
 function isOwnActiveWorkspace(row: { ownerId: string; endedAt: Date | null }, userId: string): boolean {
   return row.endedAt === null && row.ownerId === userId;
 }
@@ -1163,6 +1189,7 @@ const ensureEnvironmentWorkspace: SessionToolsDeps['ensureEnvironmentWorkspace']
     row = ensured.session;
   }
   if (!row) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
+  if (await isOnPausedComputer(row)) return { ok: false, error: PAUSED_COMPUTER_MESSAGE, reason: 'local_server_denied' };
   const provisioned = await provisionSessionSandbox(row, actor);
   if (!provisioned.ok) return { ok: false, error: provisionFailureMessage(provisioned, 'this environment') };
   return { ok: true, workspaceId: row.id, isCallerWorkspace };
@@ -1229,12 +1256,12 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
     // — drive membership can be revoked out from under a permanent binding.
     authorizeAssistantWorkspace,
     checkWorkspaceAccess: (actor, workspaceId) => checkSessionAccess(actor, workspaceId),
-    gateLocalShell: async (actor, workspaceId, assistantConversationId) => {
+    gateLocalShell: async (actor, workspaceId, conversationId) => {
       const workspace = await findSessionRecord(workspaceId);
       if (!workspace?.envId) return { allowed: true };
       const access = await localEnvShellAccess({ envId: workspace.envId, requester: actor });
       if (!access.allowed) return { allowed: false, levelDenied: access.refusal === 'level_denied' };
-      if (assistantConversationId && (await assistantIsAskedFirst(actor, assistantConversationId, workspace.envId))) return { allowed: false, asksFirst: true };
+      if (conversationId && (await assistantIsAskedFirst(actor.userId, conversationId, workspace.envId))) return { allowed: true, asksFirst: true };
       return { allowed: true };
     },
     // The END variant, through the SAME wrapper the verbs route uses — which is
@@ -1587,10 +1614,18 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         return { ok: false, error: "This conversation has no session — open it inside a session to use shells." };
       }
       if (await resolveUserAssistantIdentity(actor, conversationId) && !(await resolveAssistantWorkspaceAccess(actor, row)).ok) {
-        return { ok: false, error: 'This assistant can no longer use the bound environment. Check its drive access and machine visibility.' };
+        const { hint, ...reachable } = await whereElse(actor, conversationId);
+        return { ok: false, error: `This assistant can no longer use the bound environment. Check its drive access and machine visibility.${hint}`, ...reachable };
+      }
+      if (await isOnPausedComputer(row)) {
+        const { hint, ...reachable } = await whereElse(actor, conversationId);
+        return { ok: false, error: PAUSED_COMPUTER_MESSAGE + hint, ...reachable };
       }
       const provisioned = await provisionSessionSandbox(row, actor);
-      if (!provisioned.ok) return { ok: false, error: provisionFailureMessage(provisioned, "this session's sandbox") };
+      if (!provisioned.ok) {
+        const { hint, ...reachable } = provisioned.reason === 'local_refused' ? await whereElse(actor, conversationId) : { hint: '' };
+        return { ok: false, error: provisionFailureMessage(provisioned, "this session's sandbox") + hint, ...reachable };
+      }
       return { ok: true };
     },
 
@@ -1624,6 +1659,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         shellId: row.id,
         workspaceId: row.workspaceId,
         name: row.name,
+        openedBy: row.openedBy,
         ...(row.coldTail !== null || row.coldTailHasOutput
           ? {
               cold: {

@@ -19,6 +19,7 @@ import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { buildIntegrationToolName } from '@pagespace/lib/integrations/converter/ai-sdk';
 import { builtinProviderList } from '@pagespace/lib/integrations/providers/builtin-providers';
+import { ASSISTANT_DEFAULT_UNAVAILABLE } from '@pagespace/lib/drive-envs/env-contract';
 import { DENIAL_MESSAGES } from '@pagespace/lib/services/sandbox/tool-runners';
 
 /**
@@ -87,4 +88,5 @@ export function toolParameterNames(name: string): readonly string[] | null {
 export const KNOWN_NON_TOOL_IDENTIFIERS: ReadonlySet<string> = new Set([
   ...Object.keys(AGENT_TOOLS).flatMap((name) => toolParameterNames(name) ?? []),
   ...Object.keys(DENIAL_MESSAGES),
+  ASSISTANT_DEFAULT_UNAVAILABLE,
 ]);

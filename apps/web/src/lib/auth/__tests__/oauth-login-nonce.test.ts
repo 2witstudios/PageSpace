@@ -19,6 +19,7 @@ import {
   hasValidLoginNonce,
   usesWebSessionNonce,
   deriveOidcNonce,
+  consumeOidcNonceIfValid,
   type OAuthLoginProvider,
 } from '../oauth-login-nonce';
 import { appendSessionCookie, createDeviceTokenHandoffCookie } from '../cookie-config';
@@ -440,6 +441,97 @@ describe('oauth-login-nonce', () => {
 
     it('differs for different login nonces', () => {
       expect(deriveOidcNonce(createLoginNonce())).not.toBe(deriveOidcNonce(createLoginNonce()));
+    });
+  });
+
+  describe('consumeOidcNonceIfValid (One Tap binding)', () => {
+    it('matches when the ring holds the login nonce whose hash the credential carries, and consumes it', () => {
+      const loginNonce = createLoginNonce();
+      const other = createLoginNonce();
+      const req = reqWithCookie(
+        cookieHeaderFor('google', [
+          { n: other, t: Date.now() },
+          { n: loginNonce, t: Date.now() },
+        ]),
+      );
+      const headers = new Headers();
+
+      const ok = consumeOidcNonceIfValid({
+        req,
+        headers,
+        provider: 'google',
+        oidcNonce: deriveOidcNonce(loginNonce),
+      });
+
+      expect(ok).toBe(true);
+      // The matched nonce is removed; the other survives in the re-set ring.
+      const setCookie = nonceSetCookie(headers, 'google');
+      expect(setCookie).toBeDefined();
+      const ring = ringFromSetCookie(setCookie!);
+      expect(ring.map((e) => e.n)).toEqual([other]);
+    });
+
+    it('clears the cookie when the only nonce is consumed', () => {
+      const loginNonce = createLoginNonce();
+      const req = reqWithCookie(cookieHeaderFor('google', [{ n: loginNonce, t: Date.now() }]));
+      const headers = new Headers();
+
+      const ok = consumeOidcNonceIfValid({
+        req,
+        headers,
+        provider: 'google',
+        oidcNonce: deriveOidcNonce(loginNonce),
+      });
+
+      expect(ok).toBe(true);
+      const setCookie = nonceSetCookie(headers, 'google');
+      expect(setCookie).toBeDefined();
+      expect(setCookie).toMatch(/Expires=Thu, 01 Jan 1970|Max-Age=0/);
+    });
+
+    it('does not match a hash with no corresponding ring entry, and appends no header', () => {
+      const req = reqWithCookie(
+        cookieHeaderFor('google', [{ n: createLoginNonce(), t: Date.now() }]),
+      );
+      const headers = new Headers();
+
+      const ok = consumeOidcNonceIfValid({
+        req,
+        headers,
+        provider: 'google',
+        oidcNonce: deriveOidcNonce(createLoginNonce()),
+      });
+
+      expect(ok).toBe(false);
+      expect(headers.getSetCookie()).toHaveLength(0);
+    });
+
+    it('rejects a missing or non-string nonce claim', () => {
+      const req = reqWithCookie(
+        cookieHeaderFor('google', [{ n: createLoginNonce(), t: Date.now() }]),
+      );
+      const headers = new Headers();
+
+      expect(
+        consumeOidcNonceIfValid({ req, headers, provider: 'google', oidcNonce: undefined }),
+      ).toBe(false);
+      expect(
+        consumeOidcNonceIfValid({ req, headers, provider: 'google', oidcNonce: '' }),
+      ).toBe(false);
+      expect(headers.getSetCookie()).toHaveLength(0);
+    });
+
+    it('does not match when the browser has no nonce cookie at all', () => {
+      const headers = new Headers();
+      const ok = consumeOidcNonceIfValid({
+        req: reqWithCookie(),
+        headers,
+        provider: 'google',
+        oidcNonce: deriveOidcNonce(createLoginNonce()),
+      });
+
+      expect(ok).toBe(false);
+      expect(headers.getSetCookie()).toHaveLength(0);
     });
   });
 });

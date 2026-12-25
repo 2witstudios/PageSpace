@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 
 const {
+  mockPush,
   mockAssign,
   mockAddListener,
   mockGetLaunchUrl,
@@ -12,6 +13,7 @@ const {
   mockOpenExternalUrl,
   mockIsCapacitorApp,
 } = vi.hoisted(() => ({
+  mockPush: vi.fn(),
   mockAssign: vi.fn(),
   mockAddListener: vi.fn(),
   mockGetLaunchUrl: vi.fn(),
@@ -19,6 +21,10 @@ const {
   mockOpenExternalUrl: vi.fn(),
   mockIsCapacitorApp: vi.fn(),
 }));
+
+// One router object, as Next returns: a new one per render would re-run the effect.
+const router = { push: mockPush };
+vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => router }));
 
 // Spread the real module: other imports pull getPlatform etc. from here.
 vi.mock('@/lib/capacitor-bridge', async (importOriginal) => ({
@@ -191,6 +197,54 @@ describe('DeepLinkHandler', () => {
     await waitFor(() => expect(mockAddListener).toHaveBeenCalled());
     warmStartHandler()({ url: 'https://pagespace.ai/invite/again' });
     expect(mockAssign).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens an app screen from a cold start once, not again in the next document', async () => {
+    // Signed out, the screen redirects to sign-in, where the launch URL is read again.
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/d/d1/files/p1' });
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/d1/files/p1'));
+    first.unmount();
+
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockGetLaunchUrl).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('given sign-in already led to the linked screen, should not open it again, then or later', async () => {
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign: mockAssign, pathname: '/dm/c1' } });
+    mockGetLaunchUrl.mockResolvedValue({ url: 'https://pagespace.ai/dm/c1' });
+    const first = render(<DeepLinkHandler />);
+    await waitFor(() => expect(sessionStorage.length).toBe(1));
+    first.unmount();
+
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign: mockAssign, pathname: '/d' } });
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockGetLaunchUrl).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('opens a screen in place through the router, by its own path', async () => {
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockAddListener).toHaveBeenCalled());
+    warmStartHandler()({ url: 'https://pagespace.ai/dashboard/d1/p1' });
+    warmStartHandler()({ url: 'https://pagespace.ai/dm/c1' });
+    expect(mockPush.mock.calls).toEqual([['/d1/files/p1'], ['/dm/c1']]);
+    expect(mockAssign).not.toHaveBeenCalled();
+  });
+
+  it('given the same link tapped again later, should open it again', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    render(<DeepLinkHandler />);
+    await waitFor(() => expect(mockAddListener).toHaveBeenCalled());
+    warmStartHandler()({ url: 'https://pagespace.ai/p/p1' });
+    warmStartHandler()({ url: 'https://pagespace.ai/p/p1' });
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1_010_000);
+    warmStartHandler()({ url: 'https://pagespace.ai/p/p1' });
+    expect(mockPush).toHaveBeenCalledTimes(2);
   });
 
   it('removes the listener on unmount', async () => {

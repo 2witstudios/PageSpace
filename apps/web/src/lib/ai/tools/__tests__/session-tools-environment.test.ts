@@ -178,7 +178,7 @@ describe('send/read/kill_shell address a shell by shellId, whichever environment
 
 describe('a computer that asks before each command', () => {
   /** What the runtime answers when `bash` there would wait for the owner's click. */
-  const asks = () => ({ gateLocalShell: vi.fn(async (_a: unknown, _w: string, asAssistant?: string) => (asAssistant ? { allowed: false, asksFirst: true } : { allowed: true })) });
+  const asks = () => ({ gateLocalShell: vi.fn(async (_a: unknown, _w: string, asAssistant?: string) => ({ allowed: true, ...(asAssistant && { asksFirst: true }) })) });
 
   it('lets no assistant list, type into, read or close a terminal there from another workspace', async () => {
     const deps = makeDeps({
@@ -208,9 +208,53 @@ describe('a computer that asks before each command', () => {
     expect(deps.spawnShell).not.toHaveBeenCalled();
   });
 
-  it('leaves a conversation that runs in that computer\'s workspace as it was', async () => {
-    const deps = makeDeps({ ...asks(), ensureEnvironmentWorkspace: vi.fn(async () => ({ ok: true as const, workspaceId: OWN_WORKSPACE, isCallerWorkspace: true })) });
-    expect(await run(createSessionTools(deps).spawn_shell, { environmentId: ENV_ID })).toMatchObject({ success: true });
+  describe('inside that computer\'s own workspace', () => {
+    const inside = (openedBy: string | null | undefined, over: Partial<SessionToolsDeps> = {}) => makeDeps({
+      ...asks(),
+      findShell: vi.fn(async (shellId: string) => ({ shellId, workspaceId: OWN_WORKSPACE, name: SHELL.name, openedBy, cold: { tail: 'private', at: new Date(0), hasOutput: true } })),
+      ensureEnvironmentWorkspace: vi.fn(async () => ({ ok: true as const, workspaceId: OWN_WORKSPACE, isCallerWorkspace: true })),
+      spawnShell: vi.fn(async () => ({ ok: true as const, shell: { ...SHELL, workspaceId: OWN_WORKSPACE }, panes: { paneCount: 9, nodeId: 'pane-1' } })),
+      ...over,
+    });
+
+    it.each(['owner', 'assistant', null, undefined])('refuses a terminal opened by %s, live or ended', async (openedBy) => {
+      const deps = inside(openedBy);
+      const tools = createSessionTools(deps);
+      for (const result of [await run(tools.send_shell, { shellId: 'sh', keystrokes: 'ls\n' }), await run(tools.read_shell, { shellId: 'sh' })]) {
+        expect(result).toEqual({ success: false, error: expect.stringContaining('not opened by an assistant') });
+      }
+      expect(deps.shellIo.send).not.toHaveBeenCalled();
+      expect(deps.shellIo.read).not.toHaveBeenCalled();
+    });
+
+    it.each(['none', 'assistant_approved'])('uses one that is %s, and has the terminal service hold the live one to the same rule', async (openedBy) => {
+      const deps = inside(openedBy);
+      const tools = createSessionTools(deps);
+      expect(await run(tools.send_shell, { shellId: 'sh', keystrokes: 'ls\n' })).toMatchObject({ success: true });
+      expect(await run(tools.read_shell, { shellId: 'sh' })).toMatchObject({ success: true });
+      expect(deps.shellIo.send).toHaveBeenCalledWith(expect.objectContaining({ assistantOpenedOnly: true }));
+      expect(deps.shellIo.read).toHaveBeenCalledWith(expect.objectContaining({ assistantOpenedOnly: true }));
+    });
+
+    it('asks the owner as soon as it spawns one, before a pane can open it', async () => {
+      const deps = inside('none', { findShell: vi.fn(async (shellId: string) => ({ shellId, workspaceId: OWN_WORKSPACE, name: SHELL.name, openedBy: 'none' })) });
+      expect(await run(createSessionTools(deps).spawn_shell, { environmentId: ENV_ID })).toMatchObject({ success: true, note: expect.stringContaining('until they approve') });
+      expect(deps.shellIo.read).toHaveBeenCalledWith(expect.objectContaining({ shellId: SHELL.shellId, assistantOpenedOnly: true }));
+    });
+
+    it('does not claim to have asked when the terminal did not start', async () => {
+      const deps = inside('none', { shellIo: { read: vi.fn(async () => ({ ok: true as const, live: false, hasOutput: false, output: '', note: 'No terminal.' })), send: vi.fn() } });
+      expect(await run(createSessionTools(deps).spawn_shell, { environmentId: ENV_ID })).toMatchObject({ success: true, note: 'No terminal.' });
+    });
+
+    it('restricts nothing where commands run without asking', async () => {
+      const deps = inside('owner', { gateLocalShell: vi.fn(async () => ({ allowed: true })) });
+      const tools = createSessionTools(deps);
+      expect(await run(tools.read_shell, { shellId: 'sh' })).toMatchObject({ success: true });
+      expect(await run(tools.spawn_shell, { environmentId: ENV_ID })).toMatchObject({ success: true });
+      expect(deps.shellIo.read).toHaveBeenCalledTimes(1);
+      expect(deps.shellIo.read).not.toHaveBeenCalledWith(expect.objectContaining({ assistantOpenedOnly: true }));
+    });
   });
 });
 

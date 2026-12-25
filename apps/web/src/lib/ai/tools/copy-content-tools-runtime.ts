@@ -57,6 +57,7 @@ import {
   resolveSandboxActorContext,
   productionSandboxGate,
 } from './sandbox-tools-runtime';
+import { environmentRefusal } from './sandbox-tools';
 import { createCopyContentTools, type CopyContentDeps } from './copy-content-tools';
 import type { ToolExecutionContext } from '../core/types';
 import { toolActor } from './actor-permissions';
@@ -74,15 +75,7 @@ async function openSandbox({ context, environmentId }: { context: ToolExecutionC
   const actor = toolActor(context);
   const resolved = await productionResolveEnvironmentTarget({ ctx: own, actor, environmentId: environmentId ?? own.conversationId });
   if (!resolved.ok) {
-    const failure = {
-      success: false as const,
-      error: resolved.error,
-      ...(resolved.reason && {
-        reason: resolved.reason,
-        recovery: { kind: 'conversation' as const, conversationId: own.conversationId },
-      }),
-    };
-    return { ok: false as const, failure };
+    return { ok: false as const, failure: { success: false as const, ...environmentRefusal(resolved, own.conversationId) } };
   }
   const { gateDriveId, ...payer } = resolved.payer;
   const ctx: SandboxActorContext = { ...own, homeEnvId: undefined, ...payer, environment: resolved.target };

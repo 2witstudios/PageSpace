@@ -177,8 +177,6 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/app/api/drives/[driveId]/apps/[tokenId]/route.ts#DELETE': KEY_ADMIN,
   'apps/web/src/app/api/drives/[driveId]/apps/members/route.ts#GET': KEY_LIST,
   'apps/web/src/lib/repositories/session-repository.ts#sessionRepository.findUserMcpTokensWithDrives': KEY_SETTINGS,
-  'apps/web/src/components/layout/middle-content/page-views/settings/mcp/MCPSettingsView.tsx#MCPSettingsView': KEY_SETTINGS,
-  'apps/web/src/components/layout/middle-content/page-views/settings/mcp/MCPSettingsView.tsx#openEditDialog': KEY_SETTINGS,
   'packages/lib/src/auth/mcp-token-scopes.ts#computeMcpTokenActionBinding': notAccess("the mint/re-scope action binding over the requested scope (the mint bound is validateDriveScopeAccess's)"),
   // ── AI chat pipeline and tools: the scope as a ceiling ──────────────────────────────────────────────────
   'apps/web/src/lib/ai/chat-pipeline/global-chat-turn.ts#runGlobalChatTurn': ceiling("narrows the OWNER's home-drive hint to the scope"),

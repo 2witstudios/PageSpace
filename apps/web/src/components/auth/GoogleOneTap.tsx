@@ -62,6 +62,12 @@ export function GoogleOneTap({
   const scriptLoadedRef = useRef(false);
   // null = still checking, true = logged in, false = not logged in
   const [sessionChecked, setSessionChecked] = useState<boolean | null>(null);
+  // Shown only after a tap the server refuses (binding nonce missing/expired, or
+  // a credential Google rejects): a short notice pointing at the other sign-in
+  // options (One Tap may render above or below them) — never a toast, never a
+  // dead end. If the nonce simply can't be issued we stay silent: the person did
+  // nothing and the options are on screen.
+  const [showSignInNotice, setShowSignInNotice] = useState(false);
 
   // ePrivacy Art 5(3): the Google Identity Services script must not load before consent.
   const hydrateConsent = useConsentStore((s) => s.hydrate);
@@ -144,6 +150,15 @@ export function GoogleOneTap({
           const urlWithAuth = new URL(targetUrl, window.location.origin);
           urlWithAuth.searchParams.set('auth', 'success');
           window.location.href = urlWithAuth.toString();
+        } else if (res.status === 401) {
+          // The tap was refused: the browser-binding nonce was missing/expired
+          // (prompt left open, or an old page after a deploy), or Google rejected
+          // the credential. Show the notice only — no toast — pointing at the
+          // other sign-in options (One Tap may render above or below them).
+          setShowSignInNotice(true);
+          if (onError) {
+            onError('one_tap_not_completed');
+          }
         } else {
           const errorMessage = data.error || 'Google sign-in failed. Please try again.';
           toast.error(errorMessage);
@@ -211,7 +226,14 @@ export function GoogleOneTap({
       return;
     }
 
-    const initializeGoogleOneTap = () => {
+    // If the component unmounts (or deps change — sign-in ↔ sign-up, Strict Mode)
+    // while the nonce is being fetched, don't initialize or prompt afterwards.
+    let cancelled = false;
+
+    const initializeGoogleOneTap = async () => {
+      // Already torn down (e.g. the script finished loading after the user left
+      // the form): don't even request a nonce.
+      if (cancelled) return;
       if (!window.google?.accounts?.id) {
         console.warn('Google Identity Services not loaded');
         return;
@@ -220,12 +242,38 @@ export function GoogleOneTap({
       if (initializedRef.current) return;
       initializedRef.current = true;
 
+      // Fetch the browser-binding nonce before initializing. The One Tap callback
+      // requires the returned credential to carry this nonce (its hash), tying the
+      // credential to this browser. If it can't be obtained, skip the prompt
+      // rather than start a sign-in the server will refuse, and allow a retry.
+      let nonce: string;
+      try {
+        const res = await fetch('/api/auth/google/one-tap/nonce', { credentials: 'include' });
+        if (!res.ok) throw new Error(`nonce request failed: ${res.status}`);
+        const data = (await res.json()) as { nonce?: string };
+        if (!data.nonce) throw new Error('nonce missing from response');
+        nonce = data.nonce;
+      } catch (error) {
+        // Stay silent: the person did nothing and the normal sign-in options are
+        // already on screen. Allow a later retry.
+        initializedRef.current = false;
+        console.warn('Google One Tap: could not obtain sign-in nonce; skipping prompt', error);
+        return;
+      }
+
+      // Unmounted / deps changed during the fetch: do not initialize or prompt.
+      if (cancelled || !window.google?.accounts?.id) {
+        initializedRef.current = false;
+        return;
+      }
+
       window.google.accounts.id.initialize({
         client_id: clientId,
         callback: handleCredentialResponse,
         auto_select: autoSelect,
         cancel_on_tap_outside: cancelOnTapOutside,
         context,
+        nonce,
         use_fedcm_for_prompt: true,
         itp_support: true,
       });
@@ -245,9 +293,9 @@ export function GoogleOneTap({
       if (existingScript) {
         // Script exists, check if google is available
         if (window.google?.accounts?.id) {
-          initializeGoogleOneTap();
+          void initializeGoogleOneTap();
         } else {
-          existingScript.addEventListener('load', initializeGoogleOneTap);
+          existingScript.addEventListener('load', () => void initializeGoogleOneTap());
         }
         scriptLoadedRef.current = true;
       } else {
@@ -259,7 +307,7 @@ export function GoogleOneTap({
         if (window.__webpack_nonce__) {
           script.nonce = window.__webpack_nonce__;
         }
-        script.onload = initializeGoogleOneTap;
+        script.onload = () => void initializeGoogleOneTap();
         script.onerror = () => {
           console.error('Failed to load Google Identity Services script');
         };
@@ -267,10 +315,12 @@ export function GoogleOneTap({
         scriptLoadedRef.current = true;
       }
     } else if (window.google?.accounts?.id) {
-      initializeGoogleOneTap();
+      void initializeGoogleOneTap();
     }
 
     return () => {
+      // Stop a nonce fetch in flight from initializing/prompting after teardown.
+      cancelled = true;
       // Cancel One Tap on unmount
       if (window.google?.accounts?.id) {
         window.google.accounts.id.cancel();
@@ -304,6 +354,21 @@ export function GoogleOneTap({
         >
           Enable Google One Tap
         </Button>
+      </div>
+    );
+  }
+
+  // A tap was refused: show a short message so the user is never left at a dead
+  // end, and falls back to the other sign-in options (One Tap may render above
+  // or below them). (We stay silent when the nonce simply couldn't be issued —
+  // no tap happened.)
+  if (showSignInNotice && sessionChecked === false && isOneTapPlatformEligible()) {
+    return (
+      <div
+        className="mb-4 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
+        role="status"
+      >
+        <p>One-tap sign-in didn&apos;t go through. Use another sign-in option.</p>
       </div>
     );
   }

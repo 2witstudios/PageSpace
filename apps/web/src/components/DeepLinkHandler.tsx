@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { deepLinkKey, deepLinkStorage, markDeepLinkHandled, wasDeepLinkHandled } from '@pagespace/lib/imago/handled-deep-links';
 import { isCapacitorApp } from '@/lib/capacitor-bridge';
-import { resolveDeepLink } from '@/lib/navigation/deep-links';
+import { DUPLICATE_LINK_MS, resolveDeepLink } from '@/lib/navigation/deep-links';
 import { openExternalUrl } from '@/lib/navigation/app-navigation';
 
 /**
@@ -20,8 +20,9 @@ import { openExternalUrl } from '@/lib/navigation/app-navigation';
  *   without a listener the WebView simply stays where it was and nothing at all
  *   happens.
  *
- * Navigation goes through the router: both targets are pages of this app, so it
- * is a soft transition with no page load.
+ * The invite, magic-link and share pages go through the router: they share this root
+ * layout, so it is a soft transition with no page load. Imago's screens have their own
+ * root layout, so the page navigates there.
  */
 export function DeepLinkHandler() {
   const router = useRouter();
@@ -41,7 +42,7 @@ export function DeepLinkHandler() {
 
     let mounted = true;
     let cleanup: (() => void) | undefined;
-    let lastHandled: string | undefined;
+    let lastHandled: { url: string; at: number } | undefined;
 
     const openInBrowser = async (url: string) => {
       await openExternalUrl(url);
@@ -53,10 +54,30 @@ export function DeepLinkHandler() {
       if (!mounted || !url) return;
       // A link that launches the app can surface through both paths. Acting
       // twice would push a duplicate history entry, so the first one wins.
-      if (url === lastHandled) return;
-      lastHandled = url;
+      // Only for a moment: the same link tapped again later must open again.
+      const now = Date.now();
+      if (lastHandled?.url === url && now - lastHandled.at < DUPLICATE_LINK_MS) return;
+      lastHandled = { url, at: now };
       const target = resolveDeepLink(url);
       if (!target) return;
+      if (target.kind === 'screen') {
+        const { pathname: here, search } = window.location;
+        // Sign-in, or /dashboard where the released app shows it in place. Loading the screen
+        // from here would cut short the page's own session recovery, so it becomes where
+        // signing in leads. Not recorded: if recovery had already picked home, Imago opens it.
+        const inPlace = here === '/dashboard' || here.startsWith('/dashboard/');
+        if (inPlace || here === '/auth/signin') {
+          const params = new URLSearchParams(inPlace ? '' : search);
+          if (params.get('next') === target.path) return;
+          params.set('next', target.path);
+          router.replace(`/auth/signin?${params}`);
+          return;
+        }
+        // Recorded now: a screen that sends them to sign-in must not be loaded again from there.
+        markDeepLinkHandled(deepLinkStorage(), deepLinkKey(target));
+        window.location.assign(target.path);
+        return;
+      }
       if (target.kind === 'route') {
         router.push(target.path);
         return;

@@ -88,4 +88,28 @@ describe('budgetToolResultMedia', () => {
     const { withMedia } = mediaIn(capStepToolPayloads(conversation(10)));
     expect(withMedia.length).toBeLessThanOrEqual(KEEP_RECENT_MEDIA_RESULTS);
   });
+
+  describe('images read from a sandbox', () => {
+    const step = (id: string, toolName: string, media: boolean): ModelMessage[] => [
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: id, toolName, input: {} }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: id, toolName, output: (media
+        ? { type: 'content', value: [{ type: 'text', text: 'a.png' }, { type: 'image-data', data: 'AAAA', mediaType: 'image/png' }] }
+        : { type: 'text', value: 'ok' }) as never }] },
+    ];
+    const after = (toolName: string, steps: number) => [
+      ...step('shot', toolName, true),
+      ...Array.from({ length: steps }, (_, i) => step(`later${i}`, 'bash', false)).flat(),
+    ];
+
+    it.each(['readFile', 'execute_tool', 'request_env_approval'])('%s: one image stops being sent after a few steps, even alone', (toolName) => {
+      expect(mediaIn(budgetToolResultMedia(after(toolName, 2))).withMedia).toEqual(['shot']);
+      const later = budgetToolResultMedia(after(toolName, 3));
+      expect(mediaIn(later).withMedia).toEqual([]);
+      expect(JSON.stringify(later)).toMatch(/Call the tool again/);
+    });
+
+    it('does not change how long a read_page image is kept', () => {
+      expect(mediaIn(budgetToolResultMedia(after('read_page', 20))).withMedia).toEqual(['shot']);
+    });
+  });
 });

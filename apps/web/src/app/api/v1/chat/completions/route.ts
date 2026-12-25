@@ -37,6 +37,7 @@ import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { visualToolResultScreenParts } from '@/lib/ai/tools/read-page-vision-output';
+import { describeApprovedReads } from '@/lib/ai/core/sandbox-file-output';
 import { guardToolResultMedia } from '@/lib/ai/tools/tool-media-guard';
 import { validateInferenceRequest } from '@/lib/ai/openai-api/validate-inference-request';
 import { adaptToOpenAIChunk } from '@/lib/ai/openai-api/adapt-to-openai-chunk';
@@ -607,7 +608,7 @@ export async function POST(request: Request): Promise<Response> {
 
     // Sliding-window compaction: only active for thread-mode calls where we own history.
     // Non-admin users, client-manages-history, and non-thread-mode all get exact legacy behavior.
-    let compactedModelMessages: ModelMessage[] = await convertToModelMessages(sanitized);
+    let compactedModelMessages: ModelMessage[] = await convertToModelMessages(describeApprovedReads(sanitized, {}));
     let v1ScheduleCompaction: () => void = () => undefined;
     if (isThreadMode && !clientManagesHistory) {
       const prepared = await prepareHistoryForModel({

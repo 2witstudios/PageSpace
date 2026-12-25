@@ -961,7 +961,8 @@ describe('GET /api/auth/google/callback', () => {
       expect(body).toContain('pagespace://auth-exchange');
     });
 
-    it('refuses the iOS branch — it is not completed here', async () => {
+    it('refuses the iOS branch before any account work — it is not completed here', async () => {
+      const { revokeSessionsForLogin } = await import('@/lib/auth');
       const response = await GET(
         requestWithoutNonceCookie(
           createSignedState({ returnUrl: '/d', platform: 'ios', deviceId: 'i1', deviceName: 'iPhone' }),
@@ -970,10 +971,33 @@ describe('GET /api/auth/google/callback', () => {
 
       // iOS signs in natively; this web callback refuses it and bounces back to
       // the app with an error, setting no web session and handing off nothing.
-      expect(appendSessionCookie).not.toHaveBeenCalled();
       const location = response.headers.get('Location')!;
       expect(location).toContain('pagespace://auth-error?error=oauth_error');
       expect(location).not.toContain('auth-exchange');
+
+      // Refused before any account work: the code is never even exchanged, and
+      // no user, session, invite or cookie work runs.
+      expect(mockGetToken).not.toHaveBeenCalled();
+      expect(authRepository.createUser).not.toHaveBeenCalled();
+      expect(authRepository.updateUser).not.toHaveBeenCalled();
+      expect(revokeSessionsForLogin).not.toHaveBeenCalled();
+      expect(consumeAnyInviteIfPresent).not.toHaveBeenCalled();
+      expect(consumeAllInvitesForEmail).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+      expect(appendSessionCookie).not.toHaveBeenCalled();
+
+      // It records the refusal, and never a success.
+      expect(auditRequest).toHaveBeenCalledWith(
+        expect.any(Request),
+        expect.objectContaining({
+          eventType: 'auth.login.failure',
+          details: expect.objectContaining({ reason: 'google_oauth_rejected' }),
+        }),
+      );
+      expect(auditRequest).not.toHaveBeenCalledWith(
+        expect.any(Request),
+        expect.objectContaining({ eventType: 'auth.login.success' }),
+      );
     });
 
     // The check runs first; only then does the account work run. For a sign-in

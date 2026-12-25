@@ -56,7 +56,8 @@ import type { EphemeralX25519 } from './crypto';
 /** What the stream that opened a terminal hears. Exactly one `onExit`, always last. */
 export interface PtyChannelListener {
   onPending(info: { challengeId: string; expiresAt: number }): void;
-  onOpened(sessionId: string): void;
+  /** `approved`: the owner was asked about this terminal, by a click here or by a grant that made the machine ask. */
+  onOpened(sessionId: string, approved: boolean): void;
   onData(bytes: Buffer): void;
   onExit(code: number | null, reason: LocalPtyEndReason): void;
 }
@@ -211,9 +212,11 @@ export class PtyChannelRegistry {
     this.countOpening(ws, 1);
     try {
       let reply: MachineResultFrame;
+      let approvalRequired = false;
       try {
         reply = await this.deps.client.sendGrant({
           envId: input.envId, frame, principal: input.principal,
+          onSigned: (signed) => { approvalRequired = signed.approvalRequired; },
           ...(input.authorizeAssistantRequest && { assistant: true, authorizeAssistantRequest: input.authorizeAssistantRequest }),
         });
       } catch (error) {
@@ -221,7 +224,7 @@ export class PtyChannelRegistry {
         input.listener.onExit(null, reason);
         return { kind: 'ended', reason };
       }
-      return this.settle(input.envId, frame, ephemeral, input.listener, reply);
+      return this.settle(input.envId, frame, ephemeral, input.listener, reply, approvalRequired);
     } finally {
       this.countOpening(ws, -1);
     }
@@ -261,7 +264,7 @@ export class PtyChannelRegistry {
     if (options.restored ?? approvalQuestionStands(reply)) return true;
     this.pending.delete(challengeId);
     clearTimeout(waiting.timer);
-    void this.settle(waiting.envId, waiting.frame, waiting.ephemeral, waiting.listener, reply);
+    void this.settle(waiting.envId, waiting.frame, waiting.ephemeral, waiting.listener, reply, true);
     return true;
   }
 
@@ -296,8 +299,8 @@ export class PtyChannelRegistry {
     return true;
   }
 
-  private settle(envId: string, frame: PendingOpen['frame'], ephemeral: EphemeralX25519, listener: PtyChannelListener, reply: MachineResultFrame): OpenPtyOutcome {
-    if (reply.type === 'pty_opened') return this.attach(envId, ephemeral, listener, reply);
+  private settle(envId: string, frame: PendingOpen['frame'], ephemeral: EphemeralX25519, listener: PtyChannelListener, reply: MachineResultFrame, approved: boolean): OpenPtyOutcome {
+    if (reply.type === 'pty_opened') return this.attach(envId, ephemeral, listener, reply, approved);
     if (reply.type === 'grant_denied' && reply.reason.startsWith(ASK_PENDING_PREFIX) && reply.pending !== undefined) {
       const challengeId = reply.pending.challengeId;
       const delay = Math.max(0, reply.pending.expiresAt - this.deps.now());
@@ -323,7 +326,7 @@ export class PtyChannelRegistry {
     return { kind: 'ended', reason };
   }
 
-  private attach(envId: string, ephemeral: EphemeralX25519, listener: PtyChannelListener, opened: Extract<MachineResultFrame, { type: 'pty_opened' }>): OpenPtyOutcome {
+  private attach(envId: string, ephemeral: EphemeralX25519, listener: PtyChannelListener, opened: Extract<MachineResultFrame, { type: 'pty_opened' }>, approved: boolean): OpenPtyOutcome {
     const shared = ephemeral.agree(opened.ephPub);
     const keys = shared === null ? null : derivePtyChannelKeys({ grantId: opened.grantId, sessionId: opened.sessionId, serverEphPub: ephemeral.publicKeyB64, machineEphPub: opened.ephPub, sharedSecret: shared, hkdf: this.deps.hkdf });
     const ws = this.deps.getAuthorizedConnection(envId);
@@ -343,7 +346,7 @@ export class PtyChannelRegistry {
       return { kind: 'ended', reason: 'closed' };
     }
     log().info('Local terminal opened', { envId, sessionId: opened.sessionId, grantId: opened.grantId, action: 'pty_opened' });
-    listener.onOpened(opened.sessionId);
+    listener.onOpened(opened.sessionId, approved);
     this.deliverEarly(opened.sessionId, ws);
     return { kind: 'opened', sessionId: opened.sessionId };
   }

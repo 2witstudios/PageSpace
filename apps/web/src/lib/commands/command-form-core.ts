@@ -256,7 +256,4 @@ export const ENTRY_PAGE_UNAVAILABLE_BADGE = 'Entry page unavailable';
 export const ENTRY_PAGE_UNAVAILABLE_TOOLTIP =
   "The entry page for this command is in the trash or you've lost access to it. The command is skipped until this is fixed.";
 
-export const PERSONAL_SHADOW_TOOLTIP =
-  'This command shadows a drive command with the same trigger.';
-
 export const DRIVE_READONLY_NOTICE = 'Only drive owners and admins can manage drive commands.';

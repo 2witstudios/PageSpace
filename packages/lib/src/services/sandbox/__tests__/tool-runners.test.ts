@@ -1288,7 +1288,7 @@ describe('readSandboxFile', () => {
     });
     const result = await readSandboxFile({ path: 'big.txt', ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
     expect(result.truncated).toBe(true);
   });
 
@@ -1303,6 +1303,70 @@ describe('readSandboxFile', () => {
     const result = await readSandboxFile({ path: '/etc/passwd', ctx: makeCtx(), deps });
     expect(result).toMatchObject({ success: false, reason: 'path_escape' });
     expect(acquired).toBe(false);
+  });
+
+  // --- binary files and images (#3321) ---------------------------------------
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFElEQVR4nGM8ISfHAAZMEIqBgQEAEy4BCM4gtFgAAAAASUVORK5CYII=', 'base64');
+  const reading = (bytes: Buffer, over: Partial<SandboxRunDeps> = {}) =>
+    makeDeps({ reconnect: async () => makeSandbox({ readFileToBuffer: async () => bytes }), ...over });
+
+  it('given an image and a model that can see it, should return the bytes with their real type, whatever the name', async () => {
+    const { deps, audits } = reading(PNG);
+    const result = await readSandboxFile({ path: 'notes.txt', images: { show: true }, ctx: makeCtx(), deps });
+    expect(result).toEqual({
+      success: true, type: 'sandbox_image', path: 'notes.txt', mediaType: 'image/png', width: 3, height: 2,
+      sizeBytes: PNG.length, message: expect.stringContaining('notes.txt'), imageBase64: PNG.toString('base64'),
+    });
+    expect(audits[0]?.exitCode).toBe(0);
+  });
+
+  it.each([
+    ['says why it cannot be shown', { show: false, why: 'This model cannot see images.' } as const, /This model cannot see images\./],
+    ['says nothing about images', undefined, /cannot be shown/],
+  ])('given an image and a caller that %s, should return a short message and no bytes', async (_label, images, message) => {
+    const { deps } = reading(PNG);
+    const result = await readSandboxFile({ path: 'a.png', images, ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: true, type: 'sandbox_image', imageOmitted: true, width: 3, height: 2, message: expect.stringMatching(message) });
+    expect(result).not.toHaveProperty('imageBase64');
+    expect(JSON.stringify(result).length).toBeLessThan(600);
+  });
+
+  it('given an image over the size limit, should not send it, and say how to make it readable', async () => {
+    const huge = Buffer.from(PNG);
+    huge.writeUInt32BE(6000, 16);
+    const { deps } = reading(huge);
+    const result = await readSandboxFile({ path: 'a.png', images: { show: true }, ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: true, imageOmitted: true, width: 6000, message: expect.stringMatching(/2048 px.*smaller/) });
+    expect(result).not.toHaveProperty('imageBase64');
+  });
+
+  it('given another binary, should refuse binary_content with its type, size and what to do, and never screen or return its bytes', async () => {
+    const screened: string[] = [];
+    const zip = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(60_000, 0x9c)]);
+    const { deps, audits, slots } = reading(zip, { screenOutput: async (text) => { screened.push(text); return text; } });
+    const result = await readSandboxFile({ path: 'readme.md', images: { show: true }, ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: false, reason: 'binary_content', fileType: 'archive', sizeBytes: 60_004 });
+    if (result.success) return;
+    expect(result.error).toMatch(/readme\.md is not text: archive, 60\.0 KB\./);
+    expect(result.error).toMatch(/copy_content/);
+    expect(JSON.stringify(result).length).toBeLessThan(800);
+    expect(screened).toEqual([]);
+    expect(audits[0]?.exitCode).toBe(1);
+    expect(slots.released).toBe(1);
+  });
+
+  it('given UTF-16 text, should decode it, page it by line, and say it is not UTF-8', async () => {
+    const bytes = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('één\ntwee\ndrie\n', 'utf16le')]);
+    const { deps } = reading(bytes);
+    const result = await readSandboxFile({ path: 'export.csv', offset: 2, limit: 1, ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: true, content: 'twee', totalLines: 3, originalBytes: bytes.length, encoding: 'utf-16le', encodingNote: expect.stringMatching(/editFile/) });
+  });
+
+  it('given UTF-8 text in another language, should return it exactly, with no encoding field', async () => {
+    const { deps } = reading(Buffer.from('日本語\nПривет\n'));
+    const result = await readSandboxFile({ path: 'a.png', images: { show: true }, ctx: makeCtx(), deps });
+    expect(result).toMatchObject({ success: true, content: '日本語\nПривет\n' });
+    expect(result).not.toHaveProperty('encoding');
   });
 
   // --- line paging (offset/limit) -------------------------------------------
@@ -1320,7 +1384,7 @@ describe('readSandboxFile', () => {
     const { deps } = makeDeps({ reconnect: async () => linesSandbox(5000) });
     const result = await readSandboxFile({ path: 'big.ts', ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
 
     expect(result.firstLine).toBe(1);
     expect(result.lastLine).toBe(DEFAULT_READ_LINES);
@@ -1336,7 +1400,7 @@ describe('readSandboxFile', () => {
     const { deps } = makeDeps({ reconnect: async () => linesSandbox(5000) });
     const result = await readSandboxFile({ path: 'big.ts', offset: 2001, limit: 3, ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
 
     expect(result.content).toBe('line 2001\nline 2002\nline 2003');
     expect(result.firstLine).toBe(2001);
@@ -1347,7 +1411,7 @@ describe('readSandboxFile', () => {
     const { deps } = makeDeps({ reconnect: async () => linesSandbox(10) });
     const result = await readSandboxFile({ path: 'small.ts', offset: 9, ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
 
     expect(result.content).toBe('line 9\nline 10\n');
     expect(result.truncated).toBe(true); // windowed: line 1-8 not shown
@@ -1359,7 +1423,7 @@ describe('readSandboxFile', () => {
     const { deps } = makeDeps({ reconnect: async () => linesSandbox(10) });
     const result = await readSandboxFile({ path: 'small.ts', offset: 999, ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
 
     expect(result.content).toBe('');
     expect(result.totalLines).toBe(10);
@@ -1370,7 +1434,7 @@ describe('readSandboxFile', () => {
     const { deps } = makeDeps({ reconnect: async () => linesSandbox(10) });
     const result = await readSandboxFile({ path: 'small.ts', ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
 
     expect(result.truncated).toBe(false);
     expect(result.totalLines).toBe(10);
@@ -1386,7 +1450,7 @@ describe('readSandboxFile', () => {
     });
     const result = await readSandboxFile({ path: 'bundle.min.js', ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
 
     expect(Buffer.byteLength(result.content, 'utf8')).toBeLessThanOrEqual(SANDBOX_MAX_OUTPUT_BYTES);
     expect(result.content).toContain('line2');
@@ -1424,7 +1488,7 @@ describe('readSandboxFile', () => {
     });
     const result = await readSandboxFile({ path: 'exact-cap.txt', ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
 
     expect(result.lastLine).toBe(lines.length);
     expect(result.totalLines).toBe(lines.length);
@@ -1444,7 +1508,7 @@ describe('readSandboxFile', () => {
     });
     const result = await readSandboxFile({ path: 'wide.ts', ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
 
     const returnedLines = result.content.replace(/\n$/, '').split('\n').length;
     expect(result.lastLine).toBe(returnedLines);
@@ -1464,7 +1528,7 @@ describe('readSandboxFile', () => {
     let offset = 1;
     for (let guard = 0; guard < 50; guard += 1) {
       const page = await readSandboxFile({ path: 'wide.ts', offset, ctx: makeCtx(), deps });
-      if (!page.success || page.lastLine < page.firstLine) break;
+      if (!page.success || page.type || page.lastLine < page.firstLine) break;
       seen.push(...page.content.replace(/\n$/, '').split('\n'));
       if (page.lastLine >= page.totalLines) break;
       offset = page.lastLine + 1;
@@ -1478,7 +1542,7 @@ describe('readSandboxFile', () => {
     const { deps } = makeDeps({ reconnect: async () => linesSandbox(5000) });
     const result = await readSandboxFile({ path: 'big.ts', ctx: makeCtx(), deps });
     expect(result.success).toBe(true);
-    if (!result.success) return;
+    if (!result.success || result.type) return;
 
     expect(result.originalBytes).toBeGreaterThan(Buffer.byteLength(result.content, 'utf8'));
   });
@@ -1489,7 +1553,7 @@ describe('readSandboxFile', () => {
     // edit_not_unique, and replaceAll would then edit an unseen region.
     const { deps } = makeDeps({ reconnect: async () => linesSandbox(5000) });
     const result = await readSandboxFile({ path: 'big.ts', ctx: makeCtx(), deps });
-    if (!result.success) return;
+    if (!result.success || result.type) return;
     expect(result.notice).toContain('editFile');
     expect(result.notice).toContain('replaceAll');
   });
@@ -1499,7 +1563,7 @@ describe('readSandboxFile', () => {
       reconnect: async () => makeSandbox({ readFileToBuffer: async () => Buffer.from('a\n😀\nc\n') }),
     });
     const result = await readSandboxFile({ path: 'emoji.txt', offset: 2, limit: 1, ctx: makeCtx(), deps });
-    if (!result.success) return;
+    if (!result.success || result.type) return;
     expect(result.content).toBe('😀');
   });
 });
@@ -1538,7 +1602,7 @@ describe('injection seam wiring (screenOutput, fail-open)', () => {
     const { deps } = makeDeps({ screenOutput: async (t) => `[SCREENED]${t}` });
     const result = await readSandboxFile({ path: 'a.txt', ctx: makeCtx(), deps });
     expect(result).toMatchObject({ success: true });
-    if (result.success) expect(result.content).toBe('[SCREENED]file-contents');
+    if (result.success && !result.type) expect(result.content).toBe('[SCREENED]file-contents');
   });
 });
 

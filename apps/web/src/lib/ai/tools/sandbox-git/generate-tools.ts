@@ -10,7 +10,7 @@
  */
 import { tool, type Tool } from 'ai';
 import { z } from 'zod';
-import type { AssistantDefaultRecoveryMetadata } from '@pagespace/lib/drive-envs/env-contract';
+import type { UnavailableEnvironmentDetails } from '@pagespace/lib/drive-envs/env-contract';
 import type { ApiToolRow, GitToolRow } from './tools/types';
 import { environmentIdField } from './tools/fields';
 import type { SandboxActorContext } from '@pagespace/lib/services/sandbox/tool-runners';
@@ -18,7 +18,7 @@ import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 export type OpenResult =
   | { ok: true; userId: string; ctx: SandboxActorContext; actor: AccessActor }
-  | { ok: false; error: { success: false; error: string; retryAfter?: number } & Partial<AssistantDefaultRecoveryMetadata> };
+  | { ok: false; error: { success: false; error: string; retryAfter?: number } & UnavailableEnvironmentDetails };
 
 /** An opened sandbox context and the actor its gate authorized: the run is provisioned as that same actor. */
 export interface GatedSandbox {

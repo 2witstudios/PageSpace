@@ -451,7 +451,7 @@ This context persists across conversations and helps provide better assistance. 
    * Set a page as the home/landing page for a drive
    */
   set_home_page: tool({
-    description: 'Set a page as the home/landing page of a drive. When users navigate to the drive, they land on this page instead of the default page tree. Pass null for pageId to clear the home page. Only drive owners and admins can set the home page.',
+    description: 'Set a page as the home page of a drive: the front page of its published site, shown at the root address once that page is published. It does not change what people see when they open the drive in PageSpace. Pass null for pageId to clear the home page. Only drive owners and admins can set the home page.',
     inputSchema: z.object({
       driveId: z.string().describe('The unique ID of the drive'),
       pageId: z.string().nullable().describe('The ID of the page to set as the home page, or null to clear it'),

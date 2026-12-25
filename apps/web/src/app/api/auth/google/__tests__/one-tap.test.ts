@@ -121,6 +121,13 @@ vi.mock('@/lib/auth', () => ({
   createDeviceToken: vi.fn().mockResolvedValue('ps_dev_mock_token'),
 }));
 
+// Keep the real usesWebSessionNonce; stub only the browser-binding check so these
+// web-platform flows pass it by default (the check has its own unit tests).
+vi.mock('@/lib/auth/oauth-login-nonce', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/auth/oauth-login-nonce')>();
+  return { ...actual, consumeOidcNonceIfValid: vi.fn(() => true) };
+});
+
 import { authRepository } from '@/lib/repositories/auth-repository';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
@@ -128,6 +135,7 @@ import { appendSessionCookie } from '@/lib/auth/cookie-config';
 import { checkDistributedRateLimit, resetDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { trackAuthEvent } from '@pagespace/lib/monitoring/activity-tracker';
+import { consumeOidcNonceIfValid } from '@/lib/auth/oauth-login-nonce';
 
 // Test fixtures
 const mockNewUser = {
@@ -193,6 +201,9 @@ describe('POST /api/auth/google/one-tap', () => {
     vi.mocked(authRepository.findUserById).mockResolvedValue(null);
     vi.mocked(authRepository.createUser).mockResolvedValue(mockNewUser as never);
     vi.mocked(authRepository.updateUser).mockResolvedValue(undefined);
+
+    // Web credentials are bound by default.
+    vi.mocked(consumeOidcNonceIfValid).mockReturnValue(true);
   });
 
   afterEach(() => {

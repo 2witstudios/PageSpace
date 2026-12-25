@@ -29,6 +29,7 @@ import {
 } from '@/lib/auth/native-invite-acceptance';
 import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
 import { ceremonyAuthentication } from '@pagespace/lib/auth/authentication-evidence';
+import { consumeOidcNonceIfValid } from '@/lib/auth/oauth-login-nonce';
 
 const oneTapSchema = z.object({
   credential: z.string().min(1, 'Credential is required'),
@@ -41,6 +42,10 @@ const oneTapSchema = z.object({
 const client = new OAuth2Client(process.env.GOOGLE_OAUTH_CLIENT_ID);
 
 export async function POST(req: Request) {
+  // Hoisted so every exit — including the outer catch — carries any Set-Cookie
+  // written while handling the request (notably the One Tap nonce consume, which
+  // re-sets or clears the binding cookie). A fresh response would drop it.
+  const headers = new Headers();
   try {
     // Validate required OAuth environment variables
     if (!process.env.GOOGLE_OAUTH_CLIENT_ID) {
@@ -129,6 +134,25 @@ export async function POST(req: Request) {
       );
     }
 
+    // One Tap binding: the credential must carry the OIDC nonce issued for this
+    // browser by /api/auth/google/one-tap/nonce, and the browser must still hold
+    // the matching login nonce. Required for EVERY platform and consumed before
+    // any account work — `platform` is client-supplied, so a per-platform
+    // exemption would let a caller skip the check and still mint a session. (The
+    // One Tap UI runs on the web only; nothing else in the repo calls this route.)
+    if (!consumeOidcNonceIfValid({ req, headers, provider: 'google-one-tap', oidcNonce: payload.nonce })) {
+      loggers.auth.warn('Google One Tap credential not bound to this browser', { platform });
+      auditRequest(req, {
+        eventType: 'auth.login.failure',
+        riskScore: 0.5,
+        details: { reason: 'google_one_tap_nonce_mismatch' },
+      });
+      return NextResponse.json(
+        { error: 'Your sign-in session has expired. Please try again.' },
+        { status: 401, headers }
+      );
+    }
+
     // Create fallback name if Google doesn't provide one
     const userName = name || email.split('@')[0] || 'User';
 
@@ -157,7 +181,7 @@ export async function POST(req: Request) {
       });
       return NextResponse.json(
         { error: 'Unable to sign in with this account. Please use your original sign-in method.' },
-        { status: 403 }
+        { status: 403, headers }
       );
     }
 
@@ -263,7 +287,7 @@ export async function POST(req: Request) {
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
       loggers.auth.error('Failed to validate newly created session', { userId: user.id });
-      return NextResponse.json({ error: 'Session creation failed' }, { status: 500 });
+      return NextResponse.json({ error: 'Session creation failed' }, { status: 500, headers });
     }
 
     const csrfToken = generateCSRFToken(sessionClaims.sessionId);
@@ -341,7 +365,6 @@ export async function POST(req: Request) {
       redirectTo = withInviteError(redirectTo, inviteError);
     }
 
-    const headers = new Headers();
     appendSessionCookie(headers, sessionToken);
 
     return NextResponse.json(
@@ -378,7 +401,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(
       { error: 'An unexpected error occurred. Please try again.' },
-      { status: 500 }
+      { status: 500, headers }
     );
   }
 }

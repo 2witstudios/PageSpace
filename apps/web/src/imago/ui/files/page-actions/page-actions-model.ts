@@ -8,7 +8,7 @@ export const favoriteLabel = (isFavorite: boolean): string => (isFavorite ? 'Unf
 export const protectLabel = (isPrivate: boolean): string => (isPrivate ? 'Unprotect page' : 'Protect page');
 
 export const homePageLabel = (isHomePage: boolean): string =>
-  isHomePage ? 'Remove as home page' : 'Set as home page';
+  isHomePage ? 'Remove as site front page' : 'Set as site front page';
 
 /** The export formats a page type offers (apps/web's ExportDropdown, by type). */
 export type ExportFormat = 'docx' | 'markdown' | 'csv' | 'xlsx';
@@ -110,8 +110,8 @@ export type PageActionsState = {
   readonly isFavorite: boolean;
   readonly isPrivate: boolean;
   readonly isHomePage: boolean;
-  /** Owner or admin of the drive: only they set the drive's home page. */
-  readonly canManageDrive: boolean;
+  /** Whether the viewer can set the front page of the drive's published site: an owner or admin, where the drive can publish. */
+  readonly canSetFrontPage: boolean;
   readonly surface: PageActionSurface;
   /** Publish as the menu offers it (publishMenuStateOf); null for none. */
   readonly publish: PublishMenuState | null;
@@ -161,7 +161,7 @@ export const pageActionGroups = (state: PageActionsState): readonly PageActionGr
     { kind: 'protect', label: protectLabel(state.isPrivate) },
     { kind: 'dialog', dialog: 'permissions', label: 'Permissions' },
   ];
-  if (state.canManageDrive) navigation.push({ kind: 'home-page', label: homePageLabel(state.isHomePage) });
+  if (state.canSetFrontPage) navigation.push({ kind: 'home-page', label: homePageLabel(state.isHomePage) });
   const tree: PageActionItem[] = [
     { kind: 'select-multiple', label: 'Select multiple' },
     { kind: 'dialog', dialog: 'move', label: 'Move to...' },

@@ -3,6 +3,7 @@ import { redirect } from '@/imago/routing/redirect';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { INVITE_ERROR_PARAM, withInviteError } from '@/lib/auth/invite-error';
+import { keepSignInMarker } from '@/imago/lib/auth/sign-in-marker';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
 
 // Bare /d has no stage of its own: chat replaces Home (D3), so it opens Chat
@@ -20,7 +21,8 @@ export default async function ImagoIndex({ searchParams }: {
   const viewer = await getViewer();
   const home = await getHomeDrive(viewer.userId);
   const homeId = home?.id ?? (await provisionHomeDriveIfNeeded(viewer.userId)).driveId;
-  const reason = (await searchParams)[INVITE_ERROR_PARAM];
+  const query = await searchParams;
+  const reason = query[INVITE_ERROR_PARAM];
   const chat = withAllDrives(`/${encodeURIComponent(homeId)}`, true);
-  redirect(withInviteError(chat, typeof reason === 'string' ? reason : null));
+  redirect(keepSignInMarker(withInviteError(chat, typeof reason === 'string' ? reason : null), query));
 }

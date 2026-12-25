@@ -27,6 +27,7 @@ import {
 } from '@/lib/auth/native-invite-acceptance';
 import { autoJoinVerifiedDomainAfterSignIn } from '@/lib/orgs/domain-auto-join';
 import { ceremonyAuthentication } from '@pagespace/lib/auth/authentication-evidence';
+import { classifyGoogleAzp } from '@/lib/auth/google-azp';
 
 const client = new OAuth2Client();
 
@@ -138,6 +139,16 @@ export async function POST(req: Request) {
     }
 
     const { sub: googleId, email, name, picture, email_verified } = payload;
+
+    // Observability only (no behaviour change): which client actually requested
+    // this token, by azp category. Never logs the token, id or email. Lets us
+    // confirm from live traffic which azp real native sign-ins carry before any
+    // rule keys on it.
+    loggers.auth.info('oauth.google.native.azp', {
+      endpoint: 'google-native',
+      platform,
+      azpCategory: classifyGoogleAzp(payload.azp),
+    });
 
     // Resolve the account match through the shared, security-critical decision.
     // SECURITY (M5): match an EXISTING account by raw email only when Google

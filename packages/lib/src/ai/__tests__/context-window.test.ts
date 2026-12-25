@@ -465,7 +465,7 @@ describe('buildModelContext', () => {
     expect((resultPart?.result as string)).toContain('[truncated:');
   });
 
-  it('keeps an oversized approved read decodable with an honest truncation marker in resumed model history', () => {
+  it('gives an oversized approved read as text, and says PageSpace shortened it, on the turn that resumes on it', () => {
     const bytes = Buffer.alloc(12_000, 117);
     const contentB64 = bytes.toString('base64');
     const output = { challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, contentB64, truncated: false } };
@@ -483,16 +483,61 @@ describe('buildModelContext', () => {
       compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0,
     });
     const part = result.tailMessages.flatMap((message) => message.parts ?? []).find(({ type }) => type === 'tool-request_env_approval');
-    const resumed = part?.output as typeof output;
+    const resumed = part?.output as { read: { content: string; truncated: boolean; notice: string } };
     expect(resumed).toMatchObject({ challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, truncated: true } });
     expect(JSON.stringify(resumed).length).toBeLessThanOrEqual(8_000);
-    expect(resumed.read.contentB64.length % 4).toBe(0);
-    expect(resumed.read.contentB64.length).toBeGreaterThan(0);
-    expect(resumed.read.contentB64).not.toContain('[truncated:');
-    const decoded = Buffer.from(resumed.read.contentB64, 'base64');
-    expect(decoded.equals(bytes.subarray(0, decoded.length))).toBe(true);
+    expect(resumed.read.content).toMatch(/^u{5000,}\n\[truncated: showing \d+ of 12000 chars\]$/);
+    expect(resumed.read.notice).toMatch(/PageSpace shortened/);
+    expect(resumed.read.notice).toMatch(/whole file was read/i);
+    expect(JSON.stringify(resumed)).not.toMatch(/contentB64|came back|ask the owner/i);
     expect(output.read.contentB64).toBe(contentB64);
-    expect(output.read.truncated).toBe(false);
+  });
+
+  it('describes an approved binary over the cap in full on the turn that resumes on it', () => {
+    const zip = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(12_000, 0x9c)]);
+    const output = { challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, contentB64: zip.toString('base64'), truncated: false } };
+    const result = buildModelContext({
+      messages: [makeUser('u1', 'Read it.'), { id: 'a1', role: 'assistant', createdAt: new Date('2024-01-01T00:00:02Z'), parts: [{ type: 'tool-request_env_approval', toolCallId: 'read-1', state: 'output-available', input: {}, output }] } as never],
+      compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0,
+    });
+    expect(result.tailMessages[1].parts?.[0].output).toMatchObject({ read: { truncated: false, message: expect.stringMatching(/archive, 12\.0 KB/) } });
+  });
+
+  it('leaves a whole approved image for the turn that resumes on it, and only that turn', () => {
+    // A real PNG padded past the 8,000-character cap with a text chunk.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFElEQVR4nGM8ISfHAAZMEIqBgQEAEy4BCM4gtFgAAAAASUVORK5CYII=', 'base64');
+    const chunk = Buffer.alloc(9_012);
+    chunk.writeUInt32BE(9_000, 0);
+    chunk.write('tEXt', 4, 'latin1');
+    const contentB64 = Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]).toString('base64');
+    const output = { challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, contentB64, truncated: false } };
+    const paused = {
+      id: 'a1', role: 'assistant' as const, createdAt: new Date('2024-01-01T00:00:02Z'),
+      parts: [{ type: 'tool-request_env_approval', toolCallId: 'read-1', state: 'output-available', input: { challengeId: 'ch_1' }, output }],
+    };
+    const seen = (messages: Parameters<typeof buildModelContext>[0]['messages']) =>
+      buildModelContext({ messages, compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0 })
+        .tailMessages.flatMap((message) => message.parts ?? []).find(({ type }) => type === 'tool-request_env_approval')?.output as typeof output;
+
+    expect(seen([makeUser('u1', 'Look.'), paused])).toEqual(output);
+    const later = seen([makeUser('u1', 'Look.'), paused, makeUser('u2', 'Thanks.')]);
+    expect(later.read).toMatchObject({ found: true, truncated: false, message: expect.stringMatching(/image\/png.*not kept/) });
+    // The turn that read it may have had a model that sees no images.
+    expect(JSON.stringify(later)).toMatch(/only if its model could see images/);
+    expect(JSON.stringify(later)).not.toMatch(/contentB64|owner|already shown/);
+  });
+
+  it('gives a later turn the text of an approved read, not its base64', () => {
+    const output = { challengeId: 'ch_1', outcome: 'allowed', scope: 'once', read: { found: true, contentB64: Buffer.from('Привет').toString('base64'), truncated: false } };
+    const result = buildModelContext({
+      messages: [
+        makeUser('u1', 'Read it.'),
+        { id: 'a1', role: 'assistant', createdAt: new Date('2024-01-01T00:00:02Z'), parts: [{ type: 'tool-request_env_approval', toolCallId: 'read-1', state: 'output-available', input: {}, output }] } as never,
+        makeUser('u2', 'Thanks.'),
+      ],
+      compaction: null, model: 'gpt-3.5', provider: 'openai', systemPromptTokens: 0, toolTokens: 0,
+    });
+    expect(result.tailMessages[1].parts?.[0].output).toEqual({ ...output, read: { found: true, content: 'Привет', truncated: false } });
   });
 
   it('keeps the tail unchanged when only an intra-message orphan tool-result fails validation', () => {

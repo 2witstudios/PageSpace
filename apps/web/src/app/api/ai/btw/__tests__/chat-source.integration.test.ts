@@ -82,7 +82,7 @@ import { readSpendFallbackHeaders } from '@pagespace/lib/billing/spend-fallback'
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
-import { userMessageTurnRequest } from '@/lib/ai/shared/chat-turn-request';
+import { userMessageTurnRequest } from '@/imago/retained/lib/ai/shared/chat-turn-request';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { POST as postPageChat } from '@/app/api/ai/chat/route';
 import { POST as postGlobalChat } from '@/app/api/ai/global/[id]/messages/route';
