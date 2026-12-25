@@ -370,7 +370,7 @@ describe('pages leaving a lapsed org drive (review P2-4 ruling)', () => {
   it('SEAT-9 (partial) [D-OW-33] moving a page OUT of a lapsed org drive into another drive is refused (402 ORG_LAPSED, nothing moved); a move within the drive works; paid, the move goes through', async () => {
     const personal = (await factories.createDrive(w.owner)).id;
     created.driveIds.push(personal);
-    const allow = { isDriveInScope: () => true, canAdministerDrive: async () => true, canEditPage: async () => true };
+    const allow = { isDriveInScope: () => true, canAdministerDrive: async () => true, canEditPage: async () => true, canViewEveryPage: async () => true };
     const move = (targetDriveId: string) => movePagesToDrive({ pageIds: [w.orgPage], targetDriveId, targetParentId: null, userId: w.owner, authorize: allow });
     const driveOf = async () => (await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, w.orgPage)))[0].driveId;
     await lapse();

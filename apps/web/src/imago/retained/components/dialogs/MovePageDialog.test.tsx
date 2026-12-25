@@ -84,6 +84,16 @@ describe("MovePageDialog", () => {
   })
 })
 
+describe("CopyPageDialog", () => {
+  it("says pages you can't open are not copied, while child pages are included", async () => {
+    render(<CopyPageDialog isOpen onClose={vi.fn()} pages={folderAtTop} />)
+    await screen.findByText("Launch", { selector: ".truncate" })
+    expect(screen.getByText("Pages you can't open are not copied.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("checkbox"))
+    expect(screen.queryByText("Pages you can't open are not copied.")).toBeNull()
+  })
+})
+
 describe("a drive that changes while a dialog is open", () => {
   it("leaves the folder chosen in Move", async () => {
     const view = render(<MovePageDialog isOpen onClose={vi.fn()} pages={docInLaunch} />)

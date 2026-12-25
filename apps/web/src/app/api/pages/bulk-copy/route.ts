@@ -21,6 +21,7 @@ import { OrgLapsedError, checkDriveMayLoosen, isOrgLapsedError } from '@pagespac
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { assertAgentModelAllowed, orgModelPolicyErrorResponse } from '@/services/api/page-mutation-service';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { viewableByPrincipal, type ReadViewablePages } from '@/lib/auth/viewable-pages';
 import { findBlockedUploads } from '@pagespace/lib/content-safety/upload-gate';
 import { contentCopyRefusedResponse } from '@/lib/upload/content-blocked-response';
 import { auditUnverifiableFileReference, loadFileStoragePaths, resolveStoredContentHash } from '@/lib/upload/stored-content-hash';
@@ -111,7 +112,7 @@ export async function POST(request: Request) {
     // Fetch source pages
     // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
     const sourcePages = await db.query.pages.findMany({
-      where: inArray(pages.id, pageIds),
+      where: and(inArray(pages.id, pageIds), eq(pages.isTrashed, false)),
     });
 
     if (sourcePages.length !== pageIds.length) {
@@ -137,7 +138,8 @@ export async function POST(request: Request) {
       const canView = await canPrincipalViewPage(auth, page.id);
       if (!canView) {
         return deniedResponse(actorFromAuth(auth), page.id, NextResponse.json(
-          { error: `You do not have permission to copy page: ${page.title}` },
+          // The id the caller sent: the title is only for someone who can open the page.
+          { error: `You do not have permission to copy page: ${page.id}` },
           { status: 403 }
         ));
       }
@@ -158,7 +160,10 @@ export async function POST(request: Request) {
     // file a copied document or canvas embeds by reference. The whole tree is
     // read and checked here with ONE blocklist query, before the transaction
     // opens; the transaction then copies only the pages this screen saw.
-    const descendants = includeChildren ? await collectDescendants(sourcePages.map((p) => p.id)) : [];
+    // Pages the caller can't open are left out first, each with everything below it.
+    const readViewable = viewableByPrincipal(auth);
+    const sourceIds = sourcePages.map((p) => p.id);
+    const descendants = includeChildren ? await collectDescendants(sourceIds, readViewable) : [];
     const screened = [...sourcePages, ...descendants];
     const screen = await screenCopy(screened, { request, userId, targetDriveId });
     if (screen.refusal) return screen.refusal;
@@ -172,6 +177,7 @@ export async function POST(request: Request) {
     let nextPosition = (lastPage?.position || 0) + 1;
     let copiedCount = 0;
     const copiedPages: Array<{ newId: string; sourceTitle: string | null; sourceId: string }> = [];
+    const copiedSourceIds = new Set<string>();
 
     // Copy pages in transaction
     await db.transaction(async (tx) => {
@@ -185,6 +191,7 @@ export async function POST(request: Request) {
         await assertCopiedAgentModelAllowed(targetDriveId, page);
         const newPageId = createId();
         copiedPages.push({ newId: newPageId, sourceTitle: page.title, sourceId: page.id });
+        copiedSourceIds.add(page.id);
 
         // Copy the page
         await tx.insert(pages).values({
@@ -253,11 +260,14 @@ export async function POST(request: Request) {
             targetDriveId,
             userId,
             screenedRefs,
-            screenedEmbeds
+            screenedEmbeds,
+            copiedSourceIds
           );
           copiedCount += childCount;
         }
       }
+      // Asked again once every page has been read: one made private or trashed since the first check rolls the copy back.
+      await assertAllViewable([...copiedSourceIds], readViewable);
     });
 
     // Log activity for each top-level copied page (children are covered by the parent entry's totalPages count)
@@ -294,7 +304,7 @@ export async function POST(request: Request) {
       copiedCount,
     });
   } catch (error) {
-    if (error instanceof CopyReferenceChangedError) {
+    if (error instanceof CopyReferenceChangedError || error instanceof CopyAccessChangedError) {
       return NextResponse.json(
         { error: 'Some pages changed while they were being copied. Please try again.' },
         { status: 409 }
@@ -365,11 +375,30 @@ class CopyReferenceChangedError extends Error {
 }
 
 /**
- * Every non-trashed descendant of `rootIds`, one query per tree level, read
- * before the copy transaction opens. The `seen` set ends THIS walk on a parent
+ * A page the caller could open when the copy began no longer reads as one they can: access changed, or the check
+ * itself failed (it answers "no" to everything then). Either way nothing is copied.
+ */
+class CopyAccessChangedError extends Error {
+  constructor() {
+    super('A page being copied can no longer be viewed');
+    this.name = 'CopyAccessChangedError';
+  }
+}
+
+async function assertAllViewable(pageIds: string[], readViewable: ReadViewablePages): Promise<void> {
+  const viewable = await readViewable(pageIds);
+  if (!pageIds.every((id) => viewable.has(id))) throw new CopyAccessChangedError();
+}
+
+/**
+ * Every non-trashed descendant of `rootIds` the caller can view, one query per
+ * tree level, read before the copy transaction opens. A page they can't view is
+ * left out with everything below it. Each check also asks about the roots, which
+ * the caller has already been found able to view: a "no" there means the check
+ * failed, and the copy stops instead of quietly leaving children out. The `seen` set ends THIS walk on a parent
  * cycle; the copy's own recursion has no such guard (as before this screen).
  */
-async function collectDescendants(rootIds: readonly string[]): Promise<CopyScreenRow[]> {
+async function collectDescendants(rootIds: readonly string[], readViewable: ReadViewablePages): Promise<CopyScreenRow[]> {
   const seen = new Set(rootIds);
   const descendants: CopyScreenRow[] = [];
   let level = [...rootIds];
@@ -379,8 +408,12 @@ async function collectDescendants(rootIds: readonly string[]): Promise<CopyScree
       where: and(inArray(pages.parentId, level), eq(pages.isTrashed, false)),
       columns: { id: true, type: true, content: true, contentHash: true, filePath: true },
     });
-    const fresh = children.filter((child) => !seen.has(child.id));
-    for (const child of fresh) seen.add(child.id);
+    const unseen = children.filter((child) => !seen.has(child.id));
+    if (unseen.length === 0) break;
+    for (const child of unseen) seen.add(child.id);
+    const viewable = await readViewable([...rootIds, ...unseen.map((child) => child.id)]);
+    if (!rootIds.every((id) => viewable.has(id))) throw new CopyAccessChangedError();
+    const fresh = unseen.filter((child) => viewable.has(child.id));
     descendants.push(...fresh);
     level = fresh.map((child) => child.id);
   }
@@ -501,7 +534,8 @@ async function copyChildrenRecursively(
   targetDriveId: string,
   userId: string,
   screenedRefs: ScreenedRefs,
-  screenedEmbeds: ReadonlySet<string>
+  screenedEmbeds: ReadonlySet<string>,
+  copiedSourceIds: Set<string>
 ): Promise<number> {
   // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
   const allChildren = await tx.query.pages.findMany({
@@ -510,8 +544,8 @@ async function copyChildrenRecursively(
       eq(pages.isTrashed, false)
     ),
   });
-  // Only pages the blocklist screen saw are copied: one created or moved into
-  // the tree after the screen ran was never checked, so it is left out. One the
+  // Only pages the view check passed and the blocklist screen saw are copied: one
+  // the caller can't view, or created or moved into the tree since, is left out. One the
   // screen saw whose file reference has changed since aborts the whole copy:
   // its new bytes were never checked, and dropping it would lose its subtree.
   const children = allChildren.filter((child) => {
@@ -529,6 +563,7 @@ async function copyChildrenRecursively(
   for (const child of children) {
     await assertCopiedAgentModelAllowed(targetDriveId, child);
     const newChildId = createId();
+    copiedSourceIds.add(child.id);
 
     await tx.insert(pages).values({
       id: newChildId,
@@ -592,7 +627,8 @@ async function copyChildrenRecursively(
       targetDriveId,
       userId,
       screenedRefs,
-      screenedEmbeds
+      screenedEmbeds,
+      copiedSourceIds
     );
     copiedCount += grandchildCount;
   }

@@ -1,0 +1,1 @@
+- **Copying a page with its children copies the pages you can open.** The Copy dialog says so. Moving a page to another drive needs you to be able to open every page under it, including pages in the trash.

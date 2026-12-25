@@ -9,10 +9,10 @@
  * implementation would have had to re-derive a dozen ordering decisions.
  *
  * Principal-agnostic via an INJECTED authorizer rather than a pure core plus two
- * wrappers: the three authorization questions are interleaved with reads the
+ * wrappers: the authorization questions are interleaved with reads the
  * service must do anyway (you cannot ask "may you administer the destination"
  * before confirming it exists, nor "may you edit each source page" before loading
- * the rows whose `title` the 403 message embeds). Three closures at the call site
+ * the rows). Closures at the call site
  * is the smallest interface that keeps ordering, short-circuiting and error copy
  * in one place.
  *
@@ -69,7 +69,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export const MAX_SUBTREE_DEPTH = 100;
 
 /**
- * The three authorization questions a cross-drive move asks, in the order the
+ * The authorization questions a cross-drive move asks, in the order the
  * service asks them. Callers supply the primitives: the REST route closes over
  * `canPrincipalEditPage` / its drive owner-admin block, the AI tool over
  * `canActorEditPage` / `canActorManageDrive`. The service owns the ORDER, the
@@ -82,6 +82,12 @@ export interface CrossDriveMoveAuthorizer {
   canAdministerDrive(driveId: string): Promise<boolean>;
   /** Edit access on ONE source page. Called once per source page, in order. */
   canEditPage(pageId: string): Promise<boolean>;
+  /**
+   * View on every page below the moved ones, trash included: they change drive too, and the new drive's owner opens
+   * them all. Asked inside the transaction, of the pages it moved, on another connection (which still sees them where
+   * they were), so a page moved in or made private meanwhile counts.
+   */
+  canViewEveryPage(pageIds: string[]): Promise<boolean>;
 }
 
 export interface CrossDriveMoveActivity {
@@ -112,6 +118,7 @@ export type CrossDriveMoveFailureCode =
   | 'SOURCE_PAGES_NOT_FOUND'
   | 'SOURCE_DRIVE_OUT_OF_SCOPE'
   | 'SOURCE_PAGE_FORBIDDEN'
+  | 'DESCENDANT_FORBIDDEN'
   | 'CIRCULAR_REFERENCE'
   | 'MEMORY_PAGE_PROTECTED'
   | 'SUBTREE_TOO_DEEP'
@@ -155,6 +162,9 @@ export type CrossDriveMoveResult =
 
 /** Internal signal: the cascade hit MAX_SUBTREE_DEPTH (almost certainly a parentId cycle). */
 class PageSubtreeTooDeepError extends Error {}
+
+/** Internal signal: the caller can't view a page below the moved ones. */
+class DescendantForbiddenError extends Error {}
 
 function fail(
   code: CrossDriveMoveFailureCode,
@@ -391,6 +401,7 @@ export async function movePagesToDrive(
       if (cascadeRoots.length > 0) {
         movedDescendants = await cascadeDriveIdToDescendants(tx, cascadeRoots, targetDriveId);
         descendantCount = movedDescendants.length;
+        if (movedDescendants.length > 0 && !(await authorize.canViewEveryPage(movedDescendants))) throw new DescendantForbiddenError();
 
         // The roots' membership change is handled by syncTaskItemOnMove above, but a
         // descendant's parentId never changes, so no membership event fires for it even
@@ -457,6 +468,9 @@ export async function movePagesToDrive(
   } catch (error) {
     if (error instanceof PageSubtreeTooDeepError) {
       return fail('SUBTREE_TOO_DEEP', 400, error.message);
+    }
+    if (error instanceof DescendantForbiddenError) {
+      return fail('DESCENDANT_FORBIDDEN', 403, 'To move a page to another drive, you need to be able to open every page under it, including pages in the trash.');
     }
     if (isOrgLapsedError(error)) return fail('ORG_LAPSED', 402, error.message);
     if (error instanceof OrgModelPolicyError) return { success: false, code: 'ORG_POLICY', status: error.refusal.status, message: error.message, policy: error.refusal.policy };

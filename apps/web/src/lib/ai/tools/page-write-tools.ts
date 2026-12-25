@@ -2,7 +2,8 @@ import { recordOrgPowerDriveAction } from '@pagespace/lib/permissions/drive-rela
 import { bringRestoredDriveSitesBack, takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
 import { tool } from 'ai';
 import { z } from 'zod';
-import { canActorEditPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
+import { canActorEditPage, canActorViewPage, viewableByActor, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
+import { canViewEvery } from '@/lib/auth/viewable-pages';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
 import {
   isProtectedMemoryPage,
@@ -648,6 +649,7 @@ async function moveAcrossDrives(params: {
       // OWNER/ADMIN — and pull a whole subtree in on that weaker authority.
       canAdministerDrive: (driveId) => canActorAdministerDrive(context, driveId),
       canEditPage: (movedPageId) => canActorEditPage(context, movedPageId),
+      canViewEveryPage: (movedPageIds) => canViewEvery(movedPageIds, viewableByActor(context), (id) => canActorViewPage(context, id)),
     },
     activity: {
       isAiGenerated: true,

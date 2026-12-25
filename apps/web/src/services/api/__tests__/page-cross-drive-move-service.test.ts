@@ -161,6 +161,7 @@ const makeAuthorizer = (overrides: Record<string, unknown> = {}) => ({
   isDriveInScope: vi.fn().mockReturnValue(true),
   canAdministerDrive: vi.fn().mockResolvedValue(true),
   canEditPage: vi.fn().mockResolvedValue(true),
+  canViewEveryPage: vi.fn().mockResolvedValue(true),
   ...overrides,
 });
 
@@ -415,6 +416,17 @@ describe('movePagesToDrive', () => {
   // ── Descendant cascade ────────────────────────────────────────────────
 
   describe('descendant cascade', () => {
+    it('asks about the pages below the moved one, and refuses the move when the caller cannot open them all', async () => {
+      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'child-1' }]).mockResolvedValueOnce([{ id: 'grandchild-1' }]).mockResolvedValue([]);
+      const authorize = makeAuthorizer({ canViewEveryPage: vi.fn().mockResolvedValue(false) });
+
+      const result = await run({}, authorize);
+
+      expect(authorize.canViewEveryPage).toHaveBeenCalledWith(['child-1', 'grandchild-1']);
+      expect(result).toMatchObject({ success: false, code: 'DESCENDANT_FORBIDDEN', status: 403 });
+      expect(logPageActivity).not.toHaveBeenCalled();
+    });
+
     it('rewrites each level in a single batched update and counts descendants', async () => {
       txQueryPagesFindMany
         .mockResolvedValueOnce([{ id: 'child-1' }, { id: 'child-2' }])
