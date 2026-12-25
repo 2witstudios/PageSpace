@@ -39,6 +39,7 @@ const makeRow = (pageId: string, contentRef: string | null = 'ref-1', isTrashed 
   position: 0,
   isTrashed,
   trashedAt: isTrashed ? new Date('2024-01-01') : null,
+  isPrivate: false,
   pageVersionId: contentRef ? 'pv-1' : null,
   contentRef,
   stateHash: 'hash-1',
@@ -58,6 +59,7 @@ describe('planPageRestoreOps', () => {
       contentRef: 'ref-1',
       isTrashed: false,
       trashedAt: null,
+      isPrivate: false,
     });
   });
 
@@ -142,7 +144,7 @@ describe('applyPageRestoreOps — sheets restore into rows', () => {
     contentRef: string | null = 'ref-1',
   ) => ({
     op, pageId, title: 'T', type, parentId: null, position: 0,
-    contentRef, isTrashed: false, trashedAt: null,
+    contentRef, isTrashed: false, trashedAt: null, isPrivate: false,
   });
 
   const driveId = 'drive_1';
@@ -263,6 +265,7 @@ describe('applyPageRestoreOps', () => {
     contentRef: overrides.contentRef !== undefined ? overrides.contentRef : 'ref-1',
     isTrashed: overrides.isTrashed ?? false,
     trashedAt: overrides.trashedAt ?? null,
+    isPrivate: false,
   });
 
   it('create with non-null contentRef → readPageContent called, createPageVersion called with source restore', async () => {
