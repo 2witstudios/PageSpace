@@ -175,6 +175,13 @@ describe('a change that cannot be completed', () => {
     expect(bucket.objects).toEqual(before);
     expect([await row(w.home), await row(w.about)]).toEqual(rows);
     expect((await db.select().from(drives).where(eq(drives.id, w.drive)))[0].publishSubdomain).toBe(w.from);
+
+    bucket.failPut = null;
+    await changePublishSubdomain(w.drive, w.to);
+    expect(at(w.to)).toContain('Published home');
+    expect(at(w.to, 'about')).toContain('Published about');
+    expect(bucket.objects.get(`published/${hostname}/404.html`)).toContain(`https://${w.to}.pagespace.site/about`);
+    expect(at(w.from, 'about')).toBeUndefined();
   });
 });
 
@@ -194,6 +201,28 @@ describe('publishing while the address changes', () => {
     expect(at(w.to, 'about')).toContain(`<link rel="canonical" href="https://${w.to}.pagespace.site/about">`);
     expect(at(w.from, 'about')).toBeUndefined();
     expect((await row(w.about)).artifactKey).toBe(`published/${w.to}/about/index.html`);
+  });
+
+  it('keeps the newer publish when the main domain changes', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', isPrimary: true });
+    const publishes: Promise<unknown>[] = [];
+    bucket.afterRead = async () => {
+      bucket.afterRead = null;
+      // Whichever page is read first, its own publish is the one that must not be written over.
+      publishes.push(...[[w.about, 'about'], [w.home, 'home']].map(([pageId, path]) =>
+        publishCanvasPage({ pageId, driveId: w.drive, actor: credentialActor(w.owner, null), path })));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    };
+    expect(await republishDriveCanonical(w.drive)).toBe(2);
+    expect(publishes).toHaveLength(2);
+    await Promise.all(publishes);
+
+    for (const prefix of [w.from, hostname]) {
+      expect(at(prefix, 'about')).toContain('Draft');
+      expect(at(prefix, 'about')).toContain(`<link rel="canonical" href="https://${hostname}/about">`);
+      expect(at(prefix)).toContain('Draft');
+    }
   });
 
   it('unpublishes a page that is moving', async () => {
