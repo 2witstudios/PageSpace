@@ -119,7 +119,7 @@ describe('migration evidence and diagnostics guards', () => {
   });
   it('the shared script waits for evidence and preserves diagnostics', () => {
     expect(script).toContain('--arg mode failed');
-    expect(script).toContain('TIMEOUT=900');
+    expect(script).toContain('TIMEOUT="${MIGRATION_TIMEOUT_SECONDS:-900}"');
     expect(script).toContain('trap capture_migration_diagnostics EXIT');
     expect(script).not.toContain('flyctl machine logs');
     expect(script).toContain('Exit evidence pending');

@@ -19,7 +19,7 @@ import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { closePool, createTestDb, runMigrations, truncateAll, type TestDb } from './setup';
-import { exitCodeOf, main, parseArgs, runMove, runRevert, runVerify, USAGE, UsageError } from '../move-global-conversations';
+import { exitCodeOf, main, parseArgs, publicResult, runMove, runRevert, runVerify, USAGE, UsageError } from '../move-global-conversations';
 
 const SECRET = 'words of a private chat';
 const HOUR = 3_600_000;
@@ -573,6 +573,88 @@ describe('--verify', () => {
     });
     expect(await main(['--verify'])).toBe(1);
     expect(await everything()).toBe(before);
+  });
+});
+
+describe('the end of the output', () => {
+  const lines = () => printed.join('\n').split('\n');
+  const last = () => lines().at(-1);
+
+  it('should be one line for a public log: the mode, the run and a word, never a number or another id', async () => {
+    const [busy, quiet] = [await person(), await person()];
+    const waiting = await chatOf(busy.id, { updatedAt: new Date() });
+    const moved = await chatOf(quiet.id);
+    expect(await main(['--dry-run', '--all'])).toBe(0);
+    expect(last()).toMatch(/^MOVE-CHATS dry-run [a-z0-9]{20,32}: done$/);
+    expect(await main(['--verify'])).toBe(1);
+    expect(last()).toBe('MOVE-CHATS verify: found problems');
+    expect(await main(['--all'])).toBe(0);
+    const { runId } = await moveRow(moved);
+    expect(last()).toBe(`MOVE-CHATS move ${runId}: some left, run again`);
+    await db.delete(conversations).where(eq(conversations.id, waiting));
+    expect(await main(['--all'])).toBe(0);
+    expect(last()).toMatch(/: done$/);
+    expect(await main(['--verify'])).toBe(0);
+    expect(last()).toBe(`MOVE-CHATS verify: clean; runs ${runId}`);
+    expect(lines()).toContain(`  run ${runId}: 1 chat(s)`);
+    expect(await main(['--revert', '--run', runId])).toBe(0);
+    expect(last()).toBe(`MOVE-CHATS revert ${runId}: done`);
+    // One more at the start of each run, before it wrote anything.
+    expect(lines().filter((line) => line.startsWith('MOVE-CHATS') && !line.endsWith(': started'))).toHaveLength(6);
+    expect(lines()).toContain(`MOVE-CHATS revert ${runId}: started`);
+  });
+
+  it('should have named the run before its first write, under the id it was given', async () => {
+    const { id: userId } = await person();
+    await chatOf(userId);
+    const given = 'r0123456789abcdef01234567';
+    expect(await main(['--all', '--as-run', given])).toBe(0);
+    expect(lines()[0]).toBe(`MOVE-CHATS move ${given}: started`);
+    expect(last()).toBe(`MOVE-CHATS move ${given}: done`);
+    expect((await runVerify()).runs).toEqual([{ id: given, chats: 1 }]);
+    for (const argv of [['--all', '--as-run', 'X'], ['--revert', '--run', given, '--as-run', given]]) expect(() => parseArgs(argv)).toThrow(UsageError);
+  });
+
+  it('should say that some are left while a run is not wholly put back, but not for chats that are elsewhere', async () => {
+    const { id: userId, homeId } = await person();
+    const ids = [await chatOf(userId), await chatOf(userId), await chatOf(userId)].sort();
+    const { runId } = await runMove(everyone);
+    await main(['--revert', '--run', runId, '--limit', '1']);
+    expect(last()).toBe(`MOVE-CHATS revert ${runId}: some left, run again`);
+    const other = await factories.createPage(homeId, { type: 'AI_CHAT' });
+    await db.update(conversations).set({ contextId: other.id, updatedAt: ago(5 * HOUR) }).where(eq(conversations.id, ids[1]));
+    expect(await main(['--revert', '--run', runId])).toBe(0);
+    expect(last()).toBe(`MOVE-CHATS revert ${runId}: done`);
+    expect((await chatRow(ids[1])).contextId).toBe(other.id);
+  });
+
+  it('should name what failed in the last few lines', async () => {
+    const { id: userId } = await person();
+    const [first, second] = [await chatOf(userId), await chatOf(userId)].sort();
+    const failed = await runMove({ beforeCheck: async (_tx, id) => { if (id === first) throw new Error(SECRET); } });
+    expect(lines().slice(-6).join('\n')).toContain(`failed: 1 — chat ${first}`);
+    expect(publicResult('move', failed)).toBe(`MOVE-CHATS move ${failed.runId}: failed`);
+    const changed = await runMove({ beforeCheck: async (tx) => { await tx.update(conversations).set({ title: 'other' }).where(eq(conversations.id, first)); } });
+    expect(publicResult('move', changed)).toBe(`MOVE-CHATS move ${changed.runId}: stopped`);
+    expect(publicResult('move', { ...changed, stopped: null, failed: 0, fewer: true })).toMatch(/: failed$/);
+    expect((await chatRow(second)).type).toBe('page');
+    expect(printed.join('\n')).not.toContain(SECRET);
+  });
+});
+
+describe('the dry run on real numbers', () => {
+  it('should tell how long the slowest fingerprint took and how large the largest chat is', async () => {
+    const { id: userId } = await person();
+    await chatOf(userId);
+    const large = await chatOf(userId);
+    await db.insert(messages).values(Array.from({ length: 5 }, () => ({ conversationId: large, role: 'assistant' as const, content: 'x'.repeat(10_000) })));
+    await db.update(messages).set({ createdAt: ago(5 * HOUR) });
+    const result = await runMove({ dryRun: true });
+    expect(result.mostMessages).toBe(7);
+    expect(result.mostBytes).toBeGreaterThan(50_000);
+    expect(result.mostBytes).toBeLessThan(60_000);
+    expect(result.slowestMs).toBeGreaterThan(0);
+    expect(printed.join('\n')).toMatch(/slowest chat: \d+ ms for its two fingerprints; largest chat: 7 message\(s\), and 5\d KB/);
   });
 });
 
