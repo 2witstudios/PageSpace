@@ -28,7 +28,7 @@ import { useEditingStore } from '@/stores/useEditingStore';
 
 const CONV = 'conv-1';
 const AGENT = { id: 'agent-1' };
-const GLOBAL_CHANNEL = 'user:u1:global';
+const IMAGO_PAGE = 'imago-page';
 const text = (id: string, role: UIMessage['role'] = 'user'): UIMessage => ({ id, role, parts: [{ type: 'text', text: id }] });
 
 const server = { rev: 1, messages: [text('m1')], live: [] as string[] };
@@ -56,7 +56,7 @@ const openReply = (channelId: string, conversationId = CONV) => act(async () => 
 
 const loadAgent = (id: string) => loadAgentConversationMessages(AGENT.id, id);
 const CHATS = [
-  ['the assistant', GLOBAL_CHANNEL, () => useConversationSubscription(CONV, { channelId: GLOBAL_CHANNEL, agentPageId: null })],
+  ['the assistant', IMAGO_PAGE, () => useConversationSubscription(CONV, { channelId: IMAGO_PAGE, agentPageId: IMAGO_PAGE })],
   ['an agent', AGENT.id, () => useAgentChannelMultiplayer({ selectedAgent: AGENT, agentConversationId: CONV, loadConversation: loadAgent })],
 ] as const;
 
@@ -169,7 +169,7 @@ describe.each(CHATS)('coming back to a chat with %s', (_name, channelId, useChat
   });
 
   it('asks once for every open chat', async () => {
-    renderHook(() => useConversationSubscription('conv-2', { channelId: GLOBAL_CHANNEL, agentPageId: null }));
+    renderHook(() => useConversationSubscription('conv-2', { channelId: IMAGO_PAGE, agentPageId: IMAGO_PAGE }));
     await act(async () => { await vi.advanceTimersByTimeAsync(500); });
     fetchWithAuth.mockClear();
     await comeBackAfter(6000);
@@ -212,7 +212,7 @@ describe('coming back with the assistant open', () => {
   const live: { messageId: string; conversationId: string }[] = [];
   const loadsOf = (id: string) => fetchWithAuth.mock.calls.filter(([url]) => String(url).includes(`/${id}/messages`)).length;
   const open = (id: string) => renderHook(
-    ({ conversationId }) => useConversationSubscription(conversationId, { channelId: GLOBAL_CHANNEL, agentPageId: null }),
+    ({ conversationId }) => useConversationSubscription(conversationId, { channelId: IMAGO_PAGE, agentPageId: IMAGO_PAGE }),
     { initialProps: { conversationId: id } },
   );
 
@@ -244,7 +244,7 @@ describe('coming back with the assistant open', () => {
     open(CONV);
     open('conv-2');
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
-    await openReply(GLOBAL_CHANNEL);
+    await openReply(IMAGO_PAGE);
     live.push({ messageId: 'live-1', conversationId: CONV });
     Object.assign(revs, { [CONV]: 2, 'conv-2': 2 });
     fetchWithAuth.mockClear();

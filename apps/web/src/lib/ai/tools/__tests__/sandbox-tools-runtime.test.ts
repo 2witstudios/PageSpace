@@ -11,7 +11,6 @@ const {
   mockMeasureWarmSessionStorage,
   mockCheckSessionRuntimeGuardrail,
   mockRecordSessionActivity,
-  mockEnsureGlobalSandboxSession,
   mockEnsureDriveSessionForConversation,
   mockGetConversation,
   mockIsLocalEnvsEnabled,
@@ -39,7 +38,6 @@ const {
   mockMeasureWarmSessionStorage: vi.fn(async () => {}),
   mockCheckSessionRuntimeGuardrail: vi.fn(),
   mockRecordSessionActivity: vi.fn(),
-  mockEnsureGlobalSandboxSession: vi.fn(),
   mockEnsureDriveSessionForConversation: vi.fn(),
   mockGetConversation: vi.fn(),
   mockFindOwnImagoHomeDriveId: vi.fn(),
@@ -64,7 +62,6 @@ vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   // which is the property that matters — a billing observation must never delay
   // or fail a tool call.
   measureWarmSessionStorage: mockMeasureWarmSessionStorage,
-  ensureGlobalSandboxSession: mockEnsureGlobalSandboxSession,
   ensureHomeEnvForOwner: mockEnsureHomeEnvForOwner,
   ensureDriveSessionForConversation: mockEnsureDriveSessionForConversation,
 }));
@@ -133,10 +130,10 @@ function makeDeps(overrides: Partial<ResolveSandboxActorContextDeps> = {}): Reso
   };
 }
 
-const baseGlobalContext: ToolExecutionContext = {
+const basePlainContext: ToolExecutionContext = {
   userId: 'u1', accessActor: credentialActor('u1', null),
   conversationId: 'conv-1',
-  chatSource: { type: 'global' },
+  chatSource: { type: 'page' },
 };
 
 const basePageContext: ToolExecutionContext = {
@@ -158,7 +155,7 @@ describe('resolveSandboxActorContext', () => {
 
   describe('given userId present but no conversationId', () => {
     it('should return a conversation error', async () => {
-      const context: ToolExecutionContext = { userId: 'u1', accessActor: credentialActor('u1', null), chatSource: { type: 'global' } };
+      const context: ToolExecutionContext = { userId: 'u1', accessActor: credentialActor('u1', null), chatSource: { type: 'page' } };
       const resolve = createResolveSandboxActorContext(makeDeps());
       const result = await resolve(context);
       expect('error' in result).toBe(true);
@@ -230,7 +227,7 @@ describe('resolveSandboxActorContext', () => {
     });
   });
 
-  describe('given chatSource type "global" bound to a session whose drive is not found in DB', () => {
+  describe('given a chat bound to a session whose drive is not found in DB', () => {
     it('should return an active drive error (fail closed)', async () => {
       const resolve = createResolveSandboxActorContext(
         makeDeps({
@@ -238,24 +235,10 @@ describe('resolveSandboxActorContext', () => {
           findDrive: async () => undefined,
         }),
       );
-      const result = await resolve(baseGlobalContext);
+      const result = await resolve(basePlainContext);
       expect('error' in result).toBe(true);
       if (!('error' in result)) return;
       expect(result.error).toContain('Code execution requires an active drive.');
-    });
-  });
-
-  describe('given chatSource type "global" and no currentDrive', () => {
-    it('should resolve successfully with driveId undefined and tenantId equal to userId', async () => {
-      const resolve = createResolveSandboxActorContext(makeDeps());
-      const result = await resolve(baseGlobalContext);
-      expect('error' in result).toBe(false);
-      if ('error' in result) return;
-      expect(result.userId).toBe('u1');
-      expect(result.tenantId).toBe('u1');
-      expect(result.driveId).toBeUndefined();
-      expect(result.conversationId).toBe('conv-1');
-      expect(result.actorEmail).toBe('u1@example.com');
     });
   });
 
@@ -332,41 +315,6 @@ describe('resolveSandboxActorContext', () => {
     });
   });
 
-  describe('given chatSource type "global" and currentDrive present but NO bound session', () => {
-    it('ignores the location drive — the payer is this user, whose auto-spawned session is driveless (review #2326)', async () => {
-      // A free-tier user merely VISITING a Pro-owned drive must not be gated
-      // eligible against the drive owner: `ensureGlobalSandboxSession` spawns
-      // the conversation's session with `driveId: null`, so provisioning
-      // resolves THIS USER as the payer — and conversely, a paid user
-      // visiting a free-owned drive funds their own driveless session fine.
-      const context: ToolExecutionContext = {
-        ...baseGlobalContext,
-        locationContext: {
-          currentDrive: { id: 'd1', name: 'My Drive', slug: 'my-drive' },
-        },
-      };
-      const tierLookups: string[] = [];
-      const resolve = createResolveSandboxActorContext(
-        makeDeps({
-          findDrive: async () => {
-            throw new Error('must not consult the location drive for an unbound global conversation');
-          },
-          findUser: async (userId) => {
-            tierLookups.push(userId);
-            return { subscriptionTier: 'pro' };
-          },
-        }),
-      );
-      const result = await resolve(context);
-      expect('error' in result).toBe(false);
-      if ('error' in result) return;
-      expect(result.driveId).toBeUndefined();
-      expect(result.tenantId).toBe('u1');
-      expect(result.ownerId).toBe('u1');
-      expect(tierLookups).toEqual(['u1']);
-    });
-  });
-
   describe('given chatSource type "page" BOUND to a DRIVELESS Global session', () => {
     it("pays as the session's owner, not the agent's drive owner (review #2326)", async () => {
       // A global session may host any accessible agent
@@ -394,10 +342,10 @@ describe('resolveSandboxActorContext', () => {
     });
   });
 
-  describe('given chatSource type "global" BOUND to a drive-scoped session', () => {
+  describe('given a chat with no agent named BOUND to a drive-scoped session', () => {
     it("resolves the session's own drive and pays as its owner, regardless of location (review #2326)", async () => {
       const context: ToolExecutionContext = {
-        ...baseGlobalContext,
+        ...basePlainContext,
         locationContext: {
           currentDrive: { id: 'd-elsewhere', name: 'Elsewhere', slug: 'elsewhere' },
         },
@@ -436,7 +384,7 @@ describe('resolveSandboxActorContext', () => {
           },
         }),
       );
-      const result = await resolve(baseGlobalContext);
+      const result = await resolve(basePlainContext);
       expect('error' in result).toBe(false);
       if ('error' in result) return;
       expect(result.sessionEnvironment).toEqual(MAC);
@@ -452,7 +400,7 @@ describe('resolveSandboxActorContext', () => {
           },
         }),
       );
-      const result = await resolve(baseGlobalContext);
+      const result = await resolve(basePlainContext);
       expect('error' in result).toBe(false);
       if ('error' in result) return;
       expect(result.sessionEnvironment).toBeUndefined();
@@ -467,7 +415,7 @@ describe('resolveSandboxActorContext', () => {
           },
         }),
       );
-      const result = await resolve(baseGlobalContext);
+      const result = await resolve(basePlainContext);
       if ('error' in result) throw new Error(result.error);
       expect(result.sessionEnvironment).toBeUndefined();
     });
@@ -480,16 +428,16 @@ describe('resolveSandboxActorContext', () => {
 
   describe('turnId stamping (Sprites Platform Alignment 5-2)', () => {
     // Deliberately fresh, standalone context objects per test (not the shared
-    // module-level `baseGlobalContext`, which sibling tests above mutate
+    // module-level `basePlainContext`, which sibling tests above mutate
     // in-place via stamping — reusing it here would leak a turnId across
     // tests and defeat the very thing being asserted).
-    function freshGlobalContext(): ToolExecutionContext {
-      return { userId: 'u1', accessActor: credentialActor('u1', null), conversationId: 'conv-1', chatSource: { type: 'global' } };
+    function freshContext(): ToolExecutionContext {
+      return { userId: 'u1', accessActor: credentialActor('u1', null), conversationId: 'conv-1', chatSource: { type: 'page' }, locationContext: { currentDrive: { id: 'd1', name: 'D', slug: 'd' } } };
     }
 
     it('stamps a turnId onto the resolved ctx when the raw context has none yet', async () => {
       const resolve = createResolveSandboxActorContext(makeDeps());
-      const result = await resolve(freshGlobalContext());
+      const result = await resolve(freshContext());
       expect('error' in result).toBe(false);
       if ('error' in result) return;
       expect(result.turnId).toBeTruthy();
@@ -497,7 +445,7 @@ describe('resolveSandboxActorContext', () => {
 
     it('reuses the SAME turnId across multiple tool calls sharing one context object (one streamText run)', async () => {
       const resolve = createResolveSandboxActorContext(makeDeps());
-      const sharedContext = freshGlobalContext();
+      const sharedContext = freshContext();
 
       const first = await resolve(sharedContext);
       const second = await resolve(sharedContext);
@@ -513,8 +461,8 @@ describe('resolveSandboxActorContext', () => {
 
     it('mints a DIFFERENT turnId for a different context object (a new streamText run)', async () => {
       const resolve = createResolveSandboxActorContext(makeDeps());
-      const first = await resolve(freshGlobalContext());
-      const second = await resolve(freshGlobalContext());
+      const first = await resolve(freshContext());
+      const second = await resolve(freshContext());
       expect('error' in first).toBe(false);
       expect('error' in second).toBe(false);
       if ('error' in first || 'error' in second) return;
@@ -577,9 +525,9 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
     mockProvisionSessionSandbox.mockResolvedValue({ ok: true, sandboxId: 'sbx-1', resumed: false, workspaceId: 'ws-1' });
     // Most tests in this block exercise a PAGE conversation (`baseInput` sets
     // `agentPageId`) — page conversations never auto-provision, so the default
-    // here matches that and the global-only tests below override it.
+    // here matches that and the own-Imago tests below override it.
     mockGetConversation.mockResolvedValue({ type: 'page' });
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'no_session' });
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: false, reason: 'no_session' });
   });
 
   it('should WIRE the activity-feed seam — an unwired optional dep is a silently dead feature', async () => {
@@ -648,18 +596,18 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
   it('given a PAGE conversation with NO session, should DENY — page agents still require an explicit "New session" spawn', async () => {
     // Per-conversation minting is exactly the conflation the session model
     // removed; it is what made panes unable to share a sandbox. Page agents
-    // never auto-provision — only the global-assistant case below does.
+    // never auto-provision — only the person's own Imago does.
     mockFindSessionForConversation.mockResolvedValue(null);
     mockGetConversation.mockResolvedValue({ type: 'page' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
     const result = await deps.acquireSandbox(baseInput());
     expect(result).toEqual({ ok: false, reason: 'no_session' });
-    expect(mockEnsureGlobalSandboxSession).not.toHaveBeenCalled();
+    expect(mockEnsureDriveSessionForConversation).not.toHaveBeenCalled();
     expect(mockProvisionSessionSandbox).not.toHaveBeenCalled();
     expect(mockRecordSessionActivity).not.toHaveBeenCalled();
   });
 
-  it("given the owner's own Imago conversation with NO session, should auto-provision one in its Home drive, as the global assistant's is (IMG-10.10)", async () => {
+  it("given the owner's own Imago conversation with NO session, should auto-provision one in its Home drive (IMG-10.10)", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
     mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u1' });
     mockFindOwnImagoHomeDriveId.mockResolvedValue('home-u1');
@@ -685,29 +633,13 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
     expect(mockEnsureDriveSessionForConversation).not.toHaveBeenCalled();
   });
 
-  it('given a GLOBAL conversation with NO session, should auto-provision one and proceed to provision its sandbox', async () => {
-    // The default Global Assistant chat is always minted session-less and
-    // nothing else ever claims it — restore the pre-refactor "own machine"
-    // parity by auto-provisioning a REAL session the first time it's needed,
-    // through the exact same spawn+claim primitive a manual "New session"
-    // spawn uses.
-    mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: true, session: sessionRecord });
-    const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
-    const result = await deps.acquireSandbox(baseInput({ agentPageId: undefined }));
-    expect(mockEnsureGlobalSandboxSession).toHaveBeenCalledWith('conv-1', expect.objectContaining({ userId: 'u1' }), undefined, {});
-    expect(mockProvisionSessionSandbox).toHaveBeenCalledWith(sessionRecord, expect.objectContaining({ userId: 'u1' }));
-    expect(result).toMatchObject({ ok: true, sandboxId: 'sbx-1' });
-  });
-
-
-  it('given a GLOBAL conversation whose auto-provisioning was ATTEMPTED and failed (any reason), should DENY as provision_failed with that reason as the cause — never the plain no_session', async () => {
+  it("given the owner's own Imago conversation whose auto-provisioning was ATTEMPTED and failed (any reason), should DENY as provision_failed with that reason as the cause — never the plain no_session", async () => {
     // Once an attempt was made, "no_session" alone would be misleading (it
     // reads as "nothing was ever tried"); provision_failed/cause names WHY.
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u1' });
+    mockFindOwnImagoHomeDriveId.mockResolvedValue('home-u1');
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
     const result = await deps.acquireSandbox(baseInput({ agentPageId: undefined }));
     expect(result).toEqual({ ok: false, reason: 'provision_failed', cause: 'spawn_failed' });
@@ -715,13 +647,14 @@ describe('buildRealSandboxRunDeps.acquireSandbox (session-anchored)', () => {
     expect(mockRecordSessionActivity).not.toHaveBeenCalled();
   });
 
-  it('given a GLOBAL conversation with NO session, and the owner is at their session cap, should DENY with the specific session_limit_reached cause', async () => {
+  it("given the owner's own Imago conversation with NO session, and the owner is at their session cap, should DENY with the specific session_limit_reached cause", async () => {
     // A distinct, actionable denial ("end an existing session first") —
     // collapsing it into the generic no_session message would tell an agent
     // at its owner's session cap to do something that can't help.
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u1' });
+    mockFindOwnImagoHomeDriveId.mockResolvedValue('home-u1');
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
     const result = await deps.acquireSandbox(baseInput({ agentPageId: undefined }));
     expect(result).toEqual({ ok: false, reason: 'provision_failed', cause: 'session_limit_reached' });
@@ -901,44 +834,46 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
     });
 
     expect(result).toBeNull();
-    expect(mockEnsureGlobalSandboxSession).not.toHaveBeenCalled();
+    expect(mockEnsureDriveSessionForConversation).not.toHaveBeenCalled();
   });
 
-  it('given a GLOBAL conversation with no session yet, auto-provisions one and resolves ITS driveId/ownerId — closes the credit-gate bypass (review finding P1, PR #2314)', async () => {
-    // Before this fix, a session-less global conversation resolved null here
+  it("given the owner's own Imago conversation with no session yet, auto-provisions one and resolves ITS driveId/ownerId — closes the credit-gate bypass (review finding P1, PR #2314)", async () => {
+    // Before this fix, a session-less assistant conversation resolved null here
     // (the old "nothing to bill, run() will just deny" assumption), but
     // acquireSandbox's own auto-provisioning made run() actually SUCCEED —
     // so a credit-exhausted user's first message executed completely
     // unmetered. resolveBillingSession must see the SAME auto-provisioned
     // session acquireSandbox is about to act on, not a stale "no session".
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
-    const provisioned = makeSessionRecord({ id: 'auto-ses-1', driveId: null, ownerId: 'u1' });
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: true, session: provisioned });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u1' });
+    mockFindOwnImagoHomeDriveId.mockResolvedValue('home-u1');
+    const provisioned = makeSessionRecord({ id: 'auto-ses-1', driveId: 'home-u1', ownerId: 'u1' });
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: true, session: provisioned });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
 
     const result = await deps.resolveBillingSession?.({
       userId: 'u1',
       tenantId: 'u1',
-      conversationId: 'conv-fresh-global',
+      conversationId: 'conv-fresh',
       actorEmail: 'u1@example.com',
       tier: 'pro',
     });
 
-    expect(result).toEqual({ workspaceId: 'auto-ses-1', driveId: null, ownerId: 'u1' });
-    expect(mockEnsureGlobalSandboxSession).toHaveBeenCalledWith('conv-fresh-global', expect.objectContaining({ userId: 'u1' }), undefined, {});
+    expect(result).toEqual({ workspaceId: 'auto-ses-1', driveId: 'home-u1', ownerId: 'u1' });
+    expect(mockEnsureDriveSessionForConversation).toHaveBeenCalledWith('conv-fresh', credentialActor('u1', null), 'home-u1', 'Imago', 'home', { requireHome: true });
   });
 
-  it('given a GLOBAL conversation whose auto-provisioning hits the session cap, fails CLOSED with { deny } rather than resolving null — a concurrent sibling\'s claim could still let acquireSandbox succeed moments later, executing unmetered (review finding — P1, PR #2314, second pass)', async () => {
+  it("given the owner's own Imago conversation whose auto-provisioning hits the session cap, fails CLOSED with { deny } rather than resolving null — a concurrent sibling's claim could still let acquireSandbox succeed moments later, executing unmetered (review finding — P1, PR #2314, second pass)", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u1' });
+    mockFindOwnImagoHomeDriveId.mockResolvedValue('home-u1');
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
 
     const result = await deps.resolveBillingSession?.({
       userId: 'u1',
       tenantId: 'u1',
-      conversationId: 'conv-fresh-global',
+      conversationId: 'conv-fresh',
       actorEmail: 'u1@example.com',
       tier: 'pro',
     });
@@ -946,16 +881,17 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
     expect(result).toEqual({ deny: 'session_limit_reached', cause: 'session_limit_reached' });
   });
 
-  it('given a GLOBAL conversation whose auto-provisioning fails with a transient spawn fault, ALSO fails CLOSED with { deny } — same reasoning as session_limit_reached: a retry (this call\'s own acquireSandbox, or a concurrent sibling) could still succeed after the transient fault clears (review finding — P1, PR #2314, third round)', async () => {
+  it("given the owner's own Imago conversation whose auto-provisioning fails with a transient spawn fault, ALSO fails CLOSED with { deny } — same reasoning as session_limit_reached: a retry (this call's own acquireSandbox, or a concurrent sibling) could still succeed after the transient fault clears (review finding — P1, PR #2314, third round)", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u1' });
+    mockFindOwnImagoHomeDriveId.mockResolvedValue('home-u1');
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
 
     const result = await deps.resolveBillingSession?.({
       userId: 'u1',
       tenantId: 'u1',
-      conversationId: 'conv-fresh-global',
+      conversationId: 'conv-fresh',
       actorEmail: 'u1@example.com',
       tier: 'pro',
     });
@@ -964,16 +900,17 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
     expect(result).toEqual({ deny: 'provision_failed', cause: 'spawn_failed' });
   });
 
-  it('given a GLOBAL conversation whose auto-provisioning attempt lost a claim with no winner found (attempted, reason no_session), STILL fails CLOSED — attempted-and-failed is never treated as safely null, regardless of which of the three reasons it is', async () => {
+  it("given the owner's own Imago conversation whose auto-provisioning attempt lost a claim with no winner found (attempted, reason no_session), STILL fails CLOSED — attempted-and-failed is never treated as safely null, regardless of which of the three reasons it is", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ type: 'global', userId: 'u1', isActive: true });
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'no_session' });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page', isActive: true, userId: 'u1' });
+    mockFindOwnImagoHomeDriveId.mockResolvedValue('home-u1');
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: false, reason: 'no_session' });
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
 
     const result = await deps.resolveBillingSession?.({
       userId: 'u1',
       tenantId: 'u1',
-      conversationId: 'conv-fresh-global',
+      conversationId: 'conv-fresh',
       actorEmail: 'u1@example.com',
       tier: 'pro',
     });
@@ -1439,11 +1376,8 @@ describe('only the GLOBAL assistant reaches a persistent environment (Codex P1, 
 });
 
 describe('createResolveSandboxActorContext — the conversation kind rides the actor context', () => {
-  it("keeps a request's global chat source distinct from persisted assistant authority", async () => {
+  it('takes the assistant kind from the stored chat, never from the request', async () => {
     const resolve = createResolveSandboxActorContext(makeDeps());
-    const global = await resolve({ userId: 'u1', accessActor: U1, conversationId: 'conv-1', chatSource: { type: 'global' } });
-    expect('error' in global ? null : global.conversationKind).toBe('page');
-
     const page = await resolve({
       userId: 'u1',
       accessActor: U1,
@@ -1638,7 +1572,7 @@ describe("a free payer's Home env", () => {
     ...free,
     findSessionForConversation: async () => ({ driveId: 'home-drive', ownerId: 'u1', envId }),
     isHomeEnv: async (ref) => ref.envId === 'env-home' && ref.driveId === 'home-drive',
-  }))(baseGlobalContext);
+  }))(basePlainContext);
 
   afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {

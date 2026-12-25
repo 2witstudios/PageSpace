@@ -42,8 +42,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { createId } from '@paralleldrive/cuid2';
-import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
-import { ensureGlobalSandboxSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { imagoChat, openImagoSession } from '@/test/imago-chat';
 import { isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import type { AuthResult } from '@/lib/auth';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -304,8 +303,8 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
   describe('describeWorkerComputeShortfall', () => {
     const workspaceFor = async (userId: string): Promise<string> => {
       const conversationId = createId();
-      await resolveOrCreateConversation(userId, conversationId);
-      const ensured = await ensureGlobalSandboxSession(conversationId, credentialActor(userId, null));
+      await imagoChat(userId, conversationId);
+      const ensured = await openImagoSession(conversationId, credentialActor(userId, null));
       if (!ensured.ok) throw new Error(`could not mint a workspace: ${ensured.reason}`);
       return ensured.session.id;
     };
@@ -380,7 +379,7 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
       expect(shortfall).not.toContain('bash');
     });
 
-    it('given `granted: null` (unrestricted or a global worker), should treat compute as in play', async () => {
+    it('given `granted: null` (unrestricted or a worker that names no agent), should treat compute as in play', async () => {
       if (!dbAvailable) return;
 
       const owner = await factories.createUser();

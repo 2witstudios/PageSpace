@@ -5,6 +5,7 @@
  * that the ephemeral secret never appears in a response body.
  */
 
+import { NewChatPlaceUnavailableError } from '@/lib/conversations/new-assistant-chat';
 import { readSpendFallbackHeaders } from '@pagespace/lib/billing/spend-fallback';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -50,7 +51,7 @@ const { mockCallAccess, mockBindingDeps, mockMayReplay } = vi.hoisted(() => ({ m
 // because the active-plan lookup behind them needs a principal-aware page check.
 vi.mock('@/lib/ai/realtime/voice-runtime-deps', () => ({ voiceAccessDeps: () => ({}), voiceBindingDeps: mockBindingDeps, voiceSpendDeps: () => ({}), voiceMayReplay: mockMayReplay }));
 const { mockCreateConversation, mockGetConversation, mockNewChatPage } = vi.hoisted(() => ({ mockCreateConversation: vi.fn(), mockGetConversation: vi.fn(), mockNewChatPage: vi.fn() }));
-vi.mock('@/lib/conversations/new-assistant-chat', () => ({ pageForNewAssistantChat: mockNewChatPage }));
+vi.mock('@/lib/conversations/new-assistant-chat', async (original) => ({ ...(await original<object>()), pageForNewAssistantChat: mockNewChatPage }));
 vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { createConversation: mockCreateConversation, getConversation: mockGetConversation } }));
 vi.mock('@/lib/ai/realtime/voice-access', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/ai/realtime/voice-access')>()),
@@ -693,6 +694,15 @@ describe('POST /api/voice/realtime/call', () => {
       expect(await accessAsked({ conversationId: id })).toEqual({ userId: 'u1', conversationId: id, agentPageId: 'imago_page' });
       expect(mockNewChatPage).toHaveBeenCalledWith('u1', 'voice');
       expect(mockResolveVoiceSpend.mock.calls[0]?.[1]).toMatchObject({ agentPageId: 'imago_page' });
+    });
+
+    it('is refused before any access, money or provider is asked when that page cannot be made', async () => {
+      mockNewChatPage.mockRejectedValue(new NewChatPlaceUnavailableError());
+      const res = await POST(callRequest({ sdp: 'v=0', conversationId: id }));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'new_chat_unavailable', message: expect.stringContaining('Try again') });
+      expect(mockCallAccess).not.toHaveBeenCalled();
+      expect(mockResolveVoiceSpend).not.toHaveBeenCalled();
     });
 
     it.each([

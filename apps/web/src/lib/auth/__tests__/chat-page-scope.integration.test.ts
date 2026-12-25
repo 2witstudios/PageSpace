@@ -60,7 +60,7 @@ let imago: Chats;
 let plain: Chats;
 /** A page that was made as an Imago agent and has no `user_builtin_agents` row any more. */
 let former: Chats;
-let accountWide: { conversationId: string; messageId: string };
+let undoable: { conversationId: string; messageId: string };
 
 async function mintKey(scope: string[]): Promise<string> {
   const token = `mcp_${randomBytes(24).toString('hex')}`;
@@ -106,9 +106,9 @@ beforeAll(async () => {
     resourceId: old.id, resourceTitle: 'Imago Planner', driveId: homeId, pageId: old.id, changeGroupId: createId(), changeGroupType: 'system',
   });
   former = await seedChats(old.id, 'marker-former');
-  accountWide = { conversationId: createId(), messageId: createId() };
-  await db.insert(conversations).values({ id: accountWide.conversationId, userId, type: 'global' });
-  await db.insert(messages).values({ id: accountWide.messageId, conversationId: accountWide.conversationId, userId, role: 'user', content: 'x' });
+  undoable = { conversationId: createId(), messageId: createId() };
+  await db.insert(conversations).values({ id: undoable.conversationId, userId, type: 'page', contextId: agents.imago });
+  await db.insert(messages).values({ id: undoable.messageId, conversationId: undoable.conversationId, userId, role: 'user', content: 'x' });
   driveKey = await mintKey([homeId]);
   accountKey = await mintKey([]);
   const session = await sessionService.createSession({ userId, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
@@ -175,8 +175,8 @@ describe('routes, with a key limited to the drive the page sits in', () => {
     expect(response.status, await response.clone().text()).toBe(403);
   });
 
-  it('undo: should refuse on an account-wide chat, to preview and to run', async () => {
-    const target = params({ messageId: accountWide.messageId });
+  it('undo: should refuse on an Imago chat, to preview and to run', async () => {
+    const target = params({ messageId: undoable.messageId });
     for (const response of [
       await undo.GET(request('/x', bearer(driveKey)), target),
       await undo.POST(request('/x', bearer(driveKey), 'POST', { mode: 'messages_only' }), target),
@@ -184,7 +184,7 @@ describe('routes, with a key limited to the drive the page sits in', () => {
       expect(response.status).toBe(403);
       expect((await response.json()).code).toBe('token_scope_refused');
     }
-    const [message] = await db.select().from(messages).where(eq(messages.id, accountWide.messageId));
+    const [message] = await db.select().from(messages).where(eq(messages.id, undoable.messageId));
     expect(message.isActive).toBe(true);
     for (const headers of [bearer(accountKey), { cookie }]) {
       expect((await undo.GET(request('/x', headers), target)).status).toBe(200);
@@ -225,16 +225,14 @@ describe('a completion that names a conversation of another page', () => {
 
   describe.each([['the server keeps the history', false], ['the client keeps the history', true]])('%s', (_name, history) => {
     it('should refuse, and save and stamp nothing', async () => {
-      const accountWide = createId();
       const otherAgent = await factories.createPage(homeId, { title: 'Other', type: 'AI_CHAT' });
       const elsewhere = createId();
       await db.insert(conversations).values([
-        { id: accountWide, userId, type: 'global' },
         { id: elsewhere, userId, type: 'page', contextId: otherAgent.id },
       ]);
       const before = await stored();
 
-      for (const id of [imago.conversationId, imago.clientThreadId, former.conversationId, accountWide, elsewhere]) {
+      for (const id of [imago.conversationId, imago.clientThreadId, former.conversationId, elsewhere]) {
         for (const key of [driveKey, accountKey]) {
           const response = await ask(id, history, key);
           expect(response.status, await response.clone().text()).toBe(404);
@@ -242,7 +240,7 @@ describe('a completion that names a conversation of another page', () => {
       }
 
       expect(await stored()).toHaveLength(before.length);
-      const [row] = await db.select().from(conversations).where(eq(conversations.id, accountWide));
+      const [row] = await db.select().from(conversations).where(eq(conversations.id, elsewhere));
       expect(row.agentPageId).toBeNull();
     });
 
@@ -662,7 +660,7 @@ describe('tools', () => {
     const tools = createSessionTools({
       findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
       checkWorkspaceAccess: async () => ({ allowed: true }),
-      readPaneGrid: async () => ({ nodes: [pane(imago, 'pane-imago'), pane(plain, 'pane-plain'), pane({ ...imago, conversationId: accountWide.conversationId, text: 'Global chat' }, 'pane-global')] }),
+      readPaneGrid: async () => ({ nodes: [pane(imago, 'pane-imago'), pane(plain, 'pane-plain')] }),
       applyLayoutCommand,
     } as Partial<SessionToolsDeps> as SessionToolsDeps);
     const inGrid = (tool: unknown, input: unknown, limited: boolean) =>
@@ -672,10 +670,9 @@ describe('tools', () => {
       });
 
     const listing = await inGrid(tools.list_panes, {}, true);
-    expect(listing).toMatchObject({ success: true, nodes: [{ nodeId: 'pane-imago', targetId: null, name: '' }, { targetId: plain.conversationId, name: plain.text }, { nodeId: 'pane-global', targetId: null, name: '' }] });
+    expect(listing).toMatchObject({ success: true, nodes: [{ nodeId: 'pane-imago', targetId: null, name: '' }, { targetId: plain.conversationId, name: plain.text }] });
     const whole = JSON.stringify(await inGrid(tools.list_panes, {}, false));
     expect(whole).toContain(imago.conversationId);
-    expect(whole).toContain(accountWide.conversationId);
 
     const pages = { presentationHost: { grid: { workspaceId: 'ws', nodeId: 'pane-plain' } } };
     const confined = JSON.stringify(await (tools.list_panes as unknown as { execute: (input: unknown, options: unknown) => Promise<unknown> }).execute({}, {
@@ -684,9 +681,7 @@ describe('tools', () => {
     expect(confined).toContain(plain.conversationId);
     expect(confined).not.toContain(imago.conversationId);
 
-    for (const nodeId of ['pane-imago', 'pane-global']) {
-      expect(await inGrid(tools.close_pane, { nodeId }, true)).toMatchObject({ success: false, reason: 'unknown_node' });
-    }
+    expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, true)).toMatchObject({ success: false, reason: 'unknown_node' });
     expect(applyLayoutCommand).not.toHaveBeenCalled();
     expect(await inGrid(tools.close_pane, { nodeId: 'pane-plain' }, true)).toMatchObject({ success: true });
     expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, false)).toMatchObject({ success: true });

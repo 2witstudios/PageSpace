@@ -18,13 +18,11 @@ import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
 import * as pageMessage from '@/app/api/ai/chat/messages/[messageId]/route';
-import * as globalMessage from '@/app/api/ai/global/[id]/messages/[messageId]/route';
 import * as agentMessage from '@/app/api/ai/page-agents/[agentId]/conversations/[conversationId]/messages/[messageId]/route';
-import { invalidate, upsertState } from '@/lib/ai/core/compaction/compaction-repository';
+import { upsertState } from '@/lib/ai/core/compaction/compaction-repository';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
-type Source = 'page' | 'global';
 const START = Date.now() - 60_000;
 const at = (index: number) => new Date(START + index * 1000);
 
@@ -62,10 +60,9 @@ const params = <T extends Record<string, string>>(value: T) => ({ params: Promis
 const request = (method: string, body?: object) =>
   new Request('http://localhost/x', { method, headers, ...(body && { body: JSON.stringify(body) }) });
 
-/** The three routes, each for message 2 of the chat. */
+/** The two routes, each for message 2 of the chat. */
 const ROUTES = {
   chat: { route: pageMessage, context: () => params({ messageId: messageIds[2] }) },
-  global: { route: globalMessage, context: () => params({ id: chatId, messageId: messageIds[2] }) },
   agent: { route: agentMessage, context: () => params({ agentId: pageId, conversationId: chatId, messageId: messageIds[2] }) },
 } as const;
 const edit = (name: keyof typeof ROUTES) => (): Promise<Response> =>
@@ -74,47 +71,42 @@ const remove = (name: keyof typeof ROUTES) => (): Promise<Response> =>
   ROUTES[name].route.DELETE(request('DELETE'), ROUTES[name].context() as never);
 
 /** Roll back an entry of the activity log about message 2, or one that says it was rolled back. */
-const fromLog = (source: Source, row: Partial<typeof activityLogs.$inferInsert>) => async (): Promise<Response> => {
+const fromLog = (row: Partial<typeof activityLogs.$inferInsert>) => async (): Promise<Response> => {
   const activityId = createId();
   await db.insert(activityLogs).values({
     id: activityId, userId, actorEmail: 'someone@example.com', operation: 'message_update', resourceType: 'message',
-    resourceId: messageIds[2], ...(source === 'page' ? { driveId, pageId } : {}),
-    metadata: { conversationType: source === 'page' ? 'ai_chat' : 'global' },
+    resourceId: messageIds[2], driveId, pageId,
+    metadata: { conversationType: 'ai_chat' },
     previousValues: { content: 'before' }, newValues: { content: 'm2' }, ...row,
   });
-  return rollback(request('POST', { context: source === 'page' ? 'page' : 'user_dashboard' }), params({ activityId }));
+  return rollback(request('POST', { context: 'page' }), params({ activityId }));
 };
 const redo = { operation: 'rollback', rollbackSourceOperation: 'message_update' } as const;
 const redoDelete = { operation: 'rollback', rollbackSourceOperation: 'message_delete', previousValues: { isActive: false }, newValues: { isActive: true } } as const;
 
-const CHANGES: Array<[string, Source, () => Promise<Response>, { content?: string; isActive?: boolean }]> = [
-  ['an edit in a page chat', 'page', edit('chat'), { content: 'changed' }],
-  ['a delete in a page chat', 'page', remove('chat'), { isActive: false }],
-  ['an edit by the agent route', 'page', edit('agent'), { content: 'changed' }],
-  ['a delete by the agent route', 'page', remove('agent'), { isActive: false }],
-  ['an edit in a global chat', 'global', edit('global'), { content: 'changed' }],
-  ['a delete in a global chat', 'global', remove('global'), { isActive: false }],
-  ...(['page', 'global'] as const).flatMap((source): typeof CHANGES => [
-    [`a rollback in a ${source} chat`, source, fromLog(source, {}), { content: 'before' }],
-    [`a redo of an edit in a ${source} chat`, source, fromLog(source, redo), { content: 'before' }],
-    [`a redo of a delete in a ${source} chat`, source, fromLog(source, redoDelete), { isActive: false }],
-  ]),
+const CHANGES: Array<[string, () => Promise<Response>, { content?: string; isActive?: boolean }]> = [
+  ['an edit in a page chat', edit('chat'), { content: 'changed' }],
+  ['a delete in a page chat', remove('chat'), { isActive: false }],
+  ['an edit by the agent route', edit('agent'), { content: 'changed' }],
+  ['a delete by the agent route', remove('agent'), { isActive: false }],
+  ['a rollback', fromLog({}), { content: 'before' }],
+  ['a redo of an edit', fromLog(redo), { content: 'before' }],
+  ['a redo of a delete', fromLog(redoDelete), { isActive: false }],
 ];
 
-describe.each(CHANGES)('%s', (_name, source, change, expected) => {
+describe.each(CHANGES)('%s', (_name, change, expected) => {
   beforeEach(async () => {
     chatId = createId();
     messageIds = Array.from({ length: 5 }, () => createId());
-    await db.insert(conversations).values({ id: chatId, userId, type: source, contextId: source === 'page' ? pageId : null });
+    await db.insert(conversations).values({ id: chatId, userId, type: 'page', contextId: pageId });
     await db.insert(messages).values(messageIds.map((id, i) => ({
       id, conversationId: chatId, userId, role: i % 2 ? 'assistant' : 'user', content: `m${i}`, createdAt: at(i),
     })));
   });
 
-  const scopeOf = (stored: Source) => ({ source: stored, pageId: stored === 'page' ? pageId : null });
   /** Store a summary of the messages up to and including `upTo`. */
-  const summarise = (upTo: number, expectedVersion: number | null, stored: Source = source) => upsertState({
-    conversationId: chatId, ...scopeOf(stored), summary: `up to m${upTo}`, summaryTokens: 5,
+  const summarise = (upTo: number, expectedVersion: number | null) => upsertState({
+    conversationId: chatId, source: 'page', pageId, summary: `up to m${upTo}`, summaryTokens: 5,
     compactedUpToMessageId: messageIds[upTo], compactedUpToCreatedAt: at(upTo),
     summarizerModel: 'test-model', lastCompactedAt: new Date(), expectedVersion,
   });
@@ -151,13 +143,6 @@ describe.each(CHANGES)('%s', (_name, source, change, expected) => {
     expect((await stored()).map((row) => row.summary)).toEqual(['']);
   });
 
-  it('clears both summaries when only the other one reaches the message', async () => {
-    await summarise(1, null);
-    await summarise(3, null, source === 'page' ? 'global' : 'page');
-    await make();
-    expect((await stored()).map((row) => row.summary)).toEqual(['', '']);
-  });
-
   it('waits for the chat before it takes the message', async () => {
     let running: Promise<unknown> = Promise.resolve();
     await db.transaction(async (tx) => {
@@ -187,30 +172,4 @@ describe.each(CHANGES)('%s', (_name, source, change, expected) => {
     }
     expect(await message()).toEqual(before);
   });
-});
-
-it('two clears take the summaries of a chat in the same order', async () => {
-  const id = createId();
-  await db.insert(conversations).values({ id, userId, type: 'global', contextId: null });
-  // Stored in the opposite order, and read in the stored order below.
-  for (const source of ['page', 'global'] as const) {
-    await db.insert(conversationCompactions).values({ conversationId: id, source, summary: source });
-  }
-  let other: Promise<unknown> = Promise.resolve();
-  await db.transaction(async (tx) => {
-    const { rows: [{ pid }] } = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
-    await tx.execute(sql`SELECT 1 FROM conversation_compactions WHERE conversation_id = ${id} AND source = 'global' FOR UPDATE`);
-    other = db.transaction(async (second) => {
-      await second.execute(sql`SET LOCAL enable_indexscan = off`);
-      await second.execute(sql`SET LOCAL enable_bitmapscan = off`);
-      await invalidate(id, { source: 'global' }, second);
-    });
-    other.catch(() => {});
-    await vi.waitFor(async () => {
-      const { rows } = await db.execute(sql`SELECT 1 FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))`);
-      expect(rows).toHaveLength(1);
-    }, { timeout: 5_000 });
-    await tx.execute(sql`SELECT 1 FROM conversation_compactions WHERE conversation_id = ${id} AND source = 'page' FOR UPDATE NOWAIT`);
-  });
-  await other;
 });

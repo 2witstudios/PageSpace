@@ -2,7 +2,6 @@
 import '@/test/imago-setup';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { useSideQuestion } from '@/components/ai/btw/useSideQuestion';
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -38,21 +37,13 @@ describe('useSideQuestion — conversation switch teardown', () => {
     vi.clearAllMocks();
   });
 
-  it('names the place it is asked from, and only then: moving elsewhere while it is answered changes nothing', async () => {
-    let answered: (value: unknown) => void = () => {};
-    fetchMock.mockImplementation(() => new Promise((resolve) => { answered = resolve; }));
-    const place = { routeType: 'drive', driveId: 'd1' } as const;
-    // As the composer does: it asks from wherever it is when the question is sent.
-    const { result, rerender } = renderHook(({ at }: { at: ContextRef }) => {
-      const { ask, state } = useSideQuestion('conv-1');
-      return { state, send: () => ask('Why?', at) };
-    }, { initialProps: { at: place as ContextRef } });
-    act(() => { void result.current.send(); });
-    rerender({ at: { routeType: 'drive', driveId: 'd2' } });
-    await act(async () => answered(streamResponse(['Because.'])));
+  it('names the conversation and the question', async () => {
+    fetchMock.mockResolvedValue(streamResponse(['Because.']));
+    const { result } = renderHook(() => useSideQuestion('conv-1'));
+    await act(async () => { await result.current.ask('Why?'); });
     await waitFor(() => expect(result.current.state?.text).toBe('Because.'));
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ conversationId: 'conv-1', question: 'Why?', contextRef: place });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ conversationId: 'conv-1', question: 'Why?' });
   });
 
   it('clears a completed card when the conversation changes', async () => {

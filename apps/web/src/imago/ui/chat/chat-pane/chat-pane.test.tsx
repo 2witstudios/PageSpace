@@ -114,12 +114,12 @@ const summary = (container: HTMLElement) => container.querySelector('aside > hea
 
 it.each([
   ['support', 'Support', 'Support'],
-  [null, undefined, 'Imago'],
+  ['p-imago', 'Imago', 'Imago'],
 ] as const)('names the retained %s session and lets Imago clear it', async (id, agentTitle, shown) => {
   useRetainedChatSelection.getState().select({ sessionId: 'w1', conversationId: 's1', agentId: id, agentTitle, driveId: 'd1', isReadOnly: false });
   const { container } = show('/d1/agents'); await settle();
   expect(summary(container)).toBe(`Choose agent: ${shown}`);
-  // The retained global session IS Imago: its row is the checked one, never a second "Chosen" Imago.
+  // A retained session with Imago IS Imago: its row is the checked one, never a second "Chosen" Imago.
   expect(radio(container, shown).getAttribute('aria-checked')).toBe('true');
   expect(container.querySelectorAll('[role="radio"]').length).toBe(container.querySelectorAll('[role="radio"][aria-checked]').length);
   await act(async () => { radio(container, 'Imago').click(); });
@@ -175,7 +175,7 @@ describe('History and New chat in the head', () => {
 
   it('opens a conversation from History over one shown without a session (IMX-4.6)', async () => {
     dispatch(transactions.toggleChatHistory, undefined);
-    openInImagoChat({ sessionId: null, conversationId: 'past', agentId: null, driveId: null, isReadOnly: false });
+    openInImagoChat({ sessionId: null, conversationId: 'past', agentId: 'support', driveId: null, isReadOnly: false });
     const { container } = show(); await settle();
     expect(container.querySelector('[data-retained-host]')?.parentElement?.hidden).toBe(false);
     click(container.querySelector<HTMLButtonElement>('button[aria-label="Chat history"]')!);
@@ -221,11 +221,11 @@ describe('History and New chat in the head', () => {
 });
 
 it('the header names the active conversation source rather than the open route drive', async () => {
-  useSpendContextStore.getState().register('focused-other', { conversationId: 'c-other', driveId: 'd-other', isGlobal: false });
+  useSpendContextStore.getState().register('focused-other', { conversationId: 'c-other', driveId: 'd-other' });
   const { container } = show('/d1'); await settle();
   const chip = container.querySelector('aside > header [data-testid="spend-source-chip"]');
   expect(chip).not.toBeNull();
-  expect(sourceRead).toHaveBeenCalledWith('c-other', { driveId: 'd-other', isGlobal: false });
+  expect(sourceRead).toHaveBeenCalledWith('c-other');
 });
 
 describe('model choice in the agent picker', () => {

@@ -50,11 +50,6 @@ describe('createFeatureFlagRepository', () => {
     expect(listed.find((flag) => flag.key === 'byok_model_key')).toEqual({ key: 'byok_model_key', enabledByDefault: false, updatedAt: null, userOverrideCount: 0 });
   });
 
-  it('given a flag that is on while unset, should list it as on until an admin turns it off', async () => {
-    const listed = async (flags: unknown[]) => (await createFeatureFlagRepository({ db: fakeDb({ flags }).db }).list()).find((flag) => flag.key === 'assistant_page_chats')?.enabledByDefault;
-    expect([await listed([]), await listed([{ key: 'assistant_page_chats', enabledByDefault: false }])]).toEqual([true, false]);
-  });
-
   it('should upsert a default and an override, naming the admin who changed it', async () => {
     const { db, writes } = fakeDb({});
     const repository = createFeatureFlagRepository({ db });

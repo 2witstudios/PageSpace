@@ -117,10 +117,10 @@ it('should run two of one person after each other and answer the third that it i
 
 it('should say that something else changed after a deadlock, change nothing, and work again afterwards', async () => {
   const { userId } = person;
-  const { activityId } = await rename(person);
+  const { activityId, pageId } = await rename(person);
   const conversationId = createId();
   const messageId = createId();
-  await db.insert(conversations).values({ id: conversationId, userId, type: 'global' });
+  await db.insert(conversations).values({ id: conversationId, userId, type: 'page', contextId: pageId });
   // Sent before the rename, so undoing the message undoes the rename too
   await db.insert(messages).values({ id: messageId, conversationId, userId, role: 'user', content: 'Hello', createdAt: new Date(Date.now() - 60_000) });
   await db.update(activityLogs).set({ isAiGenerated: true, aiConversationId: conversationId }).where(eq(activityLogs.id, activityId));
@@ -141,10 +141,10 @@ it('should say that something else changed after a deadlock, change nothing, and
 
 it('should answer that it is busy when no turn comes, change nothing, and work again afterwards', async () => {
   const { userId } = person;
-  const { activityId } = await rename(person);
+  const { activityId, pageId } = await rename(person);
   const conversationId = createId();
   const messageId = createId();
-  await db.insert(conversations).values({ id: conversationId, userId, type: 'global' });
+  await db.insert(conversations).values({ id: conversationId, userId, type: 'page', contextId: pageId });
   await db.insert(messages).values({ id: messageId, conversationId, userId, role: 'user', content: 'Hello' });
   const params = { params: Promise.resolve({ activityId }) };
 
@@ -167,10 +167,10 @@ it('should answer that it is busy when no turn comes, change nothing, and work a
 
 it('should answer a database error in plain words, change nothing, and work again afterwards', async () => {
   const { userId } = person;
-  const { activityId } = await rename(person);
+  const { activityId, pageId } = await rename(person);
   const conversationId = createId();
   const messageId = createId();
-  await db.insert(conversations).values({ id: conversationId, userId, type: 'global' });
+  await db.insert(conversations).values({ id: conversationId, userId, type: 'page', contextId: pageId });
   // Sent before the rename, so undoing the message undoes the rename too
   await db.insert(messages).values({ id: messageId, conversationId, userId, role: 'user', content: 'Hello', createdAt: new Date(Date.now() - 60_000) });
   await db.update(activityLogs).set({ isAiGenerated: true, aiConversationId: conversationId }).where(eq(activityLogs.id, activityId));

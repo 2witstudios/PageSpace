@@ -211,7 +211,9 @@ describe('the answers for a tree equal the ones asked page by page', () => {
     const context = (name: string, over: Partial<ToolExecutionContext> = {}) =>
       ({ userId: w.people[name], accessActor: credentialActor(w.people[name], signedIn()), ...over }) as ToolExecutionContext;
     const agentChat = (agentPageId: string): Partial<ToolExecutionContext> => ({ chatSource: { type: 'page', agentPageId } as ToolExecutionContext['chatSource'] });
-    const [chat] = await db.insert(conversations).values({ id: createId(), userId: w.people.owner, type: 'global' }).returning();
+    const own = (await factories.createPage(w.personal, { type: 'AI_CHAT' })).id;
+    await db.insert(userBuiltinAgents).values({ userId: w.people.owner, key: 'imago', pageId: own });
+    const [chat] = await db.insert(conversations).values({ id: createId(), userId: w.people.owner, type: 'page', contextId: own }).returning();
     const builtin = (await factories.createPage(w.personal, { type: 'AI_CHAT' })).id;
     await db.insert(userBuiltinAgents).values({ userId: w.people.admin, key: 'imago', pageId: builtin });
     const capped = await key('owner', { role: 'MEMBER', customRoleId: w.role.narrow });
@@ -225,7 +227,7 @@ describe('the answers for a tree equal the ones asked page by page', () => {
       'an agent that is a member': context('owner', agentChat(w.trees.personal.agent)),
       'an agent that is an admin': context('owner', agentChat(w.trees.open.agent)),
       'an agent with a role': context('owner', agentChat(w.trees.closed.agent)),
-      'classic Imago, kept out of a drive': context('owner', { chatSource: { type: 'global' } as ToolExecutionContext['chatSource'], conversationId: chat.id }),
+      'own Imago, kept out of a drive': context('owner', { ...agentChat(own), conversationId: chat.id }),
       "someone else's Imago": context('owner', agentChat(builtin)),
       'a model the organization does not allow': context('owner', { aiProvider: 'openrouter', aiModel: 'another' }),
       'a key with a role': context('owner', ceiling(capped)),
@@ -239,7 +241,7 @@ describe('the answers for a tree equal the ones asked page by page', () => {
     }
     // The cases are not all alike: each gate decided something.
     expect(seen['an agent that is a member'][w.trees.personal.oldMemory]).toBe('edit -');
-    expect(seen['classic Imago, kept out of a drive'][w.trees.open.live]).toBe('- -');
+    expect(seen['own Imago, kept out of a drive'][w.trees.open.live]).toBe('- -');
     expect(seen['a model the organization does not allow'][w.trees.open.live]).toBe('- delete');
     expect(kinds(seen["someone else's Imago"])).toEqual(new Set(['- -']));
     expect(seen['a key with a role'][w.trees.personal.binnedChannel]).toBe('edit -');

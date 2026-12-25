@@ -1,9 +1,9 @@
 // @vitest-environment node
 /**
  * A SIDE QUESTION (/btw) SPENDS WHAT A TYPED MESSAGE SPENDS: in a chat created through the API (IMX-3.67), and in a
- * Global Assistant chat, from the place it is asked (IMX-3.71).
+ * chat with Imago, wherever it is asked.
  *
- * Each case asks a side question and sends a message in the same chat (on its agent's page, or from the same place), and compares the wallet the
+ * Each case asks a side question and sends a message in the same chat (on its agent's page), and compares the wallet the
  * real gate reserves, the wallet finally charged, and whose key runs the call.
  *
  * Real: the session, Postgres, both routes, the key decision, the gate, settlement. Replaced: only the language model,
@@ -68,13 +68,13 @@ import type { TenantId } from '@pagespace/db/schema/agent-accounts';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { drives } from '@pagespace/db/schema/core';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
-import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
 import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { driveAgentMembers, driveMembers } from '@pagespace/db/schema/members';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { createAgentAccountRepository } from '@pagespace/lib/agent-accounts/agent-account-repository';
 import type { CanonicalOrigin } from '@pagespace/lib/agent-accounts/canonical-request';
 import { MODEL_KEY_PROVIDER_SLUG } from '@pagespace/lib/agent-accounts/inference/model-key';
@@ -85,7 +85,6 @@ import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { userMessageTurnRequest } from '@/lib/ai/shared/chat-turn-request';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { POST as postPageChat } from '@/app/api/ai/chat/route';
-import { POST as postGlobalChat } from '@/app/api/ai/global/[id]/messages/route';
 import { POST as postSideQuestion } from '../route';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -182,8 +181,8 @@ async function apiChat(chosenWalletId: string | null = null, { agent = agentId, 
 }
 
 type Way = 'side question' | 'typed message';
-/** On its agent's page, or in a global chat from `at`: null for a client that names no place. */
-const send = (way: Way, conversationId: string, who: Person, agent = agentId, at?: ContextRef | null): Promise<Response> => {
+/** On its agent's page, asked from `at` when a place is named. */
+const send = (way: Way, conversationId: string, who: Person, agent = agentId, at?: ContextRef): Promise<Response> => {
   const request = (path: string, body: object) => new Request(`http://localhost${path}`, {
     method: 'POST',
     headers: {
@@ -193,19 +192,14 @@ const send = (way: Way, conversationId: string, who: Person, agent = agentId, at
     body: JSON.stringify(body),
   });
   if (way === 'side question') return postSideQuestion(request('/api/ai/btw', { conversationId, question: 'And this?', ...(at && { contextRef: at }) }));
-  return at !== undefined
-    ? postGlobalChat(request(`/api/ai/global/${conversationId}/messages`, {
-      conversationId, ...(at && { contextRef: at }), selectedProvider: 'openai', selectedModel: 'openai/gpt-5.4-nano',
-      ...userMessageTurnRequest({ id: createId(), role: 'user', parts: [{ type: 'text', text: 'And this?' }] }),
-    }), { params: Promise.resolve({ id: conversationId }) })
-    : postPageChat(request('/api/ai/chat', {
-      chatId: agent, conversationId, selectedProvider: 'openai', selectedModel: 'openai/gpt-5.4-nano',
-      ...userMessageTurnRequest({ id: createId(), role: 'user', parts: [{ type: 'text', text: 'And this?' }] }),
-    }));
+  return postPageChat(request('/api/ai/chat', {
+    chatId: agent, conversationId, ...(at && { contextRef: at }), selectedProvider: 'openai', selectedModel: 'openai/gpt-5.4-nano',
+    ...userMessageTurnRequest({ id: createId(), role: 'user', parts: [{ type: 'text', text: 'And this?' }] }),
+  }));
 };
 
 /** What one call did: its answer, the wallet it reserved from while it ran, and the wallets it charged. */
-async function spend(way: Way, conversationId: string, who: Person = owner, agent = agentId, at?: ContextRef | null) {
+async function spend(way: Way, conversationId: string, who: Person = owner, agent = agentId, at?: ContextRef) {
   let release = () => {};
   model.held = new Promise<void>((resolve) => { release = resolve; });
   model.built = [];
@@ -232,85 +226,43 @@ async function spend(way: Way, conversationId: string, who: Person = owner, agen
   return { status: response.status, body: null, reserved, charged: await charges(), key, fallback: readSpendFallbackHeaders(response.headers), stream };
 }
 
-/** A side question and a typed message, each in a new global chat with `picked` as its source, from the same place. */
-const both = async (at: ContextRef | null, picked: string | null = null) => {
-  const chat = async () => (await db.insert(conversations).values({
-    userId: owner.id, type: 'global', chosenWalletId: picked, isActive: true, updatedAt: new Date(),
-  }).returning())[0].id;
-  return {
-    side: await spend('side question', await chat(), owner, agentId, at),
-    typed: await spend('typed message', await chat(), owner, agentId, at),
-  };
-};
-
-describe('a side question, compared with a typed message in a Global Assistant chat', () => {
-  let channelId: string;
-  let closedDriveId: string;
+describe('a side question, compared with a typed message in a chat with Imago', () => {
+  let homeDriveId: string;
+  let imagoPageId: string;
   beforeAll(async () => {
-    channelId = (await factories.createPage(orgDriveId, { type: 'CHANNEL', title: 'General' })).id;
-    closedDriveId = (await factories.createDrive(lead)).id;
+    homeDriveId = (await factories.createDrive(owner.id, { kind: 'HOME', name: 'Home', slug: 'home' })).id;
+    imagoPageId = (await provisionImagoAgents(owner.id)).agents.imago;
   });
-  afterAll(async () => { await db.delete(drives).where(eq(drives.id, closedDriveId)); });
+  afterAll(async () => { await db.delete(drives).where(eq(drives.id, homeDriveId)); });
 
-  const paidBy = ({ side, typed }: Awaited<ReturnType<typeof both>>, walletId: string, driveId: string | null) => {
-    const expected = [{ userId: owner.id, walletId }];
-    // The final charge is on the wallet the credits were held on.
-    expect(side).toMatchObject({ status: 200, reserved: expected, charged: expected, key: { driveId, source: 'managed' } });
-    expect(typed).toMatchObject({ status: 200, reserved: expected, key: side.key });
-    expect(new Set(typed.charged.map((row) => row.walletId))).toEqual(new Set([walletId]));
+  /** Each in a new chat with `picked` as its source, from the same place. */
+  const both = async (at?: ContextRef, picked: string | null = null) => {
+    const chat = async () => (await db.insert(conversations).values({
+      userId: owner.id, type: 'page', contextId: imagoPageId, chosenWalletId: picked, updatedAt: new Date(),
+    }).returning())[0].id;
+    return {
+      side: await spend('side question', await chat(), owner, imagoPageId, at),
+      typed: await spend('typed message', await chat(), owner, imagoPageId, at),
+    };
   };
 
   it.each([
-    ['the drive wallet', () => driveWalletId, () => driveWalletId],
-    ['their seat', () => poolId, () => poolId],
-    ['their own credits', () => owner.walletId, () => owner.walletId],
-    ['nothing', (): null => null, () => driveWalletId],
-  ] as const)('should spend what a typed message does in a drive when they picked %s', async (_label, picked, pays) => {
-    paidBy(await both({ routeType: 'drive', driveId: orgDriveId }, picked()), pays(), orgDriveId);
-  });
-
-  it.each([
-    ['a page', (): ContextRef => ({ routeType: 'page', pageId: agentId, driveId: orgDriveId })],
-    ['a channel, which names no drive itself', (): ContextRef => ({ routeType: 'channel', pageId: channelId })],
-    ['a page, whatever drive the client names with it', (): ContextRef => ({ routeType: 'page', pageId: agentId, driveId: ownDriveId })],
-  ])('should spend from the drive of %s', async (_label, place) => {
-    paidBy(await both(place()), driveWalletId, orgDriveId);
-  });
-
-  it.each([
+    ['from a client that names no place', (): undefined => undefined],
     ['in no drive', (): ContextRef => ({ routeType: 'other' })],
-    ['from a client that names no place', (): null => null],
-    ['in a drive they cannot open', (): ContextRef => ({ routeType: 'drive', driveId: closedDriveId })],
+    ['in an organization’s drive', (): ContextRef => ({ routeType: 'drive', driveId: orgDriveId })],
+    ['on a page of an organization’s drive', (): ContextRef => ({ routeType: 'page', pageId: agentId, driveId: orgDriveId })],
   ])('should spend their own credits %s', async (_label, place) => {
-    paidBy(await both(place()), owner.walletId, null);
+    const { side, typed } = await both(place());
+    const expected = [{ userId: owner.id, walletId: owner.walletId }];
+    // The final charge is on the wallet the credits were held on.
+    expect(side).toMatchObject({ status: 200, reserved: expected, charged: expected, key: { driveId: homeDriveId, source: 'managed' } });
+    expect(typed).toMatchObject({ status: 200, reserved: expected, key: side.key });
+    expect(new Set(typed.charged.map((row) => row.walletId))).toEqual(new Set([owner.walletId]));
   });
 
-  it('should spend their own credits in a drive they keep the assistant out of', async () => {
-    await db.insert(imagoDriveAccess).values({ userId: owner.id, driveId: orgDriveId, enabled: false });
-    try {
-      for (const place of [{ routeType: 'drive', driveId: orgDriveId }, { routeType: 'channel', pageId: channelId }] as const) paidBy(await both(place), owner.walletId, null);
-    } finally {
-      await db.delete(imagoDriveAccess).where(eq(imagoDriveAccess.userId, owner.id));
-    }
-  });
-
-  it.each([
-    ['nothing', (): null => null],
-    ['the drive wallet', () => driveWalletId],
-  ] as const)('should never spend from a drive whose organization does not accept their sign-in, having picked %s', async (_label, picked) => {
-    await db.update(organizations).set({ policies: { requireStrongSignIn: true } }).where(eq(organizations.id, orgId));
-    try {
-      // A drive wallet they picked earlier does not count either: outside its drive it is no source of theirs.
-      paidBy(await both({ routeType: 'drive', driveId: orgDriveId }, picked()), owner.walletId, null);
-    } finally {
-      await db.update(organizations).set({ policies: {} }).where(eq(organizations.id, orgId));
-    }
-  });
-
-  it('should be refused as a typed message is when the drive wallet is empty', async () => {
-    await db.update(wallets).set({ spentCents: ALLOWANCE }).where(eq(wallets.id, driveWalletId));
+  it('should answer as a typed message does when the source they picked is another drive’s', async () => {
     const { side, typed } = await both({ routeType: 'drive', driveId: orgDriveId }, driveWalletId);
-    expect(side).toMatchObject({ status: 402, reserved: [], charged: [] });
+    expect(side.reserved).toEqual(typed.reserved);
     expect({ status: side.status, body: side.body }).toEqual({ status: typed.status, body: typed.body });
   });
 });
@@ -426,19 +378,6 @@ describe('a side question, compared with a typed message in the same chat create
         approvalPolicy: null,
       });
       await accounts.setCredentialVersion({ id: row.id, version: 1 });
-    });
-
-    it('should run a global chat on their key in their own drive or none, and on PageSpace’s in an organization’s, as a typed message does', async () => {
-      for (const [place, driveId, source] of [
-        [{ routeType: 'drive', driveId: ownDriveId }, ownDriveId, 'user_key'],
-        [{ routeType: 'other' }, null, 'user_key'],
-        [{ routeType: 'drive', driveId: orgDriveId }, orgDriveId, 'managed'],
-      ] as const) {
-        const { side, typed } = await both(place);
-        const reserved = source === 'managed' ? [{ userId: owner.id, walletId: driveWalletId }] : [];
-        expect(side).toMatchObject({ status: 200, key: { driveId, source }, reserved, charged: reserved });
-        expect(typed).toMatchObject({ status: 200, key: side.key, reserved });
-      }
     });
 
     it('should run on PageSpace’s key in an organization’s drive, as a typed message does', async () => {

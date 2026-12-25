@@ -24,7 +24,6 @@ vi.mock('@/lib/ai/core/conversation-state', () => ({
     setActiveAgentId: vi.fn(),
     getActiveConversationId: vi.fn(() => null),
     setActiveConversationId: vi.fn(),
-    createAndSetActiveConversation: vi.fn().mockResolvedValue({ id: 'new-conv' }),
   },
 }));
 

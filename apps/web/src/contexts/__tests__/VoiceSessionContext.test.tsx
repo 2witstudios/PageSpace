@@ -34,7 +34,7 @@ import {
 
 const MAX_DURATION_MS = 600_000;
 
-const GLOBAL_TARGET: VoiceTarget = { conversationId: 'conv-global', type: 'global' };
+const IMAGO_TARGET: VoiceTarget = { conversationId: 'conv-imago', type: 'page', contextId: 'imago-page', agentPageId: 'imago-page' };
 const AGENT_TARGET: VoiceTarget = {
   conversationId: 'conv-agent',
   type: 'page',
@@ -69,7 +69,7 @@ function SidebarPanel() {
       type="button"
       data-testid="panel"
       data-call={callId ?? ''}
-      onClick={() => void start(GLOBAL_TARGET)}
+      onClick={() => void start(IMAGO_TARGET)}
     >
       {status}
     </button>
@@ -156,7 +156,7 @@ function RouteView({ route }: { route: string }) {
   return <div data-testid="route">{route}</div>;
 }
 
-const startCall = async (target: VoiceTarget = GLOBAL_TARGET) => {
+const startCall = async (target: VoiceTarget = IMAGO_TARGET) => {
   await act(async () => {
     await probe.controls.start(target);
   });
@@ -181,8 +181,8 @@ describe('VoiceSessionProvider — starting a call', () => {
     expect(probe.state.status).toBe('connected');
     expect(probe.state.callId).toBe('rtc_call_1');
     expect(probe.state.attached).toBe(true);
-    expect(probe.state.target).toEqual(GLOBAL_TARGET);
-    expect(h.bodies[0]).toMatchObject({ conversationId: 'conv-global' });
+    expect(probe.state.target).toEqual(IMAGO_TARGET);
+    expect(h.bodies[0]).toMatchObject({ conversationId: 'conv-imago' });
   });
 
   it('should say once that the call is written down, and not when nothing is saved from it', async () => {
@@ -220,7 +220,7 @@ describe('VoiceSessionProvider — starting a call', () => {
     render(<App deps={h.deps} />);
 
     await startCall();
-    await startCall({ ...GLOBAL_TARGET });
+    await startCall({ ...IMAGO_TARGET });
 
     expect(h.peers).toHaveLength(1);
     expect(probe.state.callId).toBe('rtc_call_1');
@@ -278,7 +278,7 @@ describe('VoiceSessionProvider — starting a call', () => {
     await startCall();
 
     expect(probe.state.status).toBe('connected');
-    expect(probe.state.target).toEqual(GLOBAL_TARGET);
+    expect(probe.state.target).toEqual(IMAGO_TARGET);
   });
 });
 
@@ -328,7 +328,7 @@ describe('VoiceSessionProvider — surviving the UI', () => {
     expect(view.getByTestId('route').textContent).toBe('/dashboard/b');
     expect(h.peers).toHaveLength(1);
     expect(probe.state.callId).toBe('rtc_call_1');
-    expect(probe.state.target).toEqual(GLOBAL_TARGET);
+    expect(probe.state.target).toEqual(IMAGO_TARGET);
     expect(probe.state.status).toBe('connected');
   });
 
@@ -351,7 +351,7 @@ describe('VoiceSessionProvider — rebinding', () => {
     const h = harness();
     render(<App deps={h.deps} />);
 
-    await startCall(GLOBAL_TARGET);
+    await startCall(IMAGO_TARGET);
     await startCall(AGENT_TARGET);
 
     expect(h.peers).toHaveLength(2);
@@ -390,10 +390,10 @@ describe('VoiceSessionProvider — chaining past the duration cap', () => {
     expect(h.peers).toHaveLength(2);
     expect(probe.state.callId).toBe('rtc_call_2');
     // The transport changed; the conversation did not.
-    expect(probe.state.target).toEqual(GLOBAL_TARGET);
+    expect(probe.state.target).toEqual(IMAGO_TARGET);
     expect(h.bodies.map((b) => b.conversationId)).toEqual([
-      'conv-global',
-      'conv-global',
+      'conv-imago',
+      'conv-imago',
     ]);
     expect(probe.state.status).toBe('connected');
   });

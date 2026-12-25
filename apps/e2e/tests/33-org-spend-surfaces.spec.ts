@@ -237,9 +237,9 @@ async function freshGlobalChoiceJourney({ browser, baseURL, request }: SpendJour
   expect(draft).toMatchObject({ ...onImagoPage, chosenWalletId: personal!.id });
   expect(await db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.conversationId, draftId))).toEqual([]);
   const inHistory = async () => {
-    const history = await page.request.get('/api/ai/global');
+    const history = await page.request.get(`/api/ai/page-agents/${imago.pageId}/conversations`);
     expect(history.ok()).toBe(true);
-    return ((await history.json()) as { id: string }[]).some((row) => row.id === draftId);
+    return ((await history.json()) as { conversations: { id: string }[] }).conversations.some((row) => row.id === draftId);
   };
   expect(await inHistory()).toBe(false);
   expect(await mockCallCount(request)).toBe(callsBefore);

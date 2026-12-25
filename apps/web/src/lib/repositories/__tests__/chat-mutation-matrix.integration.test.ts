@@ -3,12 +3,12 @@
  *
  * Epic "Agent-Session Single Source of Truth", Phase 4 / D6, PR 12. The plan
  * asks for the full chat matrix to be EXERCISED, not asserted by inspection.
- * The parts a browser can drive — page chat, global chat, worker dispatch —
+ * The parts a browser can drive — page chat, worker dispatch —
  * are covered live by `apps/e2e/tests/31-imago-chat.spec.ts` and
  * `16-dispatch-multiplayer.spec.ts`. The parts it cannot are covered here, by
  * calling the shipped code against a real database:
  *
- *   - message EDIT and DELETE (page and global)
+ *   - message EDIT and DELETE
  *   - UNDO (preview + execute)
  *   - INTERRUPT + RESUME (the streaming placeholder → materializer path)
  *   - the retention PURGE cron's two sweeps
@@ -262,10 +262,9 @@ describe('chat mutation matrix — one message table', () => {
 
     it('moves lastMessageAt back to the newest SURVIVING message', async () => {
       if (!dbAvailable) return;
-      // The page twin of the global case below. `recomputeLastMessageAt`'s
-      // contract names soft-delete as a caller, but only the global path
-      // honoured it — so deleting the newest message in a page conversation
-      // left the sidebar sorting it on a tombstoned row.
+      // `recomputeLastMessageAt`'s contract names soft-delete as a caller:
+      // without it, deleting the newest message in a page conversation
+      // leaves the lists sorting it on a tombstoned row.
       const thread = await seedPageThread({
         contents: [
           { role: 'user', content: 'first' },
@@ -358,8 +357,6 @@ describe('chat mutation matrix — one message table', () => {
 
       const preview = await previewAiUndo(undoFrom, credentialActor(thread.ownerId, null));
       expect(preview).not.toBeNull();
-      // Derived from the conversation, not from which table answered first.
-      expect(preview!.source).toBe('page_chat');
       expect(preview!.pageId).toBe(thread.pageId);
       // Turn two's two messages, counted off the unified table.
       expect(preview!.messagesAffected).toBe(2);
@@ -538,82 +535,6 @@ describe('chat mutation matrix — one message table', () => {
 
       // Recently tombstoned: still on disk, just hidden.
       expect((await messageRepository.getMessageById(thread.ids[1]))?.isActive).toBe(false);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // GLOBAL SURFACE
-  // -------------------------------------------------------------------------
-
-  describe('global assistant edit and delete', () => {
-    it('round-trips through the global read seam and recomputes lastMessageAt on delete', async () => {
-      if (!dbAvailable) return;
-      const owner = await factories.createUser();
-      const conversationId = createId();
-      const base = Date.now();
-      await db.insert(conversations).values({
-        id: conversationId,
-        userId: owner.id,
-        type: 'global',
-        contextId: null,
-        isActive: true,
-        lastMessageAt: new Date(base + 1000),
-        updatedAt: new Date(),
-      });
-      const first = createId();
-      const second = createId();
-      await db.insert(messages).values([
-        { id: first, conversationId, userId: owner.id, role: 'user', content: 'global q', createdAt: new Date(base), isActive: true, status: 'complete', sourceAgentId: null },
-        { id: second, conversationId, userId: owner.id, role: 'assistant', content: 'global a', createdAt: new Date(base + 1000), isActive: true, status: 'complete', sourceAgentId: null },
-      ]);
-
-      await messageRepository.editGlobalMessage({
-        messageId: first,
-        conversationId,
-        ownerUserId: owner.id,
-        updatedContent: 'global q, edited',
-        legacyTriggeredBy: triggeredBy,
-      });
-      expect((await messageRepository.getMessageInConversation(conversationId, first))?.content)
-        .toBe('global q, edited');
-
-      await messageRepository.softDeleteGlobalMessage({
-        messageId: second,
-        conversationId,
-        ownerUserId: owner.id,
-        legacyTriggeredBy: triggeredBy,
-      });
-      // The read seam filters isActive, so a deleted global message is gone.
-      expect(await messageRepository.getMessageInConversation(conversationId, second)).toBeNull();
-      expect((await messageRepository.getMessagesByConversationId(conversationId)).map((m) => m.id))
-        .toEqual([first]);
-
-      // #2153: the newest SURVIVING message decides lastMessageAt, not "now".
-      const [conv] = await db
-        .select({ lastMessageAt: conversations.lastMessageAt })
-        .from(conversations)
-        .where(eq(conversations.id, conversationId));
-      expect(conv.lastMessageAt?.getTime()).toBe(base);
-    });
-
-    it('never resolves a global message through the PAGE read seam', async () => {
-      if (!dbAvailable) return;
-      const owner = await factories.createUser();
-      const conversationId = createId();
-      await db.insert(conversations).values({
-        id: conversationId, userId: owner.id, type: 'global', contextId: null, isActive: true, updatedAt: new Date(),
-      });
-      const globalId = createId();
-      await db.insert(messages).values({
-        id: globalId, conversationId, userId: owner.id, role: 'user', content: 'global only',
-        isActive: true, status: 'complete', sourceAgentId: null,
-      });
-
-      // It resolves — `messages` holds every kind now — but with `pageId: null`,
-      // which is exactly what makes the page edit/delete routes 404 it.
-      const read = await messageRepository.getMessageById(globalId);
-      expect(read).not.toBeNull();
-      expect(read!.pageId).toBeNull();
     });
   });
 

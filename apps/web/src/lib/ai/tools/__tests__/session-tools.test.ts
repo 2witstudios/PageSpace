@@ -348,13 +348,13 @@ describe('spawn_session', () => {
     );
   });
 
-  it('given a global-assistant caller, should spawn a global worker (agentPageId null) without an agent check', async () => {
+  it("given a caller with no agent page and no agent named, should ask for the person's own assistant (agentPageId null) without an agent check", async () => {
     const deps = makeDeps();
     const tools = createSessionTools(deps);
     await run(
       tools.spawn_session,
       { name: 'w', prompt: 'p' },
-      contextOptions({ chatSource: { type: 'global' } as ToolExecutionContext['chatSource'] }),
+      contextOptions({ chatSource: { type: 'page' } }),
     );
     expect(deps.createWorkerSession).toHaveBeenCalledWith(expect.objectContaining({ agentPageId: null }));
     expect(deps.canUseAgent).not.toHaveBeenCalled();
@@ -1426,13 +1426,13 @@ describe('spawn_session: honouring the agent\'s configured tool surface', () => 
     expect(result).not.toHaveProperty('toolSurfaceWarnings');
   });
 
-  it('given a global-assistant caller with no agent, should not ask about a tool surface there is no agent to describe', async () => {
+  it('given a caller with no agent page and no agent named, should not ask about a tool surface there is no agent to describe', async () => {
     const deps = makeDeps();
     const tools = createSessionTools(deps);
     await run(
       tools.spawn_session,
       { name: 'w', prompt: 'p' },
-      contextOptions({ chatSource: { type: 'global' } as ToolExecutionContext['chatSource'] }),
+      contextOptions({ chatSource: { type: 'page' } }),
     );
 
     expect(deps.describeAgentToolSurface).not.toHaveBeenCalled();

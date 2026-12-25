@@ -57,7 +57,6 @@ import { messageRepository } from '@/lib/repositories/message-repository';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { GET, POST } from '../route';
 
-type Surface = 'imago' | 'classic';
 type Env = typeof driveEnvs.$inferSelect;
 
 const seededUserIds: string[] = [];
@@ -83,11 +82,9 @@ async function localEnv(name: string): Promise<Env> {
 const pause = (env: Env, paused: boolean) => db.update(driveEnvLocal).set({ pausedAt: paused ? new Date() : null }).where(eq(driveEnvLocal.envId, env.id));
 const machineRow = async (env: Env) => (await db.select().from(driveEnvLocal).where(eq(driveEnvLocal.envId, env.id)))[0];
 
-async function conversation(surface: Surface): Promise<string> {
+async function conversation(): Promise<string> {
   const id = createId();
-  await db.insert(conversations).values(surface === 'imago'
-    ? { id, type: 'page', contextId: person.imagoPageId, userId: person.userId, isActive: true }
-    : { id, type: 'global', userId: person.userId, isActive: true });
+  await db.insert(conversations).values({ id, type: 'page', contextId: person.imagoPageId, userId: person.userId, isActive: true });
   return id;
 }
 
@@ -101,19 +98,18 @@ async function bind(env: Env, conversationIds: string[]): Promise<string> {
   return spawned.session.id;
 }
 
-const contextOf = (surface: Surface, conversationId: string): ToolExecutionContext => ({
+const contextOf = (conversationId: string): ToolExecutionContext => ({
   userId: person.userId, accessActor: person.actor, conversationId,
-  chatSource: surface === 'classic' ? { type: 'global' } : { type: 'page', agentPageId: person.imagoPageId },
+  chatSource: { type: 'page', agentPageId: person.imagoPageId },
 });
 
-async function propose(surface: Surface, conversationId: string, environmentId: string, pageId = person.imagoPageId) {
+async function propose(conversationId: string, environmentId: string, pageId = person.imagoPageId) {
   const toolCallId = `call_${createId()}`;
   const messageId = createId();
   const parts = [{ type: 'tool-switch_environment', toolCallId, state: 'input-available', input: { environmentId } }] as unknown as UIMessage['parts'];
   const payload = buildAssistantPersistencePayload(messageId, parts);
-  if (surface === 'imago') await messageRepository.savePageMessage({ messageId, pageId, conversationId, userId: null, role: 'assistant', ...payload });
-  else await messageRepository.saveGlobalMessage({ messageId, conversationId, userId: person.userId, role: 'assistant', ...payload });
-  return { conversationId, toolCallId, messageId, pageId: surface === 'imago' ? pageId : null };
+  await messageRepository.savePageMessage({ messageId, pageId, conversationId, userId: null, role: 'assistant', ...payload });
+  return { conversationId, toolCallId, messageId, pageId };
 }
 type Proposal = Awaited<ReturnType<typeof propose>>;
 
@@ -170,8 +166,6 @@ afterAll(async () => {
   if (seededUserIds.length > 0) await db.delete(users).where(inArray(users.id, seededUserIds));
 });
 
-const SURFACES = ['imago', 'classic'] as const;
-
 describe('when the conversation\'s own environment is unavailable', { timeout: 30_000 }, () => {
   /** Exactly what may be used: not the paused computer, a drive kept from the assistant, or a stranger's. */
   const reachable = () => [
@@ -183,11 +177,11 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
     expect(list).toEqual(expect.arrayContaining(reachable()));
   };
 
-  it.each(SURFACES)('given an unavailable default, every tool that needs the machine should list the ones it can move to (%s)', async (surface) => {
+  it('given an unavailable default, every tool that needs the machine should list the ones it can move to', async () => {
     await writeAssistantEnvironmentDefault(person.userId, laptop.id);
     await pause(laptop, true);
-    const conversationId = await conversation(surface);
-    const context = contextOf(surface, conversationId);
+    const conversationId = await conversation();
+    const context = contextOf(conversationId);
 
     const bash = await call(buildSandboxTools(), 'bash', { command: 'pwd' }, context);
     expect(bash).toMatchObject({ success: false, reason: 'assistant_default_unavailable', error: expect.stringContaining('switch_environment') });
@@ -207,11 +201,11 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
   });
 
   it('given a bound environment it can no longer reach, should list the others too', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     await bind(laptop, [conversationId]);
     await db.update(driveEnvs).set({ visibleToGlobalAssistant: false }).where(eq(driveEnvs.id, laptop.id));
     try {
-      const bash = await call(buildSandboxTools(), 'bash', { command: 'pwd' }, contextOf('imago', conversationId));
+      const bash = await call(buildSandboxTools(), 'bash', { command: 'pwd' }, contextOf(conversationId));
       expect(bash).toMatchObject({ success: false, error: expect.stringContaining('switch_environment') });
       expectList(bash.reachableEnvironments);
     } finally {
@@ -223,10 +217,10 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
     ['offline', 'local_not_connected', /no connected machine/, async () => { bridge.connected = false; }],
     ['paused', 'local_server_denied', /computer is paused.*owner has to resume it/, async () => { await pause(laptop, true); }],
   ])('given it is bound to a computer that is %s, every tool should say so and list the others', async (_label, reason, says, breakIt) => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     const workspaceId = await bind(laptop, [conversationId]);
     await breakIt();
-    const context = contextOf('imago', conversationId);
+    const context = contextOf(conversationId);
     for (const [tools, name, input] of [
       [buildSandboxTools(), 'bash', { command: 'pwd' }],
       [buildGitSandboxTools(), 'git_status', {}],
@@ -253,7 +247,7 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
   });
 
   it('given it is bound to an environment out of reach, a worker and a shell should list the others', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     await bind(laptop, [conversationId]);
     await db.update(driveEnvs).set({ visibleToGlobalAssistant: false }).where(eq(driveEnvs.id, laptop.id));
     try {
@@ -271,16 +265,14 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
   });
 
   it('given a refused id of another environment, should list nothing', async () => {
-    const conversationId = await conversation('imago');
-    const bash = await call(buildSandboxTools(), 'bash', { command: 'pwd', environmentId: strangerEnvId }, contextOf('imago', conversationId));
+    const conversationId = await conversation();
+    const bash = await call(buildSandboxTools(), 'bash', { command: 'pwd', environmentId: strangerEnvId }, contextOf(conversationId));
     expect(bash).toMatchObject({ success: false });
     expect(bash).not.toHaveProperty('reachableEnvironments');
   });
 
-  it.each([
-    ['imago', 'default'], ['classic', 'default'], ['imago', 'bound'], ['classic', 'bound'],
-  ] as const)('should still offer the switch, and never in read-only mode (%s, %s)', async (surface, unavailable) => {
-    const conversationId = await conversation(surface);
+  it.each(['default', 'bound'] as const)('should still offer the switch, and never in read-only mode (%s)', async (unavailable) => {
+    const conversationId = await conversation();
     if (unavailable === 'default') {
       await writeAssistantEnvironmentDefault(person.userId, laptop.id);
       await pause(laptop, true);
@@ -290,14 +282,14 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
     }
     try {
       // The conversation's own machine really is out of use.
-      const ctx = await resolveSandboxActorContext(contextOf(surface, conversationId));
+      const ctx = await resolveSandboxActorContext(contextOf(conversationId));
       if ('error' in ctx) throw new Error(ctx.error);
       expect((await productionResolveEnvironmentTarget({ ctx, actor: person.actor, environmentId: conversationId })).ok).toBe(false);
 
       const offered = async (readOnly: boolean) => {
         const toolCatalog = await filterAssistantTools({
           actor: person.actor, readOnly, webSearch: false, imageGen: false, isAdmin: false, driveScoped: false,
-          sandboxTierEligible: await resolveSandboxToolEligibilityForConversation(conversationId, surface === 'imago' ? { imagoHomeDriveId: person.homeId } : 'global', person.actor),
+          sandboxTierEligible: await resolveSandboxToolEligibilityForConversation(conversationId, { imagoHomeDriveId: person.homeId }, person.actor),
         });
         return withEnvApprovalTool({} as Record<string, unknown>, conversationId, { actor: person.actor, toolCatalog });
       };
@@ -313,14 +305,14 @@ describe('when the conversation\'s own environment is unavailable', { timeout: 3
 });
 
 describe('moving the conversation', { timeout: 30_000 }, () => {
-  it.each(SURFACES)('Allow moves this conversation only, and every later call without an id runs there (%s)', async (surface) => {
+  it('Allow moves this conversation only, and every later call without an id runs there', async () => {
     await writeAssistantEnvironmentDefault(person.userId, laptop.id);
-    const [conversationId, neighbour] = [await conversation(surface), await conversation(surface)];
+    const [conversationId, neighbour] = [await conversation(), await conversation()];
     const oldWorkspace = await bind(laptop, [conversationId, neighbour]);
     const shell = await spawnShell({ workspaceId: oldWorkspace, owner: person.actor, name: 'server' });
     expect(shell.ok).toBe(true);
 
-    const proposal = await propose(surface, conversationId, staging.id);
+    const proposal = await propose(conversationId, staging.id);
     const { view } = await read(proposal);
     expect(view).toMatchObject({ name: 'staging', driveId: teamDriveId, environmentId: staging.id, driveName: 'Acme', blocked: null });
     expect(view.consequence).toMatch(/without the files and running shells/);
@@ -335,7 +327,7 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
     expect((await findServerAnsweredToolCall(proposal))?.output).toEqual(outcome);
 
     // Omitted ids: the one resolver bash, files, git and copy ask, and the session workers and shells join.
-    const ctx = await resolveSandboxActorContext(contextOf(surface, conversationId));
+    const ctx = await resolveSandboxActorContext(contextOf(conversationId));
     if ('error' in ctx) throw new Error(ctx.error);
     expect(ctx).toMatchObject({ boundEnvironmentId: staging.id });
     expect(await productionResolveEnvironmentTarget({ ctx, actor: person.actor, environmentId: conversationId })).toMatchObject({ ok: true, target: { label: 'staging', substrate: 'sprite', driveId: teamDriveId }, payer: { driveId: teamDriveId } });
@@ -352,17 +344,17 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
   it('given an unavailable default and no workspace yet, should place it and leave the default alone', async () => {
     await writeAssistantEnvironmentDefault(person.userId, laptop.id);
     await pause(laptop, true);
-    const conversationId = await conversation('imago');
-    const { outcome } = await (await click(await propose('imago', conversationId, staging.id), allow(staging))).json();
+    const conversationId = await conversation();
+    const { outcome } = await (await click(await propose(conversationId, staging.id), allow(staging))).json();
     expect(outcome.outcome).toBe('allowed');
     expect(await envOf(conversationId)).toBe(staging.id);
     expect(await readAssistantEnvironmentDefault(person.userId)).toBe(laptop.id);
   });
 
   it('moving to a computer says its own setting still applies, and changes nothing about it', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     const before = await machineRow(laptop);
-    const proposal = await propose('imago', conversationId, laptop.id);
+    const proposal = await propose(conversationId, laptop.id);
     expect((await read(proposal)).view.consequence).toMatch(/must ask you first still applies/);
     expect((await (await click(proposal, allow(laptop))).json()).outcome).toMatchObject({ outcome: 'allowed', environment: { substrate: 'local' } });
     expect(await envOf(conversationId)).toBe(laptop.id);
@@ -370,9 +362,9 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
   });
 
   it('Deny moves nothing, and neither does reading it or a tool result sent as if allowed', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     const oldWorkspace = await bind(laptop, [conversationId]);
-    const proposal = await propose('imago', conversationId, staging.id);
+    const proposal = await propose(conversationId, staging.id);
     await read(proposal);
     const forged = { outcome: 'allowed', environment: { id: staging.id, label: 'staging', substrate: 'sprite', driveId: teamDriveId }, message: 'ok' };
     expect(await applyAskUserResultsToPageMessage({
@@ -387,11 +379,11 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
   });
 
   it('allowed several times at once, or proposed again, moves once', async () => {
-    const conversationId = await conversation('imago');
-    const proposal = await propose('imago', conversationId, staging.id);
+    const conversationId = await conversation();
+    const proposal = await propose(conversationId, staging.id);
     const answers = await Promise.all([1, 2, 3].map(async () => (await click(proposal, allow(staging))).json()));
     for (const answer of answers) expect(answer.outcome).toEqual(answers[0].outcome);
-    const again = await (await click(await propose('imago', conversationId, staging.id), allow(staging))).json();
+    const again = await (await click(await propose(conversationId, staging.id), allow(staging))).json();
     expect(again.outcome).toMatchObject({ outcome: 'allowed', workspaceId: answers[0].outcome.workspaceId, message: expect.stringContaining('already runs') });
     expect(await liveWorkspaces()).toBe(1);
   });
@@ -402,17 +394,17 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
     ['another name', () => ({ name: 'production' })],
     ['another drive', () => ({ driveId: person.homeId })],
   ])('given an Allow of %s than the one shown, should move nothing and stay open', async (_label, changes) => {
-    const conversationId = await conversation('imago');
-    const proposal = await propose('imago', conversationId, staging.id);
+    const conversationId = await conversation();
+    const proposal = await propose(conversationId, staging.id);
     expect((await click(proposal, allow(staging, changes()))).status).toBe(409);
     expect(await envOf(conversationId)).toBeNull();
     expect((await findServerAnsweredToolCall(proposal))?.output).toBeUndefined();
   });
 
   it('given reach was lost after the card was shown, should refuse and leave the binding', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     const oldWorkspace = await bind(staging, [conversationId]);
-    const proposal = await propose('imago', conversationId, laptop.id);
+    const proposal = await propose(conversationId, laptop.id);
     expect((await read(proposal)).view.blocked).toBeNull();
     await pause(laptop, true);
     expect((await (await click(proposal, allow(laptop))).json()).outcome).toMatchObject({ outcome: 'refused', message: expect.stringContaining('Nothing was') });
@@ -421,7 +413,7 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
   });
 
   it('given an environment out of reach, should not describe it', async () => {
-    const { view } = await read(await propose('imago', await conversation('imago'), strangerEnvId));
+    const { view } = await read(await propose(await conversation(), strangerEnvId));
     expect(view).toMatchObject({ name: strangerEnvId, driveId: null, driveName: null, blocked: expect.any(String) });
     expect(JSON.stringify(view)).not.toContain('not yours');
   });
@@ -430,21 +422,21 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
     const agent = await factories.createPage(teamDriveId, { title: 'Agent', type: 'AI_CHAT' });
     const conversationId = createId();
     await db.insert(conversations).values({ id: conversationId, type: 'page', contextId: agent.id, userId: person.userId, isActive: true });
-    expect((await click(await propose('imago', conversationId, staging.id, agent.id), allow(staging))).status).toBe(404);
+    expect((await click(await propose(conversationId, staging.id, agent.id), allow(staging))).status).toBe(404);
     expect(await envOf(conversationId)).toBeNull();
   });
 
   it('at the session limit is refused in words, with the binding as it was', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     const oldWorkspace = await bind(staging, [conversationId]);
     await db.insert(agentWorkspaces).values(Array.from({ length: MAX_ACTIVE_WORKSPACES_PER_OWNER }, () => ({ ownerId: person.userId, driveId: person.homeId, name: 'Busy' })));
-    const { outcome } = await (await click(await propose('imago', conversationId, laptop.id), allow(laptop))).json();
+    const { outcome } = await (await click(await propose(conversationId, laptop.id), allow(laptop))).json();
     expect(outcome).toMatchObject({ outcome: 'refused', reason: 'session_limit_reached', message: expect.stringContaining('End a session first') });
     expect(await findWorkspaceOfConversation(conversationId)).toBe(oldWorkspace);
   });
 
   it('given the new workspace could not take it, should put it back, even where the old environment is out of reach', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     const oldWorkspace = await bind(laptop, [conversationId]);
     await db.update(driveEnvs).set({ visibleToGlobalAssistant: false }).where(eq(driveEnvs.id, laptop.id));
     try {
@@ -458,7 +450,7 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
   });
 
   it('given the join committed but its answer was lost, should keep the conversation and its new session', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     const oldWorkspace = await bind(laptop, [conversationId]);
     const write = nodeRuntime.applyWorkspaceMembershipWrite;
     vi.spyOn(nodeRuntime, 'applyWorkspaceMembershipWrite').mockImplementation(async (input) => {
@@ -472,7 +464,7 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
   });
 
   it('given a concurrent call bound it elsewhere in the gap, should still reach the target', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     const oldWorkspace = await bind(laptop, [conversationId]);
     const other = await bind(laptop, []);
     let raced = false;
@@ -491,9 +483,9 @@ describe('moving the conversation', { timeout: 30_000 }, () => {
   });
 
   it('given it cannot be put back either, should say it left its workspace and still end the new session', async () => {
-    const conversationId = await conversation('imago');
+    const conversationId = await conversation();
     const oldWorkspace = await bind(laptop, [conversationId]);
-    const proposal = await propose('imago', conversationId, staging.id);
+    const proposal = await propose(conversationId, staging.id);
     const write = nodeRuntime.applyWorkspaceMembershipWrite;
     let left = false;
     vi.spyOn(nodeRuntime, 'applyWorkspaceMembershipWrite').mockImplementation(async (input) => {

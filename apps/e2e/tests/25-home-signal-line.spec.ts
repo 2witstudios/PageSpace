@@ -77,11 +77,9 @@ test('clicking a suggestion seeds the composer without sending it', async ({ pag
     route.fulfill({ json: pulseResponse({ signals: [mentionSignal] }) }),
   );
 
-  // The real global-assistant send endpoint (POST /api/ai/global/[id]/messages,
-  // per app/api/ai/global/route.ts) — this is the pattern a wrongly-triggered
-  // send would actually hit, unlike a generic /api/conversations/* guess.
+  // The real send endpoint — what a wrongly-triggered send would actually hit.
   let sendRequestSeen = false;
-  await page.route('**/api/ai/global/**/messages**', (route) => {
+  await page.route('**/api/ai/chat', (route) => {
     sendRequestSeen = true;
     return route.continue();
   });

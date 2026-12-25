@@ -77,25 +77,16 @@ describe('resolveVoiceSpend — where a voice call spends, decided before it con
     expect(d.loadPage).not.toHaveBeenCalled();
   });
 
-  it('SPEND-8 (partial) a Global Assistant conversation spends personal credits', async () => {
-    expect(await resolveVoiceSpend(deps({ loadConversation: vi.fn(async () => row({ type: 'global', contextId: null })) }), { userId: 'u1', conversationId: 'conv1' }))
-      .toEqual({ kind: 'personal' });
-  });
-
-  it('SPEND-8 (partial) a fresh Global Assistant thread (no row, no agent page) and an unbound call spend personal credits', async () => {
-    expect(await resolveVoiceSpend(deps({ loadConversation: vi.fn(async () => undefined) }), { userId: 'u1', conversationId: 'fresh' })).toEqual({ kind: 'personal' });
+  it('SPEND-1 (partial) SPEND-8 (partial) an unbound call spends in the drive the caller stands in, and in no drive on personal credits', async () => {
+    expect(await resolveVoiceSpend(deps(), { userId: 'u1', contextDriveId: 'drive-7' })).toEqual({ kind: 'drive', driveId: 'drive-7' });
     expect(await resolveVoiceSpend(deps(), { userId: 'u1' })).toEqual({ kind: 'personal' });
   });
 
-  it('SPEND-1 (partial) a Global Assistant conversation held inside a drive spends in that drive, as its typed turn there does (the drive the server resolved from the caller\'s context)', async () => {
-    expect(await resolveVoiceSpend(deps({ loadConversation: vi.fn(async () => row({ type: 'global', contextId: null })) }), { userId: 'u1', conversationId: 'conv1', contextDriveId: 'drive-7' }))
-      .toEqual({ kind: 'drive', driveId: 'drive-7' });
-  });
-
-  it('SPEND-1 (partial) a fresh Global Assistant thread and an unbound call inside a drive spend in that drive, never personal credits', async () => {
-    expect(await resolveVoiceSpend(deps({ loadConversation: vi.fn(async () => undefined) }), { userId: 'u1', conversationId: 'fresh', contextDriveId: 'drive-7' }))
-      .toEqual({ kind: 'drive', driveId: 'drive-7' });
-    expect(await resolveVoiceSpend(deps(), { userId: 'u1', contextDriveId: 'drive-7' })).toEqual({ kind: 'drive', driveId: 'drive-7' });
+  it('SPEND-4 (partial) a chat on no page, stored or not, is refused, never charged where the caller stands', async () => {
+    const unresolved = { kind: 'refused', reason: 'voice_spend_unresolved' };
+    for (const stored of [undefined, row({ contextId: null })]) {
+      expect(await resolveVoiceSpend(deps({ loadConversation: vi.fn(async () => stored) }), { userId: 'u1', conversationId: 'conv1', contextDriveId: 'drive-7' })).toEqual(unresolved);
+    }
   });
 
   it('a page or drive conversation keeps its own drive whatever context the caller stands in: the context only places a call that has no drive of its own', async () => {

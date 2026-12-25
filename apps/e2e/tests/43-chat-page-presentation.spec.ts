@@ -10,7 +10,7 @@ import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '@pagespace/lib/ai/model-d
 import { authedContext, gotoChatPage, sendChatMessage } from '../fixtures/chat.fixture';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, pathnameIs, signIn } from '../fixtures/imago.fixture';
 import { browserGet } from '../fixtures/browser-api.fixture';
-import { createAgentPage, createGlobalConversation, seedChatConversation, seedUser } from '../support/db';
+import { createAgentPage, createImagoConversation, seedChatConversation, seedUser } from '../support/db';
 import { mockStreams, releaseStreams, resetMock, setStreamConfig } from '../support/http';
 
 const mock = process.env.E2E_MOCK_OPENROUTER_URL ?? 'http://127.0.0.1:4998';
@@ -230,7 +230,7 @@ async function expectPlacedDocument(page: Page, grid: Locator, workspaceId: stri
   await expect(documentPane.locator('[contenteditable="true"]').getByText('A visible page excerpt.', { exact: true })).toBeVisible();
 }
 
-test('Imago Console places a page from the retained global assistant chat pane', async ({ browser, baseURL, request }) => {
+test('Imago Console places a page from an Imago chat in a pane', async ({ browser, baseURL, request }) => {
   await resetMock(request);
   const user = await imagoUser('Assistant grid presentation', { currentAiProvider: DEFAULT_AI_PROVIDER, currentAiModel: DEFAULT_AI_MODEL });
   const target = await destination(user.id);
@@ -238,7 +238,7 @@ test('Imago Console places a page from the retained global assistant chat pane',
   try {
     await page.setViewportSize({ width: 1450, height: 900 });
     await signIn(page, user, imagoPath(user.homeDriveId));
-    const conversationId = await createGlobalConversation(user.id);
+    const { conversationId } = await createImagoConversation(user.id);
     const workspaceId = await bindConversation(page, user.homeDriveId, conversationId, { envId: null });
     const source = (await nodesFor(page, workspaceId)).find((node) => node.target?.kind === 'chat' && node.target.id === conversationId);
     expect(source).toBeDefined();

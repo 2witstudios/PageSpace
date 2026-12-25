@@ -9,10 +9,10 @@ import { resolveTurnIntent } from '../turn-request';
 // ============================================================================
 // CHAT-2 — ONE schema for the chat turn body, two accepted shapes.
 //
-// A `POST /api/ai/chat` or `POST /api/ai/global/[id]/messages` body names the turn it
+// A `POST /api/ai/chat` body names the turn it
 // wants either by the additive `turn` field (what a current client sends) or by the legacy
 // `messages[]` array (old tabs, imago's agent-turn, the internal agent-dispatch hop). Both
-// normalise to the same `TurnIntent`, so the strategies read the intent and never the array.
+// normalise to the same `TurnIntent`, so the turn reads the intent and never the array.
 // ============================================================================
 
 const userMessage = (id = 'u1', text = 'hello') => ({

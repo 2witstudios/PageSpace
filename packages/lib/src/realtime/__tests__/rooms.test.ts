@@ -17,7 +17,6 @@ import {
   userTasksRoom,
   userCalendarRoom,
   userDrivesRoom,
-  userGlobalRoom,
   userSessionsRoom,
   driveRoom,
   driveCalendarRoom,
@@ -43,7 +42,6 @@ describe('room builders', () => {
     expect(userTasksRoom(id)).toBe(`user:${id}:tasks`);
     expect(userCalendarRoom(id)).toBe(`user:${id}:calendar`);
     expect(userDrivesRoom(id)).toBe(`user:${id}:drives`);
-    expect(userGlobalRoom(id)).toBe(`user:${id}:global`);
     expect(userSessionsRoom(id)).toBe(`user:${id}:sessions`);
     expect(driveRoom(id)).toBe(`drive:${id}`);
     expect(driveCalendarRoom(id)).toBe(`drive:${id}:calendar`);
@@ -55,9 +53,9 @@ describe('room builders', () => {
   });
 
   it('ALL_ROOM_BUILDERS covers every exported builder', () => {
-    expect(ALL_ROOM_BUILDERS).toHaveLength(15);
+    expect(ALL_ROOM_BUILDERS).toHaveLength(14);
     const outputs = ALL_ROOM_BUILDERS.map((build) => build(id));
-    expect(new Set(outputs).size).toBe(15);
+    expect(new Set(outputs).size).toBe(14);
   });
 });
 
@@ -176,7 +174,6 @@ describe('kick room sets', () => {
       userTasksRoom(id),
       userCalendarRoom(id),
       userDrivesRoom(id),
-      userGlobalRoom(id),
       userSessionsRoom(id),
       // A DM room's membership is the participant list; leaving a drive does
       // not end a direct message between two people.

@@ -853,8 +853,7 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     await expect(askingAgentForConversation('conv-missing', async () => null)).rejects.toThrow(/was not found/);
     await expect(askingAgentForConversation('conv-1', async () => { throw new Error('db down'); })).rejects.toThrow('db down');
     await expect(askingAgentForConversation('conv-page', async () => ({ type: 'page', contextId: null }))).rejects.toThrow(/names no page/);
-    // The three answers it can give, with the page column resolved by the one shared definition.
-    expect(await askingAgentForConversation('c', async () => ({ type: 'global', contextId: null }))).toBeNull();
+    // The answers it can give, with the page column resolved by the one shared definition.
     expect(await askingAgentForConversation('c', async () => ({ type: 'page', contextId: 'page-1' }))).toBe('page-1');
     expect(await askingAgentForConversation('c', async () => ({ type: 'client', contextId: 'drive-1', agentPageId: 'page-2' }))).toBe('page-2');
   });
@@ -929,8 +928,6 @@ describe('LEN-13 / LEN-14 — per-agent exceptions at the signing chokepoint', (
     expect(await askingAgentForConversation('conv-imago', imago, { userId: 'user-2', isBuiltInAssistantPage: builtIn.isBuiltInAssistantPage })).toBe('imago-page');
     // A caller with no lookup — a test, an older binding — is answered as before: a page is a page.
     expect(await askingAgentForConversation('conv-imago', imago)).toBe('imago-page');
-    // The global conversation and an unnamed one are not pages, so the lookup is never asked.
-    expect(await askingAgentForConversation('conv-global', async () => ({ type: 'global', contextId: null }), { ...builtIn, isBuiltInAssistantPage: async () => { throw new Error('must not be asked'); } })).toBeNull();
   });
 
   it('LEN-13: a built-in-assistant lookup that FAILS is not "not built-in" — it rejects, and the chokepoint refuses the grant rather than sign past a cut-off', async () => {

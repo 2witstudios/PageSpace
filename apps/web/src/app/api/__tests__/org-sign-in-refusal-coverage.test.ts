@@ -34,7 +34,6 @@ const EXEMPT: Record<string, string> = {
   'api/agent-workspaces/[workspaceId]/nodes/route.ts': AGENT_SESSION_FAMILY,
   'api/agent-workspaces/[workspaceId]/git-blob/route.ts': AGENT_SESSION_FAMILY,
   'api/ai/conversations/[conversationId]/plan/route.ts': 'refusals are conversation not-found/ownership by design (no existence oracle)',
-  'api/ai/global/[id]/messages/[messageId]/route.ts': 'refusals are conversation not-found/ownership by design (no existence oracle); the page check only decides where the activity entry is filed',
   'api/user/integrations/callback/route.ts': 'only refusal is the on-prem feature gate; the drive check redirects with an error',
   'api/storage/info/route.ts': 'only refusal is the app-admin reconcile gate',
 };

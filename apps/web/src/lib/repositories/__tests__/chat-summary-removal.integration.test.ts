@@ -33,10 +33,9 @@ import {
 import { cleanupSoftDeletedChatRecords } from '@pagespace/lib/compliance/retention/retention-engine';
 import { invalidate, upsertState } from '@/lib/ai/core/compaction/compaction-repository';
 import { conversationRepository } from '../conversation-repository';
-import { globalConversationRepository } from '../global-conversation-repository';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
-type Kind = 'page' | 'client' | 'drive' | 'global';
+type Kind = 'page' | 'client' | 'drive';
 const TEXT = 'What the long chat was about';
 const YEAR_MS = 365 * 86_400_000;
 const LONG_AGO = new Date(Date.now() - 10 * YEAR_MS);
@@ -51,10 +50,20 @@ describe('a chat summary goes with its chat', () => {
   const summaryOf = (id: string) =>
     db.select().from(conversationCompactions).where(eq(conversationCompactions.conversationId, id));
 
+  /** A chat on a page and drive nothing here removes. */
+  async function keptChat(): Promise<string> {
+    const otherDrive = await factories.createDrive(userId);
+    const otherPage = await factories.createPage(otherDrive.id, { type: 'AI_CHAT' });
+    const id = createId();
+    await db.insert(conversations).values({ id, userId, type: 'page', contextId: otherPage.id });
+    expect(await upsertState({ ...summaryInput(id, 'page'), pageId: otherPage.id, expectedVersion: null })).toBe(true);
+    return id;
+  }
+
   const summaryInput = (conversationId: string, kind: Kind) => ({
     conversationId,
-    source: kind === 'global' ? ('global' as const) : ('page' as const),
-    pageId: kind === 'page' || kind === 'client' ? pageId : null,
+    source: 'page' as const,
+    pageId: kind === 'drive' ? null : pageId,
     summary: TEXT,
     summaryTokens: 7,
     compactedUpToMessageId: 'm1',
@@ -69,7 +78,7 @@ describe('a chat summary goes with its chat', () => {
       id,
       userId,
       type: kind,
-      contextId: kind === 'page' ? pageId : kind === 'global' ? null : driveId,
+      contextId: kind === 'page' ? pageId : driveId,
       agentPageId: kind === 'client' ? pageId : null,
       ...over,
     });
@@ -89,14 +98,14 @@ describe('a chat summary goes with its chat', () => {
     userId = user.id;
     driveId = (await factories.createDrive(userId)).id;
     pageId = (await factories.createPage(driveId, { type: 'AI_CHAT' })).id;
-    keptId = await summarised('global');
+    keptId = await keptChat();
     keptBefore = await summaryOf(keptId);
   });
 
   afterEach(async () => {
     expect(await summaryOf(keptId)).toEqual(keptBefore);
     await db.delete(conversations).where(eq(conversations.userId, userId));
-    await db.delete(drives).where(eq(drives.id, driveId));
+    await db.delete(drives).where(eq(drives.ownerId, userId));
     await db.delete(users).where(eq(users.id, userId));
   });
 
@@ -116,7 +125,7 @@ describe('a chat summary goes with its chat', () => {
     // A summary finishing late has no chat to belong to, and neither has an invalidation.
     expect(await upsertState({ ...summaryInput(id, kind), expectedVersion: null })).toBe(false);
     await expect(
-      invalidate(id, { source: kind === 'global' ? 'global' : 'page', pageId }),
+      invalidate(id, { source: 'page', pageId }),
     ).resolves.toBeUndefined();
     expect(await summaryOf(id)).toEqual([]);
   }
@@ -128,13 +137,7 @@ describe('a chat summary goes with its chat', () => {
       await expectEmptied(id, 'page');
     });
 
-    it.each<Kind>(['global', 'page', 'client'])('empties it for a %s chat its owner deletes', async (kind) => {
-      const id = await summarised(kind);
-      await globalConversationRepository.softDeleteConversation(userId, id);
-      await expectEmptied(id, kind);
-    });
-
-    it.each<Kind>(['page', 'client', 'drive', 'global'])('empties it for a %s chat deleted by id', async (kind) => {
+    it.each<Kind>(['page', 'client', 'drive'])('empties it for a %s chat deleted by id', async (kind) => {
       const id = await summarised(kind);
       await conversationRepository.softDeleteConversationById(id);
       await expectEmptied(id, kind);
@@ -154,7 +157,7 @@ describe('a chat summary goes with its chat', () => {
       await expectGone(id, kind);
     });
 
-    it.each<Kind>(['page', 'global'])('takes it when the purge removes a deleted %s chat', async (kind) => {
+    it.each<Kind>(['page', 'client'])('takes it when the purge removes a deleted %s chat', async (kind) => {
       const id = await summarised(kind, { isActive: false, updatedAt: LONG_AGO });
       const living = await summarised(kind, { updatedAt: LONG_AGO });
       await conversationRepository.purgeInactiveConversations(new Date(Date.now() - 9 * YEAR_MS));

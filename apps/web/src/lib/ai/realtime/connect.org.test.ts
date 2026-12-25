@@ -14,7 +14,7 @@ import {
   respondWith,
 } from '@/lib/ai/realtime/__tests__/webrtc-fakes';
 
-const TARGET: VoiceTarget = { conversationId: 'conv-1', type: 'global' };
+const TARGET: VoiceTarget = { conversationId: 'conv-1', type: 'page', contextId: 'agent1', agentPageId: 'agent1' };
 
 type Harness = {
   readonly peer: FakePeerConnection;

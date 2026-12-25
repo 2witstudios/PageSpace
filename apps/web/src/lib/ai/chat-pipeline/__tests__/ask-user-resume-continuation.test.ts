@@ -91,11 +91,9 @@ describe('CHAT-8 — ask_user resume continuation', () => {
     expect(responseMessage.parts).toEqual([{ type: 'text', text: 'You picked B.', state: 'done' }]);
   });
 
-  it('both strategies hand createUIMessageStream no history to continue', () => {
-    for (const file of ['page-chat-turn.ts', 'global-chat-turn.ts']) {
-      const source = readFileSync(join(__dirname, '..', file), 'utf8');
-      const call = source.slice(source.indexOf('createUIMessageStream<UIMessage>({'));
-      expect(call.slice(0, 1200), file).toMatch(/originalMessages: \[\],/);
-    }
+  it('the turn hands createUIMessageStream no history to continue', () => {
+    const source = readFileSync(join(__dirname, '..', 'page-chat-turn.ts'), 'utf8');
+    const call = source.slice(source.indexOf('createUIMessageStream<UIMessage>({'));
+    expect(call.slice(0, 1200)).toMatch(/originalMessages: \[\],/);
   });
 });

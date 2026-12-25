@@ -225,7 +225,7 @@ vi.mock('@pagespace/db/operators', () => ({
   ne: vi.fn(),
   and: vi.fn(),
   // Pulled in transitively by the message-repository module graph
-  // (global-conversation-repository's module-level hasMessages, conversation-rev's sql).
+  // (conversation-rev's sql).
   sql: vi.fn(),
   exists: vi.fn(),
   desc: vi.fn(),

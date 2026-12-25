@@ -44,7 +44,7 @@ import { agentWorkspaceNodes } from '@pagespace/db/schema/agent-workspace-nodes'
 import { factories } from '@pagespace/db/test/factories';
 import { PRIVATE_THREAD_REDACTION, isConversationVisibleToViewer } from '@pagespace/lib/agent-workspaces/redact-conversation-listing';
 import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
-import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
+import { imagoChat } from '@/test/imago-chat';
 import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
 import { createConversationInSession, spawnSession } from '../agent-workspaces-runtime';
 import { requireDb } from '@pagespace/db/test/require-db';
@@ -134,7 +134,7 @@ describe('discovery symmetry + shared-metadata redaction (issue #2262 finding 6,
     // 2. SYMMETRY — the id the listing surfaced is spawnable-into, through
     // the same gate the explicit-workspaceId path always enforced.
     const memberCallerId = createId();
-    await resolveOrCreateConversation(member.id, memberCallerId);
+    await imagoChat(member.id, memberCallerId);
     const memberWorkerId = createId();
     const spawnedInto = await deps.createWorkerSession({
       conversationId: memberWorkerId,
@@ -181,7 +181,7 @@ describe('discovery symmetry + shared-metadata redaction (issue #2262 finding 6,
     const strangerShared = await deps.listSharedWorkspaces({ actor: credentialActor(stranger.id, null) });
     expect(strangerShared.find((w) => w.workspaceId === workspaceId)).toBeUndefined();
     const strangerCallerId = createId();
-    await resolveOrCreateConversation(stranger.id, strangerCallerId);
+    await imagoChat(stranger.id, strangerCallerId);
     const refused = await deps.createWorkerSession({
       conversationId: createId(),
       callerConversationId: strangerCallerId,

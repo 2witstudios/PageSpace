@@ -27,7 +27,6 @@ describe('authorizeBroadcastAudience', () => {
       `user:${CUID_A}:tasks`,
       `user:${CUID_A}:calendar`,
       `user:${CUID_A}:drives`,
-      `user:${CUID_A}:global`,
       `drive:${CUID_A}`,
       `drive:${CUID_A}:calendar`,
       `dm:${CUID_A}`,

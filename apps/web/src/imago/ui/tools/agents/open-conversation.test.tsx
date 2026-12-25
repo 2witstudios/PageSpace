@@ -29,7 +29,7 @@ const { BrowsingScope } = await import('../../frame/drives/browsing-scope');
 
 const SESSION = 'nshgif165q8ehrnjgx9jvqxc';
 const agent = { pageId: 'agent-1', driveId: 'd1' };
-const visit = async (with_: typeof agent | null = null): Promise<HTMLElement> => {
+const visit = async (with_ = agent): Promise<HTMLElement> => {
   const root = mount(<OpenConversation homeDriveId="home" conversationId="c1" agent={with_} otherwise="/d9" />);
   await act(async () => {});
   return root;
@@ -53,7 +53,7 @@ describe('OpenConversation', () => {
       actual: [post.mock.calls, router.replace.mock.calls],
       expected: [
         [['/api/agent-workspaces', { firstThing: 'claim', conversationId: 'c1', driveId: undefined }]],
-        [[`/home/agents?workspace=${SESSION}&c=c1&scope=all`]],
+        [[`/home/agents?workspace=${SESSION}&c=c1&agent=agent-1&scope=all`]],
       ],
     });
   });
@@ -97,7 +97,7 @@ describe('OpenConversation', () => {
     post.mockRejectedValue(new ApiRequestError('That conversation already belongs to a session', 409));
     await visit(agent);
     assert({
-      given: 'a Global Assistant conversation over the session limit, then an agent’s held by a session the viewer cannot open',
+      given: 'an Imago conversation over the session limit, then an agent’s held by a session the viewer cannot open',
       should: 'open the first in Imago’s chat, saying why, and the second on its agent’s page, quietly',
       actual: [selected?.conversationId, selected?.agentId, quota, router.replace.mock.calls, toastError.mock.calls],
       expected: ['c1', null, [{ description: 'You have 20 active sessions' }], [['/'], ['/d1/files/agent-1?conversationId=c1']], []],
@@ -136,7 +136,7 @@ describe('OpenConversation', () => {
 
   test('React’s double effect in development', async () => {
     post.mockResolvedValue({ session: { workspaceId: SESSION } });
-    mount(<StrictMode><OpenConversation homeDriveId="home" conversationId="c1" agent={null} otherwise="/" /></StrictMode>);
+    mount(<StrictMode><OpenConversation homeDriveId="home" conversationId="c1" agent={agent} otherwise="/" /></StrictMode>);
     await act(async () => {});
     assert({ given: 'StrictMode', should: 'claim once and still open it', actual: [post.mock.calls.length, router.replace.mock.calls.length], expected: [1, 1] });
   });

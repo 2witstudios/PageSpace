@@ -6,8 +6,8 @@
  * #2461 was not one broken loop, it was a missing seam. History is prepared once
  * per turn, so any loop that takes many model calls accumulates its own oversized
  * tool payloads for the whole run and eventually exhausts the context window.
- * Six call sites need `capStepToolPayloads`, they live in four directories, and a
- * seventh added later would reintroduce the bug silently — the review that caught
+ * The call sites that need `capStepToolPayloads` live in several directories, and one
+ * more added later would reintroduce the bug silently — the review that caught
  * two of the six is exactly the kind of thing that should not have to be noticed
  * twice. See cap-step-tool-payloads.ts.
  *
@@ -139,8 +139,8 @@ describe('per-step tool-payload cap call-site guard', () => {
   it('found the source files (the guard is actually scanning something)', () => {
     expect(SOURCE_FILES.length, 'the scan found no source files — SRC_DIR is wrong').toBeGreaterThan(0);
     expect(
-      SOURCE_FILES.some((f) => srcRelPath(f) === 'lib/ai/chat-pipeline/global-chat-turn.ts'),
-      'global-chat-turn.ts is not in the scanned set, so this guard is checking nothing',
+      SOURCE_FILES.some((f) => srcRelPath(f) === 'lib/ai/chat-pipeline/page-chat-turn.ts'),
+      'page-chat-turn.ts is not in the scanned set, so this guard is checking nothing',
     ).toBe(true);
   });
 
@@ -168,7 +168,6 @@ describe('per-step tool-payload cap call-site guard', () => {
     ).toEqual([
       'app/api/ai/page-agents/consult/route.ts',
       'app/api/v1/chat/completions/route.ts',
-      'lib/ai/chat-pipeline/global-chat-turn.ts',
       'lib/ai/chat-pipeline/page-chat-turn.ts',
       'lib/ai/tools/agent-communication-tools.ts',
       'lib/workflows/workflow-executor.ts',

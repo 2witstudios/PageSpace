@@ -20,7 +20,7 @@ import {
   shell,
 } from '../fixtures/imago.fixture';
 import { getSeedState } from '../fixtures/seed-state';
-import { createGlobalConversation } from '../support/db';
+import { createImagoConversation } from '../support/db';
 
 /**
  * # The imago shell never remounts (IMG-3.5)
@@ -502,7 +502,7 @@ test.describe('signed in', () => {
     await page.goto(imagoPath(homeDriveId, 'agents'));
     await hydrated(page);
     for (const name of ['Session one', 'Session two']) {
-      const conversationId = await createGlobalConversation(getSeedState().userId);
+      const { conversationId } = await createImagoConversation(getSeedState().userId);
       expect(await page.evaluate(async ({ driveId, conversationId, name }) => {
         const { csrfToken } = await (await fetch('/api/auth/csrf')).json();
         const response = await fetch('/api/agent-workspaces', {

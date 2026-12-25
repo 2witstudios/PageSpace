@@ -36,25 +36,8 @@ import { authedContext, gotoChatPage } from './chat.fixture';
  */
 
 export interface DispatchOptions {
-  /**
-   * Target a page-anchored conversation on this AI_CHAT page — the request then carries
-   * `chatId`, exactly as `dispatchThroughChatPipeline` does for a worker with an agent page.
-   * Omit to target a global-assistant conversation, which carries no `chatId` and is resolved
-   * from `conversationId`.
-   */
-  agentPageId?: string;
-  /**
-   * Which public URL to send through. `pipeline` (the default) is what the runtime now does
-   * for EVERY worker since the chat route consolidation (epic "Agent-Session Single Source of
-   * Truth", Phase 5): one internal path, and the pipeline picks the page-agent or
-   * global-assistant strategy from the conversation.
-   *
-   * `legacy-global` is the pre-consolidation URL for a global worker. It is kept — and
-   * exercised — because that URL is still public and still supported: deployed browsers, the
-   * desktop app, mobile and the CLI all address it by name, so a spec proving both surfaces
-   * land on the same transcript is the compat evidence.
-   */
-  surface?: 'pipeline' | 'legacy-global';
+  /** The AI_CHAT page the conversation is on, exactly as `dispatchThroughChatPipeline` sends it. */
+  agentPageId: string;
 }
 
 /**
@@ -65,27 +48,24 @@ export interface DispatchOptions {
  * later, so specs asserting on persistence should poll.
  *
  * Auth surprises, documented so nobody re-derives them:
- * - Both routes REQUIRE `X-Browser-Session-Id` (400 without it). The runtime sends a
+ * - The route REQUIRES `X-Browser-Session-Id` (400 without it). The runtime sends a
  *   synthetic `agent-dispatch-<id>`; we mirror that.
  * - CSRF: the runtime mints a token internally from the forwarded session; the front-door
  *   equivalent is `seedUser()`'s `csrf`, which `sessionPost` already sends. No Origin header
  *   is needed — `validateOrigin` allows a missing Origin.
  * - `x-agent-dispatch-depth` is deliberately NOT sent: depth only feeds the A→B→C chain cap,
- *   and the routes persist/broadcast identically either way.
+ *   and the route persists/broadcasts identically either way.
  */
 export async function dispatchMessage(
   request: APIRequestContext,
   user: SeededUser,
   conversationId: string,
   text: string,
-  opts: DispatchOptions = {},
+  opts: DispatchOptions,
 ): Promise<void> {
-  const url =
-    opts.surface === 'legacy-global'
-      ? `/api/ai/global/${encodeURIComponent(conversationId)}/messages`
-      : '/api/ai/chat';
+  const url = '/api/ai/chat';
   const body = {
-    ...(opts.agentPageId !== undefined ? { chatId: opts.agentPageId } : {}),
+    chatId: opts.agentPageId,
     conversationId,
     messages: [{ id: createId(), role: 'user', parts: [{ type: 'text', text }] }],
   };

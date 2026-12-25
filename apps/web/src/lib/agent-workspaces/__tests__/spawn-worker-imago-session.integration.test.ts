@@ -1,20 +1,10 @@
 /**
- * Regression tests for issue #2335 — spawn_session from the global assistant.
+ * Regression tests for issue #2335 — spawn_session from a chat with Imago.
  *
  * Two facts proven against a REAL migration-built Postgres:
  *
- *  1. The happy path works end-to-end: a global caller's session is
- *     auto-minted and the worker conversation (agentPageId null) lands in it.
- *     `conversations.updatedAt` has NO DB default here (exactly as migration
- *     0000 created it) — the insert succeeds because
- *     `resolveOrCreateConversation` sets `updatedAt: new Date()` explicitly
- *     (this PR's Fix 2, matching the page path). The issue's original
- *     hypothesis — that the missing default was itself the bug — was
- *     evaluated separately by inspecting drizzle-orm 0.45.2's insert
- *     compiler (`pg-core/dialect.js`'s `buildInsertQuery`), which fills a
- *     default-less `$onUpdate` column on INSERT too; this test does not
- *     exercise that fallback (the explicit set makes it moot) and makes no
- *     claim about it.
+ *  1. The happy path works end-to-end: the caller's session is auto-minted and
+ *     the worker conversation (agentPageId null) lands in it.
  *
  *  2. The actual root cause: a conversation bound to an ENDED session used to
  *     dead-end every spawn with a generic `conversation_unavailable` blaming
@@ -40,15 +30,12 @@ import { agentWorkspaceNodes } from '@pagespace/db/schema/agent-workspace-nodes'
 import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { factories } from '@pagespace/db/test/factories';
 import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
-import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
+import { imagoChat, openImagoSession } from '@/test/imago-chat';
 import {
   buildSessionToolsDeps,
   resolveCallerSessionForWorker,
 } from '@/lib/ai/tools/session-tools-runtime';
-import {
-  createConversationInSession,
-  ensureGlobalSandboxSession,
-} from '../agent-workspaces-runtime';
+import { createConversationInSession } from '../agent-workspaces-runtime';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -75,33 +62,32 @@ async function workspaceHolding(conversationId: string): Promise<string | null> 
   return row?.rootId ?? null;
 }
 
-describe('spawn_session from the global assistant (issue #2335)', () => {
+describe('spawn_session from a chat with Imago (issue #2335)', () => {
   beforeAll(async () => {
     try {
       await db.select().from(pages).limit(1);
       dbAvailable = true;
     } catch (error) {
-      requireDb('spawn-worker-global-session.integration.test.ts', error);
+      requireDb('spawn-worker-imago-session.integration.test.ts', error);
       dbAvailable = false;
     }
   });
 
-  it('creates the worker conversation in the auto-minted global session', async () => {
+  it('creates the worker conversation in the auto-minted session', async () => {
     if (!dbAvailable) return;
 
     const owner = await factories.createUser();
 
-    // 1. The caller's global-assistant conversation (lazy first-message create).
+    // 1. The caller's chat with Imago.
     const callerConversationId = createId();
-    const resolved = await resolveOrCreateConversation(owner.id, callerConversationId);
-    expect(resolved.isNew).toBe(true);
+    await imagoChat(owner.id, callerConversationId);
 
-    // 2. The session a worker would join — auto-minted for a global caller.
-    const ensured = await ensureGlobalSandboxSession(callerConversationId, credentialActor(owner.id, null));
-    if (!ensured.ok) throw new Error(`ensureGlobalSandboxSession failed: ${ensured.reason}`);
+    // 2. The session a worker would join — auto-minted for a chat with Imago.
+    const ensured = await openImagoSession(callerConversationId, credentialActor(owner.id, null));
+    if (!ensured.ok) throw new Error(`openImagoSession failed: ${ensured.reason}`);
 
     // BORN NAMED. This is the DEFAULT minting path — what a plain
-    // `spawn_session` and the first sandbox tool call in a global chat both
+    // `spawn_session` and the first sandbox tool call in a chat with Imago both
     // reach — and it used to write `name = null`, which renders in the sidebar
     // as the literal fallback "Session" with no way to fix it. Asserted against
     // the ROW, not the return value, because the column is what the sidebar
@@ -136,14 +122,14 @@ describe('spawn_session from the global assistant (issue #2335)', () => {
     expect(worker.title).toBe('repro worker');
   });
 
-  it('a global conversation bound to an ENDED session spawns anyway — the session is used as-is and its listing REOPENS when the worker claims in (issue #2335)', async () => {
+  it('a chat with Imago bound to an ENDED session spawns anyway — the session is used as-is and its listing REOPENS when the worker claims in (issue #2335)', async () => {
     if (!dbAvailable) return;
 
     const owner = await factories.createUser();
     const callerConversationId = createId();
-    await resolveOrCreateConversation(owner.id, callerConversationId);
-    const ensured = await ensureGlobalSandboxSession(callerConversationId, credentialActor(owner.id, null));
-    if (!ensured.ok) throw new Error(`ensureGlobalSandboxSession failed: ${ensured.reason}`);
+    await imagoChat(owner.id, callerConversationId);
+    const ensured = await openImagoSession(callerConversationId, credentialActor(owner.id, null));
+    if (!ensured.ok) throw new Error(`openImagoSession failed: ${ensured.reason}`);
 
     // The session ends (user action, reconciler, teardown…).
     await db
@@ -189,9 +175,9 @@ describe('spawn_session from the global assistant (issue #2335)', () => {
 
     const owner = await factories.createUser();
     const callerConversationId = createId();
-    await resolveOrCreateConversation(owner.id, callerConversationId);
-    const ensured = await ensureGlobalSandboxSession(callerConversationId, credentialActor(owner.id, null));
-    if (!ensured.ok) throw new Error(`ensureGlobalSandboxSession failed: ${ensured.reason}`);
+    await imagoChat(owner.id, callerConversationId);
+    const ensured = await openImagoSession(callerConversationId, credentialActor(owner.id, null));
+    if (!ensured.ok) throw new Error(`openImagoSession failed: ${ensured.reason}`);
     const deps = buildSessionToolsDeps();
 
     // 'new' → a fresh workspace, NOT the caller's.
@@ -231,8 +217,8 @@ describe('spawn_session from the global assistant (issue #2335)', () => {
     // A workspace the caller cannot use reads as nonexistent.
     const stranger = await factories.createUser();
     const strangerConversationId = createId();
-    await resolveOrCreateConversation(stranger.id, strangerConversationId);
-    const strangerSession = await ensureGlobalSandboxSession(strangerConversationId, credentialActor(stranger.id, null));
+    await imagoChat(stranger.id, strangerConversationId);
+    const strangerSession = await openImagoSession(strangerConversationId, credentialActor(stranger.id, null));
     if (!strangerSession.ok) throw new Error('stranger session failed');
     const denied = await deps.createWorkerSession({
       conversationId: createId(),

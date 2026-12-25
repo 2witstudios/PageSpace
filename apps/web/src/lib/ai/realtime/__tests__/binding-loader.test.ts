@@ -18,8 +18,8 @@ import {
 const conversation = (over: Partial<SeedConversation> = {}): SeedConversation => ({
   userId: 'u1',
   isShared: false,
-  type: 'global',
-  contextId: null,
+  type: 'page',
+  contextId: 'agent1',
   agentPageId: null,
   isActive: true,
   ...over,
@@ -190,15 +190,6 @@ describe('loadVoiceBinding — the assistant', () => {
     expect(assistant?.enabledTools).toEqual([]);
   });
 
-  it('given a GLOBAL conversation, should resolve no agent and not go looking for a page', async () => {
-    const { deps: d } = deps();
-
-    const { assistant } = await loadVoiceBinding(d, { userId: 'u1', conversationId: 'conv1' });
-
-    expect(assistant).toBeUndefined();
-    expect(d.loadAgentPage).not.toHaveBeenCalled();
-  });
-
   it('given a conversation on a NON-agent page, should not treat that page as an agent', async () => {
     // Every page conversation puts its page in `contextId`, and a document is
     // not an agent: no driveAgentMembers row can exist for it, so authorizing
@@ -272,8 +263,8 @@ describe('loadVoiceBinding — the instructions', () => {
 
   it('given a page agent, should describe it to the assembler as an agent', async () => {
     // What the prompt says about tools, memory and persona all hangs off this:
-    // handing the assembler no agent would silently build the Global
-    // Assistant's prompt for a call the UI says is talking to a named one.
+    // handing the assembler no agent would silently build the default
+    // assistant's prompt for a call the UI says is talking to a named one.
     const systemPrompt = 'Answer only in limericks.';
     const { deps: d } = deps({
       loadConversation: vi.fn(async () => pageConversation()),
@@ -300,20 +291,20 @@ describe('loadVoiceBinding — the instructions', () => {
     });
   });
 
-  it('given a conversation with no agent, should pass its coordinates but no agent', async () => {
-    const { deps: d } = deps();
+  it('given a conversation on a page that is not an agent, should pass its coordinates but no agent', async () => {
+    const { deps: d } = deps({ loadAgentPage: vi.fn(async () => agentPage({ id: 'doc1', type: 'DOCUMENT' })) });
 
     await loadVoiceBinding(d, { userId: 'u1', conversationId: 'conv1' });
 
     expect(d.buildCallContext).toHaveBeenCalledWith({
       userId: 'u1',
       conversationId: 'conv1',
-      conversation: { type: 'global', contextId: null },
+      conversation: { type: 'page', contextId: 'agent1' },
     });
   });
 
   it('given an unbound call, should still assemble a prompt for it', async () => {
-    // An unbound call talks to the Global Assistant — the same one the
+    // An unbound call talks to Imago — the same one the
     // dashboard talks to — so it is a real call, not a degraded one.
     const { deps: d } = deps();
 

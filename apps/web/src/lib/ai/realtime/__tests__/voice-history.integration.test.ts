@@ -37,9 +37,9 @@ afterAll(async () => {
   await db.delete(users).where(inArray(users.id, [person, lead]));
 });
 
-async function chatThatRead(type: 'global' | 'page', pageId: string): Promise<string> {
+async function chatThatRead(pageId: string): Promise<string> {
   const id = createId();
-  await db.insert(conversations).values({ id, userId: person, type, contextId: type === 'page' ? ownPageId : null });
+  await db.insert(conversations).values({ id, userId: person, type: 'page', contextId: ownPageId });
   await db.insert(messages).values([
     { id: createId(), conversationId: id, userId: person, role: 'user', content: 'Read it.', createdAt: new Date(1_000) },
     {
@@ -51,8 +51,8 @@ async function chatThatRead(type: 'global' | 'page', pageId: string): Promise<st
   return id;
 }
 
-it.each(['global', 'page'] as const)('a %s chat that read a page follows the rules of that page\'s organization', async (type) => {
-  const [shared, own] = [await chatThatRead(type, sharedPageId), await chatThatRead(type, ownPageId)];
+it('a chat that read a page follows the rules of that page\'s organization', async () => {
+  const [shared, own] = [await chatThatRead(sharedPageId), await chatThatRead(ownPageId)];
   await allow('another/model');
   expect([await voiceMayReplay(shared), await voiceMayReplay(own)]).toEqual([false, true]);
   await allow(resolveRealtimeModel(process.env));
@@ -60,7 +60,7 @@ it.each(['global', 'page'] as const)('a %s chat that read a page follows the rul
 });
 
 it('is not replayed when its messages cannot be read', async () => {
-  const id = await chatThatRead('page', ownPageId);
+  const id = await chatThatRead(ownPageId);
   const read = vi.spyOn(messageRepository, 'getMessagesByConversationId').mockRejectedValueOnce(new Error('down'));
   expect(await voiceMayReplay(id)).toBe(false);
   read.mockRestore();

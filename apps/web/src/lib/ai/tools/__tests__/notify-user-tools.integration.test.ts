@@ -39,7 +39,7 @@ function contextFor(userId: string, agentPageId: string | null, overrides: Parti
     conversationId: `conv-${userId}`,
     assistantMessageId: `msg-${Math.random().toString(36).slice(2)}`,
     timezone: 'UTC',
-    chatSource: agentPageId ? { type: 'page', agentPageId, agentTitle: 'Research Agent' } : { type: 'global' },
+    chatSource: agentPageId ? { type: 'page', agentPageId, agentTitle: 'Research Agent' } : { type: 'page' },
     ...overrides,
   };
 }

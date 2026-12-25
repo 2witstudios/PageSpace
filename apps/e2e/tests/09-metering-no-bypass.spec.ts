@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import {
   seedUser,
   createAgentPage,
-  createGlobalConversation,
+  createImagoConversation,
   createMcpToken,
   getLedger,
   type SeededUser,
@@ -102,11 +102,13 @@ test.describe('metering cannot be bypassed (enforcement ON, 0 credits)', () => {
     await expectNoUsage(user);
   });
 
-  test('POST /api/ai/global/[id]/messages → 402, nothing billed', async ({ request }) => {
+  test('POST /api/ai/chat with the own Imago → 402, nothing billed', async ({ request }) => {
     const user = await seedUser({ tier: 'pro', ...brokeOpts });
-    const conversationId = await createGlobalConversation(user.userId);
+    const { conversationId, pageId } = await createImagoConversation(user.userId);
 
-    const res = await sessionPost(request, `/api/ai/global/${conversationId}/messages`, user, {
+    const res = await sessionPost(request, '/api/ai/chat', user, {
+      chatId: pageId,
+      conversationId,
       messages: [userTurn('hello')],
     });
 

@@ -97,7 +97,7 @@ describe('ConsolePane', () => {
         folds(row('expand')),
         folds(row('end')),
         folds(() => act(() => useAgentSurfaceStore.getState().hydrateFromSearch({ search: 'workspace=s1' }))),
-        folds(() => act(() => useAgentSurfaceStore.getState().selectConversation({ sessionId: 's1', conversationId: 'c2', agentId: null }))),
+        folds(() => act(() => useAgentSurfaceStore.getState().selectConversation({ sessionId: 's1', conversationId: 'c2', agentId: 'a1' }))),
       ],
       expected: [true, false, false, false, false],
     });

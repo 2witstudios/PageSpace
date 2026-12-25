@@ -70,10 +70,10 @@ const ctxFor = (isShared: boolean): ConversationEmitContext => ({
   triggeredBy: { userId: OWNER, browserSessionId: 'bs-1' },
 });
 
-const globalCtx: ConversationEmitContext = {
+const ownerCtx: ConversationEmitContext = {
   conversationId: CONVERSATION,
   rev: 3,
-  scope: { kind: 'global', ownerId: OWNER },
+  scope: { kind: 'owner', ownerId: OWNER },
   ownerId: OWNER,
   isShared: false,
   triggeredBy: { userId: OWNER, browserSessionId: 'bs-1' },
@@ -170,9 +170,9 @@ describe('audience invariant — every emitter, every configuration', () => {
     });
   }
 
-  it('global-scope events never target any page room (no page exists to share through)', async () => {
-    await conversationEvents.messageCreated(globalCtx, message, new Date());
-    await conversationEvents.updated(globalCtx, { title: 't' });
+  it('owner-scope events never target any page room', async () => {
+    await conversationEvents.messageCreated(ownerCtx, message, new Date());
+    await conversationEvents.updated(ownerCtx, { title: 't' });
     for (const t of capturedTargets) {
       expect([`conv:${CONVERSATION}`, `user:${OWNER}:sessions`]).toContain(t.channelId);
     }
@@ -187,7 +187,7 @@ describe('audience invariant — every emitter, every configuration', () => {
       .toEqual([`user:${OWNER}:sessions`]);
     expect(directoryRoomsFor({ ownerId: OWNER, isShared: true, scope: { kind: 'page', pageId: PAGE } }))
       .toEqual([`user:${OWNER}:sessions`, PAGE]);
-    expect(directoryRoomsFor({ ownerId: OWNER, isShared: true, scope: { kind: 'global', ownerId: OWNER } }))
+    expect(directoryRoomsFor({ ownerId: OWNER, isShared: true, scope: { kind: 'owner', ownerId: OWNER } }))
       .toEqual([`user:${OWNER}:sessions`]);
   });
 });
@@ -397,7 +397,6 @@ describe('broadcast emit-site registry (repo-wide source scan)', () => {
       'chat:conversation_added',
       'chat:conversation_deleted',
       'chat:conversation_renamed',
-      'chat:global_conversation_added',
       'chat:message_deleted',
       'chat:message_edited',
       'chat:stream_complete',

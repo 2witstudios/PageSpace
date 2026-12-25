@@ -31,9 +31,7 @@ function sampleTools(): ToolSet {
 
 describe('ALWAYS_UPFRONT_TOOLS', () => {
   it('covers exactly the tools that bypass the agent allowlist on the way in', () => {
-    // One shared set, imported by api/ai/chat and api/ai/global/[id]/messages, so a new
-    // allowlist-bypassing override cannot be wired into one route and forgotten in the
-    // other. Membership is NOT "shares a composer toggle" — it is "re-added after
+    // Membership is NOT "shares a composer toggle" — it is "re-added after
     // filterToolsForAgentAllowlist", which is what makes execute_tool's re-check reject
     // it if deferred. web_fetch shares the web-search toggle but has no such bypass, so
     // it is correctly absent. See the constant's doc comment.

@@ -495,7 +495,7 @@ describe('issue #2461 — the fixes', () => {
         messages: [{ role: 'user', content: 'apply every chunk' }],
         tools: { execute_tool: createExecuteTool(registry) },
         stopWhen: [stepCountIs(STEPS)],
-        // Exactly how global-chat-turn and page-chat-turn wire the seam.
+        // Exactly how page-chat-turn wires the seam.
         ...(capped
           ? {
               prepareStep: ({ messages: m }: { messages: ModelMessage[] }) => ({

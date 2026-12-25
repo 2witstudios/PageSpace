@@ -84,12 +84,12 @@ describe('openStreamSession', () => {
   it('keeps one session under its first channel when the same message is announced on another, and ends it once', () => {
     const ends: StreamSessionEnd[] = [];
     onStreamSessionEnd((end) => ends.push(end));
-    openStreamSession(descriptor({ channelId: 'user:user-1:global' }));
-    openStreamSession(descriptor({ messageId: 'msg-2', channelId: 'user:user-1:global' }));
+    openStreamSession(descriptor({ channelId: 'page-0' }));
+    openStreamSession(descriptor({ messageId: 'msg-2', channelId: 'page-0' }));
     openStreamSession(descriptor({ channelId: 'page-1' }));
 
     expect(consumeStreamJoin).toHaveBeenCalledTimes(2);
-    expect(store().streams.get('msg-1')!.pageId).toBe('user:user-1:global');
+    expect(store().streams.get('msg-1')!.pageId).toBe('page-0');
 
     completeStreamSession({ messageId: 'msg-1', conversationId: 'conv-1', channelId: 'page-1' });
     expect([...store().streams.keys()]).toEqual(['msg-2']);

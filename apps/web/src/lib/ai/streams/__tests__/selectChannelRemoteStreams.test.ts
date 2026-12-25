@@ -16,105 +16,21 @@ const stateFrom = (streamsByChannel: Record<string, PendingStream[]>) => ({
   getRemotePageStreams: (channelId: string): PendingStream[] => streamsByChannel[channelId] ?? [],
 });
 
+const state = stateFrom({
+  'agent-1': [
+    stream({ messageId: 'm1', pageId: 'agent-1', conversationId: 'conv-active' }),
+    stream({ messageId: 'm2', pageId: 'agent-1', conversationId: 'conv-other' }),
+  ],
+  'agent-2': [stream({ messageId: 'm3', pageId: 'agent-2', conversationId: 'conv-active' })],
+});
+
 describe('selectChannelRemoteStreams', () => {
-  describe('agent mode', () => {
-    it('given a selected agent and a matching agent conversation, should return streams from the agent channel filtered by the agent conversation id', () => {
-      const state = stateFrom({
-        'agent-1': [
-          stream({ messageId: 'm1', pageId: 'agent-1', conversationId: 'conv-active' }),
-          stream({ messageId: 'm2', pageId: 'agent-1', conversationId: 'conv-other' }),
-        ],
-      });
-
-      const result = selectChannelRemoteStreams(state, {
-        selectedAgent: { id: 'agent-1' },
-        agentConversationId: 'conv-active',
-        globalChannelId: 'user:u:global',
-        globalConversationId: 'g-1',
-      });
-
-      expect(result.map((s) => s.messageId)).toEqual(['m1']);
-    });
-
-    it('given a selected agent but no agent conversation id yet, should return []', () => {
-      const state = stateFrom({
-        'agent-1': [stream({ messageId: 'm1', pageId: 'agent-1', conversationId: 'whatever' })],
-      });
-
-      const result = selectChannelRemoteStreams(state, {
-        selectedAgent: { id: 'agent-1' },
-        agentConversationId: null,
-        globalChannelId: 'user:u:global',
-        globalConversationId: 'g-1',
-      });
-
-      expect(result).toEqual([]);
-    });
-
-    it('given a selected agent, should NOT return streams from the global channel even if globalChannelId is populated', () => {
-      const state = stateFrom({
-        'agent-1': [],
-        'user:u:global': [stream({ messageId: 'm-global', pageId: 'user:u:global', conversationId: 'g-1' })],
-      });
-
-      const result = selectChannelRemoteStreams(state, {
-        selectedAgent: { id: 'agent-1' },
-        agentConversationId: 'conv-active',
-        globalChannelId: 'user:u:global',
-        globalConversationId: 'g-1',
-      });
-
-      expect(result).toEqual([]);
-    });
+  it('given a page and one of its chats, should return only the streams of that chat on that page', () => {
+    const result = selectChannelRemoteStreams(state, { pageId: 'agent-1', conversationId: 'conv-active' });
+    expect(result.map((s) => s.messageId)).toEqual(['m1']);
   });
 
-  describe('global mode', () => {
-    it('given selectedAgent is null and a matching global conversation, should return streams from the global channel filtered by the global conversation id', () => {
-      const state = stateFrom({
-        'user:u:global': [
-          stream({ messageId: 'm1', pageId: 'user:u:global', conversationId: 'g-active' }),
-          stream({ messageId: 'm2', pageId: 'user:u:global', conversationId: 'g-other' }),
-        ],
-      });
-
-      const result = selectChannelRemoteStreams(state, {
-        selectedAgent: null,
-        agentConversationId: null,
-        globalChannelId: 'user:u:global',
-        globalConversationId: 'g-active',
-      });
-
-      expect(result.map((s) => s.messageId)).toEqual(['m1']);
-    });
-
-    it('given selectedAgent is null but no global channel id (e.g. unauthenticated), should return []', () => {
-      const state = stateFrom({
-        'user:u:global': [stream({ messageId: 'm1', pageId: 'user:u:global', conversationId: 'g-1' })],
-      });
-
-      const result = selectChannelRemoteStreams(state, {
-        selectedAgent: null,
-        agentConversationId: null,
-        globalChannelId: null,
-        globalConversationId: 'g-1',
-      });
-
-      expect(result).toEqual([]);
-    });
-
-    it('given selectedAgent is null but no global conversation id loaded yet, should return []', () => {
-      const state = stateFrom({
-        'user:u:global': [stream({ messageId: 'm1', pageId: 'user:u:global', conversationId: 'g-1' })],
-      });
-
-      const result = selectChannelRemoteStreams(state, {
-        selectedAgent: null,
-        agentConversationId: null,
-        globalChannelId: 'user:u:global',
-        globalConversationId: null,
-      });
-
-      expect(result).toEqual([]);
-    });
+  it('given no chat yet, should return []', () => {
+    expect(selectChannelRemoteStreams(state, { pageId: 'agent-1', conversationId: null })).toEqual([]);
   });
 });

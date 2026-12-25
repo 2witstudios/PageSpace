@@ -185,18 +185,6 @@ describe('POST /api/internal/agent-dispatch', () => {
     expect(turn.request.headers.get('X-Agent-Dispatch-Depth')).toBe('2');
   });
 
-  it('omits chatId entirely for a global-assistant worker', async () => {
-    // The strategy selection distinguishes "no chatId" from "chatId: null"; a
-    // null would fall through to the page strategy's "chatId is required" 400.
-    // Unscoped, because a DRIVE-SCOPED credential is refused on this path — see
-    // the test below.
-    await POST(signed({ ...PAYLOAD, chatId: null, allowedDriveIds: [], originatingMcpTokenId: undefined }));
-
-    const turn = dispatchChatTurnMock.mock.calls[0][0];
-    expect(turn.body).not.toHaveProperty('chatId');
-    expect(turn.body.conversationId).toBe('worker-conversation-1');
-  });
-
   it('refuses a DRIVE-SCOPED credential on a global-assistant worker', async () => {
     // SECURITY. The global strategy has no drive-scope machinery — no
     // `filterToolsForMcpScope`, no `mcpAllowedDriveIds` in its tool context — so
