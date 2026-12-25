@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { withBlockingAdvisoryLock } from '@pagespace/db/advisory-lock';
-import { getAdvisoryLockPool } from '@pagespace/db/db';
+import { getSiteLockPool } from '@pagespace/db/db';
 import { PublishError } from './publish-error';
 
 /** How long a publish, an unpublish or an address change waits for another one of the same drive. */
@@ -15,7 +15,7 @@ const WAIT_MS = 30_000;
  * overlap another's.
  */
 export async function withSiteLock<T>(driveId: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const locked = await withBlockingAdvisoryLock(getAdvisoryLockPool(), `published-site:${driveId}`, fn, { timeoutMs: WAIT_MS });
+  const locked = await withBlockingAdvisoryLock(getSiteLockPool(), `published-site:${driveId}`, fn, { timeoutMs: WAIT_MS });
   if (locked.outcome === 'lock_busy') throw new PublishError('This site is being updated. Try again in a moment.', 409);
   if (locked.outcome === 'connection_error') throw locked.error;
   return locked.result;
