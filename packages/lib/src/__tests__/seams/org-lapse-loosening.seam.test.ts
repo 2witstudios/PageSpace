@@ -31,6 +31,7 @@ const GUARD_HELPERS: Readonly<Record<string, string>> = {
   checkPageMayLoosen: 'packages/lib/src/permissions/org-lapse-guard.ts#checkPageMayLoosen',
   guardDriveAccess: 'packages/lib/src/permissions/org-lapse-guard.ts#guardDriveAccess',
   checkCalendarVisibilityMayLoosen: 'packages/lib/src/permissions/org-lapse-guard.ts#checkCalendarVisibilityMayLoosen',
+  writeRole: 'packages/lib/src/services/drive-role-service.ts#writeRole',
 };
 const GUARD_NAMES = [...ROOT_GUARDS, ...Object.keys(GUARD_HELPERS)];
 export const GUARD_CALL = new RegExp(`\\b(?:${GUARD_NAMES.join('|')})\\s*\\(`);
