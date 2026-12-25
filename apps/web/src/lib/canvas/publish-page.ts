@@ -38,7 +38,7 @@ import { withSiteLock } from './site-lock';
 import { rewriteCanvasAssets, rewriteInterPageLinksForDrive, extractAndStripOgMeta, type OgMeta } from './asset-pipeline';
 import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags } from '@pagespace/lib/canvas/site-files';
 import { PUBLISH_HOST, resolvePrimaryPublishedHost } from '@pagespace/lib/canvas/primary-host';
-import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords, deletePageFromCustomHosts } from './custom-domain-mirror';
+import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords, deletePageFromCustomHosts, setHomeRootOnCustomHosts } from './custom-domain-mirror';
 import { checkOrgActive } from '@pagespace/lib/organizations/status';
 import { PUBLISH_CLOSING, isDriveClosing } from '@pagespace/lib/organizations/published-visibility';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
@@ -784,8 +784,8 @@ type LeftCopy = Pick<typeof publishedPages.$inferSelect, 'driveId' | 'path' | 'a
  * itself, has published there since. The page is live at its new place, so a failure is logged, not thrown.
  */
 async function clearLeftDrive(pageId: string, left: LeftCopy): Promise<void> {
-  try {
-    await withSiteLock(left.driveId, async (signal) => {
+  await tryTwice('Failed to clear a page from the drive it left', { driveId: left.driveId, pageId }, () =>
+    withSiteLock(left.driveId, async (signal) => {
       const since = await db
         .select({ pageId: publishedPages.pageId, driveId: publishedPages.driveId, path: publishedPages.path, artifactKey: publishedPages.artifactKey })
         .from(publishedPages)
@@ -793,34 +793,31 @@ async function clearLeftDrive(pageId: string, left: LeftCopy): Promise<void> {
           and(eq(publishedPages.driveId, left.driveId), or(eq(publishedPages.path, left.path), eq(publishedPages.pageId, pageId))),
           eq(publishedPages.artifactKey, left.artifactKey),
         ));
-      const site = await db.query.drives.findFirst({
-        where: eq(drives.id, left.driveId),
-        columns: { publishSubdomain: true, homePageId: true },
-      });
       throwIfLockLost(signal, 'clearing a page from the drive it left');
 
       const there = since.filter((row) => row.driveId === left.driveId);
-      const isBack = there.some((row) => row.pageId === pageId);
-      // The move took the page away as that drive's home page. Without a home page, a drive serves nothing at its root.
-      const hadRoot = !site?.homePageId || site.homePageId === pageId;
       if (!since.some((row) => row.artifactKey === left.artifactKey)) await deleteQuietly(left.artifactKey);
-      if (hadRoot && !isBack && site?.publishSubdomain) await deleteQuietly(buildPublishedKey(site.publishSubdomain, ''));
       await deletePageFromCustomHosts({
         driveId: left.driveId,
         pageId,
         path: left.path,
-        isHomePage: hadRoot,
+        isHomePage: false,
         keepPath: there.some((row) => row.path === left.path),
-        keepRoots: isBack,
+        keepRoots: there.some((row) => row.pageId === pageId),
       });
-      await regenerateSiteFilesInTurn(left.driveId);
-    });
-  } catch (err) {
-    loggers.api.error('Failed to clear a page from the drive it left', {
-      driveId: left.driveId,
-      pageId,
-      error: err instanceof Error ? err.message : String(err),
-    });
+      // The page can have been that drive's home page, so its roots can still show it.
+      await syncHomeRootInTurn(left.driveId, signal);
+    }));
+}
+
+/** Run something whose failure must not reach the caller: a failure is logged and it is tried once more. */
+async function tryTwice(message: string, context: Record<string, unknown>, run: () => Promise<void>): Promise<void> {
+  for (const attempt of [1, 2]) {
+    try {
+      return await run();
+    } catch (err) {
+      loggers.api.error(message, { ...context, attempt, error: err instanceof Error ? err.message : String(err) });
+    }
   }
 }
 
@@ -1379,72 +1376,53 @@ export async function publishHomePageAtRoot(
 }
 
 /**
- * Sync the subdomain root to reflect the drive's current home page.
+ * Make the site's roots show the drive's current home page: the subdomain's, and that of every custom domain without a
+ * landing page of its own.
  *
- * Called (fire-and-forget) after `homePageId` changes on a drive — both from
- * the PATCH /api/drives/[driveId] route and the `set_home_page` AI tool. Never
- * blocks the metadata update; all errors are logged and swallowed.
+ * Called (fire-and-forget) after `homePageId` changes on a drive: from the PATCH /api/drives/[driveId] route, the
+ * `set_home_page` AI tool and moves that take the home page away. Never blocks the metadata update; a failure is
+ * logged and tried once more, then left.
  *
- * Decision matrix (implements Option B — route bytes already in storage):
- *   - not configured / no subdomain        → no-op
- *   - homePageId cleared (null)            → delete root + regenerate site files
- *   - homePageId set, page not published   → delete root + regenerate site files
- *   - homePageId set, page IS published    → S3-copy slug artifact to root +
- *                                            regenerate site files
+ *   - home page published in this drive   → its published file is copied to the roots
+ *   - not published there, or no home page → the roots are removed
  *
- * Idempotent: re-marking the same home page just re-copies. The copy is
- * byte-for-byte identical to the slug artifact — no re-render, no new content
- * pushed live. An unpublished page set as home is never written to the root.
+ * The copy is the published file byte for byte: nothing is rendered, so nothing goes live that wasn't published.
+ * Repeating it changes nothing.
  */
 export async function syncPublishedHomeRoot(driveId: string): Promise<void> {
-  try {
-    if (!isPublishConfigured()) return;
-    await withSiteLock(driveId, () => syncHomeRootInTurn(driveId));
-  } catch (err) {
-    loggers.api.warn('Failed to sync published home-page root mirror', {
-      driveId,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
+  if (!isPublishConfigured()) return;
+  await tryTwice('Failed to sync the published home page', { driveId }, () =>
+    withSiteLock(driveId, (signal) => syncHomeRootInTurn(driveId, signal)));
 }
 
-async function syncHomeRootInTurn(driveId: string): Promise<void> {
+/** Tries every root, then throws the first failure. */
+async function syncHomeRootInTurn(driveId: string, signal: AbortSignal): Promise<void> {
   const drive = await db.query.drives.findFirst({
     where: eq(drives.id, driveId),
     columns: { publishSubdomain: true, homePageId: true },
   });
-  const subdomain = drive?.publishSubdomain;
-  if (!subdomain) return;
+  if (!drive) return;
 
-  const rootKey = buildPublishedKey(subdomain, '');
+  // In this drive: a home page that moved in can still be published in the one it came from.
+  const published = drive.homePageId
+    ? await db.query.publishedPages.findFirst({
+        where: and(eq(publishedPages.pageId, drive.homePageId), eq(publishedPages.driveId, driveId)),
+        columns: { artifactKey: true },
+      })
+    : undefined;
+  const source = published?.artifactKey ?? null;
+  throwIfLockLost(signal, 'updating the roots of a published site');
 
-  if (!drive.homePageId) {
-    await deletePublishedArtifact(rootKey);
-    // Regenerate so the sitemap stops advertising the now-dead `/` route.
-    await regenerateSiteFilesInTurn(driveId);
-    return;
-  }
-
-  const publishedRow = await db.query.publishedPages.findFirst({
-    where: eq(publishedPages.pageId, drive.homePageId),
-    columns: { artifactKey: true },
-  });
-
-  if (!publishedRow) {
-    // Home page designated but not yet published — clear any stale root mirror
-    // so `/` never serves content that is no longer the intended home page.
-    await deletePublishedArtifact(rootKey);
-    // Regenerate so the sitemap stops advertising the now-dead `/` route.
-    await regenerateSiteFilesInTurn(driveId);
-    return;
-  }
-
-  // Home page is already published at its slug — copy those live bytes to the
-  // root key. This is a storage-layer copy (no re-render), so only content
-  // that was deliberately published ever reaches the root.
-  await copyPublishedArtifact(publishedRow.artifactKey, rootKey);
-  // Regenerate site files so the sitemap advertises `/` for the home page.
+  const ownRoot = async () => {
+    if (!drive.publishSubdomain) return;
+    const root = buildPublishedKey(drive.publishSubdomain, '');
+    await (source ? copyPublishedArtifact(source, root) : deletePublishedArtifact(root));
+  };
+  const results = await Promise.allSettled([ownRoot(), setHomeRootOnCustomHosts(driveId, source)]);
+  // The sitemap lists `/` only while the subdomain's root exists.
   await regenerateSiteFilesInTurn(driveId);
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
 }
 
 /**
