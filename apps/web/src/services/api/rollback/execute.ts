@@ -24,6 +24,7 @@ import { getPermittedActivity } from './permitted-activity';
 import { checkRollbackAccess } from './rollback-access';
 import { lockOwnerChange } from './drive-owner';
 import { findBlockedWrite } from './direct-rules';
+import { isRollbackBusy } from '../rollback-slots';
 import { shownRollbackError } from './shown-error';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import { previewFromActivity, previewActivityAction } from './preview';
@@ -386,6 +387,8 @@ export async function executeRollback(
     };
   } catch (error) {
     if (error instanceof AccessEndedError) return notAvailable();
+    // The whole transaction is lost, the caller's too: it answers that the person can try again
+    if (isRollbackBusy(error)) throw error;
     deps.logger.error('[RollbackService] Error executing rollback', {
       activityId,
       userId,

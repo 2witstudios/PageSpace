@@ -6,7 +6,7 @@
  */
 
 import { db } from '@pagespace/db/db'
-import { RollbackBusyError, withRollbackSlot } from '@/services/api/rollback-slots';
+import { isRollbackBusy, withRollbackSlot } from '@/services/api/rollback-slots';
 import { shownRollbackError } from '@/services/api/rollback/shown-error';
 import { eq, and, gte, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring';
@@ -176,7 +176,11 @@ export async function previewRollbackToPoint(
       let preview: ActivityActionPreview;
       try {
         preview = await previewRollback(activity.id, actor, rollbackContext, { undoGroupActivityIds });
-      } catch {
+      } catch (error) {
+        loggers.api.warn('[RollbackToPoint:Preview] Could not preview a change; it counts as refused', {
+          activityId: activity.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
         refusedCount += 1;
         continue;
       }
@@ -307,7 +311,7 @@ export async function executeRollbackToPoint(
 
     const deferredTriggers: Array<() => void> = [];
 
-    await withRollbackSlot(() => db.transaction(async (tx) => {
+    await withRollbackSlot(userId, () => db.transaction(async (tx) => {
       // POL-2 (re-verify N6): the org rows of every drive these activities touch are share-locked BEFORE any of
       // them writes, so a re-entering grant's policy check cannot deadlock with a concurrent policy change.
       await lockOrgsOfDrivesForShare(tx, {
@@ -391,7 +395,7 @@ export async function executeRollbackToPoint(
       errors,
     };
   } catch (error) {
-    if (error instanceof RollbackBusyError) throw error;
+    if (isRollbackBusy(error)) throw error;
     loggers.api.error('[RollbackToPoint] Error executing', {
       activityId,
       context,

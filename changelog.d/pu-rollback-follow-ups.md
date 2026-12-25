@@ -1,0 +1,1 @@
+- **Undoing several things at once answers sooner.** One of your undos runs and one waits; for any more, and when two undos get in each other's way, you are told to try again in a moment.

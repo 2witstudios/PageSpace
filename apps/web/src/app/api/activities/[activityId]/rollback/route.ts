@@ -102,7 +102,7 @@ export async function POST(
   loggers.api.debug('[Rollback:Route] Executing rollback in transaction');
   let result: RollbackResult;
   try {
-    result = await withRollbackSlot(() => db.transaction(async (tx) => {
+    result = await withRollbackSlot(auth.userId, () => db.transaction(async (tx) => {
       return executeRollback(activityId, actorFromAuth(auth), rollbackContext as RollbackContext, { tx, force });
     }));
   } catch (error) {
