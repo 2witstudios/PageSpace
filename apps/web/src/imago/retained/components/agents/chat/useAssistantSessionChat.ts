@@ -58,6 +58,7 @@ import { useActiveStream, useConversationActiveStream } from '@/hooks/useActiveS
 import { useStopStream } from '@/imago/retained/hooks/useStopStream';
 import { useAuth } from '@/imago/retained/hooks/useAuth';
 import { useDesktopMcp } from '@/imago/lib/native/desktop/desktop-mcp';
+import { useChatTurn } from '@/imago/ui/chat/chat-after-page';
 import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
 
 import { useConversationSubscription } from '@/imago/retained/hooks/useConversationSubscription';
@@ -109,9 +110,11 @@ export function useAssistantSessionChat({
   // below degrades to the same "no channel yet" the other surfaces use.
   const channelId = user?.id ? globalChannelId(user.id) : null;
 
+  // On a phone opened on a page, the first messages load after the page's text.
+  const turn = useChatTurn();
   useEffect(() => {
-    void loadGlobalConversationMessages(conversationId);
-  }, [conversationId]);
+    void loadGlobalConversationMessages(conversationId, turn);
+  }, [conversationId, turn]);
 
   // `userId` is what `isOwnStream` compares, so the optimistic store entry this send opens is
   // recognised as the user's own in every tab and on every device — not just this one.

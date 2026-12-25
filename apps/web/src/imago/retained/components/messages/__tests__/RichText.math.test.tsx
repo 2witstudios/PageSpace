@@ -1,12 +1,27 @@
 // @vitest-environment jsdom
 import '@/imago/retained/test/setup';
-import { describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { render, waitFor } from '@testing-library/react';
+import { loadMaths } from '@/lib/markdown/maths-on-demand';
 import { RichText } from '../RichText';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+// The build gives Streamdown this in place of its own maths renderer (next.config.ts).
+vi.mock('streamdown', async (original) => {
+  const { defaultRehypePlugins, ...rest } = await original<typeof import('streamdown')>();
+  const { default: onDemand } = await import('@/lib/markdown/maths-on-demand');
+  const { katex } = defaultRehypePlugins;
+  return { ...rest, defaultRehypePlugins: { ...defaultRehypePlugins, katex: [onDemand, Array.isArray(katex) ? katex[1] : undefined] } };
+});
 
 const FORMULA = 'x^2 + y^2 = z^2';
+
+// First: once the renderer is here, no message waits for it.
+it('the first message with a formula shows its source, then the formula', async () => {
+  const { container } = render(<RichText content={`So $$${FORMULA}$$ holds.`} />);
+  expect(container.textContent).toContain(`So ${FORMULA} holds.`);
+  await waitFor(() => expect(container.querySelector('.katex .katex-html')).not.toBeNull());
+});
 
 // KaTeX writes a formula twice: drawn, and as MathML for screen readers, which holds its source.
 // Its classes and its stylesheet keep the second out of sight. So this runs the real Streamdown,
@@ -16,6 +31,8 @@ describe.each([
   ['a reply still arriving', { isStreaming: true }],
   ["a person's message", { renderHtmlAsText: true }],
 ])('a formula in %s', (_, props) => {
+  beforeAll(loadMaths);
+
   it.each([
     ['on its own lines', `$$\n${FORMULA}\n$$`],
     ['inside a sentence', `So $$${FORMULA}$$ holds.`],

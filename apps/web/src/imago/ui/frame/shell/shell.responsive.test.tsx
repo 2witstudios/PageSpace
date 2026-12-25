@@ -121,11 +121,12 @@ vi.mock('@/imago/ui/files/files-pane/files-pane', async () => {
 // suite proves it against the real hooks. Here it shows what the shell handed
 // it (the head's leading and trailing controls), the context the stage gives
 // it, and how often it mounted.
-const chatMounts = vi.hoisted(() => ({ count: 0 }));
+const chatMounts = vi.hoisted(() => ({ count: 0, turn: null as { readonly wait: () => Promise<void> } | null }));
 vi.mock('@/imago/ui/chat/chat-pane/chat-pane', async () => {
   const { useState } = await import('react');
   const { chatContextFor } = await import('../stage/stage');
   const { renderPaneHeader } = await import('../pane/pane-header');
+  const { useChatTurn } = await import('../../chat/chat-after-page');
   return {
     ChatPane: ({
       stage,
@@ -144,6 +145,7 @@ vi.mock('@/imago/ui/chat/chat-pane/chat-pane', async () => {
         chatMounts.count += 1;
         return chatMounts.count;
       });
+      chatMounts.turn = useChatTurn();
       const context = chatContextFor(stage, driveName === undefined ? {} : { drive: driveName });
       return h(
         'aside',
@@ -748,6 +750,31 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
       actual: [byLabel('Imago'), container.querySelector('[data-slot="object"]:not([inert]) [data-route]') !== null, askOf()?.textContent],
       expected: [null, true, 'Ask'],
     });
+  });
+
+  const waits = async () => {
+    let waiting = chatMounts.turn !== null;
+    void chatMounts.turn?.wait().then(() => { waiting = false; });
+    await act(async () => {});
+    return waiting;
+  };
+
+  test('opened on a page, the chat behind it waits until it is opened', async () => {
+    render('/drive-1/files/page-1');
+    const behind = await waits();
+    act(() => (askOf() as HTMLElement | undefined)?.click());
+    assert({ given: 'a page at 390px, then Ask', should: 'hold the messages back, then let them load', actual: [behind, await waits()], expected: [true, false] });
+  });
+
+  test('opened on the chat, nothing waits', async () => {
+    render('/drive-1');
+    assert({ given: 'the chat at 390px', should: 'load its messages at once', actual: [byLabel('Imago') !== null, chatMounts.turn], expected: [true, null] });
+  });
+
+  test('on a desktop, nothing waits', async () => {
+    setWidth(1400);
+    render('/drive-1/files/page-1');
+    assert({ given: 'a page with the chat beside it at 1400px', should: 'load its messages at once', actual: [byLabel('Imago') !== null, chatMounts.turn], expected: [true, null] });
   });
 
   test('leaving the page ends its full-screen Imago', () => {

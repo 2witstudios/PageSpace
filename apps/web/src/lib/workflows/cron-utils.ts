@@ -1,5 +1,6 @@
 import { CronExpressionParser } from 'cron-parser';
-import cronstrue from 'cronstrue';
+
+export { getHumanReadableCron } from './human-readable-cron';
 
 const MIN_INTERVAL_MINUTES = 5;
 
@@ -33,13 +34,5 @@ export function validateTimezone(timezone: string): { valid: boolean; error?: st
     return { valid: true };
   } catch {
     return { valid: false, error: `Invalid timezone: ${timezone}` };
-  }
-}
-
-export function getHumanReadableCron(expression: string): string {
-  try {
-    return cronstrue.toString(expression, { use24HourTimeFormat: false });
-  } catch {
-    return expression;
   }
 }
