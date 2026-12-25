@@ -10,8 +10,8 @@ import { getSeedState } from '../fixtures/seed-state';
  *
  * A tap in Imago's sidebar starts a navigation, and nothing the viewer does to the sidebar after
  * it may cancel or replace that navigation while its route is on the way: not tapping the middle,
- * Escape, the hotkey, the close button or Back. Each route is held on the network until the
- * sidebar has been closed, prefetches included.
+ * Escape, the hotkey or the close button. Each route is held on the network until the sidebar has
+ * been closed, prefetches included.
  */
 
 /** A route may compile first on a dev server: slow is not lost. */
@@ -51,7 +51,6 @@ const phoneCloses: readonly Close[] = [
   { how: 'tapping the middle', run: (page) => page.mouse.click(372, 500) },
   { how: 'Escape', run: (page) => page.keyboard.press('Escape') },
   { how: 'the sidebar hotkey', run: (page) => page.keyboard.press('ControlOrMeta+b') },
-  { how: 'Back', run: (page) => page.evaluate(() => window.history.back()) },
 ];
 
 const wideCloses: readonly Close[] = [

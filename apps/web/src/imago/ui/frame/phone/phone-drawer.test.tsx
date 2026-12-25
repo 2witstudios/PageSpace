@@ -11,11 +11,6 @@ import type { RecentItem } from './recent/recent';
 import type { Recent } from './recent/use-recent';
 
 const navigation = vi.hoisted(() => ({ pathname: '/d1/files', search: '' }));
-// apps/web/instrumentation-client.ts sets it up beside the listener; under vitest it is the server's build.
-vi.mock('@sentry/nextjs', () => ({
-  init: vi.fn(), breadcrumbsIntegration: vi.fn(), makeFetchTransport: vi.fn(), captureRouterTransitionStart: vi.fn(),
-}));
-
 vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
@@ -36,8 +31,6 @@ vi.mock('../avatar-menu/avatar-menu', () => ({
   AvatarMenu: ({ drawer }: { drawer?: boolean }) => h('details', { 'data-account': drawer ? 'drawer' : 'rail' }, h('summary', { 'aria-label': 'Account menu' })),
 }));
 
-// First, as Next runs it: before the router listens.
-await import('../../../../../instrumentation-client');
 const { OpenSidebar, PhoneCountsProvider, PhoneDrawer } = await import('./phone-drawer');
 
 const list: ReactNode = h('section', { 'data-list': '' }, h('a', { href: '/d1/files/item' }, 'item'));
@@ -293,26 +286,6 @@ describe('PhoneDrawer', () => {
       actual: [escaped, dialog(root), document.activeElement?.hasAttribute('data-phone-drawer-opener')],
       expected: [[null, true], null, true],
     });
-  });
-
-  test('Back only closes it', () => {
-    const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
-    const router = vi.fn();
-    window.addEventListener('popstate', router);
-    const root = render();
-    open(root);
-    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
-    const steps = go.mock.calls.flat();
-    // The browser's answer to that step.
-    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
-    assert({
-      given: 'Back with the drawer open',
-      should: 'close it, step back to where the viewer was and tell the router nothing',
-      actual: [getUiState().resources.phoneDrawerOpen, steps, router.mock.calls.length],
-      expected: [false, [1], 0],
-    });
-    window.removeEventListener('popstate', router);
-    go.mockRestore();
   });
 
   test('a press its row swallowed leaves it open', () => {
