@@ -23,6 +23,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { resolveSteps, hasAiStep, countAiSteps, stepAgentPageIds } from '@/lib/workflows/core/step-plan';
 import { frameWebhookPayloadPrompt } from './webhook-payload-framing';
+import { startWithinOwnKeyCap } from './own-key-webhook-cap';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 
 const logger = loggers.api.child({ module: 'page-webhook-trigger-executor' });
@@ -212,7 +213,8 @@ export async function executePageWebhookTrigger(
         .select({ subscriptionTier: users.subscriptionTier })
         .from(users)
         .where(eq(users.id, ownerId));
-      // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold.
+      // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold. It skips this
+      // gate, so step 8 applies the same daily ceiling to it (own-key-webhook-cap).
       onOwnKey = await runsOnOwnKey({ userId: ownerId, driveId: workflow.driveId, agentPageIds: stepAgentPageIds(steps, workflow.agentPageId) });
       const gate = onOwnKey
         ? { allowed: true as const, reason: 'ok' as const, holdId: undefined, walletId: undefined }
@@ -269,9 +271,28 @@ export async function executePageWebhookTrigger(
     // Release the hold here so the user's spendable balance is accurate after
     // execution, whether it succeeds, fails, or throws. Awaited, or the trigger
     // would report done while the hold still counts (and never throws: a failed release is the hold's TTL to clean up).
+    //
+    // 8. A run on the owner's key starts only within the daily ceiling. The executor calls `admit` once the run's row
+    //    is claimed, which is when the next run in a burst can count this one.
     let result: WorkflowExecutionResult;
     try {
-      result = await executeWorkflow(input, { creditSpend: { spend, walletId, ...(onOwnKey ? { onOwnKey: true as const } : {}) } });
+      if (onOwnKey) {
+        const attempt = await startWithinOwnKeyCap({ ownerId, aiSteps: countAiSteps(steps) }, (onClaimed) =>
+          executeWorkflow(input, {
+            creditSpend: { spend, onOwnKey: true },
+            admit: async () => {
+              onClaimed();
+              return { admitted: true, release: () => {} };
+            },
+          }));
+        if (!attempt.started) {
+          logger.info('Page webhook trigger: skipped (daily limit on the owner\'s own key)', { triggerId: trigger.id });
+          return { success: false, durationMs: Date.now() - startTime, error: creditDeniedError('daily_cap_exceeded') };
+        }
+        result = attempt.result;
+      } else {
+        result = await executeWorkflow(input, { creditSpend: { spend, walletId } });
+      }
     } finally {
       if (holdId) await releaseHold(holdId).catch(() => {});
     }
