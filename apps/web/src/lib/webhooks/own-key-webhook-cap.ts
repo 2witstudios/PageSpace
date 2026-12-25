@@ -44,9 +44,10 @@ async function recordedToday(ownerId: string, dayStart: Date): Promise<{ cents: 
       // A zero from OpenRouter itself is a real price. Any other zero is an estimate that had no tokens or no price.
       zeroWithTokens: sql<number>`(count(*) filter (where coalesce(${aiUsageLogs.cost}, 0) = 0 and ${tokens} > 0
         and ${aiUsageLogs.metadata}->>'costSource' is distinct from 'openrouter'))::int`,
+      // Inside a run, a row without tokens is a call that failed but may have been billed (recordFailedOwnKeyCall).
       zeroWithoutTokens: sql<number>`(count(*) filter (where coalesce(${aiUsageLogs.cost}, 0) = 0 and ${tokens} = 0
         and ${aiUsageLogs.metadata}->>'costSource' is distinct from 'openrouter'
-        and ${aiUsageLogs.source} = 'workflow' and ${aiUsageLogs.automationRef} is not null))::int`,
+        and ${aiUsageLogs.automationRef} is not null))::int`,
     })
     .from(aiUsageLogs)
     .where(and(eq(aiUsageLogs.userId, ownerId), eq(aiUsageLogs.keySource, 'user_key'), gte(aiUsageLogs.timestamp, dayStart)))

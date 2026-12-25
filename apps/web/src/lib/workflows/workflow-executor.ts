@@ -1,5 +1,6 @@
 import { convertToModelMessages, generateText, stepCountIs, type LanguageModelUsage, type ToolSet } from 'ai';
-import { byokRefusalMessage, refusedBeforeModel } from '@/lib/ai/core/plane-inference-fetch';
+import { byokRefusalMessage } from '@/lib/ai/core/plane-inference-fetch';
+import { recordFailedOwnKeyCall } from '@/lib/ai/core/own-key-failed-call';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
@@ -680,7 +681,7 @@ async function runExecution(
   // one was minted (see step 6c). Declared outside the try so the `finally`
   // can release its compute on EVERY exit, success or thrown.
   let workflowSessionId: string | null = null;
-  // Set while a model call on the creator's own key has no usage row yet.
+  // Set from the model call until its usage is recorded.
   let recordFailedCall: ((error: unknown) => Promise<void>) | null = null;
   try {
     // 1. Load agent page
@@ -1079,17 +1080,8 @@ async function runExecution(
     const onStepFinish = ({ usage }: { usage: LanguageModelUsage }) => {
       rounds.push(usage);
     };
-    // A run on the creator's own key that fails after the model answered some rounds records those rounds, and one that
-    // may have reached the model records a call without tokens: the webhook daily limit counts both (own-key-webhook-cap).
-    // Own key only, as such a row is never settled. On PageSpace's key a row would be charged, so nothing changes there.
-    if (providerResult.keySource === 'user_key') {
-      recordFailedCall = async (error) => {
-        if (rounds.length === 0 && refusedBeforeModel(error)) return;
-        const inputTokens = rounds.reduce((sum, round) => sum + (round.inputTokens ?? 0), 0);
-        const outputTokens = rounds.reduce((sum, round) => sum + (round.outputTokens ?? 0), 0);
-        await AIMonitoring.trackUsage({ ...usageOf, inputTokens, outputTokens, totalTokens: inputTokens + outputTokens, success: false });
-      };
-    }
+    let answered = false;
+    recordFailedCall = (error) => recordFailedOwnKeyCall({ call: usageOf, rounds, failed: answered ? null : { error } });
     const thinkingGuard = createThinkingGuard();
     const result = Object.keys(availableTools).length > 0
       ? await generateText({
@@ -1128,6 +1120,8 @@ async function runExecution(
           experimental_context: executionContext,
           stopWhen: stepCountIs(100),
         });
+
+    answered = true;
 
     // Collect text from all steps — result.text only returns the final step,
     // which may be empty if the model's last action was calling the finish tool
