@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log'
-import { checkDriveAccessForRoles, getRoleById, roleNotFoundMessage, updateDriveRole, deleteDriveRole, validateRolePermissions, validateRolePermissionsPatch, OpenRoleFloorError } from '@pagespace/lib/services/drive-role-service';
+import { checkDriveAccessForRoles, getRoleById, roleNotFoundMessage, updateDriveRole, deleteDriveRole, validateRolePermissions, validateRolePermissionsPatch, OpenRoleFloorError, type DriveRole } from '@pagespace/lib/services/drive-role-service';
 import { getActorInfo, logRoleActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
@@ -11,22 +11,6 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
-
-/**
- * Transform RolePermissions to Record<string, boolean> for audit logging.
- * Each page key maps to true if any permission (canView, canEdit, canShare) is granted.
- */
-function summarizePermissions(
-  permissions: Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }>
-): Record<string, boolean> {
-  return Object.entries(permissions).reduce(
-    (acc, [key, perms]) => {
-      acc[key] = perms.canView || perms.canEdit || perms.canShare;
-      return acc;
-    },
-    {} as Record<string, boolean>
-  );
-}
 
 // GET /api/drives/[driveId]/roles/[roleId] - Get a specific role
 export async function GET(
@@ -155,16 +139,27 @@ export async function PATCH(
 
     // Log activity for audit trail
     const actorInfo = await getActorInfo(userId);
+    const pickSet = (role: DriveRole) => ({
+      ...(name !== undefined && { name: role.name }),
+      ...(description !== undefined && { description: role.description }),
+      ...(color !== undefined && { color: role.color }),
+      ...(isDefault !== undefined && { isDefault: role.isDefault }),
+    });
     logRoleActivity(userId, 'update', {
       roleId,
       roleName: updatedRole.name,
       driveId,
-      permissions: (permissions !== undefined || permissionsPatch !== undefined)
-        ? summarizePermissions(updatedRole.permissions)
-        : undefined,
-      previousPermissions: summarizePermissions(existingRole.permissions),
-      driveWidePermissions: driveWidePermissions !== undefined ? (driveWidePermissions ?? null) : undefined,
-      previousDriveWidePermissions: existingRole.driveWidePermissions ?? null,
+      // Only what this change set: undoing it writes these back
+      fields: pickSet(updatedRole),
+      previousFields: pickSet(existingRole),
+      ...((permissions !== undefined || permissionsPatch !== undefined) && {
+        permissions: updatedRole.permissions,
+        previousPermissions: existingRole.permissions,
+      }),
+      ...(driveWidePermissions !== undefined && {
+        driveWidePermissions: driveWidePermissions ?? null,
+        previousDriveWidePermissions: existingRole.driveWidePermissions ?? null,
+      }),
     }, actorInfo);
 
     auditRequest(request, { eventType: 'authz.role.assigned', userId, resourceType: 'drive', resourceId: driveId, details: { roleId, operation: 'update' } });
@@ -233,7 +228,15 @@ export async function DELETE(
       roleId,
       roleName: existingRole.name,
       driveId,
-      previousPermissions: summarizePermissions(existingRole.permissions),
+      previousFields: {
+        name: existingRole.name,
+        description: existingRole.description,
+        color: existingRole.color,
+        isDefault: existingRole.isDefault,
+        position: existingRole.position,
+      },
+      previousPermissions: existingRole.permissions,
+      previousDriveWidePermissions: existingRole.driveWidePermissions ?? null,
     }, actorInfo);
 
     auditRequest(request, { eventType: 'authz.role.removed', userId, resourceType: 'drive', resourceId: driveId, details: { roleId } });

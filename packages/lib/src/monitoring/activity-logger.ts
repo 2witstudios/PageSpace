@@ -1000,6 +1000,8 @@ export function logMemberActivity(
   });
 }
 
+type RoleFields = Partial<{ name: string; description: string | null; color: string | null; isDefault: boolean; position: number }>;
+
 /**
  * Convenience wrapper for drive role operations.
  * Fire-and-forget - call without await.
@@ -1012,8 +1014,12 @@ export function logRoleActivity(
     roleName?: string;
     driveId: string;
     driveName?: string;
-    permissions?: Record<string, boolean>;
-    previousPermissions?: Record<string, boolean>;
+    /** The role's other fields that the change set, and what they were. */
+    fields?: RoleFields;
+    previousFields?: RoleFields;
+    /** In full: undoing the change writes them back. */
+    permissions?: Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }>;
+    previousPermissions?: Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }>;
     driveWidePermissions?: { canView: boolean; canEdit: boolean; canShare: boolean } | null;
     previousDriveWidePermissions?: { canView: boolean; canEdit: boolean; canShare: boolean } | null;
     // For reorder operations
@@ -1033,12 +1039,12 @@ export function logRoleActivity(
     previousValues = data.previousOrder ? { order: data.previousOrder } : undefined;
     newValues = data.newOrder ? { order: data.newOrder } : undefined;
   } else {
-    const newValuesObj: Record<string, unknown> = {};
+    const newValuesObj: Record<string, unknown> = { ...data.fields };
     if (data.permissions !== undefined) newValuesObj.permissions = data.permissions;
     if (data.driveWidePermissions !== undefined) newValuesObj.driveWidePermissions = data.driveWidePermissions;
     newValues = Object.keys(newValuesObj).length > 0 ? newValuesObj : undefined;
 
-    const prevValuesObj: Record<string, unknown> = {};
+    const prevValuesObj: Record<string, unknown> = { ...data.previousFields };
     if (data.previousPermissions !== undefined) prevValuesObj.permissions = data.previousPermissions;
     if (data.previousDriveWidePermissions !== undefined) prevValuesObj.driveWidePermissions = data.previousDriveWidePermissions;
     previousValues = Object.keys(prevValuesObj).length > 0 ? prevValuesObj : undefined;

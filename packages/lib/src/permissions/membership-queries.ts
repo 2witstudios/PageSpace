@@ -14,12 +14,16 @@ export type PagePerm = { canView: boolean; canEdit: boolean; canShare: boolean }
  * Resolves the effective permissions for a pageId against a custom role.
  * Per-page entry wins; driveWidePermissions is the fallback for pages not
  * explicitly listed. Returns null when neither is set.
+ *
+ * An entry that is not a set of permissions (a stored true or false) gives no access: it does not say
+ * which access was meant, and the page was listed, so the fallback is not meant either.
  */
 export function resolveCustomRolePermissions(
   role: { permissions: CustomRolePerms; driveWidePermissions: PagePerm | null },
   pageId: string,
 ): PagePerm | null {
   const perPage = role.permissions[pageId];
+  if (perPage !== undefined && perPage !== null && typeof perPage !== 'object') return { canView: false, canEdit: false, canShare: false };
   if (perPage !== undefined) return perPage;
   return role.driveWidePermissions ?? null;
 }
