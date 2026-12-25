@@ -1,5 +1,5 @@
 /**
- * Contract tests for GET /api/ai/global/[id]/usage
+ * Contract tests for GET /api/ai/conversations/[conversationId]/usage
  *
  * These tests verify the Request → Response contract and boundary obligations.
  * Database operations are mocked at the repository seam.
@@ -9,14 +9,15 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextResponse } from 'next/server';
 import { GET } from '../route';
+import { GET as getFromOldAddress } from '@/app/api/ai/global/[id]/usage/route';
 import type { SessionAuthResult, AuthError } from '@/lib/auth';
 
 // Mock the repository seam (boundary)
-vi.mock('@/lib/repositories/global-conversation-repository', () => ({
-  globalConversationRepository: {
-    getConversationById: vi.fn(),
-    getUsageLogs: vi.fn(),
-  },
+vi.mock('@/lib/repositories/conversation-repository', () => ({
+  conversationRepository: { getOwnActiveConversation: vi.fn() },
+}));
+vi.mock('@/lib/repositories/conversation-usage', () => ({
+  getConversationUsageLogs: vi.fn(),
   calculateUsageSummary: vi.fn(),
 }));
 
@@ -47,10 +48,11 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
   getContextWindow: vi.fn(() => 200000),
 }));
 
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import {
-  globalConversationRepository,
+  getConversationUsageLogs,
   calculateUsageSummary as mockedCalculateUsageSummary,
-} from '@/lib/repositories/global-conversation-repository';
+} from '@/lib/repositories/conversation-usage';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getContextWindow } from '@pagespace/lib/monitoring/ai-monitoring';
@@ -85,6 +87,11 @@ const mockConversation = (overrides: Partial<{
   title: 'Test Conversation',
   type: 'global',
   contextId: null,
+  agentPageId: null,
+  planPageId: null,
+  chosenWalletId: null,
+  isShared: false,
+  rev: 0,
   lastMessageAt: new Date(),
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -157,13 +164,15 @@ const mockUsageSummary = (overrides: Partial<{
 });
 
 const createContext = (id: string) => ({
-  params: Promise.resolve({ id }),
+  params: Promise.resolve({ conversationId: id }),
 });
 
 const createRequest = (id: string) =>
-  new Request(`https://example.com/api/ai/global/${id}/usage`, { method: 'GET' });
+  new Request(`https://example.com/api/ai/conversations/${id}/usage`, { method: 'GET' });
 
-describe('GET /api/ai/global/[id]/usage', () => {
+vi.mock('@/lib/monitoring/conversation-use', () => ({ countRoute: (_request: Request, _route: string, run: () => unknown) => run() }));
+
+describe('GET /api/ai/conversations/[conversationId]/usage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
@@ -172,17 +181,22 @@ describe('GET /api/ai/global/[id]/usage', () => {
     vi.mocked(isAuthError).mockReturnValue(false);
 
     // Default: conversation exists
-    vi.mocked(globalConversationRepository.getConversationById).mockResolvedValue(
+    vi.mocked(conversationRepository.getOwnActiveConversation).mockResolvedValue(
       mockConversation()
     );
 
     // Default: no usage logs
-    vi.mocked(globalConversationRepository.getUsageLogs).mockResolvedValue([]);
+    vi.mocked(getConversationUsageLogs).mockResolvedValue([]);
 
     // Default: empty summary
     vi.mocked(mockedCalculateUsageSummary).mockReturnValue(
       mockUsageSummary({ hasContext: false })
     );
+  });
+
+  it('answers for the same conversation at its old address', async () => {
+    expect((await getFromOldAddress(createRequest(mockConversationId), { params: Promise.resolve({ id: mockConversationId }) })).status).toBe(200);
+    expect(conversationRepository.getOwnActiveConversation).toHaveBeenCalledWith(mockUserId, mockConversationId);
   });
 
   describe('authentication', () => {
@@ -201,7 +215,7 @@ describe('GET /api/ai/global/[id]/usage', () => {
 
   describe('conversation not found', () => {
     it('should return 404 when conversation does not exist', async () => {
-      vi.mocked(globalConversationRepository.getConversationById).mockResolvedValue(null);
+      vi.mocked(conversationRepository.getOwnActiveConversation).mockResolvedValue(null);
 
       const request = createRequest(mockConversationId);
       const context = createContext(mockConversationId);
@@ -221,7 +235,7 @@ describe('GET /api/ai/global/[id]/usage', () => {
         mockUsageLog({ inputTokens: 1000, outputTokens: 500 }),
         mockUsageLog({ inputTokens: 2000, outputTokens: 800 }),
       ];
-      vi.mocked(globalConversationRepository.getUsageLogs).mockResolvedValue(usageLogs);
+      vi.mocked(getConversationUsageLogs).mockResolvedValue(usageLogs);
       vi.mocked(mockedCalculateUsageSummary).mockReturnValue(mockUsageSummary());
 
       const request = createRequest(mockConversationId);
@@ -244,7 +258,7 @@ describe('GET /api/ai/global/[id]/usage', () => {
 
     it('should strip cost from non-admin responses', async () => {
       const usageLogs = [mockUsageLog({ cost: 0.015 })];
-      vi.mocked(globalConversationRepository.getUsageLogs).mockResolvedValue(usageLogs);
+      vi.mocked(getConversationUsageLogs).mockResolvedValue(usageLogs);
       vi.mocked(mockedCalculateUsageSummary).mockReturnValue(mockUsageSummary());
 
       const request = createRequest(mockConversationId);
@@ -264,16 +278,16 @@ describe('GET /api/ai/global/[id]/usage', () => {
 
       await GET(request, context);
 
-      expect(globalConversationRepository.getConversationById).toHaveBeenCalledWith(
+      expect(conversationRepository.getOwnActiveConversation).toHaveBeenCalledWith(
         mockUserId,
         mockConversationId
       );
-      expect(globalConversationRepository.getUsageLogs).toHaveBeenCalledWith(mockConversationId);
+      expect(getConversationUsageLogs).toHaveBeenCalledWith(mockConversationId);
     });
 
     it('should pass getContextWindow to calculateUsageSummary', async () => {
       const usageLogs = [mockUsageLog()];
-      vi.mocked(globalConversationRepository.getUsageLogs).mockResolvedValue(usageLogs);
+      vi.mocked(getConversationUsageLogs).mockResolvedValue(usageLogs);
 
       const request = createRequest(mockConversationId);
       const context = createContext(mockConversationId);
@@ -286,7 +300,7 @@ describe('GET /api/ai/global/[id]/usage', () => {
 
   describe('error handling', () => {
     it('should return 500 when repository throws', async () => {
-      vi.mocked(globalConversationRepository.getConversationById).mockRejectedValue(
+      vi.mocked(conversationRepository.getOwnActiveConversation).mockRejectedValue(
         new Error('Database error')
       );
 
@@ -305,8 +319,8 @@ describe('GET /api/ai/global/[id]/usage', () => {
 
 describe('calculateUsageSummary (pure function)', () => {
   // Import the actual function for pure function tests
-  const actualModule = vi.importActual<typeof import('@/lib/repositories/global-conversation-repository')>(
-    '@/lib/repositories/global-conversation-repository'
+  const actualModule = vi.importActual<typeof import('@/lib/repositories/conversation-usage')>(
+    '@/lib/repositories/conversation-usage'
   );
 
   const mockGetContextWindow = vi.fn(() => 200000);

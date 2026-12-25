@@ -1793,6 +1793,7 @@ function ChatPane({
   const {
     conversations,
     isLoading: conversationsLoading,
+    loadError: conversationsLoadError,
     deleteConversation,
     refreshConversations,
   } = useConversations({
@@ -2015,6 +2016,7 @@ function ChatPane({
             // Nobody else can open the person's own Imago page, so sharing there has nothing to do.
             onToggleShare={agentPageId !== null && agentPageId === imagoPageId ? undefined : toggleConversationShare}
             isLoading={conversationsLoading}
+            loadError={conversationsLoadError}
           />
         ) : agentPageId !== null && agent ? (
           <div className="h-full overflow-auto">

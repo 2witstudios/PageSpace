@@ -11,6 +11,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
 import type { UIMessage } from 'ai';
 import { useEditingStore } from '@/stores/useEditingStore';
+import { notePageOutdated, PAGE_OUTDATED_MESSAGE, useIsPageOutdated } from '@/lib/ai/shared/page-outdated';
 import { useOptimisticConversationsStore } from '@/stores/useOptimisticConversationsStore';
 import {
   ConversationData,
@@ -76,6 +77,8 @@ interface UseConversationsResult {
   conversations: ConversationData[];
   /** Whether conversations are loading */
   isLoading: boolean;
+  /** What to tell the person when the list could not be loaded: an empty list would look like lost chats. */
+  loadError: string | null;
   /** Load a specific conversation */
   loadConversation: (conversationId: string) => Promise<void>;
   /** Create a new conversation */
@@ -141,15 +144,19 @@ export function useConversations({
         : `/api/ai/global?paginated=true&limit=100`,
     [isAgentMode, agentId],
   );
+  const isPageOutdated = useIsPageOutdated();
   // SWR key for conversations list — null disables the SWR fetch.
   const swrKey = enabled ? cacheKey : null;
 
   // Fetch conversations with SWR
-  const { data, isLoading } = useSWR(
+  const { data, error, isLoading } = useSWR(
     swrKey,
     async (url) => {
       const response = await fetchWithAuth(url);
-      if (!response.ok) throw new Error('Failed to load conversations');
+      if (!response.ok) {
+        notePageOutdated(response.status);
+        throw new Error('Failed to load conversations');
+      }
       const json = await response.json();
       if (isAgentMode) return json; // already { conversations: RawConversationData[] }
       // The paginated global endpoint's ConversationSummary is narrower than
@@ -373,6 +380,7 @@ export function useConversations({
   return {
     conversations,
     isLoading,
+    loadError: error === undefined ? null : isPageOutdated ? PAGE_OUTDATED_MESSAGE : "Your conversations couldn't be loaded.",
     loadConversation,
     createConversation,
     deleteConversation,

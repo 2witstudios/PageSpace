@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ConversationSpend } from '@/hooks/useConversationSpend';
+import { PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 import { SpendStrip } from './spend-strip';
 const state = vi.hoisted(() => ({ spend: null as ConversationSpend | null, error: undefined as Error | undefined }));
 vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => {} }));
@@ -86,6 +87,13 @@ describe('drive context still resolving or failed (JOURNEYS-2)', () => {
     expect(result).toContain('data-testid="composer-spend-strip-error"');
     expect(result).toContain('Retry check');
   });
+});
+
+test('an outdated page asks for the reload, even over a known source', () => {
+  state.spend = spending('drive_wallet');
+  const result = renderToStaticMarkup(<SpendStrip conversationId="c1" isOutdated hasMessages />);
+  expect(result).toContain(PAGE_OUTDATED_MESSAGE);
+  expect(result).not.toContain('Retry check');
 });
 
 describe('nothing to choose and nothing wrong', () => {

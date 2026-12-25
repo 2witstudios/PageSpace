@@ -11,6 +11,7 @@ const handlers = new Map<string, () => void>();
 const socket = { handlers, on: vi.fn((event: string, run: () => void) => { handlers.set(event, run); }), off: vi.fn((event: string) => { handlers.delete(event); }) } as unknown as Socket & { handlers: typeof handlers };
 
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
+import { forgetPageOutdated } from '@/lib/ai/shared/page-outdated';
 import { isAssistantLocationKey, useAssistantSpendDrive } from '../useAssistantSpendDrive';
 
 const answer = (driveId: string | null) => ({ ok: true, json: async () => ({ driveId }) });
@@ -28,7 +29,7 @@ const heldRead = () => {
 };
 
 beforeEach(() => { fetchWithAuth.mockReset(); socket.handlers.clear(); });
-afterEach(() => vi.clearAllMocks());
+afterEach(() => { vi.clearAllMocks(); act(forgetPageOutdated); });
 
 describe('useAssistantSpendDrive', () => {
   it('should answer the drive the server names for a channel, and nothing before that', async () => {
@@ -55,6 +56,14 @@ describe('useAssistantSpendDrive', () => {
     fetchWithAuth.mockResolvedValue(answer('d1'));
     act(() => result.current.retry?.());
     await waitFor(() => expect(result.current).toEqual({ driveId: 'd1', isResolving: false }));
+  });
+
+  it('should name nothing, and offer no other try, once this page is outdated', async () => {
+    fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 410 });
+    const { result } = at({ routeType: 'drive', driveId: 'd1' });
+    await waitFor(() => expect(result.current).toEqual({ ...RESOLVING, isOutdated: true }));
+    // A place that asks nothing is not held.
+    expect(at(null).result.current).toEqual({ driveId: null, isResolving: false });
   });
 
   it('should name nothing while the assistant’s access, changed in any window, is read again', async () => {
