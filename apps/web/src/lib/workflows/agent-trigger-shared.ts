@@ -76,7 +76,7 @@ export async function contextPagesUsable(
  * Pre-write validation shared by task, calendar, and cron trigger creation:
  *  - at least a prompt or an instruction page is provided,
  *  - the context list is within MAX_CONTEXT_PAGES,
- *  - the agent is an AI_CHAT page in the same drive and not trashed,
+ *  - the agent is an AI_CHAT page in the same drive, not trashed, and one the person saving can view,
  *  - the instruction and context pages all live in the same drive, aren't trashed,
  *    and are pages the person saving can view.
  *
@@ -103,7 +103,7 @@ export async function validateAgentTrigger(
     where: and(eq(pages.id, agentTrigger.agentPageId), eq(pages.type, 'AI_CHAT'), eq(pages.isTrashed, false)),
     columns: { id: true, driveId: true },
   });
-  if (!agent) throw new AgentTriggerInputError('Agent page not found or not an AI agent');
+  if (!agent || !(await canViewPage(agent.id))) throw new AgentTriggerInputError('Agent page not found or not an AI agent');
   if (agent.driveId !== driveId) throw new AgentTriggerInputError(`Agent must be in the same drive as the ${entityLabel}`);
 
   if (agentTrigger.instructionPageId) {

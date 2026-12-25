@@ -10,7 +10,7 @@ import { eq, and } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
-import { CONTEXT_PAGES_REFUSED, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
+import { CONTEXT_PAGES_REFUSED, MAX_CONTEXT_PAGES, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
 import { AUTOMATION_OWNER_LEFT_CODE } from '@pagespace/lib/permissions/automation-ownership';
@@ -106,7 +106,7 @@ export async function PATCH(
       .from(pages)
       .where(and(eq(pages.id, data.agentPageId), eq(pages.driveId, workflow.driveId), eq(pages.isTrashed, false)));
 
-    if (!agent || agent.type !== 'AI_CHAT') {
+    if (!agent || agent.type !== 'AI_CHAT' || !(await canPrincipalViewPage(auth, agent.id))) {
       return NextResponse.json({ error: 'Invalid agent page' }, { status: 400 });
     }
   }
@@ -123,6 +123,12 @@ export async function PATCH(
     }
   }
 
+  // A workflow saved with more pages than the limit stays editable: only a list that grows past the limit is refused.
+  const contextPageLimit = Math.max(MAX_CONTEXT_PAGES, workflow.contextPageIds?.length ?? 0);
+  if (data.contextPageIds && data.contextPageIds.length > contextPageLimit) {
+    return NextResponse.json({ error: `A workflow accepts at most ${MAX_CONTEXT_PAGES} context pages` }, { status: 400 });
+  }
+
   // The form sends the whole list back, so pages already on the workflow are left to the run's own check: one that
   // has since gone to trash must not block an unrelated edit.
   const addedContextPageIds = (data.contextPageIds ?? []).filter((id) => !workflow.contextPageIds?.includes(id));
@@ -137,6 +143,7 @@ export async function PATCH(
     const stepsResult = await validateStepsForApi(data.steps, {
       driveId: workflow.driveId,
       workflowAgentPageId: data.agentPageId ?? workflow.agentPageId,
+      canViewPage: (id) => canPrincipalViewPage(auth, id),
     });
     if (!stepsResult.ok) {
       return NextResponse.json({ error: stepsResult.error }, { status: 400 });
