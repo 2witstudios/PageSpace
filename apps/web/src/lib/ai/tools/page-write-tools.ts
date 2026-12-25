@@ -672,12 +672,12 @@ async function moveAcrossDrives(params: {
 
   // Both the source and destination trees changed — broadcasting only to the
   // destination would leave a ghost row in the source drive's sidebar.
+  // The page is in the destination now, so the source drive's event names no page: it reaches everyone there.
   for (const driveId of result.affectedDriveIds) {
     await broadcastPageEvent(
-      createPageEventPayload(driveId, page.id, 'moved', {
-        parentId: newParentId ?? null,
-        title: page.title,
-      })
+      driveId === targetDriveId
+        ? createPageEventPayload(driveId, page.id, 'moved', { parentId: newParentId ?? null, title: page.title })
+        : createPageEventPayload(driveId, '', 'moved')
     );
   }
 

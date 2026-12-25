@@ -223,7 +223,7 @@ import {
   findProtectedMemoryPages,
   MEMORY_PAGE_MOVE_ERROR,
 } from '@pagespace/lib/memory/memory-pages';
-import { broadcastPageEvent } from '@/lib/websocket';
+import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { takeTrashedDriveSitesOffline, bringRestoredDriveSitesBack } from '@/lib/drives/drive-trash-sites';
 import type { ToolExecutionContext } from '../../core/types';
 
@@ -2025,6 +2025,24 @@ describe('page-write-tools', () => {
           clearedHomePageDriveIds: [],
         };
       }) as never);
+    });
+
+    it('tells the destination which page arrived, and everyone in the source drive to reload its tree', async () => {
+      vi.mocked(createPageEventPayload).mockImplementation((driveId, pageId, operation, extra) => ({ driveId, pageId, operation, ...extra }));
+      mockBroadcastPageEvent.mockClear();
+      mockCheckDriveAccess.mockResolvedValue(adminAccess);
+      mockCanUserEditPage.mockResolvedValue(true);
+
+      await pageWriteTools.move_page.execute!(
+        { title: 'Test Page', pageId: 'page-1', targetDriveId: TARGET_DRIVE, position: 1 },
+        crossDriveContext('user-1')
+      );
+
+      expect(mockBroadcastPageEvent.mock.calls.map(([event]) => event)).toEqual([
+        { driveId: TARGET_DRIVE, pageId: 'page-1', operation: 'moved', parentId: null, title: 'Test Page' },
+        { driveId: SOURCE_DRIVE, pageId: '', operation: 'moved' },
+      ]);
+      vi.mocked(createPageEventPayload).mockReset();
     });
 
     it('does not take the cross-drive path when targetDriveId is omitted', async () => {
