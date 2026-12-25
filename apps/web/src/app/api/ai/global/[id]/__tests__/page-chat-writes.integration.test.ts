@@ -6,7 +6,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 
-const { edited, deleted, sweep } = vi.hoisted(() => ({ edited: vi.fn(), deleted: vi.fn(), sweep: { fails: false } }));
+const { edited, deleted, sweep, summary } = vi.hoisted(() => ({
+  edited: vi.fn(), deleted: vi.fn(), sweep: { fails: false }, summary: { fails: false },
+}));
 
 vi.mock('@/lib/websocket/socket-utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/websocket/socket-utils')>()),
@@ -21,6 +23,16 @@ vi.mock('@/lib/repositories/unified-message-leg', async (importOriginal) => {
       const outcome = await actual.deactivateUnifiedMessagesForConversation(...args);
       if (sweep.fails) throw new Error('sweep failed');
       return outcome;
+    },
+  };
+});
+vi.mock('@/lib/ai/core/compaction/compaction-repository', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ai/core/compaction/compaction-repository')>();
+  return {
+    ...actual,
+    invalidate: async (...args: Parameters<typeof actual.invalidate>) => {
+      if (summary.fails) throw new Error('clean-up failed');
+      return actual.invalidate(...args);
     },
   };
 });
@@ -80,6 +92,7 @@ beforeEach(async () => {
   edited.mockReset().mockResolvedValue(undefined);
   deleted.mockReset().mockResolvedValue(undefined);
   sweep.fails = false;
+  summary.fails = false;
   userId = (await factories.createUser()).id;
   homeId = (await factories.createDrive(userId, { kind: 'HOME', name: 'Home', slug: 'home' })).id;
   const { agents } = await provisionImagoAgents(userId);
@@ -109,6 +122,13 @@ describe('deleting a chat', () => {
     sweep.fails = true;
     expect((await deleteChat(request('DELETE'), params({ id }))).status).toBe(500);
     expect([await isActive(id), await activeMessages(id)]).toEqual([true, 2]);
+  });
+
+  it.each(['page', 'global'] as const)('answers that a %s chat is deleted when only clearing its summary fails', async (kind) => {
+    const { id } = await chat(kind);
+    summary.fails = true;
+    expect((await deleteChat(request('DELETE'), params({ id }))).status).toBe(200);
+    expect(await isActive(id)).toBe(false);
   });
 
   it("does not touch another person's chat", async () => {

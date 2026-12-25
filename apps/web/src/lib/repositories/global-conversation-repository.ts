@@ -24,6 +24,7 @@ import { eq, and, desc, sql, lt, exists, isNull } from '@pagespace/db/operators'
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { createId } from '@paralleldrive/cuid2';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { invalidate as invalidateCompaction } from '@/lib/ai/core/compaction/compaction-repository';
 import { compactionScopeOf } from '@/lib/ai/core/compaction/compaction-scope';
 import { emitConversationLifecycle } from '@/lib/repositories/conversation-rev';
@@ -482,7 +483,15 @@ export const globalConversationRepository = {
     // a caller holding someone else's conversation ID must not be able to
     // disturb that conversation's compaction state.
     if (deletedConversation) {
-      await invalidateCompaction(conversationId, compactionScopeOf(deletedConversation));
+      // Guarded: the delete has committed, so a failed clean-up must not answer that it did not happen.
+      try {
+        await invalidateCompaction(conversationId, compactionScopeOf(deletedConversation));
+      } catch (error) {
+        loggers.api.warn('globalConversationRepository: compaction invalidation failed after delete', {
+          conversationId,
+          error: error instanceof Error ? error.message : 'unknown',
+        });
+      }
     }
 
     return deletedConversation || null;
