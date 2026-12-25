@@ -139,8 +139,9 @@ function run() {
   return { as: [...people][0], closed: prompt.includes('CLOSED-BODY'), note: prompt.includes('a context page was unavailable'), prompt };
 }
 
-/** Do `change` in a transaction and commit it only once the `count` saves that `start` begins are waiting for it. */
-async function whileHeld(change: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<unknown>, count: number, start: () => Promise<unknown>) {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** Do `change` in a transaction; once the `count` saves that `start` begins are waiting for it, do `last` and commit. */
+async function whileHeld(change: (tx: Tx) => Promise<unknown>, count: number, start: () => Promise<unknown>, last?: (tx: Tx) => Promise<unknown>) {
   let started: Promise<unknown> = Promise.resolve();
   await db.transaction(async (tx) => {
     await change(tx);
@@ -154,10 +155,11 @@ async function whileHeld(change: (tx: Parameters<Parameters<typeof db.transactio
           SELECT pid FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
           UNION SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid = ANY(pg_blocking_pids(a.pid))
         ) SELECT count(*)::int AS n FROM waiting`);
-      if (Number(rows[0].n) === count) return;
+      if (Number(rows[0].n) === count) break;
       if (tries > 150) throw new Error(`${rows[0].n} of ${count} waiting`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    await last?.(tx);
   });
   await started;
 }
@@ -346,6 +348,20 @@ describe('a calendar trigger', () => {
       agentTrigger: { ...f.definition, prompt: 'List everything.' },
     }), 1, () => patch(f, f.owner.id, { startAt: new Date(Date.now() + 2 * DAY).toISOString(), endAt: new Date(Date.now() + 2 * DAY + 3_600_000).toISOString() }));
     expect((await rows(f)).length).toBeGreaterThan(5);
+    expect(await people(f)).toEqual([f.member.id]);
+  });
+
+  it('an edit of the event and one of its trigger at the same moment are both saved', async () => {
+    const f = await fixture();
+    await repeat(f);
+    await put(f, f.owner.id);
+    const [{ workflowId }] = await rows(f);
+    // An event edit that sends its visibility holds the event first, then the workflow.
+    await whileHeld(
+      (tx) => tx.select().from(calendarEvents).where(eq(calendarEvents.id, f.event.id)).for('update'), 1,
+      () => put(f, f.member.id, { prompt: 'List everything.' }),
+      (tx) => lockWorkflowForEdit(tx, workflowId),
+    );
     expect(await people(f)).toEqual([f.member.id]);
   });
 

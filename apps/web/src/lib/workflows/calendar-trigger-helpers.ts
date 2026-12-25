@@ -160,8 +160,12 @@ export async function removeCalendarTrigger(
 /**
  * An event's trigger rows, newest first, with its workflow held: read this way before writing rows that take their
  * person from the rows there are, so an edit or a reassignment made at the same moment is seen. Null when it has none.
+ *
+ * The order is always the event, its workflow, its rows. An event edit already holds the event when it gets here, and
+ * adding rows needs the event too, so taking the workflow first could leave the two waiting for each other.
  */
 async function lockEventTrigger(tx: Tx, calendarEventId: string) {
+  await tx.select({ id: calendarEvents.id }).from(calendarEvents).where(eq(calendarEvents.id, calendarEventId)).for('no key update');
   const read = () => tx
     .select({
       id: calendarTriggers.id,

@@ -9,8 +9,10 @@ const {
 } = vi.hoisted(() => {
   const mockQueryPages = { findFirst: vi.fn(), findMany: vi.fn() };
   const mockSelectWhere = vi.fn().mockResolvedValue([]);
-  const mockSelectFrom = vi.fn(() => ({
+  const mockSelectFrom = vi.fn((table?: unknown) => ({
     where: (...args: unknown[]) => {
+      // The event's row, only held.
+      if (table === 'calendarEvents') return { for: async () => [] };
       const rows = mockSelectWhere(...args);
       return Object.assign(rows, { orderBy: () => rows });
     },
@@ -63,6 +65,7 @@ vi.mock('@pagespace/db/schema/workflows', () => ({
 vi.mock('@pagespace/db/schema/calendar-triggers', () => ({
   calendarTriggers: { id: 'id', workflowId: 'workflowId', calendarEventId: 'calendarEventId', driveId: 'driveId', scheduledById: 'scheduledById' },
 }));
+vi.mock('@pagespace/db/schema/calendar', () => ({ calendarEvents: 'calendarEvents' }));
 vi.mock('@pagespace/db/schema/workflow-runs', () => ({
   workflowRuns: { sourceTable: 'sourceTable', sourceId: 'sourceId' },
 }));
