@@ -4,6 +4,11 @@ import { NextResponse } from 'next/server';
 import { POST } from '../route';
 import type { SessionAuthResult, MCPAuthResult } from '@/lib/auth';
 
+// The scope check for a page's chats; its own tests cover the built-in Imago rule.
+vi.mock('@/lib/auth/chat-page-scope', async () => {
+  const { checkMCPPageScope } = await import('@/lib/auth');
+  return { checkChatPageScope: checkMCPPageScope, refuseImagoChat: vi.fn(async () => null) };
+});
 // ============================================================================
 // MCP Page Scope Enforcement Tests for POST /api/ai/chat
 //

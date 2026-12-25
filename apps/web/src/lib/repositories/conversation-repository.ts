@@ -18,6 +18,7 @@ import { type ConversationEventTriggeredBy } from '@/lib/websocket/conversation-
 import { emitConversationLifecycle } from '@/lib/repositories/conversation-rev';
 import { deactivateUnifiedMessagesForConversation } from '@/lib/repositories/unified-message-leg';
 import { unifiedPageScope, unifiedPageScopeSql } from '@/lib/repositories/unified-message-scope';
+import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
 /**
@@ -719,6 +720,21 @@ export const conversationRepository = {
     });
     if (deletedRow) {
       emitConversationLifecycle('deleted', { ...deletedRow, rev: Number(deletedRow.rev) });
+      // The summary goes with the chat, for every kind of chat. Guarded for the
+      // same reason as in softDeleteConversation: the delete has committed.
+      try {
+        await invalidateCompaction(
+          conversationId,
+          deletedRow.type === 'global'
+            ? { source: 'global' }
+            : { source: 'page', pageId: conversationPageId(deletedRow) },
+        );
+      } catch (error) {
+        loggers.api.warn('conversationRepository: compaction invalidation failed after delete', {
+          conversationId,
+          error: error instanceof Error ? error.message : 'unknown',
+        });
+      }
     }
   },
 

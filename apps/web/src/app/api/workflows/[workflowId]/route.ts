@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError, canPrincipalViewPage, checkMCPDriveScope, isPrincipalDriveOwnerOrAdmin, type AuthResult } from '@/lib/auth';
+import { refuseImagoWorkflows } from '@/lib/auth/chat-page-scope';
 import { checkDriveAccess, getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket/socket-utils';
@@ -12,6 +13,7 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
 import { CONTEXT_PAGES_REFUSED, MAX_CONTEXT_PAGES, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
 import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definition';
+import { onlySwitchesOff } from '@/lib/workflows/workflow-agents';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
 import { AUTOMATION_OWNER_LEFT_CODE } from '@pagespace/lib/permissions/automation-ownership';
@@ -99,6 +101,11 @@ export async function PATCH(
   }
 
   const data = parsed.data;
+
+  if (!onlySwitchesOff(data)) {
+    const closed = await refuseImagoWorkflows(auth, [workflow, data]);
+    if (closed) return closed;
+  }
 
   // If changing agent, validate it exists, is AI_CHAT, not trashed, and in same drive
   if (data.agentPageId) {

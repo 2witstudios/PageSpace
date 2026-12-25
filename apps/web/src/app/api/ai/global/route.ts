@@ -12,8 +12,8 @@ import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
 // Allow streaming responses up to 5 minutes
 export const maxDuration = 300;
 
-// Reads admit a key too (SDK `globalConversations.list`, CLI, MCP), but only an
-// account-level one: see refuseUnlessAccountLevel. Writes stay session only.
+// Reads admit a key too, but only an account-level one: see
+// refuseUnlessAccountLevel. Writes stay session only.
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 

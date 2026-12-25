@@ -328,7 +328,7 @@ async function dreamUnderLock(
     const providerResult = await deps.resolveProvider(
       agent.ownerId,
       { selectedProvider: choice.provider, selectedModel: choice.model },
-      { driveId: null, keyOnlyContent: { orgIds } },
+      { driveId: null, keyOnlyContent: { orgIds: [...new Set([...orgIds, ...inputs.keyContentOrgIds])].sort() } },
     );
     if (isProviderError(providerResult)) {
       loggers.api.warn('Dream skipped: provider unavailable', { agentPageId: agent.id, dreamId, error: providerResult.error });

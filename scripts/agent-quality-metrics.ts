@@ -17,7 +17,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { parseMetricsArgs, USAGE, type MetricsArgs } from './lib/agent-quality-metrics/args';
 import { buildReport, type Report } from './lib/agent-quality-metrics/aggregate';
-import { collectTranscripts, type MetricsClient } from './lib/agent-quality-metrics/collect';
+import { collectTranscripts } from './lib/agent-quality-metrics/collect';
 import { fromAuditFile } from './lib/agent-quality-metrics/load';
 import type { Transcript } from './lib/agent-quality-metrics/metrics';
 import { renderMarkdown } from './lib/agent-quality-metrics/report';
@@ -42,7 +42,8 @@ async function fetchViaSdk(args: MetricsArgs): Promise<Transcript[]> {
   const baseUrl = process.env.PAGESPACE_HOST ?? 'https://pagespace.ai';
   // The SDK is a workspace package not linked into the root, so it is loaded from source.
   const { PageSpaceClient, StaticTokenProvider } = await import('../packages/sdk/src/index.js');
-  const client: MetricsClient = new PageSpaceClient({ baseUrl, auth: new StaticTokenProvider(token) });
+  const { metricsClient } = await import('./lib/agent-quality-metrics/global-chats');
+  const client = metricsClient(new PageSpaceClient({ baseUrl, auth: new StaticTokenProvider(token) }));
   return collectTranscripts(client, {
     since: args.since,
     until: args.until,

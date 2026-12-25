@@ -19,6 +19,7 @@ import { createMentionNotification } from '@pagespace/lib/notifications/notifica
 import { notifyMentionedUsers } from '@/lib/channels/notify-mentioned-users';
 import type { AttachmentMeta } from '@pagespace/lib/types';
 import { MAX_MESSAGE_ATTACHMENTS, parseMessageAttachments } from '@pagespace/lib/services/attachment-upload-core';
+import { isLimitedToDrives } from '@/lib/auth/account-level-read';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { refuseBlockedAttachments } from '@/lib/upload/content-blocked-response';
 
@@ -537,6 +538,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
             triggerMentionedAgentResponses({
               // The reply runs as THIS request's credential, sign-in policy included (D-OW-62).
               sender: actorFromAuth(auth),
+              senderLimitedToDrives: isLimitedToDrives(auth),
               channelId: pageId,
               channelTitle: channel?.title || 'Channel',
               channelType: 'CHANNEL',
@@ -651,6 +653,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
           triggerMentionedAgentResponses({
             // The reply runs as THIS request's credential, sign-in policy included (D-OW-62).
             sender: actorFromAuth(auth),
+            senderLimitedToDrives: isLimitedToDrives(auth),
             channelId: pageId,
             channelTitle: channel?.title || 'Channel',
             channelType: 'CHANNEL',

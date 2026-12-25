@@ -7,6 +7,7 @@ import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, canPrincipalViewPage, isPrincipalDriveOwnerOrAdmin, type AuthResult } from '@/lib/auth';
+import { isChatPageClosedTo } from '@/lib/auth/chat-page-scope';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import {
   removeCalendarTrigger,
@@ -204,6 +205,7 @@ export async function PUT(request: Request, context: { params: Promise<{ eventId
       timezone: event.timezone ?? 'UTC',
       agentTrigger: parsed.data,
       canViewPage: (id) => canPrincipalViewPage(auth, id),
+      isAgentClosed: (id) => isChatPageClosedTo(auth, id),
       recurrenceRule: event.recurrenceRule,
       recurrenceExceptions: event.recurrenceExceptions ?? [],
     });

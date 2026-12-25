@@ -20,7 +20,7 @@ import { PATCH } from '../[taskId]/route';
 let userId = '';
 
 vi.mock('@/lib/auth', () => ({
-  authenticateRequestWithOptions: vi.fn(async () => ({ userId })),
+  authenticateRequestWithOptions: vi.fn(async () => ({ tokenType: 'session', userId })),
   isAuthError: vi.fn(() => false),
   checkMCPPageScope: vi.fn(async () => null),
   canPrincipalViewPage: vi.fn(async () => true),

@@ -36,6 +36,7 @@ describe('validateAgentTrigger', () => {
     const result = await validateAgentTrigger(db, {
       driveId: DRIVE,
       canViewPage: async () => true,
+      isAgentClosed: async () => false,
       entityLabel: 'task list',
       agentTrigger: { agentPageId: 'agent-1', prompt: 'do the thing' },
     });
@@ -47,6 +48,7 @@ describe('validateAgentTrigger', () => {
       validateAgentTrigger(db, {
         driveId: DRIVE,
         canViewPage: async () => true,
+        isAgentClosed: async () => false,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1' },
       }),
@@ -59,6 +61,7 @@ describe('validateAgentTrigger', () => {
       validateAgentTrigger(db, {
         driveId: DRIVE,
         canViewPage: async () => true,
+        isAgentClosed: async () => false,
         entityLabel: 'event',
         agentTrigger: { agentPageId: 'missing', prompt: 'x' },
       }),
@@ -71,6 +74,7 @@ describe('validateAgentTrigger', () => {
       validateAgentTrigger(db, {
         driveId: DRIVE,
         canViewPage: async () => true,
+        isAgentClosed: async () => false,
         entityLabel: 'event',
         agentTrigger: { agentPageId: 'agent-1', prompt: 'x' },
       }),
@@ -86,6 +90,7 @@ describe('validateAgentTrigger', () => {
       validateAgentTrigger(db, {
         driveId: DRIVE,
         canViewPage: async () => true,
+        isAgentClosed: async () => false,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1', instructionPageId: 'instr-1' },
       }),
@@ -98,6 +103,7 @@ describe('validateAgentTrigger', () => {
       validateAgentTrigger(db, {
         driveId: DRIVE,
         canViewPage: async () => true,
+        isAgentClosed: async () => false,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1', prompt: 'x', contextPageIds: ['ctx-1', 'ctx-2'] },
       }),
@@ -110,6 +116,7 @@ describe('validateAgentTrigger', () => {
       validateAgentTrigger(db, {
         driveId: DRIVE,
         canViewPage: async () => true,
+        isAgentClosed: async () => false,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1', prompt: 'x', contextPageIds: ['ctx-1', 'ctx-1'] },
       }),
@@ -122,6 +129,7 @@ describe('validateAgentTrigger', () => {
       validateAgentTrigger(db, {
         driveId: DRIVE,
         canViewPage: async () => true,
+        isAgentClosed: async () => false,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1', prompt: 'x', contextPageIds: tooMany },
       }),

@@ -27,6 +27,8 @@ vi.mock('@/lib/ai/core/org-model-policy', () => ({
     return { driveIds, allReadable: driveIds.length === memberDriveIds.length };
   },
 }));
+// Built-in Imago pages are looked up in the database; discovery-service.integration.test.ts covers them.
+vi.mock('@/lib/ai/core/imago-chat-access', () => ({ onImagoPage: vi.fn(), notOnImagoPage: vi.fn() }));
 const mockOrgIdsOfDrives = vi.fn(async (_driveIds: readonly string[]) => [] as string[]);
 vi.mock('@pagespace/lib/permissions/org-derived-content', () => ({
   orgIdsOfDrives: (driveIds: readonly string[]) => mockOrgIdsOfDrives(driveIds),

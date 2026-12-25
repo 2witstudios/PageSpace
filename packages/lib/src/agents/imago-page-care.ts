@@ -17,11 +17,11 @@ import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
 import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { isDriveLead } from '../permissions/drive-relationship';
 import { isHomeDrive } from '../services/drive-guards';
-import { BUILTIN_AGENTS, BUILTIN_AGENT_KEYS } from './builtin-agents';
+import { BUILTIN_AGENT_KEYS } from './builtin-agents';
+import { CURRENT_IMAGO_TITLES, provisionedAsImago } from './imago-page-origin';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Reader = Pick<Tx, 'select' | 'selectDistinct'>;
@@ -77,20 +77,10 @@ const isOnPages = (pageIds: readonly string[]) => or(
 /** The page a chat is on, by the same two links. To read or join on; filter with `isOnPages`. */
 const chatPageId = () => sql<string>`CASE WHEN ${conversations.type} = 'page' THEN ${conversations.contextId} ELSE ${conversations.agentPageId} END`;
 
-/**
- * A chat its owner has on a page that was provisioned as their Imago. A replaced page has no pointer any more, but the
- * page's `create` entry in the activity log stays, and only provisioning writes one as `system`.
- */
+/** A chat its owner has on a page that was provisioned as their Imago (`imago-page-origin.ts`). */
 const isOnProvisionedImagoPage = () => and(
   inArray(conversations.type, ['page', 'client']),
-  sql`EXISTS (
-    SELECT 1 FROM ${activityLogs}
-    WHERE ${activityLogs.pageId} = ${chatPageId()}
-      AND ${activityLogs.userId} = ${conversations.userId}
-      AND ${activityLogs.operation} = 'create'
-      AND ${activityLogs.changeGroupType} = 'system'
-      AND ${inArray(activityLogs.resourceTitle, BUILTIN_AGENTS.map((agent) => agent.title))}
-  )`,
+  provisionedAsImago(chatPageId(), { titles: CURRENT_IMAGO_TITLES, ownerId: conversations.userId }),
 );
 
 /** Which of `pageIds` may not be erased: a built-in Imago page, or a replaced one that still holds its owner's chats. */

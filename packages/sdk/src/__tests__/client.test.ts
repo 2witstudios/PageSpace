@@ -542,8 +542,6 @@ describe('PageSpaceClient — registry-derived namespaces', () => {
     expect(typeof client.agents.listModels).toBe('function');
     expect(typeof client.conversations.list).toBe('function');
     expect(typeof client.conversations.read).toBe('function');
-    expect(typeof client.globalConversations.list).toBe('function');
-    expect(typeof client.globalConversations.read).toBe('function');
   });
 
   it('exposes the export namespace (Phase 3 task 10 defined the operations; the facade never wired them)', async () => {

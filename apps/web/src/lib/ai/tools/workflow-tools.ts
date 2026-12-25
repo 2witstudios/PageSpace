@@ -7,9 +7,10 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket/socket-utils';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorManageDrive, canActorViewPage } from './actor-permissions';
-import { agentTriggerBaseSchema, validateAgentTrigger } from '@/lib/workflows/agent-trigger-shared';
+import { canActorManageDrive, canActorViewPage, isChatPageClosed, isMcpScoped } from './actor-permissions';
+import { AGENT_NEEDS_WHOLE_ACCOUNT, agentTriggerBaseSchema, validateAgentTrigger } from '@/lib/workflows/agent-trigger-shared';
 import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definition';
+import { onlySwitchesOff, runsAgentClosedTo } from '@/lib/workflows/workflow-agents';
 import { DEFAULT_TRIGGER_PROMPT, RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
 import { AUTOMATION_OWNER_LEFT_ERROR } from '@pagespace/lib/permissions/automation-ownership';
 import {
@@ -78,7 +79,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
         throw new Error(tzCheck.error ?? `Invalid timezone: ${tz}`);
       }
 
-      await validateAgentTrigger(db, { driveId, agentTrigger, canViewPage: (id) => canActorViewPage(ctx, id), entityLabel: 'workflow' });
+      await validateAgentTrigger(db, { driveId, agentTrigger, canViewPage: (id) => canActorViewPage(ctx, id), isAgentClosed: (id) => isChatPageClosed(ctx, id), entityLabel: 'workflow' });
 
       const nextRunAt = getNextRunDate(cronExpression, tz);
 
@@ -189,6 +190,10 @@ The cron expression must not fire more often than every 5 minutes (the polling c
       if (!workflow.cronExpression) {
         throw new Error('This workflow is managed by a task or calendar event; edit it there.');
       }
+      const edit = { name, cronExpression, timezone, isEnabled, agentTrigger };
+      if (!onlySwitchesOff(edit) && (await runsAgentClosedTo(isMcpScoped(ctx), [workflow]))) {
+        throw new Error(AGENT_NEEDS_WHOLE_ACCOUNT);
+      }
       // [D-OW-36] An owner-left workflow stays off until an Owner or Admin reassigns it (as PATCH answers 409).
       if (workflow.ownerLeftAt && isEnabled === true) {
         throw new Error(AUTOMATION_OWNER_LEFT_ERROR);
@@ -214,7 +219,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
           contextPageIds:
             agentTrigger.contextPageIds !== undefined ? agentTrigger.contextPageIds : (workflow.contextPageIds ?? []),
         };
-        await validateAgentTrigger(db, { driveId: workflow.driveId, agentTrigger: merged, canViewPage: (id) => canActorViewPage(ctx, id), kept: workflow, entityLabel: 'workflow' });
+        await validateAgentTrigger(db, { driveId: workflow.driveId, agentTrigger: merged, canViewPage: (id) => canActorViewPage(ctx, id), isAgentClosed: (id) => isChatPageClosed(ctx, id), kept: workflow, entityLabel: 'workflow' });
         updates.agentPageId = merged.agentPageId;
         updates.prompt = merged.prompt?.trim() || DEFAULT_TRIGGER_PROMPT;
         updates.instructionPageId = merged.instructionPageId ?? null;

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalViewPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalViewPage } from '@/lib/auth';
+import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { db } from '@pagespace/db/db'
 import { eq, and, ne, desc, sql } from '@pagespace/db/operators'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -84,7 +85,7 @@ export async function GET(
     }
 
     // Check MCP page scope
-    const scopeError = await checkMCPPageScope(auth, agentId);
+    const scopeError = await checkChatPageScope(auth, agentId);
     if (scopeError) {
       auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'page_agent_message', resourceId: conversationId, details: { reason: 'mcp_page_scope_denied', agentId, method: 'GET' }, riskScore: 0.5 });
       return scopeError;

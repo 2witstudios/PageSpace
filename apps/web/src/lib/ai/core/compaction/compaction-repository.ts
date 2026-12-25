@@ -1,6 +1,7 @@
 import { db } from '@pagespace/db/db';
 import { and, eq, sql } from '@pagespace/db/operators';
 import { conversationCompactions, type SelectConversationCompaction } from '@pagespace/db/schema/ai-compaction';
+import { pgErrorCode } from '@pagespace/lib/utils/pg-errors';
 
 export type CompactionStateRow = SelectConversationCompaction;
 
@@ -27,6 +28,22 @@ export interface UpsertCompactionParams {
   summarizerModel: string;
   lastCompactedAt: Date;
   expectedVersion: number | null;
+}
+
+const FOREIGN_KEY_VIOLATION = '23503';
+
+/**
+ * Run a first insert. A summary belongs to its conversation's row, so when the
+ * chat has been removed meanwhile the insert is refused: there is nothing left
+ * to summarise, and no row is stored (0). Any other error is rethrown.
+ */
+async function insertedRows(insert: PromiseLike<{ rowCount: number | null }>): Promise<number> {
+  try {
+    return (await insert).rowCount ?? 0;
+  } catch (error) {
+    if (pgErrorCode(error) === FOREIGN_KEY_VIOLATION) return 0;
+    throw error;
+  }
 }
 
 export async function getState(
@@ -65,7 +82,7 @@ export async function upsertState(params: UpsertCompactionParams): Promise<boole
     // First insert — onConflictDoNothing: the composite PK (conversationId, source)
     // ensures a concurrent insert for the same scope loses; a different scope's row
     // is a distinct key slot and is unaffected.
-    const result = await db
+    const inserted = await insertedRows(db
       .insert(conversationCompactions)
       .values({
         conversationId,
@@ -79,8 +96,8 @@ export async function upsertState(params: UpsertCompactionParams): Promise<boole
         lastCompactedAt,
         summaryVersion: 1,
       })
-      .onConflictDoNothing();
-    return (result.rowCount ?? 0) > 0;
+      .onConflictDoNothing());
+    return inserted > 0;
   }
 
   // Version-guarded CAS update, scoped to the writer's (source, pageId).
@@ -137,7 +154,8 @@ export async function invalidate(
   // if no row exists yet. A pending first-compaction insert that arrives later
   // hits this conflict and loses. A different scope's row is a distinct key slot
   // and is unaffected — scopes are independently owned.
-  await db
+  // A chat already removed takes its summaries with it, so there is nothing to claim.
+  await insertedRows(db
     .insert(conversationCompactions)
     .values({
       conversationId,
@@ -151,7 +169,7 @@ export async function invalidate(
       lastCompactedAt: null,
       summaryVersion: 1,
     })
-    .onConflictDoNothing();
+    .onConflictDoNothing());
 
   // Step 2: clear + version-bump the row, scoped to OUR (source, pageId) only.
   // Covers the pre-existing-row case (kills any pending CAS update via the

@@ -15,8 +15,8 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 // Allow streaming responses up to 5 minutes
 export const maxDuration = 300;
 
-// GET admits a key too (SDK `globalConversations.read`, CLI, MCP), but only an
-// account-level one: see refuseUnlessAccountLevel. POST stays session only.
+// GET admits a key too, but only an account-level one: see
+// refuseUnlessAccountLevel. POST stays session only.
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 
 /**

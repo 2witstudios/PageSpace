@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { MCPAuthResult, SessionAuthResult } from '@/lib/auth';
 
+// The scope check for a page's chats; its own tests cover the built-in Imago rule.
+vi.mock('@/lib/auth/chat-page-scope', async () => {
+  const { checkMCPPageScope } = await import('@/lib/auth');
+  return { checkChatPageScope: checkMCPPageScope, refuseImagoChat: vi.fn(async () => null) };
+});
 // ============================================================================
 // Account-level-only tool listing for POST /api/ai/page-agents/consult
 //

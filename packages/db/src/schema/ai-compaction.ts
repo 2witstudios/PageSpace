@@ -1,10 +1,12 @@
 import { pgTable, text, timestamp, integer, index, check, primaryKey } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
+import { conversations } from './conversations';
 
 export const conversationCompactions = pgTable(
   'conversation_compactions',
   {
-    conversationId: text('conversation_id').notNull(),
+    // A summary is its chat's content, so it goes when the chat's row does, whichever way that is deleted.
+    conversationId: text('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
     source: text('source').notNull(),
     pageId: text('page_id'),
     summary: text('summary').notNull().default(''),

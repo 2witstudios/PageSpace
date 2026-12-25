@@ -1,10 +1,10 @@
 /**
  * Pull transcripts through the PageSpace SDK: every page agent the credential
  * can reach (`agents.listMultiDrive` → `conversations.list` → `conversations.read`)
- * and, with an all-drives key, the global assistant (`globalConversations.*`).
+ * and, with an all-drives key, the global assistant (`global-chats.ts`).
  *
  * The client is structural (`MetricsClient`) so tests hand in a fake and the
- * entry script hands in a real `PageSpaceClient`. Message pages are walked
+ * entry script hands in one built on a real `PageSpaceClient`. Message pages are walked
  * newest-to-oldest with the read cursor and returned oldest-first.
  */
 import type { Transcript, TranscriptMessage } from './metrics';
@@ -27,7 +27,7 @@ export interface MetricsClient {
     }>;
     read(input: { agentId: string; conversationId: string; limit?: number; cursor?: string; direction?: 'before' | 'after' }): Promise<MessagePage>;
   };
-  globalConversations: {
+  globalChats: {
     list(input: { limit?: number; cursor?: string }): Promise<{
       conversations: Array<{ id: string; createdAt: string; lastMessageAt: string | null }>;
       pagination: { hasMore: boolean; nextCursor: string | null };
@@ -143,7 +143,7 @@ export async function collectTranscripts(client: MetricsClient, options: Collect
     const ids: string[] = [];
     let cursor: string | undefined;
     for (;;) {
-      const page = await client.globalConversations.list({ limit: 100, ...(cursor && { cursor }) });
+      const page = await client.globalChats.list({ limit: 100, ...(cursor && { cursor }) });
       for (const c of page.conversations) if (inWindow(c.lastMessageAt ?? c.createdAt, options)) ids.push(c.id);
       const oldest = page.conversations.at(-1);
       const oldestDate = oldest ? oldest.lastMessageAt ?? oldest.createdAt : undefined;
@@ -153,7 +153,7 @@ export async function collectTranscripts(client: MetricsClient, options: Collect
     const globals = await pool(ids, concurrency, async (conversationId) => {
       try {
         const messages = await readAll((c) =>
-          client.globalConversations.read({ conversationId, limit: PAGE_SIZE, ...(c && { cursor: c, direction: 'before' as const }) }),
+          client.globalChats.read({ conversationId, limit: PAGE_SIZE, ...(c && { cursor: c, direction: 'before' as const }) }),
         );
         const transcript: Transcript = {
           id: conversationId,

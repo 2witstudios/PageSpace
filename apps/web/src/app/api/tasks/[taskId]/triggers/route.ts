@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
+import { isChatPageClosedTo } from '@/lib/auth/chat-page-scope';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { db } from '@pagespace/db/db';
 import { eq, and } from '@pagespace/db/operators';
@@ -195,6 +196,7 @@ export async function PUT(request: Request, context: { params: Promise<{ taskId:
         triggerType: parsed.data.triggerType,
       },
       canViewPage: (id) => canPrincipalViewPage(auth, id),
+      isAgentClosed: (id) => isChatPageClosedTo(auth, id),
       dueDate: ctx.task.dueDate,
       timezone,
     });

@@ -31,6 +31,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray, sql } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
+import { imagoChatsClosedTo } from '../core/imago-chat-access';
 import { resolveUserAssistantIdentity } from '../core/user-assistant-identity';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
@@ -270,6 +271,15 @@ export async function resolveActingAgentId(context: ToolExecutionContext): Promi
  */
 export function isMcpScoped(context: ToolExecutionContext): boolean {
   return (context.mcpAllowedDriveIds?.length ?? 0) > 0;
+}
+
+/**
+ * Whether the chats on this page are closed to the run's credential: a built-in
+ * Imago page's chats need one for the whole account (`imago-chat-access.ts`).
+ * Tools answer it exactly as they answer a page or chat that is not there.
+ */
+export async function isChatPageClosed(context: ToolExecutionContext | undefined, pageId: string | null): Promise<boolean> {
+  return imagoChatsClosedTo(context !== undefined && isMcpScoped(context), pageId);
 }
 
 function hasMcpScope(context: ToolExecutionContext): boolean {

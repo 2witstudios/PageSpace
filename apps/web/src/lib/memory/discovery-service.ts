@@ -20,6 +20,7 @@ import { supportsTemperature } from '@/lib/ai/core/model-capabilities';
 import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core/ai-providers-config';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
+import { notOnImagoPage, onImagoPage } from '@/lib/ai/core/imago-chat-access';
 import { memberDrivesReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { reserveMemoryCall, type MemoryGateRefusal } from './memory-credit';
 import { z } from 'zod';
@@ -29,7 +30,8 @@ import { type AccessActor, HELD_DRIVES, automationActor } from '@pagespace/lib/p
  * The drives the user is a member of, owned or joined (org-aware), whose org lets the discovery model read them
  * (POL-8): discovery runs in no drive, but it reads org content, and an org that does not allow the model keeps
  * its content out. `allReadable` says no member drive was kept out, which is what lets discovery read the person's
- * global-assistant conversations: they carry no drive, so any of those orgs' content may be in them.
+ * account-wide chats (the older global ones and those with Imago): they belong to no drive, so any of those orgs'
+ * content may be in them.
  */
 async function readableMemberDrives(userId: string): Promise<{ driveIds: string[]; allReadable: boolean }> {
   return memberDrivesReadableByModel(discoveryActor(userId), { provider: BACKGROUND_HEAVY_PROVIDER, modelId: BACKGROUND_HEAVY_MODEL });
@@ -83,7 +85,7 @@ export interface DiscoveryResult {
   claims: DiscoveredClaim[];
   /**
    * SEC-2/3 (D-OW-62): the orgs whose drives fed the transcript and activity every pass read (personal drives and
-   * global conversations feed none). All three passes share one context, so every claim carries all of them.
+   * account-wide chats feed none). All three passes share one context, so every claim carries all of them.
    */
   orgIds: string[];
   /** Set when the credit gate refused a pass: that pass ran no model and was not charged. */
@@ -97,7 +99,7 @@ interface ConversationMessage {
   role: string;
   content: string;
   createdAt: Date;
-  /** The drive of the page a page-agent message was written in; null for a global conversation. */
+  /** The drive of the page a page-agent message was written in; null for an account-wide chat (global, Imago). */
   driveId: string | null;
 }
 
@@ -199,7 +201,9 @@ Examples of good rules claims:
 `;
 
 /**
- * Gather recent messages from all conversation sources for a user.
+ * Gather the person's own recent messages from all conversation sources.
+ *
+ * Only `role = 'user'` rows: a reply is saved under the person's id as well, and it is the model's text, not theirs.
  *
  * Wider window than before: 60 messages × 1500 chars each (vs 100 × 500).
  */
@@ -229,6 +233,7 @@ async function gatherRecentConversations(
       and(
         eq(conversations.type, 'global'),
         eq(conversations.userId, userId),
+        eq(messages.role, 'user'),
         eq(messages.isActive, true),
         // Skip streaming placeholder rows
         ne(messages.status, 'streaming'),
@@ -247,8 +252,9 @@ async function gatherRecentConversations(
     }))
   );
 
-  // Page agent conversations via drive membership.
-
+  // Page agent conversations via drive membership. A chat with Imago is on a page too, but Imago reads every drive
+  // the person can open, so its chats follow the global rule above: read only when every org allows the model, and
+  // counted as belonging to no drive.
   if (driveIds.length > 0) {
     const pageMessages = await db
       .select({
@@ -256,6 +262,7 @@ async function gatherRecentConversations(
         role: messages.role,
         createdAt: messages.createdAt,
         driveId: pages.driveId,
+        accountWide: onImagoPage(conversations.contextId),
       })
       .from(messages)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
@@ -263,7 +270,9 @@ async function gatherRecentConversations(
       .where(
         and(
           eq(conversations.type, 'page'),
+          allReadable ? undefined : notOnImagoPage(conversations.contextId),
           eq(messages.userId, userId),
+          eq(messages.role, 'user'),
           eq(messages.isActive, true),
           inArray(pages.driveId, driveIds),
           gte(messages.createdAt, lookbackDate)
@@ -277,7 +286,7 @@ async function gatherRecentConversations(
         role: m.role,
         content: m.content || '',
         createdAt: m.createdAt,
-        driveId: m.driveId,
+        driveId: m.accountWide ? null : m.driveId,
       }))
     );
   }
@@ -486,7 +495,7 @@ export async function runDiscoveryPasses(userId: string): Promise<DiscoveryResul
 
   const fullContext = conversationContext + activityContext;
 
-  // BYOK (ADR 0009 I6): the orgs whose content the passes may read. A global-assistant conversation carries no drive,
+  // BYOK (ADR 0009 I6): the orgs whose content the passes may read. An account-wide chat (global, Imago) carries no drive,
   // so any org the person is a member of may be in it (as readableMemberDrives already assumes for POL-8): with one
   // in the window, every member org counts, and an org member's passes stay on PageSpace's key.
   const keyContentOrgIds = windowed.some((m) => m.driveId === null)

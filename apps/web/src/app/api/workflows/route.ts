@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError, canPrincipalViewPage, checkMCPDriveScope, isPrincipalDriveOwnerOrAdmin } from '@/lib/auth';
+import { refuseImagoWorkflows } from '@/lib/auth/chat-page-scope';
 import { checkDriveAccess, getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket/socket-utils';
@@ -158,6 +159,9 @@ export async function POST(request: Request) {
     if (!access.drive) return NextResponse.json({ error: 'Drive not found' }, { status: 404 });
     return deniedResponse(actorFromAuth(auth), data.driveId, NextResponse.json({ error: 'Only drive owners and admins can manage workflows' }, { status: 403 }));
   }
+
+  const closed = await refuseImagoWorkflows(auth, [data]);
+  if (closed) return closed;
 
   // Validate agent page exists, is AI_CHAT, not trashed, and in the same
   // drive. Step-based workflows validate their effective agents (step-level

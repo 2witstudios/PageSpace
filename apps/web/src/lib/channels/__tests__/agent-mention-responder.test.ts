@@ -39,6 +39,10 @@ vi.mock('@/lib/ai/tools/actor-permissions', () => ({
   canActorEditPage: vi.fn().mockResolvedValue(true),
   canActorConsultAgent: vi.fn().mockResolvedValue(true),
 }));
+// The built-in Imago rule, tested on its own: here `imago-page` is such a page.
+vi.mock('@/lib/ai/core/imago-chat-access', () => ({
+  imagoChatsClosedTo: async (driveLimited: boolean, pageId: string) => driveLimited && pageId === 'imago-page',
+}));
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
   explainSignInRefusal: vi.fn().mockResolvedValue(null),
     canUserViewPage: vi.fn(),
@@ -237,6 +241,17 @@ describe('agent-mention-responder', () => {
     expect(askContext.creditSpend).toEqual({ spend: { kind: 'automation', driveId: 'drive-1' }, walletId: 'w-drive-1' });
     expect(mockReleaseMentionHold).toHaveBeenCalledTimes(1);
     expect(mockAskAgentExecute.mock.invocationCallOrder[0]).toBeLessThan(mockReleaseMentionHold.mock.invocationCallOrder[0]);
+  });
+
+  it('a built-in Imago page answers a mention only when the sender\'s credential is for the whole account', async () => {
+    mockPagesFindMany.mockResolvedValue([{ id: 'imago-page', title: 'Imago', enabledTools: ['send_channel_message'] }]);
+    const params = { ...baseParams, content: 'Thoughts? @[Imago](imago-page:page)' };
+
+    await triggerMentionedAgentResponses({ ...params, senderLimitedToDrives: true });
+    expect(mockAskAgentExecute).not.toHaveBeenCalled();
+
+    await triggerMentionedAgentResponses({ ...params, senderLimitedToDrives: false });
+    expect(mockAskAgentExecute).toHaveBeenCalledTimes(1);
   });
 
   it('SPEND-6 (partial) with only the sender funded and the drive wallet empty the agent reply is skipped: no model call, no message', async () => {

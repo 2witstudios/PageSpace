@@ -5,7 +5,7 @@ export {
   exists, isNull, isNotNull, inArray, notInArray, count, sum, avg, max, min, asc,
   desc, sql,
 } from 'drizzle-orm';
-export type { SQL, InferSelectModel, InferInsertModel } from 'drizzle-orm';
+export type { SQL, SQLWrapper, InferSelectModel, InferInsertModel } from 'drizzle-orm';
 
 /**
  * Null-safe equality for a nullable column: `col = value`, or `col IS NULL` when

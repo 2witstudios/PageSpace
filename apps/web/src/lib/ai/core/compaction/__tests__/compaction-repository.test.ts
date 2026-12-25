@@ -137,6 +137,32 @@ describe('upsertState — first insert (expectedVersion null)', () => {
   });
 });
 
+/** What Drizzle throws when the conversation's row is gone: the driver error on `cause`. */
+const chatGone = () =>
+  Object.assign(new Error('Failed query'), { cause: Object.assign(new Error('fk'), { code: '23503' }) });
+
+describe('a chat that is removed meanwhile', () => {
+  it('stores no summary and reports the write as lost', async () => {
+    insertChain.onConflictDoNothing.mockRejectedValueOnce(chatGone());
+
+    await expect(upsertState({ ...baseParams, expectedVersion: null })).resolves.toBe(false);
+  });
+
+  it('has nothing to invalidate', async () => {
+    insertChain.onConflictDoNothing.mockRejectedValueOnce(chatGone());
+
+    await expect(invalidate('conv-1', PAGE_SCOPE)).resolves.toBeUndefined();
+  });
+
+  it('still reports any other database error', async () => {
+    const down = Object.assign(new Error('Failed query'), { cause: { code: '08006' } });
+    insertChain.onConflictDoNothing.mockRejectedValue(down);
+
+    await expect(upsertState({ ...baseParams, expectedVersion: null })).rejects.toBe(down);
+    await expect(invalidate('conv-1', PAGE_SCOPE)).rejects.toBe(down);
+  });
+});
+
 describe('upsertState — version-guarded update (CAS)', () => {
   it('updates and returns true when the version matched a row', async () => {
     const won = await upsertState({ ...baseParams, expectedVersion: 5 });

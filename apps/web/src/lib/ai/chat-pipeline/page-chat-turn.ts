@@ -63,7 +63,8 @@ import { findStandingReply, standingReplyResponse, startChatGeneration } from '.
 import { takeOverConversationStreams } from '@/lib/ai/core/stream-takeover';
 import { startGenerationExclusive } from '@/lib/ai/core/start-generation-exclusive';
 import { resolveMessageId } from '@/lib/ai/streams/resolveMessageId';
-import { isMCPAuthResult, isServiceAuthResult, authSessionIdOf, checkMCPPageScope, getAllowedDriveIds, isDriveScopedPrincipal, canPrincipalViewPage, type AuthResult } from '@/lib/auth';
+import { isMCPAuthResult, isServiceAuthResult, authSessionIdOf, getAllowedDriveIds, isDriveScopedPrincipal, canPrincipalViewPage, type AuthResult } from '@/lib/auth';
+import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { actorFromAuth } from '../../auth/request-actor';
 
 /**
@@ -494,7 +495,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       ? resolvedLocation
       : pageContextToLocationContext(legacyPageContext);
 
-    const mcpScopeError = await checkMCPPageScope(authResult, chatId);
+    const mcpScopeError = await checkChatPageScope(authResult, chatId);
     turnTimer.mark('mcp_scope_checked');
     if (mcpScopeError) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat', resourceId: chatId, details: { reason: 'mcp_page_scope_denied', method: 'POST' }, riskScore: 0.5 });

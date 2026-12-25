@@ -52,6 +52,11 @@ vi.mock('@/lib/repositories/conversation-repository', () => ({
 }));
 
 vi.mock('@pagespace/lib/services/drive-wallet-service', () => ({ getDriveSpend: vi.fn() }));
+// The scope check for a page's chats; its own tests cover the built-in Imago rule.
+vi.mock('@/lib/auth/chat-page-scope', async () => {
+  const { checkMCPPageScope } = await import('@/lib/auth');
+  return { checkChatPageScope: checkMCPPageScope, refuseImagoChat: vi.fn(async () => null) };
+});
 // Mock auth (boundary)
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),

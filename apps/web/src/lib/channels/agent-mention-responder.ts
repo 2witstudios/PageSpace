@@ -3,6 +3,7 @@ import { and, desc, eq, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { modelContextUserLabel } from '@pagespace/lib/auth/agent/display-name'
 import { channelMessages } from '@pagespace/db/schema/chat';
+import { imagoChatsClosedTo } from '@/lib/ai/core/imago-chat-access';
 import { canActorEditPage, canActorConsultAgent } from '@/lib/ai/tools/actor-permissions'
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { channelMessageRepository } from '@pagespace/lib/services/channel-message-repository';
@@ -93,6 +94,11 @@ export interface TriggerMentionedAgentResponsesParams {
    * exactly as to that request. Never an automation.
    */
   sender: AccessActor;
+  /**
+   * Whether the sender's credential is limited to some drives. Such a credential does not reach the chats of a
+   * built-in Imago page (`imago-chat-access.ts`), so a mention of one gets no reply.
+   */
+  senderLimitedToDrives?: boolean;
   channelId: string;
   channelTitle: string;
   channelType?: string;
@@ -692,6 +698,7 @@ export async function triggerMentionedAgentResponses(
     const eligibleAgentChecks = await Promise.all(
       mentionedAgents.map(async (agent) => {
         if (!canAgentSendChannelMessages(agent.enabledTools)) return { agent, eligible: false };
+        if (await imagoChatsClosedTo(params.senderLimitedToDrives === true, agent.id)) return { agent, eligible: false };
         const conversationId = await mentionConversationIdFor(mentionActor(params), params.channelId, agent.id);
         const mentionerContext = buildMentionerContext(params, conversationId, locationContext);
         if (!(await canActorConsultAgent(mentionerContext, agent.id, params.driveId ?? null))) {

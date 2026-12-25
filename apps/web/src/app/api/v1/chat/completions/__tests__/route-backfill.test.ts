@@ -1,6 +1,11 @@
 import { describe, test, beforeEach, vi } from 'vitest';
 import { assert } from '@/test/riteway';
 
+// The scope check for a page's chats; its own tests cover the built-in Imago rule.
+vi.mock('@/lib/auth/chat-page-scope', async () => {
+  const { checkMCPPageScope } = await import('@/lib/auth');
+  return { checkChatPageScope: checkMCPPageScope, refuseImagoChat: vi.fn(async () => null) };
+});
 // --- module mocks (must be hoisted before imports) ---
 
 vi.mock('@/lib/auth', () => ({
@@ -36,6 +41,7 @@ vi.mock('@/lib/repositories/conversation-repository', () => ({
       userId: 'user-1',
       isActive: true,
       title: null,
+      type: 'page',
       contextId: null,
       createdAt: new Date(),
       updatedAt: new Date(),

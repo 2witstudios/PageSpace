@@ -1,0 +1,414 @@
+// @vitest-environment node
+/**
+ * A built-in Imago page's chats need an account-level key: the real routes and
+ * the real tools, with real keys, against a real Postgres.
+ *
+ * The key under test is limited to the drive the Imago page sits in, so the page
+ * itself is inside its scope and only the rule answers. Each door is also tried
+ * on an ordinary agent page of the same drive, which stays open to that key, and
+ * with an all-drives key, which stays open on both.
+ *
+ * Requires DATABASE_URL → a migrated Postgres. Fails loudly without one.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { randomBytes } from 'node:crypto';
+import { createId } from '@paralleldrive/cuid2';
+import { db } from '@pagespace/db/db';
+import { eq, inArray } from '@pagespace/db/operators';
+import { users } from '@pagespace/db/schema/auth';
+import { conversations, messages } from '@pagespace/db/schema/conversations';
+import { drives } from '@pagespace/db/schema/core';
+import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { factories } from '@pagespace/db/test/factories';
+import { hashToken } from '@pagespace/lib/auth/token-utils';
+import { sessionService } from '@pagespace/lib/auth/session-service';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
+import { sessionRepository } from '@/lib/repositories/session-repository';
+import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import { ensureTestDb } from '@/test/ensure-test-db';
+import type { ToolExecutionContext } from '@/lib/ai/core/types';
+import * as list from '@/app/api/ai/page-agents/[agentId]/conversations/route';
+import * as one from '@/app/api/ai/page-agents/[agentId]/conversations/[conversationId]/route';
+import * as thread from '@/app/api/ai/page-agents/[agentId]/conversations/[conversationId]/messages/route';
+import * as threadMessage from '@/app/api/ai/page-agents/[agentId]/conversations/[conversationId]/messages/[messageId]/route';
+import * as consult from '@/app/api/ai/page-agents/consult/route';
+import * as pageMessages from '@/app/api/ai/chat/messages/route';
+import * as pageMessage from '@/app/api/ai/chat/messages/[messageId]/route';
+import * as undo from '@/app/api/ai/chat/messages/[messageId]/undo/route';
+import * as completions from '@/app/api/v1/chat/completions/route';
+import * as v1List from '@/app/api/v1/conversations/route';
+import * as v1One from '@/app/api/v1/conversations/[id]/route';
+import * as activityFeed from '@/app/api/activities/route';
+// After the routes: a tool module imported first would enter the tool registry's import cycle half way.
+import { activityTools } from '@/lib/ai/tools/activity-tools';
+import { executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
+import { pageReadTools } from '@/lib/ai/tools/page-read-tools';
+import { searchTools } from '@/lib/ai/tools/search-tools';
+import { createSessionTools, type SessionToolsDeps } from '@/lib/ai/tools/session-tools';
+
+interface Chats { pageId: string; conversationId: string; messageId: string; clientThreadId: string; activityId: string; text: string }
+
+let userId: string;
+let homeId: string;
+let driveKey: string;
+let accountKey: string;
+let cookie: string;
+let imago: Chats;
+let plain: Chats;
+/** A page that was made as an Imago agent and has no `user_builtin_agents` row any more. */
+let former: Chats;
+
+async function mintKey(scope: string[]): Promise<string> {
+  const token = `mcp_${randomBytes(24).toString('hex')}`;
+  await sessionRepository.createMcpTokenWithDriveScopes({
+    userId, tokenHash: hashToken(token), tokenPrefix: token.slice(0, 12), name: 'chat-page-scope',
+    isScoped: scope.length > 0, drives: scope.map((id) => ({ id, role: null })),
+  });
+  return token;
+}
+
+async function seedChats(pageId: string, text: string): Promise<Chats> {
+  const conversationId = createId();
+  const clientThreadId = createId();
+  const messageId = createId();
+  await db.insert(conversations).values([
+    { id: conversationId, userId, type: 'page', contextId: pageId },
+    { id: clientThreadId, userId, type: 'client', contextId: homeId, agentPageId: pageId },
+  ]);
+  await db.insert(messages).values([
+    { id: messageId, conversationId, userId, role: 'user', content: text },
+    { id: createId(), conversationId: clientThreadId, userId, role: 'user', content: text },
+  ]);
+  const activityId = createId();
+  await db.insert(activityLogs).values({
+    id: activityId, timestamp: new Date(), userId, actorEmail: 'someone@example.com', operation: 'message_update',
+    resourceType: 'message', resourceId: messageId, driveId: homeId, pageId,
+    previousValues: { content: 'before' }, newValues: { content: text }, metadata: { conversationType: 'ai_chat' },
+  });
+  return { pageId, conversationId, messageId, clientThreadId, activityId, text };
+}
+
+beforeAll(async () => {
+  await ensureTestDb();
+  userId = (await factories.createUser()).id;
+  homeId = (await factories.createDrive(userId, { kind: 'HOME', name: 'Home', slug: 'home' })).id;
+  const { agents } = await provisionImagoAgents(userId);
+  const agent = await factories.createPage(homeId, { title: 'Plain', type: 'AI_CHAT' });
+  imago = await seedChats(agents.imago, 'marker-imago');
+  plain = await seedChats(agent.id, 'marker-plain');
+  const old = await factories.createPage(homeId, { title: 'Renamed since', type: 'AI_CHAT' });
+  await db.insert(activityLogs).values({
+    id: createId(), timestamp: new Date(), userId, actorEmail: 'someone@example.com', operation: 'create', resourceType: 'page',
+    resourceId: old.id, resourceTitle: 'Imago Planner', driveId: homeId, pageId: old.id, changeGroupId: createId(), changeGroupType: 'system',
+  });
+  former = await seedChats(old.id, 'marker-former');
+  driveKey = await mintKey([homeId]);
+  accountKey = await mintKey([]);
+  const session = await sessionService.createSession({ userId, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
+  cookie = `${COOKIE_CONFIG.session.name}=${session}`;
+});
+
+afterAll(async () => {
+  if (!userId) return;
+  await db.delete(activityLogs).where(eq(activityLogs.userId, userId));
+  await db.delete(drives).where(eq(drives.ownerId, userId));
+  await db.delete(users).where(inArray(users.id, [userId]));
+});
+
+const request = (path: string, headers: Record<string, string>, method = 'GET', body?: unknown) =>
+  new Request(`http://localhost${path}`, {
+    method,
+    headers: { ...headers, ...(body !== undefined && { 'content-type': 'application/json' }) },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  });
+const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
+const params = <T extends Record<string, string>>(value: T) => ({ params: Promise.resolve(value) });
+
+type Door = (chats: Chats, headers: Record<string, string>) => Promise<Response>;
+
+const READS: Record<string, Door> = {
+  'list a page agent\'s conversations': (c, h) => list.GET(request('/x', h), params({ agentId: c.pageId })),
+  'read a conversation\'s messages': (c, h) =>
+    thread.GET(request('/x', h), params({ agentId: c.pageId, conversationId: c.conversationId })),
+  'read a page\'s chat messages': (c, h) =>
+    pageMessages.GET(request(`/api/ai/chat/messages?pageId=${c.pageId}&conversationId=${c.conversationId}`, h)),
+  'preview an undo': (c, h) => undo.GET(request('/x', h), params({ messageId: c.messageId })),
+};
+const V1_READ: Door = (c, h) => v1One.GET(request('/x', h), params({ id: c.clientThreadId }));
+
+const WRITES: Record<string, Door> = {
+  'start a conversation': (c, h) => list.POST(request('/x', h, 'POST', {}), params({ agentId: c.pageId })),
+  'rename a conversation': (c, h) =>
+    one.PATCH(request('/x', h, 'PATCH', { title: 'x' }), params({ agentId: c.pageId, conversationId: c.conversationId })),
+  'delete a conversation': (c, h) =>
+    one.DELETE(request('/x', h, 'DELETE'), params({ agentId: c.pageId, conversationId: c.conversationId })),
+  'edit a message in a conversation': (c, h) =>
+    threadMessage.PATCH(request('/x', h, 'PATCH', { content: 'x' }), params({ agentId: c.pageId, conversationId: c.conversationId, messageId: c.messageId })),
+  'delete a message in a conversation': (c, h) =>
+    threadMessage.DELETE(request('/x', h, 'DELETE'), params({ agentId: c.pageId, conversationId: c.conversationId, messageId: c.messageId })),
+  'edit a chat message': (c, h) => pageMessage.PATCH(request('/x', h, 'PATCH', { content: 'x' }), params({ messageId: c.messageId })),
+  'delete a chat message': (c, h) => pageMessage.DELETE(request('/x', h, 'DELETE'), params({ messageId: c.messageId })),
+  'undo': (c, h) => undo.POST(request('/x', h, 'POST', { mode: 'messages_only' }), params({ messageId: c.messageId })),
+  'consult the agent': (c, h) => consult.POST(request('/x', h, 'POST', { agentId: c.pageId, question: 'x' })),
+  'ask for a completion': (c, h) =>
+    completions.POST(request('/x', h, 'POST', { model: `ps-agent://${c.pageId}`, messages: [{ role: 'user', content: 'x' }] })),
+  'delete a client thread': (c, h) => v1One.DELETE(request('/x', h, 'DELETE'), params({ id: c.clientThreadId })),
+};
+
+describe('routes, with a key limited to the drive the page sits in', () => {
+  it.each(Object.entries({ ...READS, 'read a client thread': V1_READ, ...WRITES }))('%s: should refuse on the Imago page', async (_name, door) => {
+    const response = await door(imago, bearer(driveKey));
+
+    expect(response.status, await response.clone().text()).toBe(403);
+    expect((await response.json()).code).toBe('token_scope_refused');
+  });
+
+  it.each(Object.entries({ ...READS, 'read a client thread': V1_READ, ...WRITES }))('%s: should refuse on a former Imago page', async (_name, door) => {
+    const response = await door(former, bearer(driveKey));
+    expect(response.status, await response.clone().text()).toBe(403);
+  });
+
+  it('should have changed nothing', async () => {
+    const [conversation] = await db.select().from(conversations).where(eq(conversations.id, imago.conversationId));
+    const [message] = await db.select().from(messages).where(eq(messages.id, imago.messageId));
+    expect(conversation).toMatchObject({ isActive: true, title: null });
+    expect(message).toMatchObject({ isActive: true, content: imago.text });
+  });
+
+  it.each(Object.entries({ ...READS, 'read a client thread': V1_READ }))('%s: should still answer on an ordinary agent page', async (_name, door) => {
+    const response = await door(plain, bearer(driveKey));
+    expect(response.status, await response.clone().text()).toBe(200);
+  });
+});
+
+describe('routes, with a credential for the whole account', () => {
+  it.each(Object.entries({ ...READS, 'read a client thread': V1_READ }))('%s: should answer an all-drives key on the Imago page', async (_name, door) => {
+    const response = await door(imago, bearer(accountKey));
+    expect(response.status, await response.clone().text()).toBe(200);
+  });
+
+  it.each(Object.entries(READS))('%s: should answer the signed-in owner on the Imago page', async (_name, door) => {
+    const response = await door(imago, { cookie });
+    expect(response.status, await response.clone().text()).toBe(200);
+  });
+});
+
+describe('a completion that names a conversation of another page', () => {
+  const ask = (conversationId: string, history: boolean, key = driveKey) =>
+    completions.POST(request('/x', bearer(key), 'POST', {
+      model: `ps-agent://${plain.pageId}`, messages: [{ role: 'user', content: 'x' }], conversation_id: conversationId, client_manages_history: history,
+    }));
+  const stored = () => db.select({ id: messages.id }).from(messages).where(eq(messages.userId, userId));
+
+  describe.each([['the server keeps the history', false], ['the client keeps the history', true]])('%s', (_name, history) => {
+    it('should refuse, and save and stamp nothing', async () => {
+      const accountWide = createId();
+      const otherAgent = await factories.createPage(homeId, { title: 'Other', type: 'AI_CHAT' });
+      const elsewhere = createId();
+      await db.insert(conversations).values([
+        { id: accountWide, userId, type: 'global' },
+        { id: elsewhere, userId, type: 'page', contextId: otherAgent.id },
+      ]);
+      const before = await stored();
+
+      for (const id of [imago.conversationId, imago.clientThreadId, former.conversationId, accountWide, elsewhere]) {
+        for (const key of [driveKey, accountKey]) {
+          const response = await ask(id, history, key);
+          expect(response.status, await response.clone().text()).toBe(404);
+        }
+      }
+
+      expect(await stored()).toHaveLength(before.length);
+      const [row] = await db.select().from(conversations).where(eq(conversations.id, accountWide));
+      expect(row.agentPageId).toBeNull();
+    });
+
+    it('should go on with the page\'s own conversation, and claim a client thread no agent has yet', async () => {
+      const unclaimed = createId();
+      await db.insert(conversations).values({ id: unclaimed, userId, type: 'client', contextId: homeId });
+
+      for (const id of [plain.conversationId, plain.clientThreadId, unclaimed]) {
+        expect((await ask(id, history)).status).not.toBe(404);
+      }
+      const [row] = await db.select().from(conversations).where(eq(conversations.id, unclaimed));
+      expect(row.agentPageId).toBe(plain.pageId);
+      await db.delete(conversations).where(eq(conversations.id, unclaimed));
+    });
+
+    it('should leave a client thread used once with Imago closed to the limited key', async () => {
+      const id = createId();
+      await db.insert(conversations).values({ id, userId, type: 'client', contextId: homeId });
+      const first = await completions.POST(request('/x', bearer(accountKey), 'POST', {
+        model: `ps-agent://${imago.pageId}`, messages: [{ role: 'user', content: 'x' }], conversation_id: id, client_manages_history: history,
+      }));
+      expect([403, 404], await first.clone().text()).not.toContain(first.status);
+
+      const listed = await v1List.GET(request('/api/v1/conversations', bearer(driveKey)));
+      expect(await listed.text()).not.toContain(id);
+      expect((await v1One.GET(request('/x', bearer(driveKey)), params({ id }))).status).toBe(403);
+      expect((await v1One.DELETE(request('/x', bearer(driveKey), 'DELETE'), params({ id }))).status).toBe(403);
+      for (const mode of [false, true]) expect((await ask(id, mode)).status).toBe(404);
+
+      const [row] = await db.select().from(conversations).where(eq(conversations.id, id));
+      expect(row).toMatchObject({ agentPageId: imago.pageId, isActive: true });
+      await db.delete(conversations).where(eq(conversations.id, id));
+    });
+
+    it('should let only the page that won go on when two agents claim a thread at once', async () => {
+      const id = createId();
+      await db.insert(conversations).values({ id, userId, type: 'client', contextId: homeId });
+      const { conversationRepository } = await import('@/lib/repositories/conversation-repository');
+      const read = conversationRepository.getConversation.bind(conversationRepository);
+      const spy = vi.spyOn(conversationRepository, 'getConversation').mockImplementationOnce(async (conversationId) => {
+        const row = await read(conversationId);
+        await conversationRepository.stampClientConversationPage(conversationId, imago.pageId);
+        return row;
+      });
+      const before = await stored();
+      try {
+        expect((await ask(id, history)).status).toBe(404);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await stored()).toHaveLength(before.length);
+      await db.delete(conversations).where(eq(conversations.id, id));
+    });
+  });
+});
+
+describe('lists that span pages', () => {
+  const threadIds = async (key: string) => {
+    const response = await v1List.GET(request('/api/v1/conversations', bearer(key)));
+    return (await response.json()).data.map((row: { id: string }) => row.id);
+  };
+  const feedIds = async (headers: Record<string, string>) => {
+    const response = await activityFeed.GET(request(`/api/activities?context=drive&driveId=${homeId}`, headers));
+    expect(response.status).toBe(200);
+    return (await response.json()).activities.map((row: { id: string }) => row.id);
+  };
+
+  it('client threads: should leave out the Imago ones for the limited key only', async () => {
+    expect(await threadIds(driveKey)).toEqual([plain.clientThreadId]);
+    expect(await threadIds(accountKey)).toEqual(expect.arrayContaining([plain.clientThreadId, imago.clientThreadId, former.clientThreadId]));
+  });
+
+  it('the activity feed: should leave out the Imago chat rows for the limited key only', async () => {
+    const limited = await feedIds(bearer(driveKey));
+    expect(limited).toContain(plain.activityId);
+    expect(limited).not.toContain(imago.activityId);
+    expect(limited).not.toContain(former.activityId);
+    for (const headers of [bearer(accountKey), { cookie }]) {
+      expect(await feedIds(headers)).toEqual(expect.arrayContaining([plain.activityId, imago.activityId]));
+    }
+  });
+});
+
+describe('tools', () => {
+  const context = (limited: boolean): ToolExecutionContext => ({
+    userId, accessActor: credentialActor(userId, null), conversationId: createId(),
+    ...(limited && { mcpAllowedDriveIds: [homeId] }),
+  } as ToolExecutionContext);
+  const run = async (tool: unknown, input: unknown, limited: boolean): Promise<Record<string, unknown>> =>
+    (tool as { execute: (input: unknown, options: unknown) => Promise<Record<string, unknown>> })
+      .execute(input, { toolCallId: '1', messages: [], experimental_context: context(limited) });
+
+  it('list_conversations and read_conversation: should close the Imago page to the limited run only', async () => {
+    const both = async (chats: Chats, limited: boolean) => [
+      (await run(pageReadTools.list_conversations, { pageId: chats.pageId, title: 'x' }, limited)).success,
+      (await run(pageReadTools.read_conversation, { pageId: chats.pageId, conversationId: chats.conversationId, title: 'x' }, limited)).success,
+    ];
+    expect(await both(imago, true)).toEqual([false, false]);
+    expect(await both(plain, true)).toEqual([true, true]);
+    expect(await both(imago, false)).toEqual([true, true]);
+  });
+
+  it('regex_search: should search the Imago chats for the unlimited run only', async () => {
+    const search = async (limited: boolean) => JSON.stringify(
+      await run(searchTools.regex_search, { driveId: homeId, pattern: 'marker-', searchIn: 'content', contentTypes: ['conversations'] }, limited));
+    const limited = await search(true);
+    expect(limited).toContain(plain.conversationId);
+    expect(limited).not.toContain(imago.conversationId);
+    expect(await search(false)).toContain(imago.conversationId);
+  });
+
+  it('get_activity: should leave out the Imago chat rows for the limited run only', async () => {
+    const activity = async (limited: boolean) => JSON.stringify(await run(activityTools.get_activity, {
+      since: '24h', excludeOwnActivity: false, includeAiChanges: true, limit: 50, maxOutputChars: 20000, includeDiffs: true, includeContentDiffs: false,
+    }, limited));
+    const limited = await activity(true);
+    expect(limited).toContain(plain.activityId);
+    expect(limited).not.toContain(imago.activityId);
+    expect(await activity(false)).toContain(imago.activityId);
+  });
+
+  it('ask_agent: should answer the limited run as if there were no such agent', async () => {
+    const ask = (agentId: string) => executeAskAgent({ agentId, agentPath: '/x', question: 'x' }, { experimental_context: context(true) });
+    const refusal = (agentId: string) => ({ success: false, error: expect.stringContaining(`"${agentId}" not found`) });
+    const unknown = createId();
+    expect(await ask(imago.pageId)).toMatchObject(refusal(imago.pageId));
+    expect(await ask(unknown)).toMatchObject(refusal(unknown));
+  });
+
+  it('session tools: should neither list, open nor start an Imago worker for the limited run', async () => {
+    const worker = (chats: Chats) => ({ sessionId: chats.conversationId, name: 'w', agent: { agentId: chats.pageId, title: 'x' } });
+    const readTranscript = vi.fn(async () => []);
+    const createWorkerSession = vi.fn(async () => ({ ok: true as const, workspaceId: 'ws' }));
+    const tools = createSessionTools({
+      findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
+      checkWorkspaceAccess: async () => ({ allowed: true }),
+      listWorkspaceWorkers: async () => ({ sandbox: 'none', workers: [imago, plain].map((c) => ({ ...worker(c), isCaller: false })), shells: [] }),
+      listOwnWorkspaces: async () => [{ workspaceId: 'far', name: 'Far', driveId: homeId, sandbox: 'none', workers: [imago, plain].map(worker) }],
+      listSharedWorkspaces: async () => [],
+      listEnvironmentShells: async () => [],
+      findWorker: async (conversationId) => ({
+        conversationId, ownerId: userId, agentPageId: conversationId === imago.conversationId ? imago.pageId : plain.pageId, name: 'w',
+        workspaceId: 'ws', isClosed: false, isShared: false, workspaceOwnerId: userId, workspaceDriveId: homeId,
+      }),
+      countOpenConversations: async () => 0,
+      canUseAgent: async () => true,
+      readTranscript,
+      createWorkerSession,
+    } as Partial<SessionToolsDeps> as SessionToolsDeps);
+
+    const listing = JSON.stringify(await run(tools.list_sessions, {}, true));
+    expect(listing).toContain(plain.conversationId);
+    expect(listing).not.toContain(imago.conversationId);
+    expect(JSON.stringify(await run(tools.list_sessions, {}, false))).toContain(imago.conversationId);
+
+    expect(await run(tools.read_session, { sessionId: imago.conversationId }, true)).toMatchObject({ success: false });
+    expect(readTranscript).not.toHaveBeenCalled();
+    expect(await run(tools.read_session, { sessionId: imago.conversationId }, false)).toMatchObject({ success: true });
+
+    expect(await run(tools.spawn_session, { name: 'w', prompt: 'x', agent: imago.pageId }, true))
+      .toMatchObject({ success: false, reason: 'agent_not_found' });
+    expect(createWorkerSession).not.toHaveBeenCalled();
+  });
+
+  it('pane tools: should neither name nor close an Imago chat for the limited run', async () => {
+    const pane = (chats: Chats, nodeId: string) => ({
+      nodeId, nodeType: 'pane' as const, parentId: 'root', position: 0, axis: null, kind: 'chat' as const, targetId: chats.conversationId, name: chats.text, fraction: null,
+    });
+    const applyLayoutCommand = vi.fn(async () => ({ ok: true as const, changed: true }));
+    const tools = createSessionTools({
+      findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
+      checkWorkspaceAccess: async () => ({ allowed: true }),
+      readPaneGrid: async () => ({ nodes: [pane(imago, 'pane-imago'), pane(plain, 'pane-plain')] }),
+      applyLayoutCommand,
+    } as Partial<SessionToolsDeps> as SessionToolsDeps);
+    const inGrid = (tool: unknown, input: unknown, limited: boolean) =>
+      (tool as { execute: (input: unknown, options: unknown) => Promise<Record<string, unknown>> }).execute(input, {
+        toolCallId: '1', messages: [],
+        experimental_context: { ...context(limited), presentationHost: { grid: { workspaceId: 'ws', nodeId: 'pane-plain' } } },
+      });
+
+    const listing = await inGrid(tools.list_panes, {}, true);
+    expect(listing).toMatchObject({ success: true, nodes: [{ nodeId: 'pane-imago', targetId: null, name: '' }, { targetId: plain.conversationId, name: plain.text }] });
+    expect(JSON.stringify(await inGrid(tools.list_panes, {}, false))).toContain(imago.conversationId);
+
+    expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, true)).toMatchObject({ success: false, reason: 'unknown_node' });
+    expect(applyLayoutCommand).not.toHaveBeenCalled();
+    expect(await inGrid(tools.close_pane, { nodeId: 'pane-plain' }, true)).toMatchObject({ success: true });
+    expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, false)).toMatchObject({ success: true });
+  });
+});

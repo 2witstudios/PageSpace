@@ -8,6 +8,7 @@ import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { createTaskTriggerWorkflow, type TaskTriggerWorkflowResult } from '@/lib/workflows/task-trigger-helpers';
 import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope } from '@/lib/auth';
+import { isChatPageClosedTo } from '@/lib/auth/chat-page-scope';
 import { canPrincipalViewPage, canPrincipalEditPage } from '@/lib/auth'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
@@ -658,6 +659,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
         taskMetadata: newTask.metadata as Record<string, unknown> | null,
         agentTrigger,
         canViewPage: (id) => canPrincipalViewPage(auth, id),
+        isAgentClosed: (id) => isChatPageClosedTo(auth, id),
         dueDate: parsedDueDate,
         timezone: resolvedTimezone,
       });

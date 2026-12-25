@@ -550,6 +550,9 @@ export const TENANT_EXPORT_EXCLUDED_TABLES: Readonly<Record<string, string>> = {
   ai_stream_frames:
     'The append-only FRAME LOG of a generation in flight — the durable form of `ai_stream_sessions.parts`, and excluded for the identical reason. Its rows exist only between a stream starting and its assistant message being committed, at which point they are deleted; a completed turn lives in `messages`, which the bundle carries. So a row present at export time is by definition a turn the SOURCE instance was midway through, and no worker in the tenant will ever finish it. Its `message_id` also references an assistant placeholder that the exporting instance wrote best-effort, so carried frames can arrive naming a message the bundle has no row for.',
 
+  conversation_compactions:
+    'DERIVED content: the running summary a long chat is shortened to for the model. The chat it is made from travels whole in `messages`, and a chat without a row here is simply read in full and summarised again when it next grows too long, so nobody misses it after a migration. The row also points at the last message it covers and names the model that wrote it, both facts about the source instance\'s last run.',
+
   /*
    * The four `agent_workspace_pane_*` / `_layout_*` tables used to be excluded
    * here, on the grounds that ARRANGEMENT was not worth the bundle weight.

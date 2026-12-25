@@ -11,6 +11,9 @@ import {
   getAllowedDriveIds,
   isPrincipalDriveMember,
 } from '@/lib/auth';
+import { isLimitedToDrives } from '@/lib/auth/account-level-read';
+import { notOnImagoPage } from '@/lib/ai/core/imago-chat-access';
+import { derivedPageId } from '@/lib/repositories/unified-message-scope';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import {
@@ -95,6 +98,7 @@ export async function GET(request: Request): Promise<Response> {
   } else if (allowedDriveIds.length > 0) {
     conditions.push(inArray(conversations.contextId, allowedDriveIds));
   }
+  if (isLimitedToDrives(authResult)) conditions.push(notOnImagoPage(derivedPageId()));
 
   const rows = await db
     .select()

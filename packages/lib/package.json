@@ -46,6 +46,7 @@
     "./agents/orb-color": "./dist/agents/orb-color.js",
     "./agents/imago-reach": "./dist/agents/imago-reach.js",
     "./agents/imago-page-care": "./dist/agents/imago-page-care.js",
+    "./agents/imago-page-origin": "./dist/agents/imago-page-origin.js",
     "./agents/imago-drive-access": "./dist/agents/imago-drive-access.js",
     "./agents/provision-imago-agents": "./dist/agents/provision-imago-agents.js",
     "./agent-workspaces/workspace-fractions": "./dist/agent-workspaces/workspace-fractions.js",
@@ -478,6 +479,7 @@
     "./types": "./dist/types.js",
     "./utils/utils": "./dist/utils/utils.js",
     "./utils/hash-utils": "./dist/utils/hash-utils.js",
+    "./utils/pg-errors": "./dist/utils/pg-errors.js",
     "./utils/enums": "./dist/utils/enums.js",
     "./utils/compact-line-diff": "./dist/utils/compact-line-diff.js",
     "./services/sandbox/secret-file": "./dist/services/sandbox/secret-file.js",
@@ -1329,6 +1331,9 @@
       ],
       "utils/hash-utils": [
         "./dist/utils/hash-utils.d.ts"
+      ],
+      "utils/pg-errors": [
+        "./dist/utils/pg-errors.d.ts"
       ],
       "utils/enums": [
         "./dist/utils/enums.d.ts"

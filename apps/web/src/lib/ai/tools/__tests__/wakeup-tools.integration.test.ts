@@ -18,7 +18,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
 import { factories } from '@pagespace/db/test/factories';
-import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { automationActor, credentialActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { wakeupTools } from '../wakeup-tools';
 import { createWakeup } from '@/lib/wakeups/wakeup-service';
 import type { ToolExecutionContext } from '../../core/types';
@@ -96,6 +96,20 @@ async function callAsModel(toolName: keyof typeof wakeupTools, input: Record<str
   if (!toolResult) throw new Error(`the model's ${toolName} call produced no tool result`);
   return toolResult.output as Record<string, unknown>;
 }
+
+describe('a run confined to some drives', () => {
+  it('should not schedule a wakeup or a watch, which would run without that confinement', async () => {
+    const confined = contextFor(ownerId, { accessActor: automationActor(ownerId, 'workflow:cron', inDrives(driveId)) });
+
+    for (const [name, input] of [
+      ['schedule_wakeup', { delaySeconds: 120, prompt: 'Look again.' }],
+      ['watch', { pageIds: [docPageId], prompt: 'Look again.' }],
+    ] as const) {
+      expect(await callAsModel(name, input, confined)).toMatchObject({ success: false, error: expect.stringContaining('scheduled or triggered run') });
+    }
+    expect(await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, conversationId))).toEqual([]);
+  });
+});
 
 describe('schedule_wakeup — a real tool call', () => {
   it('should write a pending row bound to this conversation and agent, and report the local fire time', async () => {

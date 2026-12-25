@@ -14,9 +14,12 @@
  *   - **The model's org allowlist (POL-8).** A drive whose org does not allow
  *     the dream's model contributes nothing, the conversations included
  *     (`scopeReadableByModel`, the rule `memberDrivesReadableByModel` applies
- *     for memory discovery).
+ *     for memory discovery). A chat with Imago can hold content from any drive
+ *     its owner is in, so those are read only when every one of them allows
+ *     the model, as memory discovery reads them.
  *   - **Provenance.** The orgs of every drive that contributed are returned,
- *     for `agent_dreams.orgIds` and BYOK's `keyOnlyContent` (ADR 0009 I6).
+ *     for `agent_dreams.orgIds` and BYOK's `keyOnlyContent` (ADR 0009 I6),
+ *     which for Imago chats also counts every org the owner is in.
  *
  * Conversations are read summary-first: a compacted conversation contributes
  * its `conversation_compactions.summary` and only the messages after it.
@@ -30,11 +33,12 @@ import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
+import { findPagesMadeAsImago } from '@pagespace/lib/agents/imago-page-origin';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
 import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
 import { canUserViewPage, isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
 import { orgIdsOfDrives } from '@pagespace/lib/permissions/org-derived-content';
-import { scopeReadableByModel } from '@/lib/ai/core/org-model-policy';
+import { memberDrivesReadableByModel, scopeReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { readMessageText } from '@/lib/ai/core/message-utils';
 import { chatActivityCondition, purgedPageCondition } from '@/lib/activities/activity-access';
 import { dreamReadActor } from './dream-actor';
@@ -66,6 +70,8 @@ export interface DreamInputs {
   activityCount: number;
   /** The orgs whose drives fed the inputs, sorted (D-OW-62). */
   orgIds: string[];
+  /** The orgs whose content the inputs may carry, for the choice of key: `orgIds`, and for Imago chats every org the owner is in. */
+  keyContentOrgIds: string[];
 }
 
 /** The drives the agent can reach for its owner, before the model's org allowlist. */
@@ -206,7 +212,7 @@ async function gatherActivity(agent: DreamAgent, ownerId: string, driveIds: stri
       timestamp: activityLogs.timestamp,
     })
     .from(activityLogs)
-    .where(and(scope, chatActivityCondition(ownerId, scope)))
+    .where(and(scope, chatActivityCondition(ownerId, false, scope)))
     .orderBy(desc(activityLogs.timestamp))
     .limit(MAX_ACTIVITY);
 
@@ -236,7 +242,8 @@ export async function gatherDreamInputs(input: {
   const reachable = await dreamReachableDriveIds(agent, ownerId);
   // POL-8: the agent's own drive (where its conversations live) is judged with the rest.
   const { driveIds: readable } = await scopeReadableByModel(model, { driveIds: [...new Set([agent.driveId, ...reachable])] });
-  const conversationsReadable = readable.includes(agent.driveId);
+  const memberDrives = (await findPagesMadeAsImago([agent.id])).has(agent.id) ? await memberDrivesReadableByModel(dreamReadActor(ownerId), model) : null;
+  const conversationsReadable = readable.includes(agent.driveId) && (memberDrives === null || memberDrives.allReadable);
   const activityDrives = readable.filter((driveId) => reachable.includes(driveId));
 
   const [conversation, activity] = await Promise.all([
@@ -248,12 +255,15 @@ export async function gatherDreamInputs(input: {
     ...(conversation.conversationCount > 0 ? [agent.driveId] : []),
     ...activity.driveIds,
   ];
+  const orgIds = await orgIdsOfDrives(contributing);
+  const accountWideOrgIds = memberDrives !== null && conversation.conversationCount > 0 ? await orgIdsOfDrives(memberDrives.driveIds) : [];
   return {
     conversationsText: conversation.text,
     conversationCount: conversation.conversationCount,
     messageCount: conversation.messageCount,
     activityText: activity.lines.join('\n'),
     activityCount: activity.lines.length,
-    orgIds: await orgIdsOfDrives(contributing),
+    orgIds,
+    keyContentOrgIds: [...new Set([...orgIds, ...accountWideOrgIds])].sort(),
   };
 }
