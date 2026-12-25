@@ -338,5 +338,23 @@ describe('restoring a page with the pages below it', () => {
       expect(await trashed(root, leaf)).toEqual([false, false]);
       expect(await stored(movedUp)).toMatchObject({ parentId: root, originalParentId: null });
     });
+
+    it('leaves a page that had moved up where someone has put it since', async () => {
+      if (!dbAvailable) return;
+      caller.auth = session(w.owner);
+      const home = await page('Home', null, { type: 'FOLDER' });
+      const root = await trash('Root', home, { type: 'FOLDER' });
+      const other = await page('Other', null, { type: 'FOLDER' });
+      const stillThere = await page('Still there', home, { originalParentId: root });
+      const elsewhere = await page('Elsewhere', other, { originalParentId: root });
+      const top = await page('Top', null, { originalParentId: root });
+      const otherDrive = await page('Other drive', null, { originalParentId: root }, w.own);
+
+      expect(await restore(root)).toMatchObject({ ok: true });
+      expect((await stored(stillThere)).parentId).toBe(root);
+      expect((await stored(elsewhere)).parentId).toBe(other);
+      expect((await stored(top)).parentId).toBeNull();
+      expect(await stored(otherDrive)).toMatchObject({ parentId: null, driveId: w.own });
+    });
   });
 });

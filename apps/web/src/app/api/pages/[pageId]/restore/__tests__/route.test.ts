@@ -98,6 +98,7 @@ vi.mock('@pagespace/db/operators', () => ({
   and: vi.fn(),
   eq: vi.fn(),
   inArray: vi.fn(),
+  isNull: vi.fn(),
 }));
 vi.mock('@pagespace/db/schema/core', () => ({
   pages: {

@@ -1,5 +1,5 @@
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray } from '@pagespace/db/operators';
+import { and, eq, inArray, isNull } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
 import { applyPageMutation, type PageMutationContext } from './page-mutation-service';
@@ -31,7 +31,7 @@ async function restoreTree(
   let leftInTrash = 0;
 
   const [pageRecord] = await tx
-    .select({ revision: pages.revision })
+    .select({ revision: pages.revision, driveId: pages.driveId, parentId: pages.parentId })
     .from(pages)
     .where(eq(pages.id, pageId))
     .limit(1);
@@ -64,10 +64,15 @@ async function restoreTree(
     leftInTrash += below.leftInTrash;
   }
 
+  // Pages that moved up when this one was trashed come back, unless someone has put them elsewhere since.
   const orphanedChildren = await tx
     .select({ id: pages.id, revision: pages.revision, type: pages.type })
     .from(pages)
-    .where(eq(pages.originalParentId, pageId));
+    .where(and(
+      eq(pages.originalParentId, pageId),
+      eq(pages.driveId, pageRecord.driveId),
+      pageRecord.parentId === null ? isNull(pages.parentId) : eq(pages.parentId, pageRecord.parentId),
+    ));
 
   for (const child of orphanedChildren) {
     const moveResult = await applyPageMutation({
