@@ -442,6 +442,7 @@ export async function revokePagePermission(
       canShare: pagePermissions.canShare,
       canDelete: pagePermissions.canDelete,
       grantedBy: pagePermissions.grantedBy,
+      expiresAt: pagePermissions.expiresAt,
     })
     .from(pagePermissions)
     .where(
@@ -500,6 +501,7 @@ export async function revokePagePermission(
           canShare: previousPermission.canShare,
           canDelete: previousPermission.canDelete,
           grantedBy: previousPermission.grantedBy,
+          expiresAt: previousPermission.expiresAt,
         },
       }
     );

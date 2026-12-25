@@ -288,6 +288,7 @@ export async function DELETE(
           canDelete: pagePermissions.canDelete,
           grantedBy: pagePermissions.grantedBy,
           note: pagePermissions.note,
+          expiresAt: pagePermissions.expiresAt,
         })
           .from(pagePermissions)
           .where(and(
@@ -313,6 +314,7 @@ export async function DELETE(
               canDelete: perm.canDelete,
               grantedBy: perm.grantedBy,
               note: perm.note,
+              expiresAt: perm.expiresAt,
             },
             reason: 'member_removal',
           });

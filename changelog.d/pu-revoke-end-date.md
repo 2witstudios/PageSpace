@@ -1,0 +1,1 @@
+- **Undoing a removed page permission keeps its end date.** When you undo taking someone's access to a page, or removing a member, a permission that was set to end on a day still ends on that day.
