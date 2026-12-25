@@ -53,7 +53,7 @@ export function sheetCellsMatchRegex(pattern: string, pageIds: Iterable<string>)
     SELECT 1
     FROM ${sheetRows}
     WHERE ${sheetRows.pageId} = ${pages.id}
-      AND CASE WHEN ${inIds(sheetRows.pageId, pageIds)} THEN ${sheetRowMatchesRegex(pattern)} ELSE false END
+      AND ${sheetRowOfPagesMatchesRegex(pattern, pageIds)}
   )`;
 }
 
@@ -65,6 +65,11 @@ export function sheetCellsMatchIlike(pattern: string): SQL {
     WHERE ${sheetRows.pageId} = ${pages.id}
       AND ${rowMatches(ilikePredicate(pattern))}
   )`;
+}
+
+/** A row of one of `pageIds` that matches `pattern`: a CASE, so the pattern runs on no other page's rows. */
+export function sheetRowOfPagesMatchesRegex(pattern: string, pageIds: Iterable<string>): SQL {
+  return sql`CASE WHEN ${inIds(sheetRows.pageId, pageIds)} THEN ${sheetRowMatchesRegex(pattern)} ELSE false END`;
 }
 
 /** Row-scoped form of {@link sheetCellsMatchRegex}. */

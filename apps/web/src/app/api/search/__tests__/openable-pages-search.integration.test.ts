@@ -145,7 +145,8 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe('a member who can open one page of a drive', () => {
+// The AI's searches across drives look at every drive in the database, so they get longer than the default 5 seconds.
+describe('a member who can open one page of a drive', { timeout: 20_000 }, () => {
   it.each(Object.keys(SEARCHES))('%s finds it, whatever the other pages say', async (name) => {
     if (!dbAvailable) return;
     await expectOwnAnswer(SEARCHES[name]);

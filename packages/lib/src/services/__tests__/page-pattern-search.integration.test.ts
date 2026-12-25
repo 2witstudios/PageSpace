@@ -11,6 +11,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
 import { sheetRows, sheetTabs } from '@pagespace/db/schema/sheets';
 import { credentialActor } from '../../permissions/access-actor';
+import { sheetMatchingRowsByPage } from '../../sheets/store';
 import { regexSearchPages } from '../drive-search-service';
 import { pagesMatchPattern, PatternTimeoutError, withPatternTimeout } from '../page-pattern-search';
 
@@ -55,14 +56,21 @@ afterAll(async () => {
   await db.delete(users).where(inArray(users.id, [owner, member]));
 });
 
-/** The drive's matches, read under a low limit; `plan` steers how Postgres reads the sheets. */
-const read = (condition: ReturnType<typeof pagesMatchPattern>, plan: 'index' | 'table') => db.transaction(async (tx) => {
+type Plan = 'index' | 'table';
+
+/** Runs a query under a low limit; `plan` steers how Postgres reads the sheets. */
+const underLimit = <T>(plan: Plan, run: (tx: typeof db) => Promise<T>) => db.transaction(async (tx) => {
   await tx.execute(sql`SELECT set_config('statement_timeout', '400', true)`);
   if (plan === 'table') {
     for (const setting of ['enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) {
       await tx.execute(sql`SELECT set_config(${setting}, 'off', true)`);
     }
   }
+  return run(tx as unknown as typeof db);
+});
+
+/** The drive's matches. */
+const read = (condition: ReturnType<typeof pagesMatchPattern>, plan: Plan) => underLimit(plan, async (tx) => {
   const rows = await tx.select({ id: pages.id }).from(pages).where(sql`${pages.driveId} = ${drive} AND ${condition}`);
   return rows.map(({ id }) => id).sort();
 });
@@ -77,6 +85,12 @@ describe('pagesMatchPattern', () => {
     expect(await read(pagesMatchPattern(named, SLOW, 'both'), plan)).toEqual([...open].sort());
     expect(await read(pagesMatchPattern(named, SLOW, 'content'), plan)).toEqual([...open].sort());
     expect(await read(pagesMatchPattern(named, SLOW, 'title'), plan)).toEqual([]);
+  });
+
+  it.each(['index', 'table'] as const)('quotes the matching rows of the named sheets only (%s reads)', async (plan) => {
+    const rows = await underLimit(plan, (tx) => sheetMatchingRowsByPage([...open, ...blank], { regex: SLOW }, {}, tx));
+
+    expect([...rows]).toEqual([[open[1], [{ rowIndex: 0, text: 'walrus' }]]]);
   });
 
   it('matches nothing when no page is named', async () => {
