@@ -16,7 +16,7 @@ import { organizations } from '@pagespace/db/schema/organizations';
 import { dataSubjectRequests } from '@pagespace/db/schema/data-subject-requests';
 
 const calls = vi.hoisted(() => ({
-  order: [] as string[], audited: [] as unknown[], queueDown: false as false | 'unreachable' | 'no answer', cloud: true, stripeError: null as Error | null,
+  order: [] as string[], audited: [] as unknown[], queueDown: false as false | 'unreachable' | 'no answer', cloud: true, stripeError: null as Error | null, onQueued: null as null | ((jobId: string) => Promise<void>),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -30,7 +30,9 @@ vi.mock('@/lib/erasure/enqueue', async (importOriginal) => {
       if (calls.queueDown === 'unreachable') throw new original.ErasureNotQueuedError(new Error('processor down'));
       if (calls.queueDown) throw new Error('processor down');
       calls.order.push(`queue ${requestId}`);
-      return `job-${calls.order.filter((call) => call.startsWith('queue')).length}`;
+      const jobId = `job-${calls.order.filter((call) => call.startsWith('queue')).length}`;
+      await calls.onQueued?.(jobId);
+      return jobId;
     },
   };
 });
@@ -81,6 +83,7 @@ beforeEach(async () => {
   calls.queueDown = false;
   calls.cloud = true;
   calls.stripeError = null;
+  calls.onQueued = null;
   userId = (await factories.createUser()).id;
 });
 
@@ -264,6 +267,22 @@ describe('an erasure the worker blocked', () => {
     const bodies = await Promise.all((await Promise.all([post(), post()])).map((response) => response.json()));
     expect(bodies.filter((body) => body.jobId)).toHaveLength(1);
     expect(calls.order.filter((call) => call.startsWith('queue'))).toEqual([`queue ${id}`]);
+  });
+});
+
+describe('an erasure the worker takes up before its queueing is recorded', () => {
+  it('stays blocked when the worker blocks it that soon, and can be started again', async () => {
+    const id = await failedHoursAgo(1, { status: 'blocked', blockedReason: 'shared drives' });
+    calls.onQueued = async (jobId) => {
+      expect(await dataSubjectRequestRepository.claimErasure(id, userId, jobId)).toBe(true);
+      await dataSubjectRequestRepository.updateStatus(id, 'blocked', { blockedReason: 'still shared' });
+    };
+    expect((await post({ forceDelete: false })).status).toBe(202);
+    expect(await request(id)).toMatchObject({ status: 'blocked', blockedReason: 'still shared' });
+
+    calls.onQueued = null;
+    expect(await (await post()).json()).toMatchObject({ requestId: id, jobId: 'job-2' });
+    expect(await request(id)).toMatchObject({ status: 'queued', jobId: 'job-2' });
   });
 });
 

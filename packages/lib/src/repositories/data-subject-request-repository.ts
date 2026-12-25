@@ -152,11 +152,11 @@ export const dataSubjectRequestRepository = {
 
   /**
    * Transition a freshly-lodged (or admin-reopened) request to `queued` and
-   * record the jobId — but ONLY if it is still `pending`/`blocked`. This guards
-   * against a race where the durable worker has already advanced the row to
-   * `in_progress`/`completed` by the time the enqueuer writes back; without the
-   * guard we would regress a terminal state to `queued`. Returns the number of
-   * rows updated (0 means the worker already moved on).
+   * record the jobId — but ONLY if it is still `pending`. This guards against a
+   * race where the durable worker has already advanced the row (`in_progress`,
+   * `completed`, `blocked`) by the time the enqueuer writes back; without the
+   * guard we would regress it to `queued` with no job left to run it. Returns the
+   * number of rows updated (0 means the worker already moved on).
    */
   markQueued: async (id: string, jobId: string): Promise<number> => {
     const rows = await db
@@ -165,7 +165,7 @@ export const dataSubjectRequestRepository = {
       .where(
         and(
           eq(dataSubjectRequests.id, id),
-          inArray(dataSubjectRequests.status, ['pending', 'blocked'])
+          eq(dataSubjectRequests.status, 'pending')
         )
       )
       .returning({ id: dataSubjectRequests.id });
