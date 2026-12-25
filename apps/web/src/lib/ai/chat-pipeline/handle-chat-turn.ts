@@ -127,9 +127,11 @@ import { validateBrowserSessionIdHeader } from '@/lib/ai/core/browser-session-id
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { runPageChatTurn } from './page-chat-turn';
 import { runGlobalChatTurn } from './global-chat-turn';
+import { globalUrlConversationId, ownImagoPageOf, toImagoPageBody } from './imago-page-turn';
 import { createTurnTimer, endTurnAfter, type TurnTimer } from '@/lib/ai/core/turn-timing';
 import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from './chat-body-limit';
 import { readBytesWithCap } from '@/lib/http/read-body-with-cap';
@@ -407,6 +409,33 @@ async function selectAndRunTurn({
   }
 
   if (!isPageSurface) {
+    // A chat on the person's own Imago page is a page turn, whichever URL it came by. If the lookup fails, the
+    // global strategy answers: it re-reads the row and refuses a chat that is not a global one. `locationContext` is
+    // left to it as well, since it refuses that body for every chat.
+    const conversationId = globalUrlConversationId(body, urlConversationId);
+    const imagoPageId = 'locationContext' in body ? null : await ownImagoPageOf(auth.userId, conversationId).catch((error: unknown) => {
+      loggers.api.warn('Global Assistant Chat API: could not resolve conversation for strategy selection', {
+        conversationId,
+        error: error instanceof Error ? error.message : 'unknown',
+      });
+      return null;
+    });
+    if (imagoPageId) {
+      timer.annotate({ strategy: 'page' });
+      return runPageChatTurn({
+        request,
+        auth,
+        browserSessionId,
+        body: toImagoPageBody(body, imagoPageId, conversationId),
+        intent,
+        timer,
+        callerKeySource,
+        messageSource,
+        // The sender follows its replies on this channel.
+        answerChannelId: globalChannelId(auth.userId),
+      });
+    }
+
     timer.annotate({ strategy: 'global' });
     return runGlobalChatTurn({
       request,

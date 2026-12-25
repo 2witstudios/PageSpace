@@ -114,6 +114,7 @@ import {
   ConversationHistoryDeletedError,
 } from '@/lib/repositories/resolve-or-create-conversation';
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
+import { globalUrlConversationId } from './imago-page-turn';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
@@ -310,10 +311,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // real global conversation, so the empty-string fallback is unreachable
     // from that direction. Kept rather than asserted because the fallback's
     // job on the global URL is unchanged.
-    const conversationId: string =
-      typeof requestBody.conversationId === 'string' && requestBody.conversationId.length > 0
-        ? requestBody.conversationId
-        : urlConversationId ?? '';
+    const conversationId = globalUrlConversationId(requestBody, urlConversationId);
 
     loggers.api.debug('Global Assistant Chat API: Request body received', {
       turnKind: intent.kind,

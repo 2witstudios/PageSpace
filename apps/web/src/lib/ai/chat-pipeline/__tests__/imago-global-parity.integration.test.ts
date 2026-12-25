@@ -82,7 +82,7 @@ vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
   };
 });
 
-import { conversations } from '@pagespace/db/schema/conversations';
+import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { db } from '@pagespace/db/db';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
@@ -366,6 +366,35 @@ describe('IMG-10.10 — Imago is handed exactly the global assistant\'s tools', 
       expect(turn.toolNames).not.toContain('create_environment');
     }
     expect('execute' in environmentChangeTools.create_environment).toBe(false);
+  });
+
+  it('runs a chat on the own Imago page as a page turn when it arrives by the global URL, and no other page\'s chat', async () => {
+    const chatOn = async (contextId: string) => {
+      const [row] = await db.insert(conversations).values({ type: 'page', contextId, userId: world.userId, isActive: true }).returning();
+      return row.id;
+    };
+    const ref = acmeInView();
+    const byPage = await pageTurn(world.imagoPageId, { webSearchEnabled: true }, ref, await chatOn(world.imagoPageId));
+    const conversationId = await chatOn(world.imagoPageId);
+    const byGlobal = await globalTurn({ webSearchEnabled: true }, ref, conversationId);
+
+    expect(byGlobal.toolNames).toEqual(byPage.toolNames);
+    expect(byGlobal.system).toBe(byPage.system);
+    expect(locationBlock(byGlobal.lastUser)).toBe(locationBlock(byPage.lastUser));
+    const saved = await db.select({ role: messages.role }).from(messages).where(eq(messages.conversationId, conversationId));
+    expect(saved.map((row) => row.role).sort()).toEqual(['assistant', 'user']);
+    const [chat] = await db.select().from(conversations).where(eq(conversations.id, conversationId));
+    expect(chat).toMatchObject({ type: 'page', contextId: world.imagoPageId });
+
+    const elsewhere = await chatOn(world.ordinaryAgentPageId);
+    const refused = await postGlobalMessage(
+      new Request(`http://localhost/api/ai/global/${elsewhere}/messages`, {
+        method: 'POST', headers: headers(), body: JSON.stringify({ messages: message(), conversationId: elsewhere }),
+      }),
+      { params: Promise.resolve({ id: elsewhere }) },
+    );
+    expect(refused.status).toBe(404);
+    expect(await db.select().from(messages).where(eq(messages.conversationId, elsewhere))).toEqual([]);
   });
 
   it('negative control: given an ordinary agent with a narrow allowlist, should NOT match the global assistant — the comparison can fail', async () => {
