@@ -5,7 +5,7 @@
  * forward DB mutation. Mirrors rollback-plans.ts: effects (cascade reads,
  * writes) live in the executor; `now` is injected for determinism.
  */
-import { restoreFields } from './page-mutation-plan';
+import { recordedDate, restoreFields, restoreGrantFields } from './page-mutation-plan';
 import type { ActivityLogForRollback } from './types';
 import type { ActivityOperation } from '@pagespace/lib/monitoring/activity-logger';
 import type {
@@ -101,7 +101,7 @@ export function planPermissionRedo(
           canShare: (targetValues.canShare as boolean) ?? false,
           canDelete: (targetValues.canDelete as boolean) ?? false,
           note: (targetValues.note as string) ?? null,
-          expiresAt: (targetValues.expiresAt as Date | null) ?? null,
+          expiresAt: recordedDate(targetValues.expiresAt),
           grantedBy: (targetValues.grantedBy as string) ?? null,
         },
       };
@@ -111,7 +111,7 @@ export function planPermissionRedo(
       if (!targetValues) {
         throw new Error('No permission values to apply');
       }
-      const set = restoreFields(['canView', 'canEdit', 'canShare', 'canDelete', 'note', 'expiresAt', 'grantedBy'], targetValues);
+      const set = restoreGrantFields(['canView', 'canEdit', 'canShare', 'canDelete', 'note', 'expiresAt', 'grantedBy'], targetValues);
       if (Object.keys(set).length === 0) {
         throw new Error('No permission values to apply');
       }

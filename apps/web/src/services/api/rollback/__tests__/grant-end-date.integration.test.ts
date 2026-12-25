@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * Removing a grant records the day it was to end, and undoing the removal puts that day back — REAL Postgres, for a
- * grant taken from one page and for those a removed member had.
+ * The day a page grant is to end survives undo and redo — REAL Postgres. Removing a grant records it, whether taken from
+ * one page or with a removed member, and each way back writes it, from the JSON the log keeps.
  *
  * Requires DATABASE_URL → a running Postgres with migrations applied. FAILS LOUDLY when no DB is reachable.
  */
@@ -37,9 +37,12 @@ import { DELETE as removeMember } from '@/app/api/drives/[driveId]/members/[user
 import { EnforcedAuthContext } from '@pagespace/lib/permissions/enforced-context';
 import { revokePagePermission } from '@pagespace/lib/permissions/permission-mutations';
 import type { ActivityLogForRollback } from '../../rollback-service';
-import { planPermissionRollback } from '../rollback-plans';
+import { defaultRollbackDeps } from '../deps';
+import { redoPermissionChange } from '../redo-executors';
+import { rollbackPermissionChange } from '../rollback-executors';
 
 const END = new Date('2031-05-06T07:08:09.000Z');
+const OTHER_DAY = new Date('2030-01-01T00:00:00.000Z');
 const created = { userIds: [] as string[], driveIds: [] as string[] };
 let dbAvailable = false;
 let w: { owner: string; other: string; drive: string; page: string };
@@ -55,22 +58,24 @@ const removeFromDrive = async () => {
   const request = new Request(`http://localhost/api/drives/${w.drive}/members/${w.other}`, { method: 'DELETE' });
   expect((await removeMember(request, { params: Promise.resolve({ driveId: w.drive, userId: w.other }) })).status).toBe(200);
 };
-/** What undoing the logged removal writes back, its values read from JSON as the log keeps them. */
-const undone = async () => {
+const entry = (operation: string, previousValues: object | null) =>
+  ({ operation, pageId: w.page, driveId: w.drive, metadata: { targetUserId: w.other }, previousValues, newValues: null }) as unknown as ActivityLogForRollback;
+/** Values as the log keeps them. */
+const asLogged = (values: object) => JSON.parse(JSON.stringify(values)) as Record<string, unknown>;
+/** Undo the one removal that was logged. */
+const undoRemoval = async () => {
   await vi.waitFor(() => expect(logged).toHaveBeenCalledTimes(1));
-  const [, operation, data, options] = logged.mock.calls[0] as [string, string, { pageId: string; targetUserId: string }, { previousValues: object }];
-  return planPermissionRollback({
-    operation, pageId: data.pageId, metadata: { targetUserId: data.targetUserId },
-    previousValues: JSON.parse(JSON.stringify(options.previousValues)),
-  } as unknown as ActivityLogForRollback);
+  const [, operation, , options] = logged.mock.calls[0] as [string, string, object, { previousValues: object }];
+  await rollbackPermissionChange(defaultRollbackDeps(), entry(operation, asLogged(options.previousValues)));
 };
+const grants = () => db.select().from(pagePermissions).where(eq(pagePermissions.pageId, w.page));
 
 beforeAll(async () => {
   try {
     await db.select({ id: pages.id }).from(pages).limit(1);
     dbAvailable = true;
   } catch (error) {
-    requireDb('revoked-grant-end-date.integration.test.ts', error);
+    requireDb('grant-end-date.integration.test.ts', error);
   }
 });
 
@@ -94,23 +99,45 @@ afterAll(async () => {
   if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds));
 });
 
-describe('undoing the removal of a grant', () => {
+const ENDS: Array<[string, Date | null]> = [['with an end date', END], ['without one', null]];
+
+describe.each(ENDS)('a grant %s', (_name, expiresAt) => {
+  const recorded = () => asLogged({ canView: true, canEdit: true, canShare: false, canDelete: false, note: null, grantedBy: w.owner, expiresAt });
+
   it.each([
     ['taken from a page', revoke],
     ['of a member who was removed', removeFromDrive],
-  ])('puts back its end date, or none if it had none: %s', async (_name, remove) => {
+  ])('is back as it was when its removal is undone: %s', async (_how, remove) => {
     if (!dbAvailable) return;
-    for (const expiresAt of [END, null]) {
-      logged.mockClear();
-      await factories.createPagePermission(w.page, w.other, { canView: true, canEdit: true, expiresAt });
-      await remove();
-      expect(await db.$count(pagePermissions, eq(pagePermissions.pageId, w.page))).toBe(0);
+    await factories.createPagePermission(w.page, w.other, { canView: true, canEdit: true, expiresAt });
+    await remove();
+    expect(await grants()).toEqual([]);
 
-      const plan = await undone();
+    await undoRemoval();
 
-      expect(plan).toMatchObject({ op: 'insert', values: { pageId: w.page, userId: w.other, canView: true, canEdit: true } });
-      expect('values' in plan ? plan.values.expiresAt ?? null : 'no values').toEqual(expiresAt);
-      if (remove === removeFromDrive) await factories.createDriveMember(w.drive, w.other, { role: 'MEMBER', acceptedAt: new Date() });
-    }
+    expect(await grants()).toMatchObject([{ userId: w.other, canView: true, canEdit: true, expiresAt }]);
+  });
+
+  it('is back as it was when giving it is redone', async () => {
+    if (!dbAvailable) return;
+    await redoPermissionChange(defaultRollbackDeps(), entry('rollback', null), recorded(), 'permission_grant');
+    expect(await grants()).toMatchObject([{ userId: w.other, canView: true, canEdit: true, expiresAt }]);
+  });
+
+  it.each([
+    ['undone', () => rollbackPermissionChange(defaultRollbackDeps(), entry('permission_update', recorded()))],
+    ['redone', () => redoPermissionChange(defaultRollbackDeps(), entry('rollback', null), recorded(), 'permission_update')],
+  ])('has its date again when a change to it is %s', async (_how, apply) => {
+    if (!dbAvailable) return;
+    await factories.createPagePermission(w.page, w.other, { canView: true, expiresAt: OTHER_DAY });
+    await apply();
+    expect(await grants()).toMatchObject([{ userId: w.other, canView: true, canEdit: true, expiresAt }]);
+  });
+
+  it('keeps the date it has when the change that is undone recorded none', async () => {
+    if (!dbAvailable) return;
+    await factories.createPagePermission(w.page, w.other, { canView: true, canEdit: false, expiresAt });
+    await rollbackPermissionChange(defaultRollbackDeps(), entry('permission_update', { canEdit: true }));
+    expect(await grants()).toMatchObject([{ canEdit: true, expiresAt }]);
   });
 });
