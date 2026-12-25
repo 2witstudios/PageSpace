@@ -13,6 +13,8 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
+import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
@@ -63,6 +65,8 @@ afterAll(async () => {
   // Log rows point at people, drives and pages at once, so they go first
   await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
   await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, db.select({ id: organizations.id }).from(organizations).where(inArray(organizations.ownerId, seeded))));
+  await db.delete(organizations).where(inArray(organizations.ownerId, seeded));
   await db.delete(users).where(inArray(users.id, seeded));
 });
 beforeEach(async () => {
@@ -607,5 +611,104 @@ describe('access that has ended', () => {
     });
     expect(await running).toEqual(await run(editor, createId(), 'page'));
     expect(await titleNow()).toBe('marker-title');
+  });
+});
+
+describe('undo and redo keep the rules of the direct routes', () => {
+  /** Refused with the rule's own message, forced or not, in the preview and in the run, and without any value. */
+  async function expectBlocked(who: Person, id: string, context: Context, reason: string) {
+    for (const force of [false, true]) {
+      expect((await dryRun(who, id, context, force)).body).toEqual({ preview: { ...NOT_FOUND_PREVIEW, reason } });
+      const { status, body } = await run(who, id, context, force);
+      expect(status).toBe(400);
+      expect(body).toEqual({ ...NOT_FOUND_RUN, error: reason, result: { ...NOT_FOUND_RUN.result, message: reason } });
+    }
+  }
+  const memberRow = async (userId: string) => (await db.select().from(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, userId))))[0];
+  const memberChange = (target: Person): Row => ({ resourceType: 'member', resourceId: target.id, pageId: null, updatedFields: ['role'], metadata: { targetUserId: target.id } });
+
+  it.each(undoAndRedo('member_role_change', 'member_role_change', {}))("%s should leave the drive owner's membership alone", async (_kind, row) => {
+    await factories.createDriveMember(driveId, owner.id, { role: 'ADMIN', acceptedAt: new Date() });
+    const demote = await change({ ...memberChange(owner), ...row, previousValues: { role: 'MEMBER' }, newValues: { role: 'ADMIN' } });
+    const remove = await change({ ...memberChange(owner), operation: 'member_add', previousValues: null, newValues: { role: 'ADMIN' } });
+    for (const id of [demote, remove]) await expectBlocked(admin, id, 'drive', "The drive owner's membership cannot be changed.");
+    expect((await memberRow(owner.id)).role).toBe('ADMIN');
+  });
+
+  it.each(undoAndRedo('member_role_change', 'member_role_change', {}))('%s should not give the owner role back', async (_kind, row) => {
+    const id = await change({ ...memberChange(member), ...row, previousValues: { role: 'OWNER' }, newValues: { role: 'MEMBER' } });
+    await expectBlocked(owner, id, 'drive', 'The owner role cannot be given back by undoing a change. Transfer the drive instead.');
+    expect((await memberRow(member.id)).role).toBe('MEMBER');
+  });
+
+  it.each(undoAndRedo('permission_update', 'permission_update', { resourceType: 'permission', updatedFields: ['canDelete'], previousValues: { canDelete: true }, newValues: { canDelete: false } }))(
+    "%s should not change the person's own permissions",
+    async (_kind, row) => {
+      await db.update(pagePermissions).set({ canShare: true }).where(eq(pagePermissions.userId, editor.id));
+      const mine = await change({ ...row, metadata: { targetUserId: editor.id } });
+      const theirs = await change({ ...row, metadata: { targetUserId: viewer.id } });
+      await expectBlocked(editor, mine, 'page', 'Cannot modify your own permissions');
+      await expectApplied(editor, theirs, 'page');
+      const granted = await db.select({ userId: pagePermissions.userId }).from(pagePermissions).where(and(eq(pagePermissions.pageId, pageId), eq(pagePermissions.canDelete, true)));
+      expect(granted).toEqual([{ userId: viewer.id }]);
+    },
+  );
+
+  it('should keep a memory page where it is', async () => {
+    const folder = await factories.createPage(driveId, { type: 'FOLDER' });
+    await db.insert(userPersonalization).values({ userId: owner.id, rulesPageId: pageId });
+    const trash = await change({ operation: 'create', previousValues: null, newValues: null, updatedFields: null });
+    await expectBlocked(owner, trash, 'page', (await import('@pagespace/lib/memory/memory-pages')).MEMORY_PAGE_DELETE_ERROR);
+    for (const [, row] of undoAndRedo('move', 'move', { updatedFields: ['parentId'], previousValues: { parentId: folder.id }, newValues: { parentId: null } })) {
+      await expectBlocked(owner, await change(row), 'page', (await import('@pagespace/lib/memory/memory-pages')).MEMORY_PAGE_MOVE_ERROR);
+    }
+    expect(await pageNow(pageId)).toMatchObject({ isTrashed: false, parentId: null });
+    await expectApplied(owner, await change(), 'page');
+  });
+
+  it('should keep the rules of a Home drive', async () => {
+    await db.update(drives).set({ kind: 'HOME', name: 'Home', drivePrompt: 'after' }).where(eq(drives.id, driveId));
+    const drive: Row = { resourceType: 'drive', resourceId: driveId, pageId: null };
+    for (const [, row] of undoAndRedo('update', 'update', { ...drive, updatedFields: ['name'], previousValues: { name: 'Before' }, newValues: { name: 'Home' } })) {
+      await expectBlocked(owner, await change(row), 'drive', 'Your Home drive cannot be renamed.');
+    }
+    await expectBlocked(owner, await change({ ...drive, operation: 'create', previousValues: null, newValues: null, updatedFields: null }), 'drive', 'Your Home drive cannot be moved to trash or deleted.');
+    const share = await change({ operation: 'permission_revoke', resourceType: 'permission', updatedFields: null, previousValues: { canView: true }, metadata: { targetUserId: outsider.id } });
+    const invite = await change({ ...memberChange(outsider), operation: 'member_remove', previousValues: { role: 'MEMBER' }, newValues: null });
+    for (const id of [share, invite]) await expectBlocked(owner, id, 'drive', 'Your Home drive is private and cannot be shared.');
+    expect(await driveNow()).toMatchObject({ name: 'Home', isTrashed: false });
+    await expectApplied(owner, await change({ ...drive, updatedFields: ['drivePrompt'], previousValues: { drivePrompt: 'before' }, newValues: { drivePrompt: 'after' } }), 'drive');
+    expect((await driveNow()).drivePrompt).toBe('before');
+  });
+
+  it("should keep to the AI models the drive's organization allows", async () => {
+    const orgId = createId();
+    await db.insert(organizations).values({ id: orgId, name: 'Marker org', slug: `mo-${createId()}`, ownerId: owner.id, policies: { modelAllowlist: ['model-allowed'] } });
+    await db.insert(orgMembers).values({ orgId, userId: owner.id, role: 'OWNER' });
+    await factories.createOrgSubscription(orgId, { status: 'active' });
+    const orgDrive = await factories.createDrive(owner.id, { orgId, orgVisibility: 'RESTRICTED' });
+    const agent = await factories.createPage(orgDrive.id, { type: 'AI_CHAT', aiProvider: 'vendor', aiModel: 'model-now', systemPrompt: 'after' });
+    const config: Row = { driveId: orgDrive.id, pageId: agent.id, resourceId: agent.id, resourceType: 'agent', newValues: null };
+    for (const [, row] of undoAndRedo('agent_config_update', 'agent_config_update', { ...config, updatedFields: ['aiModel'], previousValues: { aiModel: 'model-refused' } })) {
+      await expectBlocked(owner, await change(row), 'page', "This organization doesn't allow that AI model. Choose one of the models it allows.");
+    }
+    // A model the undo leaves as it is does not stand in its way
+    await expectApplied(owner, await change({ ...config, operation: 'agent_config_update', updatedFields: ['systemPrompt'], previousValues: { systemPrompt: 'before', aiModel: 'model-now' } }), 'page');
+    await expectApplied(owner, await change({ ...config, operation: 'agent_config_update', updatedFields: ['aiModel'], previousValues: { aiModel: 'model-allowed' } }), 'page');
+    expect(await pageNow(agent.id)).toMatchObject({ aiModel: 'model-allowed', systemPrompt: 'before' });
+  });
+
+  it('should not carry a page to another drive', async () => {
+    const before = await factories.createDrive(owner.id);
+    const folder = await factories.createPage(before.id, { type: 'FOLDER' });
+    for (const [, row] of undoAndRedo('move', 'move', { updatedFields: ['driveId', 'parentId'], previousValues: { driveId: before.id, parentId: null }, newValues: { driveId, parentId: null } })) {
+      const id = await change(row);
+      for (const who of [editor, owner]) await expectBlocked(who, id, 'page', 'A move to another drive cannot be undone. Move the page back instead.');
+    }
+    const intoFolder = await change({ operation: 'move', updatedFields: ['parentId'], previousValues: { parentId: folder.id }, newValues: { parentId: null } });
+    await expectBlocked(owner, intoFolder, 'page', 'The folder this page was in is no longer in this drive. Move the page instead.');
+    const here = await factories.createPage(driveId, { type: 'FOLDER' });
+    await expectApplied(owner, await change({ operation: 'move', updatedFields: ['parentId'], previousValues: { parentId: here.id }, newValues: { parentId: null } }), 'page');
+    expect(await pageNow(pageId)).toMatchObject({ driveId, parentId: here.id });
   });
 });

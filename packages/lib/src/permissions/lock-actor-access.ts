@@ -5,7 +5,7 @@ import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
 
 /**
  * Hold a person's own access rows until `tx` ends, so that access taken away meanwhile either is seen by the check that
- * follows or waits for the write. A drive change also holds the drive, whose owner decides. This decides nothing itself:
+ * follows or waits for the write. A drive or member change also holds the drive, whose owner decides. This decides nothing itself:
  * ask the permission check right after.
  */
 export async function lockActorAccess(
@@ -15,7 +15,7 @@ export async function lockActorAccess(
 ): Promise<void> {
   const { pageId } = change;
   let { driveId } = change;
-  if (change.resourceType === 'drive' && driveId) {
+  if ((change.resourceType === 'drive' || change.resourceType === 'member') && driveId) {
     await tx.select({ id: drives.id }).from(drives).where(eq(drives.id, driveId)).for('no key update');
   }
   if (pageId) {

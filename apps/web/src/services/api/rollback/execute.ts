@@ -22,6 +22,7 @@ import { isRollingBackRollback } from './target-values';
 import { ACTIVITY_NOT_FOUND } from './activity-not-found';
 import { getPermittedActivity } from './permitted-activity';
 import { checkRollbackAccess } from './rollback-access';
+import { findBlockedWrite } from './direct-rules';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import { previewFromActivity, previewActivityAction } from './preview';
 import {
@@ -126,7 +127,7 @@ export async function executeRollback(
   }
 
   const resolvedContentSnapshot = await resolveActivityContentSnapshot(deps, activity);
-  const preview = await previewFromActivity(deps, action, activity, resolvedContentSnapshot, { force, undoGroupActivityIds });
+  const preview = await previewFromActivity(deps, action, activity, resolvedContentSnapshot, userId, { force, undoGroupActivityIds });
 
   if (!preview.canExecute) {
     deps.logger.debug('[Rollback:Execute] Aborting - preview check failed', {
@@ -149,11 +150,13 @@ export async function executeRollback(
   /** Run a write in the caller's transaction, or in one of its own when there is none. */
   const inTransaction = <T>(run: (d: RollbackDeps) => Promise<T>): Promise<T> =>
     tx ? run(txDeps) : deps.db.transaction((t) => run(withTx(deps, t as unknown as typeof db)));
-  /** The access check once more, inside the transaction that writes and right before it does. */
+  /** The access check and the direct routes' rules once more, inside the transaction that writes and right before it does. */
   const checked = <T>(run: (d: RollbackDeps) => Promise<T>) => async (d: RollbackDeps): Promise<T> => {
     await d.lockActorAccess(d.db, userId, activity);
     const { canRollback } = await checkRollbackAccess(actor, activity, context, { audit: true }, d.canUserRollback);
     if (!canRollback) throw new AccessEndedError();
+    const blocked = await findBlockedWrite(d, userId, activity);
+    if (blocked) throw new Error(blocked);
     return run(d);
   };
   /**

@@ -104,6 +104,8 @@ vi.mock('@pagespace/lib/permissions/rollback-permissions', () => ({
 }));
 
 // Taking the person's access rows FOR UPDATE is proven against real Postgres in rollback-access.integration.test.ts.
+// The direct routes' rules are proven there too; nothing blocks these writes.
+vi.mock('../rollback/direct-rules', () => ({ findBlockedWrite: vi.fn(async () => null) }));
 vi.mock('@pagespace/lib/permissions/lock-actor-access', () => ({ lockActorAccess: vi.fn(async () => undefined) }));
 
 // Mock activity logger

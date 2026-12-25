@@ -1,0 +1,1 @@
+- **Undo follows the same rules as the change itself.** Undoing or redoing a change now keeps the rules you meet when making it directly: the drive owner's membership, your own page permissions, memory pages, your Home drive and your organization's allowed AI models. A move to another drive can no longer be undone; move the page back instead.
