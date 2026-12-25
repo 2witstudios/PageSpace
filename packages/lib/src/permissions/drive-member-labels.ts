@@ -66,7 +66,7 @@ export interface DrivePageLinkGuest {
   pages: { pageId: string; title: string; role: 'view' | 'edit'; expiresAt: Date | null }[];
 }
 
-/** The accepted GUEST rows of the drive (D-OW-24) that hold a page now, by name: a grant that has ended is not listed. */
+/** The accepted GUEST rows of the drive (D-OW-24) that may view a page now, by name: a grant that has ended, or allows no view, is not listed. */
 export async function listDrivePageLinkGuests(driveId: string): Promise<DrivePageLinkGuest[]> {
   const rows = await db
     .select({
@@ -87,7 +87,7 @@ export async function listDrivePageLinkGuests(driveId: string): Promise<DrivePag
     .select({ userId: pagePermissions.userId, pageId: pages.id, title: pages.title, canEdit: pagePermissions.canEdit, expiresAt: pagePermissions.expiresAt })
     .from(pagePermissions)
     .innerJoin(pages, eq(pages.id, pagePermissions.pageId))
-    .where(and(eq(pages.driveId, driveId), inArray(pagePermissions.userId, rows.map((r) => r.userId)), grantRuns()));
+    .where(and(eq(pages.driveId, driveId), inArray(pagePermissions.userId, rows.map((r) => r.userId)), eq(pagePermissions.canView, true), grantRuns()));
   const pagesOf = (userId: string) => grants
     .filter((g) => g.userId === userId)
     .map((g) => ({ pageId: g.pageId, title: g.title, role: g.canEdit ? ('edit' as const) : ('view' as const), expiresAt: g.expiresAt }))

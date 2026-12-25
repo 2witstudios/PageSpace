@@ -107,8 +107,14 @@ export async function POST(request: Request, context: Context) {
     if (!decided.ok) return NextResponse.json({ error: 'Request not found', code: 'not_found' }, { status: 404 });
     if (parsed.data.decision === 'decline') return NextResponse.json({ decided: 'declined' });
 
-    const response = await approve(request, orgId, gate.userId, decided.claim);
-    return response;
+    try {
+      return await approve(request, orgId, gate.userId, decided.claim);
+    } catch (error) {
+      // The request left the queue when it was claimed. It goes back as it was; if the person was let in before the
+      // failure, approving it again gives the same access.
+      await requeue(decided.claim).catch((failure: unknown) => loggers.api.error('Guest approval failed; its request could not be put back', failure as Error));
+      throw error;
+    }
   } catch (error) {
     loggers.api.error('Error deciding a guest approval:', error as Error);
     return NextResponse.json({ error: 'Failed to decide the request', code: 'internal_error' }, { status: 500 });

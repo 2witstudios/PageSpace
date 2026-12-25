@@ -45,7 +45,8 @@ async function writeInvitedGrants(tx: Tx, input: InvitedGrants): Promise<{ permi
       .values({ pageId, userId, canView, canEdit, canShare, canDelete: false, grantedBy })
       .onConflictDoUpdate({
         target: [pagePermissions.pageId, pagePermissions.userId],
-        set: { canView, canEdit, canShare, grantedBy, grantedAt: new Date() },
+        // Without the view, nothing is left of the grant, deleting included.
+        set: { canView, canEdit, canShare, ...(canView ? {} : { canDelete: false }), grantedBy, grantedAt: new Date() },
       });
     permissionsGranted += 1;
   }

@@ -125,6 +125,22 @@ describe('drive Members labels and page-link guests (real Postgres)', () => {
     }
   });
 
+  it('a page-link guest lists only pages they may view, and nobody who holds none', async () => {
+    if (!ok) return;
+    const denied = await factories.createPage(ids.driveId, { title: 'Denied' });
+    const piaId = ids.users[3];
+    await db.insert(pagePermissions).values({ pageId: denied.id, userId: piaId, canView: false, canEdit: false, canShare: false });
+    try {
+      const [pia] = await listDrivePageLinkGuests(ids.driveId);
+      expect([pia.pageGrantCount, pia.pages.map(({ title }) => title)]).toEqual([1, ['Roadmap']]);
+      await db.update(pagePermissions).set({ canView: false }).where(eq(pagePermissions.userId, piaId));
+      expect(await listDrivePageLinkGuests(ids.driveId)).toEqual([]);
+    } finally {
+      await db.delete(pages).where(eq(pages.id, denied.id));
+      await db.update(pagePermissions).set({ canView: true }).where(eq(pagePermissions.userId, piaId));
+    }
+  });
+
   it('a member is counted with the page grants that run, not with one that has ended', async () => {
     if (!ok) return;
     const [marcusId, brief, plan] = [ids.users[1], await factories.createPage(ids.driveId), await factories.createPage(ids.driveId)];

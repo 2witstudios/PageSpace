@@ -201,7 +201,7 @@ export async function listOrgGuests(orgId: string): Promise<OrgGuest[]> {
         acceptedAt: driveMembers.acceptedAt,
         source: driveMembers.source,
         role: driveMembers.role,
-        pageCount: sql<number>`(SELECT count(*)::int FROM ${pagePermissions} pp JOIN ${pages} p ON pp."pageId" = p.id WHERE p."driveId" = ${driveMembers.driveId} AND pp."userId" = ${driveMembers.userId} AND (pp."expiresAt" IS NULL OR pp."expiresAt" > now()))`,
+        pageCount: sql<number>`(SELECT count(*)::int FROM ${pagePermissions} pp JOIN ${pages} p ON pp."pageId" = p.id WHERE p."driveId" = ${driveMembers.driveId} AND pp."userId" = ${driveMembers.userId} AND pp."canView" AND (pp."expiresAt" IS NULL OR pp."expiresAt" > (now() at time zone 'utc')))`,
         name: users.name,
         email: users.email,
         image: users.image,

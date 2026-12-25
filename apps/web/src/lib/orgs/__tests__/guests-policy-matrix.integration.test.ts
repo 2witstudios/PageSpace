@@ -374,6 +374,26 @@ describe('POL-2 guests from outside: off refuses, approve queues for an admin, o
     });
   });
 
+  it('an approval that fails leaves the request waiting, to be approved once it can be', async () => {
+    if (!dbAvailable) return;
+    await setGuests('approve');
+    await ENTRY_POINTS['page permissions route (direct page grant)']();
+    const [asked] = await pendingHolds();
+    const permissions = asked.request.permissions ?? [];
+    const request = { ...asked.request, permissions: permissions.map((p) => ({ ...p, expiresAt: 'not a date' })) };
+    await db.update(orgGuestHolds).set({ request }).where(eq(orgGuestHolds.id, asked.id));
+
+    expect((await approve(asked.id)).status).toBe(500);
+    expect(await pageGrant(w.outsider.id)).toBeNull();
+    const [waiting, ...others] = await pendingHolds();
+    expect(others).toEqual([]);
+    expect(waiting).toMatchObject({ driveId: asked.driveId, userId: w.outsider.id, origin: asked.origin, requestedBy: asked.requestedBy, request });
+
+    await db.update(orgGuestHolds).set({ request: asked.request }).where(eq(orgGuestHolds.id, waiting.id));
+    expect((await approve(waiting.id)).status).toBe(200);
+    expect(await pageGrant(w.outsider.id)).not.toBeNull();
+  });
+
   it('an org member is never a guest: the drive invite route adds them with guests off', async () => {
     if (!dbAvailable) return;
     await setGuests('off');

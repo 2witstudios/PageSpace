@@ -10,9 +10,9 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db, pool } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { eq, inArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { sessions } from '@pagespace/db/schema/sessions';
@@ -20,6 +20,9 @@ import { files } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { listOrgDriveUsage, listOrgGuests, listOrgMemberActivity, listOrgTrashedDrives } from '../org-read-models';
+
+// The sessions run in a zone other than UTC on purpose: end dates are stored in UTC, whatever the session's zone.
+pool.on('connect', (client) => { void client.query("SET TIME ZONE 'America/Chicago'"); });
 
 // Reachability is settled before collection, so a DB-less run skips the suite (requireDb throws unless opted out).
 const ok = await db.select({ id: users.id }).from(users).limit(1).then(
@@ -137,6 +140,24 @@ describe.skipIf(!ok)('org read models (real Postgres)', () => {
     expect(activity?.driveCount).toBe(1);
     const gail = (await listOrgGuests(ids.orgId)).find((g) => g.userId === u.gail);
     expect(gail?.drives).toEqual([{ id: d.product, name: 'Product', pending: false, source: 'page_link', pageCount: 1 }]);
+  });
+
+  it('counts a page-link guest\'s pages by what they give now: not one that ended an hour ago, nor one they may not view', async () => {
+    const [{ zone }] = (await db.execute<{ zone: string }>(sql`SELECT current_setting('TimeZone') AS zone`)).rows;
+    expect(zone).toBe('America/Chicago');
+    const hour = 3_600_000;
+    const [ended, running, denied] = await Promise.all(['Ended', 'Running', 'Denied'].map((title) => factories.createPage(d.product, { title })));
+    await db.insert(pagePermissions).values([
+      { pageId: ended.id, userId: u.gail, canView: true, expiresAt: new Date(Date.now() - hour) },
+      { pageId: running.id, userId: u.gail, canView: true, expiresAt: new Date(Date.now() + hour) },
+      { pageId: denied.id, userId: u.gail, canView: false },
+    ]);
+    try {
+      const gail = (await listOrgGuests(ids.orgId)).find((g) => g.userId === u.gail);
+      expect(gail?.drives[0].pageCount).toBe(2);
+    } finally {
+      await db.delete(pages).where(inArray(pages.id, [ended.id, running.id, denied.id]));
+    }
   });
 
   it('UI-7 (partial): trashed org drives, Private ones included, whoever the viewer is (the admin Trashed tab)', async () => {

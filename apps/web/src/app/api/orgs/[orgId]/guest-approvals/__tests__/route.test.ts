@@ -38,6 +38,7 @@ vi.mock('@/lib/repositories/page-invite-repository', () => ({ pageInviteReposito
 vi.mock('@/lib/page-invites/share-invite-handlers', () => ({ sendPendingPageInvite: vi.fn() }));
 
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { findMembershipRole } from '@pagespace/lib/organizations/repository';
 import { claimGuestApprovalDecision, claimPendingGuestApproval, guestDecisionAuditEvent, listPendingGuestApprovalViews, markApprovedInvitation, requestGuestApproval } from '@pagespace/lib/permissions/guest-holds';
 import { createPermissionNotification } from '@pagespace/lib/notifications/notifications';
@@ -322,6 +323,33 @@ describe('the approval queue routes', () => {
     expect((await decide({ decision: 'approve' })).status).toBe(200);
     expect(createPermissionNotification).toHaveBeenCalledWith('user_chris', 'p1', 'granted', { canView: true, canEdit: true, canShare: false, canDelete: false }, 'user_marcus');
     expect(broadcastPageEvent).toHaveBeenCalledWith({ driveId: 'drive_1', pageId: 'p1', operation: 'updated' });
+  });
+
+  it.each([
+    ['invite', handleUserIdPath],
+    ['page_grant', completeApprovedPageGrant],
+    ['drive_link', completeApprovedLinkAdmission],
+    ['page_invite', sendPendingPageInvite],
+  ] as const)('POL-2 (partial) an approval of a queued %s that fails unexpectedly puts the request back on the queue as it was', async (origin, admit) => {
+    as('ADMIN');
+    const queued = origin === 'page_invite' ? claim({ origin, userId: null, email: 'new@example.com', request: { ...claim().request, pageId: 'p1' } }) : claim({ origin });
+    vi.mocked(claimPendingGuestApproval).mockResolvedValue(queued as never);
+    vi.mocked(pageInviteRepository.findPageById).mockResolvedValue({ id: 'p1', title: 'Plan', driveId: 'drive_1', driveName: 'Finance' });
+    vi.mocked(admit).mockRejectedValueOnce(new Error('database down'));
+    const res = await decide({ decision: 'approve' });
+    expect([res.status, (await res.json()).code]).toEqual([500, 'internal_error']);
+    expect(requestGuestApproval).toHaveBeenCalledTimes(1);
+    expect(requestGuestApproval).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID, driveId: 'drive_1', origin, request: queued.request, requestedBy: 'user_marcus' }));
+  });
+
+  it('POL-2 (partial) a failed approval answers and logs its own error even when the request cannot be put back', async () => {
+    as('ADMIN');
+    vi.mocked(claimPendingGuestApproval).mockResolvedValue(claim() as never);
+    const [cause, second] = [new Error('admission failed'), new Error('queue failed')];
+    vi.mocked(handleUserIdPath).mockRejectedValueOnce(cause);
+    vi.mocked(requestGuestApproval).mockRejectedValueOnce(second);
+    expect((await decide({ decision: 'approve' })).status).toBe(500);
+    expect(vi.mocked(loggers.api.error).mock.calls.map(([, error]) => error)).toEqual([second, cause]);
   });
 
   it('POL-2 (partial) a page grant whose approval lost a race with guests turning off goes back on the queue instead of vanishing', async () => {

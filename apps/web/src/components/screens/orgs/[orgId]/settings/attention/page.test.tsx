@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   decideGuestApproval: vi.fn(),
   reassignAutomation: vi.fn(),
   deleteAutomation: vi.fn(),
+  mutate: vi.fn(),
   toastError: vi.fn(),
   toastWarning: vi.fn(),
   toastSuccess: vi.fn(),
@@ -19,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/imago/retained-adapters/navigation', async (original) => ({ ...(await original<object>()), useParams: () => ({ orgId: 'org_nw' }), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/imago/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-vi.mock('swr', async (importOriginal) => ({ ...(await importOriginal<typeof import('swr')>()), useSWRConfig: () => ({ mutate: vi.fn() }) }));
+vi.mock('swr', async (importOriginal) => ({ ...(await importOriginal<typeof import('swr')>()), useSWRConfig: () => ({ mutate: mocks.mutate }) }));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, warning: mocks.toastWarning, error: mocks.toastError } }));
 vi.mock('@/hooks/useOrgs', () => ({
   useOrg: () => ({ org: { organization: { id: 'org_nw', name: 'Northwind Labs', slug: 'n', avatarUrl: null, ownerId: 'u', createdAt: '' }, viewer: { userId: 'u', role: mocks.role }, billingNotice: mocks.notice }, isLoading: false, mutate: vi.fn() }),
@@ -109,6 +110,14 @@ describe('Needs your attention', () => {
     render(<OrgAttentionPage />);
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('The share link for this request no longer exists.'));
+  });
+
+  it('reads the queue again after a failed approval, as the request may be back on it as a new one', async () => {
+    mocks.decideGuestApproval.mockRejectedValue(new ApiRequestError('raw', 500, { error: 'raw', code: 'internal_error' }));
+    render(<OrgAttentionPage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalled());
   });
 
   it('UI-11 (partial): a plain Member sees none of it', () => {
