@@ -11,6 +11,7 @@ vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/ai/core/browser-session-id', () => ({ getBrowserSessionId: () => 'sess-1' }));
 
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { forgetPageOutdated, PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 
 const mockFetchWithAuth = fetchWithAuth as unknown as ReturnType<typeof vi.fn>;
 
@@ -267,5 +268,28 @@ describe('useConversations global-mode conversation list', () => {
 
     await waitFor(() => expect(result.current.conversations).toHaveLength(1));
     expect(result.current.conversations[0].title).toBeTruthy();
+  });
+
+  it('given the address is gone for this page, asks for a reload instead of showing an empty list', async () => {
+    mockFetchWithAuth.mockResolvedValue(new Response('', { status: 410 }));
+
+    const { result } = renderHook(
+      () => useConversations({ agentId: null, currentConversationId: null, enabled: true }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.loadError).toBe(PAGE_OUTDATED_MESSAGE));
+    act(forgetPageOutdated);
+  });
+
+  it('given the list cannot be loaded, says so', async () => {
+    mockFetchWithAuth.mockResolvedValue(new Response('', { status: 500 }));
+
+    const { result } = renderHook(
+      () => useConversations({ agentId: null, currentConversationId: null, enabled: true }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.loadError).toBe("Your conversations couldn't be loaded."));
   });
 });

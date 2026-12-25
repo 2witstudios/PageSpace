@@ -45,6 +45,8 @@ interface PageAgentHistoryTabProps {
   onDeleteConversation: (conversationId: string) => void;
   onToggleShare?: (conversationId: string, isShared: boolean) => void;
   isLoading: boolean;
+  /** Why the list could not be loaded, in place of "No conversations yet". */
+  loadError?: string | null;
 }
 
 const ConversationCard = memo(function ConversationCard({
@@ -148,6 +150,7 @@ export default function PageAgentHistoryTab({
   onDeleteConversation,
   onToggleShare,
   isLoading,
+  loadError = null,
 }: PageAgentHistoryTabProps) {
   // Determine if we should virtualize
   const shouldVirtualize = conversations.length >= VIRTUALIZATION_THRESHOLD;
@@ -187,6 +190,8 @@ export default function PageAgentHistoryTab({
         <div className="min-h-0 flex-1 overflow-hidden">
           {isLoading ? (
             <ConversationListSkeleton />
+          ) : conversations.length === 0 && loadError !== null ? (
+            <div role="alert"><EmptyState message={loadError} /></div>
           ) : conversations.length === 0 ? (
             <EmptyState message="No conversations yet. Start a new conversation to get started." />
           ) : shouldVirtualize ? (
