@@ -11,6 +11,8 @@ import { pages, drives } from '@pagespace/db/schema/core';
 import { getUserDriveAccess, canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import type { ModelRunFields } from '@/lib/ai/tools/actor-permissions';
+import { drivesReadableByModel } from './drive-model-reach';
 
 interface DriveAgent {
   id: string;
@@ -68,26 +70,26 @@ async function queryDriveAgents(driveId: string): Promise<DriveAgent[]> {
  */
 export async function buildAgentAwarenessPrompt(
   actor: AccessActor,
-  options: { canDelegate?: boolean; excludedDriveIds?: ReadonlySet<string>; allowedDriveIds?: readonly string[]; withoutOrgDrives?: boolean } = {},
+  options: { canDelegate?: boolean; excludedDriveIds?: ReadonlySet<string>; allowedDriveIds?: readonly string[]; /** The run the prompt is for: a drive its model may not be shown is left out. */ run?: ModelRunFields } = {},
 ): Promise<string> {
   try {
-    // Every live drive, minus any the caller's agent is kept out of (Imago) — and every org's drive for a turn on
-    // the person's own OpenRouter key (ADR 0009 I6).
+    // Every live drive, minus any the caller's agent is kept out of (Imago).
     const allDrives = (await db
-      .select({ id: drives.id, name: drives.name, orgId: drives.orgId })
+      .select({ id: drives.id, name: drives.name })
       .from(drives)
       .where(eq(drives.isTrashed, false)))
       .filter((drive) => !options.excludedDriveIds?.has(drive.id) &&
-        !(options.withoutOrgDrives && drive.orgId !== null) &&
         (!options.allowedDriveIds?.length || options.allowedDriveIds.includes(drive.id)));
 
-    const accessibleDrives: Array<{ id: string; name: string }> = [];
+    const openDrives: Array<{ id: string; name: string }> = [];
     for (const drive of allDrives) {
       const hasAccess = await getUserDriveAccess(actor, drive.id);
       if (hasAccess) {
-        accessibleDrives.push(drive);
+        openDrives.push(drive);
       }
     }
+    const readable = options.run && (await drivesReadableByModel(options.run, openDrives.map((drive) => drive.id)));
+    const accessibleDrives = readable ? openDrives.filter((drive) => readable.has(drive.id)) : openDrives;
 
     if (accessibleDrives.length === 0) {
       return '';

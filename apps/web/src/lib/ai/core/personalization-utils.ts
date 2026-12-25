@@ -20,6 +20,7 @@ import {
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { checkDerivedContentAccess } from '@pagespace/lib/permissions/org-derived-content';
+import { orgsReadableByModel } from './org-model-policy';
 import type { PersonalizationInfo } from './system-prompt';
 
 // Budgets live in one place; see budgets.ts for why all three consumers must agree.
@@ -54,13 +55,18 @@ function truncateField(content: string, maxLength: number): string {
  * so it is withheld whole rather than served with that org's content in it.
  * And withheld whole, for the same reason, from a turn on the person's own
  * OpenRouter key when it was distilled from any org's content (ADR 0009 I6): a
- * personal OpenRouter account never carries an org's content.
+ * personal OpenRouter account never carries an org's content. Likewise when one
+ * of those orgs does not allow the model the turn runs on (POL-8).
  * Errors are swallowed — personalization is optional and must never take a
  * conversation down with it.
  */
 export async function getUserPersonalization(
   actor: AccessActor,
-  options: { readonly modelKeySource?: 'managed' | 'user_key' } = {},
+  options: {
+    readonly modelKeySource?: 'managed' | 'user_key';
+    /** The model the turn resolved. */
+    readonly model?: { readonly provider: string; readonly modelId: string };
+  } = {},
 ): Promise<PersonalizationInfo | null> {
   const { userId } = actor;
   try {
@@ -85,6 +91,14 @@ export async function getUserPersonalization(
     if (options.modelKeySource === 'user_key' && personalization.memoryOrgIds.length > 0) {
       loggers.api.debug('Personalization withheld: distilled from an org, on a turn on the person\'s own key', { userId });
       return null;
+    }
+
+    if (options.model && personalization.memoryOrgIds.length > 0) {
+      const allowed = new Set(await orgsReadableByModel(options.model, personalization.memoryOrgIds));
+      if (personalization.memoryOrgIds.some((orgId) => !allowed.has(orgId))) {
+        loggers.api.debug('Personalization withheld: an org it was distilled from does not allow this model', { userId });
+        return null;
+      }
     }
 
     const access = await checkDerivedContentAccess(actor, personalization.memoryOrgIds);

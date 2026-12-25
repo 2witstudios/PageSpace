@@ -1,0 +1,1 @@
+- **Imago tells you when a drive isn't available with the chosen model.** When the organization of the drive you are looking at doesn't allow the AI model you chose, Imago answers without that drive and says so. A voice call with Imago does the same, and starts without the chat's earlier messages when an organization you belong to doesn't allow the voice model.

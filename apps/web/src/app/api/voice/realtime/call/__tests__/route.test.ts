@@ -73,6 +73,8 @@ const { mockOrgModelRefusal } = vi.hoisted(() => ({ mockOrgModelRefusal: vi.fn()
 vi.mock('@/lib/ai/core/provider-factory', () => ({ orgModelRefusal: mockOrgModelRefusal }));
 const { mockMemberDrivesReadable } = vi.hoisted(() => ({ mockMemberDrivesReadable: vi.fn() }));
 vi.mock('@/lib/ai/core/org-model-policy', () => ({ memberDrivesReadableByModel: mockMemberDrivesReadable }));
+const { mockOwnImagoHome } = vi.hoisted(() => ({ mockOwnImagoHome: vi.fn() }));
+vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: mockOwnImagoHome }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { ai: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() } },
@@ -101,6 +103,7 @@ describe('POST /api/voice/realtime/call', () => {
     mockNewChatPage.mockResolvedValue(null);
     mockBindingDeps.mockReturnValue({});
     mockOrgModelRefusal.mockResolvedValue(null);
+    mockOwnImagoHome.mockResolvedValue(null);
     mockMemberDrivesReadable.mockResolvedValue({ driveIds: [], allReadable: true });
     vi.unstubAllEnvs();
     mockAuth.mockResolvedValue({ userId: 'u1' });
@@ -576,6 +579,59 @@ describe('POST /api/voice/realtime/call', () => {
         await POST(callRequest({ sdp: 'v=0 offer', conversationId: 'conv1' }));
         expect(mockMemberDrivesReadable).not.toHaveBeenCalled();
         expect(mockRunCallHandshake).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ seed: SEED }));
+      });
+    });
+
+    describe('a call on the own Imago page, which spends in Home', () => {
+      const SEED = [{ role: 'user', text: 'what did the plan say?' }];
+      const REFUSED = { error: 'Not allowed.', status: 403, code: 'org_policy', policy: 'modelAllowlist' };
+      const locationContext = { currentDrive: { id: 'drive-on-screen', name: 'Northwind', slug: 'northwind' } };
+      const call = (body: object = {}) => POST(callRequest({ sdp: 'v=0 offer', conversationId: 'conv1', locationContext, ...body }));
+      const handedOver = () => mockRunCallHandshake.mock.calls[0][1];
+
+      beforeEach(() => {
+        mockCallAccess.mockResolvedValue({ ok: true, agentPageId: 'imago-page' });
+        mockOwnImagoHome.mockImplementation(async (userId: string, pageId: string) => (userId === 'u1' && pageId === 'imago-page' ? 'home' : null));
+        mockResolveVoiceSpend.mockResolvedValue({ kind: 'drive', driveId: 'home' });
+        mockResolveRequestContext.mockResolvedValue({ currentDrive: { id: 'drive-on-screen' } });
+        mockLoadVoiceBinding.mockResolvedValue({ seed: SEED, instructions: 'Speak.', tools: TOOLS, assistant: { agentPageId: 'imago-page', agentTitle: 'Imago', enabledTools: null } });
+      });
+
+      it('POL-8 (partial) starts with its history and the drive on screen when every org allows the voice model', async () => {
+        const res = await call();
+        expect(handedOver()).toMatchObject({ seed: SEED, instructions: 'Speak.', locationContext });
+        expect((await res.json()).historyWithheld).toBeNull();
+      });
+
+      it.each([
+        ['some org the person is in does not allow the voice model', () => mockMemberDrivesReadable.mockResolvedValue({ driveIds: [], allReadable: false })],
+        ['that cannot be read', () => mockMemberDrivesReadable.mockRejectedValue(new Error('unreadable'))],
+      ])('POL-8 (partial) starts without its history, and says so, when %s', async (_label, arrange) => {
+        arrange();
+        const res = await call();
+        expect(res.status).toBe(200);
+        expect(handedOver().seed).toEqual([]);
+        expect((await res.json()).historyWithheld).toMatch(/earlier messages/);
+      });
+
+      it.each([
+        ['its org does not allow the voice model', async (ids: Array<string | null>) => (ids.includes('drive-on-screen') ? REFUSED : null)],
+        ['that cannot be read', async (ids: Array<string | null>) => { if (ids.includes('drive-on-screen')) throw new Error('unreadable'); return null; }],
+      ])('POL-8 (partial) starts without the drive on screen, and the model is told, when %s', async (_label, answer) => {
+        mockOrgModelRefusal.mockImplementation(answer);
+        const res = await call();
+        expect(res.status).toBe(200);
+        expect(handedOver()).not.toHaveProperty('locationContext');
+        expect(handedOver().instructions).toMatch(/^Speak\.\n\n.*isn't available with the voice model/);
+        expect(JSON.stringify(handedOver())).not.toContain('Northwind');
+      });
+
+      it('POL-8 (partial) another agent\'s call answers to its own drive only', async () => {
+        mockOwnImagoHome.mockResolvedValue(null);
+        mockMemberDrivesReadable.mockResolvedValue({ driveIds: [], allReadable: false });
+        await call();
+        expect(handedOver()).toMatchObject({ seed: SEED, locationContext });
+        expect(mockOrgModelRefusal).toHaveBeenCalledTimes(1);
       });
     });
 

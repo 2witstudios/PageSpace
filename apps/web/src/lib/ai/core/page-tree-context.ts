@@ -12,6 +12,8 @@ import { getUserDriveAccess, getUserAccessiblePagesInDriveWithDetails } from '@p
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { buildTree, formatTreeAsMarkdown, filterToSubtree, filterTreeNodesByAccess } from '@pagespace/lib/content/tree-utils';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import type { ModelRunFields } from '@/lib/ai/tools/actor-permissions';
+import { drivesReadableByModel } from './drive-model-reach';
 
 interface TreeNode {
   id: string;
@@ -130,17 +132,15 @@ export async function getPageTreeContext(
  */
 export async function getDriveListSummary(
   actor: AccessActor,
-  options: { excludedDriveIds?: ReadonlySet<string>; allowedDriveIds?: readonly string[]; withoutOrgDrives?: boolean } = {},
+  options: { excludedDriveIds?: ReadonlySet<string>; allowedDriveIds?: readonly string[]; /** The run the summary is for: a drive its model may not be shown is left out. */ run?: ModelRunFields } = {},
 ): Promise<string> {
   try {
-    // Get all non-trashed drives, minus any the caller's agent is kept out of — and every org's drive for a turn on
-    // the person's own OpenRouter key (ADR 0009 I6)
+    // Get all non-trashed drives, minus any the caller's agent is kept out of
     const allDrives = (await db
-      .select({ id: drives.id, name: drives.name, orgId: drives.orgId })
+      .select({ id: drives.id, name: drives.name })
       .from(drives)
       .where(eq(drives.isTrashed, false)))
       .filter((drive) => !options.excludedDriveIds?.has(drive.id) &&
-        !(options.withoutOrgDrives && drive.orgId !== null) &&
         (!options.allowedDriveIds?.length || options.allowedDriveIds.includes(drive.id)));
 
     // Filter to drives the user has access to (parallel permission checks)
@@ -151,7 +151,9 @@ export async function getDriveListSummary(
         hasAccess: await getUserDriveAccess(actor, drive.id)
       }))
     );
-    const accessibleDrives = accessChecks.filter(d => d.hasAccess);
+    const openDrives = accessChecks.filter(d => d.hasAccess);
+    const readable = options.run && (await drivesReadableByModel(options.run, openDrives.map((drive) => drive.id)));
+    const accessibleDrives = readable ? openDrives.filter((drive) => readable.has(drive.id)) : openDrives;
 
     if (accessibleDrives.length === 0) {
       return 'No accessible workspaces.';

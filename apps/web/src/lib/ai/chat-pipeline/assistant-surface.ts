@@ -46,13 +46,15 @@ import { createToolSearchTool } from '@/lib/ai/tools/tool-search-tool';
 import { addCallableToolsForTurn } from '@/lib/ai/core/callable-tool-surface';
 import { listEligibleSkills } from '@/lib/ai/core/skill-catalog';
 import { loadUserCommandCatalog, type UserCommandCatalog } from '@/lib/commands/command-catalog-loader';
-import { buildLocationTurnPrompt, type LocationAgentAccess } from '@/lib/ai/core/location-prompt';
+import { buildLocationTurnPrompt } from '@/lib/ai/core/location-prompt';
+import { closedDriveInView } from '@/lib/ai/core/drive-model-reach';
 import { resolveHomeDriveHint } from '@/lib/ai/core/home-drive-hint';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
 import { buildAgentAwarenessPrompt } from '@/lib/ai/core/agent-awareness';
 import { getPageTreeContext, getDriveListSummary } from '@/lib/ai/core/page-tree-context';
 import { getUserPersonalization, getUserTimezone } from '@/lib/ai/core/personalization-utils';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
+import type { ToolModelContext } from '@/lib/ai/core/tool-model-context';
 import type { TurnTimer } from '@/lib/ai/core/turn-timing';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { getUserDriveAccess } from '@pagespace/lib/permissions/permissions';
@@ -209,10 +211,11 @@ export interface AssistantContextInput {
   /** The drives the user excludes from both assistants. */
   excludedDriveIds?: ReadonlySet<string>;
   /**
-   * BYOK (ADR 0009 I6): whose key the turn runs on. On the person's own OpenRouter key no org's content enters the
-   * context: no org drive in view, summary or agent list, and no memory distilled from an org's conversations.
+   * The model the turn resolved and whose key it runs on (`toolModelContext`). A drive that model may not be shown
+   * (POL-8; on the person's own key, every org's: ADR 0009 I6) is left out: not in view, in the summary or the agent
+   * list, and no memory distilled from its org's conversations.
    */
-  modelKeySource?: 'managed' | 'user_key';
+  run?: ToolModelContext;
   timer?: TurnTimer;
 }
 
@@ -239,10 +242,13 @@ export async function buildAssistantContext(input: AssistantContextInput): Promi
     ? null
     : input.location;
   const excludedDriveIds = input.excludedDriveIds ?? NO_EXCLUSIONS;
-  const ownKey = input.modelKeySource === 'user_key';
+  const { run } = input;
 
   const [personalization, userTimezone] = await Promise.all([
-    getUserPersonalization(actor, { modelKeySource: input.modelKeySource }),
+    getUserPersonalization(actor, run && {
+      modelKeySource: run.modelKeySource,
+      model: { provider: run.aiProvider, modelId: run.aiModel },
+    }),
     getUserTimezone(actor.userId),
   ]);
   timer?.mark('personalization');
@@ -255,14 +261,9 @@ export async function buildAssistantContext(input: AssistantContextInput): Promi
   timer?.mark('home_drive_resolved');
 
   const viewedDriveId = location?.currentDrive?.id ?? null;
-  const excludedInView = viewedDriveId !== null && excludedDriveIds.has(viewedDriveId);
-  // BYOK (ADR 0009 I6): on the person's own key an org's drive in view is out of reach like an excluded one.
-  const orgInViewOnOwnKey = !excludedInView && viewedDriveId !== null && ownKey && (await drivePolicyOrgId(viewedDriveId)) !== null;
+  const agentAccess = await closedDriveInView(location, excludedDriveIds, run);
   // The drive in view as the assistant may use it: none when it is kept out.
-  const driveInView = excludedInView || orgInViewOnOwnKey ? null : viewedDriveId;
-  const agentAccess: LocationAgentAccess | undefined = excludedInView
-    ? { kind: 'excluded' }
-    : orgInViewOnOwnKey ? { kind: 'org_on_own_key' } : undefined;
+  const driveInView = agentAccess ? null : viewedDriveId;
 
   const locationPrompt = buildLocationTurnPrompt(location ? {
     currentPage: location.currentPage,
@@ -298,7 +299,7 @@ export async function buildAssistantContext(input: AssistantContextInput): Promi
     canDelegate: !readOnly,
     allowedDriveIds,
     ...(excludedDriveIds.size > 0 && { excludedDriveIds }),
-    ...(ownKey && { withoutOrgDrives: true }),
+    ...(run && { run }),
   });
   timer?.mark('agent_awareness_built');
 
@@ -311,7 +312,7 @@ export async function buildAssistantContext(input: AssistantContextInput): Promi
         pageTreePrompt = `\n\n## WORKSPACE STRUCTURE\n\nHere is the complete workspace structure:\n\n${treeContext}`;
       }
     } else {
-      const driveSummary = await getDriveListSummary(actor, { allowedDriveIds, ...(excludedDriveIds.size > 0 && { excludedDriveIds }), ...(ownKey && { withoutOrgDrives: true }) });
+      const driveSummary = await getDriveListSummary(actor, { allowedDriveIds, ...(excludedDriveIds.size > 0 && { excludedDriveIds }), ...(run && { run }) });
       timer?.mark('drive_summary_loaded');
       if (driveSummary) {
         pageTreePrompt = `\n\n## ACCESSIBLE WORKSPACES\n\n${driveSummary}`;
