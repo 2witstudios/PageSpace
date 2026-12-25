@@ -177,7 +177,7 @@ export async function erasePageTree(
 /**
  * The scheduled purge: erase the pages that went to the trash before the cutoff, and only those. No person asks for
  * it, so there is no access to check. A page below that isn't being purged stays and moves to the nearest live page
- * above; a memory page below a purged page stays too. Returns how many pages were erased.
+ * above. Memory pages always stay. Returns how many pages were erased.
  */
 export async function purgeExpiredTrashedPages(olderThan: Date): Promise<number> {
   const expired = and(eq(pages.isTrashed, true), isNotNull(pages.trashedAt), lt(pages.trashedAt, olderThan));
@@ -186,10 +186,7 @@ export async function purgeExpiredTrashedPages(olderThan: Date): Promise<number>
   return db.transaction(async (tx) => {
     // Under lock, so a page restored meanwhile is not among them.
     const rows = await tx.select(columns).from(pages).where(expired).for('update');
-    const expiredIds = new Set(rows.map((row) => row.id));
-    const ids = rows
-      .filter((row) => !(memory.has(row.id) && row.parentId !== null && expiredIds.has(row.parentId)))
-      .map((row) => row.id);
+    const ids = rows.map((row) => row.id).filter((id) => !memory.has(id));
     if (ids.length === 0) return 0;
 
     const erased = new Set(ids);

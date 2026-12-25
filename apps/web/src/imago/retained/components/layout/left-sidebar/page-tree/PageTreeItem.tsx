@@ -55,6 +55,7 @@ import { MovePageDialog } from "@/imago/retained/components/dialogs/MovePageDial
 import { CopyPageDialog } from "@/imago/retained/components/dialogs/CopyPageDialog";
 import { ShareDialog } from "@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog";
 import { patch, del, post } from "@/lib/auth/auth-fetch";
+import { refusalReason } from "@/imago/api/errors";
 import { Projection } from "@/lib/tree/sortable-tree";
 import { cn } from "@/lib/utils";
 import { treeKeyAction, treeKeyTarget } from "@/lib/tree/tree-keyboard";
@@ -279,22 +280,22 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const handleRestore = async () => {
     const toastId = toast.loading("Restoring page...");
     try {
-      await post(`/api/pages/${item.id}/restore`);
+      const { message } = await post<{ message: string }>(`/api/pages/${item.id}/restore`);
       await mutate();
-      toast.success("Page restored.", { id: toastId });
-    } catch {
-      toast.error("Error restoring page.", { id: toastId });
+      toast.success(message, { id: toastId });
+    } catch (error) {
+      toast.error(refusalReason(error) ?? "Error restoring page.", { id: toastId });
     }
   };
 
   const handlePermanentDelete = async () => {
     const toastId = toast.loading("Permanently deleting page...");
     try {
-      await del(`/api/trash/${item.id}`);
+      const { message } = await del<{ message: string }>(`/api/trash/${item.id}`);
       await mutate();
-      toast.success("Page permanently deleted.", { id: toastId });
-    } catch {
-      toast.error("Error permanently deleting page.", { id: toastId });
+      toast.success(message, { id: toastId });
+    } catch (error) {
+      toast.error(refusalReason(error) ?? "Error permanently deleting page.", { id: toastId });
     }
   };
 

@@ -105,7 +105,7 @@ vi.mock('../page-mutation-service', () => ({
 vi.mock('@/lib/ai/core/ai-providers-config', () => ({ DEFAULT_PROVIDER: 'p', DEFAULT_MODEL: 'm' }));
 vi.mock('@/lib/ai/core/org-model-policy', () => ({ agentModelSaveRefusal: vi.fn() }));
 vi.mock('@/lib/repositories/unified-message-scope', () => ({ unifiedPageScope: vi.fn(), derivedPageId: vi.fn() }));
-vi.mock('../task-sync-service', () => ({ ensureTaskItemForPage: vi.fn(), ensureTaskListForPage: vi.fn() }));
+vi.mock('../task-sync-service', () => ({ ensureTaskItemForPage: vi.fn(), ensureTaskListForPage: vi.fn(), syncTaskItemOnMove: vi.fn() }));
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
   canUserViewPage: vi.fn(),
   canUserEditPage: vi.fn(async () => true),

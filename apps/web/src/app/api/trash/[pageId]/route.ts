@@ -11,6 +11,7 @@ import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activit
 import { reapOrphanedFiles } from '@/lib/storage/reap-orphaned-files';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
+import { MEMORY_PAGE_DELETE_ERROR, isProtectedMemoryPage } from '@pagespace/lib/memory/memory-pages';
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
 import { PermanentDeleteForbiddenError, approvePermanentDelete, erasePageTree, keptPagesText } from '@/services/api/page-permanent-delete';
 
@@ -25,13 +26,16 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
 
   const canDelete = await canPrincipalDeletePage(auth, pageId);
   if (!canDelete) {
-    return deniedResponse(actorFromAuth(auth), pageId, new NextResponse("Forbidden", { status: 403 }));
+    return deniedResponse(actorFromAuth(auth), pageId, NextResponse.json({ error: "You don't have permission to delete this page." }, { status: 403 }));
   }
 
   try {
     const page = await db.query.pages.findFirst({ where: eq(pages.id, pageId) });
     if (!page || !page.isTrashed) {
       return NextResponse.json({ error: 'Page is not in trash' }, { status: 400 });
+    }
+    if (await isProtectedMemoryPage(pageId)) {
+      return NextResponse.json({ error: MEMORY_PAGE_DELETE_ERROR }, { status: 403 });
     }
 
     // Capture page info before deletion for audit trail

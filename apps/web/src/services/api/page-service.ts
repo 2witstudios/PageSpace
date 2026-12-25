@@ -23,9 +23,9 @@ import { createId } from '@paralleldrive/cuid2';
 import { applyPageMutation, OrgModelPolicyError, PageRevisionMismatchError, type PageMutationContext } from './page-mutation-service';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { readSheetDocument } from '@pagespace/lib/sheets/store';
-import { ensureTaskItemForPage, ensureTaskListForPage } from './task-sync-service';
+import { ensureTaskItemForPage, ensureTaskListForPage, syncTaskItemOnMove } from './task-sync-service';
 import { PLACEMENT_REFUSED, isLivePlaceInDrive, mayPlacePage } from './page-placement';
-import { DescendantDeleteForbiddenError, approveTrashTree, approvedTrashTree, type DeletablePages, type TrashTreeApproval } from './page-trash-tree';
+import { DescendantDeleteForbiddenError, approveTrashTree, trashPageOnly, trashTree, type DeletablePages } from './page-trash-tree';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
@@ -270,41 +270,6 @@ export interface UpdatePageOptions {
   childPermissions?: PagePermissionsLookup;
 }
 
-type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-/** Trash a page and the approved pages below it, deepest first. */
-async function trashTree(
-  pageId: string,
-  tx: TransactionType,
-  approval: TrashTreeApproval,
-  context: PageMutationContext
-): Promise<DeferredWorkflowTrigger[]> {
-  const triggers: DeferredWorkflowTrigger[] = [];
-  const below = await approvedTrashTree(tx, [pageId], approval);
-
-  for (const id of [...below.reverse(), pageId]) {
-    const [pageRecord] = await tx
-      .select({ revision: pages.revision })
-      .from(pages)
-      .where(eq(pages.id, id))
-      .limit(1);
-    if (!pageRecord) continue;
-
-    const result = await applyPageMutation({
-      pageId: id,
-      operation: 'trash',
-      updates: { isTrashed: true, trashedAt: new Date() },
-      updatedFields: ['isTrashed', 'trashedAt'],
-      expectedRevision: pageRecord.revision,
-      context,
-      tx,
-    });
-    if (result.deferredTrigger) triggers.push(result.deferredTrigger);
-  }
-
-  return triggers;
-}
-
 /** A page's children as the page tree lists them, without their content. No lookup, no children. */
 async function listChildren(pageId: string, childPermissions: PagePermissionsLookup | undefined): Promise<ChildPageData[]> {
   if (!childPermissions) return [];
@@ -511,7 +476,7 @@ export const pageService = {
         // would read N and write N+1, and the activity chain would hold two entries claiming the same place.
         const result = await db.transaction(async (tx) => {
           const [current] = await tx.select({
-            driveId: pages.driveId, parentId: pages.parentId, isPrivate: pages.isPrivate, aiProvider: pages.aiProvider, aiModel: pages.aiModel,
+            driveId: pages.driveId, parentId: pages.parentId, type: pages.type, isPrivate: pages.isPrivate, aiProvider: pages.aiProvider, aiModel: pages.aiModel,
           }).from(pages).where(eq(pages.id, pageId)).for('update');
           if (current && (processedUpdates.aiProvider !== undefined || processedUpdates.aiModel !== undefined)) {
             const invalid = validateAgentModelSelection(
@@ -540,6 +505,15 @@ export const pageService = {
             throw new OrgLapsedError();
           }
           const mutationResult = await applyPageMutation({ ...mutation, tx: tx as unknown as typeof db });
+          if (current && processedUpdates.parentId !== undefined) {
+            await syncTaskItemOnMove(tx, {
+              movedPageId: pageId,
+              movedPageType: current.type,
+              oldParentId: current.parentId,
+              newParentId: processedUpdates.parentId,
+              userId,
+            });
+          }
           const stored = await tx.query.pages.findFirst({ where: eq(pages.id, pageId) });
           if (stored) {
             // A save acknowledges the body and lock written by THIS transaction.
@@ -683,40 +657,10 @@ export const pageService = {
       const approval = options.trashChildren ? await approveTrashTree([pageId], deletablePages) : null;
       await db.transaction(async (tx) => {
         if (approval) {
-          const triggers = await trashTree(pageId, tx, approval, mutationContext);
+          const { triggers } = await trashTree(pageId, tx, approval, mutationContext);
           deferredTriggers.push(...triggers);
         } else {
-          const children = await tx
-            .select({ id: pages.id, revision: pages.revision })
-            .from(pages)
-            .where(eq(pages.parentId, pageId));
-
-          for (const child of children) {
-            const result = await applyPageMutation({
-              pageId: child.id,
-              operation: 'move',
-              updates: {
-                parentId: pageInfo.parentId,
-                originalParentId: pageId,
-              },
-              updatedFields: ['parentId', 'originalParentId'],
-              expectedRevision: child.revision,
-              context: mutationContext,
-              tx,
-            });
-            if (result.deferredTrigger) deferredTriggers.push(result.deferredTrigger);
-          }
-
-          const result = await applyPageMutation({
-            pageId,
-            operation: 'trash',
-            updates: { isTrashed: true, trashedAt: new Date() },
-            updatedFields: ['isTrashed', 'trashedAt'],
-            expectedRevision: pageInfo.revision,
-            context: mutationContext,
-            tx,
-          });
-          if (result.deferredTrigger) deferredTriggers.push(result.deferredTrigger);
+          deferredTriggers.push(...(await trashPageOnly(pageInfo, tx, mutationContext)));
         }
       });
     } catch (error) {
