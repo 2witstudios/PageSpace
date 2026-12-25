@@ -363,6 +363,18 @@ describe('search-tools', () => {
       expect(await regexSearch(['conversations'])).toMatchObject(tooSlow);
     });
 
+    it('regex_search still gives the pages when only their lines were slow', async () => {
+      mockWithPatternTimeout
+        .mockResolvedValueOnce([{ id: 'page-1', title: 'Notes', type: 'DOCUMENT', parentId: null }])
+        .mockRejectedValueOnce(new PatternTimeoutError())
+        .mockResolvedValueOnce(new Map());
+
+      const answer = await regexSearch(['documents']);
+
+      expect(answer).toMatchObject({ success: true, results: [{ pageId: 'page-1', matchingLines: [], totalMatches: 0 }] });
+      expect((answer as { summary: string }).summary).toContain('Some matching lines are left out');
+    });
+
     it('multi_drive_search says so', async () => {
       mockSelectWhere.mockReset();
       mockSelectDistinctWhere.mockReturnValueOnce(chainable([{ id: 'drive-1', name: 'Drive', slug: 'drive-1' }]));

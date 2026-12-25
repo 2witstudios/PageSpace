@@ -13,7 +13,7 @@ import { sheetRows, sheetTabs } from '@pagespace/db/schema/sheets';
 import { credentialActor } from '../../permissions/access-actor';
 import { sheetMatchingRowsByPage } from '../../sheets/store';
 import { regexSearchPages } from '../drive-search-service';
-import { pagesMatchPattern, PatternTimeoutError, withPatternTimeout } from '../page-pattern-search';
+import { pageLinesMatchingPattern, pagesMatchPattern, PatternTimeoutError, withPatternTimeout } from '../page-pattern-search';
 
 /** Seconds of work on the long text below, which starts with "zebra"; none at all without that word. */
 const SLOW = 'zebra .*(a.{100}b.{100}|b.{90}a.{120})cc|walrus';
@@ -105,6 +105,34 @@ describe('pagesMatchPattern', { timeout: 30_000 }, () => {
     for (const id of others) {
       await expect(read(pagesMatchPattern([id], SLOW, 'both'), 'index')).rejects.toThrow();
     }
+  });
+});
+
+describe('pageLinesMatchingPattern', () => {
+  const LINES = ['TODO: call Ann (urgent)', '', 'budget 2026-03-14, $1,200.50', '  indented todo', 'naïve café 🦊 TODO', 'a\tb\\c', 'TODO again', 'last TODO', 'TODO 5', 'TODO 6', `${'x'.repeat(300)} TODO`, ''];
+
+  it.each(['TODO', '^TODO', 'TODO$', '^$', 'TODO.*urgent', String.raw`\d{4}-\d{2}-\d{2}`, '[Tt][Oo][Dd][Oo]', 'caf(é|e)', String.raw`\$\d+`, 'Ann|2026', 'x{200}', 'a\\tb'])(
+    'finds the lines a line-by-line match finds: %s', async (pattern) => {
+      const page = await factories.createPage(drive, { content: LINES.join('\n') });
+      const expected = LINES.flatMap((line, index) => (new RegExp(pattern).test(line) ? [{ lineNumber: index + 1, content: line.substring(0, 200) }] : []));
+      expect(expected.length).toBeGreaterThan(0);
+
+      const found = await pageLinesMatchingPattern([page.id], pattern, { limit: 5, maxChars: 200 }, db);
+
+      expect(found.get(page.id)).toEqual({ lines: expected.slice(0, 5), total: expected.length });
+    });
+
+  it('keeps the pages apart and leaves out a page with no matching line', async () => {
+    const [one, two, none] = [
+      await factories.createPage(drive, { content: 'plum\nplum' }), await factories.createPage(drive, { content: 'pear\nplum' }), await factories.createPage(drive, { content: 'pear' }),
+    ];
+
+    const found = await pageLinesMatchingPattern([one.id, two.id, none.id], 'plum', { limit: 1, maxChars: 200 }, db);
+
+    expect(Object.fromEntries(found)).toEqual({
+      [one.id]: { lines: [{ lineNumber: 1, content: 'plum' }], total: 2 },
+      [two.id]: { lines: [{ lineNumber: 2, content: 'plum' }], total: 1 },
+    });
   });
 });
 
