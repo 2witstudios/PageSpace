@@ -3,8 +3,11 @@ import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { db } from '@pagespace/db/db'
-import { eq, and, desc, asc } from '@pagespace/db/operators'
+import { eq, and, desc, asc, inArray } from '@pagespace/db/operators'
+import { users } from '@pagespace/db/schema/auth';
 import { favorites } from '@pagespace/db/schema/core';
+import { userProfiles } from '@pagespace/db/schema/members';
+import { decryptUsersByIdOnce } from '@pagespace/lib/auth/user-repository';
 import { getBatchPagePermissions, getDriveIdsForUser, getUserDriveAccess } from '@pagespace/lib/permissions/permissions';
 import { dmMessageRepository } from '@pagespace/lib/services/dm-message-repository';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -34,11 +37,40 @@ export type FavoriteItem = {
     id: string;
     name: string;
   };
-  /** A direct message conversation; GET /api/messages/threads names the person in it. */
+  /** A direct message conversation, and the other person in it as the DM lists show them. */
   dm?: {
     id: string;
+    userId: string;
+    name: string;
+    avatarUrl: string | null;
+    /** users.accountType: marks a self-named AI agent account beside the name. */
+    accountType: string | null;
   };
 };
+
+/** How the DM lists name and picture each of these people. */
+async function dmPeople(userIds: string[]) {
+  if (userIds.length === 0) return new Map<string, { name: string; avatarUrl: string | null; accountType: string | null }>();
+  const rows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      image: users.image,
+      accountType: users.accountType,
+      username: userProfiles.username,
+      displayName: userProfiles.displayName,
+      profileAvatarUrl: userProfiles.avatarUrl,
+    })
+    .from(users)
+    .leftJoin(userProfiles, eq(userProfiles.userId, users.id))
+    .where(inArray(users.id, userIds));
+  const people = await decryptUsersByIdOnce(rows);
+  return new Map([...people].map(([id, person]) => [id, {
+    name: person.displayName || person.name || person.username || '',
+    avatarUrl: person.image || person.profileAvatarUrl,
+    accountType: person.accountType,
+  }]));
+}
 
 const NOT_FOUND = { page: 'Page not found', drive: 'Drive not found', dm: 'Conversation not found' } as const;
 const ITEM_COLUMN = { page: favorites.pageId, drive: favorites.driveId, dm: favorites.dmConversationId } as const;
@@ -89,17 +121,29 @@ export async function GET(req: Request) {
     });
 
     const actor = actorFromAuth(auth);
-    const [pagePermissions, driveIds] = await Promise.all([
+    /** The other person in each favorited DM the viewer is in, by conversation. */
+    const otherUserIds = new Map(userFavorites.flatMap(({ dmConversation: dm }) => {
+      if (dm?.participant1Id === userId) return [[dm.id, dm.participant2Id] as const];
+      if (dm?.participant2Id === userId) return [[dm.id, dm.participant1Id] as const];
+      return [];
+    }));
+    const [pagePermissions, driveIds, people] = await Promise.all([
       getBatchPagePermissions(actor, userFavorites.flatMap(fav => (fav.page ? [fav.page.id] : []))),
       getDriveIdsForUser(actor, { includeUnlisted: true }),
+      dmPeople([...new Set(otherUserIds.values())]),
     ]);
+    const dmOf = (conversationId: string | undefined): FavoriteItem['dm'] => {
+      const otherUserId = conversationId === undefined ? undefined : otherUserIds.get(conversationId);
+      const person = otherUserId === undefined ? undefined : people.get(otherUserId);
+      return conversationId && otherUserId && person ? { id: conversationId, userId: otherUserId, ...person } : undefined;
+    };
     const openDrives = new Set(driveIds);
 
     const items: FavoriteItem[] = userFavorites
       .filter(fav => {
         if (fav.itemType === 'page') return fav.page && pagePermissions.get(fav.page.id)?.canView;
         if (fav.itemType === 'drive') return fav.drive && openDrives.has(fav.drive.id);
-        return fav.dmConversation && [fav.dmConversation.participant1Id, fav.dmConversation.participant2Id].includes(userId);
+        return dmOf(fav.dmConversation?.id);
       })
       .map(fav => ({
         id: fav.id,
@@ -125,7 +169,7 @@ export async function GET(req: Request) {
               },
             }
           : {}),
-        ...(fav.itemType === 'dm' && fav.dmConversation ? { dm: { id: fav.dmConversation.id } } : {}),
+        ...(fav.itemType === 'dm' ? { dm: dmOf(fav.dmConversation?.id) } : {}),
       }));
 
     auditRequest(req, { eventType: 'data.read', userId: auth.userId, resourceType: 'favorite', resourceId: 'self' });

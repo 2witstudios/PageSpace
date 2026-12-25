@@ -13,7 +13,7 @@ import { useDriveStore } from '@/hooks/useDrive';
 import { useTouchDevice } from '@/hooks/useTouchDevice';
 import { useFavorites } from '../favorites/favorites';
 import { ageLabel, drivePageHref, useRecents } from '../recents/recents';
-import { PaneGroup, PaneRow } from './pane-groups';
+import { PaneDmRow, PaneGroup, PaneRow } from './pane-groups';
 import { DriveBranch, DriveList, type OpenObject } from '../../frame/drives/drive-list';
 import { withAllDrives } from '../../frame/drives/section-scope';
 import { useDriveNames } from '../../frame/drives/use-drive-names';
@@ -40,7 +40,7 @@ const filterClass = 'mx-px mb-2 flex h-filter flex-none items-center gap-2 round
 
 /**
  * The Files pane (IMC-1.8, SPEC v3 "Pane (Files tree pane)"): head "Files" with New page and
- * Close sidebar; "Search pages"; then Favorites (this drive's favorite pages), Recents (with
+ * Close sidebar; "Search pages"; then Favorites (this drive's favorite pages, and favorited DMs, which are in no drive), Recents (with
  * their ages) and Pages, classic's page tree reused as it is, each group folding under its
  * label. In All drives, Favorites and Recents are every drive's, each naming its drive, and Pages
  * is one tree with the drives at its top, each loaded when it is opened; the search finds pages
@@ -84,7 +84,9 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, objec
       </label>
       {favorites.length === 0 || searching ? null : (
         <PaneGroup label="Favorites" stateKey={`${controlsKey}:Favorites`}>
-          {favorites.map((page) => (
+          {favorites.map((page) => page.kind === 'dm' ? (
+            <PaneDmRow key={page.id} dm={page} driveId={driveId} roomy={roomy} />
+          ) : (
             <PaneRow key={page.id} driveId={page.driveId} pageId={page.id} href={withAllDrives(drivePageHref(page.driveId, page.id), allDrives)} title={page.title} type={page.type} current={page.id === selectedPageId} meta={driveName(page.driveId)} roomy={roomy} />
           ))}
         </PaneGroup>

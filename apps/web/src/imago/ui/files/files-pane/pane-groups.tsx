@@ -9,6 +9,13 @@ import { pageTypeIcons } from '../../components/page-type-icon/page-type-icon';
 import { cn } from '../../cn';
 import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
 import { PageObjectMenu } from '../page-object-menu/page-object-menu';
+import type { FavoriteDm } from '../favorites/favorites';
+import { renderAgentMark } from '../../components/agent-mark/agent-mark.render';
+import { renderAvatar } from '../../components/avatar/avatar.render';
+import { ObjectMenu } from '../../components/object-menu/object-menu';
+import { objectMenuLabel } from '../../components/object-menu/object-menu-model';
+import { withScope } from '../../frame/drives/section-scope';
+import { useMessageMenu } from '../../messages/message-menu/message-menu';
 
 /** An 11px uppercase group label that folds its group (SPEC v3 Files pane). */
 export const paneGroupLabelClass =
@@ -69,6 +76,31 @@ export function PaneRow({ driveId, pageId, href, title, type, current, meta, roo
         {meta === undefined ? null : <span className="text-xs text-ink-faint">{meta}</span>}
       </Link>
       <PageObjectMenu driveId={driveId} pageId={pageId} title={name} />
+    </ObjectMenuRow>
+  );
+}
+
+export type PaneDmRowProps = {
+  readonly dm: FavoriteDm;
+  /** The viewer's drive choice, which opening the DM keeps; null for All drives. */
+  readonly driveId: string | null;
+  readonly roomy?: boolean;
+};
+
+/** A favorited DM: its link opens the conversation, and its ⋯ is the Messages list's menu for it. */
+export function PaneDmRow({ dm, driveId, roomy = false }: PaneDmRowProps) {
+  const { menuFor, dialogs } = useMessageMenu({ driveId, selectedConversationId: null });
+  const { id, name, avatarUrl, accountType, userId } = dm;
+  const href = withScope(`/dm/${encodeURIComponent(id)}`, driveId);
+  return (
+    <ObjectMenuRow className={paneRowClass(false, roomy)}>
+      <Link href={href} prefetch={true} className={paneRowLinkClass} aria-label={name}>
+        {renderAvatar({ name, size: 'xs', src: avatarUrl ?? undefined })}
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        {renderAgentMark({ accountType })}
+      </Link>
+      <ObjectMenu label={objectMenuLabel(name)} groups={menuFor({ id, kind: 'dm', name, href, otherUserId: userId, unreadCount: null })} />
+      {dialogs}
     </ObjectMenuRow>
   );
 }

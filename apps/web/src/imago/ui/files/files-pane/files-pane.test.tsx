@@ -70,6 +70,39 @@ it('lists this drive’s favorites and recents above the pages (IMC-1.8)', async
   expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Search pages');
   vi.useRealTimers();
 });
+it.each([['d1', '/dm/c1?scope=drive%3Ad1'], [null, '/dm/c1']])('lists a favorited DM in the user’s order, opening it and unfavoriting it from its menu (drive %s)', async (driveId, href) => {
+  const { createApiClient } = await import('@/imago/api/client');
+  const { ImagoSWRProvider } = await import('@/imago/api/swr-provider');
+  const { fireEvent, render, screen, cleanup, waitFor } = await import('@testing-library/react');
+  const page = (id: string, title: string) => ({ id: `f-${id}`, itemType: 'page', page: { id, title, type: 'DOCUMENT', driveId: 'd1' } });
+  let favorites: object[] = [
+    page('plan', 'Plan'),
+    { id: 'f-dm', itemType: 'dm', dm: { id: 'c1', userId: 'u1', name: 'Dana', avatarUrl: '/dana.png', accountType: 'human' } },
+    page('notes', 'Notes'),
+  ];
+  const client = createApiClient({
+    fetch: async (input, init) => {
+      const path = new URL(String(input), 'http://x').pathname;
+      if (init?.method === 'DELETE' && path === '/api/user/favorites/f-dm') favorites = favorites.filter((favorite) => !('dm' in favorite));
+      return Response.json(path === '/api/user/favorites' ? { favorites } : path === '/api/auth/csrf' ? { csrfToken: 't' } : {});
+    },
+    navigate: () => {},
+    location: () => ({ pathname: '/imago/d1/files' }),
+    refreshSession: async () => false,
+  });
+  render(<ImagoSWRProvider client={client}><FilesPane driveId={driveId} createDriveId="d1" scope={null} selectedPageId={null} variant="tree" title="Files" /></ImagoSWRProvider>);
+  try {
+    const dana = await screen.findByRole('link', { name: 'Dana' });
+    const names = () => [...screen.getByRole('group', { name: 'Favorites' }).querySelectorAll('a')].map((link) => link.getAttribute('aria-label') ?? link.textContent);
+    expect(names()).toEqual(['Plan', 'Dana', 'Notes']);
+    expect(dana.getAttribute('href')).toBe(href);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Dana' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Unfavorite' }));
+    await waitFor(() => expect(names()).toEqual(['Plan', 'Notes']));
+  } finally {
+    cleanup();
+  }
+});
 it('switched to All drives, lists every drive’s favorites and recents, then every drive’s pages, found by one search', async () => {
   const { createApiClient } = await import('@/imago/api/client');
   const { ImagoSWRProvider } = await import('@/imago/api/swr-provider');

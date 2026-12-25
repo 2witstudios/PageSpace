@@ -1,0 +1,1 @@
+- **Favorited direct messages are listed.** A direct message you favorite now shows under **Favorites** in Files, beside your favorite pages, with the person's name and picture. Open it from there, or choose **Unfavorite** in its menu.

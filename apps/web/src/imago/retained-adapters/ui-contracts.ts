@@ -334,9 +334,14 @@ export type FavoriteItem = {
     id: string;
     name: string;
   };
-  /** A direct message conversation; GET /api/messages/threads names the person in it. */
+  /** A direct message conversation, and the other person in it as the DM lists show them. */
   dm?: {
     id: string;
+    userId: string;
+    name: string;
+    avatarUrl: string | null;
+    /** users.accountType: marks a self-named AI agent account beside the name. */
+    accountType: string | null;
   };
 };
 // app/api/user/recents/route.ts#RecentPage

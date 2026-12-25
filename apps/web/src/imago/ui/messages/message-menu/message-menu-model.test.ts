@@ -67,6 +67,15 @@ describe('messageMenuGroups() (IMX-6.4)', () => {
     });
   });
 
+  test('a DM in a list that does not know its unread count', () => {
+    assert({
+      given: 'a favorited DM shown as a favorite',
+      should: 'offer Unfavorite, and neither Mark as read nor unread',
+      actual: shapeOf(messageMenuGroups(state({ kind: 'dm', isFavorite: true, unreadCount: null }))).slice(1, 3),
+      expected: [[], ['Unfavorite']],
+    });
+  });
+
   test('a DM whose other person is gone', () => {
     assert({
       given: 'a DM with no other user to act on',
