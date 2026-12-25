@@ -567,10 +567,10 @@ export async function executeAskAgent(
         }
         
         // 2. Check actor permissions — the shared consult rule (view the agent
-        // page, OR the agent is a member of the drive the actor is operating in
+        // page, OR it is a guest agent of the drive the actor is operating in
         // and the actor can access that drive), so a guest agent @-mentioned
         // in a channel of a drive it belongs to is not refused here after the
-        // responder already admitted it.
+        // responder already admitted it. A refusal answers as an unknown agent.
         const canConsult = await canActorConsultAgent(executionContext, agentId);
         if (!canConsult) {
           await logAgentInteraction({
@@ -581,7 +581,7 @@ export async function executeAskAgent(
             success: false,
             error: 'Permission denied'
           });
-          throw new Error(`Insufficient permissions to consult agent "${targetAgent.title}"`);
+          throw new Error(`AI agent with ID "${agentId}" not found or is not an AI chat agent`);
         }
 
         // 3. Create or use existing conversation

@@ -665,8 +665,8 @@ export async function triggerMentionedAgentResponses(
 
     // Three gates, cheapest first, all before any model call: the agent's
     // allowlist lets it talk in channels; the mentioner may consult it (the
-    // same rule executeAskAgent applies — view its page, or it is a member of
-    // the channel's drive); and it can actually post in THIS channel as
+    // same rule executeAskAgent applies — view its page, or it is a guest agent
+    // of the channel's drive); and it can actually post in THIS channel as
     // itself (a plain MEMBER agent can, in a non-private channel — the same
     // rule as a member user).
     const eligibleAgentChecks = await Promise.all(
