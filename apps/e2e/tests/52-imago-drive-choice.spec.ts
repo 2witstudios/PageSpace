@@ -31,6 +31,7 @@ test.beforeAll(async () => {
   alpha = await factories.createDrive(userId, { name: `Alpha ${mark}` });
   beta = await factories.createDrive(userId, { name: `Beta ${mark}` });
   alphaPage = (await factories.createPage(alpha.id, { type: 'DOCUMENT', title: `Alpha plan ${mark}`, isPrivate: false })).id;
+  await factories.createPage(alpha.id, { type: 'TASK_LIST', title: `Alpha tasks ${mark}`, isPrivate: false });
   betaPage = (await factories.createPage(beta.id, { type: 'DOCUMENT', title: `Beta plan ${mark}`, isPrivate: false })).id;
 });
 
@@ -98,3 +99,42 @@ test('opening another drive’s page from the search keeps the drive chosen', as
   await expect(chip(page, alpha.name)).toBeVisible();
   await expect(list(page).getByRole('link', { name: /^Alpha plan/ }).first()).toBeVisible();
 });
+
+for (const width of [390, 1280]) {
+  // The pictures are attached to the CI report, for people to look at.
+  test(`how it looks at ${width}px`, async ({ page }, testInfo) => {
+    test.slow();
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const open = async (section: string) => {
+      await page.goto(imagoAllDrivesPath(home, section));
+      await hydrated(page);
+    };
+    const shot = async (name: string) => {
+      // Past the slides and the lists' first load.
+      await page.waitForTimeout(1000);
+      await testInfo.attach(`${width} ${name}`, { body: await page.screenshot(), contentType: 'image/png' });
+    };
+
+    await open('files');
+    await expect(chip(page, 'all drives')).toBeVisible();
+    await list(page).getByRole('button', { name: alpha.name, exact: true }).click();
+    await expect(list(page).getByRole('link', { name: /^Alpha plan/ })).toBeVisible();
+    await shot('Pages, a drive open');
+    await list(page).getByRole('button', { name: 'Choose a drive', exact: true }).click();
+    await expect(page.getByRole('dialog').getByText(beta.name).first()).toBeVisible();
+    await shot('the list of drives');
+
+    await open('tasks');
+    await list(page).getByRole('button', { name: alpha.name, exact: true }).click();
+    await expect(list(page).getByRole('link', { name: /Alpha tasks/ }).first()).toBeVisible();
+    await shot('Tasks, a drive open');
+
+    await open('settings');
+    await list(page).getByRole('button', { name: /^Drive: / }).click();
+    await expect(page.getByRole('menuitemradio', { name: beta.name, exact: true })).toBeVisible();
+    await shot('Drive settings, its picker');
+
+    await open('');
+    await shot('Chat');
+  });
+}
