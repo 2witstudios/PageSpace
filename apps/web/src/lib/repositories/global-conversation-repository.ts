@@ -380,7 +380,7 @@ export const globalConversationRepository = {
         title: conversations.title,
         type: conversations.type,
         contextId: conversations.contextId,
-        // A chat on a page never has the stored column, see `recencyExpr`.
+        // The real last activity, not the stored column alone, see `recencyExpr`.
         lastMessageAt: recencyExpr,
         createdAt: conversations.createdAt,
       })

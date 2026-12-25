@@ -380,6 +380,28 @@ describe('collectTranscripts', () => {
     expect(transcripts[1]).toMatchObject({ agentTitle: 'Global assistant', agentId: null });
   });
 
+  it('counts a chat on a listed agent page once, under that agent, and keeps one whose page is not listed', async () => {
+    const at = '2026-12-11T00:00:00.000Z';
+    const chat = (id: string, type: string, contextId: string | null) => ({ id, type, contextId, createdAt: at, lastMessageAt: at });
+    const both: MetricsClient = {
+      ...client,
+      globalChats: {
+        ...client.globalChats,
+        list: async () => ({
+          conversations: [chat('g1', 'global', null), chat('new', 'page', 'ag1'), chat('old', 'page', 'ag1'), chat('gone', 'page', 'ag-unlisted')],
+          pagination: { hasMore: false, nextCursor: null },
+        }),
+      },
+    };
+    const read = async (options: Parameters<typeof collectTranscripts>[1]) =>
+      (await collectTranscripts(both, { includeGlobal: true, ...options })).map((t) => [t.id, t.source]);
+
+    expect(await read({})).toEqual([['new', 'page'], ['old', 'page'], ['g1', 'global'], ['gone', 'global']]);
+    // Limits and filters of the agent pass hold: a chat they leave out does not come back as a global one.
+    expect(await read({ maxPerAgent: 1 })).toEqual([['new', 'page'], ['g1', 'global'], ['gone', 'global']]);
+    expect(await read({ agentIds: ['other'] })).toEqual([['g1', 'global'], ['gone', 'global']]);
+  });
+
   it('given a refused global read (drive-scoped key), keeps the page transcripts and records the gap', async () => {
     const refusing: MetricsClient = {
       ...client,
@@ -409,13 +431,15 @@ describe('metricsClient', () => {
           return Response.json(
             String(url).includes('/messages')
               ? { messages: [{ id: 'm1', role: 'user', parts: [], createdAt: '2026-12-01T00:00:00.000Z' }], pagination: { hasMore: false, nextCursor: null } }
-              : { conversations: [{ id: 'g1', createdAt: '2026-12-01T00:00:00.000Z', lastMessageAt: null }], pagination: { hasMore: false, nextCursor: null } },
+              : { conversations: [{ id: 'g1', type: 'page', contextId: 'ag1', createdAt: '2026-12-01T00:00:00.000Z', lastMessageAt: null }], pagination: { hasMore: false, nextCursor: null } },
           );
         },
       }),
     );
 
-    expect((await client.globalChats.list({ limit: 100 })).conversations.map((c) => c.id)).toEqual(['g1']);
+    expect((await client.globalChats.list({ limit: 100 })).conversations).toEqual([
+      { id: 'g1', type: 'page', contextId: 'ag1', createdAt: '2026-12-01T00:00:00.000Z', lastMessageAt: null },
+    ]);
     expect((await client.globalChats.read({ conversationId: 'g1', limit: 200 })).messages.map((m) => m.id)).toEqual(['m1']);
     expect(urls).toEqual([
       'https://example.test/api/ai/global?limit=100',
