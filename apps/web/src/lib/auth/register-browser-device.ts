@@ -17,7 +17,7 @@ export async function registerBrowserDevice({ hasJustSignedIn, isStillWanted = (
   const { isCapacitorApp } = await import('@/lib/capacitor-bridge');
   if (isCapacitorApp()) return;
 
-  await withDeviceTokenLock('register', async () => {
+  await withDeviceTokenLock('replace', async () => {
     // Read in turn: another tab may have registered while this one waited.
     const held = localStorage.getItem('deviceToken');
     if ((held && !hasJustSignedIn) || !isStillWanted()) return;

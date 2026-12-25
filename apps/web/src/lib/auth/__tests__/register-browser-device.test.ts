@@ -78,14 +78,31 @@ describe('the lock on the device token', () => {
   it('lets through a refresh that registering in the same tab asked for', async () => {
     useLocks(fakeLocks());
     const { withDeviceTokenLock } = await tab();
-    expect(await withDeviceTokenLock('register', () => withDeviceTokenLock('refresh', async () => 'refreshed'))).toBe('refreshed');
+    expect(await withDeviceTokenLock('replace', () => withDeviceTokenLock('refresh', async () => 'refreshed'))).toBe('refreshed');
   });
+
+  it('lets through a refresh that was waiting in this tab as its registration gets its turn', async () => {
+    useLocks(fakeLocks());
+    const [other, own] = [await tab(), await tab()];
+    let release = () => {};
+    void other.withDeviceTokenLock('refresh', () => new Promise<void>((resolve) => { release = resolve; }));
+    const refreshed = vi.fn(async () => 'refreshed');
+    // Its own 401 joins the refresh that is under way already.
+    const registering = own.withDeviceTokenLock('replace', async () => refreshing);
+    const refreshing: Promise<string> = own.withDeviceTokenLock('refresh', refreshed);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(refreshed).not.toHaveBeenCalled();
+
+    release();
+    expect(await registering).toBe('refreshed');
+    expect(refreshed).toHaveBeenCalledTimes(1);
+  }, 2_000);
 
   it('is waited for only so long', async () => {
     vi.useFakeTimers();
     useLocks(fakeLocks());
     const [a, b] = [await tab(), await tab()];
-    void a.withDeviceTokenLock('register', () => new Promise(() => undefined));
+    void a.withDeviceTokenLock('replace', () => new Promise(() => undefined));
     const work = vi.fn(async () => 'done');
     const waiting = b.withDeviceTokenLock('refresh', work);
     await vi.advanceTimersByTimeAsync(b.LOCK_WAIT_MS - 1);

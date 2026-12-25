@@ -15,6 +15,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
 import { keepDeviceId } from '@/lib/analytics/device-fingerprint';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { withDeviceTokenLock } from '@/lib/auth/device-token-lock';
 import { toast } from 'sonner';
 
 interface RevokeAllDevicesDialogProps {
@@ -42,25 +43,28 @@ export function RevokeAllDevicesDialog({
     setIsRevoking(true);
 
     try {
-      const response = await fetchWithAuth('/api/account/devices', {
-        method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+      // Until the new token is stored, no other tab may refresh with the old one.
+      await withDeviceTokenLock('replace', async () => {
+        const response = await fetchWithAuth('/api/account/devices', {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        });
+
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.error || 'Failed to revoke devices');
+        }
+
+        const data = await response.json();
+
+        // Update device token if a new one was returned (due to rotation)
+        if (data.deviceToken && typeof localStorage !== 'undefined') {
+          localStorage.setItem('deviceToken', data.deviceToken);
+          keepDeviceId(data.deviceId);
+        }
       });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Failed to revoke devices');
-      }
-
-      const data = await response.json();
-
-      // Update device token if a new one was returned (due to rotation)
-      if (data.deviceToken && typeof localStorage !== 'undefined') {
-        localStorage.setItem('deviceToken', data.deviceToken);
-        keepDeviceId(data.deviceId);
-      }
 
       toast.success('All other devices have been logged out');
       onSuccess();
