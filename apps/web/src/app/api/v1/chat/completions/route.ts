@@ -73,12 +73,26 @@ const AUTH_OPTIONS = { allow: ['mcp'] as const, requireCSRF: false };
 const ALWAYS_UPFRONT_TOOLS = new Set(['web_search']);
 
 /**
- * Whether the caller's own conversation is not one of this agent page's. A client thread no agent has
- * claimed yet belongs to none: the first call it is used in claims it.
+ * Whether the caller's own conversation is one of this agent page's.
+ *
+ * A `type='client'` thread (the shape `POST /api/v1/conversations` mints) is created before anyone
+ * knows which agent it will talk to: the model, and therefore the agent page, arrives with the first
+ * completion. That one claims it here, whoever keeps the history. The stamp is what makes the thread's
+ * rows page-scoped, and so what the history load and every rule about a page's chats go by. It is
+ * write-once in the statement: a thread another request claimed after it was read stays with the page
+ * it went to, and only that page may go on.
  */
-function belongsElsewhere(conversation: PageConversationFacts, userId: string, pageId: string): boolean {
-  if (conversation.type === 'client' && conversation.agentPageId === null) return false;
-  return !authorizePageConversation(conversation, { userId, pageId }).allowed;
+async function belongsToAgentPage(
+  conversation: PageConversationFacts & { id: string },
+  userId: string,
+  pageId: string,
+): Promise<boolean> {
+  if (conversation.type === 'client' && conversation.agentPageId === null) {
+    if ((await conversationRepository.stampClientConversationPage(conversation.id, pageId)) === 'stamped') return true;
+    const claimed = await conversationRepository.getConversation(conversation.id);
+    return claimed?.agentPageId === pageId;
+  }
+  return authorizePageConversation(conversation, { userId, pageId }).allowed;
 }
 
 const conversationNotFound = () => NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
@@ -190,7 +204,7 @@ export async function POST(request: Request): Promise<Response> {
   // into another user's thread. In both modes it must also be a conversation of THIS
   // agent page: the scope and permission checks above answered for `pageId` alone, so
   // a conversation of another page (or an account-wide one, which has no page) is
-  // refused before anything is stamped or saved.
+  // refused before anything is saved, and a client thread no agent has yet is claimed for it.
   //
   // client_manages_history callers (e.g. pi) manage their own context window and may
   // supply a brand-new conversation_id. When the row doesn't exist yet we auto-create it
@@ -206,14 +220,14 @@ export async function POST(request: Request): Promise<Response> {
       if (conv) {
         // Row exists — apply the same isActive + ownership checks as the normal path.
         if (!conv.isActive || conv.userId !== authResult.userId) return conversationNotFound();
-        if (belongsElsewhere(conv, authResult.userId, pageId)) return conversationNotFound();
+        if (!(await belongsToAgentPage(conv, authResult.userId, pageId))) return conversationNotFound();
         isConversationShared = conv.isShared === true;
       } else {
         // First use: create the row then re-read to verify ownership, guarding against
         // the unlikely TOCTOU case where two requests race on the same new UUID.
         await conversationRepository.createConversation(incomingConversationId, authResult.userId, pageId);
         const owned = await conversationRepository.getConversation(incomingConversationId);
-        if (!owned || !owned.isActive || owned.userId !== authResult.userId || belongsElsewhere(owned, authResult.userId, pageId)) {
+        if (!owned || !owned.isActive || owned.userId !== authResult.userId || !(await belongsToAgentPage(owned, authResult.userId, pageId))) {
           return conversationNotFound();
         }
         // newly created rows are always isShared: false — isConversationShared stays false
@@ -223,26 +237,9 @@ export async function POST(request: Request): Promise<Response> {
       if (!convAccess.ok) {
         return NextResponse.json({ error: convAccess.message }, { status: convAccess.status });
       }
-      if (conv && belongsElsewhere(conv, authResult.userId, pageId)) return conversationNotFound();
+      if (conv && !(await belongsToAgentPage(conv, authResult.userId, pageId))) return conversationNotFound();
       isConversationShared = conv?.isShared === true;
-      // A `type='client'` thread (the shape `POST /api/v1/conversations`
-      // mints) is created before anyone knows which agent it will talk to —
-      // the model, and therefore the agent page, arrives HERE. Claim it, once:
-      // the stamp is what makes the thread's rows page-scoped, and so what
-      // keeps this route's history load and the thread's own edit/delete route
-      // working now that `messages.pageId` is gone (epic "Agent-Session Single
-      // Source of Truth", Phase 4 PR 15). Write-once in the statement — a
-      // later request naming a different agent matches no row rather than
-      // re-anchoring a thread whose permissions already follow the first page.
-      if (conv?.type === 'client') {
-        const stamp = await conversationRepository.stampClientConversationPage(incomingConversationId, pageId);
-        if (stamp === 'noop' && conv.agentPageId === null) {
-          // Another request claimed the thread after it was read: only the page it went to may go on.
-          const claimed = await conversationRepository.getConversation(incomingConversationId);
-          if (claimed?.agentPageId !== pageId) return conversationNotFound();
-        }
-        clientThreadDriveId = conv.contextId;
-      }
+      if (conv?.type === 'client') clientThreadDriveId = conv.contextId;
     }
   }
 
@@ -543,7 +540,7 @@ export async function POST(request: Request): Promise<Response> {
       // of Truth", Phase 4 / D6). `pageId` stays a real scope: it is what
       // stops a caller pairing another page's conversationId with a page they
       // can reach. For a `type='client'` thread that scope resolves through
-      // `conversations.agentPageId`, stamped above — see `unifiedPageScope`.
+      // `conversations.agentPageId`, stamped in 5c — see `unifiedPageScope`.
       const dbMessages = await messageRepository.getMessagesForPage(actorFromAuth(authResult), pageId, conversationId);
       inferenceMessages = [...await Promise.all(dbMessages.map(convertDbMessageToUIMessage)), userMessage];
     }

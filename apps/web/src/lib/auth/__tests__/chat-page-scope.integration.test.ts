@@ -224,7 +224,7 @@ describe('a completion that names a conversation of another page', () => {
       expect(row.agentPageId).toBeNull();
     });
 
-    it('should go on with the page\'s own conversation, and with a client thread no agent has yet', async () => {
+    it('should go on with the page\'s own conversation, and claim a client thread no agent has yet', async () => {
       const unclaimed = createId();
       await db.insert(conversations).values({ id: unclaimed, userId, type: 'client', contextId: homeId });
 
@@ -232,8 +232,47 @@ describe('a completion that names a conversation of another page', () => {
         expect((await ask(id, history)).status).not.toBe(404);
       }
       const [row] = await db.select().from(conversations).where(eq(conversations.id, unclaimed));
-      expect(row.agentPageId).toBe(history ? null : plain.pageId);
+      expect(row.agentPageId).toBe(plain.pageId);
       await db.delete(conversations).where(eq(conversations.id, unclaimed));
+    });
+
+    it('should leave a client thread used once with Imago closed to the limited key', async () => {
+      const id = createId();
+      await db.insert(conversations).values({ id, userId, type: 'client', contextId: homeId });
+      const first = await completions.POST(request('/x', bearer(accountKey), 'POST', {
+        model: `ps-agent://${imago.pageId}`, messages: [{ role: 'user', content: 'x' }], conversation_id: id, client_manages_history: history,
+      }));
+      expect([403, 404], await first.clone().text()).not.toContain(first.status);
+
+      const listed = await v1List.GET(request('/api/v1/conversations', bearer(driveKey)));
+      expect(await listed.text()).not.toContain(id);
+      expect((await v1One.GET(request('/x', bearer(driveKey)), params({ id }))).status).toBe(403);
+      expect((await v1One.DELETE(request('/x', bearer(driveKey), 'DELETE'), params({ id }))).status).toBe(403);
+      for (const mode of [false, true]) expect((await ask(id, mode)).status).toBe(404);
+
+      const [row] = await db.select().from(conversations).where(eq(conversations.id, id));
+      expect(row).toMatchObject({ agentPageId: imago.pageId, isActive: true });
+      await db.delete(conversations).where(eq(conversations.id, id));
+    });
+
+    it('should let only the page that won go on when two agents claim a thread at once', async () => {
+      const id = createId();
+      await db.insert(conversations).values({ id, userId, type: 'client', contextId: homeId });
+      const { conversationRepository } = await import('@/lib/repositories/conversation-repository');
+      const read = conversationRepository.getConversation.bind(conversationRepository);
+      const spy = vi.spyOn(conversationRepository, 'getConversation').mockImplementationOnce(async (conversationId) => {
+        const row = await read(conversationId);
+        await conversationRepository.stampClientConversationPage(conversationId, imago.pageId);
+        return row;
+      });
+      const before = await stored();
+      try {
+        expect((await ask(id, history)).status).toBe(404);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await stored()).toHaveLength(before.length);
+      await db.delete(conversations).where(eq(conversations.id, id));
     });
   });
 });

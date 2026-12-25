@@ -56,7 +56,7 @@ vi.mock('@/lib/repositories/conversation-repository', () => ({
       updatedAt: new Date(),
     }),
     createConversation: vi.fn().mockResolvedValue(undefined),
-    stampClientConversationPage: vi.fn().mockResolvedValue(undefined),
+    stampClientConversationPage: vi.fn().mockResolvedValue('stamped'),
   },
 }));
 
