@@ -9,8 +9,9 @@ import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-triggers';
 import { isUserDriveMember, getDriveIdsForUser } from '@pagespace/lib/permissions/permissions';
 import { isUserMemberOfAnyEventDrive, listEventDrives, getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
+import { listAgentDrives } from '@pagespace/lib/services/drive-agent-service';
 import type { ToolExecutionContext } from '../core/types';
-import { driveDeniedByAppToken, driveReadableByModel, filterDriveIdsByAppTokenScope, isMcpScoped, toolActor, viewableByActor } from './actor-permissions';
+import { driveDeniedByAppToken, driveReadableByModel, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, isMcpScoped, resolveActingAgentId, toolActor, viewableByActor } from './actor-permissions';
 import { normalizeTimezone, getTimezoneOffsetMinutes, formatDateInTimezone, isNaiveISODatetime, parseNaiveDatetimeInTimezone } from '../core/timestamp-utils';
 import { hideEventLinks } from '@/lib/calendar/hide-event-links';
 import { expandRecurringEvents } from '../../workflows/recurrence-utils';
@@ -69,9 +70,17 @@ async function canAccessEvent(
   return false;
 }
 
-/** The drives the actor can open, unlisted ones included. */
-const openDriveIds = async (context: ToolExecutionContext) =>
-  filterDriveIdsByAppTokenScope(context, await getDriveIdsForUser(toolActor(context), { includeUnlisted: true }));
+/**
+ * The drives an answer may name: a page agent's own, as in list_drives, or every drive the user can open, unlisted ones
+ * included. An agent with user-scoped access and the user's own Imago agent take the user's.
+ */
+const openDriveIds = async (context: ToolExecutionContext) => {
+  const agentPageId = await resolveActingAgentId(context);
+  if (agentPageId) {
+    return filterAgentDriveIdsByActorReach(context, (await listAgentDrives(agentPageId)).map((drive) => drive.driveId));
+  }
+  return filterDriveIdsByAppTokenScope(context, await getDriveIdsForUser(toolActor(context), { includeUnlisted: true }));
+};
 
 /**
  * Format event for AI response
