@@ -14,7 +14,7 @@ import { canPrincipalEditPage, canPrincipalViewPage, type AuthResult } from '@/l
 import { findStillPublished, unpublishTrashed } from '@/lib/canvas/find-still-published';
 import { stillPublishedField, trashedSiteFields } from '@/lib/canvas/still-published';
 import { bringRestoredDriveSitesBack, takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
-import { touchesPrivacy } from './close-lost-access';
+import { touchesDriveTrash, touchesPrivacy } from './close-lost-access';
 import { loggedRollbackError } from './shown-error';
 
 export interface PublicSiteAfterUndo {
@@ -25,6 +25,8 @@ export interface PublicSiteAfterUndo {
 async function settle(activityIds: readonly string[], auth: AuthResult): Promise<PublicSiteAfterUndo> {
   const changes = await db
     .select({
+      operation: activityLogs.operation,
+      rollbackSourceOperation: activityLogs.rollbackSourceOperation,
       resourceType: activityLogs.resourceType,
       driveId: activityLogs.driveId,
       pageId: activityLogs.pageId,
@@ -63,7 +65,8 @@ async function settle(activityIds: readonly string[], auth: AuthResult): Promise
   }
 
   // Only what was taken offline with the drive. Never throws, and tries again later by itself.
-  for (const { id } of changedDrives.filter((drive) => !drive.isTrashed)) await bringRestoredDriveSitesBack(id);
+  const mayBeBack = new Set(changes.flatMap((change) => (change.resourceType === 'drive' && change.driveId && touchesDriveTrash(change) ? [change.driveId] : [])));
+  for (const { id } of changedDrives.filter((drive) => !drive.isTrashed && mayBeBack.has(drive.id))) await bringRestoredDriveSitesBack(id);
 
   const privacyChanged = ofPages.filter(touchesPrivacy).map(({ pageId }) => pageId);
   const madePrivate = privacyChanged.length === 0 ? [] : await db

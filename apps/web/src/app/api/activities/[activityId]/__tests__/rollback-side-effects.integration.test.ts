@@ -90,7 +90,10 @@ beforeEach(async () => {
   };
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true })));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 afterAll(async () => {
   const owned = (await db.select({ id: drives.id }).from(drives).where(inArray(drives.ownerId, seeded))).map(({ id }) => id);
   await db.delete(contentSiteHolds).where(inArray(contentSiteHolds.driveId, owned));
@@ -176,6 +179,29 @@ describe.each(routes)('%s', (_name, undo) => {
     await publish(pageId);
     expect((await answer(await undo(await change(driveCreated())))).publicSite).toEqual({ trashed: { unpublished: true }, madePrivate: {} });
     expect(await published()).toEqual({ rows: [], files: [] });
+    expect(await holds()).toEqual([{ source: 'drive_trash' }]);
+
+    await answer(await undoOne(await lastUndo()));
+    expect(await holds()).toEqual([]);
+  });
+
+  it('should close a drive that it moves to the trash for everyone who had it open but its owner', async () => {
+    vi.stubEnv('INTERNAL_REALTIME_URL', 'http://realtime.test');
+    const memberId = (await factories.createUser()).id;
+    seeded.push(memberId);
+    await factories.createDriveMember(driveId, memberId, { role: 'MEMBER', acceptedAt: new Date() });
+    const id = await change(driveCreated());
+    await answer(await undo(id));
+    const kicked = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/kick')).map(([, init]) => JSON.parse(String(init?.body)));
+    expect(kicked).toContainEqual(expect.objectContaining({ userId: memberId }));
+    expect(kicked.map(({ userId }) => userId)).not.toContain(ownerId);
+  });
+
+  it('should leave the site of a drive alone when it undoes a new name', async () => {
+    await publish(pageId);
+    await takeTrashedDriveSitesOffline(driveId, ownerId);
+    await db.update(drives).set({ name: 'After' }).where(eq(drives.id, driveId));
+    await answer(await undo(await change({ resourceType: 'drive', resourceId: driveId, pageId: null, updatedFields: ['name'], previousValues: { name: 'Before' }, newValues: { name: 'After' } })));
     expect(await holds()).toEqual([{ source: 'drive_trash' }]);
   });
 

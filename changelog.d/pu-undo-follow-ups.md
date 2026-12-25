@@ -2,3 +2,4 @@
 - A task list that an undo or redo moves into or out of another list becomes a task there, or stops being one, as when you move it yourself.
 - Restoring a drive from a backup, or making a page private, now closes open pages right away for people who can no longer view them.
 - Undoing the move of a drive to the trash also brings its site back, and no longer says that the drive was changed since.
+- Undoing the creation of a drive now closes it right away for everyone who had it open but its owner.
