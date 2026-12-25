@@ -7,7 +7,7 @@ import { inIds } from '@pagespace/lib/db/in-ids';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
-import { PatternTimeoutError, pagesMatchPattern, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
+import { PatternTimeoutError, pageLinesMatchingPattern, pagesMatchPattern, withPatternTimeout, type PageMatchingLines } from '@pagespace/lib/services/page-pattern-search';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from '@pagespace/lib/services/glob-match';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -22,6 +22,16 @@ const SLOW_PATTERN_NEXT_STEPS = [
   'Use a shorter or less complex regex pattern',
   'Search one drive, or only titles with searchIn=title',
 ];
+
+/** Reads matching lines; null when the pattern ran out of time, so the pages it matched can still be answered. */
+async function readLines<T>(read: (tx: typeof db) => Promise<T>): Promise<T | null> {
+  try {
+    return await withPatternTimeout(read);
+  } catch (error) {
+    if (error instanceof PatternTimeoutError) return null;
+    throw error;
+  }
+}
 
 export const searchTools = {
   /**
@@ -52,9 +62,8 @@ export const searchTools = {
         }
 
         // Validate pattern is a valid regex (also catches syntax errors early)
-        let jsRegex: RegExp;
         try {
-          jsRegex = new RegExp(pattern);
+          new RegExp(pattern);
         } catch (e) {
           throw new Error(`Invalid regex pattern: ${(e as Error).message}`);
         }
@@ -91,7 +100,6 @@ export const searchTools = {
             title: pages.title,
             type: pages.type,
             parentId: pages.parentId,
-            content: pages.content,
           })
           .from(pages)
           .where(whereConditions)
@@ -108,24 +116,23 @@ export const searchTools = {
           suggestedLineRange?: { start: number; end: number };
         }> = [];
 
-        // One query for every visible sheet's matching rows, not one per sheet.
+        // One query for the matching lines of every page, and one for the
+        // matching rows of every sheet.
         //
-        // Skipped entirely when no excerpt will be read from it — a title-only
+        // Skipped entirely when no line will be read from them — a title-only
         // search, or a call that asked for conversations and not documents.
-        const sheetExcerpts = searchIn === 'title' || !contentTypes.includes('documents')
-          ? new Map<string, MatchingRowText[]>()
-          : await withPatternTimeout((tx) => sheetMatchingRowsByPage(
-              matchingPages
-                .filter(page => isSheetType(page.type as PageType))
-                .map(page => page.id),
-              { regex: pgPattern },
+        const readsLines = searchIn !== 'title' && contentTypes.includes('documents');
+        const sheetIds = matchingPages.filter(page => isSheetType(page.type as PageType)).map(page => page.id);
+        const textIds = matchingPages.filter(page => !isSheetType(page.type as PageType)).map(page => page.id);
+        const [textLines, sheetExcerpts] = readsLines
+          ? await Promise.all([
+              readLines((tx) => pageLinesMatchingPattern(textIds, pgPattern, { limit: 5, maxChars: 200 }, tx)),
               // Bounded at 50 rather than the 5 the list shows, so
-              // `totalMatches` is not silently pinned to the display cap — the
-              // document branch below counts every matching line and slices
-              // afterwards.
-              { limit: 50 },
-              tx,
-            ));
+              // `totalMatches` is not silently pinned to the display cap.
+              readLines((tx) => sheetMatchingRowsByPage(sheetIds, { regex: pgPattern }, { limit: 50 }, tx)),
+            ])
+          : [new Map<string, PageMatchingLines>(), new Map<string, MatchingRowText[]>()];
+        const linesLeftOut = textLines === null || sheetExcerpts === null;
 
         // Search documents if requested
         if (contentTypes.includes('documents')) {
@@ -148,35 +155,26 @@ export const searchTools = {
 
             const semanticPath = `/${[...pathParts, ...parentChain, page.title].join('/')}`;
 
-            // Extract matching lines if searching content
-            const matchingLines: Array<{ lineNumber: number; content: string }> = [];
-            if (searchIn !== 'title') {
-              if (isSheetType(page.type as PageType)) {
-                // Quote the rows that MATCHED, found by the same predicate
-                // that made the page a hit.
-                //
-                // A sheet's text is in its rows, so `page.content` is empty
-                // and a spreadsheet came back as a hit with a blank excerpt.
-                // A bounded preview does not fix that either: a match at row
-                // 5,000, on a later tab, or past the character cap falls
-                // outside the preview, and the result still reports zero
-                // matching lines for a page the database says matched.
-                for (const row of sheetExcerpts.get(page.id) ?? []) {
-                  // The spreadsheet row number, not an offset into a preview.
-                  matchingLines.push({ lineNumber: row.rowIndex + 1, content: row.text });
-                }
-              } else {
-                const lines = page.content.split('\n');
-                // Use pre-validated jsRegex without /g flag to avoid lastIndex persistence bug
-                lines.forEach((line, index) => {
-                  if (jsRegex.test(line)) {
-                    matchingLines.push({
-                      lineNumber: index + 1,
-                      content: line.substring(0, 200), // Truncate long lines
-                    });
-                  }
-                });
-              }
+            let matchingLines: Array<{ lineNumber: number; content: string }> = [];
+            let totalMatches = 0;
+            if (isSheetType(page.type as PageType)) {
+              // Quote the rows that MATCHED, found by the same predicate
+              // that made the page a hit.
+              //
+              // A sheet's text is in its rows, so its page content is empty
+              // and a spreadsheet came back as a hit with a blank excerpt.
+              // A bounded preview does not fix that either: a match at row
+              // 5,000, on a later tab, or past the character cap falls
+              // outside the preview, and the result still reports zero
+              // matching lines for a page the database says matched.
+              const rows = sheetExcerpts?.get(page.id) ?? [];
+              // The spreadsheet row number, not an offset into a preview.
+              matchingLines = rows.slice(0, 5).map((row) => ({ lineNumber: row.rowIndex + 1, content: row.text }));
+              totalMatches = rows.length;
+            } else {
+              const found = textLines?.get(page.id);
+              matchingLines = found?.lines ?? [];
+              totalMatches = found?.total ?? 0;
             }
 
             results.push({
@@ -184,8 +182,8 @@ export const searchTools = {
               title: page.title,
               type: page.type,
               semanticPath,
-              matchingLines: matchingLines.slice(0, 5), // Limit to first 5 matches
-              totalMatches: matchingLines.length,
+              matchingLines, // The first 5
+              totalMatches,
             });
           }
         }
@@ -372,9 +370,10 @@ export const searchTools = {
             truncated: true,
             totalBeforeTruncation,
           }),
-          summary: wasTruncated
+          summary: (wasTruncated
             ? `Found ${truncatedResults.length} result${truncatedResults.length === 1 ? '' : 's'} matching pattern "${pattern}" (truncated from ${totalBeforeTruncation})`
-            : `Found ${truncatedResults.length} result${truncatedResults.length === 1 ? '' : 's'} matching pattern "${pattern}"`,
+            : `Found ${truncatedResults.length} result${truncatedResults.length === 1 ? '' : 's'} matching pattern "${pattern}"`)
+            + (linesLeftOut ? '. Some matching lines are left out: finding them took too long. Try a simpler pattern to see them.' : ''),
           stats: {
             pagesScanned: matchingPages.length,
             documentsFound: truncatedResults.filter(r => r.type !== 'AI_CHAT').length,

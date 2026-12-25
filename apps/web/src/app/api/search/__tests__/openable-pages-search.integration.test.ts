@@ -181,6 +181,16 @@ describe('a member who can open one page of a drive', { timeout: 20_000 }, () =>
     expect(answer).toMatchObject({ results: [{ pageId: chat, conversationId: mine.conversationId, totalMatches: 1 }] });
   }, 30_000);
 
+  it("the AI's text search gives a page's matching lines, for a repeating pattern on a long line too", async () => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ content: `first\n${'a'.repeat(5_000)}b\n  aaa` }).where(eq(pages.id, w.mine));
+
+    const { results } = await searchTools.regex_search.execute!(
+      { driveId: w.drive, pattern: '(a+)+$', searchIn: 'content', maxResults: 10, contentTypes: ['documents'] }, toolCall()) as { results: unknown[] };
+
+    expect(results).toEqual([expect.objectContaining({ pageId: w.mine, matchingLines: [{ lineNumber: 3, content: '  aaa' }], totalMatches: 1 })]);
+  });
+
   it('the owner still finds every page, up to the limit', async () => {
     if (!dbAvailable) return;
     caller.auth = session(w.owner);

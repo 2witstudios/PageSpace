@@ -1,0 +1,1 @@
+- The assistant's pattern search takes its matching lines from the database, by the same rules that matched the page.

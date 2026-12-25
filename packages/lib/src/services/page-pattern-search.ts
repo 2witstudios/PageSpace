@@ -53,3 +53,44 @@ export async function withPatternTimeout<T>(run: (tx: typeof db) => Promise<T>):
     throw isStatementTimeout(error) ? new PatternTimeoutError() : error;
   }
 }
+
+export interface PageMatchingLines {
+  /** The first matching lines, numbered from 1. */
+  lines: Array<{ lineNumber: number; content: string }>;
+  /** How many lines match in all. */
+  total: number;
+}
+
+/**
+ * The lines of each page's text that match `pattern`, for pages a search has already matched. Postgres finds them, so
+ * the caller's time limit covers the pattern; a pattern has no time limit in JavaScript.
+ */
+export async function pageLinesMatchingPattern(
+  pageIds: readonly string[],
+  pattern: string,
+  { limit, maxChars }: { limit: number; maxChars: number },
+  exec: typeof db,
+): Promise<Map<string, PageMatchingLines>> {
+  const byPage = new Map<string, PageMatchingLines>();
+  if (pageIds.length === 0) return byPage;
+
+  const { rows } = await exec.execute<{ pageId: string; lineNumber: number; content: string; total: number }>(sql`
+    SELECT "pageId", "lineNumber"::int, content, total::int
+    FROM (
+      SELECT ${pages.id} AS "pageId", line.number AS "lineNumber", left(line.text, ${maxChars}::int) AS content,
+        count(*) OVER (PARTITION BY ${pages.id}) AS total,
+        row_number() OVER (PARTITION BY ${pages.id} ORDER BY line.number) AS rank
+      FROM ${pages}
+      CROSS JOIN LATERAL unnest(string_to_array(${pages.content}, E'\\n')) WITH ORDINALITY AS line(text, number)
+      WHERE ${inIds(pages.id, pageIds)} AND line.text ~ ${pattern}
+    ) matching
+    WHERE rank <= ${limit}::int
+    ORDER BY "pageId", "lineNumber"`);
+
+  for (const { pageId, lineNumber, content, total } of rows) {
+    const page = byPage.get(pageId) ?? { lines: [], total };
+    page.lines.push({ lineNumber, content });
+    byPage.set(pageId, page);
+  }
+  return byPage;
+}
