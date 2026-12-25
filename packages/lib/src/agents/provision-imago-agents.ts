@@ -40,13 +40,13 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from '@pagespace/db/operators';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
-import { integrationToolGrants } from '@pagespace/db/schema/integrations';
+import { integrationConnections, integrationToolGrants } from '@pagespace/db/schema/integrations';
 import { driveAgentMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
@@ -502,8 +502,8 @@ class PageCreator {
    * where the page was, trash included.
    *
    * `moved`: it is in Home. `left`: its owner may not edit it there, so it
-   * stays with all that is under it, without the owner's reach, and is to be
-   * replaced. `stays`: nothing to do, or nothing may leave the drive of a
+   * stays with all that is under it, without the owner's reach or dreams, and
+   * is to be replaced. `stays`: nothing to do, or nothing may leave the drive of a
    * lapsed org, or the owner's access was not asked for where the page is now;
    * the next run asks again.
    */
@@ -522,9 +522,13 @@ class PageCreator {
       .where(and(eq(agentMessageDeliveries.agentPageId, page.id), eq(agentMessageDeliveries.userId, userId)));
 
     if (!outsideHome.ownerMayEdit) {
-      await this.setUserScopedAccess(page.id, false);
-      // Ignored while the page was the owner's Imago; on an ordinary agent they would start to work.
-      await tx.delete(integrationToolGrants).where(eq(integrationToolGrants.agentId, page.id));
+      await this.mutate(page, 'update', { userScopedAccess: false, dreamEnabled: false });
+      // Ignored while the page was the owner's Imago; on an ordinary agent they would work for whoever chats with it.
+      await tx.delete(integrationToolGrants).where(and(
+        eq(integrationToolGrants.agentId, page.id),
+        inArray(integrationToolGrants.connectionId, tx.select({ id: integrationConnections.id })
+          .from(integrationConnections).where(eq(integrationConnections.userId, userId))),
+      ));
       return 'left';
     }
 
@@ -583,19 +587,19 @@ class PageCreator {
 
   /**
    * Which of `candidates` are the owner's. A dream runs as the owner of the drive its agent is in, who may be somebody
-   * else, so a page dreams wrote belongs to the person whose dreams they were, whoever created it; if they were not
-   * all one person's, it is not the owner's. Any other page belongs to its creator.
+   * else, so a journal is the owner's when a dream of theirs wrote it, whoever created the page, and not when only
+   * another person's dreams did. Any other page belongs to its creator.
    */
   private async ownPageIds(candidates: (typeof pages.$inferSelect)[]): Promise<Set<string>> {
     const ids = candidates.map((page) => page.id);
     if (ids.length === 0) return new Set();
     const dreams = await this.tx
-      .select({ userId: agentDreams.userId, journalPageId: agentDreams.journalPageId, memoryPageId: agentDreams.memoryPageId })
+      .select({ userId: agentDreams.userId, journalPageId: agentDreams.journalPageId })
       .from(agentDreams)
-      .where(or(inArray(agentDreams.journalPageId, ids), inArray(agentDreams.memoryPageId, ids)));
+      .where(inArray(agentDreams.journalPageId, ids));
     return new Set(candidates.filter((page) => {
-      const wrote = dreams.filter((dream) => dream.journalPageId === page.id || dream.memoryPageId === page.id);
-      return wrote.length > 0 ? wrote.every((dream) => dream.userId === this.userId) : page.createdBy === this.userId;
+      const wrote = dreams.filter((dream) => dream.journalPageId === page.id);
+      return wrote.length > 0 ? wrote.some((dream) => dream.userId === this.userId) : page.createdBy === this.userId;
     }).map((page) => page.id));
   }
 
@@ -703,7 +707,7 @@ class PageCreator {
   private async mutate(
     page: typeof pages.$inferSelect,
     operation: 'update' | 'trash' | 'move',
-    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'isTrashed' | 'trashedAt' | 'enabledTools' | 'parentId' | 'position' | 'driveId' | 'defaultEnvId'>>,
+    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'dreamEnabled' | 'isTrashed' | 'trashedAt' | 'enabledTools' | 'parentId' | 'position' | 'driveId' | 'defaultEnvId'>>,
   ): Promise<void> {
     const content = page.content ?? '';
     const contentFormat = detectPageContentFormat(content);

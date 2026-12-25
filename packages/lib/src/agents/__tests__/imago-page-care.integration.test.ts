@@ -309,11 +309,11 @@ describe('where the live Imago page is', () => {
     const nobodys = await add(memory.id, 'No creator', { createdBy: null });
     const trashedMemory = await add(imago, 'Agent Memory', { isTrashed: true, trashedAt: LONG_AGO, createdAt: LONG_AGO });
     const notes = await add(imago, 'Notes');
-    const came = [memory.id, memoryNote.id, dreams.id, day.id, oldDay.id, ownDream.id];
+    const came = [memory.id, memoryNote.id, dreams.id, day.id, oldDay.id, ownDream.id, sharedDay.id];
     const [env] = await db.insert(driveEnvs).values({ driveId: team.id, name: 'dev' }).returning();
     await db.update(pages).set({ defaultEnvId: env.id }).where(inArray(pages.id, came));
     await db.update(drives).set({ homePageId: day.id }).where(eq(drives.id, team.id));
-    const stayed = [theirs.id, underTheirs.id, theirDream.id, sharedDay.id, nobodys.id, trashedMemory.id, notes.id];
+    const stayed = [theirs.id, underTheirs.id, theirDream.id, nobodys.id, trashedMemory.id, notes.id];
     const tokens: string[] = [];
     for (const id of [imago, ...came, ...stayed]) {
       await factories.createPagePermission(id, other.userId, { canView: true });
@@ -328,10 +328,10 @@ describe('where the live Imago page is', () => {
     expect(await stored(dreams.id)).toMatchObject({ driveId: homeId, parentId: imago, isPrivate: true });
     expect(await stored(day.id)).toMatchObject({ driveId: homeId, parentId: dreams.id, isPrivate: true });
     expect(await stored(oldDay.id)).toMatchObject({ driveId: homeId, parentId: dreams.id, isTrashed: true });
-    expect(await stored(ownDream.id)).toMatchObject({ driveId: homeId, parentId: dreams.id, isPrivate: true });
+    for (const id of [ownDream.id, sharedDay.id]) expect(await stored(id)).toMatchObject({ driveId: homeId, parentId: dreams.id, isPrivate: true });
     for (const id of came) expect((await stored(id)).defaultEnvId).toBeNull();
     expect((await db.select().from(drives).where(eq(drives.id, team.id)))[0].homePageId).toBeNull();
-    for (const id of [theirs.id, theirDream.id, sharedDay.id, nobodys.id, trashedMemory.id, notes.id]) {
+    for (const id of [theirs.id, theirDream.id, nobodys.id, trashedMemory.id, notes.id]) {
       expect(await stored(id)).toMatchObject({ driveId: team.id, parentId: folder.id });
     }
     expect(await stored(underTheirs.id)).toMatchObject({ driveId: team.id, parentId: theirs.id });
@@ -394,14 +394,14 @@ describe('where the live Imago page is', () => {
 
     expect(result).toMatchObject({ created: ['imago'], replacedPageIds: [imago], carriedChats: 1, movedToRootPageIds: [] });
     expect(current).not.toBe(imago);
-    expect(await stored(current)).toMatchObject({ driveId: homeId, parentId: null, userScopedAccess: true });
+    expect(await stored(current)).toMatchObject({ driveId: homeId, parentId: null, userScopedAccess: true, dreamEnabled: true });
     expect((await db.select().from(userBuiltinAgents).where(eq(userBuiltinAgents.userId, userId))).map((row) => row.pageId)).toEqual([current]);
     expect(await stored(imago)).toMatchObject({
-      driveId: team.id, parentId: folder.id, isTrashed: false, systemPrompt: 'Our own rules', userScopedAccess: false,
+      driveId: team.id, parentId: folder.id, isTrashed: false, systemPrompt: 'Our own rules', userScopedAccess: false, dreamEnabled: false,
     });
     expect(await stored(memory.id)).toMatchObject({ driveId: team.id, parentId: imago });
     expect((await db.select().from(driveAgentMembers).where(eq(driveAgentMembers.agentPageId, imago))).map((row) => row.driveId)).toEqual([team.id]);
-    expect(await db.select().from(integrationToolGrants).where(eq(integrationToolGrants.agentId, imago))).toEqual([]);
+    expect((await db.select().from(integrationToolGrants).where(eq(integrationToolGrants.agentId, imago))).map((row) => row.connectionId)).toEqual([teams.id]);
     expect(await pagesOf(chat)).toEqual(allOn(current));
     expect(await pagesOf(colleagues)).toEqual(allOn(imago));
     expect((await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, chat)))[0].driveId).toBe(homeId);
