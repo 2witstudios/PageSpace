@@ -7,7 +7,9 @@
  * `user_builtin_agents`. Safe to call on every sign-in: a key whose page is
  * alive is left alone; a key whose page was deleted (the pointer cascaded
  * away) or trashed gets a fresh page and its pointer repointed. A trashed page's
- * chats come along to the fresh one (`carryImagoChats`).
+ * chats come along to the fresh one (`carryImagoChats`). A live page that is
+ * outside Home is brought back to it (`bringHome`) when its owner may edit it
+ * there, and otherwise left behind and replaced like a trashed one.
  *
  * Every call also brings an existing user up to the current model, idempotently
  * (IMG-10.10): the live Imago page acts with the user's reach
@@ -38,11 +40,17 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from '@pagespace/db/operators';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { driveAgentMembers } from '@pagespace/db/schema/members';
+import { agentDreams } from '@pagespace/db/schema/agent-dreams';
+import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
+import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
+import { integrationToolGrants } from '@pagespace/db/schema/integrations';
+import { driveAgentMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
+import { pageShareLinks } from '@pagespace/db/schema/share-links';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { createId } from '@paralleldrive/cuid2';
 import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '../ai/model-defaults';
@@ -55,12 +63,17 @@ import {
   type ActivityLogInput,
   type DeferredWorkflowTrigger,
 } from '../monitoring/activity-logger';
+import { automationActor, inDrives } from '../permissions/access-actor';
+import { checkDriveMayLoosen } from '../permissions/org-lapse-guard';
+import { getUserAccessLevel } from '../permissions/permissions';
 import { computePageStateHash } from '../services/page-version-service';
 import { hashWithPrefix } from '../utils/hash-utils';
 import { PageType } from '../utils/enums';
 import { retryOnDeadlock } from '../utils/pg-errors';
 import {
   BUILTIN_AGENTS,
+  DREAMS_FOLDER_TITLE,
+  MEMORY_PAGE_TITLE,
   RETIRED_BUILTIN_AGENT_KEYS,
   builtinAgentToolsAddedSince,
   builtinAgentToolsVersion,
@@ -78,13 +91,13 @@ type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export interface ProvisionImagoAgentsResult {
   homeDriveId: string;
-  /** Live agent pages this call put at the root of Home: out of their provisioned folder or a retired page. */
+  /** Live agent pages this call put at the root of Home: out of their provisioned folder, a retired page or another drive. */
   movedToRootPageIds: string[];
   /** Live page id per key after provisioning. */
   agents: Record<BuiltinAgentKey, string>;
   /** Keys whose page this call created (empty when everything was already there). */
   created: BuiltinAgentKey[];
-  /** The trashed pages the created ones replace (their pointers were repointed). */
+  /** The pages the created ones replace, trashed or left behind in another drive (their pointers were repointed). */
   replacedPageIds: string[];
   /** Chats this call brought from replaced Imago pages to the live one. */
   carriedChats: number;
@@ -106,6 +119,32 @@ export interface ProvisionImagoAgentsInTransactionResult extends ProvisionImagoA
   pendingActivity: ActivityLogInput[];
 }
 
+/** Whether the owner may edit their Imago page in the drive outside Home where it was when this was asked. */
+export interface ImagoPageOutsideHome {
+  readonly pageId: string;
+  readonly driveId: string;
+  readonly ownerMayEdit: boolean;
+}
+
+/**
+ * The user's live Imago page outside their Home, if it is there, and whether they may edit it now: what moving a page
+ * takes. Asked before provisioning's transaction, because the permission check reads on its own connection. A check
+ * that fails throws, so it is never taken for "may not".
+ */
+async function findImagoPageOutsideHome(userId: string, client: DatabaseType): Promise<ImagoPageOutsideHome | null> {
+  const [page] = await client
+    .select({ pageId: pages.id, driveId: pages.driveId })
+    .from(userBuiltinAgents)
+    .innerJoin(pages, and(eq(pages.id, userBuiltinAgents.pageId), eq(pages.isTrashed, false)))
+    .innerJoin(drives, and(eq(drives.ownerId, userBuiltinAgents.userId), eq(drives.kind, 'HOME'), ne(drives.id, pages.driveId)))
+    .where(and(eq(userBuiltinAgents.userId, userId), eq(userBuiltinAgents.key, 'imago')))
+    .limit(1);
+  if (!page) return null;
+  const owner = automationActor(userId, 'imago-provisioning', inDrives(page.driveId));
+  const access = await getUserAccessLevel(owner, page.pageId, { throwOnError: true });
+  return { ...page, ownerMayEdit: access?.canEdit ?? false };
+}
+
 /**
  * Provision the Imago agents in the user's existing Home drive, in its own
  * transaction. Throws when the user has no Home drive: provisioning the drive
@@ -119,6 +158,7 @@ export async function provisionImagoAgents(
   userId: string,
   client: DatabaseType = db,
 ): Promise<ProvisionImagoAgentsResult> {
+  const outsideHome = await findImagoPageOutsideHome(userId, client);
   const { deferredTriggers, ...result } = await retryOnDeadlock(() => client.transaction(async (tx: TransactionType) => {
     await lockImagoUser(tx, userId);
     const [home] = await tx
@@ -127,7 +167,7 @@ export async function provisionImagoAgents(
       .where(and(eq(drives.ownerId, userId), eq(drives.kind, 'HOME')))
       .limit(1);
     if (!home) throw new Error(`Cannot provision Imago agents: user ${userId} has no Home drive`);
-    const { pendingActivity, ...provisioned } = await provisionImagoAgentsInTransaction(tx, userId, home.id);
+    const { pendingActivity, ...provisioned } = await provisionImagoAgentsInTransaction(tx, userId, home.id, outsideHome);
     return { ...provisioned, deferredTriggers: await writeImagoAgentActivity(tx, pendingActivity) };
   }), 2);
   for (const trigger of deferredTriggers) trigger();
@@ -138,11 +178,14 @@ export async function provisionImagoAgents(
  * Provision the Imago agents inside a caller's transaction
  * (`provisionImagoAgents`, the backfill). Takes the user-row lock itself, so it is correct
  * even when the caller has not; re-taking a lock the transaction holds is free.
+ * A page outside Home stays as it is unless `outsideHome` tells what its owner
+ * may do there.
  */
 export async function provisionImagoAgentsInTransaction(
   tx: TransactionType,
   userId: string,
   homeDriveId: string,
+  outsideHome: ImagoPageOutsideHome | null = null,
 ): Promise<ProvisionImagoAgentsInTransactionResult> {
   await lockImagoUser(tx, userId);
 
@@ -179,8 +222,17 @@ export async function provisionImagoAgentsInTransaction(
 
   const creator = new PageCreator(tx, userId, homeDriveId);
   const movedToRootPageIds: string[] = [];
-  if (agents.imago && await creator.moveOutOfProvisionedFolder(agents.imago)) {
-    movedToRootPageIds.push(agents.imago);
+  let leftBehindId: string | undefined;
+  if (agents.imago) {
+    const outcome = await creator.bringHome(agents.imago, outsideHome);
+    if (outcome === 'left') {
+      leftBehindId = agents.imago;
+      delete agents.imago;
+      missing.push(...BUILTIN_AGENTS.filter((definition) => definition.key === 'imago'));
+      replacedPageIds.push(leftBehindId);
+    } else if (outcome === 'moved' || await creator.moveOutOfProvisionedFolder(agents.imago)) {
+      movedToRootPageIds.push(agents.imago);
+    }
   }
 
   // Bring the live agents to the registry's reach: an agent provisioned before
@@ -208,7 +260,7 @@ export async function provisionImagoAgentsInTransaction(
   // but never the live Imago page and what is under that) and drop the
   // pointers, so nothing reads them as built-in agents again.
   const retiredPageIds: string[] = [];
-  for (const pointer of retiredPointers) retiredPageIds.push(...await creator.trashSubtree(pointer.pageId, agents.imago));
+  for (const pointer of retiredPointers) retiredPageIds.push(...await creator.trashSubtree(pointer.pageId, agents.imago ?? leftBehindId));
   if (agents.imago && await creator.moveOutOfTrashed(agents.imago, retiredPageIds)) movedToRootPageIds.push(agents.imago);
   if (retiredPointers.length > 0) {
     await tx
@@ -443,6 +495,114 @@ class PageCreator {
     return id;
   }
 
+  /**
+   * Bring a live agent page that sits in another drive to the root of Home,
+   * with its own memory and dream journals (`moveOwnTree`). Everything else
+   * under it belongs to that drive and the people there, so it moves up to
+   * where the page was, trash included.
+   *
+   * `moved`: it is in Home. `left`: its owner may not edit it there, so it
+   * stays with all that is under it, without the owner's reach or dreams, and
+   * is to be replaced. `stays`: nothing to do, or nothing may leave the drive of a
+   * lapsed org, or the owner's access was not asked for where the page is now;
+   * the next run asks again.
+   */
+  async bringHome(pageId: string, outsideHome: ImagoPageOutsideHome | null): Promise<'moved' | 'left' | 'stays'> {
+    const { tx, driveId, userId } = this;
+    const [page] = await tx.select().from(pages)
+      .where(and(eq(pages.id, pageId), ne(pages.driveId, driveId), eq(pages.isTrashed, false)))
+      .for('update');
+    if (!page || await checkDriveMayLoosen(tx, page.driveId, true)) return 'stays';
+    if (outsideHome?.pageId !== page.id || outsideHome.driveId !== page.driveId) return 'stays';
+
+    // A timed wakeup and a delivery name the agent's own drive, and would be deleted with the old one. A watch names the drive it watches.
+    await tx.update(agentWakeups).set({ driveId })
+      .where(and(eq(agentWakeups.agentPageId, page.id), eq(agentWakeups.userId, userId), eq(agentWakeups.kind, 'at')));
+    await tx.update(agentMessageDeliveries).set({ driveId })
+      .where(and(eq(agentMessageDeliveries.agentPageId, page.id), eq(agentMessageDeliveries.userId, userId)));
+
+    if (!outsideHome.ownerMayEdit) {
+      await this.mutate(page, 'update', { userScopedAccess: false, dreamEnabled: false });
+      // Ignored while the page was the owner's Imago; on an ordinary agent they would start to work.
+      await tx.delete(integrationToolGrants).where(eq(integrationToolGrants.agentId, page.id));
+      return 'left';
+    }
+
+    const children = await this.lockedChildren([page.id], page.driveId);
+    const live = children.filter((child) => !child.isTrashed);
+    // A private memory page that is not the owner's was closed by somebody else, and stays with them.
+    const titled = live.filter((child) => child.title === MEMORY_PAGE_TITLE);
+    const ownTitled = await this.ownPageIds(titled);
+    const memories = titled.filter((child) => !child.isPrivate || ownTitled.has(child.id));
+    const own = [
+      memories.find((child) => child.type === 'DOCUMENT') ?? memories[0],
+      live.find((child) => child.title === DREAMS_FOLDER_TITLE && child.type === 'FOLDER'),
+    ].filter((child) => child !== undefined);
+    for (const child of children) {
+      if (!own.includes(child)) await this.mutate(child, 'move', { parentId: page.parentId });
+    }
+    const movedIds = [page.id, ...await this.moveOwnTree(own, page.driveId, page.parentId)];
+    await this.mutate(page, 'move', { driveId, parentId: null, position: await this.nextRootPosition(), defaultEnvId: null });
+
+    // What let others in or tied these pages to the old drive does not come: Home is not shared.
+    await tx.update(drives).set({ homePageId: null }).where(and(eq(drives.id, page.driveId), inArray(drives.homePageId, movedIds)));
+    await tx.delete(pagePermissions).where(inArray(pagePermissions.pageId, movedIds));
+    await tx.delete(pendingPageInvites).where(inArray(pendingPageInvites.pageId, movedIds));
+    await tx.delete(pageShareLinks).where(inArray(pageShareLinks.pageId, movedIds));
+    // Its membership of the old drive goes with the other grants (`removeImagoDriveGrants`).
+    await tx.insert(driveAgentMembers).values({ driveId, agentPageId: page.id, role: 'MEMBER', addedBy: userId }).onConflictDoNothing();
+    return 'moved';
+  }
+
+  /** The pages directly under `parentIds` in `driveId`, trash included, oldest first. */
+  private lockedChildren(parentIds: string[], driveId: string) {
+    return this.tx.select().from(pages)
+      .where(and(inArray(pages.parentId, parentIds), eq(pages.driveId, driveId)))
+      .orderBy(asc(pages.createdAt), asc(pages.id))
+      .for('update');
+  }
+
+  /**
+   * Take `roots` and what is under them, trash included, from `fromDriveId` to Home, each still under its own parent.
+   * A page below them that is not the owner's (`ownPageIds`) stays in the old drive with what is under it, moved up to
+   * `stayParentId`. Returns the ids that moved.
+   */
+  private async moveOwnTree(roots: (typeof pages.$inferSelect)[], fromDriveId: string, stayParentId: string | null): Promise<string[]> {
+    const moved: string[] = [];
+    let level = roots;
+    while (level.length > 0) {
+      const ids = level.map((page) => page.id);
+      const below = await this.lockedChildren(ids, fromDriveId);
+      for (const page of level) await this.mutate(page, 'move', { driveId: this.driveId, defaultEnvId: null });
+      moved.push(...ids);
+      level = [];
+      const own = await this.ownPageIds(below);
+      for (const page of below) {
+        if (own.has(page.id)) level.push(page);
+        else await this.mutate(page, 'move', { parentId: stayParentId });
+      }
+    }
+    return moved;
+  }
+
+  /**
+   * Which of `candidates` are the owner's. A dream runs as the owner of the drive its agent is in, who may be somebody
+   * else, so a page dreams wrote belongs to the person whose dreams they were, whoever created it; if they were not
+   * all one person's, it is not the owner's. Any other page belongs to its creator.
+   */
+  private async ownPageIds(candidates: (typeof pages.$inferSelect)[]): Promise<Set<string>> {
+    const ids = candidates.map((page) => page.id);
+    if (ids.length === 0) return new Set();
+    const dreams = await this.tx
+      .select({ userId: agentDreams.userId, journalPageId: agentDreams.journalPageId, memoryPageId: agentDreams.memoryPageId })
+      .from(agentDreams)
+      .where(or(inArray(agentDreams.journalPageId, ids), inArray(agentDreams.memoryPageId, ids)));
+    return new Set(candidates.filter((page) => {
+      const wrote = dreams.filter((dream) => dream.journalPageId === page.id || dream.memoryPageId === page.id);
+      return wrote.length > 0 ? wrote.every((dream) => dream.userId === this.userId) : page.createdBy === this.userId;
+    }).map((page) => page.id));
+  }
+
   /** Put a live page at the root when the page it was in is one of `trashedIds`. Returns whether it moved. */
   async moveOutOfTrashed(pageId: string, trashedIds: readonly string[]): Promise<boolean> {
     const [page] = await this.tx.select().from(pages).where(eq(pages.id, pageId)).limit(1);
@@ -547,7 +707,7 @@ class PageCreator {
   private async mutate(
     page: typeof pages.$inferSelect,
     operation: 'update' | 'trash' | 'move',
-    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'isTrashed' | 'trashedAt' | 'enabledTools' | 'parentId' | 'position'>>,
+    updates: Partial<Pick<typeof pages.$inferSelect, 'userScopedAccess' | 'dreamEnabled' | 'isTrashed' | 'trashedAt' | 'enabledTools' | 'parentId' | 'position' | 'driveId' | 'defaultEnvId'>>,
   ): Promise<void> {
     const content = page.content ?? '';
     const contentFormat = detectPageContentFormat(content);
@@ -591,7 +751,7 @@ class PageCreator {
       resourceType: 'page',
       resourceId: page.id,
       resourceTitle: page.title,
-      driveId: page.driveId,
+      driveId: updates.driveId ?? page.driveId,
       pageId: page.id,
       updatedFields: fields,
       previousValues: Object.fromEntries(fields.map((field) => [field, page[field]])),

@@ -99,6 +99,7 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
       'apps/web/src/lib/webhooks/page-webhook-trigger-executor.ts': 'a page webhook trigger, confined to the workflow\'s drive',
       'apps/web/src/lib/workflows/calendar-trigger-executor.ts': 'a calendar trigger, confined to the trigger\'s drive',
       'apps/web/src/lib/workflows/workflow-executor.ts': 'a scheduled or triggered run, confined to the workflow\'s (and its agent\'s) drive',
+      'packages/lib/src/agents/provision-imago-agents.ts': 'Imago provisioning: whether the owner may edit their Imago page in the drive it is in, confined to that drive',
     };
     const OVER_HELD_DRIVES: Record<string, string> = {
       'apps/web/src/app/api/drives/locked/route.ts': 'names only of the person\'s own drives, to show which are locked',

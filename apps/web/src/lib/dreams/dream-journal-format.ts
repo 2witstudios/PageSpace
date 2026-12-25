@@ -4,7 +4,7 @@
 
 import type { AgentDreamFollowUp } from '@pagespace/db/schema/agent-dreams';
 
-export const DREAMS_FOLDER_TITLE = 'Dreams';
+export { DREAMS_FOLDER_TITLE } from '@pagespace/lib/agents/builtin-agents';
 
 export interface JournalEntryInput {
   /** The owner's local date, YYYY-MM-DD: also the page title. */

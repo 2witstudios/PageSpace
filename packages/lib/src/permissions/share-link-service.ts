@@ -537,9 +537,11 @@ export async function redeemPageShareLink(
       expiresAt: pageShareLinks.expiresAt,
       useCount: pageShareLinks.useCount,
       suspendedByPolicy: pageShareLinks.suspendedByPolicy,
+      driveKind: drives.kind,
     })
     .from(pageShareLinks)
     .innerJoin(pages, eq(pageShareLinks.pageId, pages.id))
+    .innerJoin(drives, eq(drives.id, pages.driveId))
     .where(eq(pageShareLinks.token, rawToken))
     .limit(1);
 
@@ -547,6 +549,8 @@ export async function redeemPageShareLink(
   if (!row || !isValidShareLink(row)) {
     return { ok: false, error: 'NOT_FOUND' };
   }
+  // Home is not shared: no link is made for a page there, and one the page brought along admits nobody.
+  if (row.driveKind === 'HOME') return { ok: false, error: 'NOT_FOUND' };
   // POL-3: indistinguishable from a link that does not exist.
   if (!(await linkUsableNow(row.driveId, row))) return { ok: false, error: 'NOT_FOUND' };
 
@@ -728,6 +732,7 @@ export async function resolveShareToken(rawToken: string): Promise<ShareTokenInf
       pageTitle: pages.title,
       suspendedByPolicy: pageShareLinks.suspendedByPolicy,
       driveName: drives.name,
+      driveKind: drives.kind,
       creatorName: users.name,
     })
     .from(pageShareLinks)
@@ -740,6 +745,8 @@ export async function resolveShareToken(rawToken: string): Promise<ShareTokenInf
   if (pageRows.length > 0) {
     const row = pageRows[0];
     if (!isValidShareLink(row) || !row.driveId) return null;
+    // As in redeemPageShareLink: the landing page would otherwise name a page in somebody's Home.
+    if (row.driveKind === 'HOME') return null;
     const pageDriveId = row.driveId;
     if (!(await linkUsableNow(pageDriveId, row))) return null;
     return {

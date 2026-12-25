@@ -28,6 +28,12 @@ export type BuiltinAgentKey = (typeof BUILTIN_AGENT_KEYS)[number];
  */
 export const RETIRED_BUILTIN_AGENT_KEYS = ['imago-planner', 'imago-researcher'] as const;
 
+/** The page directly under an agent that holds its memory, found by this exact title. */
+export const MEMORY_PAGE_TITLE = 'Agent Memory';
+
+/** The folder directly under an agent that holds its dream journals, found by this exact title. */
+export const DREAMS_FOLDER_TITLE = 'Dreams';
+
 export interface BuiltinAgentDefinition {
   readonly key: BuiltinAgentKey;
   readonly title: string;
