@@ -1,4 +1,4 @@
-import { getPrincipalAccessLevel, getPrincipalDriveAccess } from '@/lib/auth/principal-permissions';
+import { getPrincipalDriveAccess } from '@/lib/auth/principal-permissions';
 import { NextResponse } from 'next/server';
 import { getDriveIdsForUser } from '@pagespace/lib/permissions/permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
@@ -6,7 +6,9 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { buildSearchAuditDetails } from '@pagespace/lib/audit/search-audit-details';
 import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
+import { inIds } from '@pagespace/lib/db/in-ids';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { viewablePageIdsInDrives } from '@/lib/auth/viewable-pages';
 import { db } from '@pagespace/db/db'
 import { and, eq, ilike, inArray, notInArray, desc, SQL } from '@pagespace/db/operators'
 import { decryptUserRows } from '@pagespace/lib/auth/user-repository'
@@ -18,10 +20,8 @@ import { findGuestAgentMembers, guestAgentSuggestion, shouldOfferGuestAgents } f
 import { z } from 'zod';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
-/** With no query: how many recent pages to answer with, read in windows of RECENT_WINDOW candidates, at most RECENT_SCAN_LIMIT of them. */
+/** With no query: how many recent pages to read. */
 const RECENT_LIMIT = 20;
-const RECENT_WINDOW = 50;
-const RECENT_SCAN_LIMIT = 200;
 
 /**
  * Build a multi-word search condition
@@ -350,6 +350,9 @@ export async function GET(request: Request) {
     if (requestedTypes.includes('page')) {
       const searchCondition = buildMultiWordSearchCondition(query);
 
+      // Named in the query, so its LIMIT counts only pages the requester can view.
+      const viewablePageIds = await viewablePageIdsInDrives(auth, targetDriveIds);
+
       // Build query - when no search query, return recent pages ordered by updatedAt
       const pageQuery = db.select({
         id: pages.id,
@@ -364,34 +367,16 @@ export async function GET(request: Request) {
           inArray(pages.driveId, targetDriveIds),
           searchCondition, // undefined when empty query = no filter = all pages
           eq(pages.isTrashed, false),
+          inIds(pages.id, viewablePageIds),
           pageTypeParam ? eq(pages.type, pageTypeParam) : undefined,
           excludePageTypesParam.size > 0 ? notInArray(pages.type, [...excludePageTypesParam]) : undefined,
           imageOnly ? ilike(pages.mimeType, 'image/%') : undefined
         )
       );
 
-      const isViewable = async (page: { id: string }) => Boolean(await getPrincipalAccessLevel(auth, page.id));
-      const visiblePages: Awaited<typeof pageQuery>[number][] = [];
-
-      if (query.trim()) {
-        for (const page of await pageQuery.limit(50)) {
-          if (await isViewable(page)) visiblePages.push(page);
-        }
-      } else {
-        // When query is empty, list the RECENT_LIMIT most recently updated
-        // pages the requester can view. The view check runs per page after
-        // the fetch, so one window of the drive's newest pages can hold none
-        // the requester may see (a guest whose only grant is an older page):
-        // read windows newest first until enough pass, up to
-        // RECENT_SCAN_LIMIT candidates.
-        for (let offset = 0; visiblePages.length < RECENT_LIMIT && offset < RECENT_SCAN_LIMIT; offset += RECENT_WINDOW) {
-          const batch = await pageQuery.orderBy(desc(pages.updatedAt)).offset(offset).limit(RECENT_WINDOW);
-          for (const page of batch) {
-            if (visiblePages.length < RECENT_LIMIT && (await isViewable(page))) visiblePages.push(page);
-          }
-          if (batch.length < RECENT_WINDOW) break;
-        }
-      }
+      const visiblePages = query.trim()
+        ? await pageQuery.limit(50)
+        : await pageQuery.orderBy(desc(pages.updatedAt), desc(pages.id)).limit(RECENT_LIMIT);
 
       for (const page of visiblePages) {
         // The dead 'MACHINE' pg-enum value (kept because Postgres cannot DROP

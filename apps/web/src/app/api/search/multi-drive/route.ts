@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authenticateRequestWithOptions, isAuthError, getPrincipalDriveIds, getPrincipalBatchPagePermissions } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, getPrincipalDriveIds } from '@/lib/auth';
 import { db } from '@pagespace/db/db'
 import { eq, and, sql, inArray } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core';
@@ -10,6 +10,8 @@ import { PageType } from '@pagespace/lib/utils/enums';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { buildSearchAuditDetails } from '@pagespace/lib/audit/search-audit-details';
+import { inIds } from '@pagespace/lib/db/in-ids';
+import { viewablePageIdsInDrives } from '@/lib/auth/viewable-pages';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const };
@@ -109,6 +111,8 @@ export async function GET(request: Request) {
     // Run one ranked query across all accessible drives, enforcing per-drive caps
     // at the database layer (no per-drive loop queries).
     const driveIds = accessibleDrives.map((drive) => drive.id);
+    // Named in the query, so the caps count only pages this principal can view.
+    const viewablePageIds = await viewablePageIdsInDrives(auth, driveIds);
     const regexPattern = searchQuery.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
     const searchPattern = `%${searchQuery}%`;
     // Sheets match on their rows as well as the column, which is empty for any
@@ -132,6 +136,7 @@ export async function GET(request: Request) {
         inArray(pages.driveId, driveIds),
         eq(pages.isTrashed, false),
         eq(pages.excludeFromSearch, false),
+        inIds(pages.id, viewablePageIds),
         searchCondition
       ))
       .as('ranked_matches');
@@ -162,7 +167,6 @@ export async function GET(request: Request) {
       count: number;
     }> = [];
 
-    // Collect all search results for batch permission checking.
     const allSearchResults: Array<{
       page: {
         id: string;
@@ -192,23 +196,18 @@ export async function GET(request: Request) {
       });
     }
 
-    // Batch check permissions for all search results at once
-    const allPageIds = allSearchResults.map(result => result.page.id);
-    const permissionsMap = await getPrincipalBatchPagePermissions(auth, allPageIds);
-
-    // One query for every visible sheet's excerpt, not one per sheet — this
+    // One query for every matching sheet's excerpt, not one per sheet — this
     // endpoint returns up to 50 results PER accessible drive, so a per-page
     // call made latency grow linearly with the number of matching spreadsheets.
     const sheetExcerpts = await sheetMatchingRowsByPage(
       allSearchResults
-        .filter(({ page }) =>
-          isSheetType(page.type as PageType) && permissionsMap.get(page.id)?.canView)
+        .filter(({ page }) => isSheetType(page.type as PageType))
         .map(({ page }) => page.id),
       searchType === 'regex' ? { regex: regexPattern } : { ilike: searchPattern },
       { limit: 3, maxChars: 150 },
     );
 
-    // Group results by drive and filter by permissions
+    // Group results by drive
     const driveResultsMap = new Map<string, Array<{
       pageId: string;
       title: string;
@@ -217,29 +216,26 @@ export async function GET(request: Request) {
     }>>();
 
     for (const { page, driveId } of allSearchResults) {
-      const permissions = permissionsMap.get(page.id);
-      if (permissions?.canView) {
-        if (!driveResultsMap.has(driveId)) {
-          driveResultsMap.set(driveId, []);
-        }
-
-        // A sheet's text is in its rows, so the column is empty and the
-        // excerpt would be blank — for a page the widened WHERE clause above
-        // has just made matchable. Built from the rows that MATCHED, using the
-        // same predicate: a preview of the first N rows shows nothing relevant
-        // when the hit is at row 5,000 or on a later tab. Bounded, not a full
-        // projection — this is a result list.
-        const body = isSheetType(page.type as PageType)
-          ? (sheetExcerpts.get(page.id) ?? []).map((row) => row.text).join(' · ') || page.content
-          : page.content;
-
-        driveResultsMap.get(driveId)!.push({
-          pageId: page.id,
-          title: page.title,
-          type: page.type,
-          excerpt: body.substring(0, 150) + '...',
-        });
+      if (!driveResultsMap.has(driveId)) {
+        driveResultsMap.set(driveId, []);
       }
+
+      // A sheet's text is in its rows, so the column is empty and the
+      // excerpt would be blank — for a page the widened WHERE clause above
+      // has just made matchable. Built from the rows that MATCHED, using the
+      // same predicate: a preview of the first N rows shows nothing relevant
+      // when the hit is at row 5,000 or on a later tab. Bounded, not a full
+      // projection — this is a result list.
+      const body = isSheetType(page.type as PageType)
+        ? (sheetExcerpts.get(page.id) ?? []).map((row) => row.text).join(' · ') || page.content
+        : page.content;
+
+      driveResultsMap.get(driveId)!.push({
+        pageId: page.id,
+        title: page.title,
+        type: page.type,
+        excerpt: body.substring(0, 150) + '...',
+      });
     }
 
     // Build final results structure
