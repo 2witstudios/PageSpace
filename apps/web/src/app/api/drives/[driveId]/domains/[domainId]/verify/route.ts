@@ -70,7 +70,7 @@ export async function POST(
     // content stops being served. Both best-effort and fire-and-forget: a
     // storage failure must never fail the verify response.
     if (nextStatus === 'verified') {
-      mirrorDriveToCustomHost(driveId, domain.hostname, renderDomainNotFoundOverride).catch((err) => {
+      mirrorDriveToCustomHost(driveId, domain.hostname, renderDomainNotFoundOverride, { retryWhenBusy: true }).catch((err) => {
         loggers.api.warn('Failed to mirror drive to custom host on verify', {
           driveId,
           hostname: domain.hostname,

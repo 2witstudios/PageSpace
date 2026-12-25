@@ -209,7 +209,7 @@ describe('POST /api/drives/[driveId]/domains/[domainId]/verify', () => {
 
       await POST(makeReq(), ctx());
 
-      expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'acme.com', expect.any(Function));
+      expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'acme.com', expect.any(Function), { retryWhenBusy: true });
       expect(clearCustomHost).not.toHaveBeenCalled();
     });
 

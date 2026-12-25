@@ -78,6 +78,12 @@ for `overdue` / `due_soon` open requests and `blocked` rows.
 
 ### Handling a `failed` request
 
+`lastError` "Published sites have to be cleared first" is normal for a first
+attempt: the worker deletes no drive that has a subdomain or custom domain before
+the web app has recorded its site as cleared (`published-sites` in `stepResults`,
+`clearedDrives`). The web app does so right after queueing, and again every ten
+minutes. If it stays, look for a storage failure in the web app's log.
+
 pg-boss retries fatal failures with backoff up to the attempt cap. If a row is
 still `failed` after retries, inspect `lastError` and `stepResults`, resolve the
 underlying cause (e.g. DB connectivity), and call the admin route

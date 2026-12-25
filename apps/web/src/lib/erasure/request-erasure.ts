@@ -12,7 +12,7 @@ import {
   type AppleSignInDeletionOutcome,
 } from '@pagespace/lib/auth/apple/revoke-apple-tokens';
 import { stripe } from '@/lib/stripe/client';
-import { clearSitesAtLodging } from './clear-sites';
+import { clearSitesOfQueuedErasure } from './clear-sites';
 import { enqueueAccountErasure } from './enqueue';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -116,24 +116,29 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
 
   // Lock the subject out immediately, now that the erasure is durably queued —
   // they (or an admin) have requested erasure and a worker will process it.
-  try {
-    await db
-      .update(users)
-      .set({ tokenVersion: sql`${users.tokenVersion} + 1` })
-      .where(eq(users.id, input.subjectUserId));
-  } catch (error) {
-    loggers.auth.error('Could not bump tokenVersion during erasure lodge:', error as Error);
-  }
+  await endSubjectSessions(input.subjectUserId);
 
   // Guarded pending|blocked -> queued: never regress a row the worker may have
   // already advanced to in_progress/completed in the time since enqueue.
   await dataSubjectRequestRepository.markQueued(request.id, jobId);
 
   // Last: a request that could not be queued leaves the account and its sites as they are. If the worker gets to a
-  // drive first, it refuses to delete it while pages are published and tries again.
-  await clearSitesAtLodging(request.id, input.subjectUserId, { forceDelete: input.forceDelete });
+  // drive first, it deletes nothing before the clearing is recorded and tries again.
+  await clearSitesOfQueuedErasure(request.id);
 
   return { requestId: request.id, jobId, slaDeadline: request.slaDeadline, appleSignIn };
+}
+
+/** Sign the subject out everywhere, now that their erasure is queued. Never throws: the erasure is queued either way. */
+export async function endSubjectSessions(userId: string): Promise<void> {
+  try {
+    await db
+      .update(users)
+      .set({ tokenVersion: sql`${users.tokenVersion} + 1` })
+      .where(eq(users.id, userId));
+  } catch (error) {
+    loggers.auth.error('Could not bump tokenVersion during erasure lodge:', error as Error);
+  }
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   publishedArtifactExists,
   isPublishConfigured,
 } from './published-storage';
+import { PublishError } from './publish-error';
 import { withSiteLock } from './site-lock';
 
 /**
@@ -377,10 +378,18 @@ export async function mirrorDriveToCustomHost(
   driveId: string,
   host: string,
   renderOverride404?: RenderDomainNotFoundOverride,
+  /** Nobody else fills this host: wait for the site a second time when it is busy. */
+  options: { retryWhenBusy?: boolean } = {},
 ): Promise<void> {
   if (!isPublishConfigured()) return;
   // In turn with publishing, unpublishing and a move to the trash, so what they take down is not copied back.
-  await withSiteLock(driveId, () => mirrorDriveInTurn(driveId, host, renderOverride404));
+  const mirror = () => withSiteLock(driveId, () => mirrorDriveInTurn(driveId, host, renderOverride404));
+  try {
+    await mirror();
+  } catch (err) {
+    if (!options.retryWhenBusy || !(err instanceof PublishError && err.statusCode === 409)) throw err;
+    await mirror();
+  }
 }
 
 async function mirrorDriveInTurn(driveId: string, host: string, renderOverride404?: RenderDomainNotFoundOverride): Promise<void> {
@@ -397,15 +406,16 @@ async function mirrorDriveInTurn(driveId: string, host: string, renderOverride40
     }),
     db.query.customDomains.findFirst({
       where: and(eq(customDomains.driveId, driveId), eq(customDomains.hostname, host)),
-      columns: { publishLandingPageId: true, publishNotFoundPageId: true },
+      columns: { status: true, publishLandingPageId: true, publishNotFoundPageId: true },
     }),
   ]);
 
   const subdomain = drive?.publishSubdomain;
   if (!subdomain) return;
+  // The domain may have been removed, or have failed its check, while this waited for the lock.
+  if (!domainRow || !isServingStatus(domainRow.status)) return;
 
-  const publishLandingPageId = domainRow?.publishLandingPageId ?? null;
-  const publishNotFoundPageId = domainRow?.publishNotFoundPageId ?? null;
+  const { publishLandingPageId, publishNotFoundPageId } = domainRow;
 
   // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
   const published = await db.query.publishedPages.findMany({

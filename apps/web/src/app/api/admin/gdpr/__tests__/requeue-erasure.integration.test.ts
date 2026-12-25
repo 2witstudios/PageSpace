@@ -15,7 +15,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { dataSubjectRequests } from '@pagespace/db/schema/data-subject-requests';
 
-const calls = vi.hoisted(() => ({ order: [] as string[], queueDown: false }));
+const calls = vi.hoisted(() => ({ order: [] as string[], audited: [] as unknown[], queueDown: false }));
 
 vi.mock('@/lib/auth', () => ({
   withAdminAuth: (handler: (admin: { id: string }, request: Request) => Promise<Response>) => (request: Request) => handler({ id: 'admin' }, request),
@@ -28,14 +28,15 @@ vi.mock('@/lib/erasure/enqueue', () => ({
   },
 }));
 vi.mock('@/lib/erasure/clear-sites', () => ({
-  clearSitesAtLodging: async (requestId: string, _userId: string, { forceDelete }: { forceDelete: boolean }) => {
-    calls.order.push(`clear ${requestId} ${forceDelete}`);
-  },
+  clearSitesOfQueuedErasure: async (requestId: string) => { calls.order.push(`clear ${requestId}`); },
 }));
-vi.mock('@/lib/erasure/request-erasure', () => ({
+vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: (_request: Request, event: unknown) => { calls.audited.push(event); } }));
+vi.mock('@/lib/erasure/request-erasure', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/erasure/request-erasure')>()),
   lodgeAndEnqueueErasure: async () => { throw new Error('a second request was lodged'); },
 }));
 
+import { drivesClearedInRun } from '@pagespace/lib/compliance/erasure/cleared-sites';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
 import { POST } from '../erasure/route';
 
@@ -52,6 +53,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   calls.order = [];
+  calls.audited = [];
   calls.queueDown = false;
   userId = (await factories.createUser()).id;
 });
@@ -71,18 +73,24 @@ const lodged = async (values: Partial<Row>) => {
 const failedHoursAgo = (hours: number, values: Partial<Row> = {}) =>
   lodged({ status: 'failed', lastError: 'storage is down', startedAt: new Date(Date.now() - hours * HOUR), ...values });
 const request = async (id: string) => (await db.select().from(dataSubjectRequests).where(eq(dataSubjectRequests.id, id)))[0];
+const tokenVersion = async () => (await db.select({ version: users.tokenVersion }).from(users).where(eq(users.id, userId)))[0].version;
 const post = (body: Record<string, unknown> = {}) =>
   POST(new Request('https://x/api/admin/gdpr/erasure', { method: 'POST', body: JSON.stringify({ userId, confirmation: `ERASE ${userId}`, ...body }) }));
 
 describe('an erasure whose retries have run out', () => {
-  it('is queued again, and its sites are cleared after that', async () => {
+  it('is queued again, with the sessions ended, and its sites are cleared after that', async () => {
     const id = await failedHoursAgo(25);
+    const before = await tokenVersion();
     const response = await post();
 
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({ requestId: id, jobId: 'job-1' });
-    expect(calls.order).toEqual([`queue ${id}`, `clear ${id} true`]);
+    expect(calls.order).toEqual([`queue ${id}`, `clear ${id}`]);
     expect(await request(id)).toMatchObject({ status: 'queued', jobId: 'job-1', forceDelete: true });
+    expect(calls.audited).toEqual([expect.objectContaining({
+      userId: 'admin', resourceId: id, details: { operation: 'requeue-erasure', subjectUserId: userId, was: 'failed', forceDelete: true },
+    })]);
+    expect(await tokenVersion()).toBe(before + 1);
     expect(await dataSubjectRequestRepository.claimErasure(id, userId)).toBe(true);
   });
 
@@ -97,18 +105,24 @@ describe('an erasure whose retries have run out', () => {
     expect(calls.order.filter((call) => call.startsWith('queue'))).toEqual([`queue ${id}`]);
   });
 
+  it('needs its sites cleared again', async () => {
+    const id = await failedHoursAgo(25, { stepResults: [{ step: 'published-sites', status: 'ok', run: 0, clearedDrives: ['d1'], at: new Date().toISOString() }] });
+    expect((await dataSubjectRequestRepository.findById(id))?.stepResults).toHaveLength(1);
+    await post();
+    const { stepResults } = await request(id);
+    expect(drivesClearedInRun(stepResults)).toEqual(new Set());
+  });
+
   it('keeps what was decided about shared drives when the admin does not force it', async () => {
     const id = await failedHoursAgo(25);
     await post({ forceDelete: false });
     expect(await request(id)).toMatchObject({ status: 'queued', forceDelete: false });
-    expect(calls.order).toContain(`clear ${id} false`);
   });
 
   it('does not take back a force-delete granted before', async () => {
     const id = await failedHoursAgo(25, { forceDelete: true });
     await post({ forceDelete: false });
     expect(await request(id)).toMatchObject({ status: 'queued', forceDelete: true });
-    expect(calls.order).toContain(`clear ${id} true`);
   });
 
   it('can be tried again when it cannot be queued', async () => {
@@ -117,6 +131,7 @@ describe('an erasure whose retries have run out', () => {
     expect((await post()).status).toBe(500);
     expect(await request(id)).toMatchObject({ status: 'failed', lastError: expect.stringContaining('processor down') });
     expect(calls.order).toEqual([]);
+    expect(calls.audited).toEqual([]);
 
     calls.queueDown = false;
     expect(await (await post()).json()).toMatchObject({ requestId: id, jobId: 'job-1' });

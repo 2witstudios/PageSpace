@@ -197,7 +197,7 @@ export async function POST(
       // Nothing else triggers this backfill for a row inserted straight as
       // `active` — the existing backfill only fires on the pending -> active
       // TRANSITION inside reconcileCustomDomainCert, which this path bypasses.
-      mirrorDriveToCustomHost(driveId, hostname, renderDomainNotFoundOverride).catch((err) => {
+      mirrorDriveToCustomHost(driveId, hostname, renderDomainNotFoundOverride, { retryWhenBusy: true }).catch((err) => {
         loggers.api.warn('Failed to backfill platform-owned domain mirror', {
           driveId,
           hostname,

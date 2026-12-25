@@ -522,7 +522,12 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // ------------------------------------------------------------------
     // 7. Upload artifact (slug path)
     // ------------------------------------------------------------------
-    await putPublishedArtifact({ subdomain, path, html });
+    try {
+      await putPublishedArtifact({ subdomain, path, html });
+    } catch (err) {
+      if (!previous) await undoFirstPublish({ pageId, keys: [key] });
+      throw err;
+    }
 
     // ------------------------------------------------------------------
     // 8. Mirror the home page to the subdomain root
@@ -532,7 +537,12 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // (`published/<sub>/index.html`), so a later home-page publish overwrites it
     // in place; it is removed when the home page is unpublished.
     if (isHomePage) {
-      await putPublishedArtifact({ subdomain, path: '', html });
+      try {
+        await putPublishedArtifact({ subdomain, path: '', html });
+      } catch (err) {
+        if (!previous) await undoFirstPublish({ pageId, keys: [key, buildPublishedKey(subdomain, '')] });
+        throw err;
+      }
     }
 
     // ------------------------------------------------------------------
@@ -731,6 +741,22 @@ async function deleteOldCopy(artifactKey: string, pageId: string, currentSubdoma
     if (taken) return;
   }
   await deleteQuietly(artifactKey);
+}
+
+/**
+ * A first publish failed: the page was never online, so it must not show as published. Its record goes once nothing of
+ * it can be left in the bucket; when that isn't sure the record stays, since it says where to look. Never throws.
+ */
+async function undoFirstPublish({ pageId, keys }: { pageId: string; keys: string[] }): Promise<void> {
+  try {
+    for (const key of keys) await deletePublishedArtifact(key);
+    await db.delete(publishedPages).where(eq(publishedPages.pageId, pageId));
+  } catch (err) {
+    loggers.api.error('Failed to undo a first publish that failed; the page still counts as published', {
+      pageId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 /** Remove the root and the site files at a subdomain the drive has left, unless another drive has it by now. */
