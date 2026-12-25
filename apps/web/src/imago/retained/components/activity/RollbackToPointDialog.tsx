@@ -113,6 +113,7 @@ export const RollbackToPointDialog: React.FC<RollbackToPointDialogProps> = ({
     }
   };
 
+  const refusedCount = preview?.refusedCount ?? 0;
   const requiresForce = preview?.activitiesAffected.some((a) => a.preview.requiresForce) ?? false;
   const canRollbackCount =
     preview?.activitiesAffected.filter(
@@ -171,6 +172,17 @@ export const RollbackToPointDialog: React.FC<RollbackToPointDialogProps> = ({
                         checked={force}
                         onCheckedChange={setForce}
                       />
+                    </div>
+                  )}
+
+                  {/* Changes the person may not undo stop the whole rollback */}
+                  {refusedCount > 0 && (
+                    <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+                      <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                      <p>
+                        {refusedCount === 1 ? 'There is 1 change' : `There are ${refusedCount} changes`} you cannot undo,
+                        so you cannot roll back to this point.
+                      </p>
                     </div>
                   )}
 
@@ -280,7 +292,7 @@ export const RollbackToPointDialog: React.FC<RollbackToPointDialogProps> = ({
               e.preventDefault();
               handleConfirm();
             }}
-            disabled={executing || loading || !preview || canRollbackCount === 0}
+            disabled={executing || loading || !preview || refusedCount > 0 || canRollbackCount === 0}
             className="gap-2"
           >
             {executing ? (

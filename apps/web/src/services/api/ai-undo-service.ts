@@ -8,6 +8,7 @@
  */
 
 import { db } from '@pagespace/db/db'
+import { RollbackBusyError, withRollbackSlot } from '@/services/api/rollback-slots';
 import { eq, and, gte, lt, ne, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -21,7 +22,8 @@ import {
   previewRollback,
   type RollbackContext,
 } from './rollback-service';
-import { canUserRollback } from '@pagespace/lib/permissions/rollback-permissions';
+import { mapActivityRow } from './rollback/activity-mapping';
+import { checkRollbackAccess } from './rollback/rollback-access';
 import type { ActivityActionPreview } from '@/types/activity-actions';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import type { BumpedConversationRow } from '@/lib/repositories/conversation-rev';
@@ -333,7 +335,7 @@ export async function previewAiUndo(
       });
 
       // A change the person may not undo keeps its place, so the undo still stops there, but is not described.
-      const permission = await canUserRollback(actor, activity, context);
+      const permission = await checkRollbackAccess(actor, mapActivityRow(activity), context);
       const resourceTitle = permission.canRollback ? activity.resourceTitle : null;
 
       let preview: ActivityActionPreview;
@@ -515,7 +517,7 @@ export async function executeAiUndo(
     const deferredTriggers: Array<() => void> = [];
     let bumpedConversation: BumpedConversationRow | null = null;
 
-    await db.transaction(async (tx) => {
+    await withRollbackSlot(() => db.transaction(async (tx) => {
       // Take the conversation row lock FIRST, before any rollback touches a
       // table. `softDeleteUndoRange` below needs it (it recomputes
       // `lastMessageAt` from the surviving messages and must not race a
@@ -629,7 +631,7 @@ export async function executeAiUndo(
       });
 
       loggers.api.debug('[AiUndo:Execute] Transaction committing');
-    });
+    }));
 
     // Fire deferred workflow triggers after transaction commit
     for (const trigger of deferredTriggers) {
@@ -672,6 +674,7 @@ export async function executeAiUndo(
       bumpedConversation,
     };
   } catch (error) {
+    if (error instanceof RollbackBusyError) throw error;
     loggers.api.error('[AiUndoService] Error executing undo', {
       messageId,
       mode,

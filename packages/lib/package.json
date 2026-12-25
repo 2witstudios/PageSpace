@@ -789,6 +789,7 @@
     "./permissions/guest-holds": "./dist/permissions/guest-holds.js",
     "./permissions/guest-admission": "./dist/permissions/guest-admission.js",
     "./permissions/org-lapse-guard": "./dist/permissions/org-lapse-guard.js",
+    "./permissions/lock-actor-access": "./dist/permissions/lock-actor-access.js",
     "./permissions/page-grant-admission": "./dist/permissions/page-grant-admission.js",
     "./organizations/open-role-floor": "./dist/organizations/open-role-floor.js",
     "./feature-flags/flags": "./dist/feature-flags/flags.js",

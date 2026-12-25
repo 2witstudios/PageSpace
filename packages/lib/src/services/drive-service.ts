@@ -614,8 +614,8 @@ export async function setDriveAvatar(driveId: string, avatarUrl: string | null):
  * a drive's home page only if it exists, belongs to that drive, and is not
  * trashed. Hard deletes are handled by the FK (ON DELETE set null).
  */
-export async function isValidDriveHomePage(driveId: string, pageId: string): Promise<boolean> {
-  const page = await db.query.pages.findFirst({
+export async function isValidDriveHomePage(driveId: string, pageId: string, executor: Pick<typeof db, 'query'> = db): Promise<boolean> {
+  const page = await executor.query.pages.findFirst({
     where: and(
       eq(pages.id, pageId),
       eq(pages.driveId, driveId),
