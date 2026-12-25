@@ -1,13 +1,14 @@
 name: Move chats
 
 # Started by a person, never by a push or a schedule, and approved in the fly-production environment.
-# Runs scripts/move-global-conversations.ts from the image that was deployed last. The log is public:
-# it shows counts and the id of the run.
+# Runs scripts/move-global-conversations.ts of the release web runs now. The log is public:
+# it shows the id of the run and how it ended. Counts, and the ids of what failed, are in Fly's log of
+# the machine this run names.
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'dry-run and verify only read'
+        description: 'dry-run and verify only read. Before a move: deleted chats stay hidden on a page, new chats start on the page, and a backup was restored once'
         type: choice
         options: [dry-run, move, verify, revert]
         default: dry-run
@@ -20,13 +21,12 @@ on:
         type: string
         default: ''
       run_id:
-        description: 'For revert: the id the move printed'
+        description: 'For revert: the id the move printed. Works only while the app still has chats without a page'
         type: string
         default: ''
 
 permissions:
   contents: read
-  actions: read
   packages: read
 
 # The group of a deploy to production, so that the two wait for each other.
@@ -45,7 +45,6 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
-          fetch-depth: 0
 
       - name: Setup flyctl
         uses: superfly/flyctl-actions/setup-flyctl@master
@@ -63,9 +62,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run on a one-off machine
-        run: |
-          DEPLOYED_SHA="$(scripts/deploy/resolve-migration-baseline.sh)"
-          scripts/deploy/move-chats.sh "sha-$DEPLOYED_SHA"
+        run: scripts/deploy/move-chats.sh "$RUNNER_TEMP/move-chats-machine"
         env:
           ACTION: ${{ inputs.action }}
           CONFIRM: ${{ inputs.confirm }}
@@ -73,4 +70,11 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           FLY_NO_UPDATE_CHECK: "true"
-          GH_TOKEN: ${{ github.token }}
+
+      # Cancelling a job does not end what it started on Fly.
+      - name: Remove the machine
+        if: always()
+        run: scripts/deploy/remove-move-machine.sh "$RUNNER_TEMP/move-chats-machine"
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_NO_UPDATE_CHECK: "true"

@@ -23,8 +23,9 @@
 #
 # Required env: FLY_API_TOKEN
 # Optional env: DIAGNOSTICS_DIR (default: $RUNNER_TEMP/migration-diagnostics/<fly-app>)
+#               MIGRATION_MACHINE_NAME (default: migrations-<time>)
 #               MIGRATION_TIMEOUT_SECONDS (default: 900)
-#               PRINT_MOVE_CHATS=true prints the counts of scripts/move-global-conversations.ts
+#               PRINT_MOVE_CHATS=true prints how scripts/move-global-conversations.ts ended
 set -euo pipefail
 
 if [ "$#" -lt 3 ]; then
@@ -48,7 +49,7 @@ EVIDENCE_JQ="$SCRIPTS_DIR/fly-migration-succeeded.jq"
 
 FULL_GHCR_IMAGE="${GHCR_IMAGE}:${TAG}"
 FLY_IMAGE="registry.fly.io/${FLY_APP}:migrate-${TAG}"
-MACHINE_NAME="migrations-$(date +%s)"
+MACHINE_NAME="${MIGRATION_MACHINE_NAME:-migrations-$(date +%s)}"
 WORK_DIR="$(mktemp -d)"
 OUTPUT_FILE="$WORK_DIR/machine_output.txt"
 

@@ -23,20 +23,18 @@ capture_migration_diagnostics() {
     ' "$MACHINE_JSON" > "$DIAGNOSTICS_DIR/events.json" || rm -f "$DIAGNOSTICS_DIR/events.json"
   fi
   if [ -n "$MACHINE_ID" ] && [ "${PRINT_MOVE_CHATS:-}" = "true" ]; then
-    # Fly's log arrives a little after the machine stops. Only a name and a number, the id of the
-    # run or one word gets through: this output is public.
-    local counts=""
+    # This output is public: only the one line made for it gets through, never a count or another id.
+    # At the time limit it still runs: stopped first, so that its log is complete when it is read.
+    timeout 60 flyctl machine stop "$MACHINE_ID" --app "${MIGRATION_APP:-pagespace-web}" >/dev/null 2>&1
+    # Fly's log arrives a little after the machine stops.
+    local outcome=""
     for _ in 1 2 3 4 5 6; do
-      counts="$(timeout 30 flyctl logs --instance "$MACHINE_ID" --app "${MIGRATION_APP:-pagespace-web}" --no-tail 2>/dev/null |
-        grep -oE 'MOVE-CHATS (count [a-z_]+ [0-9]+|run [a-z0-9]{20,32}|result [a-z]+)\b')"
-      case "$counts" in *"MOVE-CHATS result "*) break ;; esac
+      outcome="$(timeout 30 flyctl logs --instance "$MACHINE_ID" --app "${MIGRATION_APP:-pagespace-web}" --no-tail 2>/dev/null |
+        grep -oE 'MOVE-CHATS ((dry-run|move|revert) [a-z0-9]{20,32}: (started|done|some left, run again|failed|stopped)|verify: (clean|found problems)(; runs( [a-z0-9]{20,32})+)?)' | tail -1 || true)"
+      case "$outcome" in "" | *": started") ;; *) break ;; esac
       sleep 5
     done
-    if [ -n "$counts" ]; then
-      echo "$counts"
-    else
-      echo "No counts in the machine's log. Run verify to see where things stand." >&2
-    fi
+    echo "${outcome:-No result in the log of machine $MACHINE_ID. Run verify to see where things stand.}"
   fi
   if [ -n "$MACHINE_ID" ]; then
     # Logs can contain credentials unknown to this runner (inherited app secrets).
