@@ -201,6 +201,9 @@ const createEvent = (overrides: Partial<CalendarEvent> = {}): CalendarEvent => (
   ...overrides,
 } as CalendarEvent);
 
+/** What the executor's first read returns: the workflow with the person its trigger is scheduled as. */
+const linked = (workflow = createWorkflowRow(), scheduledById: string | null = 'user-123') => ({ workflow, scheduledById });
+
 // ============================================================================
 // Tests
 // ============================================================================
@@ -222,7 +225,7 @@ describe('executeCalendarTrigger', () => {
     });
     mockInnerJoin.mockReturnValue({ where: mockSelectWhere });
     mockSelectWhere
-      .mockResolvedValueOnce([createWorkflowRow()])                    // workflow load
+      .mockResolvedValueOnce([linked()])                    // workflow load
       .mockResolvedValueOnce([{ id: 'agent-1', isTrashed: false }])    // agent preflight
       .mockResolvedValueOnce([{ subscriptionTier: 'free' }])           // user tier for credit gate
       .mockResolvedValue([]);                                           // attendees + anything else
@@ -249,7 +252,7 @@ describe('executeCalendarTrigger', () => {
 
     it.each(ownerLeftCases)('SPEND-6 (partial) when %s: skipped before the access check, the credit gate or any hold, with a cancelled run recording owner_left', async (_label, trigger, workflowOverrides) => {
       mockSelectWhere.mockReset();
-      mockSelectWhere.mockResolvedValueOnce([createWorkflowRow(workflowOverrides)]).mockResolvedValue([]);
+      mockSelectWhere.mockResolvedValueOnce([linked(createWorkflowRow(workflowOverrides), trigger.scheduledById)]).mockResolvedValue([]);
 
       const result = await executeCalendarTrigger(trigger, createEvent());
 
@@ -275,7 +278,7 @@ describe('executeCalendarTrigger', () => {
     const workflow = createWorkflowRow({ prompt: 'Do the thing', agentPageId: 'agent-9' });
     mockSelectWhere.mockReset();
     mockSelectWhere
-      .mockResolvedValueOnce([workflow])
+      .mockResolvedValueOnce([linked(workflow)])
       .mockResolvedValueOnce([{ id: 'agent-9', isTrashed: false }])
       .mockResolvedValueOnce([{ subscriptionTier: 'free' }])           // user tier
       .mockResolvedValue([]);
@@ -314,7 +317,7 @@ describe('executeCalendarTrigger', () => {
   it('includes attendees in the prompt override when present', async () => {
     mockSelectWhere.mockReset();
     mockSelectWhere
-      .mockResolvedValueOnce([createWorkflowRow()])
+      .mockResolvedValueOnce([linked()])
       .mockResolvedValueOnce([{ id: 'agent-1', isTrashed: false }])
       .mockResolvedValueOnce([{ subscriptionTier: 'free' }])           // user tier
       .mockResolvedValueOnce([                                          // attendees
@@ -407,7 +410,7 @@ describe('executeCalendarTrigger', () => {
   it('fails when agent page is missing', async () => {
     mockSelectWhere.mockReset();
     mockSelectWhere
-      .mockResolvedValueOnce([createWorkflowRow()])
+      .mockResolvedValueOnce([linked()])
       .mockResolvedValueOnce([]); // agent preflight returns empty
 
     const result = await executeCalendarTrigger(createTrigger(), createEvent());

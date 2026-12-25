@@ -36,8 +36,10 @@ const {
 });
 
 vi.mock('@pagespace/db/db', () => ({
-  db: { insert: mockInsert, select: mockSelect, update: mockUpdate, delete: mockDelete },
+  db: { insert: mockInsert, select: mockSelect, update: mockUpdate, delete: mockDelete, transaction: (write: (tx: unknown) => unknown) => write({ update: mockUpdate }) },
 }));
+// Who an edited workflow runs as is tested against PostgreSQL in workflow-run-person.integration.test.ts.
+vi.mock('@/lib/workflows/run-definition', () => ({ lockWorkflowForEdit: async () => null, editTakesOver: () => false }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((field, value) => ({ op: 'eq', field, value })),
   and: vi.fn((...conds) => ({ op: 'and', conds })),

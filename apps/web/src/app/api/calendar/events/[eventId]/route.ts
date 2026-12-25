@@ -300,6 +300,7 @@ export async function PATCH(
           driveId: event.driveId,
           agentTrigger: data.agentTrigger,
           canViewPage: (id) => canPrincipalViewPage(auth, id),
+          calendarEventId: eventId,
         });
       } catch (err) {
         if (!(err instanceof AgentTriggerInputError)) throw err;

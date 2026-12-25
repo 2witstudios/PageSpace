@@ -18,7 +18,7 @@ const {
   mockInsert,
   mockInsertValues,
   mockOnConflictDoNothing,
-  mockSelectDistinct,
+  mockSelectDistinctOn,
 } = vi.hoisted(() => ({
   mockUpdateWhere: vi.fn(),
   mockUpdateSet: vi.fn(),
@@ -32,12 +32,12 @@ const {
   mockInsert: vi.fn(),
   mockInsertValues: vi.fn(),
   mockOnConflictDoNothing: vi.fn(),
-  // selectDistinct is used by refillRecurringTriggers — resolves to [] so refill is a no-op in tests
-  mockSelectDistinct: vi.fn(() => ({
+  // selectDistinctOn is used by refillRecurringTriggers — resolves to [] so refill is a no-op in tests
+  mockSelectDistinctOn: vi.fn(() => ({
     from: vi.fn(() => ({
       innerJoin: vi.fn(() => ({
         where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([]),
+          orderBy: vi.fn(() => ({ limit: vi.fn().mockResolvedValue([]) })),
         })),
       })),
     })),
@@ -71,7 +71,7 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
 vi.mock('@pagespace/db/db', () => ({
   db: {
     select: mockSelect,
-    selectDistinct: mockSelectDistinct,
+    selectDistinctOn: mockSelectDistinctOn,
     update: mockUpdate,
     insert: mockInsert,
   },
@@ -82,6 +82,7 @@ vi.mock('@pagespace/db/operators', () => ({
   lte: vi.fn(),
   inArray: vi.fn(),
   asc: vi.fn(),
+  desc: vi.fn(),
   sql: vi.fn(),
   isNotNull: vi.fn(),
   gt: vi.fn(),
@@ -173,13 +174,13 @@ describe('POST /api/cron/calendar-triggers', () => {
     mockSelectOrderBy.mockReturnValue({ limit: mockSelectLimit });
     mockSelectLimit.mockResolvedValue([]);
 
-    // Default: refillRecurringTriggers (selectDistinct chain) finds nothing to refill.
+    // Default: refillRecurringTriggers (selectDistinctOn chain) finds nothing to refill.
     // Must be re-set after vi.resetAllMocks() clears the vi.hoisted factory.
-    mockSelectDistinct.mockReturnValue({
+    mockSelectDistinctOn.mockReturnValue({
       from: vi.fn().mockReturnValue({
         innerJoin: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([]),
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }),
           }),
         }),
       }),

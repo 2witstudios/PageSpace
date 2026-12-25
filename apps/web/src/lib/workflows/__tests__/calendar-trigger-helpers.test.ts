@@ -9,7 +9,14 @@ const {
 } = vi.hoisted(() => {
   const mockQueryPages = { findFirst: vi.fn(), findMany: vi.fn() };
   const mockSelectWhere = vi.fn().mockResolvedValue([]);
-  const mockSelectFrom = vi.fn(() => ({ where: mockSelectWhere }));
+  const mockSelectFrom = vi.fn(() => ({
+    where: (...args: unknown[]) => {
+      const rows = mockSelectWhere(...args);
+      return Object.assign(rows, { orderBy: () => rows });
+    },
+    // The pages already on the event's trigger: none here.
+    innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+  }));
   const mockSelect = vi.fn(() => ({ from: mockSelectFrom }));
   const mockUpdateWhere = vi.fn().mockResolvedValue(undefined);
   const mockUpdateSet = vi.fn(() => ({ where: mockUpdateWhere }));
@@ -26,6 +33,9 @@ const {
   };
 });
 
+// Who an edited workflow runs as is tested against PostgreSQL in workflow-run-person.integration.test.ts.
+const mockLockWorkflowForEdit = vi.hoisted(() => vi.fn());
+vi.mock('../run-definition', () => ({ lockWorkflowForEdit: mockLockWorkflowForEdit, editTakesOver: () => false }));
 vi.mock('@pagespace/db/db', () => ({
   db: {
     select: mockSelect,
@@ -37,6 +47,7 @@ vi.mock('@pagespace/db/db', () => ({
 }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((field, value) => ({ op: 'eq', field, value })),
+  desc: vi.fn((field) => ({ op: 'desc', field })),
   and: vi.fn((...conds) => ({ op: 'and', conds })),
   inArray: vi.fn((field, values) => ({ op: 'inArray', field, values })),
   ne: vi.fn((field, value) => ({ op: 'ne', field, value })),
@@ -345,9 +356,8 @@ describe('upsertCalendarTriggerWorkflow', () => {
     mockQueryPages.findFirst.mockResolvedValueOnce({ id: 'agent-1', driveId: 'drive-1' });
     // 1st select: existing trigger lookup (for workflowId)
     mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing', workflowId: 'wf-existing' }]);
-    // 2nd select: the workflow's owner-left flag ([D-OW-36])
-    mockSelectWhere.mockResolvedValueOnce([{ ownerLeftAt: null }]);
-    // 3rd select: pending (unfired) trigger lookup
+    mockLockWorkflowForEdit.mockResolvedValueOnce({ ownerLeftAt: null });
+    // 2nd select: pending (unfired) trigger lookup
     mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing' }]);
 
     await upsertCalendarTriggerWorkflow(db, baseParams);
@@ -364,7 +374,7 @@ describe('upsertCalendarTriggerWorkflow', () => {
   it('SPEND-6 (partial) editing the trigger of an owner-left workflow saves the edit but leaves it switched off ([D-OW-36], review #2831 P3-1)', async () => {
     mockQueryPages.findFirst.mockResolvedValueOnce({ id: 'agent-1', driveId: 'drive-1' });
     mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing', workflowId: 'wf-existing' }]);
-    mockSelectWhere.mockResolvedValueOnce([{ ownerLeftAt: new Date() }]);
+    mockLockWorkflowForEdit.mockResolvedValueOnce({ ownerLeftAt: new Date() });
     mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing' }]);
 
     await upsertCalendarTriggerWorkflow(db, baseParams);
