@@ -9,7 +9,7 @@ vi.mock('@/lib/auth', () => ({
   getBearerToken: (request: Request) => request.headers.get('authorization')?.slice('Bearer '.length) ?? null,
 }));
 
-vi.mock('@pagespace/db/transactions/auth-transactions', () => ({ CallingSessionEndedError: class extends Error {} }));
+vi.mock('@pagespace/db/db', () => ({ db: {} }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {

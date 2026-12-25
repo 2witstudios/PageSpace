@@ -1,7 +1,7 @@
 import { z } from 'zod/v4';
 import { authenticateRequestWithOptions, isAuthError, getClientIP } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { CallingSessionEndedError, DeviceIdInUseError } from '@pagespace/db/transactions/auth-transactions';
+import { isDeviceTokenRefusal } from '@pagespace/db/transactions/auth-transactions';
 import { validateOrCreateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
 import { securityAudit } from '@pagespace/lib/audit/security-audit';
 import {
@@ -89,10 +89,10 @@ export async function POST(req: Request) {
 
     return Response.json({ deviceToken: issued.deviceToken, deviceId: issued.deviceId });
   } catch (error) {
-    if (error instanceof CallingSessionEndedError) {
+    if (isDeviceTokenRefusal(error, 'CallingSessionEndedError')) {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (error instanceof DeviceIdInUseError) {
+    if (isDeviceTokenRefusal(error, 'DeviceIdInUseError')) {
       return Response.json({ error: 'This device cannot be registered from this session' }, { status: 409 });
     }
     loggers.auth.error('Device registration error', error as Error);

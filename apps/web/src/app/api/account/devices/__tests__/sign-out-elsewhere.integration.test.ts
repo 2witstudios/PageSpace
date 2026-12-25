@@ -12,11 +12,9 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { createDeviceTokenRecord, validateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
 
 const auth = vi.hoisted(() => ({ current: { userId: '', sessionId: '', tokenType: 'session' } }));
-const closed = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth', async (original) => ({ ...(await original<object>()), authenticateRequestWithOptions: async () => auth.current, isAuthError: () => false }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({ getActorInfo: vi.fn(), logTokenActivity: vi.fn() }));
-vi.mock('@pagespace/lib/realtime/kick-client', () => ({ closeConnectionsOfEndedSessions: closed }));
 
 import { DELETE as signOutOthers } from '../route';
 import { DELETE as signOutOne } from '../[deviceId]/route';
@@ -26,12 +24,22 @@ import { POST as register } from '@/app/api/auth/device/register/route';
 const DAY = 24 * 60 * 60 * 1000;
 const userIds: string[] = [];
 let userId: string;
+/** Whose ended connections realtime was asked to close. */
+const closed: string[] = [];
 beforeEach(async () => {
-  closed.mockClear();
+  closed.length = 0;
+  vi.stubEnv('INTERNAL_REALTIME_URL', 'http://realtime.test');
+  vi.stubEnv('REALTIME_BROADCAST_SECRET', 'x'.repeat(40));
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string }) => {
+    if (url === 'http://realtime.test/api/kick') closed.push(JSON.parse(init.body).userId);
+    return new Response('{}');
+  }));
   ({ id: userId } = await factories.createUser());
   userIds.push(userId);
 });
 afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   await db.delete(users).where(inArray(users.id, userIds.splice(0)));
 });
 
@@ -80,7 +88,7 @@ describe('signing out devices against PostgreSQL', () => {
     const response = await signOutOthers(request(how === 'with' ? here.deviceToken : undefined));
     expect(response.status).toBe(200);
     expect([await isLive(here.session), await isLive(elsewhere.session)]).toEqual([true, false]);
-    expect(closed.mock.calls).toEqual([[userId]]);
+    await vi.waitFor(() => expect(closed).toEqual([userId]));
   });
 
   it('ends a session that named no device when it was made, once its browser has registered one', async () => {
@@ -187,7 +195,7 @@ describe('signing out devices against PostgreSQL', () => {
     expect((await signOutOthers(request(here.deviceToken))).status).toBe(401);
     expect(await isLive(elsewhere.session)).toBe(true);
     expect(await refreshes(elsewhere.deviceToken, elsewhere.deviceId)).toBe(true);
-    expect(closed).not.toHaveBeenCalled();
+    expect(closed).toEqual([]);
   });
 
   it('lets one of two devices win that ask at the same moment, and it keeps its token', async () => {

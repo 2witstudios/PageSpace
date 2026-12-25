@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const { CallingSessionEndedError, DeviceIdInUseError } = vi.hoisted(() => ({ CallingSessionEndedError: class extends Error {}, DeviceIdInUseError: class extends Error {} }));
-vi.mock('@pagespace/db/transactions/auth-transactions', () => ({ CallingSessionEndedError, DeviceIdInUseError }));
+vi.mock('@pagespace/db/db', () => ({ db: {} }));
 vi.mock('@pagespace/lib/auth/device-auth-utils', () => ({ validateOrCreateDeviceToken: vi.fn() }));
 
 vi.mock('@/lib/auth', () => ({
@@ -44,6 +43,7 @@ vi.mock('@/lib/repositories/auth-repository', () => ({
   },
 }));
 
+import { CallingSessionEndedError, DeviceIdInUseError } from '@pagespace/db/transactions/auth-transactions';
 import { POST } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
 import { validateOrCreateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';

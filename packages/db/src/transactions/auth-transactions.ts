@@ -279,6 +279,14 @@ export async function atomicDeviceTokenRotation(
   });
 }
 
+/**
+ * Whether this is one of the two refusals below. By name: the thrower and the one who asks may each have loaded this
+ * module, and then `instanceof` misses.
+ */
+export function isDeviceTokenRefusal(error: unknown, name: 'CallingSessionEndedError' | 'DeviceIdInUseError'): boolean {
+  return error instanceof Error && error.name === name;
+}
+
 /** The session a device token was asked for with has ended; no token was issued. */
 export class CallingSessionEndedError extends Error {
   constructor() {

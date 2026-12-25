@@ -1,4 +1,4 @@
-import { CallingSessionEndedError } from '@pagespace/db/transactions/auth-transactions';
+import { isDeviceTokenRefusal } from '@pagespace/db/transactions/auth-transactions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
@@ -106,7 +106,7 @@ export async function DELETE(req: Request) {
       ...renewed,
     });
   } catch (error) {
-    if (error instanceof CallingSessionEndedError) {
+    if (isDeviceTokenRefusal(error, 'CallingSessionEndedError')) {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
     loggers.auth.error('Failed to revoke all devices:', error as Error);

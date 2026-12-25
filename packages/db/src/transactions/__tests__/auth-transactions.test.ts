@@ -737,6 +737,7 @@ describe('type exports', () => {
     const result: AtomicDeviceTokenResult = {
       deviceToken: 'test',
       deviceTokenRecordId: 'id',
+      deviceId: 'dev-1',
       isNew: true,
     };
     expect(result.isNew).toBe(true);
