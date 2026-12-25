@@ -13,6 +13,8 @@ interface RestorePreview {
   diff: RestoreDiff;
   /** Roles in use that the backup doesn't have. */
   removedRoles?: HeldRole[];
+  /** An organization drive that is open to all its members. */
+  openToOrg?: boolean;
 }
 
 export const restorePreviewUrl = (driveId: string, backupId: string) => `/api/drives/${driveId}/backups/${backupId}/diff`;
@@ -60,7 +62,7 @@ export function BackupRestorePreview({ driveId, backup, restoring, onRestore, on
       ) : (
         <>
           <PreviewCounts diff={preview.diff} />
-          <RemovedRoles roles={removedRoles} />
+          <RemovedRoles roles={removedRoles} openToOrg={preview.openToOrg === true} />
         </>
       )}
       <p className="text-xs text-muted-foreground">A safety snapshot of the current state is taken first, so you can undo this.</p>
@@ -78,7 +80,7 @@ export function BackupRestorePreview({ driveId, backup, restoring, onRestore, on
 }
 
 /** The roles in use that the backup doesn't have, who holds them and what happens to them. */
-function RemovedRoles({ roles }: { readonly roles: readonly HeldRole[] }) {
+function RemovedRoles({ roles, openToOrg }: { readonly roles: readonly HeldRole[]; readonly openToOrg: boolean }) {
   if (roles.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
@@ -92,6 +94,12 @@ function RemovedRoles({ roles }: { readonly roles: readonly HeldRole[] }) {
         Agents and API keys with one of these roles leave the drive, and their invites and share links are closed. People get their
         membership from the backup back only if it gives them no more access than they have now.
       </p>
+      {openToOrg && (
+        <p>
+          This drive is open to the whole organization. Its members always have the default role here, or can open every page that
+          isn’t private when the backup has no default role. For some of them that can be more than they have now.
+        </p>
+      )}
     </div>
   );
 }

@@ -36,8 +36,8 @@ describe('BackupRestorePreview counts', () => {
 });
 
 describe('BackupRestorePreview roles', () => {
-  const restoreWith = async (id: string, removedRoles: object[]) => {
-    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, json: async () => ({ diff, removedRoles }) } as unknown as Response);
+  const restoreWith = async (id: string, removedRoles: object[], openToOrg = false) => {
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, json: async () => ({ diff, removedRoles, openToOrg }) } as unknown as Response);
     const onRestore = vi.fn();
     const container = mount(<BackupRestorePreview driveId="d1" backup={{ id } as SerializedBackup} restoring={false} onRestore={onRestore} onCancel={() => {}} />);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -53,6 +53,17 @@ describe('BackupRestorePreview roles', () => {
       should: 'show it with its holders and pass on that this was confirmed',
       actual: { button, named: text.includes('Readers: 2 people and 1 agent'), calls },
       expected: { button: 'Restore and remove these roles', named: true, calls: [['b1', true]] },
+    });
+  });
+
+  test('says that members of the organization keep the default role in an open drive', async () => {
+    const roles = [{ name: 'Readers', holders: { people: 1 } }];
+    const said = async (id: string, open: boolean) => (await restoreWith(id, roles, open)).text.includes('open to the whole organization');
+    assert({
+      given: 'a role that goes, in an open organization drive and in another drive',
+      should: 'say it only for the open one',
+      actual: [await said('b3', true), await said('b4', false)],
+      expected: [true, false],
     });
   });
 

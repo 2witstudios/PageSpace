@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { removedByRestore, sourceLabel, statusVariant } from './utils';
+import { notPutBackByRestore, removedByRestore, sourceLabel, statusVariant } from './utils';
 
 describe('what a restore took out of the drive', () => {
   test('removedByRestore names each role with who held it', () => {
@@ -13,6 +13,17 @@ describe('what a restore took out of the drive', () => {
         {},
       ].map(removedByRestore),
       expected: ['Readers (2 people and 1 agent); Guests (1 share link)', null, null],
+    });
+  });
+});
+
+describe('who did not come back', () => {
+  test('notPutBackByRestore names them', () => {
+    assert({
+      given: 'a restore that left two people out, one that left out nobody, and an answer without names',
+      should: 'give their names, or null',
+      actual: [{ notPutBackNames: ['Ana', 'Ben'] }, { notPutBackNames: [] }, {}].map(notPutBackByRestore),
+      expected: ['Ana, Ben', null, null],
     });
   });
 });

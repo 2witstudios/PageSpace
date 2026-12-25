@@ -41,3 +41,9 @@ export function statusVariant(status: string): 'default' | 'secondary' | 'destru
 export function removedByRestore(answer: unknown): string | null {
   return describeHeldRoles((answer as { counts?: { removedRoles?: HeldRole[] } } | null)?.counts?.removedRoles ?? []);
 }
+
+/** Who did not get their membership back in a restore, by name, or null when everyone did. */
+export function notPutBackByRestore(answer: unknown): string | null {
+  const names = (answer as { notPutBackNames?: string[] } | null)?.notPutBackNames ?? [];
+  return names.length > 0 ? names.join(', ') : null;
+}

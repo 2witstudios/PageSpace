@@ -1,1 +1,2 @@
 - Approving a waiting guest whose custom role was deleted says so, and is refused when nothing is left to give them. Turning guests back on says how many came back with less for the same reason.
+- After restoring a drive backup, the backups page names the people who did not get their membership back. For a drive that is open to the whole organization, the preview says that its members keep the default role.

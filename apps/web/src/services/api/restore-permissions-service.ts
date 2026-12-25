@@ -98,9 +98,12 @@ export const admitEveryone: RestoreAdmission = async () => 'admit';
 /**
  * Close what holds a role that is about to be removed. Without its role each would count as a plain member, who can
  * view every page that isn't private. Only a MEMBER is narrowed by a custom role: an admin, and a key that acts with
- * its owner's access, stay as they are. People are not here: see gainingWithoutTheirRole.
+ * its owner's access, stay as they are. The people read at the start of the restore are gone by now (see
+ * gainingWithoutTheirRole for who comes back); whoever was given the role since then goes here.
  */
 async function closeHoldersOf(tx: Tx, driveId: string, roleIds: string[]): Promise<void> {
+  await tx.delete(driveMembers)
+    .where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.role, 'MEMBER'), inArray(driveMembers.customRoleId, roleIds)));
   await tx.delete(driveAgentMembers)
     .where(and(eq(driveAgentMembers.driveId, driveId), eq(driveAgentMembers.role, 'MEMBER'), inArray(driveAgentMembers.customRoleId, roleIds)));
   await tx.delete(mcpTokenDrives)
