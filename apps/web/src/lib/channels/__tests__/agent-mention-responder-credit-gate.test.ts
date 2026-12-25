@@ -78,6 +78,9 @@ vi.mock('@/lib/commands/help-answer', () => ({
   loadHelpAnswerText: vi.fn(async () => 'help text'),
 }));
 
+vi.mock('@/lib/repositories/conversation-repository', () => ({
+  conversationRepository: { getConversations: vi.fn(async () => []) },
+}));
 vi.mock('@/lib/ai/tools/agent-communication-tools', () => ({
   executeAskAgent: vi.fn(),
 }));

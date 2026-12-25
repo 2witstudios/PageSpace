@@ -174,7 +174,7 @@ vi.mock('@/lib/repositories/message-repository', () => ({
 }));
 vi.mock('@/lib/repositories/conversation-repository', () => ({
   conversationRepository: {
-    createConversation: vi.fn().mockResolvedValue(undefined),
+    createConversation: vi.fn().mockResolvedValue('created'),
   },
 }));
 // The pro-model gate for the funder's tier (WAL-8, POL-8). Default: entitled.
