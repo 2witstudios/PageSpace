@@ -567,6 +567,7 @@
         "src/services/drive-member-service.ts",
         "src/services/drive-role-service.ts",
         "src/services/drive-search-service.ts",
+        "src/services/glob-match.ts",
         "src/services/drive-service.ts",
         "src/services/email-service.ts",
         "src/services/fly/flaps-client.ts",

@@ -1,0 +1,1 @@
+- Path searches in a drive and by the assistant share one matcher for `*` and `?`, for patterns of up to 500 characters.

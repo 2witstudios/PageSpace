@@ -13,6 +13,7 @@ import { PageType } from '../utils/enums';
 import { readSheetDocument } from '../sheets/store';
 import { pages, drives, type PageTypeEnum } from '@pagespace/db/schema/core';
 import { getUserAccessiblePagesInDrive, getUserDriveAccess } from '../permissions/permissions';
+import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from './glob-match';
 import type { AccessActor } from '../permissions/access-actor';
 import { inIds } from '../db/in-ids';
 import { ancestorTitles, displayPath, searchablePath } from '../content/ancestor-path';
@@ -153,17 +154,6 @@ export async function checkDriveAccessForSearch(
 }
 
 /**
- * Convert glob pattern to regex
- */
-function globToRegex(glob: string): RegExp {
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&') // Escape regex special chars except * and ?
-    .replace(/\*/g, '.*') // * matches any characters
-    .replace(/\?/g, '.'); // ? matches single character
-  return new RegExp(`^${escaped}$`, 'i');
-}
-
-/**
  * Perform glob search on pages in a drive
  */
 export async function globSearchPages(
@@ -174,8 +164,21 @@ export async function globSearchPages(
   options: GlobSearchOptions = {}
 ): Promise<GlobSearchResponse> {
   const { includeTypes, maxResults = 100 } = options;
-  const viewable = options.viewablePageIds ?? new Set(await getUserAccessiblePagesInDrive(actor, driveId));
   const effectiveMaxResults = Math.min(maxResults, 200);
+
+  if (pattern.length > MAX_GLOB_PATTERN_LENGTH) {
+    return {
+      driveSlug,
+      pattern,
+      results: [],
+      totalResults: 0,
+      summary: `Pattern too long (max ${MAX_GLOB_PATTERN_LENGTH} characters)`,
+      stats: { totalPagesScanned: 0, matchingPages: 0, documentTypes: [], matchTypes: { path: 0, title: 0 } },
+      nextSteps: [`Shorten your pattern to ${MAX_GLOB_PATTERN_LENGTH} characters or fewer`],
+    };
+  }
+
+  const viewable = options.viewablePageIds ?? new Set(await getUserAccessiblePagesInDrive(actor, driveId));
 
   // Build where conditions
   const whereConditions =
@@ -204,7 +207,7 @@ export async function globSearchPages(
     pageMap.set(page.id, page);
   }
 
-  const pathRegex = globToRegex(pattern);
+  const matches = globMatcher(pattern);
   let viewablePages = 0;
 
   // Second pass: build paths and check pattern
@@ -220,13 +223,13 @@ export async function globSearchPages(
     const semanticPath = `/${driveSlug || driveId}/${displayPath(titles)}`;
 
     // Check if path matches pattern
-    if (pathRegex.test(fullPath) || pathRegex.test(page.title)) {
+    if (matches(fullPath) || matches(page.title)) {
       results.push({
         pageId: page.id,
         title: page.title,
         type: page.type,
         semanticPath,
-        matchedOn: pathRegex.test(fullPath) ? 'path' : 'title',
+        matchedOn: matches(fullPath) ? 'path' : 'title',
       });
 
       if (results.length >= effectiveMaxResults) break;
