@@ -61,13 +61,14 @@ vi.mock('@pagespace/db/db', () => ({
 vi.mock('@pagespace/lib/permissions/actor-authentication', () => ({ checkActorResourceAuthentication: vi.fn().mockResolvedValue({ allowed: true }) }));
 vi.mock('@pagespace/lib/permissions/conversation-access', () => ({ canAccessConversation: mocks.access }));
 vi.mock('@/lib/repositories/message-repository', () => ({ messageRepository: { getMessagesByConversationId: mocks.messages } }));
-vi.mock('@/lib/ai/core/plan-binding', () => ({ getActivePlan: mocks.plan }));
+vi.mock('@/lib/ai/core/plan-binding', () => ({ getActivePlan: mocks.plan, canViewAssistantPlanPage: vi.fn() }));
 // BYOK (ADR 0009): whose key the call runs on — managed here.
 vi.mock('@/lib/ai/core/model-key-source', () => ({
   resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
   markManagedConversation: vi.fn(async () => undefined),
 }));
 
+vi.mock('@pagespace/lib/permissions/permissions', () => ({ canUserViewPage: vi.fn(), explainSignInRefusal: vi.fn(async () => null) }));
 vi.mock('@/lib/ai/core/provider-factory', () => ({ createAIProvider: mocks.provider }));
 vi.mock('@/lib/ai/core/ai-providers-config', () => ({
   ADMIN_ONLY_PROVIDERS: new Set(['glm']),
@@ -97,7 +98,7 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
   extractOpenRouterGenerationIds: (steps: Array<{ providerMetadata?: { openrouter?: { id?: string } } }> | undefined) =>
     (steps ?? []).flatMap((step) => (step.providerMetadata?.openrouter?.id ? [step.providerMetadata.openrouter.id] : [])),
 }));
-vi.mock('ai', () => ({ streamText: mocks.streamText }));
+vi.mock('ai', () => ({ streamText: mocks.streamText, tool: (definition: unknown) => definition }));
 
 import { POST } from '../route';
 import { readSpendFallbackHeaders } from '@pagespace/lib/billing/spend-fallback';

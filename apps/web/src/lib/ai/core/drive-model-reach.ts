@@ -9,15 +9,30 @@ import { db } from '@pagespace/db/db';
 import { inArray } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { driveReadableByModel, pageReadableByModel, type ModelRunFields } from '@/lib/ai/tools/actor-permissions';
+import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { driveReadableByModel, drivesReadableByModel, pageReadableByModel, type ModelRunFields } from '@/lib/ai/tools/actor-permissions';
+import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { LocationAgentAccess } from './location-prompt';
 
-/** The drives among `driveIds` the run's model may be shown. Throws when the rules cannot be read. */
-export async function drivesReadableByModel(run: ModelRunFields, driveIds: readonly string[]): Promise<ReadonlySet<string>> {
-  const unique = [...new Set(driveIds)];
-  const readable = await Promise.all(unique.map((driveId) => driveReadableByModel(run, driveId)));
-  return new Set(unique.filter((_, index) => readable[index]));
+export { drivesReadableByModel };
+
+/**
+ * Whether the run's model may be shown content of EVERY drive the person is a member of. A summary names no drive, so it
+ * may hold content of any of them: the rule a voice call's replayed history follows. False when it cannot be read.
+ */
+export async function allMemberDrivesReadable(actor: AccessActor, run: ModelRunFields): Promise<boolean> {
+  try {
+    const driveIds = await getMemberDriveIds(actor, { includeTrashed: true });
+    const readable = await drivesReadableByModel(run, driveIds);
+    return driveIds.every((driveId) => readable.has(driveId));
+  } catch (error) {
+    loggers.ai.warn('Summary left out: the model rules could not be read', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return false;
+  }
 }
 
 /** Why the assistant may not use the drive in view on this turn; undefined when it may, or none is in view. */
@@ -46,18 +61,20 @@ export async function closedDriveInView(
   }
 }
 
-const CONTENT_NOT_AVAILABLE = "This earlier result isn't available with the model this conversation runs on now.";
+/** In place of what a call was given and returned. As for a trimmed call (context-window.ts), a change it made stands. */
+export const RESULT_NOT_SHOWN = "This call already ran: do not repeat a change it made; read the current state again if you need it. Its input and result aren't shown with the model this conversation runs on now.";
 
 /** Page and drive ids are cuid2: 24 characters, a letter first. */
 const ID = /(?<![a-z0-9])[a-z][a-z0-9]{23}(?![a-z0-9])/g;
+/** What can stand right before an id and end in a letter or digit: a terminal colour code, a percent code, a JSON escape. */
+const CODE = /(?:\x1b|\\(?:u001b|x1b|033|e))\[[0-9;:?]*[a-z]|%[0-9a-f]{2}|\\(?:[bfnrt]|u[0-9a-f]{4})/gi;
 
-type ToolPart = UIMessage['parts'][number] & { input?: unknown; output?: unknown; errorText?: unknown };
-
-const isToolPart = (part: UIMessage['parts'][number]): part is ToolPart =>
-  part.type === 'dynamic-tool' || part.type.startsWith('tool-');
-
-const idsIn = ({ input, output, errorText }: ToolPart): string[] =>
-  (JSON.stringify([input, output, errorText]) ?? '').match(ID) ?? [];
+/** Every id in the strings of `value`, keys included. */
+function idsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value, value.replace(CODE, ' ')].flatMap((text) => text.match(ID) ?? []);
+  if (Array.isArray(value)) return value.flatMap(idsIn);
+  return typeof value === 'object' && value !== null ? Object.entries(value).flatMap(idsIn) : [];
+}
 
 /** Those of `ids` that are a page or drive the run's model may not be shown; all of them when that cannot be read. */
 async function unreadableIds(run: ModelRunFields, ids: readonly string[]): Promise<ReadonlySet<string>> {
@@ -77,26 +94,53 @@ async function unreadableIds(run: ModelRunFields, ids: readonly string[]): Promi
   }
 }
 
+/** What one earlier tool call was given and what it returned. */
+export interface EarlierCall {
+  toolName: string;
+  content: unknown;
+}
+
 /**
- * The history as the run's model may be shown it. A tool ran under the model of ITS turn; when that names a page or
- * drive this turn's model may not be shown, the call stays and what it was given and returned does not. Text the
- * person or the assistant wrote names no drive, and stays.
+ * Which of these earlier calls the run's model may not be shown. A tool ran under the model of ITS turn: a call is closed
+ * when it names a page or drive this run's model may not be shown. A question to the person and their answer stay.
  */
-export async function historyForModel(history: UIMessage[], run: ModelRunFields): Promise<UIMessage[]> {
-  const ids = [...new Set(history.flatMap((message) => message.parts.filter(isToolPart).flatMap(idsIn)))];
-  if (ids.length === 0) return history;
+export async function closedCalls(calls: readonly EarlierCall[], run: ModelRunFields): Promise<boolean[]> {
+  const named = calls.map(({ toolName, content }) => (toolName === ASK_USER_TOOL_NAME ? [] : idsIn(content)));
+  const ids = [...new Set(named.flat())];
+  if (ids.length === 0) return calls.map(() => false);
   const unreadable = await unreadableIds(run, ids);
-  if (unreadable.size === 0) return history;
-  return history.map((message) => ({
-    ...message,
-    parts: message.parts.map((part) => {
-      if (!isToolPart(part) || !idsIn(part).some((id) => unreadable.has(id))) return part;
-      return {
+  return named.map((own) => own.some((id) => unreadable.has(id)));
+}
+
+type ToolPart = UIMessage['parts'][number] & { toolName?: string; input?: unknown; output?: unknown; errorText?: unknown };
+
+const isToolPart = (part: UIMessage['parts'][number]): part is ToolPart =>
+  part.type === 'dynamic-tool' || part.type.startsWith('tool-');
+
+const callOf = (part: ToolPart): EarlierCall => ({
+  toolName: part.toolName ?? part.type.slice('tool-'.length),
+  content: [part.input, part.output, part.errorText],
+});
+
+/**
+ * The history as the run's model may be shown it: a closed call stays, what it was given and returned does not. Text the
+ * person or the assistant wrote names no drive, and stays. `withheld` says whether anything was left out.
+ */
+export async function historyForModel(history: UIMessage[], run: ModelRunFields): Promise<{ history: UIMessage[]; withheld: boolean }> {
+  const parts = history.flatMap((message) => message.parts.filter(isToolPart));
+  const closed = await closedCalls(parts.map(callOf), run);
+  const left = new Set<UIMessage['parts'][number]>(parts.filter((_, index) => closed[index]));
+  if (left.size === 0) return { history, withheld: false };
+  return {
+    withheld: true,
+    history: history.map((message) => ({
+      ...message,
+      parts: message.parts.map((part) => (left.has(part) ? {
         ...part,
         ...('input' in part && { input: {} }),
-        ...('output' in part && { output: { success: false, error: CONTENT_NOT_AVAILABLE } }),
-        ...('errorText' in part && { errorText: CONTENT_NOT_AVAILABLE }),
-      } as typeof part;
-    }),
-  }));
+        ...('output' in part && { output: { note: RESULT_NOT_SHOWN } }),
+        ...('errorText' in part && { errorText: RESULT_NOT_SHOWN }),
+      } as typeof part : part)),
+    })),
+  };
 }

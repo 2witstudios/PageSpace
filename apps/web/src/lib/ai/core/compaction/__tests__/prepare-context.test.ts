@@ -13,7 +13,7 @@ vi.mock('next/server', () => ({
 import { after } from 'next/server';
 import { getState } from '../compaction-repository';
 import { runCompaction } from '../compaction-service';
-import { prepareConversationContext, readSummaryBeforeHistory } from '../prepare-context';
+import { prepareConversationContext, readSummaryBeforeHistory, SUMMARY_NOT_SHOWN } from '../prepare-context';
 import { isSyntheticSummaryMessage, type CompactionMessage } from '@pagespace/lib/ai/context-window';
 
 const mockGetState = vi.mocked(getState);
@@ -139,6 +139,26 @@ describe('prepareConversationContext — admin path', () => {
 
     expect(isSyntheticSummaryMessage(result.messages[0])).toBe(true);
     // Tail starts after the pointer (m2) at the next user turn (m3)
+    expect(result.messages.slice(1).map((m) => m.id)).toEqual(['m3', 'm4']);
+  });
+
+  it('asks whether the summary may be shown only when there is one, and puts one line in its place when it may not', async () => {
+    const maySeeSummary = vi.fn(async () => false);
+    const params = { ...baseParams, messages: smallHistory(), user: { id: 'u1', role: 'user' as const }, maySeeSummary };
+    expect((await prepareConversationContext(params)).summaryWithheld).toBe(false);
+    expect(maySeeSummary).not.toHaveBeenCalled();
+
+    const at = new Date('2024-01-01T01:00:00Z');
+    const summaryState = {
+      conversationId: 'conv-1', source: 'page' as const, pageId: 'page-1', summary: 'Earlier the user asked about X.', summaryTokens: 10,
+      compactedUpToMessageId: 'm2', compactedUpToCreatedAt: new Date('2024-01-01T00:00:02Z'), summaryVersion: 1,
+      summarizerModel: 'openai/gpt-test', lastCompactedAt: at, createdAt: at, updatedAt: at,
+    };
+    const result = await prepareConversationContext({ ...params, summaryState });
+    expect(result.summaryWithheld).toBe(true);
+    expect(JSON.stringify(result.messages[0])).toContain(SUMMARY_NOT_SHOWN);
+    expect(JSON.stringify(result.messages)).not.toContain('asked about X');
+    // What the summary covers stays cut.
     expect(result.messages.slice(1).map((m) => m.id)).toEqual(['m3', 'm4']);
   });
 

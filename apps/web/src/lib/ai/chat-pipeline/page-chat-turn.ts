@@ -96,7 +96,7 @@ import {
   type CommandExecutionPlan,
 } from '@/lib/ai/core/command-processor';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
-import { closedDriveInView, historyForModel } from '@/lib/ai/core/drive-model-reach';
+import { allMemberDrivesReadable, closedDriveInView, historyForModel } from '@/lib/ai/core/drive-model-reach';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { respondWithHelpAnswer } from '@/lib/ai/core/help-responder';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
@@ -1941,7 +1941,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       })
     ));
     // Imago reads drives of any org, and an earlier turn may have run on another model than this one.
-    const conversationHistory = imagoContext ? await historyForModel(storedHistory, toolModelContext(providerResult)) : storedHistory;
+    const { history: conversationHistory, withheld: resultsWithheld } = imagoContext
+      ? await historyForModel(storedHistory, toolModelContext(providerResult))
+      : { history: storedHistory, withheld: false };
     turnTimer.mark('history_converted');
     const turnSkills = startTurnSkills({
       userId,
@@ -1971,6 +1973,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       source: 'page',
       pageId,
       summaryState,
+      // A summary names nothing it was made from. The whole stored history was judged above, the part it condenses too: a
+      // result left out there speaks for the summary, also for a page shared from a drive the person is no member of.
+      ...(imagoContext && {
+        maySeeSummary: async () => !resultsWithheld && (await allMemberDrivesReadable(turnActor, toolModelContext(providerResult))),
+      }),
       model: resolvedModelName ?? currentModel,
       provider: resolvedProvider ?? currentProvider,
       systemPrompt: systemPrompt,
@@ -1982,7 +1989,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       contentDriveIds: memberContextDriveIds,
     });
     turnTimer.mark('history_compacted');
-    const { scheduleCompaction } = prepared;
+    // A summary written from a history with parts left out would keep them out for every later model, so none is stored.
+    // A turn that no longer fits is still cut and tried again (startOverflowRecovery).
+    const partsWithheld = resultsWithheld || prepared.summaryWithheld;
+    const scheduleCompaction = partsWithheld ? () => undefined : prepared.scheduleCompaction;
     const { modelMessages, stableBoundaryIndex } = await finishModelRequest({
       prepared,
       tools: filteredTools,
@@ -2205,7 +2215,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             contextOverflow: {
               contextWindowTokens: getContextWindowSize(resolvedModelName ?? currentModel, resolvedProvider ?? currentProvider),
               overheadTokens: promptOverheadTokens(),
-              onOverflow: prepared.scheduleOverflowCompaction,
+              onOverflow: partsWithheld ? () => false : prepared.scheduleOverflowCompaction,
             },
             buildStreamText: (messages, opts) => {
               turnTimer.modelRequest();

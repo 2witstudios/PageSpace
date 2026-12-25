@@ -1,5 +1,7 @@
 import { streamText, type LanguageModel, type StepResult, type ToolSet } from 'ai';
+import { closedCalls, RESULT_NOT_SHOWN } from '@/lib/ai/core/drive-model-reach';
 import { withoutStoredDiff } from '@/lib/ai/core/sandbox-file-output';
+import type { ModelRunFields } from '@/lib/ai/tools/actor-permissions';
 
 const MAX_SNAPSHOT_CHARS = 24_000;
 const MAX_MESSAGE_CHARS = 4_000;
@@ -9,6 +11,7 @@ export interface SnapshotMessage {
   role: string;
   status?: string | null;
   content: string;
+  toolCalls?: unknown;
   toolResults?: unknown;
 }
 
@@ -32,6 +35,52 @@ function parsedResults(results: unknown): unknown {
   } catch {
     return results;
   }
+}
+
+type StoredCall = { toolCallId?: unknown; toolName?: unknown };
+const asCall = (value: unknown): StoredCall => (typeof value === 'object' && value !== null ? value : {});
+/** A column that holds text which is not JSON: a part may be missing, so what it names cannot be judged. */
+const isUnreadable = (stored: unknown): boolean => typeof stored === 'string' && stored !== '' && parsedResults(stored) === stored;
+
+/** Each result of a message with what its call was given: all the message's calls when it names none of them. */
+function resultsWithCalls(message: SnapshotMessage): Array<{ result: unknown; call: unknown }> {
+  const results = parsedResults(message.toolResults);
+  if (results === undefined || results === null || results === '') return [];
+  const calls = parsedResults(message.toolCalls);
+  const given = new Map(Array.isArray(calls) ? calls.map((call) => [asCall(call).toolCallId, call]) : []);
+  return (Array.isArray(results) ? results : [results]).map((result) => ({ result, call: given.get(asCall(result).toolCallId) ?? calls }));
+}
+
+/**
+ * The messages as the side question's model may be shown them. Its model is the person's, not the one the chat ran on, so
+ * every stored result is judged for it, whole and with what the call was given, before the snapshot cuts it short.
+ */
+export async function messagesForSideQuestion<M extends SnapshotMessage>(messages: M[], run: ModelRunFields): Promise<M[]> {
+  const byMessage = messages.map((message) => ({
+    message,
+    unreadable: isUnreadable(message.toolResults) || isUnreadable(message.toolCalls),
+    results: resultsWithCalls(message),
+  }));
+  const closed = await closedCalls(
+    byMessage.flatMap(({ results }) => results.map(({ result, call }) => ({
+      toolName: String(asCall(result).toolName ?? ''),
+      content: [result, call],
+    }))),
+    run,
+  );
+  let next = 0;
+  return byMessage.map(({ message, unreadable, results }) => {
+    const left = results.map(() => closed[next++] || unreadable);
+    if (!left.includes(true)) return message;
+    return {
+      ...message,
+      toolResults: results.map(({ result }, index) => {
+        if (!left[index]) return result;
+        const { toolCallId, toolName } = asCall(result);
+        return { toolCallId, toolName, output: { note: RESULT_NOT_SHOWN } };
+      }),
+    };
+  });
 }
 
 /** Stored results as the side question's model may read them: without the line diffs kept for the cards. */

@@ -25,15 +25,16 @@ vi.mock('@pagespace/db/schema/conversations', () => ({ conversations: { __table:
 vi.mock('@pagespace/lib/permissions/actor-authentication', () => ({ checkActorResourceAuthentication: vi.fn().mockResolvedValue({ allowed: true }) }));
 vi.mock('@pagespace/lib/permissions/conversation-access', () => ({ canAccessConversation: mocks.access }));
 vi.mock('@/lib/repositories/message-repository', () => ({ messageRepository: { getMessagesByConversationId: mocks.messages } }));
-vi.mock('@/lib/ai/core/plan-binding', () => ({ getActivePlan: mocks.plan }));
+vi.mock('@/lib/ai/core/plan-binding', () => ({ getActivePlan: mocks.plan, canViewAssistantPlanPage: vi.fn() }));
 // BYOK (ADR 0009): whose key the call runs on — managed here.
 vi.mock('@/lib/ai/core/model-key-source', () => ({
   resolveModelKeySource: vi.fn().mockResolvedValue({ source: 'managed' }),
   markManagedConversation: vi.fn(async () => undefined),
 }));
 
+vi.mock('@pagespace/lib/permissions/permissions', () => ({ canUserViewPage: vi.fn(), explainSignInRefusal: vi.fn(async () => null) }));
 vi.mock('@/lib/ai/core/provider-factory', () => ({ createAIProvider: mocks.provider }));
-vi.mock('@/lib/ai/btw/side-question', () => ({ buildSideQuestionSnapshot: vi.fn().mockResolvedValue('snapshot'), createSideQuestionStream: mocks.stream }));
+vi.mock('@/lib/ai/btw/side-question', () => ({ buildSideQuestionSnapshot: vi.fn().mockResolvedValue('snapshot'), createSideQuestionStream: mocks.stream, messagesForSideQuestion: vi.fn() }));
 import { POST } from '../route';
 
 describe('POST /api/ai/btw', () => {
@@ -43,7 +44,8 @@ describe('POST /api/ai/btw', () => {
     expect(await response.text()).toBe('side');
     expect(mocks.access).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1' }), expect.anything());
     expect(mocks.stream).toHaveBeenCalledWith(expect.objectContaining({ abortSignal: expect.any(AbortSignal), question: 'What changed?' }));
-    expect(mocks.messages).toHaveBeenCalledTimes(1);
+    // Once for the conversation's row, once for its messages.
+    expect(mocks.messages).toHaveBeenCalledTimes(2);
   });
   it('rejects oversize questions before provider or stream work', async () => {
     const response = await POST(new Request('http://test/api/ai/btw', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ conversationId: 'c1', question: 'x'.repeat(2001) }) }));

@@ -1,5 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
-import { buildSideQuestionSnapshot, createSideQuestionStream } from '../side-question';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const closed = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/ai/core/drive-model-reach', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/core/drive-model-reach')>()),
+  closedCalls: closed,
+}));
+
+import { RESULT_NOT_SHOWN } from '@/lib/ai/core/drive-model-reach';
+import { buildSideQuestionSnapshot, createSideQuestionStream, messagesForSideQuestion } from '../side-question';
 
 describe('detached side questions', () => {
   it('snapshots only already-complete transcript/tool results and never writes or starts a primary lifecycle', async () => {
@@ -51,5 +59,40 @@ describe('detached side questions', () => {
       prompt: expect.stringContaining('<conversation_snapshot>\nsafe context\n</conversation_snapshot>'),
     }));
     expect(streamText.mock.calls[0][0].prompt).toContain('<side_question>\nWhat changed?\n</side_question>');
+  });
+});
+
+describe('stored results a side question judges for its model', () => {
+  const PAGE = 'a'.repeat(24);
+  const row = (toolResults: unknown, toolCalls: unknown = null) => ({ role: 'assistant', status: 'complete', content: 'Read.', toolCalls, toolResults });
+  const shown = async (...rows: ReturnType<typeof row>[]) =>
+    (await messagesForSideQuestion(rows, { aiProvider: 'openai', aiModel: 'm' })).map((message) => message.toolResults);
+  const left = (toolCallId?: string, toolName?: string) => ({ toolCallId, toolName, output: { note: RESULT_NOT_SHOWN } });
+  beforeEach(() => {
+    // Every call that names the page is closed to the model.
+    closed.mockImplementation(async (calls: Array<{ content: unknown }>) => calls.map(({ content }) => JSON.stringify(content).includes(PAGE)));
+  });
+
+  it('keeps the results of each message with that message', async () => {
+    const result = (toolCallId: string, output: string) => ({ toolCallId, toolName: 'read_page', output });
+    const first = [result('1', 'one'), result('2', PAGE)];
+    const second = [result('3', PAGE), result('4', 'four')];
+    expect(await shown(row(first), row(null), row(second))).toEqual([[first[0], left('2', 'read_page')], null, [left('3', 'read_page'), second[1]]]);
+  });
+
+  it('judges a result by what its call was given, or by every call when it names none', async () => {
+    const calls = JSON.stringify([{ toolCallId: '1', input: { pageId: PAGE } }, { toolCallId: '2', input: {} }]);
+    const results = [{ toolCallId: '1', output: 'x' }, { toolCallId: '2', output: 'y' }, { output: 'z' }];
+    expect(await shown(row(JSON.stringify(results), calls))).toEqual([[left('1'), results[1], left()]]);
+  });
+
+  it('judges results that are not a list as one', async () => {
+    const other = { output: 'text' };
+    expect(await shown(row({ output: PAGE }), row(other))).toEqual([[left()], other]);
+  });
+
+  it('leaves out what does not parse, as it cannot be judged', async () => {
+    const results = [{ toolCallId: '1', output: 'x' }];
+    expect(await shown(row('[{"output":"cut of'), row(results, '[{"input":'))).toEqual([[left()], [left('1')]]);
   });
 });
