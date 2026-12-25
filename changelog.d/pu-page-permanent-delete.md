@@ -1,0 +1,2 @@
+- **Deleting a page for good keeps pages below it that aren't in the trash.** They move to the nearest page above, or to the top level of the drive.
+- **Memory pages can't be dragged out of their folder,** the same as with every other way of moving them.

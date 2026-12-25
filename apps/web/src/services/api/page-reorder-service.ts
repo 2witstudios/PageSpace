@@ -3,6 +3,7 @@ import { eq } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core'
 import { isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
+import { MEMORY_PAGE_MOVE_ERROR, isProtectedMemoryPage } from '@pagespace/lib/memory/memory-pages';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { applyPageMutation } from './page-mutation-service';
 import { syncTaskItemOnMove } from './task-sync-service';
@@ -89,6 +90,11 @@ export const pageReorderService = {
 
       if (!isOwnerOrAdmin) {
         return { success: false, error: 'Only drive owners and admins can reorder pages.', status: 403 };
+      }
+
+      // Memory pages stay in their folder, as in every other move. Their order in it may change.
+      if (newParentId !== pageInfo.parentId && (await isProtectedMemoryPage(pageId))) {
+        return { success: false, error: MEMORY_PAGE_MOVE_ERROR, status: 403 };
       }
 
       // Validate parent page if specified
