@@ -530,8 +530,12 @@ class PageCreator {
 
     const children = await this.lockedChildren([page.id], page.driveId);
     const live = children.filter((child) => !child.isTrashed);
+    // A private memory page that is not the owner's was closed by somebody else, and stays with them.
+    const titled = live.filter((child) => child.title === MEMORY_PAGE_TITLE);
+    const ownTitled = await this.ownPageIds(titled);
+    const memories = titled.filter((child) => !child.isPrivate || ownTitled.has(child.id));
     const own = [
-      live.find((child) => child.title === MEMORY_PAGE_TITLE && child.type === 'DOCUMENT') ?? live.find((child) => child.title === MEMORY_PAGE_TITLE),
+      memories.find((child) => child.type === 'DOCUMENT') ?? memories[0],
       live.find((child) => child.title === DREAMS_FOLDER_TITLE && child.type === 'FOLDER'),
     ].filter((child) => child !== undefined);
     for (const child of children) {

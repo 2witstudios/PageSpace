@@ -357,6 +357,25 @@ describe('where the live Imago page is', () => {
     expect(await snapshot(all)).toEqual(before);
   });
 
+  it("brings a private memory page only when it is the owner's", async () => {
+    if (!dbAvailable) return;
+    for (const own of [true, false]) {
+      const { userId, homeId, imago } = await person();
+      const other = await person();
+      const team = await factories.createDrive(userId);
+      await db.update(pages).set({ driveId: team.id }).where(eq(pages.id, imago));
+      const memory = await factories.createPage(team.id, {
+        title: 'Agent Memory', parentId: imago, isPrivate: true, createdBy: own ? userId : other.userId,
+      });
+
+      expect((await provisionImagoAgents(userId)).movedToRootPageIds).toEqual([imago]);
+      expect(await stored(memory.id)).toMatchObject(own ? { driveId: homeId, parentId: imago } : { driveId: team.id, parentId: null, isPrivate: true });
+      const before = await snapshot([imago, memory.id]);
+      await provisionImagoAgents(userId);
+      expect(await snapshot([imago, memory.id])).toEqual(before);
+    }
+  });
+
   it('admits nobody through a link to a page in Home', async () => {
     if (!dbAvailable) return;
     const { userId, homeId, imago } = await person();
