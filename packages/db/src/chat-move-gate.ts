@@ -13,10 +13,10 @@ import type { RunnableMigration } from './migration-runner';
  * before it is applied. Null while there is none; then the move runs after the last migration.
  *
  * An install that skips releases runs the move of the NEW release on tables that lack every migration from `before` on.
- * So a later migration that adds a column to a table the move reads or writes (conversations, messages, pages, drives,
- * users, wallets, agent_wakeups, agent_message_deliveries, conversation_compactions, conversation_moves,
- * user_builtin_agents) makes it fail there: nothing is lost, but the upgrade stops. Such a migration has to come with a
- * minimum version in infrastructure/UPGRADE.md.
+ * So a later migration that adds a column to a table the move reads or writes makes it fail there: nothing is lost, but
+ * the upgrade stops. Such a migration has to come with a minimum version in infrastructure/UPGRADE.md. Which tables those
+ * are is in the code only: scripts/move-global-conversations.ts, and what makes a missing Home drive or Imago page for
+ * it, packages/lib/src/onboarding/home-drive.ts and packages/lib/src/agents/provision-imago-agents.ts.
  */
 export interface ChatMoveGate { onUpgrade: boolean; before: string | null }
 

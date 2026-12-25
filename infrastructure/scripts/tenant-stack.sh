@@ -137,16 +137,53 @@ chats_to_move() {
 }
 
 APP_SERVICES=(cron web realtime processor)
-APP_STOPPED=""
 
 # Nobody may write in a chat while it is moved, so the app is stopped first, and only for that.
 stop_app_to_move_chats() {
-  local answer
+  local answer migrate_config
   answer="$(chats_to_move)" || return 1
   grep -q '^CHATS_TO_MOVE=yes' <<<"$answer" || return 0
+  # An older Compose file does not let migrate move them, so it would only stop the app.
+  if ! migrate_config="$(compose config migrate)"; then
+    echo "Compose could not read ${COMPOSE_FILE} with ${ENV_FILE}, see above." >&2
+    return 1
+  fi
+  if [[ "$migrate_config" != *MOVE_CHATS_DURING_MIGRATE* ]]; then
+    echo "This release moves chats, and ${COMPOSE_FILE} is from before it. Update that file first." >&2
+    return 1
+  fi
   echo "This release moves chats while it migrates. Stopping the app until that is done..."
-  APP_STOPPED=yes
   compose stop "${APP_SERVICES[@]}"
+}
+
+# Why the upgrade stopped, and what runs now. Asked of Docker: an earlier run may have stopped the app already.
+# Usage: explain_failure <what failed> <what to say when every service runs> [recreating]
+explain_failure() {
+  local running svc down=""
+  echo "Error: $1" >&2
+  if ! running="$(compose ps --services --status running --status restarting)"; then
+    echo "Which services run could not be read. Look with: docker compose -p ${PROJECT} -f ${COMPOSE_FILE} --env-file ${ENV_FILE} ps -a" >&2
+    return
+  fi
+  for svc in "${APP_SERVICES[@]}"; do
+    grep -qx "$svc" <<<"$running" || down+=" $svc"
+  done
+  if [[ -z "$down" ]]; then
+    echo "$2 See infrastructure/UPGRADE.md" >&2
+  elif [[ -n "${3:-}" ]]; then
+    echo "NOT RUNNING now:${down}. The databases are migrated: remove the cause named above and run the same command again." >&2
+  else
+    cat >&2 <<EOF
+No service was recreated. NOT RUNNING now:${down}.
+Remove the cause named above and run the same command again. Or go back to the version from before, but NOT if
+- an earlier run already recreated a service: run the upgrade again instead, or
+- chats were moved and that version is from before the release "Deleted chats stay out of lists" (25 December 2026): it
+  would show deleted chats again. Going back to one of those needs the backup.
+To go back:
+  docker start \$(docker compose -p ${PROJECT} -f ${COMPOSE_FILE} --env-file ${ENV_FILE} ps -aq${down})
+See infrastructure/UPGRADE.md, "Chats move onto the Imago page".
+EOF
+  fi
 }
 
 # Support DRY_RUN for testing
@@ -184,24 +221,18 @@ case "$COMMAND" in
     if [[ -n "$IMAGE_TAG" ]]; then
       export IMAGE_TAG
     fi
-    compose pull
-    echo "Migrating databases..."
-    if ! { prepare_databases && stop_app_to_move_chats && migrate_database; }; then
-      if [[ -n "$APP_STOPPED" ]]; then
-        cat >&2 <<EOF
-Error: The migration of ${PROJECT} failed, and its app is STOPPED. Nothing is lost: a chat is moved whole or not at all.
-Either remove the cause named above and run the same command again, or start the version from before:
-  docker start \$(docker compose -p ${PROJECT} -f ${COMPOSE_FILE} --env-file ${ENV_FILE} ps -aq ${APP_SERVICES[*]})
-See infrastructure/UPGRADE.md, "Chats move onto the Imago page".
-EOF
-        exit 1
-      fi
-      echo "Error: The migration of ${PROJECT} failed. No service was recreated, so what was running still is. See infrastructure/UPGRADE.md" >&2
+    if ! { compose pull && echo "Migrating databases..." && prepare_databases && stop_app_to_move_chats && migrate_database; }; then
+      explain_failure "The upgrade of ${PROJECT} stopped before any service was recreated." \
+        "No service was recreated, so what was running still is."
       exit 1
     fi
     for svc in processor web realtime cron; do
       echo "Recreating ${svc}..."
-      compose up -d --no-deps "$svc"
+      if ! compose up -d --no-deps "$svc"; then
+        explain_failure "Recreating ${svc} of ${PROJECT} failed." \
+          "Every service runs, some of them maybe still in the old version. Run the same command again." recreating
+        exit 1
+      fi
     done
     echo "Tenant stack ${PROJECT} upgraded"
     ;;

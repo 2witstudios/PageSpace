@@ -278,13 +278,17 @@ describe('TenantLifecycle', () => {
       exitCode: 1,
     }
 
-    /** Answers each compose action in turn; records them without the common prefix. */
-    function runUpgrade(answer: (action: string, seen: string[]) => typeof OK) {
+    const ALL_RUN = { ...OK, stdout: 'cron\nprocessor\nrealtime\nweb\n' }
+
+    /** Answers each compose action in turn; records them without the common prefix, and without the question what runs. */
+    function runUpgrade(answer: (action: string, seen: string[]) => typeof OK, running = ALL_RUN) {
       const deps = makeDeps()
       const seen: string[] = []
       ;(deps.executor.exec as ReturnType<typeof vi.fn>).mockImplementation(async (cmd: string) => {
         const action = cmd.split('--env-file /data/tenants/acme/.env ')[1]
+        if (action.startsWith('ps --services')) return running
         let result = answer(action, seen)
+        if (result === OK && action === 'config migrate') result = { ...OK, stdout: 'command: MOVE_CHATS_DURING_MIGRATE=1 bun run db:migrate\n' }
         if (result === OK && action.startsWith('exec -T postgres')) result = { ...OK, stdout: 'f\n' }
         seen.push(action)
         return result
@@ -393,6 +397,23 @@ describe('TenantLifecycle', () => {
       )
     })
 
+    test('given a service that cannot be recreated, should say which are down', async () => {
+      const { deps, upgrade } = runUpgrade(
+        (action) => (action === RECREATE[1] ? { stdout: '', stderr: 'boom', exitCode: 1 } : OK),
+        { ...OK, stdout: 'cron\nprocessor\n' },
+      )
+      const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
+      expect(error.publicMessage).toBe('Upgrade stopped at recreate-web. Not running now: web, realtime. The databases are migrated: run the upgrade again.')
+      expect(deps.repo.recordEvent).toHaveBeenCalledWith('tenant-123', 'upgrade_failed', expect.objectContaining({ down: ['web', 'realtime'] }))
+    })
+
+    test('given a failure and no answer about what runs, should not claim that anything does', async () => {
+      const { upgrade } = runUpgrade((action) => (action === MIGRATE ? { ...OK, exitCode: 1 } : OK), { ...OK, exitCode: 1 })
+      const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
+      expect(error.publicMessage).toContain('could not be read')
+      expect(error.publicMessage).not.toContain('still is')
+    })
+
     test('given the backfill inside migrate cannot run, should say why and recreate nothing', async () => {
       const reason = 'ENCRYPTION_KEY does not reach the migrate service, or is shorter than 32 characters'
       const { seen, upgrade } = runUpgrade((action) =>
@@ -406,11 +427,38 @@ describe('TenantLifecycle', () => {
     describe('given a release that moves chats', () => {
       const YES = { ...OK, stdout: 'CHATS_TO_MOVE=yes\n' }
       const STOP = 'stop cron web realtime processor'
+      const COMPOSE_FILE = 'config migrate'
 
       test('should stop the app before migrating, and start the new one after', async () => {
         const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : OK))
         await upgrade
-        expect(seen).toEqual([...READY, STOP, MIGRATE, ...RECREATE])
+        expect(seen).toEqual([...READY, COMPOSE_FILE, STOP, MIGRATE, ...RECREATE])
+      })
+
+      test('and a Compose file from before it, should leave the app running', async () => {
+        const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : action === COMPOSE_FILE ? { ...OK, stdout: 'POSTGRES_PASSWORD: hidden\n' } : OK))
+        const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
+        expect(error.message).toContain('Update that file first')
+        expect(error.message).not.toContain('hidden')
+        expect(error.publicMessage).toContain('what was running still is')
+        expect(seen).toEqual([...READY, COMPOSE_FILE])
+      })
+
+      test('and a Compose file that cannot be read, should say that without its output', async () => {
+        const { deps, seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : action === COMPOSE_FILE ? { stdout: 'PASSWORD: hidden', stderr: 'invalid value hidden', exitCode: 15 } : OK))
+        const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
+        expect(error.message).toBe('docker compose config failed (exit 15): run it by hand to see why')
+        expect(JSON.stringify((deps.repo.recordEvent as ReturnType<typeof vi.fn>).mock.calls)).not.toContain('hidden')
+        expect(seen).toEqual([...READY, COMPOSE_FILE])
+      })
+
+      test('and a second run with no chat left and the app still stopped, should not say that it runs', async () => {
+        const { seen, upgrade } = runUpgrade(
+          (action) => (action === ASK ? { ...OK, stdout: 'CHATS_TO_MOVE=no\n' } : action === MIGRATE ? { ...OK, exitCode: 1 } : OK), OK)
+        const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
+        expect(error.publicMessage).toContain('Not running now: web, realtime, processor, cron.')
+        expect(error.publicMessage).not.toContain('still is')
+        expect(seen).toEqual([...READY, MIGRATE])
       })
 
       test('and none to move, should not stop it', async () => {
@@ -420,11 +468,11 @@ describe('TenantLifecycle', () => {
       })
 
       test('and a move that fails, should say that the app is stopped and how to go on', async () => {
-        const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : action === MIGRATE ? { stdout: 'Moving chats stopped: 1 chat(s) are left', stderr: '', exitCode: 1 } : OK))
+        const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : action === MIGRATE ? { stdout: 'Moving chats stopped: 1 chat(s) are left', stderr: '', exitCode: 1 } : OK), OK)
         const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
-        expect(error.publicMessage).toMatch(/The app is STOPPED.*Run the upgrade again, or start the version from before/)
+        expect(error.publicMessage).toMatch(/Not running now: web.*Run the upgrade again\. Or go back.*already recreated a service.*"Deleted chats stay out of lists" \(25 December 2026\) must not be started/)
         expect(error.message).toContain('1 chat(s) are left')
-        expect(seen).toEqual([...READY, STOP, MIGRATE])
+        expect(seen).toEqual([...READY, COMPOSE_FILE, STOP, MIGRATE])
       })
 
       test('and an answer that cannot be had, should change nothing', async () => {
