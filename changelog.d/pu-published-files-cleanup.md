@@ -1,1 +1,2 @@
 - Permanently deleting a page or a drive, or closing an account, takes its published pages off the web first, custom domains included. If a published copy can't be removed, the page or drive is kept so you can try again.
+- Unpublishing a page now tells you when a copy on a custom domain couldn't be removed, so you can try again.

@@ -104,7 +104,7 @@ export async function purgeDriveSites(driveId: string): Promise<void> {
 
   if (isPublishConfigured()) {
     for (const file of await listOutlyingPublishedFiles(driveId)) {
-      if (file.onOtherDriveSite) await unpublishPage(file.pageId, { requireCustomHosts: true });
+      if (file.onOtherDriveSite) await unpublishPage(file.pageId);
       else await deletePublishedArtifact(file.artifactKey);
     }
     for (const prefix of await listDrivePublishPrefixes(driveId)) {

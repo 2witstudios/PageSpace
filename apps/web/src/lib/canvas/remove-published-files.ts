@@ -60,7 +60,7 @@ export async function removePublishedFiles(pageIds: readonly string[]): Promise<
     .from(publishedPages)
     .where(inArray(publishedPages.pageId, ids));
   for (const { pageId, driveId } of published) {
-    await attempt(pageId, driveId, () => unpublishPage(pageId, { regenerateSiteFiles: false, requireCustomHosts: true }));
+    await attempt(pageId, driveId, () => unpublishPage(pageId, { regenerateSiteFiles: false }));
   }
 
   for (const { pageId, driveId, prefix } of await notFoundFilesFrom(ids)) {

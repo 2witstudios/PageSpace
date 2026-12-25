@@ -11,7 +11,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { GET, POST, DELETE } from '../route';
-import { getActiveDomainRecords } from '@/lib/canvas/custom-domain-mirror';
+import { deletePageFromCustomHosts, getActiveDomainRecords } from '@/lib/canvas/custom-domain-mirror';
 import { DEFAULT_ORG_POLICIES } from '@pagespace/lib/organizations/policies-core';
 import { PublishHiddenError } from '@pagespace/lib/organizations/published-visibility';
 import { ORG_LAPSED_MESSAGE, ORG_LAPSED_REFUSAL } from '@pagespace/lib/organizations/status-core';
@@ -21,6 +21,12 @@ const checkOrgActive = vi.hoisted(() => vi.fn());
 const getOrgPolicies = vi.hoisted(() => vi.fn());
 vi.mock('@pagespace/lib/organizations/status', () => ({ checkOrgActive }));
 vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getOrgPolicies }));
+
+// Who has the address a file is stored at: nobody else here.
+vi.mock('@pagespace/lib/organizations/published-visibility', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/organizations/published-visibility')>()),
+  resolvePrefixOwner: async () => null,
+}));
 
 vi.mock('server-only', () => ({}));
 
@@ -832,6 +838,17 @@ describe('DELETE /api/pages/[pageId]/publish', () => {
     const res = await DELETE(makeReq(), { params });
     expect(res.status).toBe(500);
     // The DB row must survive so the unpublish can be retried.
+    expect(deleteWhere).not.toHaveBeenCalled();
+  });
+
+  it('returns 500 and does NOT delete the row when a copy on a custom domain cannot be removed (retryable)', async () => {
+    findFirstPublished.mockResolvedValue({ id: 'pub-1', artifactKey: 'published/acme/welcome/index.html', driveId: 'drive-1' });
+    findFirstDrive.mockResolvedValue({ homePageId: 'other-page' });
+    vi.mocked(deletePageFromCustomHosts).mockRejectedValueOnce(new Error('S3 down'));
+
+    const res = await DELETE(makeReq(), { params });
+    expect(res.status).toBe(500);
+    expect(deletePageFromCustomHosts).toHaveBeenCalledWith(expect.objectContaining({ required: true }));
     expect(deleteWhere).not.toHaveBeenCalled();
   });
 });

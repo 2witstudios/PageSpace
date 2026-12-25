@@ -83,6 +83,11 @@ vi.mock('@/services/api/page-permanent-delete', async (importOriginal) => {
     },
   };
 });
+// Pages of other test files are trashed today, so this file's own go to the trash far in the future.
+vi.mock('@/lib/canvas/retry-trashed', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/canvas/retry-trashed')>();
+  return { retryTrashedPublished: () => original.retryTrashedPublished(new Date('2100-01-01T00:00:00Z')) };
+});
 vi.mock('@/lib/erasure/enqueue', () => ({ enqueueAccountErasure: async () => 'job-1' }));
 vi.mock('@pagespace/lib/services/page-content-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/services/page-content-store')>()),
@@ -170,6 +175,7 @@ afterEach(async () => {
 const files = (path: string) => [...bucket.objects.keys()].filter((key) => key.endsWith(`/${path}/index.html`));
 const pageRow = async (id: string) => (await db.select().from(pages).where(eq(pages.id, id)))[0];
 const publishRow = async (id: string) => (await db.select().from(publishedPages).where(eq(publishedPages.pageId, id)))[0];
+const visibilityRun = () => visibilityJob(new Request('http://localhost/api/cron/reconcile-published-visibility'));
 const removePage = (id: string) => deletePage(new Request('http://localhost/api/trash', { method: 'DELETE' }), { params: Promise.resolve({ pageId: id }) });
 const cron = () => purgeTrash(new Request('http://localhost/api/cron/purge-trashed-pages'));
 const deleteDrive = () => handleDrive(new Request('http://localhost/api/account/handle-drive', { method: 'POST', body: JSON.stringify({ driveId: w.drive, action: 'delete' }) }));
@@ -301,6 +307,51 @@ describe('unpublishing a page whose record names another address', () => {
   });
 });
 
+describe('unpublishing a page', () => {
+  it('keeps the record when a copy on a custom domain cannot be removed, so it can be tried again', async () => {
+    bucket.failDelete = (key) => key.startsWith(`published/${w.host}/`);
+    await expect(unpublishPage(w.other)).rejects.toThrow('storage is down');
+    expect(await publishRow(w.other)).toBeDefined();
+
+    bucket.failDelete = null;
+    await unpublishPage(w.other);
+    expect(files('other')).toEqual([]);
+    expect(await publishRow(w.other)).toBeUndefined();
+  });
+});
+
+describe('pages in the trash that are still published', () => {
+  const trashAt = (id: string, date: string) => db.update(pages).set({ isTrashed: true, trashedAt: new Date(date) }).where(eq(pages.id, id));
+
+  it('takes them off the web from the start date on, and leaves earlier ones and live pages', async () => {
+    await trashAt(w.parent, '2100-01-01T00:00:00Z');
+    await trashAt(w.child, '2099-12-31T23:59:59Z');
+    const run = await visibilityRun();
+
+    expect(run.status).toBe(200);
+    expect(await run.json()).toMatchObject({ trashed: 1, trashedFailed: 0 });
+    expect(files('parent')).toEqual([]);
+    expect(await publishRow(w.parent)).toBeUndefined();
+    expect(await pageRow(w.parent)).toMatchObject({ isTrashed: true });
+    expect(files('child')).toHaveLength(2);
+    expect(files('other')).toHaveLength(2);
+    expect(bucket.objects.get(`published/${w.site}/sitemap.xml`)).toBeDefined();
+  });
+
+  it('answers 500 when a file cannot be removed, and tries again on the next run', async () => {
+    await trashAt(w.parent, '2100-01-02T00:00:00Z');
+    bucket.failDelete = (key) => key.startsWith(`published/${w.host}/`);
+    const run = await visibilityRun();
+    expect(run.status).toBe(500);
+    expect(await run.json()).toMatchObject({ trashedFailed: 1 });
+    expect(await publishRow(w.parent)).toBeDefined();
+
+    bucket.failDelete = null;
+    expect((await visibilityRun()).status).toBe(200);
+    expect(files('parent')).toEqual([]);
+  });
+});
+
 describe('emptying old pages from the trash', () => {
   it('leaves a page restored meanwhile published', async () => {
     await db.update(pages).set({ isTrashed: false, trashedAt: null }).where(eq(pages.id, w.child));
@@ -402,7 +453,7 @@ describe('closing an account', () => {
     subjectUserId: w.owner, subjectEmail: 'someone@example.com', stripeCustomerId: null, caller: credentialActor(w.owner, null),
     requestedByType: 'self', forceDelete, subjectAppleLinked: false,
   });
-  const job = async () => (await visibilityJob(new Request('http://localhost/api/cron/reconcile-published-visibility'))).status;
+  const job = async () => (await visibilityRun()).status;
   const setStatus = (id: string, status: 'cancelled' | 'blocked') => db.update(dataSubjectRequests).set({ status }).where(eq(dataSubjectRequests.id, id));
   const steps = async (id: string) => (await db.select().from(dataSubjectRequests).where(eq(dataSubjectRequests.id, id)))[0].stepResults ?? [];
   const publishOther = () => publishCanvasPage({ pageId: w.other, driveId: w.drive, actor: credentialActor(w.owner, null) });
@@ -497,6 +548,31 @@ describe('closing an account', () => {
     await setStatus(requestId, 'blocked');
     await publishOther();
     expect(files('other').length).toBeGreaterThan(0);
+  });
+
+  const failedHoursAgo = (hours: number) => db.insert(dataSubjectRequests).values({
+    userId: w.owner, subjectEmail: 'someone@example.com', status: 'failed', slaDeadline: new Date(), startedAt: new Date(Date.now() - hours * 60 * 60 * 1000),
+  });
+
+  it('clears the site between two attempts of a request', async () => {
+    await failedHoursAgo(1);
+    await expect(publishOther()).rejects.toMatchObject({ statusCode: 403 });
+    expect(await job()).toBe(200);
+    expect(onSite()).toEqual([]);
+    await removeDrive();
+  });
+
+  it('leaves the site alone once a request is not retried any more, until a new attempt starts', async () => {
+    await failedHoursAgo(48);
+    const run = await visibilityRun();
+    expect(run.status).toBe(200);
+    expect((await run.json()).erasuresGivenUp).toBeGreaterThanOrEqual(1);
+    expect(files('other')).toHaveLength(2);
+    await publishOther();
+
+    await db.update(dataSubjectRequests).set({ status: 'in_progress', startedAt: new Date() }).where(eq(dataSubjectRequests.userId, w.owner));
+    expect(await job()).toBe(200);
+    expect(onSite()).toEqual([]);
   });
 
   it('keeps a drive someone joined while its files were being removed', async () => {

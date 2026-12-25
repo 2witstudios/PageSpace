@@ -19,12 +19,6 @@ export interface UnpublishPageOptions {
    * regenerates once per drive itself.
    */
   regenerateSiteFiles?: boolean;
-  /**
-   * Also throw, with the row still in place, when a copy on a custom domain
-   * could not be removed (default false: logged only). For a caller about to
-   * delete the page, after which nothing says where that copy is.
-   */
-  requireCustomHosts?: boolean;
 }
 
 /**
@@ -49,7 +43,7 @@ export async function unpublishPage(pageId: string, options: UnpublishPageOption
 
   if (!row) return { unpublished: false };
 
-  await takeDown(db, pageId, row, options.requireCustomHosts);
+  await takeDown(db, pageId, row);
 
   // Rebuild the drive's sitemap so it no longer advertises the route we just
   // removed (and refresh robots/404 alongside it). Best-effort — the page is
@@ -122,7 +116,7 @@ interface PublishRow {
 }
 
 /** Remove the artifact, root mirror, custom-domain copies and the row. */
-async function takeDown(executor: Executor, pageId: string, row: PublishRow, requireCustomHosts = false): Promise<void> {
+async function takeDown(executor: Executor, pageId: string, row: PublishRow): Promise<void> {
   // If this page is serving the drive's root it was also mirrored there. Clear
   // that mirror BEFORE deleting the DB row so a failed root delete surfaces as
   // an error with the row still present — i.e. the unpublish is retryable and
@@ -143,9 +137,9 @@ async function takeDown(executor: Executor, pageId: string, row: PublishRow, req
     await clearPublishedHomeRoot(row.driveId);
   }
   // Remove the page artifact (and root mirror) from every active custom-domain
-  // host prefix before deleting the DB row. Failures are logged internally and
-  // do not block the unpublish, unless the caller requires these copies gone.
-  await deletePageFromCustomHosts({ driveId: row.driveId, pageId, path: row.path, isHomePage, required: requireCustomHosts });
+  // host prefix before deleting the DB row. A failure throws, so the row stays:
+  // it is all that says where the copy is.
+  await deletePageFromCustomHosts({ driveId: row.driveId, pageId, path: row.path, isHomePage, required: true });
   await executor.delete(publishedPages).where(eq(publishedPages.pageId, pageId));
 }
 

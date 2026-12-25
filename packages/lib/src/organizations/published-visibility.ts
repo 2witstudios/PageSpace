@@ -76,7 +76,7 @@ export async function isDriveClosing(driveId: string, executor: Executor = db): 
     .select({ id: dataSubjectRequests.id })
     .from(dataSubjectRequests)
     .innerJoin(drives, eq(drives.ownerId, dataSubjectRequests.userId))
-    .where(and(eq(drives.id, driveId), isNull(drives.orgId), erasureUnderWay))
+    .where(and(eq(drives.id, driveId), isNull(drives.orgId), erasureUnderWay()))
     .limit(1);
   return request !== undefined;
 }

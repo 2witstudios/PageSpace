@@ -8,7 +8,7 @@
  * contact of its Stripe customer).
  */
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray, isNotNull, or } from '@pagespace/db/operators';
+import { and, eq, gte, inArray, isNotNull, lt, or } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { dataSubjectRequests } from '@pagespace/db/schema/data-subject-requests';
 import { pages } from '@pagespace/db/schema/core';
@@ -56,11 +56,25 @@ export const activeErasureForUser = (userId: string) => and(
     and(eq(dataSubjectRequests.status, 'failed'), isNotNull(dataSubjectRequests.startedAt))),
 );
 
-/** An erasure that is waiting to run, running or being retried. A blocked one deletes nothing until an admin decides. */
-export const erasureUnderWay = and(
+/**
+ * A failed attempt leaves the request `failed` until the next one starts, which sets `startedAt` again. With the
+ * queue's settings (processor queue-manager.ts, `account-erasure`: 10 retries, 60 s doubling, 6 h per attempt) that is
+ * at most 23.1 hours after the last start. Later than this, the retries have run out.
+ */
+const RETRIES_OVER_MS = 24 * 60 * 60 * 1000;
+const retriesOver = () => new Date(Date.now() - RETRIES_OVER_MS);
+
+/** An erasure waiting to run, running or being retried. A blocked one deletes nothing until an admin decides. */
+export const erasureUnderWay = () => and(
   eq(dataSubjectRequests.requestType, 'erasure'),
   or(inArray(dataSubjectRequests.status, ['pending', 'queued', 'in_progress']),
-    and(eq(dataSubjectRequests.status, 'failed'), isNotNull(dataSubjectRequests.startedAt))),
+    and(eq(dataSubjectRequests.status, 'failed'), gte(dataSubjectRequests.startedAt, retriesOver()))),
+);
+
+/** An erasure that started, failed and is not retried any more. */
+export const erasureGivenUp = () => and(
+  eq(dataSubjectRequests.requestType, 'erasure'), eq(dataSubjectRequests.status, 'failed'),
+  lt(dataSubjectRequests.startedAt, retriesOver()),
 );
 
 export async function ownerHasActiveErasure(executor: Executor, userId: string): Promise<boolean> {

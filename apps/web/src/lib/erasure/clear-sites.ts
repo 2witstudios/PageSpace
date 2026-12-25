@@ -56,12 +56,15 @@ export async function clearSitesAtLodging(requestId: string, userId: string, opt
     });
 }
 
-/** The scheduled half: clear the sites of every erasure under way. Returns how many still have something left. */
-export async function clearSitesOfErasuresUnderWay(): Promise<{ erasures: number; failed: number }> {
+/**
+ * The scheduled half: clear the sites of every erasure under way. `failed` counts those with something left, `givenUp`
+ * the erasures that failed and are not retried any more: their sites are left alone.
+ */
+export async function clearSitesOfErasuresUnderWay(): Promise<{ erasures: number; failed: number; givenUp: number }> {
   const requests = await dataSubjectRequestRepository.listErasuresUnderWay();
   let failed = 0;
   for (const { userId, forceDelete } of requests) {
     if ((await clearSitesForErasure(userId, { forceDelete })).status === 'failed') failed += 1;
   }
-  return { erasures: requests.length, failed };
+  return { erasures: requests.length, failed, givenUp: await dataSubjectRequestRepository.countGivenUpErasures() };
 }
