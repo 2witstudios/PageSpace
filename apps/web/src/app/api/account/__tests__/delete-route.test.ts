@@ -87,6 +87,7 @@ describe('DELETE /api/account (async erasure)', () => {
       jobId: 'job_1',
       slaDeadline: new Date('2026-03-01T00:00:00.000Z'),
       appleSignIn: 'none',
+      stripeCustomer: 'ok',
     });
   });
 
@@ -104,6 +105,7 @@ describe('DELETE /api/account (async erasure)', () => {
         jobId: 'job_1',
         slaDeadline: new Date('2026-03-01T00:00:00.000Z'),
         appleSignIn: 'manual',
+        stripeCustomer: 'ok',
       });
 
       const res = await DELETE(deleteReq(mockUserEmail));

@@ -272,6 +272,18 @@ describe('DomainsSettingsPage — a stuck certificate names the record it is wai
   });
 });
 
+describe('DomainsSettingsPage — the 404 page a domain chose', () => {
+  it.each([true, false])('given it is waiting is %s, should say that it has to be chosen again', async (waiting) => {
+    servePayload(() => {
+      const payload = domainsPayload(null, 'active');
+      return { ...payload, domains: payload.domains.map((domain) => ({ ...domain, ...(waiting && { notFoundPageWaiting: true }) })) };
+    });
+    renderPage();
+    await screen.findByText('docs.acme.com');
+    expect(screen.queryByText(/Choose it again or publish it/) !== null).toBe(waiting);
+  });
+});
+
 describe('DomainsSettingsPage — an organization that has not paid', () => {
   const typeDomain = async () => fireEvent.change(await screen.findByLabelText('Custom domain'), { target: { value: 'new.acme.com' } });
   const add = () => screen.getByRole('button', { name: /Add domain/ });

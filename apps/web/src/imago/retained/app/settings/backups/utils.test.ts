@@ -1,6 +1,37 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { sourceLabel, statusVariant } from './utils';
+import { notPutBackByRestore, removedByRestore, sourceLabel, statusVariant } from './utils';
+
+describe('what a restore took out of the drive', () => {
+  test('removedByRestore names each role with who held it', () => {
+    assert({
+      given: 'a restore that removed two roles in use, one that removed none, and an answer without counts',
+      should: 'list the roles with their holders, or answer null',
+      actual: [
+        { counts: { removedRoles: [{ name: 'Readers', holders: { people: 2, agents: 1 } }, { name: 'Guests', holders: { shareLinks: 1 } }] } },
+        { counts: { removedRoles: [] } },
+        {},
+      ].map(removedByRestore),
+      expected: ['Readers (2 people and 1 agent); Guests (1 share link)', null, null],
+    });
+  });
+});
+
+describe('who did not come back', () => {
+  test('notPutBackByRestore names them', () => {
+    assert({
+      given: 'a restore that left two people out, one whose names could not be read, one that left out nobody, and an answer without counts',
+      should: 'say how many, and who when it is known, or null',
+      actual: [
+        { counts: { notPutBack: ['a', 'b'] }, notPutBackNames: ['Ana', 'Ben'] },
+        { counts: { notPutBack: ['a', 'b'] }, notPutBackNames: [] },
+        { counts: { notPutBack: [] }, notPutBackNames: [] },
+        {},
+      ].map(notPutBackByRestore),
+      expected: ['2 people (Ana, Ben)', '2 people', null, null],
+    });
+  });
+});
 
 describe('backup source and status pills', () => {
   test('sourceLabel names each source the way the board does', () => {

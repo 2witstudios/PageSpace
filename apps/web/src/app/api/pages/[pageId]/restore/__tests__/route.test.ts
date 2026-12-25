@@ -69,6 +69,8 @@ vi.mock('@/lib/auth', () => ({
   isMCPAuthResult: (result: unknown) => mockIsMCPAuthResult(result),
   checkMCPPageScope: (...args: unknown[]) => mockCheckMCPPageScope(...args),
   canPrincipalDeletePage: (auth: { userId: string }, pageId: string) => mockCanUserDeletePage(auth.userId, pageId),
+  getPrincipalTreePermissions: async (auth: { userId: string }, pageIds: string[]) =>
+    new Map(await Promise.all(pageIds.map(async (id) => [id, { canDelete: await mockCanUserDeletePage(auth.userId, id) }] as const))),
 }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({

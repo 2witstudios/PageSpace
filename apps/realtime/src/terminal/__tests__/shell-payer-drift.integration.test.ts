@@ -425,7 +425,7 @@ describe('two typists claiming one live PTY at the same instant (re-review P2-1)
         return 'claimed';
       });
       expect(result).toEqual({ acquired: true, result: 'claimed' });
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('errored while checked out'), JSON.stringify(key), expect.any(String));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('errored while held'), JSON.stringify(key), expect.any(String));
       // The backend's death released the lock; the dead connection was destroyed, not pooled.
       expect(await lockHolderPid(key)).toBeNull();
       expect(await pgWindowClaimLock('k-killed-in-fn', async () => 'next')).toEqual({ acquired: true, result: 'next' });
@@ -455,7 +455,7 @@ describe('two typists claiming one live PTY at the same instant (re-review P2-1)
 
       expect(await waiter).toEqual({ acquired: true, result: 'waiter' });
       releaseHolder();
-      expect(await holder).toEqual({ outcome: 'acquired', result: 'holder' });
+      expect(await holder).toEqual({ outcome: 'acquired', result: 'holder', lockLost: true });
       expect(await lockHolderPid(key)).toBeNull();
     } finally {
       errorSpy.mockRestore();

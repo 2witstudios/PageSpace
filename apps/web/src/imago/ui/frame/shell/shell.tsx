@@ -6,6 +6,7 @@ import useSWR, { SWRConfig } from 'swr';
 import { useUiState } from '../../store/store';
 import type { UiState } from '../../store/state';
 import { ChatHistory } from '../../chat/chat-history/chat-history';
+import { ChatTurnProvider, PageTextShownProvider, useChatAfterPage } from '../../chat/chat-after-page';
 import { ChatPane } from '../../chat/chat-pane/chat-pane';
 import { FilesPane } from '../../files/files-pane/files-pane';
 import { MessagesPane } from '../../messages/messages-pane/messages-pane';
@@ -352,6 +353,9 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   );
   const pageObject = !missing && stage.object?.kind === 'page' ? stage.object : null;
   const phoneDocument = phone && pageObject !== null;
+  const chatShown = workspace.slots.chat.placement !== 'hidden';
+  // A phone opened on a page draws that page before the messages of the chat behind it.
+  const chatTurn = useChatAfterPage({ hydrated, pageInFront: phoneDocument && !chatShown, chatShown });
   const objectColumn = (
     <section className={columnClass} aria-label={title}>
       {phoneDocument ? (
@@ -381,7 +385,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
         data-phone-doc-body={phoneDocument ? '' : undefined}
       >
         {missing ? renderNotFound({ ...DRIVE_NOT_FOUND, homeHref: homeHref(homeDriveId) }) : (
-          arriving ? <p role="status" className="p-4 text-ink-muted">Loading…</p> : children
+          arriving ? <p role="status" className="p-4 text-ink-muted">Loading…</p> : <PageTextShownProvider value={chatTurn?.take}>{children}</PageTextShownProvider>
         )}
       </div>
     </section>
@@ -473,7 +477,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
       </ListScroll>
     ),
     object: objectColumn,
-    chat: chatColumn,
+    chat: <ChatTurnProvider value={chatTurn}>{chatColumn}</ChatTurnProvider>,
     empty: <EmptyMiddle driveId={scopeDriveOf(stage)} leading={opener(stage, columns, 'empty')} />,
     palette: <><CommandPalette stage={routeStage} homeDriveId={homeDriveId} drives={drives} /><RetainedSurface fill={false}><OrgReauthenticationPrompt /></RetainedSurface></>,
   });

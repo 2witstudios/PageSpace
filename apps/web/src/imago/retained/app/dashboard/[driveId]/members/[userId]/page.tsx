@@ -19,6 +19,7 @@ import {
   changedPages,
   describeChanges,
   pageTitlesOf,
+  privatePageIdsOf,
   type PagePermissions,
 } from '@/imago/retained/components/members/member-permission-changes';
 import { RefreshCw } from 'lucide-react';
@@ -31,7 +32,7 @@ import { getRoleColorClasses } from '@/lib/utils';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { useDriveStore } from '@/hooks/useDrive';
 import { LAPSED_LOOSEN_NOTE, useOrgLapsed } from '@/hooks/useOrgLapsed';
-import { memberAccessWidens, pageFlagsWiden, type MemberAccess } from '@pagespace/lib/organizations/loosening-core';
+import { pageFlagsWiden, personAccessWidens, type MemberAccess } from '@pagespace/lib/organizations/loosening-core';
 
 interface MemberDetails {
   id: string;
@@ -110,6 +111,7 @@ export default function MemberSettingsPage() {
   const [permissions, setPermissions] = useState<Map<string, PagePermissions>>(new Map());
   const [originalPermissions, setOriginalPermissions] = useState<Map<string, PagePermissions>>(new Map());
   const [pageTitles, setPageTitles] = useState<ReadonlyMap<string, string>>(new Map());
+  const [privatePages, setPrivatePages] = useState<ReadonlySet<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
@@ -137,7 +139,7 @@ export default function MemberSettingsPage() {
         : null,
     };
   };
-  const changeLoosens = memberAccessWidens(accessOf(originalUnifiedRole), accessOf(selectedUnifiedRole)) ||
+  const changeLoosens = personAccessWidens(accessOf(originalUnifiedRole), accessOf(selectedUnifiedRole), (pageId) => !privatePages.has(pageId)) ||
     Array.from(permissions.entries()).some(([pageId, flags]) => {
       const before = originalPermissions.get(pageId);
       return pageFlagsWiden(before ? { ...before, canDelete: false } : null, { ...flags, canDelete: false });
@@ -248,7 +250,10 @@ export default function MemberSettingsPage() {
     });
   };
 
-  const handleTreeLoaded = (pages: readonly PageNode[]) => setPageTitles(pageTitlesOf(pages));
+  const handleTreeLoaded = (pages: readonly PageNode[]) => {
+    setPageTitles(pageTitlesOf(pages));
+    setPrivatePages(privatePageIdsOf(pages));
+  };
 
   const handleDiscard = () => {
     setPermissions(new Map(originalPermissions));

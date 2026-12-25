@@ -1,5 +1,5 @@
-/* source(none): apps/web also holds classic, whose classes have their own
-   stylesheet (../globals.css). Only Imago's own folders are scanned here. */
+/* source(none): apps/web also holds the signed-out pages, whose classes have
+   their own stylesheet (../globals.css). Only Imago's own folders are scanned here. */
 @import 'tailwindcss' source(none);
 @source '.';
 @source '../../imago';
@@ -40,10 +40,10 @@
    light-dark(<light>, <dark>) and resolves through color-scheme, which
    <html data-theme> selects:
      system → light dark, following prefers-color-scheme live, no JS (the
-              default, as in classic, when no preference is saved)
+              default when no preference is saved)
      light  → light only
      dark   → dark only
-   The root layout renders data-theme from classic's `theme` cookie, so the
+   The root layout renders data-theme from the `theme` cookie, so the
    served HTML already carries the viewer's theme and nothing flashes. Every
    color token must use light-dark() (app/theme.test.ts), so no mode is ever
    left unset. */

@@ -8,6 +8,7 @@ import { pages, drives } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { applyPageUpdateWithRevision } from './page-mutation';
 import { findMovedUpChildren, moveBackUnder } from './moved-up-children';
+import { updatePageAndItsTask } from './page-move';
 import { applyDriveOwnerChange } from './drive-owner';
 import { pickConversationTable } from './page-mutation-plan';
 import {
@@ -24,7 +25,9 @@ import type { RollbackDeps, PageUpdateContext, PageChangeResult } from './deps';
 import type { ReentryDecision } from '@pagespace/lib/permissions/guest-holds';
 import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
+import { assertRoleUnused } from '@pagespace/lib/permissions/role-holders';
 import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
+import { defaultChangeOf, findDefaultRoleToRestore, ROLE_GONE_MESSAGE } from './default-role';
 
 /** POL-2: the result of a rollback or redo write the org's guests policy did not let through (nothing was written). */
 function guestPolicySkip(decision: ReentryDecision, ids: Record<string, string>): Record<string, unknown> {
@@ -99,7 +102,7 @@ export async function redoPageChange(
   }
 
   const movedUp = updateData.isTrashed === false ? await findMovedUpChildren(deps, activity.pageId) : [];
-  const pageMutationMeta = await applyPageUpdateWithRevision(deps, activity.pageId, updateData, pageUpdateContext);
+  const pageMutationMeta = await updatePageAndItsTask(deps, activity.pageId, updateData, pageUpdateContext);
   await moveBackUnder(deps, activity.pageId, movedUp, pageUpdateContext);
 
   return { restoredValues: updateData, pageMutationMeta };
@@ -227,6 +230,13 @@ export async function redoRoleChange(
   const now = deps.clock();
   const plan = planRoleRedo(activity, targetValues, sourceOperation, now);
 
+  // Before the former default is set again: who holds the default role must not depend on that.
+  if (plan.op === 'delete-role') await assertRoleUnused(deps.db, plan.roleId);
+  const { becomes, ends } = defaultChangeOf(plan);
+  if (becomes && activity.driveId) await clearDefaultRole(deps.db, activity.driveId);
+  const formerDefault = ends ? await findDefaultRoleToRestore(deps, activity, ends) : null;
+  if (formerDefault) await deps.db.update(driveRoles).set({ isDefault: true }).where(eq(driveRoles.id, formerDefault));
+
   switch (plan.op) {
     case 'reorder': {
       for (const [index, targetRoleId] of plan.order.entries()) {
@@ -235,7 +245,6 @@ export async function redoRoleChange(
       return { order: plan.order };
     }
     case 'insert-role': {
-      if (plan.values.isDefault) await clearDefaultRole(deps.db, plan.values.driveId);
       await deps.db.insert(driveRoles).values(plan.values);
       return { ...plan.values };
     }
@@ -248,8 +257,8 @@ export async function redoRoleChange(
       return { deleted: true, roleId: plan.roleId, affectedMemberUserIds: affectedMembers.map(member => member.userId) };
     }
     case 'update-role': {
-      if (plan.set.isDefault === true && activity.driveId) await clearDefaultRole(deps.db, activity.driveId);
-      await deps.db.update(driveRoles).set(plan.set).where(eq(driveRoles.id, plan.roleId));
+      const changed = await deps.db.update(driveRoles).set(plan.set).where(eq(driveRoles.id, plan.roleId)).returning({ id: driveRoles.id });
+      if (changed.length === 0) throw new Error(ROLE_GONE_MESSAGE);
       // Not the time of writing: a redo compares these with the role as it is
       return Object.fromEntries(Object.entries(plan.set).filter(([field]) => field !== 'updatedAt'));
     }

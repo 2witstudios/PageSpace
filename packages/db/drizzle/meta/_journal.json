@@ -2703,6 +2703,13 @@
       "when": 1798158558741,
       "tag": "0416_gigantic_wasp",
       "breakpoints": true
+    },
+    {
+      "idx": 386,
+      "version": "7",
+      "when": 1798174196547,
+      "tag": "0417_classy_hairball",
+      "breakpoints": true
     }
   ]
 }

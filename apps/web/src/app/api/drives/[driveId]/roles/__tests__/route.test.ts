@@ -26,6 +26,11 @@ vi.mock('@pagespace/lib/services/drive-role-service', () => ({
     },
 }));
 
+// Its behaviour is covered by ../../__tests__/role-change-live-access.integration.test.ts
+vi.mock('@/services/api/close-role-access', () => ({
+  closingLostPages: (_driveId: string, write: () => Promise<unknown>) => write(),
+}));
+
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
@@ -299,9 +304,10 @@ describe('POST /api/drives/[driveId]/roles', () => {
         isOwner: true,
         drive: createDriveFixture({ id: mockDriveId, name: 'Test' }),
       }));
-      vi.mocked(createDriveRole).mockResolvedValue(
-        createRoleFixture({ id: 'role_new', name: 'New', driveId: mockDriveId })
-      );
+      vi.mocked(createDriveRole).mockResolvedValue({
+        role: createRoleFixture({ id: 'role_new', name: 'New', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
+      });
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles`, {
         method: 'POST',
@@ -357,9 +363,10 @@ describe('POST /api/drives/[driveId]/roles', () => {
         isMember: true,
         drive: createDriveFixture({ id: mockDriveId, name: 'Shared', ownerId: 'other_user' }),
       }));
-      vi.mocked(createDriveRole).mockResolvedValue(
-        createRoleFixture({ id: 'role_new', name: 'New', driveId: mockDriveId })
-      );
+      vi.mocked(createDriveRole).mockResolvedValue({
+        role: createRoleFixture({ id: 'role_new', name: 'New', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
+      });
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles`, {
         method: 'POST',
@@ -448,9 +455,10 @@ describe('POST /api/drives/[driveId]/roles', () => {
         isOwner: true,
         drive: createDriveFixture({ id: mockDriveId, name: 'Test' }),
       }));
-      vi.mocked(createDriveRole).mockResolvedValue(
-        createRoleFixture({ id: 'role_new', name: 'Editor', driveId: mockDriveId })
-      );
+      vi.mocked(createDriveRole).mockResolvedValue({
+        role: createRoleFixture({ id: 'role_new', name: 'Editor', driveId: mockDriveId }),
+        replacedDefaultRoleId: null,
+      });
 
       const permissions = { page_1: { canView: true, canEdit: true, canShare: false } };
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles`, {
@@ -472,7 +480,7 @@ describe('POST /api/drives/[driveId]/roles', () => {
         isDefault: true,
         permissions,
         driveWidePermissions: null,
-      });
+      }, expect.any(Function));
     });
   });
 
@@ -484,7 +492,7 @@ describe('POST /api/drives/[driveId]/roles', () => {
         isOwner: true,
         drive: createDriveFixture({ id: mockDriveId, name: 'Test' }),
       }));
-      vi.mocked(createDriveRole).mockResolvedValue(newRole);
+      vi.mocked(createDriveRole).mockResolvedValue({ role: newRole, replacedDefaultRoleId: null });
 
       const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles`, {
         method: 'POST',

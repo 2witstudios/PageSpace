@@ -1,0 +1,2 @@
+- **Restoring a drive backup keeps custom roles in place.** Agents, API keys, open invites and share links keep the role they have. When a role in use isn't in the backup, the restore preview shows who has it and asks before removing it. The agents and API keys that have it then leave the drive, its invites and share links are closed, and people get their membership from the backup back only if it gives them no more access.
+- A guest whose custom role was deleted while guests were turned off gets back the pages shared with them, not a drive membership.

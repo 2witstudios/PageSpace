@@ -199,7 +199,7 @@ describe('PATCH /api/drives/[driveId]/subdomain', () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(changePublishSubdomain).toHaveBeenCalledWith(mockDriveId, 'new-name');
+    expect(changePublishSubdomain).toHaveBeenCalledWith(mockDriveId, 'new-name', { actor: expect.anything(), canEdit: expect.any(Function) });
     expect(body.subdomain).toBe('new-name');
     expect(body.url).toBe('https://new-name.pagespace.site');
   });

@@ -93,7 +93,8 @@ vi.mock('@pagespace/db/schema/members', () => ({
 vi.mock('@pagespace/lib/permissions/guest-holds', () => ({ admitReentry: vi.fn(async () => ({ outcome: 'admit' })) }));
 // [D-OW-33] the lapse guard (proven against real Postgres in org-lapse-loosening.integration.test.ts): these drives
 // have no org, so it runs the write with the handle it is given.
-vi.mock('@pagespace/lib/permissions/org-lapse-guard', () => ({
+vi.mock('@pagespace/lib/permissions/org-lapse-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/permissions/org-lapse-guard')>()),
   guardDriveAccess: vi.fn(async (handle: unknown, _driveId: string, _scope: unknown, write: (tx: unknown) => Promise<unknown>) => write(handle)),
 }));
 
@@ -705,9 +706,9 @@ describe('rollback-service', () => {
       }));
       mockIsRollbackableOperation.mockReturnValue(true);
       mockCanUserRollback.mockResolvedValue({ canRollback: true });
-      const { guardDriveAccess } = await import('@pagespace/lib/permissions/org-lapse-guard');
+      const { guardDriveAccess, OrgLapsedError } = await import('@pagespace/lib/permissions/org-lapse-guard');
       // OrgLapsedError carries the lapse copy as its message; the guard refuses BEFORE running the write here.
-      vi.mocked(guardDriveAccess).mockImplementationOnce(async () => { throw new Error(ORG_LAPSED_MESSAGE); });
+      vi.mocked(guardDriveAccess).mockImplementationOnce(async () => { throw new OrgLapsedError(); });
 
       const result = await executeRollback(mockActivityId, credentialActor(mockUserId, null), 'page');
 
@@ -926,9 +927,9 @@ describe('rollback-service', () => {
       mockDb.insert.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
       mockIsRollbackableOperation.mockReturnValue(true);
       mockCanUserRollback.mockResolvedValue({ canRollback: true });
-      const { guardDriveAccess } = await import('@pagespace/lib/permissions/org-lapse-guard');
+      const { guardDriveAccess, OrgLapsedError } = await import('@pagespace/lib/permissions/org-lapse-guard');
       // OrgLapsedError carries the SEAT-9 copy as its message; the rollback reports that message.
-      vi.mocked(guardDriveAccess).mockImplementationOnce(async () => { throw new Error(ORG_LAPSED_MESSAGE); });
+      vi.mocked(guardDriveAccess).mockImplementationOnce(async () => { throw new OrgLapsedError(); });
 
       const result = await executeRollback(mockActivityId, credentialActor(mockUserId, null), 'page');
 

@@ -21,8 +21,26 @@ export interface EnqueueErasureParams {
   caller: AccessActor;
 }
 
+/** The job was not queued, for certain. After any other error there may be one, whose answer got lost. */
+export class ErasureNotQueuedError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = 'ErasureNotQueuedError';
+  }
+}
+
+/** The connection was never made, so the processor did not get the request. */
+const NOT_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+
+function neverConnected(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause instanceof Error && 'code' in cause && typeof cause.code === 'string' && NOT_CONNECTED.has(cause.code);
+}
+
 export async function enqueueAccountErasure(params: EnqueueErasureParams): Promise<string> {
-  const { token } = await createUserServiceToken(params.caller, ['erasure:enqueue'], '2m');
+  const { token } = await createUserServiceToken(params.caller, ['erasure:enqueue'], '2m').catch((error: unknown) => {
+    throw new ErasureNotQueuedError(error);
+  });
 
   const res = await fetch(`${PROCESSOR_URL}/api/erasure/enqueue`, {
     method: 'POST',
@@ -31,11 +49,15 @@ export async function enqueueAccountErasure(params: EnqueueErasureParams): Promi
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ requestId: params.requestId, userId: params.userId }),
+  }).catch((error: unknown) => {
+    throw neverConnected(error) ? new ErasureNotQueuedError(error) : error;
   });
 
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    throw new Error(`Processor erasure enqueue failed: ${res.status} ${detail}`);
+    const error = new Error(`Processor erasure enqueue failed: ${res.status} ${detail}`);
+    // Refused before it was queued. A 5xx can come after.
+    throw res.status < 500 ? new ErasureNotQueuedError(error) : error;
   }
 
   const json = (await res.json()) as { jobId?: string };

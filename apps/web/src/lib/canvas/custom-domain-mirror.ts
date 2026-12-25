@@ -23,6 +23,8 @@ import {
   publishedArtifactExists,
   isPublishConfigured,
 } from './published-storage';
+import { PublishError } from './publish-error';
+import { recordNotFoundCopy } from './not-found-files';
 import { withSiteLock } from './site-lock';
 
 /**
@@ -45,6 +47,13 @@ export type RenderDomainNotFoundOverride = (params: {
 /** True for the three drive-level site files that must preserve their content type on copy. */
 function isSiteFileKey(key: string): boolean {
   return key.endsWith('/robots.txt') || key.endsWith('/sitemap.xml') || key.endsWith('/404.html');
+}
+
+/** Copy a file of the drive's site to one of its hosts; for a 404.html, also what it was made from. */
+async function copyWithSource(driveId: string, from: string, to: string): Promise<void> {
+  if (!isSiteFileKey(to)) return copyPublishedArtifact(from, to);
+  await copyPublishedSiteFileArtifact(from, to);
+  if (to.endsWith('/404.html')) await recordNotFoundCopy(driveId, from.split('/')[1], to.split('/')[1]);
 }
 
 /**
@@ -260,16 +269,15 @@ export async function mirror404ToHosts(
     });
 
     await Promise.allSettled(
-      [...fallback404Copies, ...siteFileCopies].map(({ from, to }) => {
-        const copy = isSiteFileKey(to) ? copyPublishedSiteFileArtifact(from, to) : copyPublishedArtifact(from, to);
-        return copy.catch((err) => {
+      [...fallback404Copies, ...siteFileCopies].map(({ from, to }) =>
+        copyWithSource(driveId, from, to).catch((err) => {
           loggers.api.warn('Failed to mirror site file to custom host', {
             from,
             to,
             error: err instanceof Error ? err.message : String(err),
           });
-        });
-      }),
+        }),
+      ),
     );
   } catch (err) {
     loggers.api.warn('Failed to mirror site files to custom hosts', {
@@ -299,8 +307,10 @@ export async function deletePageFromCustomHosts(params: {
   required?: boolean;
   /** The page moved to another path: only its copies at `path` go. */
   keepRoots?: boolean;
+  /** Another page is published at `path` by now: only the roots that show this page go. */
+  keepPath?: boolean;
 }): Promise<void> {
-  const { driveId, pageId, path, isHomePage, required = false, keepRoots = false } = params;
+  const { driveId, pageId, path, isHomePage, required = false, keepRoots = false, keepPath = false } = params;
 
   try {
     if (!isPublishConfigured()) return;
@@ -310,7 +320,7 @@ export async function deletePageFromCustomHosts(params: {
 
     const deleteOps: Array<() => Promise<void>> = [];
     for (const { hostname: host, publishLandingPageId } of domains) {
-      deleteOps.push(() => deletePublishedArtifact(buildPublishedKey(host, path)));
+      if (!keepPath) deleteOps.push(() => deletePublishedArtifact(buildPublishedKey(host, path)));
       const isThisHostsRoot = publishLandingPageId ? publishLandingPageId === pageId : isHomePage;
       if (isThisHostsRoot && !keepRoots) {
         deleteOps.push(() => deletePublishedArtifact(buildPublishedKey(host, '')));
@@ -338,6 +348,23 @@ export async function deletePageFromCustomHosts(params: {
     });
     if (required) throw err;
   }
+}
+
+/**
+ * Make the root of every custom domain without a landing page of its own show the drive's home page: the stored file
+ * `source`, or nothing when it is null. A domain that isn't serving gets no copy, only the removal; it is filled when
+ * it starts to serve. Call it in the drive's turn (`withSiteLock`).
+ *
+ * Tries every domain, then throws the first failure.
+ */
+export async function setHomeRootOnCustomHosts(driveId: string, source: string | null): Promise<void> {
+  const hosts = (await getDriveDomains(driveId)).filter((domain) => !domain.publishLandingPageId);
+  const results = await Promise.allSettled(hosts.map(({ hostname, status }) => {
+    const root = buildPublishedKey(hostname, '');
+    return source && isServingStatus(status) ? copyPublishedArtifact(source, root) : deletePublishedArtifact(root);
+  }));
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
 }
 
 /**
@@ -377,10 +404,18 @@ export async function mirrorDriveToCustomHost(
   driveId: string,
   host: string,
   renderOverride404?: RenderDomainNotFoundOverride,
+  /** Nobody else fills this host: wait for the site a second time when it is busy. */
+  options: { retryWhenBusy?: boolean } = {},
 ): Promise<void> {
   if (!isPublishConfigured()) return;
   // In turn with publishing, unpublishing and a move to the trash, so what they take down is not copied back.
-  await withSiteLock(driveId, () => mirrorDriveInTurn(driveId, host, renderOverride404));
+  const mirror = () => withSiteLock(driveId, () => mirrorDriveInTurn(driveId, host, renderOverride404));
+  try {
+    await mirror();
+  } catch (err) {
+    if (!options.retryWhenBusy || !(err instanceof PublishError && err.statusCode === 409)) throw err;
+    await mirror();
+  }
 }
 
 async function mirrorDriveInTurn(driveId: string, host: string, renderOverride404?: RenderDomainNotFoundOverride): Promise<void> {
@@ -397,15 +432,16 @@ async function mirrorDriveInTurn(driveId: string, host: string, renderOverride40
     }),
     db.query.customDomains.findFirst({
       where: and(eq(customDomains.driveId, driveId), eq(customDomains.hostname, host)),
-      columns: { publishLandingPageId: true, publishNotFoundPageId: true },
+      columns: { status: true, publishLandingPageId: true, publishNotFoundPageId: true },
     }),
   ]);
 
   const subdomain = drive?.publishSubdomain;
   if (!subdomain) return;
+  // The domain may have been removed, or have failed its check, while this waited for the lock.
+  if (!domainRow || !isServingStatus(domainRow.status)) return;
 
-  const publishLandingPageId = domainRow?.publishLandingPageId ?? null;
-  const publishNotFoundPageId = domainRow?.publishNotFoundPageId ?? null;
+  const { publishLandingPageId, publishNotFoundPageId } = domainRow;
 
   // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
   const published = await db.query.publishedPages.findMany({
@@ -479,9 +515,8 @@ async function mirrorDriveInTurn(driveId: string, host: string, renderOverride40
   const allCopies = rootCopy ? [...copies, rootCopy] : copies;
 
   await Promise.allSettled(
-    allCopies.map(({ from, to }) => {
-      const copy = isSiteFileKey(to) ? copyPublishedSiteFileArtifact(from, to) : copyPublishedArtifact(from, to);
-      return copy.catch((err) => {
+    allCopies.map(({ from, to }) =>
+      copyWithSource(driveId, from, to).catch((err) => {
         loggers.api.warn('Failed to copy artifact during drive mirror to custom host', {
           driveId,
           host,
@@ -489,8 +524,8 @@ async function mirrorDriveInTurn(driveId: string, host: string, renderOverride40
           to,
           error: err instanceof Error ? err.message : String(err),
         });
-      });
-    }),
+      }),
+    ),
   );
 
   // No valid root content resolved for this host (no override page published,

@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { fetchJSON, post } from '@/lib/auth/auth-fetch';
+import { noticeAfterUndo } from '@/lib/canvas/still-published-notice';
 import { useActivitySocket } from '@/imago/retained/hooks/useActivitySocket';
 import { cn } from '@/lib/utils';
 import { AgentBadge } from '@/components/shared/AgentBadge';
@@ -92,7 +93,7 @@ function HistoryRowDetail({
     setBusy(true);
     setError(null);
     try {
-      await action();
+      noticeAfterUndo(await action());
       onApplied();
     } catch (err) {
       setError(errorMessageOf(err, 'Action failed'));

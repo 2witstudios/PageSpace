@@ -6,7 +6,7 @@ const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
 
 import { EMPTY_PUBLISH_STATUS, usePublishStatusStore } from '@/stores/usePublishStatusStore';
-import { noticeStillPublished } from '../still-published-notice';
+import { noticeAfterUndo, noticeStillPublished } from '../still-published-notice';
 
 const pricing = { pageId: 'p1', title: 'Pricing', canUnpublish: true };
 const about = { pageId: 'p2', title: 'About', canUnpublish: true };
@@ -95,5 +95,19 @@ describe('noticeStillPublished', () => {
     noticeStillPublished(answer(pricing), 'trash');
     shown()[1].action?.onClick();
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+});
+
+describe('noticeAfterUndo', () => {
+  it('given an undo that left the public site alone, says nothing', () => {
+    for (const body of [undefined, null, 'x', {}, { publicSite: null }, { publicSite: { trashed: {}, madePrivate: {} } }]) noticeAfterUndo(body);
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('given pages it took off and pages it made private, says both', () => {
+    noticeAfterUndo({ publicSite: { trashed: { unpublished: true }, madePrivate: { stillPublished: [pricing] } } });
+    expect(toast.info).toHaveBeenCalledWith('Taken off the public site.', expect.anything());
+    expect(shown()[0]).toBe('“Pricing” is private, but still published.');
   });
 });

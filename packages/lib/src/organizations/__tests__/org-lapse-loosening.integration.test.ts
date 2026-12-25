@@ -352,13 +352,13 @@ describe('[D-OW-33] a lapsed org may only restrict, on every guarded write (real
     await expect(updateDriveRole(w.product, w.readerRole, { driveWidePermissions: EDIT })).rejects.toBeInstanceOf(OrgLapsedError);
     expect((await roleGrant(w.readerRole))?.driveWide).toEqual(READ);
     // A role nobody holds: creating it and widening it give nobody anything.
-    const unused = await createDriveRole(w.product, { name: 'Spare', permissions: {}, driveWidePermissions: null });
+    const { role: unused } = await createDriveRole(w.product, { name: 'Spare', permissions: {}, driveWidePermissions: null });
     await updateDriveRole(w.product, unused.id, { driveWidePermissions: EDIT });
     expect((await roleGrant(unused.id))?.driveWide).toEqual(EDIT);
     // Narrowing Reader restricts.
     await updateDriveRole(w.product, w.readerRole, { driveWidePermissions: { canView: false, canEdit: false, canShare: false } });
     // Now plain MEMBER (view of non-private pages) is wider than Reader: deleting Reader would loosen Marcus.
-    await expect(deleteDriveRole(w.product, w.readerRole)).rejects.toBeInstanceOf(OrgLapsedError);
+    await expect(deleteDriveRole(w.product, w.readerRole, { confirmed: true })).rejects.toBeInstanceOf(OrgLapsedError);
     expect(await roleGrant(w.readerRole)).not.toBeNull();
 
     await pay(w);
@@ -424,7 +424,7 @@ describe('[D-OW-33] a lapsed org may only restrict, on every guarded write (real
     expect((await scopeOf()).role).toBe('MEMBER');
 
     // Held only by the key: the Spare role widened is caught through the key's scope.
-    const spare = await createDriveRole(w.product, { name: 'KeyRole', permissions: {}, driveWidePermissions: READ });
+    const { role: spare } = await createDriveRole(w.product, { name: 'KeyRole', permissions: {}, driveWidePermissions: READ });
     await patchScope({ customRoleId: spare.id });
     await expect(updateDriveRole(w.product, spare.id, { driveWidePermissions: EDIT })).rejects.toBeInstanceOf(OrgLapsedError);
 

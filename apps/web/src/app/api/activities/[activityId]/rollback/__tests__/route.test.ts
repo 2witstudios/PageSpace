@@ -66,6 +66,7 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
 }));
 
 vi.mock('@/services/api/rollback/close-lost-access', () => ({ closeLostAccess: vi.fn() }));
+vi.mock('@/services/api/rollback/settle-public-site', () => ({ settlePublicSite: vi.fn(async () => ({})) }));
 // Mock websocket broadcasts
 vi.mock('../../../../../../lib/websocket', () => ({
   broadcastPageEvent: vi.fn(),
@@ -359,7 +360,7 @@ describe('POST /api/activities/[activityId]/rollback', () => {
 
       expect(auditRequest).toHaveBeenCalledWith(
         expect.any(Request),
-        expect.objectContaining({ eventType: 'data.write', userId: mockUserId, resourceType: 'activity', resourceId: mockActivityId, details: { operation: 'rollback', context: 'page', force: false } })
+        expect.objectContaining({ eventType: 'data.write', userId: mockUserId, resourceType: 'activity', resourceId: mockActivityId, details: { operation: 'rollback', context: 'page', force: false, unpublished: false } })
       );
     });
   });

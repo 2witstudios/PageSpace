@@ -1,16 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  parkDriveSites: vi.fn(),
-  releaseDriveHold: vi.fn(),
-  isDriveSiteHeld: vi.fn(),
-  listDrivePublishPrefixes: vi.fn(),
-  listOutlyingPublishedFiles: vi.fn(),
-  deleteDriveTrashHold: vi.fn(),
-  clearPublishedPrefix: vi.fn(),
-  isPublishConfigured: vi.fn(),
-  logError: vi.fn(),
-}));
+const mocks = vi.hoisted(() => {
+  const listKeys = vi.fn();
+  return {
+    store: { listKeys },
+    listKeys,
+    parkDriveSites: vi.fn(),
+    releaseDriveHold: vi.fn(),
+    isDriveSiteHeld: vi.fn(),
+    listDrivePublishPrefixes: vi.fn(),
+    listOutlyingPublishedFiles: vi.fn(),
+    deleteDriveTrashHold: vi.fn(),
+    clearPublishedPrefix: vi.fn(),
+    isPublishConfigured: vi.fn(),
+    logError: vi.fn(),
+  };
+});
 
 vi.mock('server-only', () => ({}));
 // No published pages here; the records are covered in lib/canvas/__tests__/remove-published-files.integration.test.ts.
@@ -28,7 +33,7 @@ vi.mock('@pagespace/lib/organizations/published-visibility', () => ({
 }));
 vi.mock('@/lib/canvas/published-storage', () => ({
   clearPublishedPrefix: mocks.clearPublishedPrefix,
-  createPublishedObjectStoreOrEmpty: () => ({ store: true }),
+  createPublishedObjectStoreOrEmpty: () => mocks.store,
   isPublishConfigured: mocks.isPublishConfigured,
   deletePublishedArtifact: vi.fn(),
 }));
@@ -42,6 +47,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.isPublishConfigured.mockReturnValue(true);
   mocks.listOutlyingPublishedFiles.mockResolvedValue([]);
+  mocks.listKeys.mockResolvedValue([]);
 });
 
 describe('takeTrashedDriveSitesOffline', () => {
@@ -49,7 +55,7 @@ describe('takeTrashedDriveSitesOffline', () => {
     mocks.parkDriveSites.mockResolvedValue({ driveId: 'd1', prefixes: [] });
 
     await expect(takeTrashedDriveSitesOffline('d1', 'u1')).resolves.toEqual({ status: 'parked' });
-    expect(mocks.parkDriveSites).toHaveBeenCalledWith({ driveId: 'd1', holder: { driveTrash: true }, createdBy: 'u1' }, { store: true });
+    expect(mocks.parkDriveSites).toHaveBeenCalledWith({ driveId: 'd1', holder: { driveTrash: true }, createdBy: 'u1' }, mocks.store);
   });
 
   it('reports, without throwing, a move that failed once the hold is in place: the sweep finishes it', async () => {
@@ -72,7 +78,7 @@ describe('bringRestoredDriveSitesBack', () => {
   it('restores when the trash hold was the last', async () => {
     mocks.releaseDriveHold.mockResolvedValue({ released: true, remainingHolds: 0, driveId: 'd1', prefixes: [] });
     await expect(bringRestoredDriveSitesBack('d1')).resolves.toEqual({ status: 'restored' });
-    expect(mocks.releaseDriveHold).toHaveBeenCalledWith({ driveId: 'd1', holder: { driveTrash: true } }, { store: true });
+    expect(mocks.releaseDriveHold).toHaveBeenCalledWith({ driveId: 'd1', holder: { driveTrash: true } }, mocks.store);
   });
 
   it('says the site stays offline while another hold remains', async () => {
@@ -97,6 +103,13 @@ describe('purgeDriveSites', () => {
     mocks.listDrivePublishPrefixes.mockResolvedValue(['acme', 'docs.example.com']);
     await purgeDriveSites('d1');
     expect(mocks.clearPublishedPrefix.mock.calls).toEqual([['acme'], ['docs.example.com']]);
+  });
+
+  it.each(['published/docs.example.com/', 'suspended/docs.example.com/'])('throws when a file is left under %s', async (left) => {
+    mocks.listDrivePublishPrefixes.mockResolvedValue(['acme', 'docs.example.com']);
+    mocks.listKeys.mockImplementation(async (prefix: string) => (prefix === left ? [`${prefix}index.html`] : []));
+    await expect(purgeDriveSites('d1')).rejects.toThrow(`1 file(s) left under ${left}`);
+    expect(mocks.listKeys).toHaveBeenCalledWith('published/acme/');
   });
 
   it('throws on a storage failure so the permanent delete is refused', async () => {

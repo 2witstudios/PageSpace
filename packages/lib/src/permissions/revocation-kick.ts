@@ -65,8 +65,8 @@ export type PageRevocationReason = Extract<KickReason, 'permission_revoked' | 'p
 
 /**
  * Reasons a full drive-membership revocation can carry. Deliberately just
- * `member_removed`: a role CHANGE (still a member) never cascades to kicking
- * page rooms the way membership loss does, so it isn't modeled here.
+ * `member_removed`: a role CHANGE (still a member) keeps the drive's rooms, and
+ * its caller asks page by page who can still view it.
  */
 export type DriveRevocationReason = 'member_removed';
 

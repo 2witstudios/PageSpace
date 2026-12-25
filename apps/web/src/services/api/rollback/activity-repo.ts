@@ -20,6 +20,7 @@ import { countActivities } from '@/lib/activities/count-activities';
 import { mapActivityRow, buildHistoryConditions } from './activity-mapping';
 import { isActivityEligibleForRollback } from '@pagespace/lib/permissions/rollback-permissions';
 import type { RollbackDeps } from './deps';
+import { loggedRollbackError } from './shown-error';
 import type { ActivityHistoryEntry, ActivityLogForRollback } from './types';
 
 /** Explicit success/failure for a repository read. */
@@ -43,8 +44,6 @@ export interface VersionHistoryPage {
   activities: ActivityHistoryEntry[];
   total: number;
 }
-
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 // Default retention days by tier (ordered: free < pro < business)
 const DEFAULT_RETENTION: Record<string, number> = {
@@ -76,8 +75,8 @@ export async function loadActivityById(
 
     return { ok: true, value: mapActivityRow(result[0]) };
   } catch (error) {
-    deps.logger.error('[RollbackService] Error fetching activity', { activityId, error: errorMessage(error) });
-    return { ok: false, error: errorMessage(error) };
+    deps.logger.error('[RollbackService] Error fetching activity', { activityId, error: loggedRollbackError(error) });
+    return { ok: false, error: loggedRollbackError(error) };
   }
 }
 
@@ -175,8 +174,8 @@ async function loadVersionHistory(
       },
     };
   } catch (error) {
-    deps.logger.error('[RollbackService] Error fetching version history', { scope, scopeId, error: errorMessage(error) });
-    return { ok: false, error: errorMessage(error) };
+    deps.logger.error('[RollbackService] Error fetching version history', { scope, scopeId, error: loggedRollbackError(error) });
+    return { ok: false, error: loggedRollbackError(error) };
   }
 }
 
@@ -224,8 +223,8 @@ export async function loadUserRetentionDays(deps: RollbackDeps, userId: string, 
     const tier = resolvePersonalCapabilityTier(user[0].subscriptionTier);
     return { ok: true, value: DEFAULT_RETENTION[tier] || FREE_RETENTION };
   } catch (error) {
-    deps.logger.error('[RollbackService] Error getting user retention days', { userId, error: errorMessage(error) });
-    return { ok: false, error: errorMessage(error) };
+    deps.logger.error('[RollbackService] Error getting user retention days', { userId, error: loggedRollbackError(error) });
+    return { ok: false, error: loggedRollbackError(error) };
   }
 }
 

@@ -28,7 +28,9 @@ const SESSION = 'member-permissions:u2';
 
 const json = (body: unknown) => Promise.resolve(Response.json(body));
 
-const serve = () => {
+const NONE = { canView: false, canEdit: false, canShare: false };
+
+const serve = (customRoleId: string | null = null, roles: object[] = []) => {
   spies.fetchWithAuth.mockImplementation((url: string) => {
     if (url === '/api/drives/d1/members/u2') {
       return json({
@@ -36,7 +38,7 @@ const serve = () => {
           id: 'm2',
           userId: 'u2',
           role: 'MEMBER',
-          customRoleId: null,
+          customRoleId,
           invitedAt: '2026-04-28T12:00:00.000Z',
           acceptedAt: '2026-05-19T12:00:00.000Z',
           user: { id: 'u2', email: 'sam@studio.example' },
@@ -46,12 +48,12 @@ const serve = () => {
         permissions: [{ pageId: 'p1', canView: true, canEdit: false, canShare: false }],
       });
     }
-    if (url === '/api/drives/d1/roles') return json({ roles: [] });
+    if (url === '/api/drives/d1/roles') return json({ roles });
     if (url === '/api/drives/d1/permissions-tree?userId=u2') {
       return json({
         pages: [
           { id: 'p1', title: 'Pricing Model', type: 'DOCUMENT', children: [] },
-          { id: 'p2', title: 'launch-ops', type: 'FOLDER', children: [] },
+          { id: 'p2', title: 'launch-ops', type: 'FOLDER', children: [{ id: 'p3', title: 'Salaries', type: 'DOCUMENT', isPrivate: true, children: [] }] },
         ],
       });
     }
@@ -212,4 +214,21 @@ describe('MemberSettingsPage', () => {
     expect(spies.patch).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['cannot be saved when that opens a page to them', 'p2', true],
+    ['can be saved when only a private page is not listed', 'p3', false],
+  ])('SEAT-9 (partial) lapsed org move to another role %s', async (_what, closed, disabled) => {
+    orgState.lapsed = true;
+    const role = (id: string, permissions: object) => ({ id, name: id, isDefault: false, position: 0, permissions, driveWidePermissions: null });
+    serve('Before', [role('Before', { [closed]: NONE }), role('After', {})]);
+    const container = mount(<MemberSettingsPage />);
+    await settle(() => expect(shareBox(container, 'Pricing Model')).not.toBeNull());
+    const trigger = container.querySelector<HTMLElement>('[role="combobox"]')!;
+    act(() => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+    const after = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.includes('After'));
+    await settle(() => expect(after()).toBeTruthy());
+    click(after()!);
+    const save = [...(bar(container)?.querySelectorAll('button') ?? [])].find((button) => button.textContent === 'Save changes')!;
+    expect(save.disabled).toBe(disabled);
+  });
 });

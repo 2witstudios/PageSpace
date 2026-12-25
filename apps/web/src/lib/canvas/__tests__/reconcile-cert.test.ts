@@ -48,11 +48,15 @@ vi.mock('@/lib/publish/dns-resolver', () => ({
 
 const regeneratePublishedSiteFiles = vi.fn().mockResolvedValue(undefined);
 const renderDomainNotFoundOverride = vi.fn().mockResolvedValue(undefined);
+const publishedAsAsker = vi.fn();
+const renderDomainNotFoundBy = vi.fn((_publisher: unknown) => publishedAsAsker);
 vi.mock('@/lib/canvas/publish-page', () => ({
   regeneratePublishedSiteFiles: (...args: unknown[]) => regeneratePublishedSiteFiles(...args),
   renderDomainNotFoundOverride: (...args: unknown[]) => renderDomainNotFoundOverride(...args),
+  renderDomainNotFoundBy: (publisher: unknown) => renderDomainNotFoundBy(publisher),
 }));
 
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { reconcileCustomDomainCert } from '../reconcile-cert';
 
 const DRIVE_ID = 'drive-1';
@@ -117,6 +121,20 @@ describe('reconcileCustomDomainCert — no-op guards', () => {
 });
 
 describe('reconcileCustomDomainCert — cert advance', () => {
+  it('puts the 404 page up as the person who asked for it, and as nobody on a mere read', async () => {
+    addCertificate.mockResolvedValue({ ok: true, configured: true });
+    const askedBy = { actor: credentialActor('user-1', null), canEdit: async () => true };
+
+    await reconcileCustomDomainCert(domain('cert_failed'), { askedBy });
+    await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', publishedAsAsker, { retryWhenBusy: true }));
+    expect(renderDomainNotFoundBy).toHaveBeenCalledWith(askedBy);
+
+    vi.clearAllMocks();
+    await reconcileCustomDomainCert(domain('provisioning'), { allowFailureTransition: false });
+    await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalled());
+    expect(renderDomainNotFoundBy).not.toHaveBeenCalled();
+  });
+
   it('verified + cert Ready → active, regenerates site files + re-mirrors', async () => {
     addCertificate.mockResolvedValue({ ok: true, configured: true });
 
@@ -126,8 +144,19 @@ describe('reconcileCustomDomainCert — cert advance', () => {
     expect(result).toEqual({ status: 'active', action: 'mark-active', ownershipInstruction: null, ownershipRecord: null });
     expect(setMock).toHaveBeenCalledWith({ status: 'active' });
     expect(regeneratePublishedSiteFiles).toHaveBeenCalledWith(DRIVE_ID);
-    expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function));
+    await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function), { retryWhenBusy: true }));
     expect(clearCustomHost).not.toHaveBeenCalled();
+  });
+
+  it('answers without waiting for the site to be rebuilt', async () => {
+    addCertificate.mockResolvedValue({ ok: true, configured: true });
+    let rebuilt = () => {};
+    regeneratePublishedSiteFiles.mockReturnValue(new Promise<void>((resolve) => { rebuilt = resolve; }));
+
+    expect((await reconcileCustomDomainCert(domain('verified'))).status).toBe('active');
+    expect(mirrorDriveToCustomHost).not.toHaveBeenCalled();
+    rebuilt();
+    await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalled());
   });
 
   it('verified + cert not yet Ready → provisioning, no mirror/regenerate', async () => {
@@ -157,7 +186,7 @@ describe('reconcileCustomDomainCert — cert advance', () => {
 
     expect(result.status).toBe('active');
     expect(regeneratePublishedSiteFiles).toHaveBeenCalledWith(DRIVE_ID);
-    expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function));
+    await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function), { retryWhenBusy: true }));
   });
 
   it('Fly error → cert_failed, clears the host prefix', async () => {
@@ -201,7 +230,7 @@ describe('reconcileCustomDomainCert — non-destructive read path (allowFailureT
 
     expect(result.status).toBe('active');
     expect(setMock).toHaveBeenCalledWith({ status: 'active' });
-    expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function));
+    await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function), { retryWhenBusy: true }));
   });
 
   it('still advances provisioning → provisioning (poll) with failures suppressed', async () => {
@@ -239,7 +268,7 @@ describe('reconcileCustomDomainCert — side effects never throw', () => {
     const result = await reconcileCustomDomainCert(domain('verified'));
 
     expect(result.status).toBe('active');
-    expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function));
+    await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function), { retryWhenBusy: true }));
   });
 
   it('does not throw when the fire-and-forget re-mirror rejects', async () => {

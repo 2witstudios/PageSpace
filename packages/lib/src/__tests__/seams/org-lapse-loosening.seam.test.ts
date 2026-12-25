@@ -31,6 +31,7 @@ const GUARD_HELPERS: Readonly<Record<string, string>> = {
   checkPageMayLoosen: 'packages/lib/src/permissions/org-lapse-guard.ts#checkPageMayLoosen',
   guardDriveAccess: 'packages/lib/src/permissions/org-lapse-guard.ts#guardDriveAccess',
   checkCalendarVisibilityMayLoosen: 'packages/lib/src/permissions/org-lapse-guard.ts#checkCalendarVisibilityMayLoosen',
+  writeRole: 'packages/lib/src/services/drive-role-service.ts#writeRole',
 };
 const GUARD_NAMES = [...ROOT_GUARDS, ...Object.keys(GUARD_HELPERS)];
 export const GUARD_CALL = new RegExp(`\\b(?:${GUARD_NAMES.join('|')})\\s*\\(`);
@@ -145,6 +146,14 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
     guard: 'caller',
     by: ['apps/web/src/app/api/drives/[driveId]/backups/[backupId]/restore/route.ts#POST'],
   },
+  'apps/web/src/services/api/restore-permissions-service.ts#applyRoleRestoreOps': {
+    exempt: "the roles part of applyPermRestoreOps, which the restore route wraps in guardDriveAccess, so its effect is in the after-snapshot",
+    writes: ['insert(driveRoles)', 'update(driveRoles)'],
+  },
+  'apps/web/src/services/api/restore-permissions-service.ts#closeHoldersOf': {
+    exempt: 'closes share links whose role is being removed: only sets `isActive` to false',
+    writes: ['update(driveShareLinks)'],
+  },
   'apps/web/src/services/api/restore-pages-service.ts#applyPageRestoreOps': {
     exempt: 'overwriting a page from a backup sets `isPrivate` only to true, so it only restricts; `driveId` is never set',
     writes: ['update(pages).set({ ... })'],
@@ -180,10 +189,6 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
   // Moving (or copying, api/pages/bulk-copy) pages OUT of a lapsed org's drive writes read-only content and widens
   // its audience: refused, checked against the SOURCE drive's org. Data export (account / GDPR) stays available.
   'apps/web/src/services/api/page-cross-drive-move-service.ts#movePagesToDrive': SELF,
-  'apps/web/src/services/api/page-cross-drive-move-service.ts#cascadeDriveIdToDescendants': {
-    guard: 'caller',
-    by: ['apps/web/src/services/api/page-cross-drive-move-service.ts#movePagesToDrive'],
-  },
   // ── calendar event visibility (orchestrator ruling, review #2849 r2) ──────────────────────────────────
   // An org-drive event made more visible (Private < Attendees only < Drive) loosens who reads it.
   'apps/web/src/app/api/calendar/events/[eventId]/route.ts#PATCH': SELF,

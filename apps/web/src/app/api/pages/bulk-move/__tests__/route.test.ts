@@ -29,7 +29,7 @@ vi.mock('@/lib/auth', () => ({
     const { canUserEditPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserEditPage(credentialActor(auth.userId, null), pageId);
   }),
-  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) => new Map(pageIds.map((id) => [id, { canEdit: true }]))),
+  getPrincipalTreePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) => new Map(pageIds.map((id) => [id, { canEdit: true, canDelete: true }]))),
 }));
 
 vi.mock('@pagespace/lib/permissions/app-permissions', () => ({
@@ -271,6 +271,8 @@ function setupSuccessScenario() {
   mockTransaction.mockImplementation(async (fn: (t: unknown) => Promise<void>) => {
     await fn({
       update: txUpdate,
+      // The channels among the moved descendants; none here.
+      select: () => ({ from: () => ({ where: async () => [] }) }),
       query: {
         pages: { findMany: txQueryPagesFindMany, findFirst: txQueryPagesFindFirst },
         drives: { findFirst: txQueryDrivesFindFirst },
@@ -621,12 +623,16 @@ describe('POST /api/pages/bulk-move', () => {
       expect(typeof mockTransaction.mock.calls[0][0]).toBe('function');
     });
 
-    it('updates children driveId when moving to a different drive', async () => {
-      txQueryPagesFindMany
-        .mockResolvedValueOnce([{ id: 'child-1', parentId: 'page-1' }])
-        .mockResolvedValue([]);
+    /** Which page is below which: the tree is walked before the move and again during it. */
+    const below = (children: Record<string, string>) =>
+      txQueryPagesFindMany.mockImplementation(async ({ where }) => Object.entries(children)
+        .filter(([parentId]) => JSON.stringify(where).includes(`"${parentId}"`))
+        .map(([, id]) => ({ id })));
 
-      await POST(createRequest(validBody));
+    it('updates children driveId when moving to a different drive', async () => {
+      below({ 'page-1': 'child-1' });
+
+      expect((await POST(createRequest(validBody))).status).toBe(200);
 
       // tx.update called for moving parent + updating child driveId
       expect(txUpdate).toHaveBeenCalledTimes(2);
@@ -645,12 +651,9 @@ describe('POST /api/pages/bulk-move', () => {
     });
 
     it('recursively updates grandchildren driveId for cross-drive moves', async () => {
-      txQueryPagesFindMany
-        .mockResolvedValueOnce([{ id: 'child-1', parentId: 'page-1' }])
-        .mockResolvedValueOnce([{ id: 'grandchild-1', parentId: 'child-1' }])
-        .mockResolvedValue([]);
+      below({ 'page-1': 'child-1', 'child-1': 'grandchild-1' });
 
-      await POST(createRequest(validBody));
+      expect((await POST(createRequest(validBody))).status).toBe(200);
 
       // tx.update: 1 for parent move + 1 for child driveId + 1 for grandchild driveId
       expect(txUpdate).toHaveBeenCalledTimes(3);

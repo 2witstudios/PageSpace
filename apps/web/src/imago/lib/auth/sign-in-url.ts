@@ -11,7 +11,7 @@ import { IMAGO_HOME_PATH, imagoAddress } from '@pagespace/lib/imago/imago-routes
 // pathname (never a query parameter), and anything that is not a plain path of
 // Imago's collapses to its home instead of being forwarded.
 
-/** Classic's session cookie (apps/web/src/lib/auth/cookie-config.ts). */
+/** The session cookie (apps/web/src/lib/auth/cookie-config.ts). */
 export const SESSION_COOKIE = 'session';
 
 /** The sign-in page, which is not one of Imago's own paths. */

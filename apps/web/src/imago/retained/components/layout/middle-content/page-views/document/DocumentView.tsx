@@ -32,6 +32,8 @@ interface DocumentViewProps {
   driveId?: string;
   /** Gives the page if it was fetched just now for this opening, else null; it is then fetched here. */
   takeFreshPage?: () => unknown;
+  /** Told once the document's text is on screen. */
+  onTextShown?: () => void;
   /** The page type's strip (v3); without it the classic floating toolbar is drawn. */
   renderToolbar?: (state: DocumentToolbarState) => ReactNode;
   /** Above the prose inside the scroll area: the v3 in-body title and meta line. */
@@ -42,7 +44,7 @@ const MonacoEditor = dynamic(() => import('@/imago/retained/components/editors/M
 const RichEditor = dynamic(() => import('@/imago/retained/components/editors/RichEditor'), { ssr: false });
 
 
-const DocumentView = ({ pageId, driveId, takeFreshPage, renderToolbar, bodyHeader }: DocumentViewProps) => {
+const DocumentView = ({ pageId, driveId, takeFreshPage, onTextShown, renderToolbar, bodyHeader }: DocumentViewProps) => {
   const activeView = useDocumentStore((state) => state.activeView);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { permissions } = usePermissions(pageId);
@@ -69,6 +71,18 @@ const DocumentView = ({ pageId, driveId, takeFreshPage, renderToolbar, bodyHeade
     resolveConflict,
     isResolvingConflict,
   } = useDocument(pageId);
+
+  // The editor has the text once both are there; the timer lets the browser paint it first.
+  const hasText = editor !== null && documentState !== undefined;
+  useEffect(() => {
+    if (!hasText || !onTextShown) return;
+    let painted: number | undefined;
+    const frame = requestAnimationFrame(() => { painted = window.setTimeout(onTextShown); });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(painted);
+    };
+  }, [hasText, onTextShown]);
 
   // Track editor focus state for pull-to-refresh
   useEffect(() => {

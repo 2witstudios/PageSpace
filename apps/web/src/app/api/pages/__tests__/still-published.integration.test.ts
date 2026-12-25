@@ -84,7 +84,16 @@ vi.mock('@pagespace/lib/services/page-version-service', async (importOriginal) =
   createPageVersion: vi.fn(async () => ({ id: 'test-version', contentRef: 'test', contentSize: 0 })),
 }));
 
+// The domain's DNS always checks out.
+vi.mock('@/lib/publish/dns-resolver', () => ({ resolveHostname: async () => ({ a: [], aaaa: [], cname: [] }), resolveTxtRecords: async () => [] }));
+vi.mock('@pagespace/lib/validators/custom-domain', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/validators/custom-domain')>()),
+  verifyDnsRecords: () => ({ verified: true }),
+}));
+
 import '@/lib/auth';
+import { GET as listDomains } from '@/app/api/drives/[driveId]/domains/route';
+import { POST as verifyDomain } from '@/app/api/drives/[driveId]/domains/[domainId]/verify/route';
 import { DELETE as trash, PATCH as update } from '../[pageId]/route';
 import { DELETE as bulkTrash } from '../bulk-delete/route';
 import { POST as checkTrash } from '../trash-check/route';
@@ -92,7 +101,8 @@ import { POST as restore } from '../[pageId]/restore/route';
 import { DELETE as unpublish, POST as publishPage } from '../[pageId]/publish/route';
 import { DELETE as deleteTask } from '../[pageId]/tasks/[taskId]/route';
 import { mirrorDriveToCustomHost } from '@/lib/canvas/custom-domain-mirror';
-import { regeneratePublishedSiteFiles, renderDomainNotFoundOverride, republishDriveCanonical } from '@/lib/canvas/publish-page';
+import { notFoundFileSource } from '@/lib/canvas/not-found-files';
+import { regeneratePublishedSiteFiles, renderDomainNotFoundBy, renderDomainNotFoundOverride, republishDriveCanonical } from '@/lib/canvas/publish-page';
 import { withSiteLock } from '@/lib/canvas/site-lock';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { pageWriteTools } from '@/lib/ai/tools/page-write-tools';
@@ -362,6 +372,43 @@ describe('moving a 404 page to the trash', () => {
     expect(bucket.rebuilt).toContain(`${prefix}/404.html`);
   });
 
+  describe('and back', () => {
+    const lost = async () => {
+      const { prefix } = await site();
+      await db.update(pages).set({ type: 'DOCUMENT', content: '<p>Lost and found</p>' }).where(eq(pages.id, w.root));
+      await db.update(drives).set({ notFoundPageId: w.root }).where(eq(drives.id, w.drive));
+      await trashOne(w.root, true);
+      expect(bucket.notFound.get(prefix)).toContain('Page not found');
+      return () => bucket.notFound.get(prefix);
+    };
+    const restoreRoot = async () => read(await restore(request('POST', {}), params({ pageId: w.root })));
+
+    it('serves it again when the person restoring it may publish it', async () => {
+      if (!dbAvailable) return;
+      const served = await lost();
+      await restoreRoot();
+      expect(served()).toContain('Lost and found');
+    });
+
+    it('serves the generic page when that person may delete it but not publish it', async () => {
+      if (!dbAvailable) return;
+      const served = await lost();
+      await grant(w.root, { canDelete: true });
+      caller.auth = session(w.member);
+      await restoreRoot();
+      expect((await db.select().from(pages).where(eq(pages.id, w.root)))[0].isTrashed).toBe(false);
+      expect(served()).toContain('Page not found');
+    });
+
+    it('works the same for the assistant', async () => {
+      if (!dbAvailable) return;
+      const served = await lost();
+      const context = { userId: w.owner, accessActor: actorFromAuth(caller.auth as AuthResult) } as ToolExecutionContext;
+      await pageWriteTools.restore_page.execute!({ id: w.root }, { toolCallId: 't', messages: [], experimental_context: context });
+      expect(served()).toContain('Lost and found');
+    });
+  });
+
   it.each(['the site', 'a custom domain'])('is not put back by a rendering that was under way, for %s', async (chosenBy) => {
     if (!dbAvailable) return;
     const { prefix, host } = await site();
@@ -380,6 +427,65 @@ describe('moving a 404 page to the trash', () => {
     expect(rendered).toBe(1);
     expect([...bucket.notFound.keys()]).toEqual([prefix]);
     expect(bucket.notFound.get(prefix)).not.toContain('Lost and found');
+  });
+});
+
+describe('a 404 page a domain chose before it was active', () => {
+  const PAGE = '<p>Domain 404</p>';
+  const chosen = async (status: 'pending' | 'verified') => {
+    const prefix = `site-${createId().slice(0, 10)}`;
+    const host = `${prefix}.example.com`;
+    await db.update(drives).set({ publishSubdomain: prefix }).where(eq(drives.id, w.drive));
+    await db.update(pages).set({ type: 'CANVAS', content: PAGE }).where(eq(pages.id, w.root));
+    const [{ id }] = await db.insert(customDomains)
+      .values({ driveId: w.drive, hostname: host, status, publishNotFoundPageId: w.root }).returning({ id: customDomains.id });
+    return { host, id };
+  };
+  const verify = async (domainId: string) =>
+    expect((await verifyDomain(request('POST', {}), params({ driveId: w.drive, domainId }))).status).toBe(200);
+  const listed = async () =>
+    ((await (await listDomains(new Request('http://localhost/api/domains'), params({ driveId: w.drive }))).json()) as { domains: Array<{ notFoundPageWaiting?: true }> }).domains[0];
+
+  it('is served once someone who may publish it verifies the domain', async () => {
+    if (!dbAvailable) return;
+    const { host, id } = await chosen('pending');
+    await verify(id);
+    await vi.waitFor(() => expect(bucket.notFound.get(host)).toContain('Domain 404'));
+    await vi.waitFor(async () => expect(await notFoundFileSource(w.drive, host)).toBe(w.root));
+    expect(await listed()).not.toHaveProperty('notFoundPageWaiting');
+  });
+
+  it('changes nothing when a domain that is serving is verified again', async () => {
+    if (!dbAvailable) return;
+    const { host, id } = await chosen('verified');
+    await regeneratePublishedSiteFiles(w.drive);
+    const asked = siteLock.asked;
+    await verify(id);
+    await vi.waitFor(() => expect(siteLock.asked).toBeGreaterThan(asked));
+    await withSiteLock(w.drive, async () => undefined);
+    expect(bucket.notFound.has(host)).toBe(false);
+    expect(await listed()).toMatchObject({ notFoundPageWaiting: true });
+  });
+
+  it('is said to wait where a job made the domain active, until it is chosen again', async () => {
+    if (!dbAvailable) return;
+    const { host } = await chosen('verified');
+    await regeneratePublishedSiteFiles(w.drive);
+    await mirrorDriveToCustomHost(w.drive, host, renderDomainNotFoundOverride);
+    expect(bucket.notFound.has(host)).toBe(false);
+    expect(await listed()).toMatchObject({ notFoundPageWaiting: true });
+
+    await regeneratePublishedSiteFiles(w.drive, { pageId: w.root, actor: actorFromAuth(caller.auth as AuthResult) });
+    expect(bucket.notFound.get(host)).toContain('Domain 404');
+    expect(await listed()).not.toHaveProperty('notFoundPageWaiting');
+  });
+
+  it.each([true, false])('needs the right to publish it: %s', async (may) => {
+    if (!dbAvailable) return;
+    const { host } = await chosen('verified');
+    const by = { actor: actorFromAuth(caller.auth as AuthResult), canEdit: async () => may };
+    await mirrorDriveToCustomHost(w.drive, host, renderDomainNotFoundBy(by));
+    expect(bucket.notFound.has(host)).toBe(may);
   });
 });
 
@@ -512,6 +618,37 @@ describe('publishing', () => {
     expect((await publishRoot()).status).toBe(500);
     expect(puts).toBe(2);
     await nothingLeft();
+  });
+
+  it.each([1, 2])('does not call a page published whose first publish fails (upload %i)', async (failing) => {
+    if (!dbAvailable) return;
+    await db.update(drives).set({ homePageId: w.root }).where(eq(drives.id, w.drive));
+    let puts = 0;
+    bucket.beforePut = async () => {
+      puts += 1;
+      if (puts === failing) throw new Error('storage is down');
+    };
+    expect((await publishRoot()).status).toBe(500);
+    expect(puts).toBe(failing);
+    await nothingLeft();
+
+    bucket.beforePut = null;
+    expect((await publishRoot()).status).toBe(200);
+    expect(await publishedCount()).toBe(1);
+  });
+
+  it('keeps the record of a failed first publish while its file cannot be removed', async () => {
+    if (!dbAvailable) return;
+    await db.update(drives).set({ homePageId: w.root }).where(eq(drives.id, w.drive));
+    let puts = 0;
+    bucket.beforePut = async () => {
+      puts += 1;
+      if (puts === 2) throw new Error('storage is down');
+    };
+    bucket.failDelete = () => true;
+    expect((await publishRoot()).status).toBe(500);
+    expect(stored()).toHaveLength(1);
+    expect(await publishedCount()).toBe(1);
   });
 
   it('leaves a live page up when publishing it again fails half way', async () => {

@@ -71,6 +71,7 @@ const renderDomainNotFoundOverride = vi.fn().mockResolvedValue(undefined);
 vi.mock('@/lib/canvas/publish-page', () => ({
   regeneratePublishedSiteFiles: (...args: unknown[]) => regeneratePublishedSiteFiles(...args),
   renderDomainNotFoundOverride: (...args: unknown[]) => renderDomainNotFoundOverride(...args),
+  renderDomainNotFoundBy: () => renderDomainNotFoundOverride,
 }));
 
 const DRIVE_ID = 'drive-1';
@@ -337,7 +338,7 @@ describe('POST /api/drives/[driveId]/domains/[domainId]/cert/refresh', () => {
 
       await POST(makeReq(), ctx());
 
-      expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function));
+      await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function), { retryWhenBusy: true }));
     });
 
     it('regenerates site files before mirroring when domain becomes active', async () => {
@@ -355,7 +356,7 @@ describe('POST /api/drives/[driveId]/domains/[domainId]/cert/refresh', () => {
 
       await POST(makeReq(), ctx());
 
-      expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function));
+      await vi.waitFor(() => expect(mirrorDriveToCustomHost).toHaveBeenCalledWith(DRIVE_ID, 'docs.acme.com', expect.any(Function), { retryWhenBusy: true }));
     });
 
     it('does NOT trigger mirrorDriveToCustomHost when already-active domain is re-checked', async () => {

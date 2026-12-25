@@ -65,7 +65,7 @@ classes in the scoped stylesheet.
 - `DriveEnvAppPane` and `useAppLogs` were copied for IMX-4.3 so a hosted app can be
   managed from Imago's environment rows. They differ from the originals only in
   imports (Imago's realtime connection, billing visibility and Stripe config) and
-  rem text sizes. The originals go with classic.
+  rem text sizes. The originals were deleted with classic.
 
 ## Approval card parity (LEN-40)
 
@@ -99,7 +99,7 @@ classic sidebar shells were removed from the closure.
 
 ## Scope constraints
 
-Classic app, database/schema/model behavior, native wrappers and production
+These applied to the port itself, before classic was deleted (IMX-4.3): classic app, database/schema/model behavior, native wrappers and production
 Imago defaults are preserved. No migrations or production environment changes.
 A local isolated database and test-only runtime flag support browser verification.
 No merge, deploy or self-granted Done; an independent reviewer must decide Done.

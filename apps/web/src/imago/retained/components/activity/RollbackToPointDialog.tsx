@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
+import { noticeAfterUndo } from '@/lib/canvas/still-published-notice';
 import { formatDistanceToNow } from 'date-fns';
 import { createClientLogger } from '@/lib/logging/client-logger';
 import type { RollbackToPointPreview } from '@/imago/retained-adapters/ui-contracts';
@@ -98,7 +99,7 @@ export const RollbackToPointDialog: React.FC<RollbackToPointDialogProps> = ({
     setError(null);
 
     try {
-      await post(`/api/activities/${activityId}/rollback-to-point`, { context, force });
+      noticeAfterUndo(await post(`/api/activities/${activityId}/rollback-to-point`, { context, force }));
 
       logger.debug('[RollbackToPoint:Execute] Rollback completed successfully');
       onOpenChange(false);

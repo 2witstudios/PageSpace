@@ -9,7 +9,7 @@
 
 import { db } from '@pagespace/db/db'
 import { isRollbackBusy, withRollbackSlot } from '@/services/api/rollback-slots';
-import { shownRollbackError } from '@/services/api/rollback/shown-error';
+import { loggedRollbackError, shownRollbackError } from '@/services/api/rollback/shown-error';
 import { eq, and, gte, lt, ne, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -25,6 +25,7 @@ import {
 } from './rollback-service';
 import { mapActivityRow } from './rollback/activity-mapping';
 import { checkRollbackAccess } from './rollback/rollback-access';
+import { withoutShortLivedRoles } from './rollback/short-lived-roles';
 import type { ActivityActionPreview } from '@/types/activity-actions';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import type { BumpedConversationRow } from '@/lib/repositories/conversation-rev';
@@ -283,7 +284,7 @@ export async function previewAiUndo(
       conversationId,
       fromTimestamp: activityStartTime.toISOString(),
     });
-    const activities = await db
+    const activities = await withoutShortLivedRoles(await db
       .select()
       .from(activityLogs)
       .where(
@@ -293,7 +294,7 @@ export async function previewAiUndo(
           gte(activityLogs.timestamp, activityStartTime)
         )
       )
-      .orderBy(desc(activityLogs.timestamp));
+      .orderBy(desc(activityLogs.timestamp), desc(activityLogs.chainSeq)));
 
     loggers.api.debug('[AiUndo:Preview] Found AI activities', {
       activitiesCount: activities.length,
@@ -414,7 +415,7 @@ export async function previewAiUndo(
   } catch (error) {
     loggers.api.error('[AiUndoService] Error previewing undo', {
       messageId,
-      error: error instanceof Error ? error.message : String(error),
+      error: loggedRollbackError(error),
     });
     return null;
   }
@@ -451,7 +452,7 @@ export async function executeAiUndo(
     } catch (error) {
       loggers.api.error('[AiUndoService] Error fetching message', {
         messageId,
-        error: error instanceof Error ? error.message : String(error),
+        error: loggedRollbackError(error),
       });
       return {
         success: false,
@@ -679,7 +680,7 @@ export async function executeAiUndo(
     loggers.api.error('[AiUndoService] Error executing undo', {
       messageId,
       mode,
-      error: error instanceof Error ? error.message : String(error),
+      error: loggedRollbackError(error),
     });
 
     return {

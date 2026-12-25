@@ -1,5 +1,5 @@
 import { runRefusedReason } from '@pagespace/lib/billing/automation-run-record';
-import { getHumanReadableCron } from '@/lib/workflows/cron-utils';
+import { getHumanReadableCron } from '@/lib/workflows/human-readable-cron';
 import type { Workflow, WorkflowLastRun } from './types';
 import type { WorkflowStep } from './WorkflowStepsEditor';
 

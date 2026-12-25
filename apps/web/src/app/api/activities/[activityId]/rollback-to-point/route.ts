@@ -1,7 +1,8 @@
 import type { RollbackToPointResult } from '@/services/api/rollback-to-point-service';
 import { rollbackBusyResponse } from '@/services/api/rollback-slots';
 import { closeLostAccess } from '@/services/api/rollback/close-lost-access';
-import { shownRollbackError } from '@/services/api/rollback/shown-error';
+import { settlePublicSite } from '@/services/api/rollback/settle-public-site';
+import { loggedRollbackError, shownRollbackError } from '@/services/api/rollback/shown-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
@@ -81,7 +82,7 @@ export async function GET(
   } catch (error) {
     loggers.api.error('[RollbackToPoint:Route] Preview failed', {
       activityId: maskIdentifier(activityId),
-      error: error instanceof Error ? error.message : String(error),
+      error: loggedRollbackError(error),
     });
     return NextResponse.json(
       { error: shownRollbackError(error) },
@@ -174,7 +175,9 @@ export async function POST(
     activitiesRolledBack: result.activitiesRolledBack,
   });
 
-  await closeLostAccess(preview.activitiesAffected.map(({ id }) => id));
+  const undoneIds = preview.activitiesAffected.map(({ id }) => id);
+  await closeLostAccess(undoneIds);
+  const site = await settlePublicSite(undoneIds, auth);
 
   // Broadcast real-time updates for affected resources
   const broadcastedPages = new Set<string>();
@@ -216,6 +219,7 @@ export async function POST(
 
   return NextResponse.json({
     ...result,
+    ...site,
     message: `Rolled back ${result.activitiesRolledBack} changes`,
   });
 }

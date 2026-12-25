@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { z } from "zod/v4";
-import { broadcastPageEvent, broadcastPageTreeChanged, createPageEventPayload } from '@/lib/websocket';
-import { kickForPagePermissionRevocation } from '@pagespace/lib/permissions/revocation-kick';
+import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
+import { recheckDriveRooms } from '@pagespace/lib/realtime/recheck-client';
+import { waitBriefly } from '@/services/api/wait-briefly';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { trackPageOperation } from '@pagespace/lib/monitoring/activity-tracker';
@@ -11,8 +12,6 @@ import { pageService } from '@/services/api';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
-import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
-import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
@@ -171,19 +170,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ pageId
       );
     }
 
-    // Instant revocation: kick the drive's members (the org-aware enumeration) whom the canonical
-    // viewer check no longer lets see the page now that it is private.
+    // Whoever has the page open and can no longer view it leaves it, and open page trees reload.
     if (isPrivateUpdate === true && previousIsPrivate === false) {
-      const members = await getDriveRecipientUserIds(result.driveId);
-      const stillViewing = await getUsersWhoCanViewPage(pageId, members);
-      const membersLosingAccess = members.filter((memberId) => !stillViewing.has(memberId));
-
-      await Promise.all(
-        membersLosingAccess.map((memberId) =>
-          kickForPagePermissionRevocation({ userId: memberId, pageId, reason: 'page_private' })
-        )
-      );
-      await broadcastPageTreeChanged(result.driveId, membersLosingAccess);
+      await waitBriefly(recheckDriveRooms(result.driveId));
     }
 
     // Broadcast privacy change so connected clients revalidate their tree

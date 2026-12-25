@@ -79,12 +79,12 @@ describe('erasure admission and ownership assignment serialize on the subject', 
     const w = await world();
     const request = await dataSubjectRequestRepository.create({ userId: w.subject.id, subjectEmail: w.subject.email!, receivedAt: new Date() });
     await dataSubjectRequestRepository.markFailed(request.id, 'enqueue failed');
-    expect(await dataSubjectRequestRepository.claimErasure(request.id, w.subject.id)).toBe(true);
+    expect(await dataSubjectRequestRepository.claimErasure(request.id, w.subject.id, 'job-1')).toBe(true);
     expect(await transferOwnership({ orgId: w.orgId, actorId: w.owner.id, targetId: w.subject.id })).toMatchObject({ ok: false, reason: 'owner_erasure_in_progress' });
     // A stopped, blocked worker may be cancelled; an in-progress purge cannot be cancelled.
     await dataSubjectRequestRepository.updateStatus(request.id, 'blocked', { blockedReason: 'manual resolution' });
     await dataSubjectRequestRepository.updateStatus(request.id, 'cancelled');
-    expect(await dataSubjectRequestRepository.claimErasure(request.id, w.subject.id)).toBe(false);
+    expect(await dataSubjectRequestRepository.claimErasure(request.id, w.subject.id, 'job-1')).toBe(false);
     expect(await transferOwnership({ orgId: w.orgId, actorId: w.owner.id, targetId: w.subject.id })).toEqual({ ok: true });
   });
 

@@ -1,5 +1,5 @@
 /**
- * Imago's text-size setting. It is imago's own (classic has none), not a
+ * Imago's text-size setting. It is not a
  * secret and not httpOnly: the root layout reads it to render
  * <html data-text-size>, so the first paint is already at the chosen size.
  */

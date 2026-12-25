@@ -25,9 +25,9 @@ Run `bun run dev` and open `http://localhost:3000/d`.
   back. Lint rejects `next/link` and those `next/navigation` exports here.
 - **Styling is token-locked.** Lint allows only the Tailwind classes that `src/app/(imago)/globals.css`
   defines. Class strings live in `*-class.ts` modules with exact-string tests.
-- `retained/` holds copies of classic screens, and `retained-adapters/` what binds them to Imago.
+- `retained/` holds copies of the old interface's screens, and `retained-adapters/` what binds them to Imago.
   They fold back into the originals in IMX-3.4 to 3.9: add no new copies.
-  `retained-adapters/retained.generated.css` scopes classic's styles to `.retained-ui`; `bun run
+  `retained-adapters/retained.generated.css` scopes `src/app/globals.css` to `.retained-ui`; `bun run
   styles:retained` rebuilds it (dev and build run it for you).
 
 ## Tests
@@ -35,7 +35,7 @@ Run `bun run dev` and open `http://localhost:3000/d`.
 ```bash
 bun run --filter web test:imago              # unit and component suites, no database
 bun run --filter web test:imago:integration  # *.integration.test.ts, needs a migrated Postgres
-bun run --filter web test                    # classic and Imago
+bun run --filter web test                    # every web suite, Imago's included
 ```
 
 Imago has its own vitest configs (`vitest.imago*.config.ts`) and coverage floors. Component tests

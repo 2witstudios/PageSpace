@@ -15,14 +15,15 @@ vi.mock('@pagespace/lib/repositories/data-subject-request-repository', () => ({
   dataSubjectRequestRepository: {
     findActiveErasureForUser: vi.fn(),
     listRecent: vi.fn(),
-    setForceDelete: vi.fn(),
+    reopenErasure: vi.fn(),
     markQueued: vi.fn(),
     markFailed: vi.fn(),
   },
 }));
-vi.mock('@/lib/erasure/request-erasure', () => ({ lodgeAndEnqueueErasure: vi.fn() }));
-vi.mock('@/lib/erasure/clear-sites', () => ({ clearSitesAtLodging: vi.fn() }));
-vi.mock('@/lib/erasure/enqueue', () => ({ enqueueAccountErasure: vi.fn() }));
+vi.mock('@/lib/erasure/request-erasure', () => ({ lodgeAndEnqueueErasure: vi.fn(), closeOutsideAccounts: vi.fn(), endSubjectSessions: vi.fn() }));
+vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
+vi.mock('@/lib/erasure/clear-sites', () => ({ clearSitesOfQueuedErasure: vi.fn() }));
+vi.mock('@/lib/erasure/enqueue', () => ({ enqueueAccountErasure: vi.fn(), ErasureNotQueuedError: class extends Error {} }));
 vi.mock('@pagespace/lib/compliance/erasure/pseudonymize-repository', () => ({
   pseudonymizeActivityLogsForUser: vi.fn(),
   pseudonymizeSecurityAuditLogForUser: vi.fn(),
@@ -39,8 +40,8 @@ import { POST as erasurePost } from '../erasure/route';
 import { POST as pseudoPost } from '../pseudonymize/route';
 import { accountRepository } from '@pagespace/lib/repositories/account-repository';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
-import { lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
-import { clearSitesAtLodging } from '@/lib/erasure/clear-sites';
+import { closeOutsideAccounts, lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
+import { clearSitesOfQueuedErasure } from '@/lib/erasure/clear-sites';
 import { enqueueAccountErasure } from '@/lib/erasure/enqueue';
 import { pseudonymizeActivityLogsForUser, pseudonymizeSecurityAuditLogForUser } from '@pagespace/lib/compliance/erasure/pseudonymize-repository';
 import { resolveSecurityAuditErasureTargets } from '@pagespace/lib/compliance/erasure/pseudonymize-targets';
@@ -61,8 +62,10 @@ describe('POST /api/admin/gdpr/erasure (force-delete escalation)', () => {
     vi.mocked(accountRepository.getOwnedOrganizationNames).mockResolvedValue([]);
     vi.mocked(dataSubjectRequestRepository.findActiveErasureForUser).mockResolvedValue(null);
     vi.mocked(lodgeAndEnqueueErasure).mockResolvedValue({
-      requestId: 'dsr_1', jobId: 'job_1', slaDeadline: new Date('2026-03-01T00:00:00Z'), appleSignIn: 'revoked',
+      requestId: 'dsr_1', jobId: 'job_1', slaDeadline: new Date('2026-03-01T00:00:00Z'), appleSignIn: 'revoked', stripeCustomer: 'ok',
     });
+    vi.mocked(closeOutsideAccounts).mockResolvedValue({ appleSignIn: 'revoked', stripeCustomer: 'ok' });
+    vi.mocked(dataSubjectRequestRepository.reopenErasure).mockResolvedValue(null);
   });
 
   it('ORG-6 (partial) given the subject owns an organization, should refuse with 400 and queue nothing, even with force', async () => {
@@ -115,21 +118,35 @@ describe('POST /api/admin/gdpr/erasure (force-delete escalation)', () => {
       id: 'dsr_blocked', status: 'blocked',
     } as never);
     vi.mocked(enqueueAccountErasure).mockResolvedValue('job_2');
-    vi.mocked(dataSubjectRequestRepository.setForceDelete).mockResolvedValue(undefined);
+    vi.mocked(dataSubjectRequestRepository.reopenErasure).mockResolvedValue({ forceDelete: true });
     vi.mocked(dataSubjectRequestRepository.markQueued).mockResolvedValue(1);
 
     const res = await post(erasurePost, { userId: 'u1', confirmation: 'ERASE u1' });
     const body = await res.json();
     expect(res.status).toBe(202);
     expect(body.requestId).toBe('dsr_blocked');
-    expect(dataSubjectRequestRepository.setForceDelete).toHaveBeenCalledWith('dsr_blocked');
-    expect(clearSitesAtLodging).toHaveBeenCalledWith('dsr_blocked', expect.any(String), { forceDelete: true });
+    expect(dataSubjectRequestRepository.reopenErasure).toHaveBeenCalledWith('dsr_blocked', { grantForceDelete: true, admin: 'admin_1', legalBasis: 'admin_escalation' });
+    expect(clearSitesOfQueuedErasure).toHaveBeenCalledWith('dsr_blocked');
+    expect(vi.mocked(clearSitesOfQueuedErasure).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(dataSubjectRequestRepository.markQueued).mock.invocationCallOrder[0]);
     expect(enqueueAccountErasure).toHaveBeenCalledWith(
       expect.objectContaining({ requestId: 'dsr_blocked', userId: 'u1', caller: expect.objectContaining({ userId: 'admin_1' }) })
     );
     expect(dataSubjectRequestRepository.markQueued).toHaveBeenCalledWith('dsr_blocked', 'job_2');
     // Must NOT create a brand-new request for the blocked one.
     expect(lodgeAndEnqueueErasure).not.toHaveBeenCalled();
+  });
+
+  it('given a blocked request that cannot be queued again, should leave the published sites alone', async () => {
+    vi.mocked(dataSubjectRequestRepository.findActiveErasureForUser).mockResolvedValue({
+      id: 'dsr_blocked', status: 'blocked',
+    } as never);
+    vi.mocked(dataSubjectRequestRepository.reopenErasure).mockResolvedValue({ forceDelete: true });
+    vi.mocked(enqueueAccountErasure).mockRejectedValueOnce(new Error('processor down'));
+
+    const res = await post(erasurePost, { userId: 'u1', confirmation: 'ERASE u1' });
+    expect(res.status).toBe(500);
+    expect(dataSubjectRequestRepository.markFailed).toHaveBeenCalledWith('dsr_blocked', expect.stringContaining('processor down'));
+    expect(clearSitesOfQueuedErasure).not.toHaveBeenCalled();
   });
 
   it('given a non-blocked active request, should report it unchanged (202, no requeue)', async () => {
@@ -139,7 +156,6 @@ describe('POST /api/admin/gdpr/erasure (force-delete escalation)', () => {
     const res = await post(erasurePost, { userId: 'u1', confirmation: 'ERASE u1' });
     expect(res.status).toBe(202);
     expect(enqueueAccountErasure).not.toHaveBeenCalled();
-    expect(dataSubjectRequestRepository.setForceDelete).not.toHaveBeenCalled();
   });
 });
 

@@ -35,6 +35,22 @@ export const publishedPages = pgTable('published_pages', {
   pageIdx: index('published_pages_page_id_idx').on(table.pageId),
 }));
 
+/**
+ * Which page the 404.html stored at an address (a subdomain or a custom host) was made from. Written after the file, in
+ * the drive's turn. An address without a row was last written before this table existed.
+ */
+export const publishedNotFoundFiles = pgTable('published_not_found_files', {
+  prefix: text('prefix').primaryKey(),
+  driveId: text('drive_id').notNull().references(() => drives.id, { onDelete: 'cascade' }),
+  // Null: the generic page. Deliberately no foreign key: a deleted page must not turn into the generic one here while
+  // its file is still up.
+  pageId: text('page_id'),
+  updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().$onUpdate(() => new Date()),
+}, (table) => ({
+  driveIdx: index('published_not_found_files_drive_id_idx').on(table.driveId),
+  pageIdx: index('published_not_found_files_page_id_idx').on(table.pageId),
+}));
+
 export const publishedPagesRelations = relations(publishedPages, ({ one }) => ({
   drive: one(drives, { fields: [publishedPages.driveId], references: [drives.id] }),
   page: one(pages, { fields: [publishedPages.pageId], references: [pages.id] }),

@@ -123,6 +123,11 @@ vi.mock('@pagespace/db/schema/auth', () => ({
   mcpTokens: { id: 'col_mt_id', userId: 'col_mt_userId' },
 }));
 
+// Its behaviour is covered by ../../../__tests__/role-change-live-access.integration.test.ts
+vi.mock('@pagespace/lib/realtime/recheck-client', () => ({
+  recheckDriveRooms: vi.fn(async () => {}),
+}));
+
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),

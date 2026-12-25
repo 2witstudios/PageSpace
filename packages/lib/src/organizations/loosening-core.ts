@@ -87,6 +87,30 @@ export function memberAccessWidens(from: MemberAccess | null, to: MemberAccess):
   return roleGrantWidens(from.customRole, to.customRole);
 }
 
+/**
+ * Does moving a person from custom role `from` to `to` (or a change of the role they hold) let them view a page `from`
+ * closed? A page that `to` neither lists nor covers with drive-wide permissions opens to a person as for every member.
+ * Agents and keys reach nothing there, so this is asked for people only. `opensToMembers` tells whether every member
+ * can view a page; by default every page counts as one they can.
+ */
+export function closedPageOpens(from: RoleGrant, to: RoleGrant, opensToMembers: (pageId: string) => boolean = () => true): boolean {
+  if (to.driveWidePermissions) return false;
+  if (from.driveWidePermissions && !has(from.driveWidePermissions, 'canView')) return true;
+  return closedPages(from).some((pageId) => to.permissions?.[pageId] === undefined && opensToMembers(pageId));
+}
+
+/** The pages a role lists without letting its holders view them. */
+export function closedPages(role: RoleGrant): string[] {
+  return Object.keys(role.permissions ?? {}).filter((pageId) => !has(role.permissions[pageId], 'canView'));
+}
+
+/** memberAccessWidens for a person, for whom closedPageOpens counts too. */
+export function personAccessWidens(from: MemberAccess | null, to: MemberAccess, opensToMembers: (pageId: string) => boolean): boolean {
+  if (memberAccessWidens(from, to)) return true;
+  return from?.role === 'MEMBER' && to.role === 'MEMBER' && from.customRole !== null && to.customRole !== null &&
+    closedPageOpens(from.customRole, to.customRole, opensToMembers);
+}
+
 /** Does writing `next` give a person more on a page than `existing` (null: no grant)? Includes canDelete. */
 export function pageFlagsWiden(existing: PageGrantFlags | null, next: PageGrantFlags): boolean {
   return PAGE_FLAGS.some((flag) => next[flag] && !existing?.[flag]);
@@ -162,15 +186,20 @@ function resolveAccess(
 /**
  * [D-OW-33] Did a write give anyone more on the drive? Compares two snapshots taken in the write's transaction:
  *   - the drive: a new lead, a move between orgs, or a more open visibility;
- *   - each member: a new or newly accepted row, or more than before (memberAccessWidens) — a role's widening counts
+ *   - each member: a new or newly accepted row, or more than before (personAccessWidens) — a role's widening counts
  *     only through the people holding it, so editing an unused role loosens nothing;
  *   - each page grant: a flag gained;
  *   - each agent membership: a new one, more than before, or its drive context newly included;
  *   - an OPEN org drive's default role made wider (its org members hold it implicitly);
  *   - each token (app) scope: a new one, or more than before (tokenScopeWidens);
  *   - a page made non-private.
+ * `opensToMembers`: see closedPageOpens.
  */
-export function driveAccessWidens(before: DriveAccessSnapshot, after: DriveAccessSnapshot): boolean {
+export function driveAccessWidens(
+  before: DriveAccessSnapshot,
+  after: DriveAccessSnapshot,
+  opensToMembers: (pageId: string) => boolean = () => true,
+): boolean {
   const b = before.drive;
   const a = after.drive;
   if (a && b) {
@@ -184,7 +213,7 @@ export function driveAccessWidens(before: DriveAccessSnapshot, after: DriveAcces
     if (!row.accepted) continue;
     const prior = before.members[userId];
     const from = prior && prior.accepted ? resolveAccess(prior, before.roles) : null;
-    if (memberAccessWidens(from, resolveAccess(row, after.roles))) return true;
+    if (personAccessWidens(from, resolveAccess(row, after.roles), opensToMembers)) return true;
   }
 
   for (const [key, flags] of Object.entries(after.grants)) {
@@ -194,7 +223,7 @@ export function driveAccessWidens(before: DriveAccessSnapshot, after: DriveAcces
   // An OPEN org drive's org members hold its default role implicitly (with or without a materialized row), so a wider
   // default reaches people no member row shows: fail closed and count it.
   if (a?.orgId && a.orgVisibility === 'OPEN' &&
-    memberAccessWidens({ role: 'MEMBER', customRole: defaultRoleGrant(before.roles) }, { role: 'MEMBER', customRole: defaultRoleGrant(after.roles) })) {
+    personAccessWidens({ role: 'MEMBER', customRole: defaultRoleGrant(before.roles) }, { role: 'MEMBER', customRole: defaultRoleGrant(after.roles) }, opensToMembers)) {
     return true;
   }
 

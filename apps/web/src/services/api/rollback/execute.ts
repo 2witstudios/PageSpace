@@ -15,8 +15,9 @@ import type { ActivityAction, ActivityActionResult, ActivityActionPreview } from
 import type { DeferredWorkflowTrigger, ActivityOperation } from '@pagespace/lib/monitoring/activity-logger';
 import type { RollbackContext } from '@pagespace/lib/permissions/rollback-permissions';
 import { withTx, type RollbackDeps, type PageUpdateContext, type PageMutationMeta } from './deps';
-import type { DriveAccessScope } from '@pagespace/lib/permissions/org-lapse-guard';
+import { isOrgLapsedError, type DriveAccessScope } from '@pagespace/lib/permissions/org-lapse-guard';
 import { guardOpenRoleFloor } from '@pagespace/lib/organizations/open-role-floor';
+import type { ORG_LAPSED_CODE } from '@pagespace/lib/organizations/status';
 import { AGENT_CONFIG_ROLLBACK_FIELDS } from './operations';
 import { isRollingBackRollback } from './target-values';
 import { ACTIVITY_NOT_FOUND } from './activity-not-found';
@@ -25,7 +26,7 @@ import { checkRollbackAccess } from './rollback-access';
 import { lockOwnerChange } from './drive-owner';
 import { findBlockedWrite } from './direct-rules';
 import { isRollbackBusy } from '../rollback-slots';
-import { shownRollbackError } from './shown-error';
+import { loggedRollbackError, shownRollbackError } from './shown-error';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import { previewFromActivity, previewActivityAction } from './preview';
 import {
@@ -53,6 +54,8 @@ import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
  */
 export interface RollbackResult extends ActivityActionResult {
   success: boolean;
+  /** Set when it was refused because the subscription of the drive's organization has ended. */
+  code?: typeof ORG_LAPSED_CODE;
   rollbackActivityId?: string;
   restoredValues?: Record<string, unknown>;
   deferredWorkflowTrigger?: DeferredWorkflowTrigger;
@@ -363,14 +366,14 @@ export async function executeRollback(
     const deferredWorkflowTrigger = () => {
       fireWorkflows?.();
       for (const effect of committedEffects) {
-        effect().catch((error: unknown) => deps.logger.error('[Rollback:Execute] After-commit step failed', error as Error));
+        effect().catch((error: unknown) => deps.logger.error('[Rollback:Execute] After-commit step failed', { error: loggedRollbackError(error) }));
       }
       // Whether to notify depends on who can open the page as committed (fire-and-forget)
       if (!mentionsResult?.mentionedByUserId) return;
       for (const targetUserId of mentionsResult.newlyMentionedUserIds) {
         deps.createMentionNotification(targetUserId, mentionsResult.sourcePageId, mentionsResult.mentionedByUserId)
           .catch((error: unknown) => {
-            deps.logger.error('Failed to send mention notification:', error as Error);
+            deps.logger.error('Failed to send mention notification', { error: loggedRollbackError(error) });
           });
       }
     };
@@ -392,13 +395,14 @@ export async function executeRollback(
     deps.logger.error('[RollbackService] Error executing rollback', {
       activityId,
       userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: loggedRollbackError(error),
     });
 
     return {
       success: false,
       action,
       status: 'failed',
+      ...(isOrgLapsedError(error) && { code: error.code }),
       message: shownRollbackError(error),
       warnings,
       changesApplied: [],

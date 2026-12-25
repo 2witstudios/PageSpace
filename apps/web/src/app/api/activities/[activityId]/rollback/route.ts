@@ -18,6 +18,7 @@ import { db } from '@pagespace/db/db';
 import type { RollbackResult } from '@/services/api/rollback-service';
 import { rollbackBusyResponse, withRollbackSlot } from '@/services/api/rollback-slots';
 import { closeLostAccess } from '@/services/api/rollback/close-lost-access';
+import { settlePublicSite } from '@/services/api/rollback/settle-public-site';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { actorFromAuth } from '@/lib/auth/request-actor';
@@ -116,8 +117,8 @@ export async function POST(
       message: result.message,
     });
     return NextResponse.json(
-      { error: result.message, warnings: result.warnings, result },
-      { status: 400 }
+      { error: result.message, ...(result.code && { code: result.code }), warnings: result.warnings, result },
+      { status: result.code ? 402 : 400 }
     );
   }
 
@@ -125,13 +126,15 @@ export async function POST(
     rollbackActivityId: result.rollbackActivityId,
   });
 
+  await closeLostAccess([activityId]);
+  const site = await settlePublicSite([activityId], auth);
+
   auditRequest(request, { eventType: 'data.write', userId, resourceType: 'activity', resourceId: activityId, details: {
     operation: 'rollback',
     context: rollbackContext,
     force,
+    unpublished: site.publicSite?.trashed.unpublished ?? false,
   } });
-
-  await closeLostAccess([activityId]);
 
   // Broadcast real-time updates for affected resources
   const activity = await getActivityById(activityId);
@@ -230,5 +233,6 @@ export async function POST(
 
   return NextResponse.json({
     ...result,
+    ...site,
   });
 }

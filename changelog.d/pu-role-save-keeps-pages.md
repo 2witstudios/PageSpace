@@ -1,0 +1,2 @@
+- **Saving a role keeps its page settings.** Changing something else about a role in the drive settings leaves the pages you didn't touch as they were.
+- Unticking a page in a role now also takes effect when the role has no permissions for the whole drive.

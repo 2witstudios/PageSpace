@@ -5,8 +5,11 @@ import { pages } from '@pagespace/db/schema/core'
 import { pagePermissions } from '@pagespace/db/schema/members';
 import { decryptUserRow } from '@pagespace/lib/auth/user-repository';
 import { getUserAccessLevel, isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';
-import { listDriveRoles, getRoleById, updateDriveRole } from '@pagespace/lib/services/drive-role-service';
+import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
+import { listDriveRoles, getRoleById, updateDriveRole, type UpdateRoleInput } from '@pagespace/lib/services/drive-role-service';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { closingLostPages } from './close-role-access';
+import { logRoleUpdated } from './log-role-change';
 
 /**
  * User info for permission display
@@ -197,6 +200,11 @@ type RolePermResult = { success: true } | { success: false; error: string; statu
 // Role permission service functions
 // ============================================================================
 
+async function changeRole(actor: AccessActor, driveId: string, roleId: string, input: UpdateRoleInput): Promise<void> {
+  const log = logRoleUpdated(actor.userId, input, await getActorInfo(actor.userId));
+  await closingLostPages(driveId, () => updateDriveRole(driveId, roleId, input, log));
+}
+
 export const rolePermissionService = {
   async getPageRoleGrants(pageId: string): Promise<RoleGrant[]> {
     const page = await db.query.pages.findFirst({
@@ -244,7 +252,7 @@ export const rolePermissionService = {
     // permissions map is current at write time — a full `permissions` replace
     // computed from the `role` read above would race a concurrent grant/revoke
     // on a different page and silently drop it.
-    await updateDriveRole(page.driveId, roleId, {
+    await changeRole(actor, page.driveId, roleId, {
       permissionsPatch: {
         [pageId]: {
           canView: permissions.canView,
@@ -276,7 +284,7 @@ export const rolePermissionService = {
     // permissionsPatch with a `null` entry prunes just this page atomically —
     // see setRolePagePermission above for why a full `permissions` replace
     // computed from the `role` read would race a concurrent mutation.
-    await updateDriveRole(page.driveId, roleId, { permissionsPatch: { [pageId]: null } });
+    await changeRole(actor, page.driveId, roleId, { permissionsPatch: { [pageId]: null } });
     return { success: true };
   },
 };

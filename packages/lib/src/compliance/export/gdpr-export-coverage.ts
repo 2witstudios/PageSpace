@@ -393,6 +393,8 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     'page_permissions',
     'page_share_links',
     'published_pages',
+    // Which page each stored 404.html was made from: ids and an address, no content.
+    'published_not_found_files',
     // The hosting deployment of a drive's published ENVIRONMENT — the drive's
     // record, exactly as `published_pages` and `drive_envs` above it are. The
     // row keys on `envId`: it is the Fly app an env is served from, and it

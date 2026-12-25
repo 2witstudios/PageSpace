@@ -9,11 +9,11 @@ import { getPlatformStorage, type PlatformStorage } from '@/lib/auth/platform-st
 import { signOut, type DeviceSession } from './sign-out';
 import { unregisterPushToken } from './unregister-push';
 
-/** Web's legacy device-token key, which classic's logout also clears on every platform. */
+/** Web's legacy device-token key, cleared on every platform. */
 const LEGACY_DEVICE_TOKEN_KEY = 'deviceToken';
 
 /**
- * Classic's platform store as sign-out's device session: the Keychain on iOS
+ * The platform store as sign-out's device session: the Keychain on iOS
  * and Android, safeStorage on desktop, localStorage on the web.
  */
 export function deviceSessionOf(storage: PlatformStorage, local: Pick<Storage, 'removeItem'> | null): DeviceSession {

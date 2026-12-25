@@ -24,7 +24,7 @@ One dialog then asks what PageSpace may do on this computer without asking you. 
 
 Whatever runs does so with your OS privileges and may reach beyond the folder. A computer paired by an earlier Desktop is asked to choose a level the next time it connects; nothing is widened before you do.
 
-Check the connection status from the PageSpace icon in the Windows system tray or macOS menu bar. **Edit permissions** opens the computer's settings page in PageSpace, the same setting Imago and Classic show, where the level is one control. Changing it there needs no reconnect: PageSpace sends the new level to the connection, and the page says when the computer has confirmed it. Disconnect, sign-out, Quit, and revocation stop the bridge. Choose **Reconnect** after reopening Desktop to use the saved enrollment. Revocation requires a new enrollment. CLI enrollment is available under **Advanced setup**.
+Check the connection status from the PageSpace icon in the Windows system tray or macOS menu bar. **Edit permissions** opens the computer's settings page in PageSpace, where the level is one control. Changing it there needs no reconnect: PageSpace sends the new level to the connection, and the page says when the computer has confirmed it. Disconnect, sign-out, Quit, and revocation stop the bridge. Choose **Reconnect** after reopening Desktop to use the saved enrollment. Revocation requires a new enrollment. CLI enrollment is available under **Advanced setup**.
 
 ## Development
 

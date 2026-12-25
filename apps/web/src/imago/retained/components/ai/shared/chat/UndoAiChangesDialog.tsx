@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
+import { noticeAfterUndo } from '@/lib/canvas/still-published-notice';
 import type { AiUndoPreview, UndoMode } from '@/imago/retained-adapters/ui-contracts';
 import { createClientLogger } from '@/lib/logging/client-logger';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
@@ -98,9 +99,10 @@ export const UndoAiChangesDialog: React.FC<UndoAiChangesDialogProps> = ({
       // post() returns parsed JSON and throws on errors. X-Browser-Session-Id
       // lets the server include the originator in the chat:undo_applied
       // broadcast so the originator's other tabs can dedup.
-      await post(`/api/ai/chat/messages/${messageId}/undo`, { mode, force }, {
+      const undone = await post(`/api/ai/chat/messages/${messageId}/undo`, { mode, force }, {
         headers: { 'X-Browser-Session-Id': getBrowserSessionId() },
       });
+      noticeAfterUndo(undone);
 
       logger.debug('[AiUndo:Execute] Undo completed successfully', { mode });
       onOpenChange(false);

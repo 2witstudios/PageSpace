@@ -4,6 +4,7 @@ import {
   isAuthError,
   checkMCPDriveScope,
   isPrincipalDriveOwnerOrAdmin,
+  canPrincipalEditPage,
 } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { hasFlyCertCredential } from '@/lib/fly/certs';
@@ -67,7 +68,7 @@ export async function POST(
       driveId,
       hostname: domain.hostname,
       status: domain.status,
-    });
+    }, { askedBy: { actor: actorFromAuth(auth), canEdit: (id) => canPrincipalEditPage(auth, id) } });
 
     auditRequest(request, {
       eventType: 'data.write',

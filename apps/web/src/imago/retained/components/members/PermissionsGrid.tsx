@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle, useCallback, type ReactNode } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
-import { ChevronRight, ChevronDown, HardDrive } from 'lucide-react';
+import { ChevronRight, ChevronDown, HardDrive, RotateCcw } from 'lucide-react';
 import { PageTypeIcon } from '@/imago/retained/components/common/PageTypeIcon';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
@@ -12,6 +12,7 @@ export interface PageNode {
   id: string;
   title: string;
   type: string;
+  isPrivate?: boolean;
   children: PageNode[];
   currentPermissions?: {
     canView: boolean;
@@ -29,6 +30,15 @@ interface PermissionsGridProps {
    *  Use in member management context where drive-level access is derived from membership role,
    *  not from the permissions JSONB. */
   readOnlyDriveRoot?: boolean;
+  /** For a page without settings of its own: what applies to it instead, shown beside its name. */
+  unlistedNote?: (page: PageNode) => string | null;
+  /** For a page with settings of its own: the text of the control that removes them, which calls `onUnlist`. */
+  unlistLabel?: (page: PageNode) => string | null;
+  onUnlist?: (pageId: string) => void;
+  /** What "Apply to children" does with each page below `parentId`. Without it, the same as ticking the page. */
+  onApply?: (pageId: string, perms: { canView: boolean; canEdit: boolean; canShare: boolean }, parentId: string) => void;
+  /** What "Clear" does with a page. Without it, nothing is ticked for the page any more. */
+  onClear?: (pageId: string) => void;
   /** Told the page tree once it loads, so a caller can name the pages it changed. */
   onTreeLoaded?: (pages: readonly PageNode[]) => void;
 }
@@ -43,7 +53,7 @@ export interface PermissionsGridRef {
 }
 
 export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridProps>(function PermissionsGrid(
-  { driveId, userId, permissions, onChange, readOnlyDriveRoot = false, onTreeLoaded },
+  { driveId, userId, permissions, onChange, readOnlyDriveRoot = false, unlistedNote, unlistLabel, onUnlist, onApply, onClear, onTreeLoaded },
   ref
 ) {
   const [pages, setPages] = useState<PageNode[]>([]);
@@ -164,7 +174,8 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
   const applyToChildren = (pageId: string, perms: { canView: boolean; canEdit: boolean; canShare: boolean }) => {
     const applyRecursively = (nodes: PageNode[]) => {
       nodes.forEach(node => {
-        onChange(node.id, { ...perms });
+        if (onApply) onApply(node.id, { ...perms }, pageId);
+        else onChange(node.id, { ...perms });
         if (node.children && node.children.length > 0) {
           applyRecursively(node.children);
         }
@@ -212,7 +223,8 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
     const clearAll = (nodes: PageNode[]) => {
       nodes.forEach(node => {
         if (node.type === 'DRIVE' && readOnlyDriveRoot) return;
-        onChange(node.id, { canView: false, canEdit: false, canShare: false });
+        if (onClear) onClear(node.id);
+        else onChange(node.id, { ...NO_PERMISSIONS });
         if (node.children) clearAll(node.children);
       });
     };
@@ -262,6 +274,8 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
     const perms = permissions.get(page.id) ?? NO_PERMISSIONS;
     const hasChildren = page.children && page.children.length > 0;
     const isExpanded = expandedNodes.has(page.id);
+    const note = unlistedNote?.(page);
+    const unlist = unlistLabel?.(page);
 
     const row = (
       <div key={page.id} role="row" aria-level={depth + 1} className={permissionRowClass}>
@@ -281,6 +295,20 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
           )}
           <PageTypeIcon type={page.type as PageType} pageId={page.id} className="size-4 shrink-0" />
           <span className="truncate">{page.title}</span>
+          {note && <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
+          {unlist && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 shrink-0 gap-1 px-2 text-xs text-muted-foreground"
+              aria-label={`${unlist}: ${page.title}`}
+              onClick={() => onUnlist?.(page.id)}
+            >
+              <RotateCcw className="size-3" aria-hidden="true" />
+              {unlist}
+            </Button>
+          )}
         </div>
         {checkboxCell(page, 'canView', 'View', false)}
         <div role="gridcell" className="flex justify-center">

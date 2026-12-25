@@ -134,11 +134,13 @@ import {
   driveActivityRoom,
   pageActivityRoom,
 } from '@pagespace/lib/realtime/rooms';
+import { DRIVE_RECHECK_PATH } from '@pagespace/lib/realtime/recheck-client';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { canViewDriveWallet } from '@pagespace/lib/permissions/spend-standing';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { socketRegistry } from './socket-registry';
 import { handleKickRequest } from './kick-handler';
+import { createDriveQueue, parseRecheckRequest, recheckDrive } from './drive-recheck';
 import { authorizeBroadcastAudience } from './broadcast-audience';
 import { presenceTracker, type PresenceViewer } from './presence-tracker';
 import { emitToPageViewers, pageOfDriveEvent } from './page-audience';
@@ -986,6 +988,26 @@ const requestListener = (req: IncomingMessage, res: ServerResponse) => {
             res.writeHead(result.status, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify(result.body));
         });
+    } else if (req.method === 'POST' && req.url === DRIVE_RECHECK_PATH) {
+        readCappedBody(body => {
+            const answer = (status: number, content: object) => {
+                res.writeHead(status, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(content));
+            };
+            if (!verifySignature(req.headers['x-broadcast-signature'] as string, body)) {
+                answer(401, { error: 'Authentication failed' });
+                return;
+            }
+            const driveId = parseRecheckRequest(body);
+            if (driveId === null) {
+                answer(400, { error: 'Missing or invalid driveId' });
+                return;
+            }
+            recheckInTurn(driveId).then(() => answer(200, { success: true }), (error: unknown) => {
+                loggers.realtime.error('Checking the open rooms of a drive failed', error instanceof Error ? error : new Error(String(error)), { driveId });
+                answer(500, { error: 'Internal error' });
+            });
+        });
     } else if (req.method === 'POST' && req.url === VOICE_BRIDGE_ROUTES.attach) {
         // Voice attach: the web tier hands over a live OpenAI realtime call so
         // THIS process — which can hold a socket for the whole call, unlike a
@@ -1104,6 +1126,7 @@ async function populateUserMetadata(socket: AuthSocket): Promise<void> {
   }
 }
 
+const recheckInTurn = createDriveQueue((driveId) => recheckDrive(io, driveId));
 /** One org-room watch per connected socket (SEC-3 eviction), so an org policy change can nudge them. */
 const orgRoomWatches = new Map<string, OrgRoomWatch>();
 const fanOutOrgPolicyChange = createPolicyChangeFanout({
@@ -1364,7 +1387,8 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const conversationId = validation.value;
 
-    try {
+    /** The conversation, when they may read it now. */
+    const accessible = async () => {
       const [conversation] = await db
         .select({
           userId: conversations.userId,
@@ -1375,10 +1399,12 @@ io.on('connection', (socket: AuthSocket) => {
         .from(conversations)
         .where(eq(conversations.id, conversationId))
         .limit(1);
+      return conversation !== undefined && (await canAccessConversation(actor, conversation)) ? conversation : null;
+    };
 
-      const allowed =
-        conversation !== undefined && (await canAccessConversation(actor, conversation));
-      if (!allowed) {
+    try {
+      const conversation = await accessible();
+      if (!conversation) {
         // Deny quietly (no disconnect): unlike join_channel, a stale join
         // attempt after an un-share is an expected client state, not a
         // protocol violation.
@@ -1391,6 +1417,16 @@ io.on('connection', (socket: AuthSocket) => {
       socketRegistry.trackRoomJoin(socket.id, room);
       // A page or drive conversation carries that org's content: watched like the page itself.
       if (conversation.type !== 'global' && conversation.contextId) void orgRoomWatch.track(room, conversation.contextId);
+      // A change made since the check above may have looked at the open rooms before this one was among them, and events
+      // to this room are not checked again. So ask once more now that it is.
+      const stillAccessible = await accessible().catch(() => null);
+      if (!stillAccessible) {
+        socket.leave(room);
+        socketRegistry.trackRoomLeave(socket.id, room);
+        orgRoomWatch.untrack(room);
+        loggers.realtime.warn('Conversation left again after joining', { userId, conversationId });
+        return;
+      }
       loggers.realtime.debug('User joined conversation room', { userId, room });
     } catch (error) {
       loggers.realtime.error('Error joining conversation', error as Error, { conversationId });

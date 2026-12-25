@@ -129,7 +129,7 @@ const inTx = <T>(run: (deps: ReturnType<typeof defaultRollbackDeps>) => Promise<
   db.transaction((t) => run(withTx(defaultRollbackDeps(), t as unknown as typeof db)));
 
 describe('pages moved into an org drive', () => {
-  const allow = { isDriveInScope: () => true, canAdministerDrive: async () => true, canEditPage: async () => true, canDeletePage: async () => true };
+  const allow = { isDriveInScope: () => true, canAdministerDrive: async () => true, canEditPage: async () => true, canDeletePage: async () => true, treePermissions: async (ids: string[]) => new Map(ids.map((id) => [id, { canEdit: true, canDelete: true }])) };
   const move = () => movePagesToDrive({ pageIds: [w.personalPage], targetDriveId: w.orgDrive, targetParentId: null, userId: w.owner, authorize: allow });
 
   it('POL-2 (partial) X-6 (partial) guests OFF: a page shared with an outsider loses that share when it moves into the org drive (parked, not deleted), and so do its child and grandchild', async () => {
@@ -176,7 +176,7 @@ describe('a backup restore', () => {
     return applyPermRestoreOps(
       { toDelete: [], toInsert: [{ pageId: w.orgPage, userId: w.outsider, ...EDIT }, { pageId: w.orgPage, userId: w.member, ...EDIT }] },
       { toDelete: [], toInsert: [{ userId: w.outsider, role: 'MEMBER', acceptedAt: new Date() }] },
-      { toDelete: [], toInsert: [] },
+      { toDelete: [], toUpdate: [], toInsert: [] },
       w.orgDrive,
       tx as never,
       admit,
