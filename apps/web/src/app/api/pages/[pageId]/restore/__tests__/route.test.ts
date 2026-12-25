@@ -307,7 +307,7 @@ describe('POST /api/pages/[pageId]/restore', () => {
       const body = await response.json();
 
       expect(response.status).toBe(403);
-      expect(body.error).toMatch(/forbidden/i);
+      expect(body.error).toBe("You don't have permission to restore this page.");
       // No mutation, no transaction, no broadcast, no trigger tracking.
       expect(mockTransaction).not.toHaveBeenCalled();
       expect(mockApplyPageMutation).not.toHaveBeenCalled();
