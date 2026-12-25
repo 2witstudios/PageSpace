@@ -258,6 +258,9 @@ describe('QueueManager', () => {
         expect.anything(),
         expect.objectContaining({ retryLimit: 10, retryDelay: 60, retryBackoff: true }),
       );
+      // 60 s x 2^10 plus pg-boss's own 15 minutes per attempt: under the 24 hours after which a failed erasure counts
+      // as given up (RETRIES_OVER_MS in owner-candidate.ts). Change them together.
+      expect(mockBossSend.mock.calls.at(-1)?.[2]).not.toHaveProperty('expireInSeconds');
     });
 
     it('gives email-broadcast a retry policy that outlasts the one-hour email rate limiter', async () => {

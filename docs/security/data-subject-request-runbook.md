@@ -80,8 +80,12 @@ for `overdue` / `due_soon` open requests and `blocked` rows.
 
 pg-boss retries fatal failures with backoff up to the attempt cap. If a row is
 still `failed` after retries, inspect `lastError` and `stepResults`, resolve the
-underlying cause (e.g. DB connectivity), and lodge a fresh request — the prior
-evidence row is retained.
+underlying cause (e.g. DB connectivity), and call the admin route
+(`POST /api/admin/gdpr/erasure`) for the same user. Once the retries have run out
+(24 hours after the last attempt started) it queues the same request again, so its
+evidence is kept; before that it answers that the erasure is already in progress.
+`forceDelete` defaults to `true` there: send `false` to keep shared drives blocking
+as before.
 
 ## Sub-processor propagation
 

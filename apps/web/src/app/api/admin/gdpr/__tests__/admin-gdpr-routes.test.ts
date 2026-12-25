@@ -16,6 +16,7 @@ vi.mock('@pagespace/lib/repositories/data-subject-request-repository', () => ({
     findActiveErasureForUser: vi.fn(),
     listRecent: vi.fn(),
     setForceDelete: vi.fn(),
+    reopenGivenUpErasure: vi.fn(),
     markQueued: vi.fn(),
     markFailed: vi.fn(),
   },

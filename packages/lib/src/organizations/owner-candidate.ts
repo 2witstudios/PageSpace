@@ -58,8 +58,8 @@ export const activeErasureForUser = (userId: string) => and(
 
 /**
  * A failed attempt leaves the request `failed` until the next one starts, which sets `startedAt` again. With the
- * queue's settings (processor queue-manager.ts, `account-erasure`: 10 retries, 60 s doubling, 6 h per attempt) that is
- * at most 23.1 hours after the last start. Later than this, the retries have run out.
+ * queue's settings (processor queue-manager.ts, `account-erasure`: 10 retries, 60 s doubling, and pg-boss's own 15
+ * minutes per attempt) that is at most 17.1 + 0.25 hours after the last start. Later than this, the retries have run out.
  */
 const RETRIES_OVER_MS = 24 * 60 * 60 * 1000;
 const retriesOver = () => new Date(Date.now() - RETRIES_OVER_MS);

@@ -155,6 +155,20 @@ export const dataSubjectRequestRepository = {
       .where(eq(dataSubjectRequests.id, id));
   },
 
+  /**
+   * Admin: make an erasure whose retries have run out ready to be queued again (`pending`, as `markQueued` expects).
+   * False when it isn't given up (any more), so of two admins at once only one queues it. A force-delete granted before
+   * stays granted.
+   */
+  reopenGivenUpErasure: async (id: string, options: { forceDelete: boolean }): Promise<boolean> => {
+    const rows = await db
+      .update(dataSubjectRequests)
+      .set({ status: 'pending', forceDelete: options.forceDelete, updatedAt: new Date() })
+      .where(and(eq(dataSubjectRequests.id, id), erasureGivenUp()))
+      .returning({ id: dataSubjectRequests.id });
+    return rows.length > 0;
+  },
+
   /** Append a step result to the evidence trail (immutable accumulation). */
   appendStepResult: async (
     id: string,

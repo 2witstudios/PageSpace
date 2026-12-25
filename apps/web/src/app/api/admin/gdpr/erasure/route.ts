@@ -27,6 +27,35 @@ const bodySchema = z.object({
   confirmation: z.string().min(1),
 });
 
+type VerifiedAdmin = Parameters<typeof actorFromVerifiedUser>[0];
+
+/** Queue an existing request again, then clear the sites it will delete. */
+async function queueAgain({ admin, userId, requestId, forceDelete, was }: {
+  admin: VerifiedAdmin;
+  userId: string;
+  requestId: string;
+  forceDelete: boolean;
+  was: 'blocked' | 'failed';
+}): Promise<Response> {
+  try {
+    const jobId = await enqueueAccountErasure({ requestId, userId, caller: actorFromVerifiedUser(admin) });
+    await dataSubjectRequestRepository.markQueued(requestId, jobId);
+    await clearSitesAtLodging(requestId, userId, { forceDelete });
+    loggers.auth.info(`Admin ${admin.id} re-queued ${was} erasure ${requestId} for ${userId} (force=${forceDelete})`);
+    return Response.json(
+      { message: was === 'blocked' ? 'Blocked erasure re-queued with force-delete' : 'Failed erasure re-queued', requestId, jobId },
+      { status: 202 }
+    );
+  } catch (error) {
+    await dataSubjectRequestRepository.markFailed(
+      requestId,
+      `re-enqueue failed: ${error instanceof Error ? error.message : String(error)}`
+    );
+    loggers.auth.error(`Admin re-enqueue of ${was} erasure failed:`, error as Error);
+    return Response.json({ error: `Failed to re-queue ${was} erasure` }, { status: 500 });
+  }
+}
+
 export const POST = withAdminAuth(async (admin, request) => {
   let parsed;
   try {
@@ -61,34 +90,17 @@ export const POST = withAdminAuth(async (admin, request) => {
 
   const existing = await dataSubjectRequestRepository.findActiveErasureForUser(userId);
   if (existing) {
-    // A request that the worker BLOCKED on multi-member drives is exactly what
-    // this escalation route exists to resolve — grant force-delete and
-    // re-queue the SAME row rather than refusing. Other active states are
-    // genuinely in flight, so report them unchanged.
+    // Two kinds of request are queued again here, the SAME row, rather than refused. One the worker BLOCKED on
+    // multi-member drives is exactly what this escalation route exists to resolve: grant force-delete. One whose
+    // retries have run out is started by nothing else. The others are genuinely in flight, so report them unchanged.
     if (existing.status === 'blocked') {
       await dataSubjectRequestRepository.setForceDelete(existing.id);
-      try {
-        const jobId = await enqueueAccountErasure({
-          requestId: existing.id,
-          userId,
-          caller: actorFromVerifiedUser(admin),
-        });
-        await dataSubjectRequestRepository.markQueued(existing.id, jobId);
-        await clearSitesAtLodging(existing.id, userId, { forceDelete: true });
-        loggers.auth.info(
-          `Admin ${admin.id} re-queued blocked erasure ${existing.id} for ${userId} with force-delete`
-        );
-        return Response.json(
-          { message: 'Blocked erasure re-queued with force-delete', requestId: existing.id, jobId },
-          { status: 202 }
-        );
-      } catch (error) {
-        await dataSubjectRequestRepository.markFailed(
-          existing.id,
-          `re-enqueue failed: ${error instanceof Error ? error.message : String(error)}`
-        );
-        loggers.auth.error('Admin re-enqueue of blocked erasure failed:', error as Error);
-        return Response.json({ error: 'Failed to re-queue blocked erasure' }, { status: 500 });
+      return queueAgain({ admin, userId, requestId: existing.id, forceDelete: true, was: 'blocked' });
+    }
+    if (existing.status === 'failed') {
+      const force = forceDelete || existing.forceDelete;
+      if (await dataSubjectRequestRepository.reopenGivenUpErasure(existing.id, { forceDelete: force })) {
+        return queueAgain({ admin, userId, requestId: existing.id, forceDelete: force, was: 'failed' });
       }
     }
 
