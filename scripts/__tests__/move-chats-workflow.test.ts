@@ -88,6 +88,15 @@ describe('move-chats.sh', () => {
     }
   });
 
+  it('should run on staging when that is chosen, also while its web sleeps, and on no other app', () => {
+    web({ state: 'stopped', image_ref: { tag: `sha-${RELEASE}` } });
+    fake('curl', `echo "$*" >> "${dir}/asked-fly"; prev=""; for arg in "$@"; do [ "$prev" = "-o" ] && out="$arg"; prev="$arg"; done; case "$prev" in */machines) cat "${dir}/machines.json" ;; *) cp "${dir}/machine.json" "$out"; printf 200 ;; esac`);
+    expect(start({ ACTION: 'dry-run', MOVE_APP: 'pagespace-web-staging' })).toMatchObject({ status: 0, output: expect.stringContaining('App: pagespace-web-staging\n') });
+    for (const file of ['calls', 'asked-fly']) expect(readFileSync(join(dir, file), 'utf8')).not.toMatch(/pagespace-web(?!-staging)/);
+    rmSync(join(dir, 'calls'));
+    for (const MOVE_APP of ['pagespace-web', 'pagespace-db']) expect(start({ ACTION: 'dry-run', MOVE_APP })).toMatchObject({ status: 2, command: undefined });
+  });
+
   const move = { ACTION: 'move', CONFIRM: 'move' };
 
   it('should print the run and how it ended, and nothing else of the machine\'s log', () => {
@@ -173,11 +182,15 @@ describe('remove-move-machine.sh, after a cancelled run', () => {
 describe('move-chats.yml', () => {
   const workflow = parse(readFileSync(resolve(__dirname, '../../.github/workflows/move-chats.yml'), 'utf8'));
 
-  it('should start by hand only, read only unless chosen otherwise, from master, behind the production gate', () => {
+  it('should start by hand only, read only unless chosen otherwise, from master, behind the gate of its target', () => {
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
     expect(workflow.on.workflow_dispatch.inputs.action).toMatchObject({ options: ['dry-run', 'move', 'verify', 'revert'], default: 'dry-run' });
+    expect(workflow.on.workflow_dispatch.inputs.target).toMatchObject({ options: ['production', 'staging'], default: 'production' });
     const job = workflow.jobs['move-chats'];
-    expect(job).toMatchObject({ environment: 'fly-production', if: "github.ref == 'refs/heads/master'" });
+    expect(job).toMatchObject({
+      environment: "${{ inputs.target == 'staging' && 'fly-staging' || 'fly-production' }}",
+      env: { MOVE_APP: "${{ inputs.target == 'staging' && 'pagespace-web-staging' || 'pagespace-web' }}" }, if: "github.ref == 'refs/heads/master'",
+    });
     // What is typed reaches the shell as a variable, never as part of the script.
     for (const step of job.steps) expect(step.run ?? '').not.toContain('${{');
   });

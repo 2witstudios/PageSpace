@@ -21,7 +21,7 @@ that is not set there, fill it in afterwards.
 migrations, then recreate the processor, web, realtime and cron.
 
 - **If a migration fails, no service is recreated.** What was running keeps
-  running. Migrations before the failed one stay applied. Fix the cause and run
+  running, and what was stopped stays stopped: the message names the services that do not run. Migrations before the failed one stay applied. Fix the cause and run
   the same command again. The control plane records an `upgrade_failed` event
   naming the step and error code (`GET /api/tenants/<slug>`). It leaves out the rest,
   which can hold personal data; run the `migrate` service by hand to see it.
@@ -66,13 +66,18 @@ page first. Until that release, nothing here applies.
 **Before you upgrade to it**
 
 - Take a backup, and choose a quiet hour.
-- Update the Compose file to that release. With an older one, `migrate` stops with `Moving chats stopped:` and changes nothing.
+- Update the Compose file to that release. With an older one, the upgrade of a tenant stops before it stops the app. On
+  self-host `migrate` stops with `Moving chats stopped:` and changes nothing.
 - Nobody may chat meanwhile. `tenant-stack.sh upgrade` and the control plane stop the app by themselves. Self-host:
 
   ```bash
-  docker compose stop web realtime processor cron
-  docker compose up -d --build
+  docker compose build
+  docker compose stop web realtime processor cron admin
+  docker compose run --rm migrate && docker compose up -d
   ```
+
+  Not `docker compose up -d --build`: it can replace the old containers before `migrate` has succeeded, and then there is
+  nothing to go back to. Don't remove images or containers (`prune`, `down`) before the new version runs.
 
 - A reply that was running when the app stopped holds the move for two minutes. One that had run for an hour or more can hold
   it for up to two hours after it began.
@@ -95,8 +100,12 @@ docker compose run --rm migrate          # tenant: with its usual -p, -f and --e
 **To go back to the version from before** while it is stopped, start its containers, which are still there:
 
 ```bash
-docker start $(docker compose ps -aq cron web realtime processor)   # tenant: with its usual -p, -f and --env-file
+docker start $(docker compose ps -aq cron web realtime processor admin)   # tenant: without admin, with its usual -p, -f and --env-file
 ```
+
+Only if that version already has "Deleted chats stay out of lists" (December 2026) in its `CHANGELOG.md` or `changelog.d/`.
+**Once chats were moved, never start an older one:** it would show deleted chats again. Going back to such a version needs
+the backup.
 
 Chats that were moved already open there on the Imago page. Once the new version runs, going back needs the backup.
 

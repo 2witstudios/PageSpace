@@ -75,8 +75,9 @@ describe('tenant-stack.sh', () => {
     /**
      * Runs `upgrade` against a stand-in docker that logs each compose action. `stub` is the shell it
      * runs after logging; $action is the action and $runs how many times it has been asked for.
+     * What runs is asked only after a failure, and is not among the actions.
      */
-    function upgrade(stub: string): { code: number; actions: string[]; stderr: string } {
+    function upgrade(stub: string, running = 'web realtime processor cron'): { code: number; actions: string[]; stderr: string } {
       const dir = mkdtempSync(join(tmpdir(), 'tenant-stack-'));
       const log = join(dir, 'log');
       try {
@@ -90,6 +91,8 @@ printf '%s\\n' "$IMAGE_TAG|$action" >> '${log}'
 runs="$(grep -cxF -- "$IMAGE_TAG|$action" '${log}')"
 ${stub}
 [[ "$action" == 'exec -T postgres'* ]] && echo f
+[[ "$action" == 'config migrate' ]] && echo 'command: MOVE_CHATS_DURING_MIGRATE=1 bun run db:migrate'
+[[ "$action" == 'ps --services'* ]] && printf '%s\\n' ${running}
 exit 0
 `,
           { mode: 0o755 },
@@ -110,7 +113,7 @@ exit 0
         }
         const lines = readFileSync(log, 'utf-8').split('\n').filter(Boolean);
         expect(lines.every((l) => l.startsWith('v2|'))).toBe(true);
-        return { code, stderr, actions: lines.map((l) => l.slice('v2|'.length)) };
+        return { code, stderr, actions: lines.map((l) => l.slice('v2|'.length)).filter((l) => !l.startsWith('ps ')) };
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -126,7 +129,23 @@ exit 0
       const { code, actions, stderr } = upgrade(`[[ "$action" == '${MIGRATE}' ]] && exit 3`);
       expect(code).toBe(1);
       expect(actions).toEqual([...READY, MIGRATE]);
-      expect(stderr).toContain('No service was recreated');
+      expect(stderr).toContain('No service was recreated, so what was running still is');
+      expect(stderr).not.toContain('NOT RUNNING');
+    });
+
+    it('given a service that cannot be recreated, should say which are down and not offer the old version', () => {
+      const { code, actions, stderr } = upgrade(`[[ "$action" == 'up -d --no-deps web' ]] && exit 1`, 'processor cron');
+      expect({ code, actions }).toEqual({ code: 1, actions: [...READY, MIGRATE, ...RECREATE.slice(0, 2)] });
+      expect(stderr).toContain('Recreating web of ps-acme failed');
+      expect(stderr).toContain('NOT RUNNING now: web realtime.');
+      expect(stderr).not.toContain('docker start');
+    });
+
+    it('given a failure and no answer about what runs, should not claim that anything does', () => {
+      const { code, stderr } = upgrade(`[[ "$action" == '${MIGRATE}' || "$action" == 'ps '* ]] && exit 1`);
+      expect(code).toBe(1);
+      expect(stderr).toContain('could not be read');
+      expect(stderr).not.toContain('still is');
     });
 
     it('given a tenant migration 0411 stops on, should create the Home drives, migrate again and finish', () => {
@@ -157,17 +176,33 @@ exit 0
     describe('given a release that moves chats', () => {
       const YES = `[[ "$action" == *chats-to-move.ts* ]] && { echo CHATS_TO_MOVE=yes; exit 0; }`;
       const STOP = 'stop cron web realtime processor';
+      const COMPOSE_FILE_MOVES = 'config migrate';
 
       it('should stop the app before migrating, and start the new one after', () => {
-        expect(upgrade(YES)).toMatchObject({ code: 0, actions: [...READY, STOP, MIGRATE, ...RECREATE] });
+        expect(upgrade(YES)).toMatchObject({ code: 0, actions: [...READY, COMPOSE_FILE_MOVES, STOP, MIGRATE, ...RECREATE] });
+      });
+
+      it('and a Compose file from before it, should leave the app running', () => {
+        const { code, actions, stderr } = upgrade(`${YES}; [[ "$action" == 'config migrate' ]] && { echo 'command: bun run db:migrate'; exit 0; }`);
+        expect({ code, actions }).toEqual({ code: 1, actions: [...READY, COMPOSE_FILE_MOVES] });
+        expect(stderr).toContain('Update that file first');
+        expect(stderr).toContain('what was running still is');
+      });
+
+      it('and a second run with no chat left and the app still stopped, should not say that it runs', () => {
+        const { code, actions, stderr } = upgrade(`[[ "$action" == *chats-to-move.ts* ]] && { echo CHATS_TO_MOVE=no; exit 0; }; [[ "$action" == '${MIGRATE}' ]] && exit 1`, '');
+        expect({ code, actions }).toEqual({ code: 1, actions: [...READY, MIGRATE] });
+        expect(stderr).toContain('NOT RUNNING now: cron web realtime processor.');
+        expect(stderr).not.toContain('still is');
       });
 
       it('and a move that fails, should say that the app is stopped and both ways on', () => {
-        const { code, actions, stderr } = upgrade(`${YES}; [[ "$action" == '${MIGRATE}' ]] && exit 1`);
-        expect({ code, actions }).toEqual({ code: 1, actions: [...READY, STOP, MIGRATE] });
-        expect(stderr).toContain('its app is STOPPED');
+        const { code, actions, stderr } = upgrade(`${YES}; [[ "$action" == '${MIGRATE}' ]] && exit 1`, '');
+        expect({ code, actions }).toEqual({ code: 1, actions: [...READY, COMPOSE_FILE_MOVES, STOP, MIGRATE] });
+        expect(stderr).toContain('NOT RUNNING now: cron web realtime processor.');
         expect(stderr).toContain('run the same command again');
         expect(stderr).toContain('--env-file /x/.env ps -aq cron web realtime processor)');
+        expect(stderr).toContain('do NOT start a version from before the release "Deleted chats stay out of lists"');
         expect(stderr).not.toContain('what was running still is');
       });
 

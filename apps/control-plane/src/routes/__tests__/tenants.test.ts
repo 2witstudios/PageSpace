@@ -586,7 +586,7 @@ describe('tenant routes', () => {
     it('given a failed migration, should return 500 with the step and none of the command output', async () => {
       const mocks = makeMocks()
       mocks.lifecycle.upgrade.mockRejectedValue(
-        new UpgradeError('migrate', new Error('relation "secret_table" already exists'), 'untouched')
+        new UpgradeError('migrate', new Error('relation "secret_table" already exists'), [])
       )
 
       const { app } = buildApp(mocks)
