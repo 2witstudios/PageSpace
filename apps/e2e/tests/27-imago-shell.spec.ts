@@ -606,6 +606,8 @@ test.describe('signed in', () => {
       await opener.click();
       await drawer.getByRole('navigation').getByRole('link', { name: section }).click();
       await expect(drawer).toHaveCount(0);
+      // Until it has slid away, Back only closes it: no one is that quick, but a test is.
+      await expect(page.locator('[data-slot="phone-drawer"]')).toHaveCount(0);
     };
     const shot = async (name: string) => {
       // Past the sidebar's and the panes' slides.
