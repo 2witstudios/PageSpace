@@ -85,6 +85,7 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOllama } from 'ollama-ai-provider-v2';
 import { createAnthropic } from '@ai-sdk/anthropic';
+import { generateText } from 'ai';
 import { validateLocalProviderURL } from '@pagespace/lib/security/url-validator';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 
@@ -552,6 +553,32 @@ describe('provider-factory', () => {
         expect(createAnthropic).toHaveBeenCalledWith({ apiKey: 'sk-ant-test' });
         expect(mockAnthropicModel).toHaveBeenCalledWith('claude-opus-5-5');
         expect(createOpenRouter).not.toHaveBeenCalled();
+      });
+
+      it('asks the API to drop invalidated thinking, only on models that check it', async () => {
+        process.env.ANTHROPIC_DEFAULT_API_KEY = 'sk-ant-test';
+        const { createAnthropic: realCreateAnthropic } = await vi.importActual<typeof import('@ai-sdk/anthropic')>('@ai-sdk/anthropic');
+        const sent: { headers: Headers; body: Record<string, unknown> }[] = [];
+        const real = realCreateAnthropic({
+          apiKey: 'sk-ant-test',
+          fetch: (async (_url: unknown, init?: RequestInit) => {
+            sent.push({ headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
+            return new Response('{}', { status: 400 });
+          }) as typeof fetch,
+        });
+
+        for (const selectedModel of ['claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8']) {
+          mockAnthropicModel.mockImplementationOnce((id: string) => real(id) as never);
+          const result = await createAIProvider('user-123', { selectedProvider: 'anthropic_direct', selectedModel }, { driveId: null });
+          if (isProviderError(result)) throw new Error(result.error);
+          await generateText({ model: result.model, prompt: 'hi', maxRetries: 0 }).catch(() => undefined);
+        }
+
+        expect(sent.map(({ headers, body }) => [body.model, body.thinking, headers.get('anthropic-beta')?.includes('thinking-binding-controls-2026-08-01') ?? false])).toEqual([
+          ['claude-opus-5-5', { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, true],
+          ['claude-opus-5', undefined, false],
+          ['claude-opus-4-8', undefined, false],
+        ]);
       });
 
       it('passes ANTHROPIC_BASE_URL through as baseURL when set', async () => {

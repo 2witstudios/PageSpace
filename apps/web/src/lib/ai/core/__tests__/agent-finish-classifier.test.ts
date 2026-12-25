@@ -298,6 +298,42 @@ describe('classifyAttempt — context overflow (CHAT-7)', () => {
   });
 });
 
+describe('classifyAttempt — a request the provider calls invalid (#3399)', () => {
+  const refused = (statusCode: number) =>
+    new APICallError({ message: 'refused', url: 'x', requestBodyValues: {}, statusCode, isRetryable: false });
+  const betweenSteps = {
+    finishReason: 'error' as const,
+    emittedContent: true,
+    inFlightStepEmittedContent: false,
+    stepCount: 1,
+    responseMessages: [{ role: 'assistant' as const, content: 'step one' }],
+  };
+
+  it('is not sent again unchanged', () => {
+    assert({
+      given: 'a 400 on the first step, and a 400 between steps',
+      should: 'end the turn with a provider error both times',
+      actual: [
+        classifyAttempt(base({ finishReason: 'error', caughtError: refused(400) })),
+        classifyAttempt(base({ ...betweenSteps, caughtError: refused(400) })),
+      ],
+      expected: [
+        { kind: 'terminal', reason: 'provider-error' },
+        { kind: 'terminal', reason: 'provider-error' },
+      ],
+    });
+  });
+
+  it('does not cover failures that can pass on another try', () => {
+    assert({
+      given: 'a 503 between steps',
+      should: 'still continue from the finished steps',
+      actual: classifyAttempt(base({ ...betweenSteps, caughtError: refused(503) })),
+      expected: { kind: 'continue', reason: 'provider-error' },
+    });
+  });
+});
+
 describe('classifyAttempt — mid-loop continuation at clean step boundaries', () => {
   const completedStep: ModelMessage[] = [
     assistantToolCall('read_page', 'c1'),

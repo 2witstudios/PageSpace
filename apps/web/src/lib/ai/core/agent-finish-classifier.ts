@@ -1,4 +1,4 @@
-import type { FinishReason, ModelMessage, UIMessageChunk } from 'ai';
+import { APICallError, type FinishReason, type ModelMessage, type UIMessageChunk } from 'ai';
 import { isContextOverflowError } from './context-overflow-error';
 import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
 
@@ -139,6 +139,9 @@ function canContinueFromCompletedSteps(args: ClassifyAttemptArgs): boolean {
   );
 }
 
+/** The provider refused the request itself as invalid: sent again unchanged, it is refused again. */
+const isInvalidRequest = (error: unknown): boolean => APICallError.isInstance(error) && error.statusCode === 400;
+
 /**
  * Classify a single agent attempt. See the table in the plan/README for the full
  * decision matrix. Key invariant from the AI SDK: a multi-step loop can only end
@@ -164,6 +167,9 @@ export function classifyAttempt(args: ClassifyAttemptArgs): AttemptOutcome {
   // failing step itself emitted nothing, continue from the completed steps. Otherwise
   // partial output is already on the wire — give up without duplicating it.
   if (args.caughtError !== undefined || args.finishReason === 'error') {
+    if (isInvalidRequest(args.caughtError)) {
+      return { kind: 'terminal', reason: 'provider-error' };
+    }
     if (!args.emittedContent) {
       return { kind: 'retry', reason: 'provider-error' };
     }

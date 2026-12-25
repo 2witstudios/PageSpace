@@ -37,6 +37,7 @@ import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { withCacheBreakpoints } from '@/lib/ai/core/prompt-assembly';
 import { closingNote, forceReplyStep, stepBudgetNote, withTrailingNote, type ReplyStep } from '@/lib/ai/core/final-reply';
 import type { StoppedEarlyReason } from '@/lib/ai/shared/turn-error';
+import { createThinkingGuard, type ThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { trimModelMessagesToBudget } from '@/lib/ai/core/context-overflow-trim';
 import { withoutEmptyAssistantMessages } from '@/lib/ai/core/empty-assistant-messages';
 
@@ -297,7 +298,9 @@ export function cacheBoundaryFor(
  *   4. withTrailingNote — near the step cap, how many steps are left; on the closing
  *      call of a turn cut short, why it stopped (#3317). After the breakpoints, so a
  *      note that changes every step is never part of the cached prefix
- *   5. forceReplyStep (when given the finish tool's name) — force a text-only
+ *   5. thinkingGuard — leave out signed thinking that any of the above invalidated by
+ *      changing what came before it; last, because it compares what is actually sent
+ *   6. forceReplyStep (when given the finish tool's name) — force a text-only
  *      step after a silent finish call
  *
  * Capping and cutting run FIRST so the breakpoint lands on the bytes actually sent.
@@ -326,6 +329,8 @@ export function agentLoopPrepareStep(
     maxSteps?: number;
     /** Set by the retry shell on the closing call of a turn cut short (AgentCallOptions). */
     stoppedEarly?: StoppedEarlyReason;
+    /** The turn's guard, set by the retry shell on every call (AgentCallOptions). */
+    thinkingGuard?: ThinkingGuard;
   } = {},
 ): (options: {
   messages: ModelMessage[];
@@ -335,7 +340,7 @@ export function agentLoopPrepareStep(
   messages: ModelMessage[];
   toolChoice?: 'none';
 } {
-  const { finishToolName, toolChoice, contextBudgetTokens, maxSteps, stoppedEarly } = replyOptions;
+  const { finishToolName, toolChoice, contextBudgetTokens, maxSteps, stoppedEarly, thinkingGuard = createThinkingGuard() } = replyOptions;
   const cut = (messages: ModelMessage[]) =>
     contextBudgetTokens === undefined ? messages : trimModelMessagesToBudget(messages, contextBudgetTokens);
   const boundary = cacheBoundaryFor(stableBoundaryIndex, { contextBudgetTokens });
@@ -348,8 +353,11 @@ export function agentLoopPrepareStep(
     return note === undefined ? messages : withTrailingNote(messages, note, typeof model === 'string' ? model : model?.modelId);
   };
   return ({ messages, steps, model }) => ({
-    messages: withNote(withCacheBreakpoints(cut(capStepToolPayloads(messages)), boundary), steps?.length ?? 0, model),
-    // 5. forceReplyStep — after a finish call with no text, the next step may only
+    messages: thinkingGuard(
+      withNote(withCacheBreakpoints(cut(capStepToolPayloads(messages)), boundary), steps?.length ?? 0, model),
+      model,
+    ),
+    // 6. forceReplyStep — after a finish call with no text, the next step may only
     //    answer in text, so the turn never ends without a reply (see final-reply.ts)
     ...(finishToolName && steps ? forceReplyStep(steps, finishToolName) : {}),
     ...(toolChoice ? { toolChoice } : {}),

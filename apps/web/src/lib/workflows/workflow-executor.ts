@@ -47,6 +47,7 @@ import { frameWebhookPayloadPrompt } from '@/lib/webhooks/webhook-payload-framin
 import { DETERMINISTIC_TOOL_ALLOWLIST, getDeterministicTools } from '@/lib/ai/core/deterministic-tools';
 import type { z } from 'zod';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
+import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { readWorkflowOwnership } from '@pagespace/lib/organizations/automation-ownership';
@@ -1039,6 +1040,7 @@ async function runExecution(
     });
 
     // 8. Call generateText
+    const thinkingGuard = createThinkingGuard();
     const result = Object.keys(availableTools).length > 0
       ? await generateText({
           model: providerResult.model,
@@ -1056,8 +1058,8 @@ async function runExecution(
           // Per-step cap: history is prepared once, but this loop runs many model
           // calls, so one run's oversized tool payloads would otherwise accumulate
           // for its whole duration (#2461 — see cap-step-tool-payloads.ts).
-          prepareStep: ({ messages: stepMessages, steps }) => ({
-            messages: capStepToolPayloads(stepMessages),
+          prepareStep: ({ messages: stepMessages, steps, model: stepModel }) => ({
+            messages: thinkingGuard(capStepToolPayloads(stepMessages), stepModel),
             // After a silent finish call, force one text-only reply step (see final-reply.ts).
             ...forceReplyStep(steps, FINISH_TOOL_NAME),
           }),
