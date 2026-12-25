@@ -21,6 +21,9 @@ import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { driveTools } from '@/lib/ai/tools/drive-tools';
 import { roleManagementTools } from '@/lib/ai/tools/role-management-tools';
 import { ROLE_CHANGE_AS_DRIVE_MESSAGE } from '@/services/api/rollback/preview-eligibility';
+import { defaultRollbackDeps } from '@/services/api/rollback/deps';
+import { rollbackDriveChange } from '@/services/api/rollback/rollback-executors';
+import type { ActivityLogForRollback } from '@/services/api/rollback/types';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { NextRequest } from 'next/server';
 import { POST as createDrive } from '@/app/api/drives/route';
@@ -125,6 +128,27 @@ describe.each(routes)('%s', (_name, undo) => {
     // Logged a moment after the drive was made
     await db.update(drives).set({ createdAt: new Date(Date.now() - 20_000) }).where(eq(drives.id, driveId));
     expect((await undo(await entry({ resourceTitle }), false)).status).toBe(200);
+    expect(await inTrash()).toEqual({ drive: true, page: true });
+  });
+});
+
+describe('the write itself, without a preview before it', () => {
+  const write = async (row: Partial<typeof activityLogs.$inferInsert>) => {
+    await db.update(drives).set({ createdAt: new Date(Date.now() - 3_600_000) }).where(eq(drives.id, driveId));
+    const [activity] = await db.select().from(activityLogs).where(eq(activityLogs.id, await entry(row)));
+    const deps = defaultRollbackDeps();
+    return db.transaction((tx) => rollbackDriveChange({ ...deps, db: tx as unknown as typeof db }, activity as unknown as ActivityLogForRollback, {
+      userId: ownerId, changeGroupId: createId(), changeGroupType: 'user', source: 'restore', metadata: {},
+    }));
+  };
+
+  it.each(['A drive — role "Readers"', null])('should leave the drive alone for a role change (title: %s)', async (resourceTitle) => {
+    await expect(write({ resourceTitle })).rejects.toThrow(ROLE_CHANGE_AS_DRIVE_MESSAGE);
+    expect(await inTrash()).toEqual({ drive: false, page: false });
+  });
+
+  it('should still move a drive to the trash that the AI created', async () => {
+    await write({ timestamp: new Date(Date.now() - 3_590_000) });
     expect(await inTrash()).toEqual({ drive: true, page: true });
   });
 });
