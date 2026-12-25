@@ -8,16 +8,21 @@ import {
   REPLAY_SAMPLE_RATES,
   withReplayGate,
 } from "@/lib/observability/client-replay";
+import { lateReplay } from "@/lib/observability/late-replay";
 
 // Error reports need no consent. Session replay does, so it is not among the integrations here:
 // the gate adds it once the person allows analytics.
 const replay = createReplayGate({
   allowed: mayRecordReplay,
-  create: () => {
-    const integration = Sentry.replayIntegration(REPLAY_PRIVACY);
-    Sentry.addIntegration(integration);
-    return integration;
-  },
+  // Its code is large, so it is fetched only when the gate asks.
+  create: () => lateReplay(async () => {
+    const { replayIntegration } = await import('@/lib/observability/replay-integration');
+    return () => {
+      const integration = replayIntegration(REPLAY_PRIVACY);
+      Sentry.addIntegration(integration);
+      return integration;
+    };
+  }),
 });
 
 Sentry.init({

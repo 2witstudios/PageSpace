@@ -2,12 +2,12 @@
 
 import { memo, useMemo, useState, useRef, useEffect, useCallback, AnchorHTMLAttributes, HTMLAttributes, TableHTMLAttributes, ReactNode, MouseEvent } from 'react';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
-import 'katex/dist/katex.min.css';
 import { Streamdown, defaultRehypePlugins, defaultRemarkPlugins, type StreamdownProps } from 'streamdown';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { isInternalUrl, openExternalUrl } from '@/lib/navigation/app-navigation';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useMaths } from '@/lib/markdown/useMaths';
 import { preprocessCommandTokens } from '@/lib/commands/command-chip-model';
 import { CommandChip } from './CommandChip';
 
@@ -28,7 +28,7 @@ function rehypePluginsWithFormulas(): RehypePlugins {
   const { katex, harden, ...beforeFormulas } = defaultRehypePlugins;
   const [draw, options] = Array.isArray(katex) ? katex : [katex];
   if (typeof draw !== 'function') return Object.values(defaultRehypePlugins);
-  // Not `draw` itself: on seeing that, Streamdown loads the stylesheet imported above a second time.
+  // Not `draw` itself: on seeing that, Streamdown loads the stylesheet `useMaths` brings a second time.
   const drawFormulas: typeof draw = function (...args) {
     return draw.apply(this, args);
   };
@@ -389,8 +389,12 @@ export const RichText = memo(
       return [...Object.values(defaultRemarkPlugins), renderHtmlAsTextRemarkPlugin];
     }, [renderHtmlAsText]);
 
+    const drawsMaths = useMaths(processedContent);
+
     return (
       <Streamdown
+        // Streamdown keeps the blocks it has drawn, so the maths needs a fresh start to appear.
+        key={drawsMaths ? 'maths' : 'text'}
         mode={isStreaming ? 'streaming' : 'static'}
         components={streamdownComponents}
         remarkPlugins={remarkPlugins}
