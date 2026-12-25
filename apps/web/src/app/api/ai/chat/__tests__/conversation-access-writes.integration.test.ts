@@ -41,7 +41,7 @@ let outsider: Person;
 let driveId: string;
 let agentId: string;
 
-const sent: { channelId: string; event: string }[] = [];
+const sent: { channelId: string; event: string; payload?: unknown }[] = [];
 
 beforeAll(async () => {
   await ensureTestDb();
@@ -127,11 +127,19 @@ const stateOf = async (t: Thread) => {
 };
 const unknownThread = (): Thread => ({ conversationId: createId(), messageId: createId() });
 
+/** What was sent about this thread. Sends run after the response, so an earlier test's may still arrive. */
+const about = (t: Thread) => sent.filter((e) => JSON.stringify(e).includes(t.conversationId));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+const sentAbout = async (t: Thread) => {
+  await settle();
+  return about(t);
+};
+
 /** Every room the thread's chat events went to, once the after-commit sends have settled. */
-const chatRooms = async () => {
-  await vi.waitFor(() => expect(sent.some((e) => e.event.startsWith('chat:'))).toBe(true));
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  return [...new Set(sent.filter((e) => e.event.startsWith('chat:')).map((e) => e.channelId))];
+const chatRooms = async (t: Thread) => {
+  await vi.waitFor(() => expect(about(t).some((e) => e.event.startsWith('chat:'))).toBe(true));
+  await settle();
+  return [...new Set(about(t).filter((e) => e.event.startsWith('chat:')).map((e) => e.channelId))];
 };
 
 describe.each(Object.entries(ACTIONS))('%s', (_name, act) => {
@@ -160,7 +168,7 @@ describe.each(Object.entries(ACTIONS))('%s', (_name, act) => {
     expect(refused[0]).toBe(404);
     expect(refused).toEqual(await answer(await act(unknownThread())));
     expect(await stateOf(t)).toEqual(before);
-    expect(sent).toEqual([]);
+    expect(await sentAbout(t)).toEqual([]);
   });
 
   it('refuses a shared conversation to someone who can only view the page', async () => {
@@ -198,17 +206,19 @@ describe.each(Object.entries(ACTIONS))('%s', (_name, act) => {
 describe.each(WRITES)('chat events after: %s', (_name, act) => {
   it('go to the owner’s own room when the conversation is not shared', async () => {
     as(session(owner));
-    await act(await thread(false));
+    const t = await thread(false);
+    await act(t);
 
-    expect(await chatRooms()).toEqual([userSessionsRoom(owner.id)]);
-    expect(sent.map((e) => e.channelId)).not.toContain(agentId);
+    expect(await chatRooms(t)).toEqual([userSessionsRoom(owner.id)]);
+    expect(about(t).map((e) => e.channelId)).not.toContain(agentId);
   });
 
   it('go to the page room when it is shared', async () => {
     as(session(owner));
-    await act(await thread(true));
+    const t = await thread(true);
+    await act(t);
 
-    expect(await chatRooms()).toEqual([agentId]);
+    expect(await chatRooms(t)).toEqual([agentId]);
   });
 });
 
@@ -231,13 +241,13 @@ describe('sharing', () => {
     as(session(owner));
     const t = await thread(false);
     await share(t, { isShared: true });
-    expect(await chatRooms()).toEqual([agentId]);
+    expect(await chatRooms(t)).toEqual([agentId]);
 
     sent.length = 0;
     await share(t, { isShared: false, title: 'Third title' });
-    await vi.waitFor(() => expect(sent.some((e) => e.event === 'chat:conversation_deleted')).toBe(true));
+    await vi.waitFor(() => expect(about(t).some((e) => e.event === 'chat:conversation_deleted')).toBe(true));
 
-    const roomsOf = (event: string) => sent.filter((e) => e.event === event).map((e) => e.channelId);
+    const roomsOf = (event: string) => about(t).filter((e) => e.event === event).map((e) => e.channelId);
     expect(roomsOf('chat:conversation_deleted')).toEqual([agentId]);
     expect(roomsOf('chat:conversation_renamed')).toEqual([userSessionsRoom(owner.id)]);
   });
