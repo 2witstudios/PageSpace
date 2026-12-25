@@ -35,6 +35,8 @@ interface PermissionsGridProps {
   /** For a page with settings of its own: the text of the control that removes them, which calls `onUnlist`. */
   unlistLabel?: (page: PageNode) => string | null;
   onUnlist?: (pageId: string) => void;
+  /** What "Clear" does with a page. Without it, nothing is ticked for the page any more. */
+  onClear?: (pageId: string) => void;
   /** Told the page tree once it loads, so a caller can name the pages it changed. */
   onTreeLoaded?: (pages: readonly PageNode[]) => void;
 }
@@ -49,7 +51,7 @@ export interface PermissionsGridRef {
 }
 
 export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridProps>(function PermissionsGrid(
-  { driveId, userId, permissions, onChange, readOnlyDriveRoot = false, unlistedNote, unlistLabel, onUnlist, onTreeLoaded },
+  { driveId, userId, permissions, onChange, readOnlyDriveRoot = false, unlistedNote, unlistLabel, onUnlist, onClear, onTreeLoaded },
   ref
 ) {
   const [pages, setPages] = useState<PageNode[]>([]);
@@ -218,7 +220,8 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
     const clearAll = (nodes: PageNode[]) => {
       nodes.forEach(node => {
         if (node.type === 'DRIVE' && readOnlyDriveRoot) return;
-        onChange(node.id, { canView: false, canEdit: false, canShare: false });
+        if (onClear) onClear(node.id);
+        else onChange(node.id, { ...NO_PERMISSIONS });
         if (node.children) clearAll(node.children);
       });
     };

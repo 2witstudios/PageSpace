@@ -100,6 +100,15 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
     setListed(prev => new Set([...prev].filter((id) => id !== pageId)));
   };
 
+  /** A page the role listed when it was opened, and still does, is closed. Any other is as if it was never ticked. */
+  const handleClear = (pageId: string) => {
+    if (opened?.permissions?.[pageId] !== undefined && listed.has(pageId)) {
+      handlePermissionChange(pageId, { canView: false, canEdit: false, canShare: false });
+    } else {
+      handleUnlist(pageId);
+    }
+  };
+
   const handleDriveWideChange = (perm: 'canView' | 'canEdit' | 'canShare', value: boolean) => {
     setDriveWidePerms(prev => {
       const base = prev ?? { canView: false, canEdit: false, canShare: false };
@@ -264,6 +273,7 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
           unlistedNote={unlistedNote}
           unlistLabel={unlistLabel}
           onUnlist={handleUnlist}
+          onClear={handleClear}
         />
       </div>
 

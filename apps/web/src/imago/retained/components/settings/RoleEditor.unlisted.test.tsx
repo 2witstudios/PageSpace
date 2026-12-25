@@ -42,10 +42,13 @@ it('should say of a page the role does not list that it is as for every member, 
   expect(unlistable('As every member')).toEqual(['Open']);
 });
 
-it('should leave a page the role does not list as it is when everything is cleared', async () => {
-  await show(null);
-  fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
-  expect(noted('As every member')).toEqual(['Unlisted']);
+it.each([['As every member', null], ['As in the whole drive', VIEW]])('should put a page the role never listed back to "%s" when everything is cleared, and close the pages it lists', async (note, driveWidePermissions) => {
+  await show(driveWidePermissions);
+  for (const name of ['View all', 'Clear']) fireEvent.click(screen.getByRole('button', { name }));
+  expect(noted(note)).toEqual(['Unlisted']);
+  expect(noted('Private')).toEqual(['Secluded']);
+  expect(unlistable(note)).toEqual(['Closed', 'Open']);
+  for (const { title } of pages) expect(screen.getByRole('checkbox', { name: `View ${title}` }).getAttribute('aria-checked')).toBe('false');
 });
 
 it('should say that it is as in the whole drive when the role has permissions for that, until it is unticked', async () => {
