@@ -38,7 +38,15 @@ describe('URL browsing scope', () => {
     expect(stage.driveId).toBeNull();
     expect(stage.object).toEqual({ kind: 'conversation', conversationId: 'conversation' });
     expect(sectionPath(stage, 'home')).toBe('/home/messages');
-    expect(scopeDriveOf(stageFor('/beta/messages?scope=drive%3Ahome'))).toBe('beta');
+    expect(scopeDriveOf(stageFor('/beta/messages?scope=drive%3Ahome'))).toBe('home');
+  });
+
+  test('closing something goes back to the choice, and a one-drive place to the drive it shows', () => {
+    const closed = (path: string) => sectionPath(stageFor(path), 'home');
+    expect(closed('/beta/files/plan?scope=drive%3Aalpha')).toBe('/alpha/files');
+    expect(closed('/beta/settings/general?scope=all')).toBe('/beta/settings?scope=all');
+    expect(closed('/beta/members/all?scope=drive%3Aalpha')).toBe('/beta/members?scope=drive%3Aalpha');
+    expect(closed('/account/billing?scope=drive%3Aalpha')).toBe('/account?scope=drive%3Aalpha');
   });
 
   test('canonical drive links and explicit drive rows open that drive, including Home', () => {

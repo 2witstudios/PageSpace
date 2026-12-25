@@ -5,7 +5,7 @@ type PaletteResources = {
   readonly paletteOpen: boolean;
   /** What the palette's field holds. */
   readonly paletteQuery: string;
-  /** "All workspaces": search every drive the viewer can reach, not the open one. */
+  /** Search every drive the viewer can reach, not the open one. */
   readonly paletteAllDrives: boolean;
   /** The highlighted result, by its place in the list Enter would open. */
   readonly paletteActive: number;
@@ -18,8 +18,8 @@ const withPalette = (state: UiState, palette: Partial<PaletteResources>): UiStat
 
 /**
  * The command palette's view state. Each opening starts from an empty field
- * with the first result highlighted; whether it searches every drive is the
- * viewer's to keep while the tab lives. The results themselves are the
+ * with the first result highlighted, searching what the viewer has chosen to
+ * browse: one drive, or all of them. The results themselves are the
  * server's and never live here.
  */
 export const palettePlugin = {
@@ -30,8 +30,8 @@ export const palettePlugin = {
     paletteActive: 0,
   }),
   transactions: {
-    openPalette: (state: UiState, _: void): UiState =>
-      state.resources.paletteOpen ? state : withPalette(state, { paletteOpen: true, paletteQuery: '', paletteActive: 0 }),
+    openPalette: (state: UiState, paletteAllDrives: boolean): UiState =>
+      state.resources.paletteOpen ? state : withPalette(state, { paletteOpen: true, paletteQuery: '', paletteAllDrives, paletteActive: 0 }),
     closePalette: (state: UiState, _: void): UiState =>
       state.resources.paletteOpen ? withPalette(state, { paletteOpen: false, paletteQuery: '', paletteActive: 0 }) : state,
     /** A new query is a new list: the highlight goes back to its top. */

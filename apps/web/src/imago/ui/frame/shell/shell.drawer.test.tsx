@@ -142,17 +142,17 @@ describe('the phone drawer’s own panes', () => {
     }
   });
 
-  test('on a driveless page the drawer stays in All drives, and picking Home narrows it', () => {
+  test('on a driveless page the drawer stays in All drives, and a drive opens in place', () => {
     render('/p/page-1');
     openDrawer();
-    const home = drawer()?.querySelector<HTMLElement>('a[href="/home-1/files"]');
-    const listed = home?.getAttribute('href');
-    press(home);
+    const tree = () => drawer()?.querySelector('[data-tree]')?.getAttribute('data-tree') ?? null;
+    const before = tree();
+    press([...(drawer()?.querySelectorAll('button[aria-expanded]') ?? [])].find((button): button is HTMLElement => button.textContent?.endsWith('Alpha') === true));
     assert({
-      given: 'the drawer opened on /p/page-1, then the tree’s row tapped',
-      should: 'offer Home as a drive row and close on the tap',
-      actual: [listed, getUiState().resources.phoneDrawerOpen],
-      expected: ['/home-1/files', false],
+      given: 'the drawer opened on /p/page-1, then Alpha’s row tapped',
+      should: 'show Alpha’s pages under it, go nowhere and stay open',
+      actual: [before, tree(), navigation.pushed, getUiState().resources.phoneDrawerOpen],
+      expected: [null, 'drive-1', [], true],
     });
   });
 

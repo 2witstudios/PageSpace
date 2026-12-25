@@ -48,7 +48,7 @@ export const drawerRows = (driveId: string | null, selected: DrawerSection | nul
   [...railItems(driveId), ...secondaryItems(driveId)].flatMap((entry): DrawerRow[] => {
     if (!isDrawerSection(entry.id)) return [];
     const count = counts[entry.id] ?? 0;
-    const href = stage === undefined ? entry.href : railHref(entry.href, stage, entry.id);
+    const href = stage === undefined ? entry.href : railHref(entry.href, stage);
     return [
       {
         id: entry.id,
@@ -69,7 +69,7 @@ export const drawerRows = (driveId: string | null, selected: DrawerSection | nul
  */
 export const drawerListStage = (stage: Stage, driveId: string | null): Stage => {
   if (drawerSectionFor(stage) !== null) return stage;
-  const landing = railHref(driveHomeHref(driveId), stage, 'chat');
+  const landing = railHref(driveHomeHref(driveId), stage);
   return landing === null ? { driveId, section: 'chat', list: 'list', object: null } : stageFor(landing);
 };
 
@@ -77,7 +77,7 @@ export const drawerListStage = (stage: Stage, driveId: string | null): Stage => 
 export type DrawerLink = { readonly id: string; readonly icon: IconName; readonly label: string; readonly href: string | null };
 
 export const drawerHousekeeping = (driveId: string | null, stage?: Stage): readonly DrawerLink[] =>
-  [settingsItem(driveId), ...moreItems(driveId)].map((item) => ({ ...item, href: stage === undefined ? item.href : railHref(item.href, stage, item.id) }));
+  [settingsItem(driveId), ...moreItems(driveId)].map((item) => ({ ...item, href: stage === undefined ? item.href : railHref(item.href, stage) }));
 
 /**
  * Everything the drawer counts, for the dot on Open sidebar: its sections' counts and the

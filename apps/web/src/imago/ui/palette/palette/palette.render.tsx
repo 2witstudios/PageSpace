@@ -181,13 +181,13 @@ export function renderPalette(props: PaletteRenderProps): ReactNode {
             autoComplete="off"
             spellCheck={false}
             value={query}
-            placeholder={`Search ${allDrives ? 'all workspaces' : driveName}…`}
+            placeholder={`Search ${allDrives ? 'all drives' : driveName}…`}
             className={paletteInputClass}
             onChange={(event) => typeQuery(event.currentTarget.value)}
           />
           <div role="radiogroup" aria-label="Search in" aria-keyshortcuts="Tab" className={paletteScopeClass}>
             {scopeOption(driveName, !allDrives)}
-            {scopeOption('All workspaces', allDrives)}
+            {scopeOption('All drives', allDrives)}
           </div>
         </div>
         <div id={listId} role="listbox" aria-label="Results" className={paletteListClass}>

@@ -1038,13 +1038,13 @@ describe('Shell', () => {
 
     assert({
       given: 'Ctrl-K, then Escape, on the drive chat, a page and a DM',
-      should: 'open the palette over the frame searching the rail’s drive (Home from the DM), close it, and leave the panes mounted',
+      should: 'open the palette over the frame searching what is chosen (all drives from the DM), close it, and leave the panes mounted',
       actual: [opened, ['rail', 'list', 'object', 'chat'].every((name, index) => slot(name) === before[index])],
       expected: [
         [
           [true, 'Search Alpha…', true],
           [true, 'Search Alpha…', true],
-          [true, 'Search Home…', true],
+          [true, 'Search all drives…', true],
         ],
         true,
       ],

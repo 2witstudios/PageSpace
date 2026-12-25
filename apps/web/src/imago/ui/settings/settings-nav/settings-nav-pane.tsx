@@ -64,13 +64,13 @@ type NavPaneProps = {
 };
 
 /** The "Drive settings" pane: the drive's settings in the SPEC's fixed order (IMC-1.11). Picking one opens it in the middle. */
-export function DriveSettingsNavPane({ driveId, variant = 'tree', leading, trailing }: NavPaneProps & { readonly driveId: string }) {
+export function DriveSettingsNavPane({ driveId, scope, variant = 'tree', leading, trailing }: NavPaneProps & { readonly driveId: string; readonly scope?: ReactNode }) {
   const pathname = usePathname() ?? '/';
   const drive = useDriveStore((state) => state.drives.find((entry) => entry.id === driveId));
   const access = drive === undefined ? undefined : { role: drive.role ?? (drive.isOwned ? 'OWNER' : 'MEMBER'), home: drive.kind === 'HOME' } as const;
   const items = driveSettingsNav(driveId, navContext(), access);
   return (
-    <ListPane section="settings" variant={variant} title="Drive settings" leading={leading} trailing={trailing}>
+    <ListPane section="settings" variant={variant} title="Drive settings" scope={scope} leading={leading} trailing={trailing}>
       <nav aria-label="Drive settings">{rows(items, activeNavHref(items, pathname))}</nav>
     </ListPane>
   );

@@ -12,6 +12,7 @@ import { switchScopeHref } from "@/imago/ui/frame/drives/drives";
 import { useHomeDriveId } from "@/imago/ui/frame/drives/home-drive-context";
 import { useRouteAddress } from "@/imago/ui/frame/drives/use-section-scope";
 import { stageFor } from "@/imago/ui/frame/stage/stage";
+import { dispatch, transactions } from "@/imago/ui/store/transactions";
 
 const RECENT_LIMIT = 5;
 
@@ -77,6 +78,8 @@ export function useDrivePicker(query: string) {
   const selectDrive = useCallback(
     (drive: Drive) => {
       setCurrentDrive(drive.id);
+      // Home's calendar keeps its path between Home and All drives, so the pick folds a floating Imago itself.
+      dispatch(transactions.foldImago, undefined);
       // Stay in the section you were in: a drive picked while looking at
       // files (or channels, tasks, calendar) opens on that drive's files.
       router.push(switchScopeHref(stageFor(address), drive.id, homeDriveId));
@@ -95,6 +98,7 @@ export function useDrivePicker(query: string) {
    */
   const selectAllDrives = useCallback(() => {
     setCurrentDrive(null);
+    dispatch(transactions.foldImago, undefined);
     router.push(switchScopeHref(stageFor(address), null, homeDriveId));
   }, [router, address, homeDriveId, setCurrentDrive]);
 

@@ -147,7 +147,7 @@ function DrawerPanel({ stage, driveId, drive, list, onFollow, onChatPick, open, 
     switcher: switcher.dialog,
     onSearch: () => {
       close();
-      dispatch(transactions.openPalette, undefined);
+      dispatch(transactions.openPalette, scopeDriveOf(stage) === null);
     },
     recent: renderRecent({
       items: held === null ? null : heldRecent(recent.items, held),
