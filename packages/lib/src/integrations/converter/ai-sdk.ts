@@ -38,6 +38,8 @@ export interface GrantWithConnectionAndProvider {
     status: string;
     /** POL-11: set while the org's integration allowlist suspends this connection. */
     suspendedByPolicy?: string | null;
+    /** The drive the connection belongs to; null or absent for a person's own connection. */
+    driveId?: string | null;
     providerId: string;
     provider: {
       id: string;

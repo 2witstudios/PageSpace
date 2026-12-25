@@ -23,6 +23,7 @@ import {
   listUserConnections,
   listDriveConnections,
 } from '@pagespace/lib/integrations/repositories/connection-repository';
+import { isAgentInDrive } from '@pagespace/lib/permissions/agent-permissions';
 import { listGrantsByAgent } from '@pagespace/lib/integrations/repositories/grant-repository';
 import { getConfig } from '@pagespace/lib/integrations/repositories/config-repository';
 import { type DriveRole, type GlobalAssistantConfigData } from '@pagespace/lib/integrations/types';
@@ -38,6 +39,7 @@ function createResolutionDeps(): ResolutionDependencies {
   return {
     listGrantsByAgent: (agentId) =>
       listGrantsByAgent(db, agentId) as Promise<GrantWithConnectionAndProvider[]>,
+    isAgentInDrive,
     listUserConnections: (userId) => listUserConnections(db, userId),
     listDriveConnections: (driveId) => listDriveConnections(db, driveId),
     getAssistantConfig: (userId) =>

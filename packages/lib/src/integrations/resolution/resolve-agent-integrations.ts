@@ -20,6 +20,8 @@ import { isUserIntegrationVisibleInDrive } from '../validation/visibility';
  */
 export interface ResolutionDependencies {
   listGrantsByAgent: (agentId: string) => Promise<GrantWithConnectionAndProvider[]>;
+  /** Whether the agent page is in the drive now (`isAgentInDrive`). */
+  isAgentInDrive: (agentId: string, driveId: string) => Promise<boolean>;
   listUserConnections: (userId: string) => Promise<ConnectionWithProviderForResolution[]>;
   listDriveConnections: (driveId: string) => Promise<ConnectionWithProviderForResolution[]>;
   getAssistantConfig: (userId: string) => Promise<GlobalAssistantConfigData | null>;
@@ -47,7 +49,9 @@ export interface ConnectionWithProviderForResolution {
 
 /**
  * Resolve integration tools for a page agent (AI_CHAT page).
- * Simply loads grants for the agent and filters by active connection.
+ * Loads the agent's grants and keeps those with an active connection. A drive's
+ * connection counts only while the agent is in that drive; a person's own
+ * connection has no drive and goes where the agent goes.
  */
 export async function resolveAgentIntegrations(
   deps: ResolutionDependencies,
@@ -55,13 +59,18 @@ export async function resolveAgentIntegrations(
 ): Promise<GrantWithConnectionAndProvider[]> {
   const grants = await deps.listGrantsByAgent(agentId);
 
-  return grants.filter((grant) => {
+  const usable = grants.filter((grant) => {
     if (!grant.connection) return false;
     if (grant.connection.status !== 'active') return false;
     if (grant.connection.suspendedByPolicy) return false;
     if (!grant.connection.provider?.config) return false;
     return true;
   });
+
+  const driveIds = [...new Set(usable.flatMap(({ connection }) => connection?.driveId ?? []))];
+  const inDrive = await Promise.all(driveIds.map((driveId) => deps.isAgentInDrive(agentId, driveId)));
+  const present = new Set(driveIds.filter((_, index) => inDrive[index]));
+  return usable.filter(({ connection }) => !connection?.driveId || present.has(connection.driveId));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

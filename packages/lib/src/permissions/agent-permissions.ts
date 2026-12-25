@@ -116,6 +116,12 @@ export async function hasAgentDriveMembership(agentPageId: string, driveId: stri
   return (await fetchAgentMembership(agentPageId, driveId)) !== null;
 }
 
+/** Whether an agent page is in a drive now: the page lives there, or the agent has a membership there that counts. */
+export async function isAgentInDrive(agentPageId: string, driveId: string): Promise<boolean> {
+  const [page] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, agentPageId)).limit(1);
+  return page !== undefined && (page.driveId === driveId || await hasAgentDriveMembership(agentPageId, driveId));
+}
+
 /**
  * The drives among `driveIds` the agent belongs to now: its home drive, and any other its membership still opens under
  * the drive's org policy (POL-9). The home drive counts without a membership row, as in listAgentDrives.

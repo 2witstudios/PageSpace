@@ -59,6 +59,7 @@ const makeConnection = (overrides?: Partial<ConnectionWithProviderForResolution>
 
 const createDeps = (overrides?: Partial<ResolutionDependencies>): ResolutionDependencies => ({
   listGrantsByAgent: vi.fn().mockResolvedValue([]),
+  isAgentInDrive: vi.fn().mockResolvedValue(true),
   listUserConnections: vi.fn().mockResolvedValue([]),
   listDriveConnections: vi.fn().mockResolvedValue([]),
   getAssistantConfig: vi.fn().mockResolvedValue(null),
@@ -89,6 +90,20 @@ describe('resolveAgentIntegrations', () => {
 
     const result = await resolveAgentIntegrations(deps, 'agent-1');
     expect(result).toHaveLength(0);
+  });
+
+  it('given connections of two drives and a person, should keep those of a drive the agent is in and the person\'s own', async () => {
+    const of = (id: string, driveId: string | null) =>
+      makeGrant({ id, connectionId: id, connection: { ...makeGrant().connection!, id, driveId } });
+    const isAgentInDrive = vi.fn(async (_agentId: string, driveId: string) => driveId === 'here');
+    const deps = createDeps({
+      listGrantsByAgent: vi.fn().mockResolvedValue([of('a', 'here'), of('b', 'elsewhere'), of('c', null), of('d', 'elsewhere')]),
+      isAgentInDrive,
+    });
+
+    const result = await resolveAgentIntegrations(deps, 'agent-1');
+    expect(result.map(({ connectionId }) => connectionId)).toEqual(['a', 'c']);
+    expect(isAgentInDrive.mock.calls).toEqual([['agent-1', 'here'], ['agent-1', 'elsewhere']]);
   });
 
   it('should filter out grants with no connection', async () => {
