@@ -196,6 +196,8 @@ export interface RevocationKickDeps {
    * what admits them there.
    */
   listRevocableConversationIds: (input: { pageIds: string[]; userId: string }) => Promise<string[]>;
+  /** Every conversation hanging off this page with its owner, to look them up once for many people. */
+  listPageConversations: (pageId: string) => Promise<{ id: string; ownerId: string }[]>;
   /**
    * Agent workspaces in this drive that `userId` does NOT own — the `session:`
    * rooms a drive-membership revocation must evict them from. Same ownership
@@ -226,6 +228,10 @@ const defaultDeps: RevocationKickDeps = {
       );
     return rows.map((row) => row.id);
   },
+  listPageConversations: (pageId) => db
+    .select({ id: conversations.id, ownerId: conversations.userId })
+    .from(conversations)
+    .where(and(eq(conversations.type, 'page'), eq(conversations.contextId, pageId))),
   listRevocableWorkspaceIds: async ({ driveId, userId }) => {
     const rows = await db
       .select({ id: agentWorkspaces.id })
@@ -300,6 +306,40 @@ export async function kickForPagePermissionRevocation(
   );
 
   await Promise.all([pageKicks, conversationKicks]);
+}
+
+/** People kicked from one page at once: one request each per room. */
+const PEOPLE_AT_ONCE = 20;
+
+/**
+ * kickForPagePermissionRevocation for many people on one page, with one database query in total. Never throws.
+ */
+export async function kickManyForPagePermissionRevocation(
+  { userIds, pageId, reason }: { userIds: readonly string[]; pageId: string; reason: PageRevocationReason },
+  deps: RevocationKickDeps = defaultDeps,
+): Promise<void> {
+  if (userIds.length === 0) return;
+  const context = { pageId, reason };
+  const pageConversations = await enumerateOrNone(
+    () => deps.listPageConversations(pageId),
+    'Revocation kick: conversation enumeration failed; kicking page rooms only',
+    context,
+  );
+  for (let i = 0; i < userIds.length; i += PEOPLE_AT_ONCE) {
+    await executeKicks(
+      userIds.slice(i, i + PEOPLE_AT_ONCE).flatMap((userId) => [
+        ...pageRevocationKickPayloads({ userId, pageId, reason }),
+        ...conversationRevocationKickPayloads({
+          userId,
+          conversationIds: pageConversations.filter(({ ownerId }) => ownerId !== userId).map(({ id }) => id),
+          pageId,
+          reason,
+        }),
+      ]),
+      deps,
+      context,
+    );
+  }
 }
 
 /**

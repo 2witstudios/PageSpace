@@ -17,6 +17,7 @@ import {
   driveScopedKickPayloads,
   driveRevocationKickPayloads,
   kickForPagePermissionRevocation,
+  kickManyForPagePermissionRevocation,
   kickForDriveMembershipRevocation,
   conversationRevocationKickPayloads,
   workspaceRevocationKickPayloads,
@@ -105,6 +106,7 @@ const makeDeps = (overrides: Partial<RevocationKickDeps> = {}): RevocationKickDe
   listRevocableConversationIds: vi.fn(async ({ pageIds }: { pageIds: string[] }) =>
     pageIds.length === 0 ? [] : [convA, convB],
   ),
+  listPageConversations: vi.fn().mockResolvedValue([{ id: convA, ownerId: userId }, { id: convB, ownerId: 'someone' }]),
   listRevocableWorkspaceIds: vi.fn().mockResolvedValue([workspaceA]),
   ...overrides,
 });
@@ -126,6 +128,37 @@ describe('kickForPagePermissionRevocation (shell)', () => {
     await expect(
       kickForPagePermissionRevocation({ userId, pageId: pageA, reason: 'permission_revoked' }, deps)
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('kickManyForPagePermissionRevocation (shell)', () => {
+  const others = Array.from({ length: 44 }, (_, i) => `person-${i}`);
+  const run = (deps: RevocationKickDeps, userIds = [userId, ...others]) =>
+    kickManyForPagePermissionRevocation({ userIds, pageId: pageA, reason: 'permission_revoked' }, deps);
+
+  it('should look the conversations up once, and kick everyone from the page rooms and the conversations others own', async () => {
+    const deps = makeDeps();
+    await run(deps);
+    expect(deps.listPageConversations).toHaveBeenCalledTimes(1);
+    expect(deps.listRevocableConversationIds).not.toHaveBeenCalled();
+    const roomsOf = (id: string) => vi.mocked(deps.kick).mock.calls.filter(([p]) => p.userId === id).map(([p]) => p.roomPattern);
+    expect(roomsOf(userId)).toEqual([pageA, `activity:page:${pageA}`, `conv:${convB}`]);
+    for (const id of others) expect(roomsOf(id)).toEqual([pageA, `activity:page:${pageA}`, `conv:${convA}`, `conv:${convB}`]);
+  });
+
+  it('should kick from the page rooms when the lookup fails, and go on when a kick fails', async () => {
+    const deps = makeDeps({
+      listPageConversations: vi.fn().mockRejectedValue(new Error('down')),
+      kick: vi.fn().mockRejectedValue(new Error('down')),
+    });
+    await expect(run(deps)).resolves.toBeUndefined();
+    expect(deps.kick).toHaveBeenCalledTimes(45 * 2);
+  });
+
+  it('should ask nothing for nobody', async () => {
+    const deps = makeDeps();
+    await run(deps, []);
+    expect(deps.listPageConversations).not.toHaveBeenCalled();
   });
 });
 
