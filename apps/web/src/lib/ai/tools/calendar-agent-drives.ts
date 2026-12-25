@@ -28,8 +28,9 @@ export const isOwnRunEvent = (context: ToolExecutionContext, event: { id: string
 
 /**
  * Whether the run's agent lives in the Home of the person it runs for, the run works in that Home alone, and nobody
- * else holds a grant on the agent's page (a page moved into a Home keeps its grants). A consulted agent runs under the
- * page of the agent that asked, so that page is the one judged. Read from the database on each call.
+ * else holds a grant on the agent's page (one moved into a Home earlier may still have some; a denial lets nobody in). A
+ * consulted agent runs under the page of the agent that asked, so that page is the one judged. Read from the database on
+ * each call.
  */
 async function runsInOwnHome(context: ToolExecutionContext, runDrives: readonly string[]): Promise<boolean> {
   const agentPageId = getAgentPageId(context);
@@ -42,6 +43,7 @@ async function runsInOwnHome(context: ToolExecutionContext, runDrives: readonly 
     .leftJoin(pagePermissions, and(
       eq(pagePermissions.pageId, pages.id),
       ne(pagePermissions.userId, context.userId),
+      eq(pagePermissions.canView, true),
       or(isNull(pagePermissions.expiresAt), gt(pagePermissions.expiresAt, new Date())),
     ))
     .where(and(eq(pages.id, agentPageId), eq(drives.id, driveId), eq(drives.kind, 'HOME')))

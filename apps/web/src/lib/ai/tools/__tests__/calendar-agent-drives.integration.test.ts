@@ -476,7 +476,7 @@ describe('a run limited to drives', () => {
       w.agent = (await factories.createPage(home, { type: 'AI_CHAT', title: 'Briefing' })).id;
       return home;
     };
-    const share = (userId: string, expiresAt: Date | null = null) => db.insert(pagePermissions).values({ pageId: w.agent, userId, canView: true, expiresAt });
+    const share = (userId: string, expiresAt: Date | null = null, canView = true) => db.insert(pagePermissions).values({ pageId: w.agent, userId, canView, expiresAt });
     /** What the run does with the person's event in no drive. */
     const reach = async (limits: Partial<ToolExecutionContext>) => {
       const eventId = await event(null, 'Dentist');
@@ -500,6 +500,7 @@ describe('a run limited to drives', () => {
       ['their Imago', imago],
       ['an agent whose only other grant has ended', () => share(w.guest, new Date(Date.now() - HOUR))],
       ['an agent with a grant of their own', () => share(w.person)],
+      ['an agent whose only other grant lets nobody in', () => share(w.guest, null, false)],
     ];
     it.each(OPEN)('should have the person\'s events for %s in their Home', async (_name, become) => {
       const home = await agentIn(w.person);
