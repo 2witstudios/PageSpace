@@ -1,0 +1,1 @@
+- **The app starts with less to download.** The date picker, the agent settings form, the schedule parser and the maths renderer now load when something on screen needs them. Until the maths renderer arrives, a formula shows as its source text.

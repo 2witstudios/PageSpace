@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { fetchJSON } from '@/lib/auth/auth-fetch';
-import { getHumanReadableCron } from '@/lib/workflows/cron-utils';
+import { getHumanReadableCron } from '@/lib/workflows/human-readable-cron';
 import { sameRunDefinition } from '@/lib/workflows/core/run-definition';
 import { RunsAsSaverNotice } from '@/imago/retained/components/agent-triggers/RunsAsSaverNotice';
 import { WorkflowStepsEditor, isStepsValid, type WorkflowStep } from './WorkflowStepsEditor';
