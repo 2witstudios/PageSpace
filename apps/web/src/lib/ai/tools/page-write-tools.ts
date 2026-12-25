@@ -4,6 +4,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { canActorEditPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
+import { DESCENDANT_DELETE_REFUSED } from '@/services/api/page-trash-tree';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
@@ -272,8 +273,7 @@ async function trashPage(
       throw new Error('Insufficient permissions to trash this page and its children');
     }
   } else {
-    const canEdit = await canActorEditPage(context as ToolExecutionContext, page.id);
-    if (!canEdit) {
+    if (!(await canActorDeletePage(context, page.id))) {
       throw new Error('Insufficient permissions to trash this page');
     }
   }
@@ -299,6 +299,11 @@ async function trashPage(
     // Use repository seam for recursive child lookup
     const childPageIds = await pageRepository.getChildIds(page.driveId, page.id);
     const protectedChildIds = await findProtectedMemoryPages(childPageIds);
+    for (const childId of childPageIds) {
+      if (!protectedChildIds.has(childId) && !(await canActorDeletePage(context, childId))) {
+        throw new Error(DESCENDANT_DELETE_REFUSED);
+      }
+    }
     childrenCount = childPageIds.length - protectedChildIds.size;
     const allPageIds = [page.id, ...childPageIds];
 

@@ -1223,7 +1223,7 @@ describe('page-write-tools', () => {
         revision: 1,
         stateHash: null,
       });
-      mockCanUserEditPage.mockResolvedValue(true);
+      mockCanUserDeletePage.mockResolvedValue(true);
 
       const context = {
         toolCallId: '1', messages: [],
@@ -1349,7 +1349,7 @@ describe('page-write-tools', () => {
         driveId: 'drive-1', parentId: null, position: 1,
         isTrashed: false, trashedAt: null, revision: 1, stateHash: null,
       });
-      mockCanUserEditPage.mockResolvedValue(false);
+      mockCanUserDeletePage.mockResolvedValue(false);
       mockIsProtectedMemoryPage.mockResolvedValue(true);
 
       const context = {
@@ -1379,7 +1379,7 @@ describe('page-write-tools', () => {
         revision: 7,
         stateHash: null,
       });
-      mockCanUserEditPage.mockResolvedValue(true);
+      mockCanUserDeletePage.mockResolvedValue(true);
       mockPageRepo.getDirectChildren.mockResolvedValue([
         { id: 'child-1', revision: 2 },
         { id: 'child-2', revision: 3 },
@@ -1432,7 +1432,7 @@ describe('page-write-tools', () => {
         revision: 1,
         stateHash: null,
       });
-      mockCanUserEditPage.mockResolvedValue(true);
+      mockCanUserDeletePage.mockResolvedValue(true);
 
       const context = {
         toolCallId: '1', messages: [],

@@ -250,6 +250,10 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
       metadata: isMCP ? { source: 'mcp' } : undefined,
       // Scoped MCP tokens authorize with their OWN drive-membership role.
       authorizeDelete: (id) => canPrincipalDeletePage(auth, id),
+      deletablePages: async (ids) => {
+        const permissions = await getPrincipalBatchPagePermissions(auth, ids);
+        return new Set(ids.filter((id) => permissions.get(id)?.canDelete));
+      },
     });
 
     if (!result.success) {
