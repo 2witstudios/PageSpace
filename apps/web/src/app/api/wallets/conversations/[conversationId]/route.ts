@@ -6,7 +6,7 @@ import { getConversationSpend, getDriveSpend, setConversationSpend } from '@page
 import { credentialRefusalFor } from '@pagespace/lib/permissions/wallet-access';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
-import { driveForNewAssistantChat, pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
+import { driveForNewAssistantChat, NewChatPlaceUnavailableError, pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { ownImagoPageOf } from '@/lib/ai/chat-pipeline/imago-page-turn';
 import { isNewConversationId, resolveOrCreateConversation, ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
@@ -48,12 +48,14 @@ const globalDriveIdOf = (request: Request): string | null => {
   return value && value.length <= 64 ? value : null;
 };
 
-/** The page a draft with no row yet belongs on, with its drive; null for a chat on no page, or one that has a row. */
+/** The page a draft with no row yet belongs on, with its drive; null for a chat on no page, or one that has a row. Throws when the drive is not found: the one in view could be the wrong one. */
 async function pageOfNewDraft(userId: string, conversationId: string): Promise<{ id: string; driveId: string } | null> {
   if (!isNewConversationId(conversationId) || (await conversationRepository.getConversation(conversationId))) return null;
   const id = await pageForNewAssistantChat(userId, 'wallet-choice');
-  const driveId = id === null ? null : await findOwnImagoHomeDriveId(userId, id);
-  return id !== null && driveId !== null ? { id, driveId } : null;
+  if (id === null) return null;
+  const driveId = await findOwnImagoHomeDriveId(userId, id);
+  if (driveId === null) throw new NewChatPlaceUnavailableError();
+  return { id, driveId };
 }
 
 export async function GET(request: Request, context: RouteContext) {
@@ -66,7 +68,9 @@ export async function GET(request: Request, context: RouteContext) {
     const result = await getConversationSpend(actorFromAuth(auth), conversationId, globalDriveIdOf(request));
     if (!result.ok) {
       // A new chat is not saved yet. Where it will spend is the server's to say; without an answer, it is the drive in view.
-      const newChatDriveId = result.status === 404 && isNewConversationId(conversationId) ? await driveForNewAssistantChat(auth.userId) : null;
+      // An id with a row, another person's chat, is not a new one, as the PUT below has it.
+      const isNew = result.status === 404 && isNewConversationId(conversationId) && !(await conversationRepository.getConversation(conversationId));
+      const newChatDriveId = isNew ? await driveForNewAssistantChat(auth.userId) : null;
       if (newChatDriveId === null) return walletErrorResponse(result);
       return NextResponse.json({ error: result.message, code: result.code, newChatDriveId }, { status: 404 });
     }
@@ -141,6 +145,9 @@ export async function PUT(request: Request, context: RouteContext) {
   } catch (error) {
     if (error instanceof ConversationOwnershipError || error instanceof ConversationHistoryDeletedError) {
       return walletErrorResponse({ ok: false, status: 404, code: 'not_found', message: 'Conversation not found' });
+    }
+    if (error instanceof NewChatPlaceUnavailableError) {
+      return NextResponse.json({ error: error.message, code: 'new_chat_unavailable' }, { status: 503 });
     }
     loggers.api.error('Error setting the conversation spend source:', error as Error);
     return NextResponse.json({ error: 'Failed to set the spend source', code: 'internal_error' }, { status: 500 });

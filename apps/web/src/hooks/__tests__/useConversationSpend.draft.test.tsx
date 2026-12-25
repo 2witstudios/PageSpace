@@ -44,6 +44,7 @@ describe('a fresh global draft source before sending', () => {
     const { result } = renderHook(() => useConversationSpend('draft', { driveId, isGlobal: true }), { wrapper });
     await waitFor(() => expect(result.current.spend).toMatchObject({ driveId: 'home', resolved: { source: 'own_credits' } }));
     expect(result.current.previewDriveId).toBe('home');
+    expect(result.current.payerDriveId).toBe('home');
     expect(fetchWithAuth).not.toHaveBeenCalledWith('/api/wallets/drives/product');
     expect(put).not.toHaveBeenCalled();
   });

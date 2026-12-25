@@ -28,7 +28,7 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolv
   persistentBelowLg?: boolean;
   className?: string;
 }) {
-  const { spend, canChoose, isPending, error, choose, refresh } = useConversationSpend(isResolving ? null : conversationId, { driveId, isGlobal });
+  const { spend, canChoose, isPending, payerDriveId, error, choose, refresh } = useConversationSpend(isResolving ? null : conversationId, { driveId, isGlobal });
   const [open, setOpen] = useState(false);
   const stayBelowLg = persistentBelowLg && hasMessages;
   const strip = spend ? composerStripModel({ options: spend.options, resolved: spend.resolved, hasMessages: hasMessages && !stayBelowLg, canChoose }) : null;
@@ -37,7 +37,7 @@ export function ComposerSpendStrip({ conversationId, driveId, isGlobal, isResolv
   // wallet. Pending names what is being resolved; a failed preview offers the retry. The
   // composer's readiness gate reads the same preview, so sending stays paused meanwhile.
   if (!spend || !strip) {
-    if (!driveId && !isResolving) return null; // single-source context: nothing to disclose
+    if (!driveId && !payerDriveId && !isResolving) return null; // single-source context: nothing to disclose
     if (error || retry) {
       return (
         <div

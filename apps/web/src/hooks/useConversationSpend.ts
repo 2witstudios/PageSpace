@@ -138,11 +138,14 @@ export function useConversationSpend(conversationId: string | null, options: { d
     await Promise.all([mutate(), previewDriveId ? refreshPreview() : undefined]);
   }, [key, mutate, previewDriveId, refreshPreview]);
 
+  // The drive that pays, as far as it is known, also while its source is read again or could not be.
+  const payerDriveId = conversation?.driveId ?? previewDriveId;
+
   const canChoose = spend?.canChoose !== false;
   // Known even while the choice's own `spend:preferences` event has the source read again (useSendGate).
   const chosen = conversation?.chosenHere ? conversation.resolved : null;
 
-  return { spend, chosen, canChoose, isPending, isMissingDraft, previewDriveId, error: lookupError, isLoading, choose, refresh };
+  return { spend, chosen, canChoose, isPending, isMissingDraft, previewDriveId, payerDriveId, error: lookupError, isLoading, choose, refresh };
 }
 
 /** `GET /api/wallets/drives/[driveId]` (Spec SPEND-2): a drive's options and what a new conversation there would spend. */

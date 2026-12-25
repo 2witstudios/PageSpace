@@ -132,6 +132,7 @@ import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { runPageChatTurn } from './page-chat-turn';
 import { runGlobalChatTurn } from './global-chat-turn';
 import { globalUrlConversationId, ownImagoPageOf, ownImagoPageOfChat, toImagoPageBody } from './imago-page-turn';
+import { NewChatPlaceUnavailableError } from '@/lib/conversations/new-assistant-chat';
 import { createTurnTimer, endTurnAfter, type TurnTimer } from '@/lib/ai/core/turn-timing';
 import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from './chat-body-limit';
 import { readBytesWithCap } from '@/lib/http/read-body-with-cap';
@@ -426,17 +427,20 @@ async function selectAndRunTurn({
   };
 
   if (!isPageSurface) {
-    // A chat on the person's own Imago page is a page turn, whichever URL it came by. If the lookup fails, the
-    // global strategy answers: it re-reads the row and refuses a chat that is not a global one. `locationContext` is
-    // left to it as well, since it refuses that body for every chat.
+    // A chat on the person's own Imago page is a page turn, whichever URL it came by. If the lookup fails, nothing runs:
+    // the global strategy would start a new chat elsewhere than the person was shown. `locationContext` is left to that
+    // strategy, since it refuses that body for every chat.
     const conversationId = globalUrlConversationId(body, urlConversationId);
     const imagoPageId = 'locationContext' in body ? null : await ownImagoPageOf(auth.userId, conversationId, intent.kind !== 'regenerate').catch((error: unknown) => {
       loggers.api.warn('Global Assistant Chat API: could not resolve conversation for strategy selection', {
         conversationId,
         error: error instanceof Error ? error.message : 'unknown',
       });
-      return null;
+      return new NewChatPlaceUnavailableError();
     });
+    if (imagoPageId instanceof NewChatPlaceUnavailableError) {
+      return NextResponse.json({ error: 'new_chat_unavailable', message: imagoPageId.message }, { status: 503 });
+    }
     if (imagoPageId) return runOnImagoPage(imagoPageId, conversationId);
 
     timer.annotate({ strategy: 'global' });

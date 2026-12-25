@@ -255,6 +255,17 @@ describe('runCompaction', () => {
     });
   });
 
+  it('is written by COMPACTION_MODEL, or by the turn\'s own model when the turn says so', async () => {
+    vi.stubEnv('COMPACTION_MODEL', 'openai/summary-model');
+    try {
+      await runCompaction(BASE_PARAMS);
+      await runCompaction({ ...BASE_PARAMS, turnModelOnly: true });
+      expect(mockCreateAIProvider.mock.calls.map(([, request]) => request?.selectedModel)).toEqual(['openai/summary-model', BASE_PARAMS.model]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('never throws even when generateText throws', async () => {
     mockGenerateText.mockRejectedValue(new Error('LLM down'));
     await expect(runCompaction(BASE_PARAMS)).resolves.not.toThrow();

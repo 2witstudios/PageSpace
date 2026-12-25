@@ -44,6 +44,13 @@ describe('deriveConversationTitle', () => {
     expect(deriveConversationTitle('short message')).toBe('short message');
   });
 
+  it('shows mentions and commands by name, before the length is counted', () => {
+    const id = 'a'.repeat(24);
+    expect(deriveConversationTitle(`/[review](${id}:command) the plan with @[Ann Lee](${id}:user)`)).toBe('/review the plan with @Ann Lee');
+    expect(deriveConversationTitle(`Compare @[Plan](${id}:page) and @[Budget](${id}:page) for me`)).toBe('Compare @Plan and @Budget for me');
+    expect(deriveConversationTitle('See [the docs](https://example.com)')).toBe('See [the docs](https://example.com)');
+  });
+
   it('returns "" for empty content', () => {
     expect(deriveConversationTitle('')).toBe('');
   });

@@ -29,6 +29,8 @@ export interface RunCompactionParams {
   userId: string;
   provider: string;
   model: string;
+  /** The summary is written by `model` itself, not by COMPACTION_MODEL: the history was chosen for that model (POL-8). */
+  turnModelOnly?: boolean;
   plan: CompactionPlan;
   /**
    * Where the turn this compaction belongs to spent (SPEND-1), with the source its gate
@@ -119,7 +121,7 @@ export async function runCompaction(params: RunCompactionParams): Promise<void> 
   let holdHandedOff = false;
 
   try {
-    const compactionModel = process.env.COMPACTION_MODEL ?? model;
+    const compactionModel = params.turnModelOnly ? model : process.env.COMPACTION_MODEL ?? model;
 
     // Re-check the 60s gap using the live state (scoped to this source/page)
     const currentState = await getState(conversationId, { source, pageId });

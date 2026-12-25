@@ -12,7 +12,7 @@ import { getUserDriveAccess, canUserViewPage } from '@pagespace/lib/permissions/
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import type { ModelRunFields } from '@/lib/ai/tools/actor-permissions';
-import { drivesReadableByModel } from './drive-model-reach';
+import { drivesForModel } from './drive-model-reach';
 
 interface DriveAgent {
   id: string;
@@ -75,24 +75,25 @@ export async function buildAgentAwarenessPrompt(
   try {
     // Every live drive, minus any the caller's agent is kept out of (Imago).
     const allDrives = (await db
-      .select({ id: drives.id, name: drives.name })
+      .select({ id: drives.id, name: drives.name, orgId: drives.orgId })
       .from(drives)
       .where(eq(drives.isTrashed, false)))
       .filter((drive) => !options.excludedDriveIds?.has(drive.id) &&
         (!options.allowedDriveIds?.length || options.allowedDriveIds.includes(drive.id)));
 
-    const openDrives: Array<{ id: string; name: string }> = [];
+    const openDrives: Array<{ id: string; name: string; orgId: string | null }> = [];
     for (const drive of allDrives) {
       const hasAccess = await getUserDriveAccess(actor, drive.id);
       if (hasAccess) {
         openDrives.push(drive);
       }
     }
-    const readable = options.run && (await drivesReadableByModel(options.run, openDrives.map((drive) => drive.id)));
-    const accessibleDrives = readable ? openDrives.filter((drive) => readable.has(drive.id)) : openDrives;
+    const { drives: accessibleDrives, note } = await drivesForModel(openDrives, options.run);
+    // With no agent to list, the line still says why one the user names may be missing.
+    const nothingListed = note ? `## Available AI Agents\n\n${note}` : '';
 
     if (accessibleDrives.length === 0) {
-      return '';
+      return nothingListed;
     }
 
     const visibleAgents: VisibleAgent[] = [];
@@ -114,7 +115,7 @@ export async function buildAgentAwarenessPrompt(
     }
 
     if (visibleAgents.length === 0) {
-      return '';
+      return nothingListed;
     }
 
     let prompt = '## Available AI Agents\n\n';
@@ -129,6 +130,8 @@ export async function buildAgentAwarenessPrompt(
       }
       prompt += '\n';
     }
+
+    if (note) prompt += note;
 
     loggers.ai.debug('Built agent awareness prompt', {
       userId: actor.userId,

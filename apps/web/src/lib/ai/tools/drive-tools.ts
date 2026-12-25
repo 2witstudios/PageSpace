@@ -12,7 +12,8 @@ import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { listAgentDrives } from '@pagespace/lib/services/drive-agent-service';
 import type { ToolExecutionContext } from '../core/types';
-import { resolveActingAgentId, filterDriveIdsByAppTokenScope, filterAgentDriveIdsByActorReach, driveDeniedByAppToken, isMcpScoped, canActorManageDrive, toolActor } from './actor-permissions';
+import { drivesForModel } from '../core/drive-model-reach';
+import { resolveActingAgentId, filterDriveIdsByAppTokenScope, filterAgentDriveIdsByActorReach, driveDeniedByAppToken, withoutModelRules, isMcpScoped, canActorManageDrive, toolActor } from './actor-permissions';
 import { syncPublishedHomeRoot } from '@/lib/canvas/publish-page';
 import { loadDriveLeadAuthority } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { derivedCredentialEvidence } from '@pagespace/lib/permissions/access-actor';
@@ -63,9 +64,14 @@ export const driveTools = {
           // Ceiling a scoped MCP token to its allowed drives + its own role's
           // view access, and an Imago agent to the user's drives (no-op otherwise).
           const scopedIds = new Set(
-            await filterAgentDriveIdsByActorReach(context as ToolExecutionContext, allAgentDrives.map((d) => d.driveId)),
+            await filterAgentDriveIdsByActorReach(withoutModelRules(context as ToolExecutionContext), allAgentDrives.map((d) => d.driveId)),
           );
-          const agentDrives = allAgentDrives.filter((d) => scopedIds.has(d.driveId));
+          // The model rules come last, so the note speaks only of drives within the run's own reach: one closed to it for
+          // another reason is not hinted at.
+          const { drives: agentDrives, note } = await drivesForModel(
+            allAgentDrives.filter((d) => scopedIds.has(d.driveId)).map((d) => ({ ...d, id: d.driveId })),
+            context as ToolExecutionContext,
+          );
           return {
             success: true,
             drives: agentDrives.map((d) => ({
@@ -76,6 +82,7 @@ export const driveTools = {
               isDefault: false,
             })),
             summary: `Found ${agentDrives.length} workspace${agentDrives.length === 1 ? '' : 's'} this agent can access`,
+            ...(note && { note }),
             stats: {
               totalDrives: agentDrives.length,
               driveNames: agentDrives.map((d) => d.driveName),
@@ -83,7 +90,7 @@ export const driveTools = {
             nextSteps: agentDrives.length > 0 ? [
               'Use list_pages with both driveSlug and driveId from above to explore the structure of any workspace',
               'Use read_page to examine specific documents for context',
-            ] : ['This agent has not been added to any drives yet'],
+            ] : [note ?? 'This agent has not been added to any drives yet'],
           };
         } catch (error) {
           console.error('Error reading agent drives:', error);
@@ -100,11 +107,15 @@ export const driveTools = {
         // view access (no-op otherwise).
         const scopedIds = new Set(
           await filterDriveIdsByAppTokenScope(
-            context as ToolExecutionContext,
+            withoutModelRules(context as ToolExecutionContext),
             accessibleDrives.map(d => d.id),
           ),
         );
-        const uniqueDrives = accessibleDrives.filter(d => scopedIds.has(d.id));
+        // As above: the model rules come last.
+        const { drives: uniqueDrives, note } = await drivesForModel(
+          accessibleDrives.filter(d => scopedIds.has(d.id)),
+          context as ToolExecutionContext,
+        );
 
         return {
           success: true,
@@ -116,6 +127,7 @@ export const driveTools = {
             isDefault: false,
           })),
           summary: `Found ${uniqueDrives.length} workspace${uniqueDrives.length === 1 ? '' : 's'} available`,
+          ...(note && { note }),
           stats: {
             totalDrives: uniqueDrives.length,
             driveNames: uniqueDrives.map(d => d.name)
@@ -123,7 +135,7 @@ export const driveTools = {
           nextSteps: uniqueDrives.length > 0 ? [
             'Use list_pages with both driveSlug and driveId from above to explore the structure of any workspace',
             'Use read_page to examine specific documents for context'
-          ] : ['Create a new workspace if needed']
+          ] : [note ?? 'Create a new workspace if needed']
         };
       } catch (error) {
         console.error('Error reading drives:', error);

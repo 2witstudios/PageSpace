@@ -14,9 +14,52 @@ import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { driveReadableByModel, drivesReadableByModel, pageReadableByModel, type ModelRunFields } from '@/lib/ai/tools/actor-permissions';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
+import { findBuiltinAgentOwner } from './imago-agent-context';
 import type { LocationAgentAccess } from './location-prompt';
 
-export { drivesReadableByModel };
+/** In a list of drives or agents, when some were left out for the run's model. */
+export const SOME_DRIVES_NOT_AVAILABLE = "Some workspaces aren't available with this model.";
+/** In such a list, on the person's own key: it carries no organization's content, whatever the model (ADR 0009 I6). */
+export const ORG_DRIVES_NOT_ON_OWN_KEY = "Workspaces of an organization aren't available here: this conversation runs on the person's own OpenRouter key, which never carries an organization's content.";
+/** In such a list, when the rules could not be read: the model is not to blame, and another would not help. */
+export const DRIVE_RULES_NOT_CHECKED = "The model rules of some workspaces couldn't be checked just now, so those workspaces aren't listed.";
+
+/** Those of `driveIds` that belong to no organization; none when that cannot be read. */
+async function withoutOrganization(driveIds: readonly string[]): Promise<ReadonlySet<string>> {
+  if (driveIds.length === 0) return new Set();
+  try {
+    const rows = await db.select({ id: drives.id, orgId: drives.orgId }).from(drives).where(inArray(drives.id, [...driveIds]));
+    return new Set(rows.filter(({ orgId }) => orgId === null).map(({ id }) => id));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * The drives of a list the run's model may be shown, and the line that says some were left out. A drive known to have no
+ * organization (`orgId: null`) has no model rules: it is always listed, and nothing is read for it. A caller that does
+ * not know leaves `orgId` out.
+ */
+export async function drivesForModel<D extends { id: string; orgId?: string | null }>(
+  drives: D[],
+  run: ModelRunFields | undefined,
+): Promise<{ drives: D[]; note: string | null }> {
+  const governed = drives.filter((drive) => drive.orgId !== null);
+  if (!run || governed.length === 0) return { drives, note: null };
+  const leftOut = run.modelKeySource === 'user_key' ? ORG_DRIVES_NOT_ON_OWN_KEY : SOME_DRIVES_NOT_AVAILABLE;
+  try {
+    const readable = await drivesReadableByModel(run, governed.map((drive) => drive.id));
+    const shown = drives.filter((drive) => drive.orgId === null || readable.has(drive.id));
+    return { drives: shown, note: shown.length < drives.length ? leftOut : null };
+  } catch (error) {
+    loggers.ai.warn('Drives left out of a list: their model rules could not be read', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    const free = await withoutOrganization(governed.filter((drive) => drive.orgId === undefined).map((drive) => drive.id));
+    const shown = drives.filter((drive) => drive.orgId === null || free.has(drive.id));
+    return { drives: shown, note: shown.length < drives.length ? DRIVE_RULES_NOT_CHECKED : null };
+  }
+}
 
 /**
  * Whether the run's model may be shown content of EVERY drive the person is a member of. A summary names no drive, so it
@@ -57,7 +100,7 @@ export async function closedDriveInView(
     loggers.ai.warn('Drive in view left out: its model rules could not be read', {
       error: error instanceof Error ? error.name : 'unknown',
     });
-    return { kind: 'model_not_allowed' };
+    return { kind: 'rules_not_checked' };
   }
 }
 
@@ -142,5 +185,37 @@ export async function historyForModel(history: UIMessage[], run: ModelRunFields)
         ...('errorText' in part && { errorText: RESULT_NOT_SHOWN }),
       } as typeof part : part)),
     })),
+  };
+}
+
+/** Whether an agent reads all of the person's drives: an Imago agent, or one given the person's own reach. True when that cannot be read. */
+async function readsAllDrives(agent: { id: string; userScopedAccess: boolean }): Promise<boolean> {
+  if (agent.userScopedAccess) return true;
+  try {
+    return (await findBuiltinAgentOwner(agent.id)) !== null;
+  } catch (error) {
+    loggers.ai.warn('Summary judged as one of an agent that reads every drive: the agent could not be looked up', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return true;
+  }
+}
+
+/**
+ * `historyForModel` with the rule for the chat's stored summary, which names nothing it was made from. The whole stored
+ * history is judged, the part the summary condenses too: a call left out there speaks for the summary, also for a page
+ * shared from a drive the person is no member of. When the chat's agent reads all of the person's drives, each of them
+ * has a say as well. Only a model that may see both may add to it (`turnModelOnly`).
+ */
+export async function chatForModel(
+  history: UIMessage[],
+  agent: { id: string; userScopedAccess: boolean },
+  actor: AccessActor,
+  run: ModelRunFields,
+) {
+  const shown = await historyForModel(history, run);
+  return {
+    ...shown,
+    maySeeSummary: async () => !shown.withheld && (!(await readsAllDrives(agent)) || (await allMemberDrivesReadable(actor, run))),
   };
 }

@@ -49,8 +49,8 @@ export interface LocationPromptInput {
   agentAccess?: LocationAgentAccess;
 }
 
-/** `excluded`: the user keeps the agent out of the drive. `org_on_own_key`: an org's drive, on a turn on the person's own OpenRouter key (ADR 0009 I6). `model_not_allowed`: a drive whose content is not for the model this turn runs on (POL-8). */
-export type LocationAgentAccess = { kind: 'excluded' | 'org_on_own_key' | 'model_not_allowed' };
+/** `excluded`: the user keeps the agent out of the drive. `org_on_own_key`: an org's drive, on a turn on the person's own OpenRouter key (ADR 0009 I6). `model_not_allowed`: a drive whose content is not for the model this turn runs on (POL-8). `rules_not_checked`: its model rules could not be read. */
+export type LocationAgentAccess = { kind: 'excluded' | 'org_on_own_key' | 'model_not_allowed' | 'rules_not_checked' };
 
 const EXCLUDED_LOCATION = `LOCATION (current, this turn):
 • The user is looking at a workspace they keep you out of — you cannot read or change anything in it, so neither its name nor its pages are shown to you. If they want you to work here, they can let you back in from its settings
@@ -63,6 +63,10 @@ const ORG_ON_OWN_KEY_LOCATION = `LOCATION (current, this turn):
 const MODEL_NOT_ALLOWED_LOCATION = `LOCATION (current, this turn):
 • The user is looking at a workspace whose content isn't available with the model this conversation runs on, so neither its name nor its pages are shown to you and you cannot read or change anything in it
 • When the user says "here" or "this", they mean that workspace: tell them its content isn't available with the chosen model, and that another model may be able to use it`;
+
+const RULES_NOT_CHECKED_LOCATION = `LOCATION (current, this turn):
+• The user is looking at a workspace whose model rules couldn't be checked just now, so neither its name nor its pages are shown to you
+• When the user says "here" or "this", they mean that workspace: tell them it couldn't be checked, and that they can try again`;
 
 export function buildLocationTurnPrompt(input: LocationPromptInput | undefined): string {
   if (!input || (!input.currentPage && !input.currentDrive)) {
@@ -86,6 +90,7 @@ export function buildLocationTurnPrompt(input: LocationPromptInput | undefined):
   if (input.agentAccess?.kind === 'excluded') return EXCLUDED_LOCATION;
   if (input.agentAccess?.kind === 'org_on_own_key') return ORG_ON_OWN_KEY_LOCATION;
   if (input.agentAccess?.kind === 'model_not_allowed') return MODEL_NOT_ALLOWED_LOCATION;
+  if (input.agentAccess?.kind === 'rules_not_checked') return RULES_NOT_CHECKED_LOCATION;
 
   const lines: string[] = ['LOCATION (current, this turn):'];
 

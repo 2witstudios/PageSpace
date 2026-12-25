@@ -22,6 +22,8 @@ export interface PrepareConversationContextParams {
   /** Whether the turn's model may be shown the chat's summary. Asked only when there is one; absent, it may. */
   maySeeSummary?: () => Promise<boolean>;
   model: string;
+  /** A summary of this chat is written by the turn's own model (RunCompactionParams.turnModelOnly). */
+  turnModelOnly?: boolean;
   provider: string;
   systemPrompt?: string;
   tools?: Record<string, unknown>;
@@ -98,6 +100,7 @@ export async function prepareConversationContext(
     messages,
     maySeeSummary,
     model,
+    turnModelOnly,
     provider,
     systemPrompt,
     tools,
@@ -148,6 +151,7 @@ export async function prepareConversationContext(
           userId: user.id,
           provider,
           model,
+          ...(turnModelOnly && { turnModelOnly }),
           plan,
           spend,
           ...(keySource ? { turnKeySource: keySource } : {}),

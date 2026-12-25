@@ -204,10 +204,12 @@ export function SessionChatView({
     spendScope && !isResolvingSpend ? conversationId : null,
     { driveId: spendScope?.driveId ?? null, isGlobal: spendScope?.isGlobal ?? false },
   );
-  const sendPausedBySpend = isResolvingSpend || (Boolean(spendScope?.driveId) && spendPreview.spend === null);
+  // On the dashboard the place names no drive, but a chat on the Imago page still spends in one.
+  const paysInDrive = Boolean(spendScope?.driveId ?? spendPreview.payerDriveId);
+  const sendPausedBySpend = isResolvingSpend || (paysInDrive && spendPreview.spend === null);
   // While the drive itself is being found nothing can be read yet; `retry` says that finding it failed.
   const sendGate = useSendGate(
-    isResolvingSpend || spendScope?.driveId ? conversationId : null,
+    isResolvingSpend || paysInDrive ? conversationId : null,
     isResolvingSpend ? { spend: null, isPending: spendScope?.retry === undefined, error: null } : spendPreview,
   );
 

@@ -7,12 +7,12 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { factories } from '@pagespace/db/test/factories';
-import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
+import * as provisioning from '@pagespace/lib/agents/provision-imago-agents';
 import * as flags from '@pagespace/lib/feature-flags/feature-flag-repository';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
 import { ensureTestDb } from '@/test/ensure-test-db';
-import { driveForNewAssistantChat, pageForNewAssistantChat } from '../new-assistant-chat';
+import { driveForNewAssistantChat, NewChatPlaceUnavailableError, pageForNewAssistantChat } from '../new-assistant-chat';
 
 let userId: string;
 const setting = (enabled: boolean) => db.insert(featureFlagUserOverrides).values({ flagKey: 'assistant_page_chats', userId, enabled })
@@ -32,7 +32,7 @@ afterEach(async () => {
 describe('pageForNewAssistantChat', () => {
   it('answers the Imago page only while the setting is on', async () => {
     await home();
-    const { agents } = await provisionImagoAgents(userId);
+    const { agents } = await provisioning.provisionImagoAgents(userId);
     expect(await ask()).toBeNull();
     await setting(true);
     expect(await ask()).toBe(agents.imago);
@@ -47,8 +47,28 @@ describe('pageForNewAssistantChat', () => {
     const warn = vi.spyOn(loggers.api, 'warn').mockImplementation(() => undefined);
     expect(await ask()).toBeNull();
     expect(await recorded()).toBeNull();
-    expect(warn.mock.calls).toEqual([['New assistant chat made without a page', { at: 'voice', reason: 'setting_unreadable', error: 'TypeError' }]]);
+    expect(warn.mock.calls).toEqual([['New assistant chat has no page', { at: 'voice', reason: 'setting_unreadable', error: 'TypeError' }]]);
+    await expect(driveForNewAssistantChat(userId)).rejects.toThrow('unreadable');
+  });
+
+  it.each(['first-message', 'wallet-choice'] as const)('at a %s, where who pays was shown, refuses when the setting cannot be read or the page cannot be made', async (at) => {
+    await home();
+    await setting(true);
+    vi.spyOn(loggers.api, 'warn').mockImplementation(() => undefined);
+    const read = vi.spyOn(flags, 'isFeatureEnabled').mockRejectedValue(new TypeError('unreadable'));
+    await expect(pageForNewAssistantChat(userId, at)).rejects.toThrow(NewChatPlaceUnavailableError);
+    read.mockRestore();
+    const make = vi.spyOn(provisioning, 'provisionImagoAgents').mockRejectedValue(new Error('no'));
+    await expect(pageForNewAssistantChat(userId, at)).rejects.toThrow(NewChatPlaceUnavailableError);
+    make.mockRestore();
+    expect(await pageForNewAssistantChat(userId, at)).toBe(await recorded());
+  });
+
+  it('refuses nothing without a Home, where the picker names no other drive', async () => {
+    await setting(true);
+    vi.spyOn(loggers.api, 'warn').mockImplementation(() => undefined);
     expect(await driveForNewAssistantChat(userId)).toBeNull();
+    expect(await pageForNewAssistantChat(userId, 'first-message')).toBeNull();
   });
 
   it('makes the page for someone who has none, and replaces one in the trash', async () => {
@@ -68,7 +88,7 @@ describe('pageForNewAssistantChat', () => {
     await setting(true);
     const warn = vi.spyOn(loggers.api, 'warn').mockImplementation(() => undefined);
     expect(await ask()).toBeNull();
-    expect(warn.mock.calls).toEqual([['New assistant chat made without a page', { at: 'voice', reason: 'no_home' }]]);
+    expect(warn.mock.calls).toEqual([['New assistant chat has no page', { at: 'voice', reason: 'no_home' }]]);
   });
 });
 
@@ -79,7 +99,7 @@ describe('driveForNewAssistantChat', () => {
     await setting(true);
     expect(await driveForNewAssistantChat(userId)).toBe(id);
     expect(await recorded()).toBeNull();
-    await provisionImagoAgents(userId);
+    await provisioning.provisionImagoAgents(userId);
     expect(await driveForNewAssistantChat(userId)).toBe(id);
   });
 });

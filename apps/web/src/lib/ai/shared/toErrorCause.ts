@@ -11,6 +11,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<AIErrorCause['code'], string> = {
   body_too_large: 'This message is too large to send. Remove some attachments and try again.',
   queued_by_another_account: "This message wasn't sent: someone else is signed in now. Reload the page to see who.",
   client_outdated: PAGE_OUTDATED_MESSAGE,
+  new_chat_unavailable: "Your message couldn't be sent just now. Nothing was charged. Try again.",
   unknown: 'Something went wrong. Please try again.',
 };
 
@@ -24,6 +25,7 @@ export const RETRYABLE_BY_CODE: Record<AIErrorCause['code'], boolean> = {
   body_too_large: false,
   queued_by_another_account: false,
   client_outdated: false,
+  new_chat_unavailable: true,
   unknown: false,
 };
 
@@ -81,6 +83,8 @@ export const toErrorCause = (httpStatus: number, body: unknown): AIErrorCause =>
     return isAISpendRefusal(refusal) ? { ...cause, refusal } : cause;
   }
 
+  // Local copy: the same words whether the chat is new or not.
+  if (rawCode === 'new_chat_unavailable') return buildErrorCause('new_chat_unavailable', httpStatus, undefined);
   if (httpStatus === 401) return buildErrorCause('auth', httpStatus, undefined, false);
   // CHAT-4: the chat routes' typed 413 (`chat_body_too_large`) — or any 413 from a proxy in
   // front of them. Local copy, never the body: the fix is the user's (fewer attachments), and the
