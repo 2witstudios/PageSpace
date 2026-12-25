@@ -913,7 +913,8 @@ async function isNotFoundPageAvailable(driveId: string, pageId: string): Promise
  *
  * The first rendering is the exception: with nothing stored there is no copy to keep, and without one the chosen page
  * would give way to the generic one until somebody published it again. So the publish at hand renders it, with the files
- * its publisher can open, and what it writes is the copy kept from then on.
+ * its publisher can open, and what it writes is the copy kept from then on. It renders the page as it is at that moment,
+ * so edits made since it was chosen go online with that publish. That is accepted: an owner or admin chose the page to be public.
  */
 async function resolveNotFoundPage(
   prefix: string,
