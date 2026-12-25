@@ -13,19 +13,19 @@ vi.mock('@/lib/auth/auth-fetch', () => ({
     return Response.json({ messages: [{ id: 'm1', role: 'user', parts: [] }], rev: 1 });
   },
 }));
-vi.mock('@/imago/retained/lib/ai/shared/hooks/useChatSession', () => ({
+vi.mock('@/lib/ai/shared/hooks/useChatSession', () => ({
   useChatSession: () => ({ sendMessage: async () => {}, status: 'ready', error: undefined, clearError: () => {}, regenerate: async () => {}, addToolResult: async () => ({ dispatched: true }) }),
 }));
-vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
+vi.mock('@/hooks/useSocket', () => ({ useSocket: () => null }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', name: 'Me' } }) }));
 vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => '/', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => null }));
 
-import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
-import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
-import { loadAgentConversationMessages } from '@/imago/retained/hooks/conversationMessagesLoaders';
-import { useAgentSessionChat } from '@/imago/retained/components/agents/chat/useAgentSessionChat';
-import { useAssistantSessionChat } from '@/imago/retained/components/agents/chat/useAssistantSessionChat';
+import { useConversationMessagesStore } from '@/stores/useConversationMessagesStore';
+import { conversationMessagesActions } from '@/hooks/conversationMessagesActions';
+import { loadAgentConversationMessages } from '@/hooks/conversationMessagesLoaders';
+import { useAgentSessionChat } from '@/components/agents/chat/useAgentSessionChat';
+import { useAssistantSessionChat } from '@/components/agents/chat/useAssistantSessionChat';
 
 const AGENT = { id: 'a1', title: 'Agent', driveId: 'd1', driveName: '' } as AgentInfo;
 const statusOf = (id: string) => useConversationMessagesStore.getState().byConversationId[id]?.loadStatus;

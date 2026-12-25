@@ -23,19 +23,19 @@ vi.mock('swr', () => ({ default: () => ({ data: undefined }), useSWRConfig: () =
 vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: vi.fn(), apiStream: vi.fn() }) }));
 vi.mock('../page-object/page-object', () => ({ usePage: () => ({ data: state.page }), pageKey: (id: string) => `/api/pages/${id}` }));
 vi.mock('../../tasks/use-tasks/use-tasks', () => ({ usePageTrail: () => ({ trail: state.trail }) }));
-vi.mock('@/imago/retained/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
-vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => ({ id: 'socket-1' }) }));
+vi.mock('@/hooks/usePagePresence', () => ({ usePagePresence: () => {} }));
+vi.mock('@/hooks/useSocket', () => ({ useSocket: () => ({ id: 'socket-1' }) }));
 // PageViewers renders on every PageHead render (it is not memoized): it counts the head's renders.
-vi.mock('@/imago/retained/components/common/PageViewers', () => ({
+vi.mock('@/components/common/PageViewers', () => ({
   PageViewers: () => {
     state.headRenders += 1;
     return null;
   },
 }));
-vi.mock('@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({ ShareDialog: () => <button type="button">Share</button> }));
+vi.mock('@/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({ ShareDialog: () => <button type="button">Share</button> }));
 vi.mock('./page-head-dialogs', () => ({ PageHeadDialogs: () => null, openAddChild: vi.fn() }));
-vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({ default: () => <p>Activity for the page</p> }));
-vi.mock('@/imago/retained/components/layout/middle-content/content-header/PublishSettingsFields', () => ({ PublishSettingsFields: () => <p>Fields</p> }));
+vi.mock('@/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({ default: () => <p>Activity for the page</p> }));
+vi.mock('@/components/layout/middle-content/content-header/PublishSettingsFields', () => ({ PublishSettingsFields: () => <p>Fields</p> }));
 vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';

@@ -18,19 +18,19 @@ const calls = vi.hoisted(() => ({
   wakeups: [] as unknown[],
 }));
 
-vi.mock('@/imago/retained/components/ai/shared/PlanChip', () => ({
+vi.mock('@/components/ai/shared/PlanChip', () => ({
   PlanChip: (props: unknown) => {
     calls.plan.push(props);
     return null;
   },
 }));
-vi.mock('@/imago/retained/components/ai/shared/TasksDropdown', () => ({
+vi.mock('@/components/ai/shared/TasksDropdown', () => ({
   TasksDropdown: (props: unknown) => {
     calls.tasks.push(props);
     return null;
   },
 }));
-vi.mock('@/imago/retained/components/ai/shared/AiUsageMonitor', () => ({
+vi.mock('@/components/ai/shared/AiUsageMonitor', () => ({
   AiUsageMonitor: (props: unknown) => {
     calls.usage.push(props);
     return null;
@@ -42,7 +42,7 @@ vi.mock('@/components/ai/shared/wakeups/PendingWakeupsChip', () => ({
     return null;
   },
 }));
-vi.mock('@/imago/retained/hooks/useRenderedMessages', () => ({
+vi.mock('@/hooks/useRenderedMessages', () => ({
   useRenderedMessages: (pageId: string, conversationId: string | null) => {
     calls.streams.push([pageId, conversationId]);
     return rendered.messages.map((message) => ({ message }));

@@ -2,16 +2,16 @@
 
 import dynamic from 'next/dynamic';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
-import PublishControls from '@/imago/retained/components/layout/middle-content/content-header/PublishControls';
+import PublishControls from '@/components/layout/middle-content/content-header/PublishControls';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import {
   CANVAS_TABS,
   useCanvasTab,
   type CanvasTab,
-} from '@/imago/retained/components/layout/middle-content/page-views/canvas/useCanvasTab';
+} from '@/components/layout/middle-content/page-views/canvas/useCanvasTab';
 import { useFreshPageForView, type PageTypeProps } from './shared';
 
-const CanvasPageView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/canvas/CanvasPageView'), { ssr: false });
+const CanvasPageView = dynamic(() => import('@/components/layout/middle-content/page-views/canvas/CanvasPageView'), { ssr: false });
 
 const TAB_LABELS: Record<CanvasTab, string> = { view: 'View', code: 'Code', settings: 'Settings' };
 

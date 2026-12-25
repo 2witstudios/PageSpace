@@ -5,7 +5,7 @@ import { spendRefusalCopy } from '@pagespace/lib/billing/spend-refusal-copy';
 import { composerStripModel } from '@pagespace/lib/billing/spend-surface';
 import { useConversationSpend, useDriveSpend } from '@/hooks/useConversationSpend';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { SpendSourceOptionsPanel } from '@/imago/retained/components/wallets/SpendSourcePopover';
+import { SpendSourceOptionsPanel } from '@/components/wallets/SpendSourcePopover';
 import { renderIcon } from '../../components/icon/icon.render';
 
 /** The strip above the composer (SPEC v3 "spend strip"). */

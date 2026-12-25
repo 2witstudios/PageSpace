@@ -3,7 +3,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { useDriveStore } from '@/hooks/useDrive';
-import { useFavorites } from '@/imago/retained/hooks/useFavorites';
+import { useFavorites } from '@/hooks/useFavorites';
 import { click, mount, typeInto, unmountAll } from '../../test-support/dom';
 import { BrandChip } from './brand-chip';
 

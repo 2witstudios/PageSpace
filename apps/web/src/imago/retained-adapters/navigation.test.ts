@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { imagoHref, imagoBrowserPath, retainedRouterHref, navigateRetained, classicPathname } from './navigation';
 import { stageFor } from '@/imago/ui/frame/stage/stage';
-import { openComputerSetup } from '@/imago/retained/lib/open-computer-setup';
+import { openComputerSetup } from '@/lib/open-computer-setup';
 import { signInLocation } from '@/imago/lib/auth/sign-in-url';
 
 afterEach(() => {

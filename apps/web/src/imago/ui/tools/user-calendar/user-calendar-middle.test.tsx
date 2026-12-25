@@ -3,7 +3,7 @@ import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '../../test-support/dom';
-import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
+import { useCalendarFilterStore } from '@/stores/useCalendarFilterStore';
 import { UserCalendarMiddle } from './user-calendar-middle';
 
 const spies = vi.hoisted(() => ({
@@ -11,7 +11,7 @@ const spies = vi.hoisted(() => ({
   update: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/components/calendar/CalendarView', () => ({
+vi.mock('@/components/calendar/CalendarView', () => ({
   CalendarView: (props: { embedded: Record<string, unknown>; context: string }) => {
     spies.embedded.push(props.embedded);
     return null;

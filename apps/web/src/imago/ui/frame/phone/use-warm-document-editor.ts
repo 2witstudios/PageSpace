@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
+import { useConversationMessagesStore } from '@/stores/useConversationMessagesStore';
 
 /** Long enough for the first screen's own requests to have gone out. */
 const SETTLE_MS = 2500;
@@ -69,8 +69,8 @@ export const whenChatSettled = (run: () => void): (() => void) => {
 /** What a document page needs before its text can be read: its view, and the editor that draws the text. */
 const loadDocumentPage = (): void => {
   void Promise.all([
-    import('@/imago/retained/components/layout/middle-content/page-views/document/DocumentView'),
-    import('@/imago/retained/components/editors/RichEditor'),
+    import('@/components/layout/middle-content/page-views/document/DocumentView'),
+    import('@/components/editors/RichEditor'),
   ]).catch(() => { /* Only a head start: the page asks for them again when it opens. */ });
 };
 

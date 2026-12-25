@@ -14,7 +14,7 @@ import { AccessLevelControl, AgentExceptionsControl, type RowMessage } from '@pa
 import { ApiRequestError, del, fetchJSON, patch, post, put } from '@/lib/auth/auth-fetch';
 import { ConnectComputer } from './connect-computer';
 import { useEditingSession } from '@/stores/useEditingSession';
-import { EnvActivityPanel } from '@/imago/retained/components/agents/EnvActivityPanel';
+import { EnvActivityPanel } from '@/components/agents/EnvActivityPanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {

@@ -4,7 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { differenceInMinutes, format } from 'date-fns';
 import { useDriveStore } from '@/hooks/useDrive';
-import { useCalendarFilterStore } from '@/imago/retained/stores/useCalendarFilterStore';
+import { useCalendarFilterStore } from '@/stores/useCalendarFilterStore';
 import { useHydrated } from '../../frame/shell/use-hydrated';
 import { isOnPrem } from '@/lib/deployment-mode';
 import { getDriveCalendarColor, getEventColors } from '@/components/calendar/calendar-types';

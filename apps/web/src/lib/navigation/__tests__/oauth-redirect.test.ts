@@ -45,8 +45,8 @@ describe('startThirdPartyOAuth', () => {
 describe('integration connect flows', () => {
   const SRC = join(__dirname, '../../..');
   for (const file of [
-    'imago/retained/app/settings/integrations/google-calendar/page.tsx',
-    'imago/retained/components/integrations/ConnectIntegrationDialog.tsx',
+    'components/screens/settings/integrations/google-calendar/page.tsx',
+    'components/integrations/ConnectIntegrationDialog.tsx',
   ]) {
     it(`given ${file} starts an OAuth connection, should go through startThirdPartyOAuth`, () => {
       const source = readFileSync(join(SRC, file), 'utf8');

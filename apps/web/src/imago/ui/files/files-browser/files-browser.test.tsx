@@ -36,27 +36,27 @@ vi.mock('../page-object-menu/page-object-menu', async () => {
   };
 });
 // Each dialog stands in as a button that confirms with a fixed answer, shown only while open.
-vi.mock('@/imago/retained/components/dialogs/RenameDialog', async () => {
+vi.mock('@/components/dialogs/RenameDialog', async () => {
   const { createElement } = await import('react');
   return {
     RenameDialog: (props: { readonly isOpen: boolean; readonly onRename: (title: string) => void }) =>
       props.isOpen ? createElement('button', { type: 'button', 'data-dialog': 'rename', onClick: () => props.onRename('Renamed') }, 'Confirm rename') : null,
   };
 });
-vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', async () => {
+vi.mock('@/components/dialogs/DeletePageDialog', async () => {
   const { createElement } = await import('react');
   return {
     DeletePageDialog: (props: { readonly isOpen: boolean; readonly onConfirm: (trashChildren: boolean) => void }) =>
       props.isOpen ? createElement('button', { type: 'button', 'data-dialog': 'trash', onClick: () => props.onConfirm(false) }, 'Confirm trash') : null,
   };
 });
-vi.mock('@/imago/retained/components/dialogs/MovePageDialog', async () => {
+vi.mock('@/components/dialogs/MovePageDialog', async () => {
   const { createElement } = await import('react');
   return {
     MovePageDialog: (props: { readonly isOpen: boolean }) => (props.isOpen ? createElement('div', { 'data-dialog': 'move' }) : null),
   };
 });
-vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', async () => {
+vi.mock('@/components/dialogs/CopyPageDialog', async () => {
   const { createElement } = await import('react');
   return {
     CopyPageDialog: (props: { readonly isOpen: boolean }) => (props.isOpen ? createElement('div', { 'data-dialog': 'copy' }) : null),

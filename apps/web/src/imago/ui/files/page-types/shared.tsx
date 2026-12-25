@@ -2,12 +2,12 @@
 
 import { useCallback, useState } from 'react';
 import { Download } from 'lucide-react';
-import { SaveStatusIndicator } from '@/imago/retained/components/layout/middle-content/content-header/SaveStatusIndicator';
+import { SaveStatusIndicator } from '@/components/layout/middle-content/content-header/SaveStatusIndicator';
 import { Button } from '@/components/ui/button';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { TreePage } from '@/hooks/usePageTree';
-import { usePageContentSocket } from '@/imago/retained/hooks/usePageContentSocket';
+import { usePageContentSocket } from '@/hooks/usePageContentSocket';
 import { useTakeFreshPage } from '../page-object/page-object';
 
 /** What every page-type module receives from the page view. */

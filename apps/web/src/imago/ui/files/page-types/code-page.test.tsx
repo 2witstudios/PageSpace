@@ -8,7 +8,7 @@ import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import type { TreePage } from '@/hooks/usePageTree';
 
 // The retained editor is a dynamic Monaco import; the strip is what these tests cover.
-vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
+vi.mock('@/hooks/useSocket', () => ({ useSocket: () => null }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 
 const { CodePage } = await import('./code-page');

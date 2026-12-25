@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject, type R
 import { useSWRConfig } from 'swr';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { PageHistory } from '@/imago/retained-adapters/page-history';
-import { PublishSettingsDialog, dialogSettingsOf } from '@/imago/retained/components/layout/middle-content/content-header/PublishSettingsDialog';
-import { usePublishActions } from '@/imago/retained/components/layout/middle-content/content-header/usePublishActions';
+import { PublishSettingsDialog, dialogSettingsOf } from '@/components/layout/middle-content/content-header/PublishSettingsDialog';
+import { usePublishActions } from '@/components/layout/middle-content/content-header/usePublishActions';
 import {
   contentModeOf,
   useContentModeConversion,
   type ContentMode,
-} from '@/imago/retained/components/layout/middle-content/content-header/useContentModeConversion';
+} from '@/components/layout/middle-content/content-header/useContentModeConversion';
 import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
 import { isPublishablePageType } from '@pagespace/lib/content/page-types.config';
 import { PageType } from '@pagespace/lib/utils/enums';

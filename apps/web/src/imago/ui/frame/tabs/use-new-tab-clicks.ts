@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useUIStore } from '@/imago/retained/stores/useUIStore';
+import { useUIStore } from '@/stores/useUIStore';
 import { dispatch, transactions } from '../../store/transactions';
 import { scopeDriveOf } from '../drives/section-scope';
 import { stageFor, type Stage } from '../stage/stage';

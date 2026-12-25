@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { useDriveStore } from '@/hooks/useDrive';
 import { fetchJSON } from '@/lib/auth/auth-fetch';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
-import type { LockedDrive } from '@/imago/retained/components/auth/OrgReauthenticationPrompt';
+import type { LockedDrive } from '@/components/auth/OrgReauthenticationPrompt';
 import { Icon } from '../../components/icon/icon';
 import { SettingsGroup, SettingsRow, SettingsSection } from '../settings-screen/settings-screen';
 

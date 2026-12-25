@@ -2,7 +2,7 @@
 import { beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { renderToString } from 'react-dom/server';
-import type { Workflow } from '@/imago/retained/components/workflows/types';
+import type { Workflow } from '@/components/workflows/types';
 import { WorkflowsPane } from './workflows-pane';
 
 type ListState = { data: Workflow[] | undefined; error: unknown; isLoading: boolean };

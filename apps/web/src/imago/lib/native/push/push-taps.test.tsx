@@ -23,7 +23,7 @@ vi.mock('@capacitor/push-notifications', () => ({
   },
 }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: spies.push }) }));
-vi.mock('@/imago/retained/stores/useNotificationStore', () => ({
+vi.mock('@/stores/useNotificationStore', () => ({
   useNotificationStore: (select: (state: { handleNotificationRead: typeof spies.read }) => unknown) =>
     select({ handleNotificationRead: spies.read }),
 }));

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act } from 'react';
 import { mount, unmountAll } from '@/imago/ui/test-support/dom';
-import { useAgentPaneRequestStore } from '@/imago/retained/stores/agent-workspace/useAgentPaneRequestStore';
+import { useAgentPaneRequestStore } from '@/stores/agent-workspace/useAgentPaneRequestStore';
 
 type Session = { workspaceId: string; driveId: string; envId: string | null; name: string; sandboxStatus: string; createdAt: string; lastActiveAt: null; conversations: never[]; rev: number; nodes: never[]; targets: never[] };
 const fixtures = vi.hoisted(() => ({
@@ -18,13 +18,13 @@ const fixtures = vi.hoisted(() => ({
   envDrive: null as string | null | undefined,
 }));
 
-vi.mock('@/imago/retained/stores/agents/useAgentSurfaceStore', () => ({
+vi.mock('@/stores/agents/useAgentSurfaceStore', () => ({
   useAgentSurfaceStore: (select: (state: typeof fixtures.selection) => unknown) => select(fixtures.selection),
 }));
-vi.mock('@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore', () => ({
+vi.mock('@/stores/agent-workspace/useAgentWorkspaceStore', () => ({
   useAgentWorkspaceStore: { getState: () => ({ forgetWorkspace: fixtures.forget }) },
 }));
-vi.mock('@/imago/retained/components/dev-preview/DevPreviewAffordance', () => ({ DevPreviewAffordance: () => null }));
+vi.mock('@/components/dev-preview/DevPreviewAffordance', () => ({ DevPreviewAffordance: () => null }));
 vi.mock('@/components/agents/EndSessionDialog', () => ({
   default: (props: NonNullable<typeof fixtures.dialog.props>) => {
     fixtures.dialog.props = props;
@@ -33,7 +33,7 @@ vi.mock('@/components/agents/EndSessionDialog', () => ({
 }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ del: (...args: unknown[]) => fixtures.del(...args) }));
 vi.mock('sonner', () => ({ toast: fixtures.toast }));
-vi.mock('@/imago/retained/hooks/drive-envs/useDriveEnvs', () => ({
+vi.mock('@/hooks/drive-envs/useDriveEnvs', () => ({
   useDriveEnvs: (driveId: string | null) => { fixtures.envDrive = driveId; return { envs: [{ id: 'e1', name: 'studio-web', substrate: 'sprite' }], isLoading: false, error: null, mutate: vi.fn() }; },
 }));
 vi.mock('@/components/agents/useSessionRecord', () => ({

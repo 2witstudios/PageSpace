@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useApiClient } from '@/imago/api/swr-provider';
-import { TrashSiteNote } from '@/imago/retained/components/dialogs/TrashSiteNote';
+import { TrashSiteNote } from '@/components/dialogs/TrashSiteNote';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import {
   AlertDialog,

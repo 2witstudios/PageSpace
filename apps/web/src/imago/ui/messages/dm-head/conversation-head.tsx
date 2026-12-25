@@ -5,7 +5,7 @@ import { useRouteAddress } from '../../frame/drives/use-section-scope';
 import { scopeDriveOf, withScope } from '../../frame/drives/section-scope';
 import { stageFor } from '../../frame/stage/stage';
 import { useRouter } from '@/imago/routing/navigation';
-import { UserSafetyMenu } from '@/imago/retained/components/moderation/UserSafetyMenu';
+import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { useDirectThreads } from '../use-messages/use-messages';
 import { DmHead } from './dm-head';
 

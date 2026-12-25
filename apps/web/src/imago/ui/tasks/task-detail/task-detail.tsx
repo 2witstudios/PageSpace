@@ -12,7 +12,7 @@ import type { Assignee, Task, TaskListSummary } from '../task-model/task';
 import { locate, locateByPage } from '../task-tree/task-tree';
 import type { TaskNotice } from '../tree-view/tree-view.render';
 import { TaskDescription } from '../task-description/task-description';
-import { TaskAgentTriggersDialog } from '@/imago/retained/components/layout/middle-content/page-views/task-list/TaskAgentTriggersDialog';
+import { TaskAgentTriggersDialog } from '@/components/layout/middle-content/page-views/task-list/TaskAgentTriggersDialog';
 import { localToday } from '../task-meta/task-meta';
 import {
   useAssignable,

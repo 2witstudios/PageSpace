@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { LockedDrive } from '@/imago/retained/components/auth/OrgReauthenticationPrompt';
+import type { LockedDrive } from '@/components/auth/OrgReauthenticationPrompt';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { LockedDrives } from './locked-drives';

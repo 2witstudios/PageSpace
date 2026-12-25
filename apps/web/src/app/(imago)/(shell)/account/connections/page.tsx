@@ -1,4 +1,4 @@
-import RetainedPage from '@/imago/retained/app/dashboard/connections/page';
+import RetainedPage from '@/components/screens/dashboard/connections/page';
 import type { ComponentProps } from 'react';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
 

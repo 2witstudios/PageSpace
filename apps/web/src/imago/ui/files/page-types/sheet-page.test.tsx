@@ -6,11 +6,11 @@ import type { TreePage } from '@/hooks/usePageTree';
 import { mount, unmountAll, click } from '../../test-support/dom';
 import { pressFind } from '../../test-support/press-find';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
-import type { SheetToolsControls } from '@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView';
-import { SheetFormulaBar } from '@/imago/retained/components/layout/middle-content/page-views/sheet/components/SheetFormulaBar';
+import type { SheetToolsControls } from '@/components/layout/middle-content/page-views/sheet/SheetView';
+import { SheetFormulaBar } from '@/components/layout/middle-content/page-views/sheet/components/SheetFormulaBar';
 
 // The retained grid is a dynamic import; its strips and the formula bar are what these tests cover.
-vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
+vi.mock('@/hooks/useSocket', () => ({ useSocket: () => null }));
 vi.mock('next/dynamic', () => ({
   default: () => ({ renderTools }: { readonly renderTools: (tools: SheetToolsControls) => ReactNode }) => renderTools(controls()),
 }));

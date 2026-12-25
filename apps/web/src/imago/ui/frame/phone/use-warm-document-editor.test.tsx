@@ -3,7 +3,7 @@ import { createElement as h } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '../../test-support/dom';
-import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
+import { useConversationMessagesStore } from '@/stores/useConversationMessagesStore';
 import { savesData, useWarmDocumentEditor, whenIdle } from './use-warm-document-editor';
 
 const load = vi.fn();

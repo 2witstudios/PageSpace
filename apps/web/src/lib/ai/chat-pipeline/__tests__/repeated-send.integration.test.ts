@@ -71,7 +71,7 @@ import { ensureTestDb } from '@/test/ensure-test-db';
 import { extractStructuredContentFromParts } from '@/lib/ai/core/message-utils';
 import { readAdmissionEnvelope, STREAM_MODE_DETACHED, STREAM_MODE_HEADER } from '@/lib/ai/core/detached-stream-mode';
 import { readLegacyStreamStart } from '@/lib/ai/core/legacy-stream-start';
-import { regenerateTurnRequest, userMessageTurnRequest, type ChatTurnRequest } from '@/imago/retained/lib/ai/shared/chat-turn-request';
+import { regenerateTurnRequest, userMessageTurnRequest, type ChatTurnRequest } from '@/lib/ai/shared/chat-turn-request';
 import { POST as postPageChat } from '@/app/api/ai/chat/route';
 import { POST as postGlobalMessage } from '@/app/api/ai/global/[id]/messages/route';
 

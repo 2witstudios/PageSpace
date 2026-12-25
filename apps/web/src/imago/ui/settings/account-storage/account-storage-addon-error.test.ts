@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: true, showPurchases: true }) }));
+vi.mock('@/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: true, showPurchases: true }) }));
 
 import { ApiRequestError } from '@/lib/auth/auth-fetch';
 import { storageAddonErrorMessage } from './account-storage';

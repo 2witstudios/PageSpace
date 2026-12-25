@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { ComponentProps } from 'react';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
-import RetainedPage from '@/imago/retained/app/dashboard/[driveId]/settings/integrations/page';
+import RetainedPage from '@/components/screens/dashboard/[driveId]/settings/integrations/page';
 import { renderNotFound } from '@/imago/ui/frame/not-found/not-found.render';
 
 /**

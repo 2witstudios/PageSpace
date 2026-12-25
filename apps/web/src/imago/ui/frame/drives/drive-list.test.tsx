@@ -19,9 +19,9 @@ vi.mock('swr', () => ({
   default: (key: string) => ({ data: key === '/api/user/favorites' ? state.favorites : undefined }),
   useSWRConfig: () => ({ mutate: state.mutate }),
 }));
-vi.mock('@/imago/retained/hooks/useFavorites', () => ({ useFavorites: { getState: () => state.store } }));
+vi.mock('@/hooks/useFavorites', () => ({ useFavorites: { getState: () => state.store } }));
 vi.mock('@/hooks/useDrive', () => ({ useDriveStore: { getState: () => state.drives } }));
-vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({
+vi.mock('@/components/dialogs/RenameDialog', () => ({
   RenameDialog: ({ isOpen, onRename }: { isOpen: boolean; onRename: (name: string) => void }) =>
     isOpen ? (
       <button type="button" onClick={() => onRename('Renamed')}>
@@ -29,7 +29,7 @@ vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({
       </button>
     ) : null,
 }));
-vi.mock('@/imago/retained/components/dialogs/DeleteDriveDialog', () => ({
+vi.mock('@/components/dialogs/DeleteDriveDialog', () => ({
   DeleteDriveDialog: ({ isOpen, onConfirm }: { isOpen: boolean; onConfirm: () => void }) =>
     isOpen ? (
       <button type="button" onClick={onConfirm}>

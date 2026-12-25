@@ -8,13 +8,13 @@ import { renderIcon } from '../../components/icon/icon.render';
 import { dispatch, transactions } from '../../store/transactions';
 import EndSessionDialog from '@/components/agents/EndSessionDialog';
 import { useSessionRecord } from '@/components/agents/useSessionRecord';
-import { DevPreviewAffordance } from '@/imago/retained/components/dev-preview/DevPreviewAffordance';
+import { DevPreviewAffordance } from '@/components/dev-preview/DevPreviewAffordance';
 import { sessionDevPreviewPath } from '@/hooks/dev-preview/useDevPreviewStatus';
-import { useDriveEnvs } from '@/imago/retained/hooks/drive-envs/useDriveEnvs';
+import { useDriveEnvs } from '@/hooks/drive-envs/useDriveEnvs';
 import { del } from '@/lib/auth/auth-fetch';
-import { useAgentSurfaceStore } from '@/imago/retained/stores/agents/useAgentSurfaceStore';
-import { useAgentPaneRequestStore } from '@/imago/retained/stores/agent-workspace/useAgentPaneRequestStore';
-import { useAgentWorkspaceStore } from '@/imago/retained/stores/agent-workspace/useAgentWorkspaceStore';
+import { useAgentSurfaceStore } from '@/stores/agents/useAgentSurfaceStore';
+import { useAgentPaneRequestStore } from '@/stores/agent-workspace/useAgentPaneRequestStore';
+import { useAgentWorkspaceStore } from '@/stores/agent-workspace/useAgentWorkspaceStore';
 import { useAgentSessions } from './agents-data';
 import { agoLabel } from './session-label';
 

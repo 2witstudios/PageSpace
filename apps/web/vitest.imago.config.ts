@@ -49,7 +49,7 @@ export default defineConfig({
         branches: 93,
         functions: 85,
         // Pure decision modules, at 100% since they were written for the classic UI.
-        'src/imago/retained/stores/useConversationMessagesStore.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
+        'src/stores/useConversationMessagesStore.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
         'src/imago/retained/stores/conversationMessages/*.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
       },
     },

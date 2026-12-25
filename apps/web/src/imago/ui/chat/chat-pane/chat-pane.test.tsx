@@ -20,7 +20,7 @@ vi.mock('@/imago/retained-adapters/retained-chat', () => ({ RetainedChat: (props
 // Imago's Model section reuses classic's selector inside a themed retained surface; both have
 // their own suites. Here the section only has to be there while Imago is picked.
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/imago/retained/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => <div data-model-selector="" /> }));
+vi.mock('@/components/ai/chat/input/ProviderModelSelector', () => ({ ProviderModelSelector: () => <div data-model-selector="" /> }));
 // The drive's tree names an agent's folder in its picker row.
 vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [{ id: 'f-launch', title: 'Launch', children: [] }] }) }));
 const toasts = vi.hoisted(() => ({ said: vi.fn() }));

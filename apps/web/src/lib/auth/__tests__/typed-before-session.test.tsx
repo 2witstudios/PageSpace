@@ -9,7 +9,7 @@ vi.mock('@/lib/auth/auth-fetch', () => api);
 /** A freshly loaded document each time: nobody has signed in there yet, so nothing but the page says whose text it is. */
 const loadDocument = async () => {
   vi.resetModules();
-  const { useDraft: useRetainedDraft } = await import('@/imago/retained/hooks/useDraft');
+  const { useDraft: useRetainedDraft } = await import('@/hooks/useDraft');
   const { ReloadForNewPerson } = await import('@/imago/lib/auth/reload-for-new-person');
   const { useAuthStore } = await import('@/stores/useAuthStore');
   return { useRetainedDraft, ReloadForNewPerson, useAuthStore };

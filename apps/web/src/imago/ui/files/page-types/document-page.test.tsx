@@ -16,7 +16,7 @@ vi.mock('@/hooks/useMobile', () => ({ useMobile: () => false }));
 vi.mock('@/hooks/useDisplayPreferences', () => ({
   useDisplayPreferences: () => ({ preferences: { showCodeToggle: display.showCodeToggle, showTokenCounts: false, defaultMarkdownMode: false } }),
 }));
-vi.mock('@/imago/retained/components/layout/middle-content/content-header/EditableTitle', () => ({
+vi.mock('@/components/layout/middle-content/content-header/EditableTitle', () => ({
   EditableTitle: ({ variant }: { readonly variant?: string }) => <h1 data-variant={variant}>Q4 Launch Plan</h1>,
 }));
 const display = vi.hoisted(() => ({ showCodeToggle: false }));

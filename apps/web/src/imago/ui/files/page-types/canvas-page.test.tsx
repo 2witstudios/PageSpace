@@ -15,7 +15,7 @@ vi.mock('@/imago/retained-adapters/navigation', () => ({
   useRouter: () => ({ replace: navigation.replace }),
   useSearchParams: () => new URLSearchParams(navigation.tab === null ? '' : `tab=${navigation.tab}`),
 }));
-vi.mock('@/imago/retained/hooks/usePermissions', () => ({
+vi.mock('@/hooks/usePermissions', () => ({
   usePermissions: () => ({ permissions: { canView: true, canEdit: navigation.canEdit, canShare: false, canDelete: false } }),
 }));
 

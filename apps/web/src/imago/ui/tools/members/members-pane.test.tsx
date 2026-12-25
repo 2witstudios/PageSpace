@@ -11,7 +11,7 @@ import { membersPaths } from './members-api';
 vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => undefined }));
 
 const joining = vi.hoisted(() => ({ requests: [] as { id: string }[], error: undefined as unknown }));
-vi.mock('@/imago/retained/components/members/useDriveJoinRequests', () => ({ useDriveJoinRequests: () => joining }));
+vi.mock('@/components/members/useDriveJoinRequests', () => ({ useDriveJoinRequests: () => joining }));
 
 const nav = vi.hoisted(() => ({ pathname: '/d1/members' }));
 vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => nav.pathname }));

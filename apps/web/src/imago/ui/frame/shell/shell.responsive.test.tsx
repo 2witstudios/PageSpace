@@ -24,8 +24,8 @@ const navigation = vi.hoisted(() => ({ pathname: '/drive-1' as string | null, se
 /** Its own suite proves the report; here it only has to be there. */
 vi.mock('@/imago/ui/frame/timezone-sync/timezone-sync', () => ({ TimezoneSync: () => <p data-timezone-sync="" /> }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
-vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
+vi.mock('@/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
+vi.mock('@/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
 vi.mock('@/imago/retained-adapters/running-call', () => ({ CallBarElsewhere: () => <p data-call-bar-elsewhere="" /> }));
 
 // Links here carry Imago's own paths (vitest.imago.config.ts), so the way back from an address reads them too.
@@ -51,7 +51,7 @@ vi.mock('@/imago/ui/components/text-size-switcher/text-size-switcher', () => ({
 
 // The drive switcher is apps/web's dialog on the retained stores; its own suite
 // (and the brand chip's) proves it. Here it only has to open from the tile.
-vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
+vi.mock('@/components/layout/navbar/DriveSwitcherDialog', () => ({
   default: ({ open }: { open: boolean }) => (open ? h('div', { role: 'dialog', 'aria-label': 'Switch drive' }) : null),
 }));
 

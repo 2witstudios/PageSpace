@@ -17,21 +17,21 @@ const { passthrough, nothing } = vi.hoisted(() => ({
 
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => mocks.auth }));
-vi.mock('@/imago/retained/hooks/useAppleTransactionObserver', () => ({ useAppleTransactionObserver: mocks.observer }));
+vi.mock('@/hooks/useAppleTransactionObserver', () => ({ useAppleTransactionObserver: mocks.observer }));
 vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: { getState: () => ({ fetchDrives: vi.fn(), setCurrentDrive: vi.fn() }) },
 }));
 vi.mock('@/imago/routing/navigation', () => ({ useParams: () => ({}) }));
 vi.mock('@/imago/lib/theme/theme-provider', () => ({ useThemePreference: () => ({ preference: 'light' }) }));
 vi.mock('@/components/ui/tooltip', () => ({ TooltipProvider: passthrough }));
-vi.mock('@/imago/retained/components/ui/sonner', () => ({ Toaster: nothing }));
-vi.mock('@/imago/retained/components/create/QuickCreatePalette', () => ({ default: nothing }));
-vi.mock('@/imago/retained/components/ai/shared/DerivedStreamingRegistrations', () => ({ DerivedStreamingRegistrations: nothing }));
+vi.mock('@/imago/retained-adapters/sonner', () => ({ Toaster: nothing }));
+vi.mock('@/components/create/QuickCreatePalette', () => ({ default: nothing }));
+vi.mock('@/components/ai/shared/DerivedStreamingRegistrations', () => ({ DerivedStreamingRegistrations: nothing }));
 vi.mock('./streaming-bridge', () => ({ StreamingBridge: nothing }));
-vi.mock('@/imago/retained/lib/realtime/session-directory-listener', () => ({ SessionDirectoryListener: nothing }));
-vi.mock('@/imago/retained/lib/realtime/workspace-nodes-listener', () => ({ WorkspaceNodesListener: nothing }));
+vi.mock('@/lib/realtime/session-directory-listener', () => ({ SessionDirectoryListener: nothing }));
+vi.mock('@/lib/realtime/workspace-nodes-listener', () => ({ WorkspaceNodesListener: nothing }));
 vi.mock('@/contexts/VoiceSessionContext', () => ({ VoiceSessionProvider: passthrough }));
-vi.mock('@/imago/retained/components/ai/voice/realtime', () => ({ VoiceSessionBridge: nothing }));
+vi.mock('@/components/ai/voice/realtime', () => ({ VoiceSessionBridge: nothing }));
 vi.mock('./chat-attachments', () => ({ ChatAttachmentsProvider: passthrough }));
 vi.mock('@/imago/ui/frame/notification-toasts/notification-toasts', () => ({ NotificationToasts: nothing }));
 

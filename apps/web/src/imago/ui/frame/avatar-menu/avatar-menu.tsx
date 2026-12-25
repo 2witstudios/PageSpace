@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import useSWR from 'swr';
 import { signOutOfBrowser } from '@/imago/lib/auth/browser-sign-out';
-import { FeedbackDialog } from '@/imago/retained/components/shared/FeedbackDialog';
+import { FeedbackDialog } from '@/components/shared/FeedbackDialog';
 import { ThemeSwitcher } from '../../components/theme-switcher/theme-switcher';
 import { TextSizeSwitcher } from '../../components/text-size-switcher/text-size-switcher';
-import { useCreditBalance } from '@/imago/retained/hooks/useCreditBalance';
-import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { useCreditBalance } from '@/hooks/useCreditBalance';
+import { useBillingVisibility } from '@/hooks/useBillingVisibility';
 import { useFirstConversation } from '../../onboarding/first-conversation/use-first-conversation';
 import { dispatch, transactions } from '../../store/transactions';
 import { useDisclosure } from '../disclosure/use-disclosure';

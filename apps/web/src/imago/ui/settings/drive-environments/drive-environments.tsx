@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { EnvironmentsManager } from '@/imago/retained/components/settings/EnvironmentsManager';
+import { EnvironmentsManager } from '@/components/settings/EnvironmentsManager';
 import { Button } from '@/components/ui/button';
 import { useDriveStore } from '@/hooks/useDrive';
-import { computerSetupUrl } from '@/imago/retained/lib/open-computer-setup';
+import { computerSetupUrl } from '@/lib/open-computer-setup';
 import { renderEmptyState, renderErrorState, renderLoadingState } from '../../frame/edge-state/edge-state.render';
 
 /** The viewer's own computers. apps/web answers 404 where local environments are off. */

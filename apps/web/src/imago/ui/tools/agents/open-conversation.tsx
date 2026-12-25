@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
-import { claimPastConversation } from '@/imago/retained/components/agents/claim-past-conversation';
-import { openWithoutSession } from '@/imago/retained/components/agents/open-without-session';
+import { claimPastConversation } from '@/components/agents/claim-past-conversation';
+import { openWithoutSession } from '@/components/agents/open-without-session';
 import { revealMessage } from '@/hooks/useScrollToMessage';
 import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conversations';
 import { imagoHref } from '@/imago/retained-adapters/navigation';

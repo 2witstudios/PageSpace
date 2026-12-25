@@ -9,10 +9,10 @@ import { useState, type DragEvent, type HTMLAttributes, type KeyboardEvent, type
 import { toast } from 'sonner';
 import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useApiClient } from '@/imago/api/swr-provider';
-import { CopyPageDialog } from '@/imago/retained/components/dialogs/CopyPageDialog';
-import { DeletePageDialog } from '@/imago/retained/components/dialogs/DeletePageDialog';
-import { MovePageDialog } from '@/imago/retained/components/dialogs/MovePageDialog';
-import { RenameDialog } from '@/imago/retained/components/dialogs/RenameDialog';
+import { CopyPageDialog } from '@/components/dialogs/CopyPageDialog';
+import { DeletePageDialog } from '@/components/dialogs/DeletePageDialog';
+import { MovePageDialog } from '@/components/dialogs/MovePageDialog';
+import { RenameDialog } from '@/components/dialogs/RenameDialog';
 import type { SelectedPageInfo } from '@/stores/useMultiSelectStore';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import type { FileNode } from '../file-model/file-node';

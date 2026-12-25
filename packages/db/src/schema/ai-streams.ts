@@ -58,7 +58,7 @@ export const aiStreamSessions = pgTable('ai_stream_sessions', {
   // additive-concat with no idempotency, so under-skipping duplicates visible text.
   // `parts.length` used to be a safe proxy for this (the old checkpoint persisted the raw
   // buffer verbatim), but merging broke that equivalence. See
-  // apps/web/src/imago/retained/hooks/useChannelStreamSocket.ts's skipReplayCount usage.
+  // apps/web/src/hooks/useChannelStreamSocket.ts's skipReplayCount usage.
   //
   // Additive with a default, and a client on an old build simply falls back to
   // `parts.length` (correct there since old rows had no merging) — safe across a rolling

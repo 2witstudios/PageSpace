@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { ApiError } from '@/imago/api/errors';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
-import { UserSafetyDialogs, type UserSafetyDialog } from '@/imago/retained/components/moderation/UserSafetyMenu';
+import { UserSafetyDialogs, type UserSafetyDialog } from '@/components/moderation/UserSafetyMenu';
 import { isNativeApp } from '@/lib/capacitor-bridge';
 import { FAVORITES } from '../../files/favorites/favorites';
 import { addFavorite, favoriteIdOf, removeFavorite, type FavoriteTarget } from '../../files/page-actions/page-actions-api';

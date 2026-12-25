@@ -5,7 +5,7 @@ import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 
 vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <div data-retained="">{children}</div> }));
-vi.mock('@/imago/retained/components/agents/AgentsSurface', () => ({
+vi.mock('@/components/agents/AgentsSurface', () => ({
   default: ({ driveId }: { driveId?: string }) => <div data-surface={driveId ?? 'all'} />,
 }));
 

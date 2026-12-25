@@ -1,4 +1,4 @@
-import RetainedPage from '@/imago/retained/app/settings/legal/oss-licenses/page';
+import RetainedPage from '@/components/screens/settings/legal/oss-licenses/page';
 import type { ComponentProps } from 'react';
 import { getViewer } from '@/imago/lib/auth/get-viewer';
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '@/imago/retained/test/setup';
+import '@/test/imago-setup';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SWRConfig } from 'swr';

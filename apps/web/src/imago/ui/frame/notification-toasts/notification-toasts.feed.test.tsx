@@ -6,13 +6,13 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { Socket } from 'socket.io-client';
 import { Toaster, toast } from 'sonner';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
-import { useNotificationFeed } from '@/imago/retained/components/notifications/use-notification-feed';
-import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
+import { useNotificationFeed } from '@/components/notifications/use-notification-feed';
+import { useNotificationStore } from '@/stores/useNotificationStore';
 import { useSocketStore } from '@/stores/useSocketStore';
 import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
 
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/d1/files' }));
-vi.mock('@/imago/retained/hooks/useToastPreferences', () => ({ useToastPreferences: () => ({ level: 'all', isSaved: true }) }));
+vi.mock('@/hooks/useToastPreferences', () => ({ useToastPreferences: () => ({ level: 'all', isSaved: true }) }));
 vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: async () => new Response(JSON.stringify({ notifications: [], unreadCount: 0 })), patch: vi.fn(), del: vi.fn(),
 }));

@@ -17,14 +17,14 @@ vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface:
 vi.mock('sonner', () => ({ toast: state.toast }));
 vi.mock('swr', () => ({ default: () => ({ data: state.tree }), useSWRConfig: () => ({ mutate: state.mutate }) }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ patch: state.patch, del: state.del }));
-vi.mock('@/imago/retained/stores/useUIStore', () => ({ useUIStore: { getState: () => ({ openQuickCreate: state.openQuickCreate }) } }));
+vi.mock('@/stores/useUIStore', () => ({ useUIStore: { getState: () => ({ openQuickCreate: state.openQuickCreate }) } }));
 vi.mock('../page-object/page-object', () => ({
   usePage: () => ({ data: state.page }),
   pageKey: (id: string) => `/api/pages/${id}`,
 }));
-vi.mock('@/imago/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Move dialog</p> : null) }));
-vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Copy dialog</p> : null) }));
-vi.mock('@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({
+vi.mock('@/components/dialogs/MovePageDialog', () => ({ MovePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Move dialog</p> : null) }));
+vi.mock('@/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Copy dialog</p> : null) }));
+vi.mock('@/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({
   ShareDialog: ({ open, defaultTab }: { open?: boolean; defaultTab?: string }) =>
     open ? <p>{defaultTab === 'share' ? 'Share dialog' : 'Permissions dialog'}</p> : null,
 }));

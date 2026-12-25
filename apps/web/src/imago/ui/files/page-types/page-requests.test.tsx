@@ -40,7 +40,7 @@ vi.mock('next/dynamic', async () => {
   };
 });
 const socket = vi.hoisted(() => ({ heard: new Map<string, Set<(event: object) => void>>() }));
-vi.mock('@/imago/retained/hooks/useSocket', () => {
+vi.mock('@/hooks/useSocket', () => {
   const fake = {
     id: 'mine', connected: true, emit: () => {},
     on: (name: string, run: (event: object) => void) => socket.heard.set(name, (socket.heard.get(name) ?? new Set()).add(run)),
@@ -48,8 +48,8 @@ vi.mock('@/imago/retained/hooks/useSocket', () => {
   };
   return { useSocket: () => fake };
 });
-vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
-vi.mock('@/imago/retained/components/editors/RichEditor', async () => {
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
+vi.mock('@/components/editors/RichEditor', async () => {
   const { useEffect } = await import('react');
   const editor = { isDestroyed: true, isFocused: false, on: () => {}, off: () => {} };
   function Text({ value, onEditorChange }: { value: string; onEditorChange?: (made: object) => void }) {
@@ -58,8 +58,8 @@ vi.mock('@/imago/retained/components/editors/RichEditor', async () => {
   }
   return { default: Text };
 });
-vi.mock('@/imago/retained/components/editors/MonacoEditor', () => ({ default: () => null }));
-vi.mock('@/imago/retained/components/layout/middle-content/content-header/PublishControls', () => ({ default: () => null }));
+vi.mock('@/components/editors/MonacoEditor', () => ({ default: () => null }));
+vi.mock('@/components/layout/middle-content/content-header/PublishControls', () => ({ default: () => null }));
 vi.mock('@/imago/retained-adapters/navigation', async (original) => ({
   ...(await original<typeof import('next/navigation')>()),
   useParams: () => ({ driveId: 'd1' }), useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => '/', useSearchParams: () => new URLSearchParams(),
@@ -67,8 +67,8 @@ vi.mock('@/imago/retained-adapters/navigation', async (original) => ({
 vi.mock('@/imago/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null, isAuthenticated: false }) }));
 vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
-vi.mock('@/imago/retained/components/editors/Toolbar', () => ({ default: () => null }));
-vi.mock('@/imago/retained/components/layout/middle-content/content-header/EditableTitle', () => ({ EditableTitle: () => <h1>Notes</h1> }));
+vi.mock('@/components/editors/Toolbar', () => ({ default: () => null }));
+vi.mock('@/components/layout/middle-content/content-header/EditableTitle', () => ({ EditableTitle: () => <h1>Notes</h1> }));
 
 /** Waits in short steps: React draws what arrived at the end of each `act`. */
 const settle = async (check: () => boolean): Promise<void> => {
@@ -103,7 +103,7 @@ const open = (type: keyof typeof VIEWS = 'DOCUMENT') => mount(<App type={type} c
 
 // Read once here, so no test waits for the views' files themselves.
 beforeAll(async () => {
-  await Promise.all([import('@/imago/retained/components/layout/middle-content/page-views/document/DocumentView'), import('@/imago/retained/components/layout/middle-content/page-views/code/CodePageView'), import('@/imago/retained/components/layout/middle-content/page-views/canvas/CanvasPageView'), import('@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView')]);
+  await Promise.all([import('@/components/layout/middle-content/page-views/document/DocumentView'), import('@/components/layout/middle-content/page-views/code/CodePageView'), import('@/components/layout/middle-content/page-views/canvas/CanvasPageView'), import('@/components/layout/middle-content/page-views/sheet/SheetView')]);
 }, 60_000);
 
 beforeEach(() => {

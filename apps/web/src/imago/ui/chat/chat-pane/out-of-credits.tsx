@@ -7,8 +7,8 @@
 
 import { useChatErrorStore } from '@/stores/useChatErrorStore';
 import Link from '@/imago/retained-adapters/link';
-import { BuyCreditsButton } from '@/imago/retained/components/billing/BuyCreditsButton';
-import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
+import { BuyCreditsButton } from '@/components/billing/BuyCreditsButton';
+import { useBillingVisibility } from '@/hooks/useBillingVisibility';
 import { monthlyCreditsPhrase } from '@/lib/subscription/credits';
 
 export const OUT_OF_CREDITS_COPY =

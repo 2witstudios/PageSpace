@@ -9,7 +9,7 @@ import { RetainedChat } from '@/imago/retained-adapters/retained-chat';
 import { IsolatedChatComposer } from '@/imago/retained-adapters/chat-draft';
 import type { AgentSettingsCategory, AgentSettingsMenuItem } from '@/components/ai/page-agents/AgentSettingsMenu';
 import { AgentSettings } from '@/imago/retained-adapters/agent-settings';
-import PageAgentHistoryTab from '@/imago/retained/components/ai/page-agents/PageAgentHistoryTab';
+import PageAgentHistoryTab from '@/components/ai/page-agents/PageAgentHistoryTab';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { buildAgentSelectionUrl } from '@/lib/agents/agent-selection';
 import { useAgentConversations, useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';

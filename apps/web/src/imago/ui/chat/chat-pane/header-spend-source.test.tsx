@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '@/imago/retained/test/setup';
+import '@/test/imago-setup';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useSpendContextStore } from '@/stores/useSpendContextStore';

@@ -14,7 +14,7 @@ vi.mock('@/imago/routing/navigation', () => ({ usePathname: () => state.path }))
 vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => state.client }));
 vi.mock('swr', () => ({ default: () => ({ data: state.streams }) }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: unknown }) => children }));
-vi.mock('@/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({
+vi.mock('@/components/layout/right-sidebar/ai-assistant/SidebarActivityTab', () => ({
   default: ({ pageId }: { pageId: string }) => <div data-testid="activity">{pageId}</div>,
 }));
 vi.mock('../chat-api/chat-api', () => ({ chatPaths: { activeStreams: '/streams' } }));

@@ -2,10 +2,10 @@
 
 import dynamic from 'next/dynamic';
 import { formatDistance } from 'date-fns';
-import { EditableTitle } from '@/imago/retained/components/layout/middle-content/content-header/EditableTitle';
-import { EditorToggles } from '@/imago/retained/components/layout/middle-content/content-header/EditorToggles';
-import Toolbar from '@/imago/retained/components/editors/Toolbar';
-import type { DocumentToolbarState } from '@/imago/retained/components/layout/middle-content/page-views/document/DocumentView';
+import { EditableTitle } from '@/components/layout/middle-content/content-header/EditableTitle';
+import { EditorToggles } from '@/components/layout/middle-content/content-header/EditorToggles';
+import Toolbar from '@/components/editors/Toolbar';
+import type { DocumentToolbarState } from '@/components/layout/middle-content/page-views/document/DocumentView';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { PhoneToolbarDock } from '@/imago/ui/frame/phone/phone-toolbar-dock';
 import { usePageTextShown } from '@/imago/ui/chat/chat-after-page';
@@ -13,7 +13,7 @@ import { usePage } from '../page-object/page-object';
 import { FindStrip, useFindShortcut } from './find-in-page';
 import { SaveStatus, useFreshPageForView, type PageTypeProps } from './shared';
 
-const DocumentView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/document/DocumentView'), { ssr: false });
+const DocumentView = dynamic(() => import('@/components/layout/middle-content/page-views/document/DocumentView'), { ssr: false });
 
 /** The document's updatedAt from the page the route fetched, or null while it is unknown. */
 export const editedAtOf = (data: unknown): Date | null => {
