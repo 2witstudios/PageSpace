@@ -11,11 +11,10 @@ import { isUserDriveMember, getDriveIdsForUser } from '@pagespace/lib/permission
 import { isUserMemberOfAnyEventDrive, listEventDrives, getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
 import type { ToolExecutionContext } from '../core/types';
 import { driveDeniedByAppToken, driveReadableByModel, drivesOfActingAgent, filterDriveIdsByAppTokenScope, resolveActingAgentId, toolActor } from './actor-permissions';
-import { agentIsInDrive, eventsOpenToAgent, hideHomeDrives, isClosedToKey, isOwnRunEvent, missesPersonalEvents, PERSONAL_EVENTS_NOTE, viewableInCalendar } from './calendar-agent-drives';
+import { agentIsInDrive, eventDrivesAdmit, eventsOpenToAgent, hideHomeDrives, isClosedToKey, isOwnRunEvent, missesPersonalEvents, PERSONAL_EVENTS_NOTE, viewableInCalendar } from './calendar-agent-drives';
 import { normalizeTimezone, getTimezoneOffsetMinutes, formatDateInTimezone, isNaiveISODatetime, parseNaiveDatetimeInTimezone } from '../core/timestamp-utils';
 import { hideEventLinks } from '@/lib/calendar/hide-event-links';
 import { expandRecurringEvents } from '../../workflows/recurrence-utils';
-import { checkActorDriveAuthentication } from '@pagespace/lib/permissions/actor-authentication';
 import { modelContextName } from '../core/model-context-name';
 
 /**
@@ -27,19 +26,7 @@ async function canAccessEvent(
   context: ToolExecutionContext
 ): Promise<boolean> {
   const actor = toolActor(context);
-  // SEC-2/3: an org drive's event is that org's content, whoever created or attends it.
-  if (event.driveId && !(await checkActorDriveAuthentication(actor, event.driveId)).allowed) return false;
-  // POL-8, and BYOK (ADR 0009 I6): the event's content is its HOME drive's, so that drive's org judges the model (and
-  // refuses a run on the person's own key) even when the event is reached through a drive it was shared into.
-  if (context && event.driveId && !(await driveReadableByModel(context, event.driveId))) return false;
-  // A scoped MCP token must have access to at least one of the event's drives
-  // (home drive + any shared drives). Check all drives so tokens scoped to a
-  // shared drive can still reach the event.
-  if (context && event.driveId) {
-    const allDriveIds = await getAllDriveIdsForEvent(event.id);
-    const accessible = await filterDriveIdsByAppTokenScope(context, allDriveIds);
-    if (accessible.length === 0) return false;
-  }
+  if (!(await eventDrivesAdmit(context, event))) return false;
   // A drive-limited key has no identity power over the owner's PERSONAL
   // (drive-less) events — it belongs to a workspace, not to all of you.
   if (context && isClosedToKey(context, event)) return false;

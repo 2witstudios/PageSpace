@@ -23,7 +23,7 @@ import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import type { ToolExecutionContext } from '../core/types';
 import { isChatPageClosed, driveDeniedByAppToken, toolActor } from './actor-permissions';
-import { agentIsInDrive, agentMayChangeEvent, agentMayLinkPage, canViewCalendarPage, isClosedToKey, isOwnRunEvent, missesPersonalEvents } from './calendar-agent-drives';
+import { agentIsInDrive, agentMayChangeEvent, agentMayLinkPage, canViewCalendarPage, eventDrivesAdmit, isClosedToKey, isOwnRunEvent, missesPersonalEvents } from './calendar-agent-drives';
 import { normalizeTimezone, formatDateInTimezone, parseDateTime } from '../core/timestamp-utils';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { OrgLapsedError, checkCalendarVisibilityMayLoosen, checkDriveMayLoosen } from '@pagespace/lib/permissions/org-lapse-guard';
@@ -874,8 +874,8 @@ export const calendarWriteTools = {
           };
         }
 
-        // The same ceiling as on the other writes: the event's home drive.
-        if (event.driveId && await driveDeniedByAppToken(ctx as ToolExecutionContext, event.driveId, 'view')) {
+        // An answer is the person's own: whoever may read the event may give it, through a drive it is shared into too.
+        if (!(await eventDrivesAdmit(ctx as ToolExecutionContext, event))) {
           return { success: false, error: 'This token does not have access to this event’s drive.' };
         }
 
@@ -1136,8 +1136,11 @@ export const calendarWriteTools = {
           };
         }
 
-        // The same ceiling as on the other writes: the event's home drive.
-        if (event.driveId && await driveDeniedByAppToken(ctx as ToolExecutionContext, event.driveId, 'edit')) {
+        // Leaving is the person's own, like an RSVP. Removing somebody else is a change to the event: its home drive's.
+        const admitted = removeUserId === userId
+          ? await eventDrivesAdmit(ctx as ToolExecutionContext, event)
+          : event.driveId === null || !(await driveDeniedByAppToken(ctx as ToolExecutionContext, event.driveId, 'edit'));
+        if (!admitted) {
           return { success: false, error: 'This token does not have access to this event’s drive.' };
         }
 

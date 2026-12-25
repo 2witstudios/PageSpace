@@ -382,6 +382,7 @@ describe('a run limited to drives', () => {
     const calls: Array<[ToolName, object]> = [
       ['rsvp_calendar_event', { eventId, status: 'DECLINED' }],
       ['remove_calendar_attendee', { eventId, targetUserId: w.guest }],
+      ['remove_calendar_attendee', { eventId }],
     ];
     for (const [tool, input] of calls) {
       const { answer, text } = await run(tool, input, 'agent', limits());
@@ -392,6 +393,50 @@ describe('a run limited to drives', () => {
     const attendees = await db.select().from(eventAttendees).where(eq(eventAttendees.eventId, eventId));
     expect(attendees.map(({ status }) => status)).toEqual(['PENDING', 'PENDING']);
     for (const [tool, input] of calls) expect((await run(tool, input)).answer.success, tool).toBe(true);
+  });
+
+  describe('by a key, with an event of another drive that is shared', () => {
+    /** An event of `other`, shared into `own`, that the person made and attends with the guest. */
+    const shared = async () => {
+      const eventId = await event(w.other, 'Shared');
+      await db.insert(calendarEventDrives).values({ eventId, driveId: w.own, sharedBy: w.host });
+      await attend(eventId);
+      await attend(eventId, w.guest);
+      return eventId;
+    };
+    const attendees = async (eventId: string) => Object.fromEntries(
+      (await db.select().from(eventAttendees).where(eq(eventAttendees.eventId, eventId))).map(({ userId, status }) => [userId, status]));
+    const rsvp = (eventId: string, by: 'agent' | 'person', limits: Partial<ToolExecutionContext>) => run('rsvp_calendar_event', { eventId, status: 'DECLINED' }, by, limits);
+    const remove = (eventId: string, targetUserId: string | undefined, by: 'agent' | 'person', limits: Partial<ToolExecutionContext>) =>
+      run('remove_calendar_attendee', { eventId, targetUserId }, by, limits);
+    const REFUSED = { success: false, error: 'This token does not have access to this event’s drive.' };
+
+    it.each([['left out', () => undefined], ['their own id', () => w.person]])('should let the person answer and leave through the drive it is shared into (target %s), and remove nobody else', async (_name, target) => {
+      const eventId = await shared();
+      expect((await rsvp(eventId, 'person', key())).answer.success).toBe(true);
+      expect((await remove(eventId, w.guest, 'person', key())).answer).toEqual(REFUSED);
+      expect(await attendees(eventId)).toEqual({ [w.person]: 'DECLINED', [w.guest]: 'PENDING' });
+      expect((await remove(eventId, target(), 'person', key())).answer.success).toBe(true);
+      expect(await attendees(eventId)).toEqual({ [w.guest]: 'PENDING' });
+    });
+
+    it('should do neither for a key limited to neither drive', async () => {
+      const eventId = await shared();
+      const limits = { mcpAllowedDriveIds: [await drive(w.host, 'Third drive', [w.person])] };
+      expect((await rsvp(eventId, 'person', limits)).answer).toEqual(REFUSED);
+      for (const target of [undefined, w.person, w.guest]) expect((await remove(eventId, target, 'person', limits)).answer).toEqual(REFUSED);
+      expect(await attendees(eventId)).toEqual({ [w.person]: 'PENDING', [w.guest]: 'PENDING' });
+    });
+
+    it('should still need a page agent to be in the event\'s home drive', async () => {
+      const eventId = await shared();
+      const missing = { success: false, error: 'Event not found.' };
+      expect((await rsvp(eventId, 'agent', key())).answer).toEqual(missing);
+      expect((await remove(eventId, undefined, 'agent', key())).answer).toEqual(missing);
+      await joinDrive(w.other);
+      expect((await rsvp(eventId, 'agent', key())).answer.success).toBe(true);
+      expect((await remove(eventId, undefined, 'agent', key())).answer.success).toBe(true);
+    });
   });
 
   describe('started by an event', () => {

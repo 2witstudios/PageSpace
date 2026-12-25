@@ -3,10 +3,13 @@ import { and, eq, gt, inArray, isNull, ne, or } from '@pagespace/db/operators';
 import { calendarEventDrives } from '@pagespace/db/schema/calendar';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { pagePermissions } from '@pagespace/db/schema/members';
+import { checkActorDriveAuthentication } from '@pagespace/lib/permissions/actor-authentication';
+import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { canUserViewPage, getBatchPagePermissions } from '@pagespace/lib/permissions/permissions';
+import { getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
 import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorViewPage, confinedRunDrives, drivesOfActingAgent, getAgentPageId, isMcpScoped, nullableDriveDeniedForActor, resolveActingAgentId, toolActor, viewableByActor } from './actor-permissions';
+import { canActorViewPage, confinedRunDrives, driveReadableByModel, drivesOfActingAgent, filterDriveIdsByAppTokenScope, getAgentPageId, isMcpScoped, nullableDriveDeniedForActor, resolveActingAgentId, toolActor, viewableByActor } from './actor-permissions';
 
 /**
  * What the calendar tools let a page agent reach: a drive it belongs to, as far as the person it acts for may. The
@@ -33,17 +36,17 @@ async function runsInOwnHome(context: ToolExecutionContext, runDrives: readonly 
   const [driveId, ...others] = new Set(runDrives);
   if (!agentPageId || !driveId || others.length > 0) return false;
   const [home] = await db
-    .select({ sharedWith: pagePermissions.id })
+    .select({ ownerId: drives.ownerId, sharedWith: pagePermissions.id })
     .from(pages)
     .innerJoin(drives, eq(drives.id, pages.driveId))
     .leftJoin(pagePermissions, and(
       eq(pagePermissions.pageId, pages.id),
-      ne(pagePermissions.userId, drives.ownerId),
+      ne(pagePermissions.userId, context.userId),
       or(isNull(pagePermissions.expiresAt), gt(pagePermissions.expiresAt, new Date())),
     ))
-    .where(and(eq(pages.id, agentPageId), eq(drives.id, driveId), eq(drives.kind, 'HOME'), eq(drives.ownerId, context.userId)))
+    .where(and(eq(pages.id, agentPageId), eq(drives.id, driveId), eq(drives.kind, 'HOME')))
     .limit(1);
-  return home !== undefined && home.sharedWith === null;
+  return home !== undefined && isDriveLead(context.userId, home) && home.sharedWith === null;
 }
 
 /**
@@ -62,6 +65,21 @@ export const PERSONAL_EVENTS_NOTE = 'Personal events are not included.';
 /** Whether the event is in no drive and so not a drive-limited key's to open or change. Its lists, free time and RSVP keep it. */
 export const isClosedToKey = (context: ToolExecutionContext, event: { driveId: string | null }): boolean =>
   event.driveId === null && isMcpScoped(context);
+
+/**
+ * Whether the event's drives let this credential and model reach it, before anyone asks what the person may do. An event
+ * in no drive has nothing to ask here.
+ */
+export async function eventDrivesAdmit(context: ToolExecutionContext, event: EventInDrive): Promise<boolean> {
+  if (event.driveId === null) return true;
+  // SEC-2/3: an org drive's event is that org's content, whoever created or attends it.
+  if (!(await checkActorDriveAuthentication(toolActor(context), event.driveId)).allowed) return false;
+  // POL-8, and BYOK (ADR 0009 I6): the event's content is its HOME drive's, so that drive's org judges the model (and
+  // refuses a run on the person's own key) even when the event is reached through a drive it was shared into.
+  if (!(await driveReadableByModel(context, event.driveId))) return false;
+  // A scoped key needs one of the event's drives, its home or one it is shared into.
+  return (await filterDriveIdsByAppTokenScope(context, await getAllDriveIdsForEvent(event.id))).length > 0;
+}
 
 /** Whether the caller may change an event of this drive: an event is its home drive's, wherever else it is shared. */
 export const agentMayChangeEvent = async (context: ToolExecutionContext, event: { driveId: string | null }): Promise<boolean> =>
