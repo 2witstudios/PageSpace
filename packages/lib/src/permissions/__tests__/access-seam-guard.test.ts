@@ -65,6 +65,7 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
     expectTypeOf<Parameters<typeof appPermissions.getScopedAccessLevel>[1]>().toEqualTypeOf<AccessActor>();
     expectTypeOf<Parameters<typeof memberDrives.listMemberDrives>[0]>().toEqualTypeOf<AccessActor>();
     expectTypeOf<Parameters<typeof memberDrives.getMemberDriveIds>[0]>().toEqualTypeOf<AccessActor>();
+    expectTypeOf<Parameters<typeof memberDrives.getMemberDriveReach>[0]>().toEqualTypeOf<AccessActor>();
     expectTypeOf<Parameters<typeof relationships.loadDriveRelationship>[0]>().toEqualTypeOf<AccessActor>();
     expectTypeOf<Parameters<typeof relationships.loadDriveLeadAuthority>[0]>().toEqualTypeOf<AccessActor>();
     expectTypeOf<Parameters<typeof accessibleIds.accessiblePageIds>[0]>().toEqualTypeOf<AccessActor>();

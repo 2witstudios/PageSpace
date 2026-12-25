@@ -163,6 +163,26 @@ export async function getMemberDriveIds(actor: AccessActor, options: MemberDrive
   return (await listMemberDrives(actor, options)).map((d) => d.driveId);
 }
 
+export interface MemberDriveReach {
+  /** getMemberDriveIds: the member drives this actor may open. */
+  driveIds: string[];
+  /** Every drive the person is a member of, also one this actor may not open. */
+  memberOf: string[];
+  /** An org's sign-in policy keeps the actor's credential out of one of them. */
+  signInRefused: boolean;
+}
+
+/**
+ * The actor's member drives beside all of the person's memberships, for a decision about content that names no drive:
+ * each membership has a say in it. `memberOf` is for deciding only; nothing of a drive outside `driveIds` is read or shown.
+ */
+export async function getMemberDriveReach(actor: AccessActor, options: MemberDriveOptions): Promise<MemberDriveReach> {
+  const memberOf = (await listMemberDrivesOf(actor.userId, options)).map((d) => d.driveId);
+  const allowed = await filterDrivesForActor(actor, memberOf);
+  const driveIds = memberOf.filter((id) => allowed.has(id));
+  return { driveIds, memberOf, signInRefused: actor.via === 'credential' && driveIds.length < memberOf.length };
+}
+
 /**
  * Whether two people are members of a common drive (both listMemberDrives, trash included). The
  * relationship user lookups rest on: co-membership reveals identity, a page share does not.

@@ -11,7 +11,7 @@ import { db } from '@pagespace/db/db';
 import { inArray } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { getDrivePolicies, getOrgPolicies, getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
-import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
+import { getMemberDriveReach } from '@pagespace/lib/permissions/member-drives';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import {
   agentModelSaveDecision,
@@ -78,14 +78,18 @@ export async function scopeReadableByModel(
 /**
  * A person's member drives a model may read, and whether that is ALL of them. Content that carries no drive — the
  * person's global-assistant conversations — may hold any of those orgs' content, so it may reach the model only when
- * `allReadable` (every org the person is in allows it). The one rule memory discovery and a global-assistant voice
- * call's replayed history both follow.
+ * `allReadable`: every org the person is in allows it, and none keeps the actor's credential out. The one rule memory
+ * discovery and a global-assistant voice call's replayed history both follow.
  */
 export async function memberDrivesReadableByModel(
   actor: AccessActor,
   use: { provider: string; modelId: string },
 ): Promise<{ driveIds: string[]; allReadable: boolean }> {
-  const memberDriveIds = await getMemberDriveIds(actor, { includeTrashed: true });
-  const { driveIds } = await scopeReadableByModel(use, { driveIds: memberDriveIds });
-  return { driveIds, allReadable: driveIds.length === memberDriveIds.length };
+  const reach = await getMemberDriveReach(actor, { includeTrashed: true });
+  const { driveIds: readable } = await scopeReadableByModel(use, { driveIds: reach.memberOf });
+  const opens = new Set(reach.driveIds);
+  return {
+    driveIds: readable.filter((driveId) => opens.has(driveId)),
+    allReadable: !reach.signInRefused && readable.length === reach.memberOf.length,
+  };
 }
