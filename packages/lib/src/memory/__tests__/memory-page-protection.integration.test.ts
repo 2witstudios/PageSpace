@@ -21,7 +21,7 @@ import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { createId } from '@paralleldrive/cuid2';
-import { isProtectedMemoryPage, findProtectedMemoryPages } from '../memory-pages';
+import { isProtectedMemoryPage, findProtectedMemoryPages, PROTECTED_LOOKUP_CHUNK } from '../memory-pages';
 
 let dbAvailable = false;
 
@@ -131,6 +131,18 @@ describe('memory page protection (Postgres)', () => {
     const ids = Array.from({ length: 300 }, () => createId()).concat([bio.id]);
 
     expect([...(await findProtectedMemoryPages(ids))]).toEqual([bio.id]);
+  });
+
+  it('takes a list too long for one statement, and finds pages in its first and last chunk', async () => {
+    if (!dbAvailable) return;
+    const { folder, bio } = await userWithMemoryPages();
+
+    // Each id is bound four times, so this many would exceed Postgres' 65,535 parameters in one query.
+    const filler = Array.from({ length: PROTECTED_LOOKUP_CHUNK * 4 }, (_, i) => `absent-${i}`);
+
+    const found = await findProtectedMemoryPages([folder.id, ...filler, bio.id]);
+
+    expect([...found].sort()).toEqual([folder.id, bio.id].sort());
   });
 
   it('protects a page by pointer regardless of who is deleting it', async () => {

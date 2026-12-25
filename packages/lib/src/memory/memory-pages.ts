@@ -96,37 +96,41 @@ export async function isProtectedMemoryPage(pageId: string): Promise<boolean> {
   return Boolean(row);
 }
 
+/** Each id is bound once per pointer column, and Postgres takes 65,535 parameters in one statement. */
+export const PROTECTED_LOOKUP_CHUNK = 5000;
+
 /**
  * The subset of `pageIds` that are protected memory pages.
  *
- * One query for the bulk-delete path, which would otherwise fan out to one
- * round trip per page.
+ * Asked in chunks, so a list of any length works (a restore passes every live
+ * page of the drive), without one round trip per page.
  */
 export async function findProtectedMemoryPages(pageIds: string[], executor: Pick<typeof db, 'select'> = db): Promise<Set<string>> {
-  if (pageIds.length === 0) return new Set();
-
-  const rows = await executor
-    .select({
-      memoryFolderId: userPersonalization.memoryFolderId,
-      bioPageId: userPersonalization.bioPageId,
-      writingStylePageId: userPersonalization.writingStylePageId,
-      rulesPageId: userPersonalization.rulesPageId,
-    })
-    .from(userPersonalization)
-    .where(
-      or(
-        inArray(userPersonalization.memoryFolderId, pageIds),
-        inArray(userPersonalization.bioPageId, pageIds),
-        inArray(userPersonalization.writingStylePageId, pageIds),
-        inArray(userPersonalization.rulesPageId, pageIds),
-      ),
-    );
-
-  const requested = new Set(pageIds);
   const protectedIds = new Set<string>();
-  for (const row of rows) {
-    for (const id of [row.memoryFolderId, row.bioPageId, row.writingStylePageId, row.rulesPageId]) {
-      if (id && requested.has(id)) protectedIds.add(id);
+  for (let start = 0; start < pageIds.length; start += PROTECTED_LOOKUP_CHUNK) {
+    const chunk = pageIds.slice(start, start + PROTECTED_LOOKUP_CHUNK);
+    const rows = await executor
+      .select({
+        memoryFolderId: userPersonalization.memoryFolderId,
+        bioPageId: userPersonalization.bioPageId,
+        writingStylePageId: userPersonalization.writingStylePageId,
+        rulesPageId: userPersonalization.rulesPageId,
+      })
+      .from(userPersonalization)
+      .where(
+        or(
+          inArray(userPersonalization.memoryFolderId, chunk),
+          inArray(userPersonalization.bioPageId, chunk),
+          inArray(userPersonalization.writingStylePageId, chunk),
+          inArray(userPersonalization.rulesPageId, chunk),
+        ),
+      );
+
+    const requested = new Set(chunk);
+    for (const row of rows) {
+      for (const id of [row.memoryFolderId, row.bioPageId, row.writingStylePageId, row.rulesPageId]) {
+        if (id && requested.has(id)) protectedIds.add(id);
+      }
     }
   }
   return protectedIds;

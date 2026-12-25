@@ -368,6 +368,29 @@ describe('memory cron credit gate (Postgres)', () => {
     expect(await pageContent(profile.rulesPageId as string)).toBe('Prefer TypeScript.');
   }, TEST_TIMEOUT_MS);
 
+  it('a field given another page during the evaluator call writes to neither page', async () => {
+    if (!dbAvailable) return;
+    const userId = await activeProUser({ monthlyRemainingCents: 10_000, debtCents: 0 });
+    const bioPageId = await withOverBudgetBio(userId);
+    const [{ driveId, content: before, revision, contentRevision }] = await db.select().from(pages).where(eq(pages.id, bioPageId));
+    // Same revisions as the page that was read, so only the page id tells them apart.
+    const other = await factories.createPage(driveId, { title: 'About You', content: 'The new page.', revision, contentRevision });
+    generateTextMock.mockImplementation(async ({ system }: { system: string }) => {
+      if (system.includes('compacting')) return { text: 'A short bio.', usage: USAGE };
+      await db.update(userPersonalization).set({ bioPageId: other.id }).where(eq(userPersonalization.userId, userId));
+      return { text: JSON.stringify({ bio: 'y'.repeat(2900), rules: 'Prefer TypeScript.', usedInsights: [0] }), usage: USAGE };
+    });
+
+    const res = await POST(new Request('http://web:3000/api/memory/cron', { method: 'POST' }));
+    await settled([userId]);
+
+    expect(res.status).toBe(200);
+    expect(await pageContent(bioPageId)).toBe(before);
+    expect(await pageContent(other.id)).toBe('The new page.');
+    const [profile] = await db.select().from(userPersonalization).where(eq(userPersonalization.userId, userId));
+    expect(await pageContent(profile.rulesPageId as string)).toBe('Prefer TypeScript.');
+  }, TEST_TIMEOUT_MS);
+
   it('a settle that starts after the cron returns: its hold stays live until it runs, then is removed, and the audit waits for it', async () => {
     if (!dbAvailable) return;
     const exhausted = await activeProUser({ monthlyRemainingCents: 0, debtCents: 500 });
