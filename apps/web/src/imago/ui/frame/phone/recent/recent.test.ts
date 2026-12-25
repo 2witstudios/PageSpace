@@ -33,12 +33,13 @@ describe('recentItems()', () => {
   test('one drive in view', () => {
     assert({
       given: 'one drive chosen',
-      should: 'leave out other drives\u2019 pages, which would change the choice, and keep DMs (on the chosen drive) and chats',
+      should: 'keep every drive\u2019s pages, DMs and chats, each opening with the choice as it is',
       actual: recentItems({ pages, threads, chats, driveId: 'd1' }).map((item) => [item.key, item.href]),
       expected: [
         ['page:plan', '/d1/files/plan'],
         ['dm:c-ada', '/dm/c-ada?scope=drive%3Ad1'],
         ['chat:chat-1', null],
+        ['page:ops', '/d2/messages/ops?scope=drive%3Ad1'],
         ['page:todo', '/d1/tasks/todo'],
       ],
     });

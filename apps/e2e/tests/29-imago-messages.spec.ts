@@ -181,15 +181,14 @@ test('All drives keeps two drives’ channels in view through open, reload, and 
   await expect(allDrives).toBeVisible();
   await expect(listLink(page, 'editing')).toBeVisible();
 
-  await allDrives.click();
-  await page.getByRole('menuitemradio', { name: 'Home', exact: true }).click();
+  await sidebar.getByRole('button', { name: 'Choose a drive', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Switch drive' }).getByRole('option', { name: /Home/ }).first().click();
   const homeScope = sidebar.getByRole('button', { name: 'Showing Home', exact: true });
   await expect(homeScope).toBeVisible();
   await expect(listLink(page, 'personal')).toHaveAttribute('href', imagoPath(poster.homeDriveId, `messages/${personal.id}`));
   await expect(listLink(page, 'editing')).toHaveCount(0);
 
   await homeScope.click();
-  await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
   await expect(allDrives).toBeVisible();
   await expect(listLink(page, 'general')).toBeVisible();
   await expect(listLink(page, 'editing')).toBeVisible();

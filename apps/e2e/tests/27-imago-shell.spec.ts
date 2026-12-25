@@ -101,7 +101,7 @@ test.describe('signed in', () => {
     await expect(shell(page)).toHaveAttribute('data-list', 'list');
     await expect(listPane(page).getByRole('region', { name: 'Chat history' })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Imago', exact: true })).toBeVisible();
-    await expect(listPane(page).getByRole('button', { name: 'Showing all drives', exact: true })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Imago', exact: true }).getByRole('button', { name: 'Showing all drives', exact: true })).toBeVisible();
     await expect(railLink(page, 'Chat')).toHaveAttribute('aria-current', 'page');
   });
 
@@ -315,7 +315,6 @@ test.describe('signed in', () => {
     await hydrated(page);
     const sidebar = listPane(page);
     await sidebar.getByRole('button', { name: 'Showing Home' }).click();
-    await page.getByRole('menuitemradio', { name: 'All drives', exact: true }).click();
     await page.waitForURL(addressIs(files));
     await sidebar.getByRole('link', { name: /Cross-drive pane proof/ }).click();
     await page.waitForURL(addressIs(open));

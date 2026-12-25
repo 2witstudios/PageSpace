@@ -1,4 +1,4 @@
-import { hasScope, withAllDrives, withChatsList } from './section-scope';
+import { chooseDrive, scopeDriveOf, withChatsList, withScope } from './section-scope';
 import type { Stage } from '../stage/stage';
 
 /** apps/web's drive list (apps/web/src/app/api/drives/route.ts): the drives the viewer can reach. */
@@ -91,11 +91,21 @@ export const switchDriveHref = (stage: Stage, driveId: string): string => {
 };
 
 export const switchScopeHref = (stage: Stage, driveId: string | null, homeDriveId: string | null): string => {
-  if (driveId !== null) return switchDriveHref(stage, driveId);
-  const anchor = homeDriveId ?? stage.driveId;
-  if (anchor === null) return '/';
-  const href = hasScope(stage.section) ? switchDriveHref(stage, anchor) : `/${encodeURIComponent(anchor)}`;
-  return withAllDrives(href, true);
+  if (driveId !== null) return chooseDrive(switchDriveHref(stage, driveId), driveId);
+  // A one-drive place stays on the drive it shows.
+  const anchor = isOneDrive(stage) ? stage.driveId : homeDriveId ?? stage.driveId;
+  return anchor === null ? '/' : withScope(switchDriveHref(stage, anchor), null);
+};
+
+/** The places that show one drive whatever is chosen, each with a drive picker of its own. */
+export const isOneDrive = ({ section }: Stage): boolean =>
+  section === 'settings' || section === 'members' || section === 'workflows' || section === 'trash';
+
+/** The drive to go back to from All drives: the one last chosen, else the one opened most recently, else the first (Home). */
+export const lastDriveOf = (drives: readonly DriveSummary[], lastId: string | null): string | null => {
+  if (lastId !== null && drives.some((drive) => drive.id === lastId)) return lastId;
+  const opened = (drive: DriveSummary): number => Date.parse(drive.lastAccessedAt ?? '') || 0;
+  return drives.reduce<DriveSummary | null>((best, drive) => (best === null || opened(drive) > opened(best) ? drive : best), null)?.id ?? null;
 };
 
 /**
@@ -109,4 +119,10 @@ export const driveStatus = (drives: readonly DriveSummary[] | null, driveId: str
   if (driveId === null) return 'none';
   if (drives === null) return 'unknown';
   return drives.some((drive) => drive.id === driveId) ? 'listed' : 'missing';
+};
+
+/** A choice of a drive the viewer cannot reach (gone, or not theirs) is no choice: All drives. */
+export const listedScope = (stage: Stage, drives: readonly DriveSummary[] | null): Stage => {
+  const scope = scopeDriveOf(stage);
+  return scope === null || scope === stage.driveId || driveStatus(drives, scope) === 'listed' ? stage : { ...stage, scopeDriveId: null };
 };

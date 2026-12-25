@@ -71,9 +71,9 @@ const setup = (pathname = '/d-1/files', routes: Record<string, FakeRoute> = {}, 
   return { web, container, composer };
 };
 
-/** The "All workspaces" segment of the scope switch. */
-const allWorkspaces = (container: HTMLElement) =>
-  [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((radio) => radio.textContent === 'All workspaces') as HTMLButtonElement;
+/** The "All drives" segment of the scope switch. */
+const allDrivesOption = (container: HTMLElement) =>
+  [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((radio) => radio.textContent === 'All drives') as HTMLButtonElement;
 const dialog = (container: HTMLElement) => container.querySelector('[role="dialog"]');
 const field = (container: HTMLElement) => container.querySelector<HTMLInputElement>('input[role="combobox"]');
 const options = (container: HTMLElement) =>
@@ -198,12 +198,12 @@ describe('CommandPalette', () => {
     });
   });
 
-  test('include all workspaces', async () => {
+  test('include all drives', async () => {
     const { web, container } = setup();
     ctrlK(document.body);
     typeInto(field(container) as HTMLInputElement, 'road');
     await listed(container, 3);
-    const toggle = allWorkspaces(container);
+    const toggle = allDrivesOption(container);
     click(toggle);
     await settle(() => {
       if (!options(container).some((option) => option.text?.includes('Road planner'))) throw new Error('not every drive');
@@ -215,7 +215,7 @@ describe('CommandPalette', () => {
     press(field(container) as HTMLInputElement, 'Enter');
 
     assert({
-      given: '"All workspaces" picked with "road" typed, then the agent picked',
+      given: '"All drives" picked with "road" typed, then the agent picked',
       should:
         'ask every drive, list the pages the server answered with each one’s drive, then the people, and open the agent’s drive chat talking to it',
       actual: {
@@ -235,8 +235,8 @@ describe('CommandPalette', () => {
           '/api/mentions/search?q=road&types=page%2Cuser&crossDrive=true',
         ],
         rows: ['RoadmapAlpha↵', 'Road plannerBeta', 'Road Runner'],
-        placeholder: 'Search all workspaces…',
-        pushed: ['/d-2'],
+        placeholder: 'Search all drives…',
+        pushed: ['/d-2?scope=drive%3Ad-1'],
         agent: { id: 'a-1', title: 'Road planner' },
       },
     });
@@ -248,14 +248,14 @@ describe('CommandPalette', () => {
     const placeholder = field(container)?.placeholder;
     typeInto(field(container) as HTMLInputElement, 'road');
     await settle(() => {
-      if (!container.textContent?.includes('No matches')) throw new Error('not answered');
+      if (searches(web).length === 0) throw new Error('not asked');
     });
 
     assert({
       given: 'the palette opened from the DMs, which name no drive',
-      should: 'search the viewer’s Home drive and say nothing matched',
+      should: 'search every drive, as All drives is what is chosen there',
       actual: [placeholder, searches(web)],
-      expected: ['Search Home…', ['/api/mentions/search?q=road&types=page%2Cuser&driveId=home-1']],
+      expected: ['Search all drives…', ['/api/mentions/search?q=road&types=page%2Cuser&crossDrive=true']],
     });
   });
 
@@ -320,7 +320,7 @@ describe('CommandPalette', () => {
     const shiftTabbed = tab(true);
     const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
     act(() => {
-      allWorkspaces(container).dispatchEvent(press);
+      allDrivesOption(container).dispatchEvent(press);
     });
 
     assert({
@@ -452,12 +452,12 @@ describe('CommandPalette and /account/hotkeys', () => {
 });
 
 describe('CommandPalette edge cases', () => {
-  test('all workspaces before the drives are listed: results carry no drive name, and Enter on a person row opens nothing', async () => {
+  test('all drives before the drives are listed: results carry no drive name, and Enter on a person row opens nothing', async () => {
     const { container } = setup('/d-1/files', {}, null);
     ctrlK(document.body);
     typeInto(field(container) as HTMLInputElement, 'road');
     await listed(container, 3);
-    click(allWorkspaces(container));
+    click(allDrivesOption(container));
     await settle(() => {
       if (!options(container).some((option) => option.text?.includes('Road planner'))) throw new Error('not every drive');
     });
@@ -473,13 +473,13 @@ describe('CommandPalette edge cases', () => {
     });
   });
 
-  test('all workspaces: a result from a drive the viewer has no name for shows no drive name', async () => {
+  test('all drives: a result from a drive the viewer has no name for shows no drive name', async () => {
     const stranger = [page('x-1', 'Roadside', 'DOCUMENT', 'd-9')];
     const { container } = setup('/d-1/files', { [ALL_ROAD]: answer(stranger) });
     ctrlK(document.body);
     typeInto(field(container) as HTMLInputElement, 'road');
     await listed(container, 3);
-    click(allWorkspaces(container));
+    click(allDrivesOption(container));
     await settle(() => {
       if (!options(container).some((option) => option.text?.includes('Roadside'))) throw new Error('not every drive');
     });

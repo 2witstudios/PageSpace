@@ -11,6 +11,7 @@ import { NewTaskListAction, TasksPane } from './tasks-pane';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => router }));
+vi.mock('@/hooks/useTouchDevice', () => ({ useTouchDevice: () => false }));
 
 afterEach(() => {
   unmountAll();

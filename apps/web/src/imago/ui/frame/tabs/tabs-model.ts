@@ -1,5 +1,6 @@
 import { imagoPathAt } from '@pagespace/lib/imago/imago-routes';
-import { addressWithSearch, ALL_DRIVES_SCOPE, scopeDriveOf, SCOPE_PARAM, withAllDrives } from '../drives/section-scope';
+import { isOneDrive } from '../drives/drives';
+import { addressWithSearch, carryScope, scopeDriveOf, scopeNamed, SCOPE_PARAM, withScope } from '../drives/section-scope';
 import { isConsole, stageFor, type Stage } from '../stage/stage';
 
 /**
@@ -170,14 +171,15 @@ export const sectionPath = (stage: Stage, homeDriveId: string | null = null): st
   const scopeDriveId = scopeDriveOf(stage);
   if (stage.driveId === null) {
     if (stage.section === 'messages' && scopeDriveId === null) return '/dm';
-    if (stage.section === 'account') return '/account';
+    if (stage.section === 'account') return withScope('/account', scopeDriveId);
     if (stage.section !== 'messages') return '/';
   }
-  const driveId = scopeDriveId ?? homeDriveId ?? stage.driveId;
+  // A one-drive place stays on the drive it shows; the others go back to the viewer's choice.
+  const driveId = isOneDrive(stage) ? stage.driveId : scopeDriveId ?? homeDriveId ?? stage.driveId;
   if (driveId === null || stage.section === 'notifications') return '/';
   const drive = `/${encodeURIComponent(driveId)}`;
   const path = stage.section === 'chat' ? drive : `${drive}/${stage.section}`;
-  return withAllDrives(path, stage.scopeDriveId === null);
+  return withScope(path, scopeDriveId);
 };
 
 const isImagoPath = (value: unknown): value is string =>
@@ -219,9 +221,9 @@ export const parseTabs = (stored: string | null): TabStrip => {
 };
 
 /** What the tab bar stores per drive. */
-/** Keep the canonical page drive in the path and carry an explicit All drives browsing scope. */
+/** Keep the canonical page drive in the path and the drive choice the address names. */
 export const presentationTabPath = (path: string, currentSearch: string): string =>
-  withAllDrives(path, new URLSearchParams(currentSearch).get(SCOPE_PARAM) === ALL_DRIVES_SCOPE);
+  carryScope(path, scopeNamed(new URLSearchParams(currentSearch).get(SCOPE_PARAM)));
 
 export const serializeTabs = (strip: TabStrip): string => JSON.stringify({ tabs: strip.tabs, active: strip.active });
 

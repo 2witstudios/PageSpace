@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act } from 'react';
 import type { Drive } from '@pagespace/lib/types';
 import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { carryScope } from '@/imago/ui/frame/drives/section-scope';
 import { AccountDrives } from './account-drives';
 
 const mocks = vi.hoisted(() => ({
@@ -99,6 +100,15 @@ test('AccountDrives shows the locked organization drives above the list', () => 
 });
 
 describe('AccountDrives row actions', () => {
+  test('Open makes the drive the one shown in the rest of the app', () => {
+    mocks.drives = [studio];
+    mount(<AccountDrives />);
+    click(findButton('Drive actions'));
+    click(menuItem('Open'));
+    // carryScope leaves an address that names its drive alone, whatever was chosen before.
+    expect(carryScope(mocks.push.mock.lastCall?.[0].replace('/dashboard', ''), 'alpha')).toBe('/a/files');
+  });
+
   test('Drive actions opens the drive’s menu, and Move to trash opens the Delete Drive? confirmation', () => {
     mount(<AccountDrives />);
     click(findButton('Drive actions'));

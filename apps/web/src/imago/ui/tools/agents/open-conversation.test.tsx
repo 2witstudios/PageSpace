@@ -22,6 +22,7 @@ vi.mock('sonner', () => ({ toast: { error: toastError } }));
 
 const { useRetainedChatSelection } = await import('@/imago/retained-adapters/session-selection');
 const { OpenConversation } = await import('./open-conversation');
+const { BrowsingScope } = await import('../../frame/drives/browsing-scope');
 
 const SESSION = 'nshgif165q8ehrnjgx9jvqxc';
 const agent = { pageId: 'agent-1', driveId: 'd1' };
@@ -51,6 +52,18 @@ describe('OpenConversation', () => {
         [['/api/agent-workspaces', { firstThing: 'claim', conversationId: 'c1', driveId: undefined }]],
         [[`/home/agents?workspace=${SESSION}&c=c1&scope=all`]],
       ],
+    });
+  });
+
+  test('a drive chosen in the app', async () => {
+    post.mockResolvedValue({ session: { workspaceId: SESSION } });
+    mount(<BrowsingScope value="alpha"><OpenConversation homeDriveId="home" conversationId="c1" agent={agent} otherwise="/" /></BrowsingScope>);
+    await act(async () => {});
+    assert({
+      given: 'a link to a conversation followed with one drive chosen',
+      should: 'open it in that drive’s Console and keep the choice',
+      actual: router.replace.mock.calls,
+      expected: [[`/alpha/agents?workspace=${SESSION}&c=c1&agent=agent-1`]],
     });
   });
 

@@ -2,6 +2,7 @@
 
 import React, { memo } from 'react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
+import { chooseDrive } from '@/imago/ui/frame/drives/section-scope';
 import { HardDrive, ExternalLink, Users, Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -43,7 +44,7 @@ export const DriveListRenderer: React.FC<DriveListRendererProps> = memo(function
   const router = useRouter();
 
   const handleNavigate = (driveId: string) => {
-    router.push(`/dashboard/${driveId}`);
+    router.push(chooseDrive(`/dashboard/${driveId}`, driveId));
   };
 
   return (
