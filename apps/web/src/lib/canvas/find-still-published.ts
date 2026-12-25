@@ -78,8 +78,9 @@ export async function publishedBeforeTrash(pageIds: readonly string[]): Promise<
 }
 
 /**
- * Take pages just moved to the trash off the public site, with the trashed pages below them when
- * `below` is set. Restoring a page does not publish it again.
+ * Take pages just moved to the trash off the public site. With `below`, every published page under
+ * them that is in the trash comes off too, whether this action trashed it or it was there already.
+ * Restoring a page does not publish it again.
  *
  * Call it once the trash has committed. A page whose files could not be removed keeps its
  * published row, so it can be tried again, and is named in the answer.

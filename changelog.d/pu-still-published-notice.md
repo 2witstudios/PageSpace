@@ -1,2 +1,1 @@
-- **Moving a published page to the trash takes it off the public site,** with the published pages inside it. The confirm dialog says so first, and restoring does not publish it again.
-- **A private page that is published says so.** Making it private keeps the published copy up and offers to unpublish it; publishing a private page tells you that anyone can open the published copy.
+- Moving a published page to the trash unpublishes it. Making one private tells you it's still published and lets you unpublish it.

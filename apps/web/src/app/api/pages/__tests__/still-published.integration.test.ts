@@ -193,6 +193,14 @@ describe('moving a page to the trash', () => {
     expect(await publishedCount()).toBe(1);
   });
 
+  it('takes a published page below it off as well when that one is in the trash already', async () => {
+    if (!dbAvailable) return;
+    await publish(await page('Child', w.root, { isTrashed: true, trashedAt: new Date() }));
+    expect(await trashOne(w.root, true)).toEqual({ message: 'Page moved to trash successfully.', unpublished: true });
+    expect(bucket.keys.size).toBe(0);
+    expect(await publishedCount()).toBe(0);
+  });
+
   it('leaves children published that stay when only the page itself is trashed', async () => {
     if (!dbAvailable) return;
     const child = await publish(await page('Child', w.root));
