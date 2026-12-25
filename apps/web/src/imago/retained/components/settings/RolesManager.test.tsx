@@ -3,10 +3,11 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
-import { fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
+import { ApiRequestError, del, fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { RolesManager } from './RolesManager';
 
-vi.mock('@/lib/auth/auth-fetch', () => ({
+vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({
+  ApiRequestError: (await importOriginal<typeof import('@/lib/auth/auth-fetch')>()).ApiRequestError,
   fetchWithAuth: vi.fn(),
   post: vi.fn(async () => ({})),
   patch: vi.fn(async () => ({})),
@@ -74,6 +75,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.mocked(patch).mockClear();
+  vi.mocked(del).mockReset();
+  vi.mocked(del).mockResolvedValue({});
   respondWith(roles);
 });
 
@@ -172,6 +175,62 @@ describe('RolesManager', () => {
         name: container.querySelector<HTMLInputElement>('#name')?.value,
       },
       expected: { refetched: true, name: 'Auditor' },
+    });
+  });
+
+  const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+  const deleteReviewer = async (container: HTMLElement) => {
+    await flush();
+    click(container.querySelector('[aria-label="Delete Reviewer"]')!);
+    const first = dialog()?.textContent;
+    click(byText(dialog()!, 'Delete')!);
+    await flush();
+    return first;
+  };
+
+  test('deleting a role nobody holds asks once', async () => {
+    const first = await deleteReviewer(mount(<RolesManager driveId="d1" />));
+    assert({
+      given: 'a role nobody holds',
+      should: 'delete it after one question',
+      actual: { asked: first?.includes('Are you sure you want to delete this role?'), open: dialog() !== null, calls: vi.mocked(del).mock.calls.map(([url]) => url) },
+      expected: { asked: true, open: false, calls: ['/api/drives/d1/roles/r2'] },
+    });
+  });
+
+  test('deleting a role in use says who holds it and asks again', async () => {
+    vi.mocked(del).mockRejectedValueOnce(new ApiRequestError('In use', 409, { code: 'role_in_use', holders: { people: 2, agents: 1, apiKeys: 0, invites: 0, shareLinks: 1 } }));
+    await deleteReviewer(mount(<RolesManager driveId="d1" />));
+    const second = dialog()?.textContent;
+    const unconfirmed = vi.mocked(del).mock.calls.map(([url]) => url);
+    click(byText(dialog()!, 'Delete anyway')!);
+    await flush();
+    assert({
+      given: 'a role that two people, an agent and a share link hold',
+      should: 'name them and what they can open afterwards, and delete it only after a second yes',
+      actual: {
+        holders: second?.includes('2 people, 1 agent, and 1 share link'),
+        effect: second?.includes('normal members, who can open every page that isn’t private'),
+        unconfirmed,
+        confirmed: vi.mocked(del).mock.calls[1]?.[0],
+        open: dialog() !== null,
+      },
+      expected: { holders: true, effect: true, unconfirmed: ['/api/drives/d1/roles/r2'], confirmed: '/api/drives/d1/roles/r2?confirmed=true', open: false },
+    });
+  });
+
+  test('cancelling the second question forgets who held the role', async () => {
+    vi.mocked(del).mockRejectedValueOnce(new ApiRequestError('In use', 409, { code: 'role_in_use', holders: { people: 1 } }));
+    const container = mount(<RolesManager driveId="d1" />);
+    await deleteReviewer(container);
+    click(byText(dialog()!, 'Cancel')!);
+    await flush();
+    click(container.querySelector('[aria-label="Delete Editor"]')!);
+    assert({
+      given: 'a cancelled deletion of a role in use, then another role',
+      should: 'start with the first question again',
+      actual: { calls: vi.mocked(del).mock.calls.length, asked: dialog()?.textContent?.includes('Are you sure you want to delete this role?') },
+      expected: { calls: 1, asked: true },
     });
   });
 });

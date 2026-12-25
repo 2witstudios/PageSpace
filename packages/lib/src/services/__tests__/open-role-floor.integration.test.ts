@@ -241,7 +241,7 @@ describe('the org floor under an Open drive default role', () => {
     expect(await rowRole()).toBe(r2.id);
 
     await setFloorOk('view');
-    await deleteDriveRole(w.orgDrive, r2.id);
+    await deleteDriveRole(w.orgDrive, r2.id, { confirmed: true });
     expect(await rowRole()).toBeNull();
   });
 

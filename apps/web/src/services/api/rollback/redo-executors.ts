@@ -24,6 +24,7 @@ import type { RollbackDeps, PageUpdateContext, PageChangeResult } from './deps';
 import type { ReentryDecision } from '@pagespace/lib/permissions/guest-holds';
 import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
+import { assertRoleUnused } from '@pagespace/lib/permissions/role-holders';
 import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
 
 /** POL-2: the result of a rollback or redo write the org's guests policy did not let through (nothing was written). */
@@ -240,6 +241,7 @@ export async function redoRoleChange(
       return { ...plan.values };
     }
     case 'delete-role': {
+      await assertRoleUnused(deps.db, plan.roleId);
       const affectedMembers = await deps.db
         .select({ userId: driveMembers.userId })
         .from(driveMembers)

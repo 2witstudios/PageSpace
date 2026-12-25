@@ -821,7 +821,7 @@ describe('DELETE /api/drives/[driveId]/roles/[roleId]', () => {
       });
       await DELETE(request, createContext(mockDriveId, mockRoleId));
 
-      expect(deleteDriveRole).toHaveBeenCalledWith(mockDriveId, mockRoleId);
+      expect(deleteDriveRole).toHaveBeenCalledWith(mockDriveId, mockRoleId, { confirmed: false });
     });
   });
 

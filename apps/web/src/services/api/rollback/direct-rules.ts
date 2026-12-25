@@ -6,6 +6,8 @@ import { eq } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { findProtectedMemoryPages, MEMORY_PAGE_DELETE_ERROR, MEMORY_PAGE_MOVE_ERROR } from '@pagespace/lib/memory/memory-pages';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { countRoleHolders } from '@pagespace/lib/permissions/role-holders';
+import { roleInUseMessage } from '@pagespace/lib/permissions/role-holders-core';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
@@ -134,12 +136,18 @@ async function blockedPermissionWrite(deps: RollbackDeps, actorId: string, activ
   return drive ? homeDriveActionError(drive, 'share') : null;
 }
 
-/** Older entries only say whether a role had any access to a page: writing that back would leave the role without it. */
-function blockedRoleWrite(deps: RollbackDeps, activity: ActivityLogForRollback): string | null {
+/**
+ * Older entries only say whether a role had any access to a page: writing that back would leave the role without it. A
+ * role in use is not deleted; before a group, a later step may still take it from its holders, so the executor asks.
+ */
+async function blockedRoleWrite(deps: RollbackDeps, activity: ActivityLogForRollback, options: BlockedWriteOptions): Promise<string | null> {
   const now = deps.clock();
   const plan = planOf(activity, () => planRoleRollback(activity, now), (target, operation) => planRoleRedo(activity, target, operation, now));
   if (!plan) return ROLE_NOT_RECORDED_MESSAGE;
-  if (plan.op === 'reorder' || plan.op === 'delete-role') return null;
+  if (plan.op === 'reorder') return null;
+  if (plan.op === 'delete-role') {
+    return options.beforeGroup ? null : roleInUseMessage(await countRoleHolders(deps.db, plan.roleId));
+  }
   if (plan.op === 'insert-role') return validateRolePermissions(plan.values.permissions) ? null : ROLE_NOT_RECORDED_MESSAGE;
   if (!('permissions' in plan.set)) return null;
   const recorded = isRollingBackRollback(activity) ? [plan.set.permissions] : [plan.set.permissions, activity.newValues?.permissions];
@@ -159,7 +167,7 @@ export async function findBlockedWrite(deps: RollbackDeps, actor: AccessActor, a
     case 'permission':
       return blockedPermissionWrite(deps, actor.userId, activity);
     case 'role':
-      return blockedRoleWrite(deps, activity);
+      return blockedRoleWrite(deps, activity, options);
     default:
       return null;
   }

@@ -9,7 +9,8 @@ import { SettingsGroup, SettingsScreen } from '@/imago/ui/settings/settings-scre
 import { toast } from 'sonner';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
 import type { DriveEventPayload } from '@/imago/retained-adapters/ui-contracts';
-import { fetchWithAuth, del } from '@/lib/auth/auth-fetch';
+import { ApiRequestError, fetchWithAuth, del } from '@/lib/auth/auth-fetch';
+import { describeRoleHolders, roleHoldersOf } from '@pagespace/lib/permissions/role-holders-core';
 import { getRoleColorClasses } from '@/lib/utils';
 import { RoleEditor } from './RoleEditor';
 
@@ -46,6 +47,9 @@ export function RolesManager({ driveId }: RolesManagerProps) {
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [deletingRoleId, setDeletingRoleId] = useState<string | null>(null);
+  /** Who holds the role about to be deleted, once the server said it is in use. */
+  const [heldBy, setHeldBy] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const socket = useSocket();
 
   const fetchRoles = async () => {
@@ -82,17 +86,31 @@ export function RolesManager({ driveId }: RolesManagerProps) {
     };
   }, [socket, handleDriveUpdated]);
 
+  const askToDelete = (roleId: string | null) => {
+    setHeldBy(null);
+    setDeletingRoleId(roleId);
+  };
+
   const handleDeleteRole = async (roleId: string) => {
+    setDeleting(true);
     try {
-      await del(`/api/drives/${driveId}/roles/${roleId}`);
+      await del(`/api/drives/${driveId}/roles/${roleId}${heldBy ? '?confirmed=true' : ''}`);
+      askToDelete(null);
       toast.success('Role deleted successfully');
       if (editingRole?.id === roleId) setEditingRole(null);
       fetchRoles();
     } catch (error) {
+      const holders = error instanceof ApiRequestError ? roleHoldersOf(error.body) : null;
+      const who = holders && describeRoleHolders(holders);
+      if (who) {
+        setHeldBy(who);
+        return;
+      }
       console.error('Error deleting role:', error);
       toast.error('Failed to delete role');
+      askToDelete(null);
     } finally {
-      setDeletingRoleId(null);
+      setDeleting(false);
     }
   };
 
@@ -213,7 +231,7 @@ export function RolesManager({ driveId }: RolesManagerProps) {
                     variant="ghost"
                     size="icon"
                     aria-label={`Delete ${role.name}`}
-                    onClick={() => setDeletingRoleId(role.id)}
+                    onClick={() => askToDelete(role.id)}
                   >
                     <Trash2 className="w-4 h-4" />
                   </Button>
@@ -238,21 +256,28 @@ export function RolesManager({ driveId }: RolesManagerProps) {
       </SettingsScreen>
 
       {/* Delete Confirmation Dialog */}
-      <AlertDialog open={!!deletingRoleId} onOpenChange={() => setDeletingRoleId(null)}>
+      <AlertDialog open={!!deletingRoleId} onOpenChange={() => askToDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Role</AlertDialogTitle>
+            <AlertDialogTitle>{heldBy ? 'This role is in use' : 'Delete Role'}</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete this role? Members with this role will keep their current permissions, but the role assignment will be removed.
+              {heldBy
+                ? `Held by ${heldBy}. Without this role they become normal members, who can open every page that isn’t private. Delete it anyway?`
+                : 'Are you sure you want to delete this role?'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => deletingRoleId && handleDeleteRole(deletingRoleId)}
+              disabled={deleting}
+              onClick={(event) => {
+                // Stays open until the server answers: it may have to ask again.
+                event.preventDefault();
+                if (deletingRoleId) void handleDeleteRole(deletingRoleId);
+              }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Delete
+              {heldBy ? 'Delete anyway' : 'Delete'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

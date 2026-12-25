@@ -145,7 +145,7 @@ export const deleteDriveRole = defineOperation({
   requiredScope: 'drive:admin',
   destructive: true,
   description:
-    'Delete a custom role from a drive, permanently discarding its permission grants. Requires owner or admin authority. Irreversible — the CLI requires --yes.',
+    'Delete a custom role from a drive, permanently discarding its permission grants. Requires owner or admin authority. A role that people, agents, API keys, open invites or share links hold is refused (409, naming how many); give them another role first. Irreversible — the CLI requires --yes.',
 });
 
 export const setRolePagePermissions = defineOperation({

@@ -625,6 +625,8 @@
     "./permissions/app-unpark-authority": "./dist/permissions/app-unpark-authority.js",
     "./permissions/local-environment-access": "./dist/permissions/local-environment-access.js",
     "./permissions/drive-audience": "./dist/permissions/drive-audience.js",
+    "./permissions/role-holders": "./dist/permissions/role-holders.js",
+    "./permissions/role-holders-core": "./dist/permissions/role-holders-core.js",
     "./permissions/drive-relationship": "./dist/permissions/drive-relationship.js",
     "./permissions/drive-relationship-loader": "./dist/permissions/drive-relationship-loader.js",
     "./permissions/org-drive-directory": "./dist/permissions/org-drive-directory.js",
@@ -1670,6 +1672,12 @@
       ],
       "permissions/drive-audience": [
         "./dist/permissions/drive-audience.d.ts"
+      ],
+      "permissions/role-holders": [
+        "./dist/permissions/role-holders.d.ts"
+      ],
+      "permissions/role-holders-core": [
+        "./dist/permissions/role-holders-core.d.ts"
       ],
       "permissions/drive-relationship": [
         "./dist/permissions/drive-relationship.d.ts"

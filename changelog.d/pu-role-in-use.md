@@ -1,0 +1,1 @@
+- **Deleting a custom role that is in use asks again.** The drive settings say who holds the role (people, agents, API keys, open invites and share links) and that they become normal members, who can open every page that isn't private. The AI and Undo leave a role in use alone, and the API answers with who holds it.

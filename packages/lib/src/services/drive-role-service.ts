@@ -13,6 +13,7 @@ import { driveRoles, driveMembers } from '@pagespace/db/schema/members';
 import type { PagePerm } from '../permissions/membership-queries';
 import { computeReorderPlan, lockedBatchReorder } from './reorder';
 import { loadEffectiveDriveMembership } from '../permissions/org-drive-membership';
+import { assertRoleUnused } from '../permissions/role-holders';
 import { isDriveLead } from '../permissions/drive-relationship';
 import { guardOpenRoleFloor } from '../organizations/open-role-floor';
 import { guardDriveAccess, type DriveAccessScope } from '../permissions/org-lapse-guard';
@@ -26,6 +27,8 @@ const ROLE_WRITE_SCOPE: DriveAccessScope = { grants: false };
 
 // POL-6: a role write that leaves an Open org drive's default below the org floor throws this.
 export { OpenRoleFloorError } from '../organizations/open-role-floor';
+// Deleting a role that someone holds throws this, unless it was confirmed.
+export { RoleInUseError } from '../permissions/role-holders';
 
 // Re-export canonical type so callers can import from one place
 export type { PagePerm };
@@ -420,11 +423,13 @@ export async function updateDriveRole(
 }
 
 /**
- * Delete a role
+ * Delete a role. Whoever holds it is a normal member afterwards, so a role in use is refused (RoleInUseError) unless
+ * that was `confirmed`.
  */
 export async function deleteDriveRole(
   driveId: string,
-  roleId: string
+  roleId: string,
+  { confirmed = false }: { confirmed?: boolean } = {}
 ): Promise<void> {
   // Verify role exists
   const existingRole = await db.query.driveRoles.findFirst({
@@ -440,8 +445,10 @@ export async function deleteDriveRole(
 
   // POL-6: deleting an Open org drive's default leaves its members on the plain MEMBER role, which is below an
   // edit floor; judged on the state after the delete.
-  await guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, () =>
-    tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId)))));
+  await guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
+    if (!confirmed) await assertRoleUnused(tx, roleId);
+    await tx.delete(driveRoles).where(and(eq(driveRoles.id, roleId), eq(driveRoles.driveId, driveId)));
+  }));
 }
 
 /**

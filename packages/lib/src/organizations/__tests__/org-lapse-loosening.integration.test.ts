@@ -358,7 +358,7 @@ describe('[D-OW-33] a lapsed org may only restrict, on every guarded write (real
     // Narrowing Reader restricts.
     await updateDriveRole(w.product, w.readerRole, { driveWidePermissions: { canView: false, canEdit: false, canShare: false } });
     // Now plain MEMBER (view of non-private pages) is wider than Reader: deleting Reader would loosen Marcus.
-    await expect(deleteDriveRole(w.product, w.readerRole)).rejects.toBeInstanceOf(OrgLapsedError);
+    await expect(deleteDriveRole(w.product, w.readerRole, { confirmed: true })).rejects.toBeInstanceOf(OrgLapsedError);
     expect(await roleGrant(w.readerRole)).not.toBeNull();
 
     await pay(w);

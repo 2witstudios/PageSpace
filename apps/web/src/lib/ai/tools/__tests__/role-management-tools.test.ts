@@ -396,17 +396,18 @@ describe('role-management-tools', () => {
       expect(result.success).toBe(true);
     });
 
-    it('succeeds when the role has members assigned (service cascades)', async () => {
+    it('leaves a role in use alone, never confirming for the user, and passes on why', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
       mockGetRole.mockResolvedValueOnce(makeRole());
-      mockDeleteRole.mockResolvedValueOnce(undefined);
+      mockDeleteRole.mockRejectedValueOnce(new Error('This role is in use by 1 agent.'));
 
       const result = await roleManagementTools.delete_drive_role.execute!(
         { driveId: 'drive1', roleId: 'role1' },
         makeContext('admin1')
       ) as { success: boolean };
 
-      expect(result.success).toBe(true);
+      expect(result).toEqual({ success: false, error: 'This role is in use by 1 agent.' });
+      expect(mockDeleteRole).toHaveBeenLastCalledWith('drive1', 'role1');
     });
   });
 
