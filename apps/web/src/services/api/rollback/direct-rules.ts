@@ -6,6 +6,8 @@ import { eq } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { findProtectedMemoryPages, MEMORY_PAGE_DELETE_ERROR, MEMORY_PAGE_MOVE_ERROR } from '@pagespace/lib/memory/memory-pages';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
+import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
+import { isValidDriveHomePage } from '@pagespace/lib/services/drive-service';
 import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import { agentModelSaveRefusal } from '@/lib/ai/core/org-model-policy';
 import type { ActivityOperation } from '@pagespace/lib/monitoring/activity-logger';
@@ -22,13 +24,23 @@ const DRIVE_FIELDS = new Set(['name', 'drivePrompt', 'homePageId', 'ownerId', 'i
 export const DRIVE_FIELD_MESSAGE = 'This drive setting cannot be changed by undoing.';
 export const DRIVE_CHANGED_MESSAGE = 'A move to another drive cannot be undone. Move the page back instead.';
 export const FOLDER_GONE_MESSAGE = 'The folder this page was in is no longer in this drive. Move the page instead.';
+export const FOLDER_BELOW_MESSAGE = 'The folder this page was in is now below the page itself. Move the page instead.';
+export const HOME_PAGE_GONE_MESSAGE = 'The former home page is in the trash or no longer in this drive. Choose a home page instead.';
 export const OWNER_MEMBERSHIP_MESSAGE = "The drive owner's membership cannot be changed.";
 export const OWNER_ROLE_MESSAGE = 'The owner role cannot be given back by undoing a change. Transfer the drive instead.';
 export const OWN_PERMISSIONS_MESSAGE = 'Cannot modify your own permissions';
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
 
-async function blockedPageWrite(deps: RollbackDeps, activity: ActivityLogForRollback): Promise<string | null> {
+interface BlockedWriteOptions {
+  /**
+   * Asked before a group of changes is undone, newest first. Whether a folder or a home page fits then depends on the
+   * steps before this one, so only the run answers that, inside its transaction.
+   */
+  beforeGroup?: boolean;
+}
+
+async function blockedPageWrite(deps: RollbackDeps, activity: ActivityLogForRollback, options: BlockedWriteOptions): Promise<string | null> {
   if (!activity.pageId) return null;
   const writes = rollbackWrites(activity);
   const [page] = await deps.db
@@ -50,6 +62,7 @@ async function blockedPageWrite(deps: RollbackDeps, activity: ActivityLogForRoll
   if (moves && typeof writes.parentId === 'string') {
     const [parent] = await deps.db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, writes.parentId)).limit(1);
     if (parent?.driveId !== page.driveId) return FOLDER_GONE_MESSAGE;
+    if (!options.beforeGroup && !(await validatePageMove(activity.pageId, writes.parentId, deps.db)).valid) return FOLDER_BELOW_MESSAGE;
   }
 
   // Only what the rollback changes is judged: an agent's undo sets every setting it logged, changed or not.
@@ -62,13 +75,15 @@ async function blockedPageWrite(deps: RollbackDeps, activity: ActivityLogForRoll
   return null;
 }
 
-async function blockedDriveWrite(deps: RollbackDeps, activity: ActivityLogForRollback): Promise<string | null> {
+async function blockedDriveWrite(deps: RollbackDeps, activity: ActivityLogForRollback, options: BlockedWriteOptions): Promise<string | null> {
   if (!activity.driveId) return null;
   const writes = rollbackWrites(activity);
   const [drive] = await deps.db.select().from(drives).where(eq(drives.id, activity.driveId)).limit(1);
   if (!drive) return null;
   if (Object.keys(writes).some((field) => !DRIVE_FIELDS.has(field))) return DRIVE_FIELD_MESSAGE;
   if ('name' in writes && writes.name !== drive.name) return homeDriveActionError(drive, 'rename');
+  if (!options.beforeGroup && typeof writes.homePageId === 'string' && writes.homePageId !== drive.homePageId
+    && !(await isValidDriveHomePage(drive.id, writes.homePageId, deps.db))) return HOME_PAGE_GONE_MESSAGE;
   if (writes.isTrashed === true) return homeDriveActionError(drive, 'trash');
   if (writes.isTrashed === false && drive.isTrashed) return homeDriveActionError(drive, 'restore');
   return null;
@@ -109,13 +124,13 @@ async function blockedPermissionWrite(deps: RollbackDeps, actorId: string, activ
 }
 
 /** Why this rollback may not be written, or null when nothing stands in its way. */
-export async function findBlockedWrite(deps: RollbackDeps, actorId: string, activity: ActivityLogForRollback): Promise<string | null> {
+export async function findBlockedWrite(deps: RollbackDeps, actorId: string, activity: ActivityLogForRollback, options: BlockedWriteOptions = {}): Promise<string | null> {
   switch (activity.resourceType) {
     case 'page':
     case 'agent':
-      return blockedPageWrite(deps, activity);
+      return blockedPageWrite(deps, activity, options);
     case 'drive':
-      return blockedDriveWrite(deps, activity);
+      return blockedDriveWrite(deps, activity, options);
     case 'member':
       return blockedMemberWrite(deps, activity);
     case 'permission':

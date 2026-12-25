@@ -1,3 +1,3 @@
-- **Undo follows the same rules as the change itself.** Undoing or redoing a change now keeps the rules you meet when making it directly: the drive owner's membership, your own page permissions, memory pages, your Home drive and your organization's allowed AI models. A move to another drive can no longer be undone; move the page back instead.
+- **Undo follows the same rules as the change itself.** Undoing or redoing a change now keeps the rules you meet when making it directly: the drive owner's membership, your own page permissions, memory pages, your Home drive and your organization's allowed AI models. A move to another drive can no longer be undone; move the page back instead. A page is not put below itself, and a home page has to be in the drive still.
 - **Rolling back to a point says how many changes you cannot undo.** They are counted instead of listed, and the rollback does not start.
-- **Undoing a visibility change** asks to force it only when the visibility changed again since.
+- **Undoing a change to a page's visibility or a drive's home page** asks to force it only when that changed again since.

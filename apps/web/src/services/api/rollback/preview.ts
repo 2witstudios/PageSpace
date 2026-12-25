@@ -162,7 +162,7 @@ export async function previewFromActivity(
     return basePreview({ reason: eligibility.reason });
   }
 
-  const blocked = await findBlockedWrite(deps, actorId, activity);
+  const blocked = await findBlockedWrite(deps, actorId, activity, { beforeGroup: undoGroupActivityIds.length > 1 });
   if (blocked) return basePreview({ reason: blocked });
 
   // Get current state and check for conflicts
@@ -297,6 +297,7 @@ export async function previewFromActivity(
       isTrashed: currentDrive[0].isTrashed,
       drivePrompt: currentDrive[0].drivePrompt,
       ownerId: currentDrive[0].ownerId,
+      homePageId: currentDrive[0].homePageId,
     };
 
     if (effectiveOperation === 'create') {

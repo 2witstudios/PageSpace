@@ -734,4 +734,35 @@ describe('undo and redo keep the rules of the direct routes', () => {
     await expectApplied(owner, await change({ operation: 'move', updatedFields: ['parentId'], previousValues: { parentId: here.id }, newValues: { parentId: null } }), 'page');
     expect(await pageNow(pageId)).toMatchObject({ driveId, parentId: here.id });
   });
+
+  const move = (id: string, from: string | null, to: string | null, seconds: number): Row => ({
+    operation: 'move', pageId: id, resourceId: id, updatedFields: ['parentId'], previousValues: { parentId: from }, newValues: { parentId: to }, timestamp: new Date(Date.now() - seconds * 1000),
+  });
+
+  it('should not put a page below itself, and should undo both moves together', async () => {
+    const [folder, page] = [await factories.createPage(driveId, { type: 'FOLDER' }), await factories.createPage(driveId, { type: 'FOLDER' })];
+    // The page left the folder, then the folder went into the page
+    await db.update(pages).set({ parentId: page.id }).where(eq(pages.id, folder.id));
+    const first = await change(move(page.id, folder.id, null, 5));
+    await change(move(folder.id, null, page.id, 2));
+    await expectBlocked(owner, first, 'drive', 'The folder this page was in is now below the page itself. Move the page instead.');
+    expect((await pageNow(page.id)).parentId).toBeNull();
+
+    expect((await runToPoint(owner, first, 'drive')).body).toMatchObject({ success: true });
+    expect([(await pageNow(folder.id)).parentId, (await pageNow(page.id)).parentId]).toEqual([null, folder.id]);
+  });
+
+  it('should set only a home page that is still in the drive', async () => {
+    const home = await factories.createPage(driveId);
+    const elsewhere = await factories.createPage((await factories.createDrive(owner.id)).id);
+    const homeChange = (id: string) => change({ resourceType: 'drive', resourceId: driveId, pageId: null, updatedFields: ['homePageId'], previousValues: { homePageId: id }, newValues: { homePageId: null } });
+    const message = 'The former home page is in the trash or no longer in this drive. Choose a home page instead.';
+    const id = await homeChange(home.id);
+    await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, home.id));
+    await expectBlocked(admin, id, 'drive', message);
+    await expectBlocked(admin, await homeChange(elsewhere.id), 'drive', message);
+    await db.update(pages).set({ isTrashed: false }).where(eq(pages.id, home.id));
+    await expectApplied(admin, id, 'drive');
+    expect((await driveNow()).homePageId).toBe(home.id);
+  });
 });
