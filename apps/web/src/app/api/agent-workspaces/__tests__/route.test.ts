@@ -761,6 +761,8 @@ describe("POST /api/agent-workspaces — firstThing: 'claim'", () => {
         mockReadAssistantDefault.mockResolvedValue('env-team');
         mockResolveAssistantEnvironment.mockResolvedValue({ id: 'env-team', substrate: 'sprite', driveId: 'drive-1' });
         expect(await nameOf()).toBe('Imago');
+        // The session goes where its name was chosen for.
+        expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ assistantPlacement: { environmentId: 'env-team' } }));
       });
 
       it('is the title on the own computer, in no drive', async () => {

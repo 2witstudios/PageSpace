@@ -600,16 +600,18 @@ export async function POST(request: Request) {
   const usesAssistantDefault = isAssistant && mayUseImplicitEnvironment && (targetsHome || useHomeForSession);
   const defaultsToHome = !usesAssistantDefault && targetsHome;
 
+  /** Read at most once, so that the session goes where its name was chosen for. */
+  let savedDefaultEnvId: string | null | undefined;
   // Whether only the person reads the session's name: it is in their own Home, or in no drive.
   const isNamedForOwnerOnly = async (): Promise<boolean> => {
     if (defaultsToHome || (usesAssistantDefault && useHomeForSession)) return true;
     let sessionDriveId = driveId;
     if (usesAssistantDefault) {
       const { readAssistantEnvironmentDefault } = await import('@/lib/drive-envs/assistant-environment-default');
-      const preferredEnvId = await readAssistantEnvironmentDefault(auth.userId);
-      if (preferredEnvId === null) return true;
+      savedDefaultEnvId = await readAssistantEnvironmentDefault(auth.userId);
+      if (savedDefaultEnvId === null) return true;
       const { resolveAssistantEnvironment } = await import('@/lib/drive-envs/assistant-environment-policy');
-      const preferred = await resolveAssistantEnvironment(actor, preferredEnvId);
+      const preferred = await resolveAssistantEnvironment(actor, savedDefaultEnvId);
       if (preferred === null) return false;
       sessionDriveId = preferred.substrate === 'local' ? null : preferred.driveId;
     }
@@ -656,7 +658,7 @@ export async function POST(request: Request) {
   }
 
   const spawned = usesAssistantDefault
-    ? await spawnAutoSession({ actor, driveId, env: 'home', name, assistantPlacement: useHomeForSession ? { environmentId: null } : {} })
+    ? await spawnAutoSession({ actor, driveId, env: 'home', name, assistantPlacement: { environmentId: useHomeForSession ? null : savedDefaultEnvId } })
     : defaultsToHome
       ? await spawnAutoSession({ actor, driveId, env: 'home', name })
       : await spawnSession({ actor, driveId, envId, name });

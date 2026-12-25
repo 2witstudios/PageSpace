@@ -1092,17 +1092,12 @@ async function recoverMintedWorkspaceAfterThrow(
   unwind: () => Promise<void>,
 ): Promise<{ bound: false } | { bound: true; usedPageId: string | null }> {
   let boundAfterThrow: Awaited<ReturnType<typeof findSessionForConversation>> = null;
-  let usedPageId: string | null = null;
   let verificationFailed = false;
   try {
     boundAfterThrow = await findSessionForConversation(workerConversationId);
     if (!boundAfterThrow) {
       await new Promise((resolve) => setTimeout(resolve, 250));
       boundAfterThrow = await findSessionForConversation(workerConversationId);
-    }
-    if (boundAfterThrow) {
-      const worker = await conversationRepository.getConversation(workerConversationId);
-      usedPageId = worker && conversationPageId(worker);
     }
   } catch (lookupError) {
     verificationFailed = true;
@@ -1112,7 +1107,18 @@ async function recoverMintedWorkspaceAfterThrow(
       error: lookupError instanceof Error ? lookupError.message : String(lookupError),
     });
   }
-  if (!verificationFailed && boundAfterThrow?.id === workspaceId) return { bound: true, usedPageId };
+  if (!verificationFailed && boundAfterThrow?.id === workspaceId) {
+    // The worker is there whether or not its page can be named.
+    const worker = await conversationRepository.getConversation(workerConversationId).catch((error: unknown) => {
+      loggers.ai.warn('createWorkerSession: could not read the page of a recovered worker', {
+        workerConversationId,
+        workspaceId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    });
+    return { bound: true, usedPageId: worker && conversationPageId(worker) };
+  }
   if (!verificationFailed) {
     // Confirmed unbound — safe to unwind the empty workspace.
     await unwind();

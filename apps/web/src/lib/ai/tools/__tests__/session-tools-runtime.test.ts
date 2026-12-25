@@ -642,6 +642,20 @@ describe('createWorkerSession — placement', () => {
         .toEqual({ ok: true, workspaceId: 'ses-fresh', assistantPageId: 'imago-page' });
     });
 
+    test('a worker that committed despite the throw is still answered when its page cannot be read', async () => {
+      mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+      mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
+      mockCreateConversationInSession.mockRejectedValue(new Error('connection reset'));
+      mockFindSessionForConversation.mockResolvedValue({ id: 'ses-fresh', ownerId: 'user-1', endedAt: null });
+      // The caller's chat can be read, the worker's cannot.
+      mockGetConversation.mockResolvedValueOnce(pageConversation).mockRejectedValueOnce(new Error('DB unreachable'));
+
+      const deps = buildSessionToolsDeps();
+      expect(await deps.createWorkerSession({ ...baseInput, workspace: 'new' }))
+        .toEqual({ ok: true, workspaceId: 'ses-fresh' });
+      expect(mockEndSession).not.toHaveBeenCalled();
+    });
+
     test('re-verification itself fails: the workspace is left alone rather than gambled on, and the original failure is still reported', async () => {
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
