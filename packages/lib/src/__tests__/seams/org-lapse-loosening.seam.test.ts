@@ -180,10 +180,6 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
   // Moving (or copying, api/pages/bulk-copy) pages OUT of a lapsed org's drive writes read-only content and widens
   // its audience: refused, checked against the SOURCE drive's org. Data export (account / GDPR) stays available.
   'apps/web/src/services/api/page-cross-drive-move-service.ts#movePagesToDrive': SELF,
-  'apps/web/src/services/api/page-cross-drive-move-service.ts#cascadeDriveIdToDescendants': {
-    guard: 'caller',
-    by: ['apps/web/src/services/api/page-cross-drive-move-service.ts#movePagesToDrive'],
-  },
   // ── calendar event visibility (orchestrator ruling, review #2849 r2) ──────────────────────────────────
   // An org-drive event made more visible (Private < Attendees only < Drive) loosens who reads it.
   'apps/web/src/app/api/calendar/events/[eventId]/route.ts#PATCH': SELF,

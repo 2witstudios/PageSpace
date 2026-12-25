@@ -45,7 +45,9 @@ const OWNER_BOUND: Readonly<Record<string, { file: string; calls: readonly strin
   getAppDriveMembership: { file: APP_PERMISSIONS, calls: ['isUserDriveMember'] },
   getEffectiveScopedDriveMembership: { file: APP_PERMISSIONS, calls: ['isUserDriveMember'] },
   getAppAccessLevel: { file: APP_PERMISSIONS, calls: ['getUserAccessLevel'] },
-  getAppBatchPagePermissions: { file: APP_PERMISSIONS, calls: ['getBatchPagePermissions'] },
+  getAppBatchPagePermissions: { file: APP_PERMISSIONS, calls: ['batchNarrowedByRole'] },
+  getScopedBatchPagePermissions: { file: APP_PERMISSIONS, calls: ['batchNarrowedByRole'] },
+  batchNarrowedByRole: { file: APP_PERMISSIONS, calls: ['getBatchPagePermissions'] },
   getScopedAccessLevel: { file: APP_PERMISSIONS, calls: ['getUserAccessLevel'] },
   getAppDriveAccessLevel: { file: APP_PERMISSIONS, calls: ['getUserAccessLevel'] },
   getScopedDriveAccessLevel: { file: APP_PERMISSIONS, calls: ['getUserAccessLevel'] },
@@ -122,6 +124,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   [`${PRINCIPAL_PERMISSIONS}#getPrincipalDriveMembership`]: GATED,
   [`${PRINCIPAL_PERMISSIONS}#getPrincipalAccessiblePagesInDrive`]: GATED,
   [`${PRINCIPAL_PERMISSIONS}#getPrincipalBatchPagePermissions`]: GATED,
+  [`${PRINCIPAL_PERMISSIONS}#getPrincipalTreePermissions`]: GATED,
   [`${PRINCIPAL_PERMISSIONS}#isScopedMCPAuth`]: PREDICATE,
   [`${PRINCIPAL_PERMISSIONS}#isDriveScopedPrincipal`]: PREDICATE,
   [`${PRINCIPAL_PERMISSIONS}#resolveDispatchedPrincipal`]: notAccess(
