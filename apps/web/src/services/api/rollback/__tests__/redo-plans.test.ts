@@ -203,6 +203,9 @@ describe('planRoleRedo', () => {
   it('updates a role on an update redo', () => {
     assert({ given: 'a role update redo', should: 'plan update-role with updatedAt', actual: planRoleRedo(act({ resourceId: 'r1' }), { name: 'New' }, 'update', NOW), expected: { op: 'update-role', roleId: 'r1', set: { name: 'New', updatedAt: NOW } } });
   });
+  it('puts back only what the undo set', () => {
+    assert({ given: 'an entry of an undo that set the name', should: 'leave the other values as they are', actual: planRoleRedo(act({ resourceId: 'r1', newValues: { name: 'Old' } }), { name: 'New', color: 'c' }, 'update', NOW), expected: { op: 'update-role', roleId: 'r1', set: { name: 'New', updatedAt: NOW } } });
+  });
   it('throws on an update redo with no target values', () => {
     assert({ given: 'an update redo with null target values', should: 'throw', actual: thrown(() => planRoleRedo(act({ resourceId: 'r1' }), null, 'update', NOW)), expected: 'No role values to apply' });
   });
