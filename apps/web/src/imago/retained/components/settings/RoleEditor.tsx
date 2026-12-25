@@ -51,8 +51,6 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
   const [driveWidePerms, setDriveWidePerms] = useState<{ canView: boolean; canEdit: boolean; canShare: boolean } | null>(
     role?.driveWidePermissions ?? null
   );
-  // As it was opened: the list hands over a new object for the same role when it loads again
-  const [opened] = useState(role);
   const [saving, setSaving] = useState(false);
   const driveOrgId = useDriveStore((state) => state.drives.find((drive) => drive.id === driveId)?.orgId ?? null);
   const lapsed = useOrgLapsed(driveOrgId);
@@ -104,11 +102,11 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
       permissions.forEach((perms, pageId) => {
         // When drive-wide access is active, retain all-false entries as explicit denials —
         // the permission resolver uses canView:false entries to remove pages from the drive-wide grant.
-        // An entry nobody touched stays too: it may hide a page that every member can open.
-        const untouched = perms === opened?.permissions?.[pageId];
+        // A page the role already listed stays listed too: without an entry it opens as for every member.
+        const listed = role?.permissions?.[pageId] !== undefined;
         // The server keeps stored entries without permissions; it does not take them back.
         if (typeof perms !== 'object') return;
-        if (perms.canView || perms.canEdit || perms.canShare || driveWidePerms || untouched) {
+        if (perms.canView || perms.canEdit || perms.canShare || driveWidePerms || listed) {
           permissionsObj[pageId] = perms;
         }
       });
