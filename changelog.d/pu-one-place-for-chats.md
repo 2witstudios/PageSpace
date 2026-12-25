@@ -1,0 +1,1 @@
+- **Every chat with your assistant is on a page.** A tab or app that was open since before the update asks you to reload. The API addresses under `/api/ai/global` are gone and answer 410; use the routes of the agent's page instead.

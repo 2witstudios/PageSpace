@@ -1,5 +1,5 @@
 /** When an upgrade moves chats by itself: only from the release that no longer has them, and never in production. */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CHAT_MOVE_GATE, MOVE_CHATS_ENV, MOVED_BY_HAND_ENV } from '../../packages/db/src/chat-move-gate';
@@ -7,12 +7,9 @@ import { CHAT_MOVE_GATE, MOVE_CHATS_ENV, MOVED_BY_HAND_ENV } from '../../package
 const root = resolve(__dirname, '../..');
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
 
-/** The web app's writer of assistant chats without a page. */
-const WRITER = 'apps/web/src/lib/repositories/global-conversation-repository.ts';
-
 describe('the move of chats during an upgrade', () => {
-  it('should be on exactly when the web app can no longer write a chat without a page', () => {
-    expect(CHAT_MOVE_GATE.onUpgrade, `${WRITER} and onUpgrade in chat-move-gate.ts change together`).toBe(!existsSync(resolve(root, WRITER)));
+  it('should be on: this release cannot open a chat without a page', () => {
+    expect(CHAT_MOVE_GATE.onUpgrade).toBe(true);
   });
 
   it('should name a migration to run before only when it is on, and one that exists', () => {

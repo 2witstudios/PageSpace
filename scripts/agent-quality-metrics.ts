@@ -7,8 +7,7 @@
  *   bun scripts/agent-quality-metrics.ts --from-dir /path/to/audit/convos --out reports/baseline
  *   bun scripts/agent-quality-metrics.ts --since 2026-12-15 --baseline reports/baseline/report.json
  *
- * Reads transcripts through the PageSpace SDK (every agent the key can reach,
- * plus the global assistant with an all-drives key) or from saved JSON, and
+ * Reads transcripts through the PageSpace SDK (every agent the key can reach) or from saved JSON, and
  * writes `report.json` (every number, per conversation too) and `report.md`
  * (tables per model / agent / source, evidence ids, metric definitions).
  * Metric logic lives in `lib/agent-quality-metrics/` and is unit-tested.
@@ -38,18 +37,16 @@ async function loadFromDir(dir: string, args: MetricsArgs): Promise<Transcript[]
 
 async function fetchViaSdk(args: MetricsArgs): Promise<Transcript[]> {
   const token = process.env.PAGESPACE_TOKEN;
-  if (!token) throw new Error('Set PAGESPACE_TOKEN (an all-drives key reads global-assistant conversations too), or pass --from-dir.');
+  if (!token) throw new Error('Set PAGESPACE_TOKEN, or pass --from-dir.');
   const baseUrl = process.env.PAGESPACE_HOST ?? 'https://pagespace.ai';
   // The SDK is a workspace package not linked into the root, so it is loaded from source.
   const { PageSpaceClient, StaticTokenProvider } = await import('../packages/sdk/src/index.js');
-  const { metricsClient } = await import('./lib/agent-quality-metrics/global-chats');
-  const client = metricsClient(new PageSpaceClient({ baseUrl, auth: new StaticTokenProvider(token) }));
+  const client = new PageSpaceClient({ baseUrl, auth: new StaticTokenProvider(token) });
   return collectTranscripts(client, {
     since: args.since,
     until: args.until,
     agentIds: args.agentIds,
     maxPerAgent: args.maxPerAgent,
-    includeGlobal: args.includeGlobal,
     onWarning: (message) => console.warn(`warning: ${message}`),
     onProgress: (message) => console.error(message),
   });
@@ -76,7 +73,6 @@ async function main(): Promise<void> {
     ...(args.until && { until: args.until }),
     ...(args.agentIds && { agentIds: args.agentIds }),
     ...(args.maxPerAgent && { maxPerAgent: args.maxPerAgent }),
-    includeGlobal: args.includeGlobal && !args.fromDir,
   });
   const baseline = args.baseline ? (JSON.parse(await readFile(args.baseline, 'utf8')) as Report) : undefined;
 

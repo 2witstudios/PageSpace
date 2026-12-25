@@ -55,7 +55,6 @@ describe('move-chats.sh', () => {
     [{ ACTION: 'dry-run', LIMIT: '5' }, '--dry-run --all --as-run <id> --limit 5'],
     [{ ACTION: 'move', CONFIRM: 'move', LIMIT: '20' }, '--all --as-run <id> --limit 20'],
     [{ ACTION: 'verify' }, '--verify'],
-    [{ ACTION: 'revert', CONFIRM: 'revert', RUN_ID: RUN }, `--revert --run ${RUN}`],
   ])('given %j, should run the script with %s once', (env, options) => {
     const { status, command } = start(env);
     expect(command?.replace(/--as-run r[0-9a-f]{24}/, '--as-run <id>')).toBe(`${SCRIPT} ${options}`);
@@ -63,17 +62,16 @@ describe('move-chats.sh', () => {
   });
 
   it.each([
-    [{}], [{ ACTION: 'all' }], [{ ACTION: 'move' }], [{ ACTION: 'move', CONFIRM: 'yes' }], [{ ACTION: 'revert', RUN_ID: RUN }],
-    [{ ACTION: 'revert', CONFIRM: 'revert' }], [{ ACTION: 'revert', CONFIRM: 'revert', RUN_ID: 'x; rm -rf /' }],
-    [{ ACTION: 'move', CONFIRM: 'move', RUN_ID: RUN }], [{ ACTION: 'dry-run', LIMIT: '0' }], [{ ACTION: 'dry-run', LIMIT: '1 --all' }], [{ ACTION: 'verify', LIMIT: '5' }],
+    [{}], [{ ACTION: 'all' }], [{ ACTION: 'move' }], [{ ACTION: 'move', CONFIRM: 'yes' }], [{ ACTION: 'revert', CONFIRM: 'revert' }],
+    [{ ACTION: 'dry-run', LIMIT: '0' }], [{ ACTION: 'dry-run', LIMIT: '1 --all' }], [{ ACTION: 'verify', LIMIT: '5' }],
   ])('given %j, should start nothing', (env) => {
     expect(start(env as Record<string, string>)).toMatchObject({ status: 2, command: undefined });
   });
 
-  it.each([['move', 'all'], ['revert', 'run']])('given %s, should show the id of the run before the machine starts', (action, flag) => {
-    const { output, command } = start({ ACTION: action, CONFIRM: action, ...(action === 'revert' && { RUN_ID: RUN }), LOG_ARRIVES_AT: '99' });
-    const id = command?.match(flag === 'run' ? /--run (\S+)/ : /--as-run (\S+)/)?.[1];
-    expect(output).toContain(`Run: ${id} (${action})`);
+  it('should show the id of the run before the machine starts', () => {
+    const { output, command } = start({ ACTION: 'move', CONFIRM: 'move', LOG_ARRIVES_AT: '99' });
+    const id = command?.match(/--as-run (\S+)/)?.[1];
+    expect(output).toContain(`Run: ${id} (move)`);
     expect(output.indexOf(`Run: ${id}`)).toBeLessThan(output.indexOf('Migration machine:'));
   });
 
@@ -175,7 +173,7 @@ describe('move-chats.yml', () => {
 
   it('should start by hand only, read only unless chosen otherwise, from master, behind the production gate', () => {
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
-    expect(workflow.on.workflow_dispatch.inputs.action).toMatchObject({ options: ['dry-run', 'move', 'verify', 'revert'], default: 'dry-run' });
+    expect(workflow.on.workflow_dispatch.inputs.action).toMatchObject({ options: ['dry-run', 'move', 'verify'], default: 'dry-run' });
     const job = workflow.jobs['move-chats'];
     expect(job).toMatchObject({ environment: 'fly-production', if: "github.ref == 'refs/heads/master'" });
     // What is typed reaches the shell as a variable, never as part of the script.

@@ -8,7 +8,7 @@ This directory contains utility scripts for code quality, security, and maintena
 
 **Usage:**
 ```bash
-# Live: every agent the key can reach, plus the global assistant with an all-drives key
+# Live: every agent the key can reach, the Imago page included
 PAGESPACE_TOKEN=mcp_... PAGESPACE_HOST=https://pagespace.ai \
   bun scripts/agent-quality-metrics.ts --since 2026-12-01 --out reports/before
 # Saved transcripts (this tool's --save-transcripts output, or conversations.read dumps with an _agent summary)
@@ -28,14 +28,6 @@ Counts of assistant conversations, and of the Home drives and Imago pages they b
 ```bash
 bun scripts/conversation-report.ts
 bun scripts/conversation-report.ts --ids <count> --limit 20   # the ids behind one count
-```
-
-## conversation-use.ts
-
-Daily counts of the assistant conversation routes, and of new assistant conversations: UTC day, route or place, how the caller signed in, kind of client, result. apps/web writes one `system_logs` row for each (category `conversation_use`, kept 30 days), with no ids and no content.
-
-```bash
-bun scripts/conversation-use.ts --days 7
 ```
 
 ## check-fetch-auth.js
