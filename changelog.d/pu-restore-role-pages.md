@@ -1,0 +1,1 @@
+- Restoring a drive backup and changing a member's role now compare custom roles page by page.

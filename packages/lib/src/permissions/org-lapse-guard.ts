@@ -18,7 +18,7 @@ import { and, eq, inArray, sql } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
-import { calendarVisibilityWidens, closedPages, driveAccessWidens, type DriveAccessSnapshot, type DriveMemberRoleName, type GrantFlags } from '../organizations/loosening-core';
+import { calendarVisibilityWidens, closedPages, driveAccessWidens, type DriveAccessSnapshot, type DriveMemberRoleName, type GrantFlags, type RoleGrant } from '../organizations/loosening-core';
 import { checkOrgMayLoosen, ORG_LAPSED_CODE, ORG_LAPSED_MESSAGE, type OrgLapsedRefusal } from '../organizations/status';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -185,9 +185,9 @@ export async function snapshotDriveAccess(
   };
 }
 
-/** Of the pages a role of the drive closes, the ones every member can view without that role: in the drive, not private. */
-async function pagesOpenToMembers(executor: Executor, driveId: string, roles: DriveAccessSnapshot['roles']): Promise<Set<string>> {
-  const closed = [...new Set(Object.values(roles).flatMap(({ grant }) => closedPages(grant)))];
+/** Of the pages these roles close, the ones every member can view without the role: in the drive, not private. */
+export async function pagesOpenToMembers(executor: Executor, driveId: string, roles: readonly RoleGrant[]): Promise<Set<string>> {
+  const closed = [...new Set(roles.flatMap(closedPages))];
   if (closed.length === 0) return new Set();
   const rows = await executor.select({ id: pages.id }).from(pages)
     .where(and(eq(pages.driveId, driveId), inArray(pages.id, closed), eq(pages.isPrivate, false)));
@@ -217,7 +217,7 @@ export async function guardDriveAccess<T>(
     const before = await snapshotDriveAccess(tx, driveId, scope, { lock: true });
     const result = await write(tx);
     const after = await snapshotDriveAccess(tx, driveId, scope);
-    const open = await pagesOpenToMembers(tx, driveId, before.roles);
+    const open = await pagesOpenToMembers(tx, driveId, Object.values(before.roles).map(({ grant }) => grant));
     const loosens = driveAccessWidens(before, after, (pageId) => open.has(pageId));
     const orgIds = new Set([before.drive?.orgId, after.drive?.orgId].filter((id): id is string => Boolean(id)));
     for (const orgId of orgIds) {

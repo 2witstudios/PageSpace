@@ -298,6 +298,7 @@ describe('a role that is not in the backup', () => {
     ['an admin', async () => ({ role: 'ADMIN' }), false],
     ['someone with a wider role', async () => ({ customRoleId: await role({ driveWidePermissions: VIEW }) }), false],
     ['someone with a role that opens the same pages', async () => ({ customRoleId: await role() }), true],
+    ['someone with a role that does not list a page', async () => ({ customRoleId: await role({ permissions: { [named]: VIEW } }) }), false],
   ])('should give a person who was %s in the backup their membership back only when that is no more', async (_who, was, back) => {
     const person = await newUser();
     await db.update(users).set({ name: 'Morgan' }).where(eq(users.id, person));
@@ -311,6 +312,20 @@ describe('a role that is not in the backup', () => {
     const rows = await db.select({ id: driveMembers.id }).from(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, person)));
     expect([rows.length, counts.notPutBack, counts.names]).toEqual(back ? [1, [], []] : [0, [person], ['Morgan']]);
     expect((await getUserAccessLevel(credentialActor(person, null), other))?.canView ?? false).toBe(false);
+  });
+
+  it('should give a person their membership back when only a private page is not listed any more', async () => {
+    const person = await newUser();
+    const before = await role({ permissions: { [other]: NONE } });
+    await db.insert(driveMembers).values({ driveId, userId: person, role: 'MEMBER', acceptedAt: new Date(), customRoleId: before });
+    const taken = await backup();
+    const later = await role({ permissions: { [named]: NONE, [other]: NONE } });
+    await db.update(driveMembers).set({ customRoleId: later }).where(eq(driveMembers.userId, person));
+
+    expect((await restoreFrom(taken)).notPutBack).toEqual([]);
+
+    expect(await db.select({ held: driveMembers.customRoleId }).from(driveMembers).where(eq(driveMembers.userId, person))).toEqual([{ held: before }]);
+    for (const id of [named, other]) expect((await getUserAccessLevel(credentialActor(person, null), id))?.canView ?? false).toBe(false);
   });
 
   it('should leave the holders of other roles alone', async () => {
