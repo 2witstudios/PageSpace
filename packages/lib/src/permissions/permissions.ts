@@ -193,9 +193,16 @@ export async function getGrantedAccessLevel(userId: string, resourceId: string):
   return resolveAccessLevel(userId, resourceId);
 }
 
-/** Which of `pageIds` a person holds view on, in one query. Nobody opens anything here, so org power is not audited. */
-export async function getGrantedViewablePages(userId: string, pageIds: string[]): Promise<ReadonlySet<string>> {
-  const permissions = await resolveBatchPagePermissions(userId, pageIds, undefined, { audit: false });
+/**
+ * Which of `pageIds` a person holds view on, in one query. Nobody opens anything here, so org power is not audited.
+ * A failed check reads as no access; with `throwOnError` it throws instead, for a caller whose answer must be complete.
+ */
+export async function getGrantedViewablePages(
+  userId: string,
+  pageIds: string[],
+  { throwOnError = false }: { throwOnError?: boolean } = {},
+): Promise<ReadonlySet<string>> {
+  const permissions = await resolveBatchPagePermissions(userId, pageIds, undefined, { audit: false, throwOnError });
   return new Set(pageIds.filter((id) => permissions.get(id)?.canView));
 }
 
@@ -1359,7 +1366,7 @@ async function resolveBatchPagePermissions(
   pageIds: string[],
   expectedDriveByPage?: ReadonlyMap<string, string>,
   // The user's own request (search hits, badges, batch checks): org power used here is audited.
-  options: ResolveMembershipsOptions = { audit: true },
+  options: ResolveMembershipsOptions & { throwOnError?: boolean } = { audit: true },
 ): Promise<Map<string, PermissionLevel>> {
   const results = new Map<string, PermissionLevel>();
 
@@ -1444,6 +1451,7 @@ async function resolveBatchPagePermissions(
       pageCount: pageIds.length,
       error: error instanceof Error ? error.message : String(error),
     });
+    if (options.throwOnError) throw error;
     return results;
   }
 }
