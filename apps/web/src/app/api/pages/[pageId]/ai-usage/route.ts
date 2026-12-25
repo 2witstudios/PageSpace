@@ -1,9 +1,11 @@
-import { getPrincipalAccessLevel } from '@/lib/auth/principal-permissions';
+import { canPrincipalViewPage, getPrincipalAccessLevel } from '@/lib/auth/principal-permissions';
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { db } from '@pagespace/db/db'
-import { eq, desc } from '@pagespace/db/operators'
+import { eq, desc, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
+import { conversations } from '@pagespace/db/schema/conversations';
+import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 
 import { loggers } from '@pagespace/lib/logging/logger-config'
@@ -106,8 +108,25 @@ export async function GET(
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'ai_usage', resourceId: pageId, details: { action: 'view_ai_usage', logCount: logs.length } });
 
-    // Strip cost from logs for non-admins
-    const responseLogs = isAdmin ? logs : logs.map(log => ({ ...log, cost: null }));
+    // A call made in a conversation the viewer may not open still counts in the totals, without saying whose it was.
+    const conversationIds = [...new Set(logs.flatMap((log) => (log.conversationId ? [log.conversationId] : [])))];
+    const rows = conversationIds.length === 0 ? [] : await db
+      .select({ id: conversations.id, userId: conversations.userId, isShared: conversations.isShared, type: conversations.type, contextId: conversations.contextId })
+      .from(conversations)
+      .where(inArray(conversations.id, conversationIds));
+    const actor = actorFromAuth(auth);
+    const access = await Promise.all(rows.map((row) =>
+      canAccessConversation(actor, row, { getPageAccess: (_actor, id) => canPrincipalViewPage(auth, id) })));
+    const openable = new Set(rows.filter((_row, i) => access[i]).map((row) => row.id));
+    const named = (log: (typeof logs)[number]) =>
+      log.conversationId ? openable.has(log.conversationId) : log.userId === userId;
+
+    // Cost is for admins only
+    const responseLogs = logs.map((log) => ({
+      ...log,
+      ...(isAdmin ? {} : { cost: null }),
+      ...(named(log) ? {} : { userId: null, conversationId: null, messageId: null, error: null }),
+    }));
 
     return NextResponse.json({
       logs: responseLogs,
