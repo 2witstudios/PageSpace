@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { stageFor } from '../stage/stage';
 import { sectionPath, imagoPathOf, newTab, opensTab, rewindTab, visitInTab } from '../tabs/tabs-model';
-import { addressWithSearch, carryScope, scopeDriveOf, withAllDrives, withDmScope } from './section-scope';
+import { addressWithSearch, carryScope, scopeDriveOf, withAllDrives, withScope } from './section-scope';
 
 describe('URL browsing scope', () => {
   test.each(['/alpha/messages/channel-a', '/beta/messages/channel-b', '/beta/files/report', '/beta/tasks/assigned-task'])(
@@ -38,7 +38,7 @@ describe('URL browsing scope', () => {
   });
 
   test('a DM can carry a selected sidebar drive while keeping its user-level object route', () => {
-    const stage = stageFor(withDmScope('/dm/conversation', 'home'));
+    const stage = stageFor(withScope('/dm/conversation', 'home'));
     expect(scopeDriveOf(stage)).toBe('home');
     expect(stage.driveId).toBeNull();
     expect(stage.object).toEqual({ kind: 'conversation', conversationId: 'conversation' });

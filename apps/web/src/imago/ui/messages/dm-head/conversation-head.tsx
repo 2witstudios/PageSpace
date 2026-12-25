@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useRouteAddress } from '../../frame/drives/use-section-scope';
-import { scopeDriveOf, withDmScope } from '../../frame/drives/section-scope';
+import { scopeDriveOf, withScope } from '../../frame/drives/section-scope';
 import { stageFor } from '../../frame/stage/stage';
 import { useRouter } from '@/imago/routing/navigation';
 import { UserSafetyMenu } from '@/imago/retained/components/moderation/UserSafetyMenu';
@@ -33,7 +33,7 @@ export function ConversationHead({ conversationId, leading, trailing }: Conversa
         displayName={thread.name}
         conversationId={conversationId}
         triggerLabel="Conversation options"
-        onBlocked={() => router.push(withDmScope('/dm', scopeDriveId))}
+        onBlocked={() => router.push(withScope('/dm', scopeDriveId))}
       />
     );
   return <DmHead title={title} accountType={thread?.accountType} options={options} leading={leading} trailing={trailing} />;

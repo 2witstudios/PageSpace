@@ -92,6 +92,3 @@ export const withAllDrives = (href: string, allDrives: boolean): string =>
   allDrives ? withParam(href, SCOPE_PARAM, ALL_DRIVES_SCOPE) : href;
 
 export const withChatsList = (href: string): string => withParam(href, LIST_PARAM, CHATS_LIST);
-
-/** DMs have no owning drive. Keep an explicitly selected sidebar drive on their user-level URLs. */
-export const withDmScope = withScope;
