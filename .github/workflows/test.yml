@@ -1,41 +1,35 @@
 name: Test Suite
 
-# Don't list a long-lived branch under `push` while its PR is open: every push to
-# it then runs the suite twice, once for `push` and once for `pull_request`.
-# `pull_request.branches` filters on the BASE branch, so `pu/**` gives PRs into
-# any integration branch the full suite.
+# The full suite for a PR. `pull_request.branches` filters on the BASE branch, so `pu/**` gives
+# PRs into any integration branch the full suite.
 #
-# On master, docker-images.yml already runs this same suite (ci.yml) to gate the
-# deploy, for every push that touches its `paths`. This workflow covers only what
-# those paths leave out but the suite reads. A path that docker-images.yml also
-# lists does not belong here: the suite would run twice.
+# test-scope.yml covers what this leaves out: PRs that touch nothing but the docs excluded below,
+# and pushes to master. scripts/ci-scope.ts reads `paths` from this file, so the two workflows
+# always agree on which one runs a PR.
 on:
-  push:
-    branches: [master]
-    paths:
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/test.yml'
-      - 'infrastructure/**'
-      - 'tests/**'
-      - 'types/**'
-      - 'docker-compose*.yml'
-      - 'package.json'
-      - 'turbo.json'
-      - 'tsconfig.json'
-      - 'vitest.workspace.ts'
-      - 'drizzle.config.ts'
-      - 'knip.json'
-      - 'knip-baseline.json'
   pull_request:
     branches: [main, master, develop, 'pu/**']
+    # Everything but docs. The last match wins, so the two docs folders that whole-suite gates
+    # read (the spec-ID coverage and the evidence manifest) come back at the end. Other docs are
+    # read by a few tests, which a docs-only PR still runs. Write a path or a `folder/**`: the
+    # script reads no other pattern.
+    paths:
+      - '**'
+      - '!changelog.d/**'
+      - '!docs/**'
+      - '!tasks/**'
+      - '!AGENTS.md'
+      - '!CHANGELOG.md'
+      - '!CLAUDE.md'
+      - '!README.md'
+      - '!plan.md'
+      - 'docs/specs/**'
+      - 'docs/2.0-architecture/**'
   workflow_dispatch:
 
-# A newer push to the same PR or branch makes the older run irrelevant, so cancel
-# it: superseded runs queued behind each other and held CI for ~40 minutes.
-# Manual runs get their own group (run_id) and are never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('push-{0}', github.ref) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ci:
