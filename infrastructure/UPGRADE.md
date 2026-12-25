@@ -55,6 +55,32 @@ migrations, then recreate the processor, web, realtime and cron.
   new `docker-compose.tenant.yml`. Where a release has a step between migrating
   and starting web, upgrade by hand.
 
+## 2026-12 — Profile text moves into the memory pages: run the backfill once
+
+Personalization (About You, Communication, Rules) lives in pages in each person's Home drive. Text saved before those
+pages existed moves into them when its owner signs in or opens the personalization settings. A script does it for
+everyone else. **Run it once on this release, before you upgrade to a later one:** a later release may drop the old
+columns.
+
+Run it after `migrate`, which gives every account the Home drive the pages belong in. Services can keep running.
+
+Self-host:
+
+```bash
+docker compose run --rm migrate bun scripts/backfill-memory-pages.ts --dry-run
+docker compose run --rm migrate bun scripts/backfill-memory-pages.ts
+```
+
+Tenant stack:
+
+```bash
+TENANT="docker compose -p ps-<slug> -f docker-compose.tenant.yml --env-file /data/tenants/<slug>/.env"
+$TENANT run --rm migrate bun scripts/backfill-memory-pages.ts
+```
+
+The last line of the output must say `0 failed`. It is safe to repeat. A page that already has content is not changed:
+it is counted as `skipped`, and the old text stays in the database.
+
 ## 2026-12 — Web Google/Apple sign-in: keep sign-in and redirect on one host
 
 - The address people sign in on (`WEB_APP_URL`) and the Google/Apple OAuth redirect address (`GOOGLE_OAUTH_REDIRECT_URI`, `APPLE_REDIRECT_URI`) must be on the same host, or a web Google/Apple sign-in can't complete.
