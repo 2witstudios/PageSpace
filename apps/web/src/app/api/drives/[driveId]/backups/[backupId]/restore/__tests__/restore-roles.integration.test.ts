@@ -355,9 +355,9 @@ describe('people who are no longer on the drive', () => {
     await realtime.openAll([driveId], [ownerId, kept, first, second]);
     vi.stubEnv('INTERNAL_REALTIME_URL', REALTIME);
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (!url.startsWith(REALTIME)) throw new Error(`Unexpected request to ${url}`);
-      return send(realtime, url.slice(REALTIME.length), JSON.parse(String(init?.body)));
+      const url = new URL(input);
+      if (url.origin !== new URL(REALTIME).origin) throw new Error(`Unexpected request to ${url.href}`);
+      return send(realtime, url.pathname, JSON.parse(String(init?.body)));
     }));
     return { realtime, taken, first, second };
   }

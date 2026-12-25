@@ -109,16 +109,33 @@ describe('maskSecretsInText leaves alone', () => {
   });
 });
 
+/** How long masking this many characters of a repeated text takes, in milliseconds. */
+const timeToMask = (unit: string, chars: number): number => {
+  const text = unit.repeat(chars / unit.length);
+  const started = performance.now();
+  maskSecretsInText(text);
+  maskSecretsInOutput(text);
+  return performance.now() - started;
+};
+
+// Judged by how the time grows, not by a limit that a slow machine exceeds: five times the text takes about 5 times as
+// long when the time grows in line with the length, and 25 times when it grows with its square.
 it('stays quick on long hostile text', () => {
   const units = ['a="', 'token=', '--a ', '--token "', 'https://a:', '-----BEGIN PRIVATE KEY-----', '-----BEGIN PRIVATE KEY-----\n+', 'x-', '?a=b', 'cookie:', 'curl ', 'mysql ', 'docker login ', 'set a ', "password: |\n ", "'", '\\"', 'A_KEY=', 'authorization: a ', 'mcp_', 'ps_at_', 'sk-', 'ghp_', 'eyJa.', 'curl "', 'mysql -p" ', "curl '\\\n", 'docker login -p ', '-----BEGIN PRIVATE KEY-----\n  ', '"curl -u a:', 'https://a:b@', 'config set key ', 'key=process.env.X || "', 'a key=process.env.X ||', 'ssh a curl ', '-----BEGIN PRIVATE KEY-----\n1:', '-----BEGIN PRIVATE KEY-----\naaaa',  'key:', 'token:', '&key=[redacted]', 'key=process.env.', '"authorization: a ', 'key:"', "curl '\n", 'curl "\n', 'git config a.b ', '-----BEGIN PRIVATE KEY-----\n-----END', 'curl 2>&1 ', 'https://a:1@b/@', 'x-key ', 'password   ', 'QwEr'];
   for (const unit of units) {
-    const text = unit.repeat(200_000 / unit.length);
-    const started = Date.now();
-    maskSecretsInText(text);
-    maskSecretsInOutput(text);
-    expect(Date.now() - started, unit).toBeLessThan(2_000);
+    // The best of a few runs: a pause of the machine only ever adds time
+    let long = Infinity;
+    let short = Infinity;
+    for (let run = 0; run < 4; run += 1) {
+      long = Math.min(long, timeToMask(unit, 100_000));
+      // Too quick to matter, and to compare
+      if (long < 100) break;
+      short = Math.min(short, timeToMask(unit, 20_000), timeToMask(unit, 20_000));
+      if (long < short * 12) break;
+    }
+    expect(long, unit).toBeLessThan(Math.max(100, short * 12));
   }
-});
+}, 60_000);
 
 describe('maskSecrets', () => {
   it('hides values by the name they sit under, at any depth, and keeps the rest', () => {
