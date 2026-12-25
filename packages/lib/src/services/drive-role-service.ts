@@ -252,7 +252,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * a row the other needs — a Postgres deadlock. Funneling every drive-wide
  * writer through this single id-ordered acquisition serializes them instead.
  */
-async function lockDriveRolesInOrder(tx: Pick<Tx, 'select'>, driveId: string) {
+export async function lockDriveRolesInOrder(tx: Pick<Tx, 'select'>, driveId: string) {
   return tx
     .select()
     .from(driveRoles)
