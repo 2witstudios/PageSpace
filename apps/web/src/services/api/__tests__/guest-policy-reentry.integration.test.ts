@@ -176,7 +176,7 @@ describe('a backup restore', () => {
     return applyPermRestoreOps(
       { toDelete: [], toInsert: [{ pageId: w.orgPage, userId: w.outsider, ...EDIT }, { pageId: w.orgPage, userId: w.member, ...EDIT }] },
       { toDelete: [], toInsert: [{ userId: w.outsider, role: 'MEMBER', acceptedAt: new Date() }] },
-      { toDelete: [], toInsert: [] },
+      { toDelete: [], toUpdate: [], toInsert: [] },
       w.orgDrive,
       tx as never,
       admit,

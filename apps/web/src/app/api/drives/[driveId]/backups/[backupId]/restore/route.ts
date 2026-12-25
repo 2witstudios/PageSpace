@@ -162,7 +162,7 @@ export async function POST(
       // [D-OW-33] while the drive's org is lapsed a restore may only restrict: if putting the backup's members, grants
       // and roles back gives anyone more than they hold now, guardDriveAccess refuses (OrgLapsedError) and the whole
       // restore rolls back (402).
-      const { skippedMembers, skippedPermissions, refusedByGuestPolicy, queuedForApproval } = await guardDriveAccess(tx, driveId, {}, (sp) =>
+      const { skippedMembers, skippedPermissions, refusedByGuestPolicy, queuedForApproval, closedWithRemovedRoles } = await guardDriveAccess(tx, driveId, {}, (sp) =>
         guardOpenRoleFloor(sp, driveId, () => applyPermRestoreOps(
           permOps,
           memberOps,
@@ -181,6 +181,7 @@ export async function POST(
         skippedPermissions,
         refusedByGuestPolicy,
         queuedForApproval,
+        closedWithRemovedRoles,
       };
     });
 
@@ -197,7 +198,7 @@ export async function POST(
       userId: auth.userId,
       resourceType: 'drive',
       resourceId: driveId,
-      details: { operation: 'restore_backup', backupId },
+      details: { operation: 'restore_backup', backupId, closedWithRemovedRoles: counts.closedWithRemovedRoles },
     });
 
     return NextResponse.json({

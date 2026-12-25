@@ -13,9 +13,9 @@ import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
 import { db, pool } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
-import { users } from '@pagespace/db/schema/auth';
+import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
-import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
+import { driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { orgGuestHolds } from '@pagespace/db/schema/org-guest-holds';
 
@@ -211,6 +211,27 @@ describe('guests off PARKS existing guests', () => {
     await db.delete((await import('@pagespace/db/schema/core')).pages).where(eq((await import('@pagespace/db/schema/core')).pages.id, w.page2));
     await setGuests('on');
     expect((await grantRows(w.guest)).map((g) => g.pageId)).toEqual([w.page]);
+  });
+
+  it('POL-1 (partial) a guest whose role was deleted while they were parked gets their page grants back, not a plain membership; nor does their key', async () => {
+    const [roleId, tokenId] = [createId(), createId()];
+    const hidden = (await factories.createPage(w.orgDrive)).id;
+    const viewsHidden = async () => (await getUserAccessLevel(credentialActor(w.guest, null), hidden))?.canView ?? false;
+    await db.insert(driveRoles).values({ id: roleId, driveId: w.orgDrive, name: 'Readers', permissions: { [hidden]: { canView: false, canEdit: false, canShare: false } } });
+    await db.insert(driveMembers).values({ driveId: w.orgDrive, userId: w.guest, role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+    await db.insert(pagePermissions).values({ pageId: w.page, userId: w.guest, canView: true, grantedBy: w.owner });
+    await db.insert(mcpTokens).values({ id: tokenId, userId: w.guest, tokenHash: tokenId, tokenPrefix: 'mcp', name: 'Key', isScoped: true });
+    await db.insert(mcpTokenDrives).values({ tokenId, driveId: w.orgDrive, role: 'MEMBER', customRoleId: roleId });
+    expect(await viewsHidden()).toBe(false);
+
+    await setGuests('off');
+    await db.delete(driveRoles).where(eq(driveRoles.id, roleId));
+    await setGuests('on');
+
+    expect(await memberRows(w.guest)).toEqual([]);
+    expect(await getUserAccessLevel(credentialActor(w.guest, null), w.page)).toMatchObject({ canView: true });
+    expect(await viewsHidden()).toBe(false);
+    expect(await db.select().from(mcpTokenDrives).where(eq(mcpTokenDrives.tokenId, tokenId))).toEqual([]);
   });
 
   it('POL-1 (partial) a guest who rejoined some other way while parked keeps that row; the hold is dropped without overwriting it', async () => {

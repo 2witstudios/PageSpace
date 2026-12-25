@@ -238,16 +238,21 @@ describe('restoring parked access never wedges', () => {
     expect(grant).toMatchObject({ pageId: w.orgPage, canEdit: true, grantedBy: null });
   });
 
-  it('POL-2 (partial) a parked member row whose custom role and inviter are gone comes back as a plain member with no inviter', async () => {
+  it('POL-2 (partial) a parked member row whose inviter is gone comes back with no inviter; one whose custom role is gone stays out, and the rest still come back', async () => {
     const [role] = await db.insert(driveRoles).values({ driveId: w.orgDrive, name: 'Reviewers', permissions: {}, updatedAt: new Date() }).returning({ id: driveRoles.id });
-    await db.insert(driveMembers).values({ driveId: w.orgDrive, userId: w.outsider, role: 'MEMBER', customRoleId: role.id, acceptedAt: new Date(), invitedBy: w.sharer });
+    const roleless = (await factories.createUser()).id;
+    created.userIds.push(roleless);
+    await db.insert(driveMembers).values([
+      { driveId: w.orgDrive, userId: w.outsider, role: 'MEMBER', acceptedAt: new Date(), invitedBy: w.sharer },
+      { driveId: w.orgDrive, userId: roleless, role: 'MEMBER', customRoleId: role.id, acceptedAt: new Date(), invitedBy: w.sharer },
+    ]);
     await setGuests('off');
     await db.delete(driveRoles).where(eq(driveRoles.id, role.id));
     await db.delete(users).where(eq(users.id, w.sharer));
 
     await setGuests('on');
 
-    expect(await db.select({ customRoleId: driveMembers.customRoleId, invitedBy: driveMembers.invitedBy }).from(driveMembers).where(eq(driveMembers.userId, w.outsider))).toEqual([{ customRoleId: null, invitedBy: null }]);
+    expect(await db.select({ userId: driveMembers.userId, invitedBy: driveMembers.invitedBy }).from(driveMembers).where(inArray(driveMembers.userId, [w.outsider, roleless]))).toEqual([{ userId: w.outsider, invitedBy: null }]);
   });
 
   it('POL-2 (partial) a page that moved to another drive while its grant was parked does not take the grant with it', async () => {
