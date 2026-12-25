@@ -162,6 +162,10 @@ vi.mock('@/services/api/task-sync-service', () => ({
   syncTaskItemOnMove: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('@/services/api/page-trash-tree', () => ({
+  approveTrashTree: vi.fn(async () => ({ deletable: new Set(), protectedIds: new Set() })),
+  trashTree: vi.fn(async () => ({ triggers: [], trashedBelow: 2 })),
+}));
 vi.mock('@/services/api/page-restore-tree', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/api/page-restore-tree')>()),
   restorePageTree: vi.fn(async () => ({ leftInTrash: 2 })),
@@ -229,6 +233,7 @@ import {
 } from '@pagespace/lib/memory/memory-pages';
 import { broadcastPageEvent } from '@/lib/websocket';
 import { restorePageTree } from '@/services/api/page-restore-tree';
+import { trashTree } from '@/services/api/page-trash-tree';
 import { takeTrashedDriveSitesOffline, bringRestoredDriveSitesBack } from '@/lib/drives/drive-trash-sites';
 import type { ToolExecutionContext } from '../../core/types';
 
@@ -1274,7 +1279,6 @@ describe('page-write-tools', () => {
         stateHash: null,
       });
       mockCanUserDeletePage.mockResolvedValue(true);
-      mockPageRepo.getChildIds.mockResolvedValue([]);
 
       const context = {
         toolCallId: '1', messages: [],
@@ -1287,61 +1291,10 @@ describe('page-write-tools', () => {
       ) as { success: boolean; childrenCount?: number };
 
       expect(result.success).toBe(true);
-      // Cascade branch was taken: delete permission checked and descendants enumerated.
       expect(mockCanUserDeletePage).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-123' }), 'page-1');
-      expect(mockPageRepo.getChildIds).toHaveBeenCalledWith('drive-1', 'page-1');
-      expect(mockApplyPageMutation).toHaveBeenCalledWith(
-        expect.objectContaining({ pageId: 'page-1', operation: 'trash' })
-      );
-    });
-
-    // This branch walks descendants itself rather than going through
-    // pageService.recursivelyTrash, so it needs its own guard. The check at the
-    // top of the helper only sees the page the agent named — an agent told to
-    // "clean up this folder" would otherwise take a memory page down with it.
-    it('skips a protected memory page inside the cascade but still trashes its siblings', async () => {
-      mockPageRepo.findById.mockImplementation(async (id: string) => ({
-        id,
-        title: id,
-        type: 'DOCUMENT' as const,
-        content: '',
-        contentMode: 'html' as const,
-        driveId: 'drive-1',
-        parentId: null,
-        position: 1,
-        isTrashed: false,
-        trashedAt: null,
-        revision: 1,
-        stateHash: null,
-      }));
-      mockCanUserDeletePage.mockResolvedValue(true);
-      mockPageRepo.getChildIds.mockResolvedValue(['child-1', 'memory-bio', 'child-2']);
-      mockFindProtectedMemoryPages.mockResolvedValue(new Set(['memory-bio']));
-
-      const context = {
-        toolCallId: '1', messages: [],
-        experimental_context: { userId: 'user-123' , accessActor: credentialActor('user-123', null)} as ToolExecutionContext,
-      };
-
-      const result = await pageWriteTools.trash_page.execute!(
-        { id: 'page-1', withChildren: true },
-        context
-      ) as { success: boolean; childrenCount?: number };
-
-      expect(result.success).toBe(true);
-
-      const trashedIds = mockApplyPageMutation.mock.calls
-        .map(([arg]) => arg as { pageId: string; operation: string })
-        .filter((arg) => arg.operation === 'trash')
-        .map((arg) => arg.pageId);
-
-      // The unrelated children still go; the memory page does not.
-      expect(trashedIds).toContain('child-1');
-      expect(trashedIds).toContain('child-2');
-      expect(trashedIds).not.toContain('memory-bio');
-
-      // The count reported back to the model must describe what was actually
-      // trashed, or the agent tells the user it deleted something it did not.
+      expect(trashTree).toHaveBeenCalledWith('page-1', expect.anything(), expect.anything(), expect.objectContaining({ isAiGenerated: true }));
+      // What the agent is told is how many pages really went. Which ones go is tested on Postgres, for every surface at
+      // once, in app/api/pages/__tests__/page-tree-access.integration.test.ts.
       expect(result.childrenCount).toBe(2);
     });
 

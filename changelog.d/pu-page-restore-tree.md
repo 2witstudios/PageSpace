@@ -1,2 +1,3 @@
 - **Restoring a page also brings back the pages below it that you can delete.** Any others stay in the trash, and you're told how many. AI agents follow the same rule: they need delete access to restore a page, and now bring back the pages below it too.
 - **Changing a task list's folder keeps its task up to date.** A task list moved into another task list gets its task there, and loses it when it moves out.
+- **AI agents trash a page with the same rules as you do.** They need delete access also when the pages below stay.

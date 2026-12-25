@@ -25,7 +25,7 @@ import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { readSheetDocument } from '@pagespace/lib/sheets/store';
 import { ensureTaskItemForPage, ensureTaskListForPage, syncTaskItemOnMove } from './task-sync-service';
 import { PLACEMENT_REFUSED, isLivePlaceInDrive, mayPlacePage } from './page-placement';
-import { DescendantDeleteForbiddenError, approveTrashTree, approvedTrashTree, type DeletablePages, type TrashTreeApproval } from './page-trash-tree';
+import { DescendantDeleteForbiddenError, approveTrashTree, trashTree, type DeletablePages } from './page-trash-tree';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
@@ -268,41 +268,6 @@ export interface UpdatePageOptions {
   authorizeEdit?: (pageId: string) => Promise<boolean>;
   /** Decides which children the answer lists. Without it, none. */
   childPermissions?: PagePermissionsLookup;
-}
-
-type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-/** Trash a page and the approved pages below it, deepest first. */
-async function trashTree(
-  pageId: string,
-  tx: TransactionType,
-  approval: TrashTreeApproval,
-  context: PageMutationContext
-): Promise<DeferredWorkflowTrigger[]> {
-  const triggers: DeferredWorkflowTrigger[] = [];
-  const below = await approvedTrashTree(tx, [pageId], approval);
-
-  for (const id of [...below.reverse(), pageId]) {
-    const [pageRecord] = await tx
-      .select({ revision: pages.revision })
-      .from(pages)
-      .where(eq(pages.id, id))
-      .limit(1);
-    if (!pageRecord) continue;
-
-    const result = await applyPageMutation({
-      pageId: id,
-      operation: 'trash',
-      updates: { isTrashed: true, trashedAt: new Date() },
-      updatedFields: ['isTrashed', 'trashedAt'],
-      expectedRevision: pageRecord.revision,
-      context,
-      tx,
-    });
-    if (result.deferredTrigger) triggers.push(result.deferredTrigger);
-  }
-
-  return triggers;
 }
 
 /** A page's children as the page tree lists them, without their content. No lookup, no children. */
@@ -692,7 +657,7 @@ export const pageService = {
       const approval = options.trashChildren ? await approveTrashTree([pageId], deletablePages) : null;
       await db.transaction(async (tx) => {
         if (approval) {
-          const triggers = await trashTree(pageId, tx, approval, mutationContext);
+          const { triggers } = await trashTree(pageId, tx, approval, mutationContext);
           deferredTriggers.push(...triggers);
         } else {
           const children = await tx

@@ -4,13 +4,12 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { canActorEditPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
-import { DESCENDANT_DELETE_REFUSED } from '@/services/api/page-trash-tree';
+import { approveTrashTree, trashTree } from '@/services/api/page-trash-tree';
 import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
   MEMORY_PAGE_MOVE_ERROR,
-  findProtectedMemoryPages,
 } from '@pagespace/lib/memory/memory-pages';
 import { movePagesToDrive } from '@/services/api/page-cross-drive-move-service';
 import { syncPublishedHomeRoot } from '@/lib/canvas/publish-page';
@@ -297,39 +296,14 @@ async function trashPage(
   });
 
   if (withChildren) {
-    // Use repository seam for recursive child lookup
-    const childPageIds = await pageRepository.getChildIds(page.driveId, page.id);
-    const protectedChildIds = await findProtectedMemoryPages(childPageIds);
-    for (const childId of childPageIds) {
-      if (!protectedChildIds.has(childId) && !(await canActorDeletePage(context, childId))) {
-        throw new Error(DESCENDANT_DELETE_REFUSED);
-      }
-    }
-    childrenCount = childPageIds.length - protectedChildIds.size;
-    const allPageIds = [page.id, ...childPageIds];
-
-    for (const targetId of allPageIds) {
-      // This branch recurses independently of pageService.recursivelyTrash, so
-      // it needs its own guard: the check at the top of this function only saw
-      // the page the agent named, not what is underneath it.
-      if (protectedChildIds.has(targetId)) {
-        continue;
-      }
-
-      const targetPage = targetId === page.id ? page : await pageRepository.findById(targetId);
-      if (!targetPage) {
-        continue;
-      }
-
-      await applyPageMutation({
-        pageId: targetPage.id,
-        operation: 'trash',
-        updates: { isTrashed: true, trashedAt: new Date() },
-        updatedFields: ['isTrashed', 'trashedAt'],
-        expectedRevision: typeof targetPage.revision === 'number' ? targetPage.revision : undefined,
-        context: baseContext,
-      });
-    }
+    const approval = await approveTrashTree([page.id], async (ids) => {
+      const deletable = new Set<string>();
+      for (const id of ids) if (await canActorDeletePage(context, id)) deletable.add(id);
+      return deletable;
+    });
+    const { triggers, trashedBelow } = await db.transaction((tx) => trashTree(page.id, tx, approval, baseContext));
+    for (const trigger of triggers) trigger();
+    childrenCount = trashedBelow;
   } else {
     // Re-home live children to the grandparent before trashing the parent, mirroring
     // pageService.trashPage's move-children-up branch. Without this, the children would
