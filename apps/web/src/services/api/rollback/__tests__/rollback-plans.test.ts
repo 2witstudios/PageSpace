@@ -163,6 +163,11 @@ describe('planPermissionRollback', () => {
       expected: { op: 'insert', values: { pageId: 'page', userId: 'u3', canView: true, canEdit: false, canShare: false, canDelete: false, grantedBy: 'g', note: null, expiresAt: NOW } },
     });
   });
+  it.each(['permission_revoke', 'permission_update'])('refuses a recorded expiry that is no date: %s', (operation) => {
+    for (const expiresAt of ['', 'soon']) {
+      expect(() => planPermissionRollback(act({ operation, metadata: { targetUserId: 'u3' }, previousValues: { canView: true, expiresAt } } as Parameters<typeof act>[0]))).toThrow('not a date');
+    }
+  });
   it('updates on permission_update rollback', () => {
     assert({ given: 'a permission_update', should: 'plan an update with restored fields', actual: planPermissionRollback(act({ operation: 'permission_update', metadata: { targetUserId: 'u3' }, previousValues: { canEdit: true } })), expected: { op: 'update', pageId: 'page', userId: 'u3', set: { canEdit: true } } });
   });

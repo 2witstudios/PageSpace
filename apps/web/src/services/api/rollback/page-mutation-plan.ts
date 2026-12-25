@@ -11,6 +11,7 @@
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { messages } from '@pagespace/db/schema/conversations';
 import { computePageStateHash } from '@pagespace/lib/services/page-version-service';
+import { recordedDate } from '@pagespace/lib/permissions/page-grant-end';
 import { hashWithPrefix } from '@pagespace/lib/utils/hash-utils';
 import { detectPageContentFormat, type PageContentFormat } from '@pagespace/lib/content/page-content-format';
 
@@ -178,12 +179,6 @@ export function restoreFields(
     }
   }
   return result;
-}
-
-/** A date from recorded values, where it is JSON text. A text that is no date is refused by the write, never read as none. */
-export function recordedDate(value: unknown): Date | null {
-  if (value === null || value === undefined) return null;
-  return value instanceof Date ? value : new Date(value as string);
 }
 
 /** `restoreFields` for a page grant, its end date read back as a date. */

@@ -14,7 +14,7 @@ import { pagePermissions } from '@pagespace/db/schema/members';
 import { checkDriveMayLoosen } from './org-lapse-guard';
 import { lockApprovedGuestDriveScope } from './approved-guest-scope';
 import { getDrivePolicies } from '../organizations/policy-reader';
-import { dropEndedGrant } from './page-grant-end';
+import { dropEndedGrant, recordedDate } from './page-grant-end';
 import { grantStillLive, reinsertHeldAccess, type ClaimedGuestApproval } from './guest-holds';
 import { publishOrgAuditEvents, stageOrgAuditEvents, type OrgAuditEvent, type StagedOrgAuditEvent } from '../audit/org-audit';
 
@@ -65,7 +65,8 @@ export async function completeApprovedPageGrant(claim: ClaimedGuestApproval, app
     const invitedBy = claim.request.invitedBy ?? null;
     const sharer = invitedBy && (await tx.select({ id: users.id }).from(users).where(eq(users.id, invitedBy)).limit(1)).length > 0 ? invitedBy : null;
     for (const p of grants) {
-      const flags = { canView: p.canView, canEdit: p.canEdit, canShare: p.canShare, canDelete: p.canDelete ?? false, ...(p.expiresAt && { expiresAt: new Date(p.expiresAt) }) };
+      const expiresAt = recordedDate(p.expiresAt);
+      const flags = { canView: p.canView, canEdit: p.canEdit, canShare: p.canShare, canDelete: p.canDelete ?? false, ...(expiresAt && { expiresAt }) };
       const grantedBy = sharer;
       await dropEndedGrant(tx, p.pageId, userId);
       await tx

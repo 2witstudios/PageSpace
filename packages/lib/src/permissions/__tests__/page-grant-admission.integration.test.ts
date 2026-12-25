@@ -223,6 +223,13 @@ describe('approving a queued page grant', () => {
     expect(await grantsOf(w.outsider)).toEqual([expect.objectContaining({ ...EDIT, expiresAt: later })]);
   });
 
+  it('POL-2 (partial) a request whose end date is no date grants nothing', async () => {
+    const claim = await queue();
+    const permissions = (claim.request.permissions ?? []).map((p) => ({ ...p, expiresAt: 'soon' }));
+    await expect(completeApprovedPageGrant({ ...claim, request: { ...claim.request, permissions } })).rejects.toThrow('not a date');
+    expect(await grantsOf(w.outsider)).toEqual([]);
+  });
+
   it('POL-2 (partial) guests turned OFF since the request: nothing is granted', async () => {
     const claim = await queue();
     await db.update(organizations).set({ policies: { guests: 'off' } }).where(eq(organizations.id, w.orgId));

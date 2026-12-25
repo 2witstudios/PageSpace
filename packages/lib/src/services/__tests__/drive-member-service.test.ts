@@ -63,6 +63,7 @@ vi.mock('@pagespace/db/operators', () => {
   return {
     eq: vi.fn((a, b) => ({ op: 'eq', a, b })),
     and: vi.fn((...args: unknown[]) => ({ op: 'and', args })),
+    inArray: vi.fn((a, b) => ({ op: 'inArray', a, b })),
     or: vi.fn((...args: unknown[]) => ({ op: 'or', args })),
     gt: vi.fn((a, b) => ({ op: 'gt', a, b })),
     isNull: vi.fn((a) => ({ op: 'isNull', a })),
@@ -405,35 +406,42 @@ describe('drive-member-service', () => {
   });
 
   describe('updateMemberPermissions', () => {
-    it('should replace permissions and return count', async () => {
-      // First call: pages in drive
-      // Second call: existing permissions
+    const flags = (canEdit: boolean) => ({ canView: true, canEdit, canShare: false });
+    /** The pages of the drive among those ticked, then the grants the person holds. */
+    const given = (pageIds: string[], held: object[]) => {
       mockDb.select
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([{ id: 'p-1' }, { id: 'p-2' }]),
-          }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            innerJoin: vi.fn().mockReturnThis(),
-            where: vi.fn().mockResolvedValue([{ pageId: 'p-1', expiresAt: null }]),
-          }),
-        });
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(pageIds.map((id) => ({ id }))) }) })
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnThis(), where: vi.fn().mockResolvedValue(held) }) });
+      const values = vi.fn().mockResolvedValue(undefined);
+      const set = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+      mockDb.insert.mockReturnValue({ values });
+      mockDb.update.mockReturnValue({ set });
+      mockDb.delete.mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+      return { values, set };
+    };
 
-      mockDb.delete.mockReturnValue({
-        where: vi.fn().mockResolvedValue(undefined),
-      });
-      mockDb.insert.mockReturnValue({
-        values: vi.fn().mockResolvedValue(undefined),
-      });
-
+    it('changes a kept grant, adds a new one, ignores a page of another drive, and returns the count', async () => {
+      const { values, set } = given(['p-1', 'p-2'], [{ id: 'g-1', pageId: 'p-1', ...flags(false), expiresAt: null }]);
       const result = await updateMemberPermissions('drive-1', 'user-1', 'admin-1', [
-        { pageId: 'p-1', canView: true, canEdit: true, canShare: false },
-        { pageId: 'p-2', canView: true, canEdit: false, canShare: false },
-        { pageId: 'invalid', canView: true, canEdit: false, canShare: false }, // not in drive
+        { pageId: 'p-1', ...flags(true) }, { pageId: 'p-2', ...flags(false) }, { pageId: 'invalid', ...flags(false) },
       ]);
       expect(result).toBe(2);
+      expect(set).toHaveBeenCalledWith(flags(true));
+      expect(values).toHaveBeenCalledWith([expect.objectContaining({ pageId: 'p-2', ...flags(false) })]);
+      expect(mockDb.delete).not.toHaveBeenCalled();
+    });
+
+    it('writes once for each kind of change, however many pages', async () => {
+      const ids = Array.from({ length: 40 }, (_, i) => `p-${i}`);
+      const { set } = given(ids.slice(0, 20), ids.slice(0, 30).map((pageId) => ({ id: `g-${pageId}`, pageId, ...flags(false), expiresAt: null })));
+      await updateMemberPermissions('drive-1', 'user-1', 'admin-1', ids.slice(0, 20).map((pageId) => ({ pageId, ...flags(true) })));
+      expect([mockDb.select.mock.calls.length, set.mock.calls.length, mockDb.delete.mock.calls.length, mockDb.insert.mock.calls.length]).toEqual([2, 1, 1, 0]);
+    });
+
+    it('ends the right to delete with the right to view', async () => {
+      const { set } = given(['p-1'], [{ id: 'g-1', pageId: 'p-1', ...flags(true), expiresAt: null }]);
+      await updateMemberPermissions('drive-1', 'user-1', 'admin-1', [{ pageId: 'p-1', canView: false, canEdit: true, canShare: false }]);
+      expect(set).toHaveBeenCalledWith({ canView: false, canEdit: true, canShare: false, canDelete: false });
     });
   });
 

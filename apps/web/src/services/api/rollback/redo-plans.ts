@@ -5,7 +5,8 @@
  * forward DB mutation. Mirrors rollback-plans.ts: effects (cascade reads,
  * writes) live in the executor; `now` is injected for determinism.
  */
-import { recordedDate, restoreFields, restoreGrantFields } from './page-mutation-plan';
+import { recordedDate } from '@pagespace/lib/permissions/page-grant-end';
+import { restoreFields, restoreGrantFields } from './page-mutation-plan';
 import type { ActivityLogForRollback } from './types';
 import type { ActivityOperation } from '@pagespace/lib/monitoring/activity-logger';
 import type {

@@ -140,7 +140,7 @@ describe('a grant that still runs', () => {
     ['an accepted page invitation', acceptPageInvite, ALL],
     ['an invitation to the drive', inviteToDrive, { canView: true, canEdit: false, canShare: false }],
     ['another invitation to the drive', inviteAgain, { canView: true, canEdit: false, canShare: false }],
-    ['the member settings', saveMember, VIEW],
+    ['the member settings', saveMember, { ...VIEW, canDelete: true }],
     ['a share link', openShareLink, ALL],
   ])('keeps its day: %s', async (_way, give, flags) => {
     if (!dbAvailable) return;

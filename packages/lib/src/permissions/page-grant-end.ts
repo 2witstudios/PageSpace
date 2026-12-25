@@ -9,6 +9,17 @@ import { pagePermissions } from '@pagespace/db/schema/members';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+/**
+ * A grant's end date as something keeps it (an activity entry, a queued request), where it may be JSON text. Null and
+ * absent mean none. Anything else that is no date is refused, never read as none.
+ */
+export function recordedDate(value: unknown): Date | null {
+  if (value === null || value === undefined) return null;
+  const date = value instanceof Date ? value : new Date(value as string);
+  if (Number.isNaN(date.getTime())) throw new Error('The recorded end date of this access is not a date');
+  return date;
+}
+
 /** Whether a grant with this end date has ended. */
 export const grantHasEnded = (expiresAt: Date | null): boolean => expiresAt !== null && expiresAt <= new Date();
 

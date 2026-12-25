@@ -228,6 +228,14 @@ describe('planRoleRedo', () => {
   });
 });
 
+describe('planPermissionRedo with a recorded expiry that is no date', () => {
+  it.each(['permission_grant', 'permission_update'] as const)('refuses it: %s', (operation) => {
+    for (const expiresAt of ['', 'soon']) {
+      expect(() => planPermissionRedo(act({ metadata: { targetUserId: 'u2' } }), { canView: true, expiresAt }, operation)).toThrow('not a date');
+    }
+  });
+});
+
 describe('planMessageRedo', () => {
   it('applies content with an edit timestamp for a non-channel edit', () => {
     assert({ given: 'a non-channel message_update redo', should: 'set content and editedAt', actual: planMessageRedo({ content: 'new' }, 'message_update', false, NOW), expected: { content: 'new', editedAt: NOW } });

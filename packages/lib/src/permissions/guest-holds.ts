@@ -33,6 +33,7 @@ import {
 } from '@pagespace/db/schema/org-guest-holds';
 import { kickForDriveMembershipRevocation } from './revocation-kick';
 import { decideOrgDriveAdmission } from './guest-admission';
+import { recordedDate } from './page-grant-end';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -175,17 +176,13 @@ function mergeGrants<G extends { pageId?: unknown; canView?: unknown; canEdit?: 
   return [...byPage.values()];
 }
 
-/** A grant's expiry as stored in a request (ISO), or null for none. */
-const isoExpiry = (value: unknown): string | null => {
-  if (value == null) return null;
-  const date = value instanceof Date ? value : new Date(String(value));
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-};
+/** A grant's expiry as stored in a request (ISO), or null for none. One that is no date is refused (recordedDate). */
+const isoExpiry = (value: unknown): string | null => recordedDate(value)?.toISOString() ?? null;
 
 /** A grant that has already expired gives nothing, so it is never queued (Review #2762 re-verify N1). */
 export const grantStillLive = (expiresAt: unknown, now = new Date()): boolean => {
-  const iso = isoExpiry(expiresAt);
-  return iso === null || new Date(iso).getTime() > now.getTime();
+  const end = recordedDate(expiresAt);
+  return end === null || end > now;
 };
 
 /** How an outsider's live access is taken out: parked until guests come back (off), or queued for approval (approve). */
