@@ -132,3 +132,77 @@ describe('useOAuthSignIn: desktop exchange-state forwarding', () => {
     expect(toast.error).toHaveBeenCalled();
   });
 });
+
+describe('useOAuthSignIn: desktop auth-error return messages', () => {
+  const originalFetch = global.fetch;
+  let fetchMock: ReturnType<typeof vi.fn>;
+  const openExternal = vi.fn().mockResolvedValue({ success: true });
+  const getDeviceInfo = vi.fn().mockResolvedValue({ deviceId: 'dev-1', deviceName: 'My Mac' });
+  // Capture the callback the hook registers for the 'auth-error' return event.
+  let authErrorHandler: ((...args: unknown[]) => void) | undefined;
+
+  function stubElectronCapturing(auth: Record<string, unknown>) {
+    const on = vi.fn((event: string, handler: (...args: unknown[]) => void) => {
+      if (event === 'auth-error') authErrorHandler = handler;
+      return vi.fn();
+    });
+    Object.defineProperty(window, 'electron', {
+      value: { isDesktop: true, on, auth },
+      writable: true,
+      configurable: true,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authErrorHandler = undefined;
+    fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ url: 'https://accounts.google.com/o/oauth2/auth?x=1' }), { status: 200 }),
+    );
+    global.fetch = fetchMock as unknown as typeof global.fetch;
+    openExternal.mockResolvedValue({ success: true });
+    getDeviceInfo.mockResolvedValue({ deviceId: 'dev-1', deviceName: 'My Mac' });
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    delete window.electron;
+  });
+
+  async function startExternalSignIn() {
+    const beginBoundExchange = vi.fn().mockResolvedValue('bound-state-123');
+    stubElectronCapturing({ getDeviceInfo, openExternal, beginBoundExchange });
+    const { result } = renderHook(() => useOAuthSignIn());
+    await act(async () => {
+      await result.current.handleGoogleSignIn();
+    });
+    // The listener is registered only after the browser is opened.
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(authErrorHandler).toBeDefined();
+  }
+
+  it('turns a known error code from the return into its sign-in sentence', async () => {
+    await startExternalSignIn();
+    act(() => {
+      authErrorHandler!({ error: 'rate_limit' });
+    });
+    expect(toast.error).toHaveBeenCalledWith('Too many login attempts. Please try again later.');
+  });
+
+  it('leaves a full-sentence error from the return unchanged', async () => {
+    await startExternalSignIn();
+    const sentence = 'We could not confirm this sign-in. Please start again from the app.';
+    act(() => {
+      authErrorHandler!({ error: sentence });
+    });
+    expect(toast.error).toHaveBeenCalledWith(sentence);
+  });
+
+  it('falls back to a generic message when the return carries no error', async () => {
+    await startExternalSignIn();
+    act(() => {
+      authErrorHandler!({});
+    });
+    expect(toast.error).toHaveBeenCalledWith('Authentication failed');
+  });
+});

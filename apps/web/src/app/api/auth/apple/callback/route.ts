@@ -86,6 +86,11 @@ function desktopAuthErrorResponse(
  * Apple uses response_mode=form_post, so this receives a POST request.
  */
 export async function POST(req: Request) {
+  // Kept outside the try so the catch can send a desktop failure back to the app
+  // through its error deep link, once the signed state has identified the
+  // platform and shell. Defaults route non-desktop failures to the browser.
+  let errorPlatform = 'web';
+  let errorShell: unknown = undefined;
   try {
     // Desktop sign-in completes in the system browser. Apple posts this callback
     // from the browser via response_mode=form_post, so a desktop-shell webview
@@ -141,6 +146,8 @@ export async function POST(req: Request) {
       ? (verifiedState.returnUrl || '/d')
       : '/d';
     const platform = verifiedState.platform || 'web';
+    errorPlatform = platform;
+    errorShell = verifiedState.shell;
     const deviceId = verifiedState.deviceId;
     const deviceName = verifiedState.deviceName;
 
@@ -398,7 +405,10 @@ export async function POST(req: Request) {
     const sessionClaims = await sessionService.validateSession(sessionToken);
     if (!sessionClaims) {
       loggers.auth.error('Failed to validate newly created session', { userId: user.id });
-      return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 });
+      return (
+        desktopAuthErrorResponse(platform, verifiedState.shell) ??
+        NextResponse.redirect(new URL('/auth/signin?error=oauth_error', baseUrl), { status: 303 })
+      );
     }
 
     // TN3194: keep a revocable refresh token so account deletion can revoke the
@@ -440,6 +450,7 @@ export async function POST(req: Request) {
       email: maskEmail(email),
       ip: clientIP,
       provider: 'apple',
+      platform,
       userAgent: req.headers.get('user-agent')
     });
 
@@ -592,6 +603,9 @@ export async function POST(req: Request) {
       details: { reason: 'apple_oauth_error' },
     });
     const errorRedirectBase = process.env.NEXTAUTH_URL || process.env.WEB_APP_URL || req.url;
-    return NextResponse.redirect(new URL('/auth/signin?error=oauth_error', errorRedirectBase), { status: 303 });
+    return (
+      desktopAuthErrorResponse(errorPlatform, errorShell) ??
+      NextResponse.redirect(new URL('/auth/signin?error=oauth_error', errorRedirectBase), { status: 303 })
+    );
   }
 }
