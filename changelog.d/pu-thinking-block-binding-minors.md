@@ -1,0 +1,1 @@
+- **A request the AI provider rejects as invalid now also ends the turn right away when it follows a short outage.** Before, it was still sent again first.

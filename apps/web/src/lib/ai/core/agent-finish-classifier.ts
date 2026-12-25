@@ -1,5 +1,5 @@
 import { APICallError, type FinishReason, type ModelMessage, type UIMessageChunk } from 'ai';
-import { isContextOverflowError } from './context-overflow-error';
+import { candidateErrors, isContextOverflowError } from './context-overflow-error';
 import { withoutEmptyAssistantMessages } from './empty-assistant-messages';
 
 // Envelope/framing chunk types that carry no assistant content. Everything else
@@ -139,8 +139,12 @@ function canContinueFromCompletedSteps(args: ClassifyAttemptArgs): boolean {
   );
 }
 
-/** The provider refused the request itself as invalid: sent again unchanged, it is refused again. */
-const isInvalidRequest = (error: unknown): boolean => APICallError.isInstance(error) && error.statusCode === 400;
+/**
+ * The provider refused the request itself as invalid: sent again unchanged, it is refused again.
+ * After SDK retries the refusal is inside a `RetryError`, whose last error comes first here.
+ */
+const isInvalidRequest = (error: unknown): boolean =>
+  candidateErrors(error).find((candidate) => APICallError.isInstance(candidate))?.statusCode === 400;
 
 /**
  * Classify a single agent attempt. See the table in the plan/README for the full

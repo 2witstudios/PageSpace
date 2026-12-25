@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import { APICallError, type ModelMessage } from 'ai';
+import { APICallError, RetryError, type ModelMessage } from 'ai';
 import { assert } from '@/test/riteway';
 import {
   classifyAttempt,
@@ -320,6 +320,24 @@ describe('classifyAttempt — a request the provider calls invalid (#3399)', () 
       expected: [
         { kind: 'terminal', reason: 'provider-error' },
         { kind: 'terminal', reason: 'provider-error' },
+      ],
+    });
+  });
+
+  it('is recognised behind the failures the SDK retried first', () => {
+    const afterRetries = (...statusCodes: number[]) => {
+      const errors = statusCodes.map(refused);
+      return new RetryError({ message: 'failed after retries', reason: 'errorNotRetryable', errors });
+    };
+    assert({
+      given: 'a 503 then a 400, and two 503s, each wrapped in a RetryError',
+      should: 'end the turn on the 400 and try again after the 503s',
+      actual: [afterRetries(503, 400), afterRetries(503, 503)].map((caughtError) =>
+        classifyAttempt(base({ finishReason: 'error', caughtError })),
+      ),
+      expected: [
+        { kind: 'terminal', reason: 'provider-error' },
+        { kind: 'retry', reason: 'provider-error' },
       ],
     });
   });
