@@ -1,6 +1,7 @@
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
+import { findBuiltinImagoPages } from '@pagespace/lib/agents/imago-page-care';
 import { findProtectedMemoryPages } from '@pagespace/lib/memory/memory-pages';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
 import { applyPageMutation, type PageMutationContext } from './page-mutation-service';
@@ -22,7 +23,7 @@ export type DeletablePages = (pageIds: string[]) => Promise<ReadonlySet<string>>
 /** What was agreed before the transaction, which reads no permissions of its own. */
 export interface TrashTreeApproval {
   deletable: ReadonlySet<string>;
-  /** Memory pages below the roots stay where they are, with everything under them. */
+  /** Memory pages and Imago below the roots stay where they are, with everything under them. */
   protectedIds: ReadonlySet<string>;
 }
 
@@ -54,7 +55,7 @@ async function livePagesBelow(
 export async function approveTrashTree(rootIds: string[], deletablePages: DeletablePages): Promise<TrashTreeApproval> {
   const protectedIds = new Set<string>();
   const below = await livePagesBelow(db, rootIds, async (ids) => {
-    const found = await findProtectedMemoryPages(ids);
+    const found = new Set([...await findProtectedMemoryPages(ids), ...await findBuiltinImagoPages(ids)]);
     for (const id of found) protectedIds.add(id);
     return found;
   });

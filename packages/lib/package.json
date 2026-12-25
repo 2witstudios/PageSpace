@@ -45,6 +45,7 @@
     "./agents/builtin-agents": "./dist/agents/builtin-agents.js",
     "./agents/orb-color": "./dist/agents/orb-color.js",
     "./agents/imago-reach": "./dist/agents/imago-reach.js",
+    "./agents/imago-page-care": "./dist/agents/imago-page-care.js",
     "./agents/imago-drive-access": "./dist/agents/imago-drive-access.js",
     "./agents/provision-imago-agents": "./dist/agents/provision-imago-agents.js",
     "./agent-workspaces/workspace-fractions": "./dist/agent-workspaces/workspace-fractions.js",

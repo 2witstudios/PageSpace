@@ -7,6 +7,7 @@ import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard'
 import { approveTrashTree, trashPageOnly, trashTree } from '@/services/api/page-trash-tree';
 import { serveRestoredNotFoundPages } from '@/lib/canvas/restored-not-found-page';
 import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
+import { IMAGO_PAGE_DELETE_ERROR, findBuiltinImagoPages } from '@pagespace/lib/agents/imago-page-care';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
@@ -288,6 +289,9 @@ async function trashPage(
   // would tell a caller who cannot delete the page that it is a memory page.
   if (await isProtectedMemoryPage(page.id)) {
     throw new Error(MEMORY_PAGE_DELETE_ERROR);
+  }
+  if ((await findBuiltinImagoPages([page.id])).size > 0) {
+    throw new Error(IMAGO_PAGE_DELETE_ERROR);
   }
 
   let childrenCount = 0;

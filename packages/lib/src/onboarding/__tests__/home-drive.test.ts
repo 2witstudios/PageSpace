@@ -128,6 +128,7 @@ describe('provisionHomeDriveIfNeeded', () => {
       agents: { imago: 'a1' },
       created: [],
       replacedPageIds: [],
+      carriedChats: 0,
       retiredPageIds: [],
       reconciledPageIds: [],
       removedGrants: 0,

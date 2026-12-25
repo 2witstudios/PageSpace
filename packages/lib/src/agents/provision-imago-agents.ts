@@ -6,7 +6,8 @@
  * AI_CHAT page, and records which page is which key in
  * `user_builtin_agents`. Safe to call on every sign-in: a key whose page is
  * alive is left alone; a key whose page was deleted (the pointer cascaded
- * away) or trashed gets a fresh page and its pointer repointed.
+ * away) or trashed gets a fresh page and its pointer repointed. A trashed page's
+ * chats come along to the fresh one (`carryImagoChats`).
  *
  * Every call also brings an existing user up to the current model, idempotently
  * (IMG-10.10): the live Imago page acts with the user's reach
@@ -65,6 +66,7 @@ import {
   type BuiltinAgentDefinition,
   type BuiltinAgentKey,
 } from './builtin-agents';
+import { carryImagoChats } from './imago-page-care';
 import { lockImagoUser, removeImagoDriveGrants } from './imago-reach';
 
 export const IMAGO_FOLDER_TITLE = 'Imago';
@@ -83,6 +85,8 @@ export interface ProvisionImagoAgentsResult {
   created: BuiltinAgentKey[];
   /** The trashed pages the created ones replace (their pointers were repointed). */
   replacedPageIds: string[];
+  /** Chats this call brought from replaced Imago pages to the live one. */
+  carriedChats: number;
   /** Retired agents' pages (Planner, Researcher) this call trashed; their pointers are gone. */
   retiredPageIds: string[];
   /** Live agent pages this call switched to the user's reach (`userScopedAccess`). */
@@ -221,6 +225,8 @@ export async function provisionImagoAgentsInTransaction(
       });
     agents[definition.key] = pageId;
   }
+  const carriedChats = agents.imago ? await carryImagoChats(tx, userId, agents.imago, replacedPageIds) : 0;
+
   // Imago acts with the user's reach, so a drive grant is moot — and one left
   // on a page no pointer names (replaced or retired) is a way into a drive.
   const removedGrants = await removeImagoDriveGrants(tx, [
@@ -234,6 +240,7 @@ export async function provisionImagoAgentsInTransaction(
     agents: agents as Record<BuiltinAgentKey, string>,
     created: missing.map((definition) => definition.key),
     replacedPageIds,
+    carriedChats,
     retiredPageIds,
     reconciledPageIds,
     removedGrants,
