@@ -1,0 +1,2 @@
+- **Deleting a page for good only takes pages that are in the trash.** A page below it that isn't in the trash is kept, with everything under it, and moves to the top level of the drive. Memory pages are kept too. You need delete access to every trashed page below, otherwise nothing is deleted.
+- **Memory pages can't be dragged out of their folder,** the same as with every other way of moving them.

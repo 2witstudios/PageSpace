@@ -30,13 +30,18 @@ vi.mock('@pagespace/db/db', () => ({
 }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((...args: unknown[]) => ({ eq: args })),
+  inArray: vi.fn(),
   sql: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({ sql: strings.join('?'), values })),
 }));
-vi.mock('@pagespace/db/schema/core', () => ({
-  pages: {}, favorites: {},
+vi.mock('@pagespace/db/schema/core', () => ({ pages: {} }));
+// What is erased and what stays is covered on Postgres in ../../__tests__/permanent-delete.integration.test.ts.
+vi.mock('@/services/api/page-permanent-delete', () => ({
+  PermanentDeleteForbiddenError: class PermanentDeleteForbiddenError extends Error {},
+  approvePermanentDelete: vi.fn(async (rootId: string) => ({ rootId, erase: new Set([rootId]), protectedIds: new Set() })),
+  erasePageTree: vi.fn(),
+  keptPagesText: () => '',
 }));
-vi.mock('@pagespace/db/schema/members', () => ({ pagePermissions: {} }));
-vi.mock('@pagespace/db/schema/chat', () => ({ channelMessages: {} }));
+vi.mock('@/lib/websocket', () => ({ broadcastPageEvent: vi.fn(), createPageEventPayload: vi.fn() }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: (...args: unknown[]) => mockAuthenticate(...args),
   isAuthError: (value: unknown) => typeof value === 'object' && value !== null && 'error' in value,
@@ -83,7 +88,7 @@ beforeEach(() => {
   mockCanDelete.mockResolvedValue(true);
   mockFindPage.mockResolvedValue({ id: 'page-1', title: 'Folder', driveId: 'drive-1', isTrashed: true });
   mockExecute.mockResolvedValue({ rows: [] });
-  mockTransaction.mockImplementation(async () => {});
+  mockTransaction.mockImplementation(async () => ({ kept: [], triggers: [] }));
   mockReapOrphanedFiles.mockResolvedValue({ dbRecordsDeleted: 0 });
 });
 
