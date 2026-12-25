@@ -20,6 +20,7 @@ vi.mock('@/imago/retained/components/ai/chat/input/ChatTextarea', () => ({
 vi.mock('@/imago/retained/components/ui/floating-input', () => ({ InputFooter: () => null }));
 
 import { ChatInput, type ChatInputProps } from '@/imago/retained/components/ai/chat/input/ChatInput';
+import { useSendGate } from '@/imago/retained/hooks/useSendGate';
 
 /** IMX-3.44: Enter while the chat is still finding which wallet pays. */
 describe('ChatInput while the payer is being found', () => {
@@ -28,8 +29,8 @@ describe('ChatInput while the payer is being found', () => {
   const onSideQuestion = vi.fn();
   beforeEach(() => vi.clearAllMocks());
 
-  const finding = { sendDisabled: true, sendPending: true };
-  const known = { sendDisabled: false, sendPending: false };
+  const finding = { sendWaits: true, payer: null };
+  const known = { sendWaits: false, payer: 'drive' };
   const composer = (props: Partial<ChatInputProps>) => (
     <ChatInput value="hello" onChange={vi.fn()} onSend={onSend} onStop={vi.fn()} onSideQuestion={onSideQuestion} isStreaming={false} sendTarget="conv-1" {...props} />
   );
@@ -102,10 +103,11 @@ describe('ChatInput while the payer is being found', () => {
   });
 
   it.each<[string, Partial<ChatInputProps>]>([
-    ['the payer could not be found', { sendDisabled: true, sendPending: false }],
+    ['the payer could not be found', { sendDisabled: true, sendWaits: false }],
     ['the payer refuses', { sendRefused: true }],
     ['the words changed', { value: 'hello, and' }],
     ['another conversation is shown', { sendTarget: 'conv-2' }],
+    ['the chat is read-only', { disabled: true }],
     ['someone else is being answered', { remoteStreamingUser: { userId: 'u2', displayName: 'Ada' } }],
   ])('lets the send go when %s', (_, change) => {
     const { rerender } = render(composer(finding));
@@ -116,5 +118,49 @@ describe('ChatInput while the payer is being found', () => {
     rerender(composer(known));
     expect(onSend).not.toHaveBeenCalled();
     expect(sendButton()).toHaveAttribute('aria-busy', 'false');
+  });
+
+  describe('with the payer checked first, again, and changed (useSendGate)', () => {
+    const paysFrom = (walletId: string) => ({
+      spend: { resolved: { kind: 'spend' as const, source: 'drive_wallet' as const, walletId, fallbackApplied: false, fallbackFrom: null } },
+      isPending: false,
+      error: null,
+    });
+    const checking = { spend: null, isPending: true, error: null };
+    const image = (processing: boolean) => [{ id: 'image-1', filename: 'a.png', mediaType: 'image/png', previewUrl: 'blob:a', processing }];
+    function Gated({ preview, ...props }: { preview: Parameters<typeof useSendGate>[1] } & Partial<ChatInputProps>) {
+      return composer({ ...useSendGate('conv-1', preview), ...props });
+    }
+
+    it('sends a press from the first check to whoever is found, and one from a re-check only to the payer shown', () => {
+      const { rerender } = render(<Gated preview={checking} />);
+      enter();
+      rerender(<Gated preview={paysFrom('w-1')} />);
+      expect(onSend).toHaveBeenCalledTimes(1);
+
+      rerender(<Gated preview={checking} />);
+      enter();
+      expect(sendButton()).toHaveAttribute('aria-busy', 'true');
+      rerender(<Gated preview={paysFrom('w-2')} />);
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(sendButton()).toHaveAttribute('aria-busy', 'false');
+
+      rerender(<Gated preview={checking} />);
+      enter();
+      rerender(<Gated preview={paysFrom('w-2')} />);
+      expect(onSend).toHaveBeenCalledTimes(2);
+    });
+
+    it.each<[string, number]>([['w-1', 1], ['w-2', 0]])('keeps a press from the first check to the payer then shown, while an image is prepared: re-checked as %s', (walletId, sends) => {
+      const { rerender } = render(<Gated preview={checking} attachments={image(true)} />);
+      enter();
+      rerender(<Gated preview={paysFrom('w-1')} attachments={image(true)} />);
+      rerender(<Gated preview={checking} attachments={image(true)} />);
+      rerender(<Gated preview={checking} attachments={image(false)} />);
+      expect(onSend).not.toHaveBeenCalled();
+      rerender(<Gated preview={paysFrom(walletId)} attachments={image(false)} />);
+      expect(onSend).toHaveBeenCalledTimes(sends);
+      expect(sendButton()).toHaveAttribute('aria-busy', 'false');
+    });
   });
 });

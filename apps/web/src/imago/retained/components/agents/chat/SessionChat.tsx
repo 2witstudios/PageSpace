@@ -45,6 +45,7 @@ import { useDraft } from '@/imago/retained/hooks/useDraft';
 import { buildDraftKey } from '@/lib/draft/draft';
 import { useSideQuestion, parseSideQuestionInput } from '@/imago/retained/components/ai/btw/useSideQuestion';
 import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import { useSendGate } from '@/imago/retained/hooks/useSendGate';
 import { SideQuestionCard } from '@/imago/retained/components/ai/btw/SideQuestionCard';
 import type { AgentInfo } from '@/types/agent';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
@@ -199,8 +200,11 @@ export function SessionChatView({
     { driveId: spendScope?.driveId ?? null, isGlobal: spendScope?.isGlobal ?? false },
   );
   const sendPausedBySpend = isResolvingSpend || (Boolean(spendScope?.driveId) && spendPreview.spend === null);
-  // Paused only for the moment: the composer holds a send asked for now and sends it once the source is known.
-  const isFindingSpend = isResolvingSpend ? spendScope?.retry === undefined : spendPreview.isPending;
+  // While the drive itself is being found nothing can be read yet; `retry` says that finding it failed.
+  const sendGate = useSendGate(
+    isResolvingSpend || spendScope?.driveId ? conversationId : null,
+    isResolvingSpend ? { spend: null, isPending: spendScope?.retry === undefined, error: null } : spendPreview,
+  );
 
   const handleSendClick = useCallback(async () => {
     const text = input;
@@ -291,9 +295,7 @@ export function SessionChatView({
         isStreaming={chat.displayIsStreaming}
         isStopping={chat.isStopping}
         disabled={isReadOnly}
-        sendDisabled={sendPausedBySpend}
-        sendPending={isFindingSpend}
-        sendRefused={spendPreview.spend?.resolved.kind === 'refuse'}
+        {...sendGate}
         sendTarget={conversationId}
         placeholder={isReadOnly ? 'View only' : imagoComposer?.placeholder ?? `Message ${name}...`}
         inputLabel={imagoComposer ? `Message ${name}` : undefined}

@@ -47,7 +47,9 @@ describe('acquireWorkflowCreditHold', () => {
   it('BYOK (ADR 0009) given a run on the creator\'s own OpenRouter key, should take no hold and need no PageSpace credits', async () => {
     mockRunsOnOwnKey.mockResolvedValue(true);
     const hold = await acquireWorkflowCreditHold(LEGACY_AI_WORKFLOW, 'scheduled');
-    expect([hold.allowed, mockCanConsumeAI.mock.calls.length, mockRunsOnOwnKey.mock.calls[0]?.[0]]).toEqual([true, 0, { userId: 'user_1', driveId: 'drive_product' }]);
+    expect([hold.allowed, mockCanConsumeAI.mock.calls.length, mockRunsOnOwnKey.mock.calls[0]?.[0]]).toEqual([true, 0, { userId: 'user_1', driveId: 'drive_product', agentPageIds: ['agent_1'] }]);
+    // The executor must be told why no wallet is named, or it refuses the run (SPEND-6).
+    expect(hold).toMatchObject({ creditSpend: { onOwnKey: true } });
   });
 
   it('BYOK (ADR 0009) given a manual Run pressed by someone other than the creator, should gate as before: their run is never on the creator\'s key', async () => {

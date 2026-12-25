@@ -1,6 +1,6 @@
 /** Against a real Postgres: a mention or assignment names only pages its reader can open, and the list names only drives they can open now. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { db } from '@pagespace/db/db';
+import { db, pool } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
@@ -198,6 +198,36 @@ describe('what a request shows of a stored notification', () => {
     expect(await shown()).toEqual(ALL);
     await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, page.id));
     expect(await shown()).toEqual(NONE);
+  });
+
+  it('should answer with an error, not with fewer notifications, when the permission check fails', async () => {
+    const token = await sessionService.createSession({ userId: member.id, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
+    const status = async (route: (request: Request) => Promise<Response>, path: string) =>
+      (await route(new Request(`http://localhost${path}`, { headers: { cookie: `${COOKIE_CONFIG.session.name}=${token}` } }))).status;
+    const statuses = async () => [
+      await status(GET, '/api/notifications'), await status(GET, '/api/notifications?countOnly=true'), await status(getBadges, '/api/sidebar/badges'),
+    ];
+    expect(await statuses()).toEqual([200, 200, 200]);
+
+    // Only the grants query of the batch check fails; every other read still works. On the class, as the lib package
+    // has a pool of its own.
+    const poolClass = Object.getPrototypeOf(pool) as { query: (...args: unknown[]) => unknown };
+    const query = poolClass.query;
+    let failed = 0;
+    const spy = vi.spyOn(poolClass, 'query').mockImplementation(function (this: unknown, ...args: unknown[]) {
+      const text = typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string }).text ?? '';
+      if (text.includes('"drive_wide_permissions"') && text.includes('"page_permissions"')) {
+        failed += 1;
+        return Promise.reject(new Error('database down'));
+      }
+      return query.apply(this, args);
+    });
+    try {
+      expect(await statuses()).toEqual([500, 500, 500]);
+      expect(failed).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('should leave out a trashed page, and an assignment whose task is gone', async () => {

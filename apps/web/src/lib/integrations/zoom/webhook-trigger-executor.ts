@@ -99,7 +99,8 @@ export async function executeWebhookTrigger(
     //    or is skipped, never anyone's own credits or allowance.
     const spend = automationSpend(workflow.driveId);
     // BYOK (ADR 0009): a run on the owner's own OpenRouter key needs no PageSpace credits: no hold.
-    const gate = (await runsOnOwnKey({ userId: ownerId, driveId: workflow.driveId }))
+    const onOwnKey = await runsOnOwnKey({ userId: ownerId, driveId: workflow.driveId, agentPageIds: [workflow.agentPageId] });
+    const gate = onOwnKey
       ? { allowed: true as const, reason: 'ok' as const, holdId: undefined, walletId: undefined }
       : await canConsumeAI(
       ownerId,
@@ -139,7 +140,7 @@ export async function executeWebhookTrigger(
     // Awaited, or the trigger would report done while the hold still counts (and never throws: a failed release is the hold's TTL to clean up).
     let result: WorkflowExecutionResult;
     try {
-      result = await executeWorkflow(input, { creditSpend: { spend, walletId: gate.walletId } });
+      result = await executeWorkflow(input, { creditSpend: { spend, walletId: gate.walletId, ...(onOwnKey ? { onOwnKey: true as const } : {}) } });
     } finally {
       if (holdId) await releaseHold(holdId).catch(() => {});
     }

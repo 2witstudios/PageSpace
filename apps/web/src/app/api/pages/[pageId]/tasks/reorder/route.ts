@@ -88,9 +88,10 @@ export async function PATCH(
   // that deadlocked production Postgres on 2026-07-18.
   const plan = computeReorderPlan(tasks);
   if (plan.orderedIds.length > 0) {
-    // Editing the list does not open its tasks: one the caller cannot open is as unknown as any other id
+    // Editing the list does not open its tasks: one the caller cannot open is as unknown as any other id.
+    // A check that fails throws: the request then fails, and does not call good ids invalid.
     const taskPages = await db.select({ pageId: taskItems.pageId }).from(taskItems).where(inArray(taskItems.id, plan.orderedIds));
-    const viewable = await viewableByPrincipal(auth)(taskPages.map((task) => task.pageId));
+    const viewable = await viewableByPrincipal(auth, { throwOnError: true })(taskPages.map((task) => task.pageId));
     if (taskPages.some((task) => !viewable.has(task.pageId))) {
       return NextResponse.json({ error: 'Invalid task IDs' }, { status: 400 });
     }

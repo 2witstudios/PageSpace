@@ -179,7 +179,13 @@ export interface WorkflowExecutionInput {
  * gate reserved on (WAL-5). Threaded to settlement and to the run's own tools, so a tool
  * that gates or bills inside the run lands on the same wallet (SPEND-6, SPEND-7).
  */
-export type RunCreditSpend = NonNullable<ToolExecutionContext['creditSpend']>;
+export type RunCreditSpend = NonNullable<ToolExecutionContext['creditSpend']> & {
+  /**
+   * The gate admitted the run on its creator's own model key (ADR 0009), so it reserved no wallet. Each model call is
+   * still checked once its provider is built: one that would run on PageSpace's key is refused, as nothing pays for it.
+   */
+  onOwnKey?: true;
+};
 
 /**
  * A caller's go/no-go for a claimed run. `release` runs once the run settles, and is awaited
@@ -314,9 +320,9 @@ export async function executeWorkflow(
       result = { ...refused, skipped: true };
     } else {
       release = admission?.release;
-      const creditSpend = admission?.creditSpend ?? options.creditSpend ?? { spend: automationSpend(input.driveId) };
+      const creditSpend: RunCreditSpend = admission?.creditSpend ?? options.creditSpend ?? { spend: automationSpend(input.driveId) };
       const runsModel = hasAiStep(resolveSteps({ steps: input.steps ?? null, prompt: input.prompt, agentPageId: input.agentPageId }));
-      if (runsModel && automationRunUnreserved({
+      if (runsModel && !creditSpend.onOwnKey && automationRunUnreserved({
         billingEnabled: isBillingEnabled(),
         target: creditSpend.spend,
         walletId: creditSpend.walletId,
@@ -793,6 +799,16 @@ async function runExecution(
 
     if (isProviderError(providerResult)) {
       return { success: false, durationMs: Date.now() - startTime, error: `AI provider error: ${providerResult.error}` };
+    }
+
+    // SPEND-6, fail closed: a run admitted on its creator's key reserved no wallet. Should this call run on PageSpace's
+    // key after all (the key was removed since the gate), its usage would settle on the creator's own credits.
+    if (providerResult.keySource !== 'user_key' && automationRunUnreserved({
+      billingEnabled: isBillingEnabled(),
+      target: input.creditSpend.spend,
+      walletId: input.creditSpend.walletId,
+    })) {
+      return { success: false, durationMs: Date.now() - startTime, error: AUTOMATION_UNRESERVED_ERROR };
     }
 
     // The pro-model gate, for the tier of whoever funds this run (WAL-8, POL-8): the drive wallet's root owner for an

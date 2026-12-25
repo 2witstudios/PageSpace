@@ -43,14 +43,15 @@ export interface ChatInputProps {
   isStopping?: boolean;
   /** Whether the input is disabled */
   disabled?: boolean;
-  /** Pause dispatch while the spend source resolves, keeping the draft editable. */
+  /** The spend source could not be found: a send does nothing until it is, and the draft stays editable. */
   sendDisabled?: boolean;
   /**
-   * With `sendDisabled`: the source is still being found and will be known shortly. A send is then
-   * held, its button showing it as loading, and goes out once `sendDisabled` lifts. Absent, the
-   * source could not be found, and a send does nothing until that is fixed.
+   * It is being found who pays, for the first time or again (useSendGate). A send is held, its
+   * button showing it as loading, and goes out once this ends. See `payer` and `sendRefused`.
    */
-  sendPending?: boolean;
+  sendWaits?: boolean;
+  /** Who pays, as last shown to the person; null when nobody has been yet. A held send goes only to the payer it was shown. */
+  payer?: string | null;
   /** The source, now known, refuses to pay: a held send is let go, for the person to see why first. */
   sendRefused?: boolean;
   /** Names the conversation a send goes to: one held for another conversation is let go. */
@@ -138,8 +139,8 @@ export interface ChatInputProps {
   isQueueFull?: boolean;
 }
 
-/** A send asked for before it was known who pays. */
-type HeldSend = { readonly value: string; readonly files: string; readonly target: string | undefined };
+/** A send asked for while it was being found who pays. `payer` is who was shown to pay; null when nobody had been yet. */
+type HeldSend = { readonly value: string; readonly files: string; readonly target: string | undefined; readonly payer: string | null };
 
 export interface ChatInputRef {
   /** Focus the input */
@@ -172,7 +173,8 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
       isStopping = false,
       disabled = false,
       sendDisabled = false,
-      sendPending = false,
+      sendWaits = false,
+      payer = null,
       sendRefused = false,
       sendTarget,
       placeholder = 'Type your message...',
@@ -277,17 +279,16 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
     // Issue #2676: during a stream the send verb is QUEUE, so the gate is no
     // longer `!isStreaming` — only the observer lock (`effectiveDisabled`)
     // blocks, exactly as before. Attachments still never send mid-stream.
-    // While the payer is still being found a send can be asked for: it is held until then.
-    const sendBlocked = sendDisabled && !sendPending;
-    const canSend = (hasText || hasImages) && !effectiveDisabled && !sendBlocked && (!isStreaming || queueWired);
+    // While the payer is being found a send can be asked for: it is held until then (`sendWaits`).
+    const canSend = (hasText || hasImages) && !effectiveDisabled && !sendDisabled && (!isStreaming || queueWired);
     // Queued = text-only v1: images keep their existing disabled-during-stream rule.
-    const canQueue = queueWired && hasText && !hasImages && !effectiveDisabled && !sendBlocked && !isQueueFull;
+    const canQueue = queueWired && hasText && !hasImages && !effectiveDisabled && !sendDisabled && !isQueueFull;
 
     const handleSend = () => {
-      if (effectiveDisabled || sendBlocked) return;
+      if (effectiveDisabled || sendDisabled) return;
       if (!hasText && !hasImages) return;
-      if (sendDisabled || (held !== null && isPreparingFiles)) {
-        setHeld({ value, files: attachedIds, target: sendTarget });
+      if (sendWaits || (held !== null && isPreparingFiles)) {
+        setHeld({ value, files: attachedIds, target: sendTarget, payer });
         return;
       }
 
@@ -310,19 +311,24 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
       onEnqueue();
     };
 
-    // A held send goes out as pressed: what was typed, attached and aimed at then. Anything changed
-    // since, or an answer that is not a payer, lets it go and leaves the draft where it is. An image
-    // still being prepared would be left out of the message, so the send waits for that too.
+    // A held send goes out as pressed: what was typed, attached and aimed at then, on the payer shown
+    // then. Pressed before any was shown, it takes the first one shown as its own. Anything else lets
+    // it go and leaves the draft where it is. An image still being prepared would be left out of the
+    // message, so the send waits for that too.
     const sendNow = useRef(handleSend);
     sendNow.current = handleSend;
     useEffect(() => {
       if (held === null) return;
-      const isSame = held.value === value && held.files === attachedIds && held.target === sendTarget;
-      const isWaiting = sendDisabled ? sendPending : isPreparingFiles && !sendRefused;
-      if (isSame && isWaiting && !effectiveDisabled) return;
+      const isSame = held.value === value && held.files === attachedIds && held.target === sendTarget
+        && (held.payer === null || held.payer === payer);
+      const canGo = isSame && !effectiveDisabled && !sendDisabled && !sendRefused;
+      if (canGo && (sendWaits || isPreparingFiles)) {
+        if (held.payer !== payer) setHeld({ ...held, payer });
+        return;
+      }
       setHeld(null);
-      if (isSame && !sendDisabled && !sendRefused) sendNow.current();
-    }, [held, value, attachedIds, sendTarget, sendDisabled, sendPending, sendRefused, effectiveDisabled, isPreparingFiles]);
+      if (canGo) sendNow.current();
+    }, [held, value, attachedIds, sendTarget, payer, sendDisabled, sendWaits, sendRefused, effectiveDisabled, isPreparingFiles]);
 
     // ESC during a stream = Stop (useStopStream -> /api/ai/abort); the abort's
     // terminal event then drains the queue automatically. A second ESC within

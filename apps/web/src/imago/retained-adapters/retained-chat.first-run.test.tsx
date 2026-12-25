@@ -19,7 +19,7 @@ import { ChatAttachmentsProvider } from './chat-attachments';
 const boundary = vi.hoisted(() => ({ session: null as SessionChatProps | null, chooseSource: undefined as ((walletId: string) => Promise<void>) | undefined }));
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: null }),
-  useDriveSpend: () => ({ spend: { driveId: 'd1', options: [], resolved: { kind: 'spend' } } }),
+  useDriveSpend: () => ({ spend: { driveId: 'd1', options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'w-d1' } } }),
 }));
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
 vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));

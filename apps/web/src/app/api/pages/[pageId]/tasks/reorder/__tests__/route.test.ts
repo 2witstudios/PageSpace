@@ -91,7 +91,7 @@ vi.mock('../reorder-task-list', () => ({
 // ---------- Imports (after mocks) ----------
 
 import { PATCH } from '../route';
-import { authenticateRequestWithOptions, checkMCPPageScope } from '@/lib/auth';
+import { authenticateRequestWithOptions, checkMCPPageScope, getPrincipalBatchPagePermissions } from '@/lib/auth';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { db } from '@pagespace/db/db';
 import { broadcastTaskEvent } from '@/lib/websocket';
@@ -320,6 +320,21 @@ describe('PATCH /api/pages/[pageId]/tasks/reorder', () => {
     const body = await response.json();
     expect(body.error).toBe('Invalid task IDs');
     expect(broadcastTaskEvent).not.toHaveBeenCalled();
+  });
+
+  it('should fail, not call the task ids invalid, when the permission check cannot run', async () => {
+    setupAuth();
+    vi.mocked(canUserEditPage).mockResolvedValue(true);
+    vi.mocked(db.query.pages.findFirst).mockResolvedValue({ driveId: 'drive-1', title: 'My List' } as never);
+    vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: mockTaskListId } as never);
+    // As the real check does: it throws only for a caller that asks it to, else it answers no access
+    vi.mocked(getPrincipalBatchPagePermissions).mockImplementationOnce(async (_auth, _pageIds, options) => {
+      if (options?.throwOnError) throw new Error('database down');
+      return new Map();
+    });
+
+    await expect(PATCH(createRequest({ tasks: [{ id: 'task-a', position: 0 }] }), context)).rejects.toThrow('database down');
+    expect(reorderTaskListChildren).not.toHaveBeenCalled();
   });
 
   it('logs page activity when taskListPage exists', async () => {

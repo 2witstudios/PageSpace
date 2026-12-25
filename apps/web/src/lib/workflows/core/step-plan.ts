@@ -43,6 +43,12 @@ export function countAiSteps(steps: readonly WorkflowStep[]): number {
   return steps.filter((step) => step.kind === 'ai').length;
 }
 
+/** The agent pages a chain's ai steps run as, each once: the step's own agent, else the workflow's. */
+export function stepAgentPageIds(steps: readonly WorkflowStep[], workflowAgentPageId: string | null): string[] {
+  const ids = steps.map((step) => (step.kind === 'ai' ? step.agentPageId ?? workflowAgentPageId : null));
+  return [...new Set(ids.filter((id): id is string => Boolean(id)))];
+}
+
 export type PlannedStepStatus = 'success' | 'error' | 'skipped';
 
 /**

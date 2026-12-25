@@ -70,6 +70,8 @@ vi.mock('@/imago/retained/components/ai/chat/input', () => ({
     driveId,
     crossDrive,
     hasVision,
+    sendDisabled,
+    sendWaits,
   }: {
     value: string;
     onChange: (v: string) => void;
@@ -81,8 +83,10 @@ vi.mock('@/imago/retained/components/ai/chat/input', () => ({
     driveId?: string;
     crossDrive?: boolean;
     hasVision?: boolean;
+    sendDisabled?: boolean;
+    sendWaits?: boolean;
   }) => (
-    <div>
+    <div data-testid="chat-gate" data-gate={sendDisabled ? 'closed' : sendWaits ? 'waits' : 'open'}>
       <input
         data-testid="chat-input"
         value={value}
@@ -477,6 +481,23 @@ describe('SessionChat', () => {
 
     expect(handleSend).not.toHaveBeenCalled();
     expect(screen.getByTestId('composer-spend-strip-pending')).toBeTruthy();
+  });
+
+  it('keeps Send pressable while the source is found and checked again, and closes it when the check fails', () => {
+    const chat = () => <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" />;
+    const gate = () => screen.getByTestId('chat-gate').dataset.gate;
+    spendHook.current = { ...spendHook.current, spend: null, isPending: true, error: null };
+    const view = render(chat());
+    expect(gate()).toBe('waits');
+    spendResolved();
+    view.rerender(chat());
+    expect(gate()).toBe('open');
+    spendHook.current = { ...spendHook.current, spend: null, isPending: true };
+    view.rerender(chat());
+    expect(gate()).toBe('waits');
+    spendFailed();
+    view.rerender(chat());
+    expect(gate()).toBe('closed');
   });
 
   it('restores the draft when handleSend refuses (returns false) and the composer is still empty', async () => {

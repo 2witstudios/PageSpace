@@ -28,7 +28,7 @@
  */
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray, ne } from '@pagespace/db/operators';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { modelKeyManagedConversations } from '@pagespace/db/schema/model-key-history';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
@@ -37,6 +37,7 @@ import { isFeatureEnabled } from '@pagespace/lib/feature-flags/feature-flag-repo
 import { createAgentAccountRepository } from '@pagespace/lib/agent-accounts/agent-account-repository';
 import { isModelKeyAccount, MODEL_KEY_PROVIDER_SLUG } from '@pagespace/lib/agent-accounts/inference/model-key';
 import { isAgentAccountsConfigured } from '@/lib/agent-accounts/agent-accounts-config';
+import { DEFAULT_MODEL, DEFAULT_PROVIDER, resolveProviderModel } from './ai-providers-config';
 import { getBackendProvider } from './provider-backend';
 
 export type ModelKeySource = 'managed' | 'user_key';
@@ -163,14 +164,24 @@ export async function resolveModelKeySource(scope: ModelKeyCallScope): Promise<M
 }
 
 /**
- * For a gate that runs before its steps' providers are known (a workflow, a trigger): whether a run by this
- * person in this drive will run on their own key. Every cloud model goes through OpenRouter, so the answer is
- * the OpenRouter decision. Only true when the gated person is also the one whose key the executor uses (the
- * creator) and owns the drive; a step that ends up on PageSpace's key anyway is still billed at settle, it
- * just took no hold.
+ * For a gate that runs before its run builds a model (a workflow, a trigger): whether EVERY ai step of a run by this
+ * person in this drive will run on their own key. The answer is the OpenRouter decision, for agents whose saved model
+ * goes through OpenRouter; one agent on another backend needs PageSpace credits, so the whole run takes a hold. Only
+ * true when the gated person is also the one whose key the executor uses (the creator) and owns the drive. A run
+ * admitted by this holds no wallet, so the executor refuses a step that turns out to run on PageSpace's key.
  */
-export async function runsOnOwnKey({ userId, driveId }: { readonly userId: string; readonly driveId: string | null }): Promise<boolean> {
-  return (await resolveModelKeySource({ userId, provider: 'openrouter', driveId })).source === 'user_key';
+export async function runsOnOwnKey({ userId, driveId, agentPageIds }: {
+  readonly userId: string;
+  readonly driveId: string | null;
+  readonly agentPageIds: readonly string[];
+}): Promise<boolean> {
+  if ((await resolveModelKeySource({ userId, provider: 'openrouter', driveId })).source !== 'user_key') return false;
+  if (agentPageIds.length === 0) return true;
+  const agents = await db.select({ aiProvider: pages.aiProvider, aiModel: pages.aiModel }).from(pages).where(inArray(pages.id, [...agentPageIds]));
+  return agents.every((agent) => {
+    const { provider } = resolveProviderModel(agent.aiProvider || DEFAULT_PROVIDER, agent.aiModel || DEFAULT_MODEL);
+    return getBackendProvider(provider) === 'openrouter';
+  });
 }
 
 /** Whether a call on this key source is billed in PageSpace credits. */

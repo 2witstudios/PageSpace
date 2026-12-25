@@ -32,6 +32,7 @@ vi.mock('@pagespace/lib/permissions/app-permissions', () => ({
   getEffectiveScopedDriveMembership: vi.fn(),
   getScopedDriveAccessLevel: vi.fn(),
   getScopedAccessiblePagesInDrive: vi.fn(),
+  getScopedBatchPagePermissions: vi.fn(),
   hasScopedDriveMembership: vi.fn(),
 }));
 
@@ -92,6 +93,7 @@ import {
   getScopedDriveMembership,
   getEffectiveScopedDriveMembership,
   getScopedAccessiblePagesInDrive,
+  getScopedBatchPagePermissions,
   hasScopedDriveMembership,
 } from '@pagespace/lib/permissions/app-permissions';
 import { manageKeysScopedAuthResult } from './manage-keys-fixture';
@@ -397,6 +399,21 @@ describe('getPrincipalBatchPagePermissions', () => {
     expect(result.get('page_outside')).toEqual({ canView: false, canEdit: false, canShare: false, canDelete: false });
     expect(getScopedAccessiblePagesInDrive).toHaveBeenCalledWith(DRIVE_SCOPES, expect.objectContaining({ userId: USER_ID }), DRIVE_ID);
     expect(getBatchPagePermissions).not.toHaveBeenCalled();
+  });
+
+  it('should let the caller see a failed check when it asks for that, for every kind of credential', async () => {
+    const down = new Error('database down');
+    vi.mocked(getBatchPagePermissions).mockRejectedValueOnce(down);
+    vi.mocked(getAppBatchPagePermissions).mockRejectedValueOnce(down);
+    vi.mocked(getScopedBatchPagePermissions).mockRejectedValueOnce(down);
+
+    for (const auth of [accountOAuthAuth, scopedMcpAuth, scopedOAuthAuth]) {
+      await expect(getPrincipalBatchPagePermissions(auth, [PAGE_ID], { throwOnError: true })).rejects.toBe(down);
+    }
+    const asked = { throwOnError: true };
+    expect(getBatchPagePermissions).toHaveBeenCalledWith(expect.anything(), [PAGE_ID], undefined, asked);
+    expect(getAppBatchPagePermissions).toHaveBeenCalledWith(expect.anything(), TOKEN_ID, [DRIVE_ID], [PAGE_ID], asked);
+    expect(getScopedBatchPagePermissions).toHaveBeenCalledWith(DRIVE_SCOPES, expect.anything(), [PAGE_ID], asked);
   });
 
   it('account-scoped OAuth token → user batch path (full-user credential)', async () => {
