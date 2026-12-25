@@ -31,6 +31,7 @@ const item = (over: Partial<WakeupListItem>): WakeupListItem => ({
   agentTitle: 'Imago',
   watchTarget: null,
   pendingChangeCount: 0,
+  quiet: null,
   ...over,
 });
 
@@ -98,6 +99,12 @@ describe('AgentScheduledPanel', () => {
     await userEvent.click(within(rows[1]).getByRole('button', { name: /Cancel watch/ }));
     expect(del).toHaveBeenCalledWith('/api/wakeups/w2');
     await waitFor(() => expect(screen.getAllByTestId('scheduled-wakeup-row')).toHaveLength(1));
+  });
+
+  it('should say when a watch is quiet because its agent is not in the drive', async () => {
+    server = [item({ kind: 'watch', fireAt: null, watchTarget: 'Page Roadmap', quiet: 'not-in-drive' })];
+    render(wrap(<AgentScheduledPanel pageId="agent-1" />));
+    expect(await screen.findByText(/Page Roadmap · Quiet · the agent isn't in that drive/)).toBeInTheDocument();
   });
 
   it('given nothing scheduled, should explain how to schedule', async () => {

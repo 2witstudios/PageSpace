@@ -5,6 +5,7 @@ import { useSWRConfig } from 'swr';
 import { Bot, Link2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { OrgPolicies } from '@pagespace/lib/organizations/policies-core';
+import { AGENT_LEFT_DRIVE_TEXT } from '@pagespace/lib/permissions/automation-ownership';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -33,11 +34,10 @@ const initials = (name: string) => name.split(/[\s@]+/).filter(Boolean).slice(0,
 function AutomationRow({ orgId, automation, driveName, members, onDone }: { orgId: string; automation: OwnerLeftAutomation; driveName: string; members: OrgMember[]; onDone: () => void }) {
   const [owner, setOwner] = useState<string>('');
   const [busy, setBusy] = useState(false);
-  const act = async (fn: () => Promise<unknown>, success: string, fallback: string) => {
+  const act = async <T,>(fn: () => Promise<T>, tell: (answer: T) => void, fallback: string) => {
     setBusy(true);
     try {
-      await fn();
-      toast.success(success);
+      tell(await fn());
       onDone();
     } catch (error) {
       toast.error(orgErrorMessage(error, fallback));
@@ -45,6 +45,9 @@ function AutomationRow({ orgId, automation, driveName, members, onDone }: { orgI
       setBusy(false);
     }
   };
+  const sayReassigned = ({ enabled }: { enabled: boolean }) => (enabled
+    ? toast.success(`${automation.name} now runs as its new owner`)
+    : toast.warning(`${automation.name} has a new owner, but stays off`, { description: AGENT_LEFT_DRIVE_TEXT }));
   return (
     <div className="flex flex-col gap-3 border-t px-4 py-3.5 first:border-t-0 md:flex-row md:items-start">
       <Bot className="mt-0.5 h-5 w-5 flex-shrink-0 text-muted-foreground" />
@@ -65,10 +68,10 @@ function AutomationRow({ orgId, automation, driveName, members, onDone }: { orgI
             {members.map((m) => <SelectItem key={m.userId} value={m.userId}>{m.name || m.email}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Button size="sm" variant="outline" disabled={busy || !owner} onClick={() => void act(() => reassignAutomation(orgId, automation, owner), `${automation.name} now runs as its new owner`, 'The automation could not be reassigned.')}>
+        <Button size="sm" variant="outline" disabled={busy || !owner} onClick={() => void act(() => reassignAutomation(orgId, automation, owner), sayReassigned, 'The automation could not be reassigned.')}>
           Reassign
         </Button>
-        <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => void act(() => deleteAutomation(orgId, automation), `${automation.name} deleted`, 'The automation could not be deleted.')}>
+        <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => void act(() => deleteAutomation(orgId, automation), () => toast.success(`${automation.name} deleted`), 'The automation could not be deleted.')}>
           Delete
         </Button>
       </div>

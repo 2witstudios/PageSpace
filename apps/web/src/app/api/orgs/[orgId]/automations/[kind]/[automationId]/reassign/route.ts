@@ -20,8 +20,8 @@ function nextRunAt(cronExpression: string, timezone: string): Date | null {
 /**
  * POST /api/orgs/[orgId]/automations/[kind]/[automationId]/reassign — Owner and Admins hand an
  * automation whose creator left ([D-OW-36]) to an accepted member who can reach its drive. It is
- * switched back on and runs as them from then on, bounded by their caps ([D-OW-34]). Audited
- * org.automation.reassigned.
+ * switched back on and runs as them from then on, bounded by their caps ([D-OW-34]). `enabled` is false when it has
+ * to stay off, as its agent has left the drive. Audited org.automation.reassigned.
  */
 export async function POST(request: Request, context: Context) {
   const { orgId, kind: rawKind, automationId } = await context.params;
@@ -50,7 +50,7 @@ export async function POST(request: Request, context: Context) {
       resourceId: automationId,
       details: { operation: 'reassign_owner_left_automation', orgId, newOwnerId: parsed.data.newOwnerId },
     });
-    return NextResponse.json({ reassigned: true, newOwnerId: parsed.data.newOwnerId });
+    return NextResponse.json({ reassigned: true, newOwnerId: parsed.data.newOwnerId, enabled: result.enabled });
   } catch (error) {
     loggers.api.error('Error reassigning owner-left automation:', error as Error);
     return NextResponse.json({ error: 'Failed to reassign automation', code: 'internal_error' }, { status: 500 });

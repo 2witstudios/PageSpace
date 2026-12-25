@@ -16,6 +16,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
+import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
@@ -306,6 +307,21 @@ describe('list_wakeups and cancel_wakeup — real tool calls', () => {
 
     const again = await callAsModel('list_wakeups', {}, contextFor(ownerId));
     expect((again.wakeups as Array<{ id: string }>).some((w) => w.id === scheduled.wakeupId)).toBe(false);
+  });
+
+  it('should say which watches are quiet because the agent is not in their drive', async () => {
+    const elsewhere = (await factories.createDrive(ownerId)).id;
+    const page = (await factories.createPage(elsewhere, { type: 'DOCUMENT', title: 'Elsewhere' })).id;
+    await db.insert(driveAgentMembers).values({ driveId: elsewhere, agentPageId, role: 'MEMBER', addedBy: ownerId });
+    const here = await callAsModel('watch', { pageIds: [docPageId], prompt: 'here' }, contextFor(ownerId));
+    const there = await callAsModel('watch', { pageIds: [page], prompt: 'there' }, contextFor(ownerId));
+    const quiet = async () => {
+      const { wakeups } = await callAsModel('list_wakeups', {}, contextFor(ownerId));
+      return [here, there].map(({ watchId }) => (wakeups as Array<{ id: string; quiet: string | null }>).find(({ id }) => id === watchId)?.quiet);
+    };
+    expect(await quiet()).toEqual([null, null]);
+    await db.delete(driveAgentMembers).where(eq(driveAgentMembers.driveId, elsewhere));
+    expect(await quiet()).toEqual([null, "the agent isn't in that drive"]);
   });
 
   it('given another person\'s wakeup id, should answer as not found', async () => {

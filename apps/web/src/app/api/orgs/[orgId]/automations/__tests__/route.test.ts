@@ -48,7 +48,7 @@ beforeEach(() => {
   vi.mocked(isAuthError).mockImplementation((result) => 'error' in result);
   vi.mocked(authenticateRequestWithOptions).mockResolvedValue(session('user_ana'));
   vi.mocked(listOwnerLeftAutomations).mockResolvedValue([]);
-  vi.mocked(reassignOwnerLeftAutomation).mockResolvedValue({ ok: true });
+  vi.mocked(reassignOwnerLeftAutomation).mockResolvedValue({ ok: true, enabled: true });
   vi.mocked(deleteOwnerLeftAutomation).mockResolvedValue({ ok: true });
 });
 
@@ -69,7 +69,9 @@ describe('owner-left automation routes', () => {
     as('ADMIN');
     const res = await POST(req('POST', { newOwnerId: 'user_lena' }), itemCtx('workflow', 'wf_hourly'));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ reassigned: true, newOwnerId: 'user_lena' });
+    expect(await res.json()).toEqual({ reassigned: true, newOwnerId: 'user_lena', enabled: true });
+    vi.mocked(reassignOwnerLeftAutomation).mockResolvedValueOnce({ ok: true, enabled: false });
+    expect(await (await POST(req('POST', { newOwnerId: 'user_lena' }), itemCtx('workflow', 'wf_hourly'))).json()).toMatchObject({ enabled: false });
     const call = vi.mocked(reassignOwnerLeftAutomation).mock.calls[0][0];
     expect(call).toMatchObject({ orgId: ORG_ID, actorId: 'user_ana', kind: 'workflow', id: 'wf_hourly', newOwnerId: 'user_lena' });
     expect(call.nextRunAt?.('0 * * * *', 'UTC')).toBeInstanceOf(Date);

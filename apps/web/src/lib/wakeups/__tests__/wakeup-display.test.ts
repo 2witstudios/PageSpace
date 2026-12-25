@@ -21,6 +21,7 @@ const item = (over: Partial<WakeupListItem>): WakeupListItem => ({
   agentTitle: 'Imago',
   watchTarget: null,
   pendingChangeCount: 0,
+  quiet: null,
   ...over,
 });
 
@@ -75,12 +76,28 @@ describe('pendingWakeupsChipLabel', () => {
     expect(pendingWakeupsChipLabel('Imago', [item({ kind: 'watch', fireAt: null, watchTarget: 'Page Roadmap' })], opts)).toBe('Imago is watching Page Roadmap');
   });
 
+  it('should lead with a watch that gets changes, and say so when every watch is quiet', () => {
+    const quiet = item({ id: '1', kind: 'watch', fireAt: null, watchTarget: 'Page Roadmap', quiet: 'not-in-drive' });
+    const live = item({ id: '2', kind: 'watch', fireAt: null, watchTarget: 'Page Budget' });
+    expect(pendingWakeupsChipLabel('Imago', [quiet, live], opts)).toBe('Imago is watching Page Budget · +1 more');
+    expect(pendingWakeupsChipLabel('Imago', [quiet], opts)).toBe('Quiet watch · Page Roadmap');
+    expect(pendingWakeupsChipLabel('Imago', [{ ...quiet, watchTarget: null }, { ...quiet, id: '3' }], opts)).toBe('Quiet watch · +1 more');
+  });
+
   it('given nothing pending, should render no chip', () => {
     expect(pendingWakeupsChipLabel('Imago', [], opts)).toBeNull();
   });
 });
 
 describe('wakeupScheduleText', () => {
+  it('should say why a watch is quiet, and not that changes are coming', () => {
+    const quiet = (bar: WakeupListItem['quiet']) =>
+      wakeupScheduleText(item({ kind: 'watch', fireAt: '2026-11-30T14:04:00.000Z', pendingChangeCount: 2, expiresAt: '2026-12-07T14:02:00.000Z', quiet: bar }), opts);
+    expect(quiet('not-in-drive')).toBe("Quiet · the agent isn't in that drive · until Mon 7 Dec, 14:02");
+    expect(quiet('imago-off')).toBe('Quiet · Imago is off in that drive · until Mon 7 Dec, 14:02');
+    expect(quiet('not-their-imago')).toBe('Quiet · this Imago works only for the person it belongs to · until Mon 7 Dec, 14:02');
+  });
+
   it('should describe a timed wakeup and a watch', () => {
     expect(wakeupScheduleText(item({}), opts)).toBe('Fires Thu 09:00');
     expect(

@@ -5,6 +5,7 @@ vi.mock('@/lib/auth', () => ({ authenticateRequestWithOptions: async () => ({ us
 vi.mock('@/lib/auth/request-actor', () => ({ actorFromAuth: () => ({}), deniedResponse: (_a: unknown, _d: unknown, r: Response) => r }));
 vi.mock('@pagespace/lib/deployment-mode', async (original) => ({ ...(await original<object>()), isOnPrem: () => false }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: db.audit }));
+vi.mock('@pagespace/lib/agents/agent-workflows', () => ({ workflowAgentsAreIn: async () => true }));
 vi.mock('@pagespace/lib/services/drive-member-service', () => ({ checkDriveAccess: async () => ({ drive: { id: 'd1' }, isOwner: true, isAdmin: false }) }));
 vi.mock('@pagespace/db/db', () => ({
   db: {

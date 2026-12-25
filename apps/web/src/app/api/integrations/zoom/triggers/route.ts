@@ -8,6 +8,8 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
+import { workflowAgentsAreIn } from '@pagespace/lib/agents/agent-workflows';
+import { AGENT_LEFT_DRIVE_TEXT } from '@pagespace/lib/permissions/automation-ownership';
 import { checkDriveAccess } from '@pagespace/lib/services/drive-member-service';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { ZOOM_TRIGGER_EVENT_TYPES } from '@/lib/integrations/zoom/webhook-event-types';
@@ -78,7 +80,7 @@ export async function POST(request: Request) {
 
     const workflow = await db.query.workflows.findFirst({
       where: eq(workflows.id, workflowId),
-      columns: { id: true, driveId: true },
+      columns: { id: true, driveId: true, agentPageId: true, steps: true },
     });
     if (!workflow) return NextResponse.json({ error: 'Workflow not found' }, { status: 404 });
 
@@ -86,6 +88,11 @@ export async function POST(request: Request) {
     if (!access.drive) return NextResponse.json({ error: 'Drive not found' }, { status: 404 });
     if (!access.isOwner && !access.isAdmin) {
       return deniedResponse(actorFromAuth(auth), workflow.driveId, NextResponse.json({ error: 'Only drive owners and admins can manage triggers' }, { status: 403 }));
+    }
+
+    // As when one is switched on: the workflow waits for an agent of its drive.
+    if (!(await workflowAgentsAreIn(workflow.driveId, workflow))) {
+      return NextResponse.json({ error: AGENT_LEFT_DRIVE_TEXT }, { status: 409 });
     }
 
     // Idempotent create: the (connectionId, workflowId, eventType) unique

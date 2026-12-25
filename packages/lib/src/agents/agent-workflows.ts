@@ -65,9 +65,10 @@ export interface LeftWorkflow {
   wouldRun: boolean;
 }
 
-const byDrive = (agents: readonly AgentPlace[]): Map<string, string[]> => {
+/** The agents by the drive each one leaves. One that is in the new drive already leaves nothing. */
+const byDriveLeft = (agents: readonly AgentPlace[], toDriveId: string): Map<string, string[]> => {
   const groups = new Map<string, string[]>();
-  for (const { id, driveId } of agents) groups.set(driveId, [...(groups.get(driveId) ?? []), id]);
+  for (const { id, driveId } of agents) if (driveId !== toDriveId) groups.set(driveId, [...(groups.get(driveId) ?? []), id]);
   return groups;
 };
 
@@ -82,10 +83,10 @@ async function workflowsNaming(executor: Executor, driveId: string, agentIds: st
   });
 }
 
-/** How many workflows a move of these agents would switch off. Those of tasks among `movingPageIds` move along, and go on. */
-export async function countWorkflowsLeftBy(agents: readonly AgentPlace[], movingPageIds: readonly string[]): Promise<number> {
+/** How many workflows a move of these agents into `toDriveId` would switch off. Those of tasks among `movingPageIds` move along, and go on. */
+export async function countWorkflowsLeftBy(agents: readonly AgentPlace[], movingPageIds: readonly string[], toDriveId: string): Promise<number> {
   const left = new Set<string>();
-  for (const [driveId, ids] of byDrive(agents)) {
+  for (const [driveId, ids] of byDriveLeft(agents, toDriveId)) {
     for (const batch of chunksOf(ids)) {
       for (const { id, wouldRun } of await workflowsNaming(db, driveId, batch)) if (wouldRun) left.add(id);
     }
@@ -103,11 +104,11 @@ export async function countWorkflowsLeftBy(agents: readonly AgentPlace[], moving
 /**
  * Switch off the workflows these agents leave behind, given with the drive each one leaves, in the transaction that moves
  * them and after its tasks have taken their own workflows along. A task and a Zoom trigger have a switch of their own.
- * Each workflow gets a skipped run that says why; one that is claimed already may finish.
+ * Each workflow gets a skipped run that says why. A run that has started, or that the scheduler has already read as due, may still happen once.
  */
-export async function switchOffWorkflowsLeftBy(tx: Tx, agents: readonly AgentPlace[]): Promise<LeftWorkflow[]> {
+export async function switchOffWorkflowsLeftBy(tx: Tx, agents: readonly AgentPlace[], toDriveId: string): Promise<LeftWorkflow[]> {
   const left = new Map<string, LeftWorkflow & { cronExpression: string | null }>();
-  for (const [driveId, ids] of byDrive(agents)) {
+  for (const [driveId, ids] of byDriveLeft(agents, toDriveId)) {
     for (const batch of chunksOf(ids)) {
       for (const row of await workflowsNaming(tx, driveId, batch)) {
         left.set(row.id, { ...row, agentIds: [...(left.get(row.id)?.agentIds ?? []), ...row.agentIds] });

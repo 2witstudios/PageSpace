@@ -77,6 +77,8 @@ export const agentMessageDeliveries = pgTable('agent_message_deliveries', {
   createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
 }, (table) => ({
   userCreatedIdx: index('agent_message_deliveries_user_created_idx').on(table.userId, table.createdAt),
+  /** For a move, which takes an agent's deliveries along, and for the delete of its page. */
+  agentIdx: index('agent_message_deliveries_agent_page_id_idx').on(table.agentPageId),
   releaseIdx: index('agent_message_deliveries_release_idx').on(table.outcome, table.releasedAt, table.releaseAt),
 }));
 

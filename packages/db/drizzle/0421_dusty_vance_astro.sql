@@ -1,0 +1,1 @@
+CREATE INDEX "agent_message_deliveries_agent_page_id_idx" ON "agent_message_deliveries" USING btree ("agentPageId");

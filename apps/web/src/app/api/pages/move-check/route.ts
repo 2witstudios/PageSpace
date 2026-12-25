@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     const movedAgents: MovedAgents = {
       count: agents.length,
       canReturn: await agentsCanBeAddedTo(agents.map(({ driveId }) => driveId)),
-      workflows: await countWorkflowsLeftBy(agents, asked),
+      workflows: await countWorkflowsLeftBy(agents, asked, targetDriveId),
     };
     const othersLoseAccess = target !== undefined && isHomeDrive(target) && isDriveLead(auth.userId, target)
       && await othersLoseAccessInHome(moving, target.ownerId);

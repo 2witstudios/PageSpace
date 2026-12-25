@@ -136,9 +136,7 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
     .limit(1);
 
   // Only a move switches an event's agent off, when that agent leaves the drive (an owner-left one says so itself).
-  const lastFireError = !isEnabled && ownerLeftAt === null
-    ? AGENT_LEFT_DRIVE_TEXT
-    : latestRun ? runErrorText(latestRun.status, latestRun.error) : null;
+  const switchedOffReason = !isEnabled && ownerLeftAt === null ? AGENT_LEFT_DRIVE_TEXT : null;
 
   return NextResponse.json({
     trigger: {
@@ -146,7 +144,8 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
       // The form is told only whether it runs as someone else, never who.
       runsAsSomeoneElse: runsAsSomeoneElse({ createdBy: newest?.scheduledById ?? null, ownerLeftAt }, auth.userId),
       lastFiredAt: latestRun?.endedAt ?? null,
-      lastFireError,
+      lastFireError: latestRun ? runErrorText(latestRun.status, latestRun.error) : null,
+      switchedOffReason,
       lastRunStatus: latestRun?.status ?? null,
     },
   });

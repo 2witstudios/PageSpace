@@ -25,7 +25,8 @@ import {
   type Decision,
 } from './wakeup-policy';
 import { ownedAgent, type OwnedAgent } from './assistant-agent';
-import type { WakeupListItem } from './wakeup-shared';
+import type { WakeupListItem, WatchBar } from './wakeup-shared';
+import { watchBars } from './watching-agents';
 
 /** Statuses that hold a slot under the cap and show in the Scheduled UI. */
 export const LIVE_STATUSES = ['pending', 'firing'] as const;
@@ -197,7 +198,20 @@ export async function listWakeups(filter: ListWakeupsFilter): Promise<WakeupList
     .orderBy(sql`${agentWakeups.fireAt} ASC NULLS LAST`, asc(agentWakeups.createdAt))
     .limit(200);
 
-  return rows.map(({ wakeup, conversationTitle, agentTitle }) => toListItem(wakeup, conversationTitle, agentTitle));
+  const quiet = await quietWatches(rows.map(({ wakeup }) => wakeup));
+  return rows.map(({ wakeup, conversationTitle, agentTitle }) => toListItem(wakeup, conversationTitle, agentTitle, quiet.get(wakeup.id) ?? null));
+}
+
+/** The watches among `wakeups` that get no changes at present, with why: asked once for each drive they watch. */
+async function quietWatches(wakeups: readonly AgentWakeup[]): Promise<Map<string, WatchBar | null>> {
+  const watches = wakeups.filter(({ kind }) => kind === 'watch');
+  const driveIds = [...new Set(watches.flatMap(({ driveId }) => driveId ?? []))];
+  const answers = await Promise.all(driveIds.map(async (driveId) => {
+    const ofDrive = watches.filter((watch) => watch.driveId === driveId);
+    const bars = await watchBars(ofDrive, driveId);
+    return ofDrive.map(({ id }, index): [string, WatchBar | null] => [id, bars[index]]);
+  }));
+  return new Map(answers.flat());
 }
 
 export function describeWatchTarget(watch: AgentWatchSpec | null): string | null {
@@ -212,7 +226,7 @@ export function describeWatchTarget(watch: AgentWatchSpec | null): string | null
   return `${ids.length === 1 ? 'Page' : 'Pages'} ${titles ?? ids.join(', ')}${ops}`;
 }
 
-function toListItem(row: AgentWakeup, conversationTitle: string | null, agentTitle: string | null): WakeupListItem {
+function toListItem(row: AgentWakeup, conversationTitle: string | null, agentTitle: string | null, quiet: WatchBar | null): WakeupListItem {
   return {
     id: row.id,
     kind: row.kind,
@@ -228,6 +242,7 @@ function toListItem(row: AgentWakeup, conversationTitle: string | null, agentTit
     agentTitle,
     watchTarget: row.kind === 'watch' ? describeWatchTarget(row.watch ?? null) : null,
     pendingChangeCount: (row.pendingChanges?.length ?? 0) + row.pendingOverflow + (row.inflightChanges?.length ?? 0) + row.inflightOverflow,
+    quiet,
   };
 }
 

@@ -249,7 +249,7 @@ export const decideGuestApproval = (orgId: string, holdId: string, decision: 'ap
   post<{ decided: 'approved' | 'declined'; /** They got less than was asked: their custom role was deleted meanwhile. */ roleGone?: boolean }>(`${orgKeys.guestApprovals(orgId)}/${holdId}`, { decision });
 
 export const reassignAutomation = (orgId: string, automation: Pick<OwnerLeftAutomation, 'kind' | 'id'>, newOwnerId: string) =>
-  post<{ reassigned: true }>(`${orgKeys.automations(orgId)}/${automation.kind}/${automation.id}/reassign`, { newOwnerId });
+  post<{ reassigned: true; enabled: boolean }>(`${orgKeys.automations(orgId)}/${automation.kind}/${automation.id}/reassign`, { newOwnerId });
 
 export const deleteAutomation = (orgId: string, automation: Pick<OwnerLeftAutomation, 'kind' | 'id'>) =>
   del<{ deleted: true }>(`${orgKeys.automations(orgId)}/${automation.kind}/${automation.id}`);

@@ -34,6 +34,9 @@ export interface WakeupTurnData {
   targetTitles: string[];
 }
 
+/** Why an agent may not watch a drive: Imago is off there, it is someone else's Imago, or it isn't in the drive. */
+export type WatchBar = 'imago-off' | 'not-their-imago' | 'not-in-drive';
+
 /** One pending wakeup or active watch, as `GET /api/wakeups` lists it. */
 export interface WakeupListItem {
   id: string;
@@ -53,6 +56,8 @@ export interface WakeupListItem {
   watchTarget: string | null;
   /** Changes buffered for the next fire of a watch. */
   pendingChangeCount: number;
+  /** For a watch that gets no changes at present: why. It starts again by itself once that is over. */
+  quiet: WatchBar | null;
 }
 
 export function isWakeupTurnData(value: unknown): value is WakeupTurnData {

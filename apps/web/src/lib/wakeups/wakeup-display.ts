@@ -3,7 +3,7 @@
  * every function takes `now` (and, for tests, a locale and zone) explicitly.
  */
 
-import type { WakeupListItem, WakeupTurnData } from './wakeup-shared';
+import type { WakeupListItem, WakeupTurnData, WatchBar } from './wakeup-shared';
 
 export interface DisplayOptions {
   now: Date;
@@ -50,7 +50,7 @@ export function wakeupTurnLabel(data: WakeupTurnData | null, options: DisplayOpt
   return `Scheduled wakeup — set ${setAt}${origin}`;
 }
 
-/** The chip above the composer: the soonest wakeup, then how many more. */
+/** The chip above the composer: the soonest wakeup, else a watch that gets changes, else a quiet one; then how many more. */
 export function pendingWakeupsChipLabel(agentName: string, items: WakeupListItem[], options: DisplayOptions): string | null {
   if (items.length === 0) return null;
   const timed = items
@@ -61,9 +61,18 @@ export function pendingWakeupsChipLabel(agentName: string, items: WakeupListItem
   if (timed.length > 0) {
     return `${agentName} will check back ${formatWakeupWhen(timed[0].fireAt as string, options)}${suffix}`;
   }
-  const watch = items.find((item) => item.kind === 'watch');
+  const watches = items.filter((item) => item.kind === 'watch');
+  const watch = watches.find((item) => !item.quiet) ?? watches[0];
+  if (watch?.quiet) return `Quiet watch${watch.watchTarget ? ` · ${watch.watchTarget}` : ''}${suffix}`;
   return `${agentName} is watching ${watch?.watchTarget ?? 'for changes'}${suffix}`;
 }
+
+/** Why a watch gets no changes at present, said to the person and to the agent. */
+export const QUIET_TEXT: Record<WatchBar, string> = {
+  'imago-off': 'Imago is off in that drive',
+  'not-their-imago': 'this Imago works only for the person it belongs to',
+  'not-in-drive': "the agent isn't in that drive",
+};
 
 /** One row's "when" in a listing: next fire, or what a watch observes and until when. */
 export function wakeupScheduleText(item: WakeupListItem, options: DisplayOptions): string {
@@ -71,9 +80,10 @@ export function wakeupScheduleText(item: WakeupListItem, options: DisplayOptions
     return item.fireAt ? `Fires ${formatWakeupWhen(item.fireAt, options)}` : 'Firing now';
   }
   const parts: string[] = [];
-  if (item.pendingChangeCount > 0 && item.fireAt) {
+  if (item.quiet) parts.push(QUIET_TEXT[item.quiet]);
+  else if (item.pendingChangeCount > 0 && item.fireAt) {
     parts.push(`${item.pendingChangeCount} ${item.pendingChangeCount === 1 ? 'change' : 'changes'} queued · fires ${formatWakeupWhen(item.fireAt, options)}`);
   }
   if (item.expiresAt) parts.push(`until ${formatWakeupWhen(item.expiresAt, options)}`);
-  return parts.length > 0 ? `Watching · ${parts.join(' · ')}` : 'Watching';
+  return [item.quiet ? 'Quiet' : 'Watching', ...parts].join(' · ');
 }

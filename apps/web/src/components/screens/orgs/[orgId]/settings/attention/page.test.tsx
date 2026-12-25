@@ -48,7 +48,7 @@ beforeEach(() => {
     '/api/orgs/org_nw/drives': { drives: [{ id: 'd_cr', name: 'Customer Research', slug: 'cr', orgVisibility: 'RESTRICTED', lead: { id: 'u', name: 'L', image: null }, joined: true, joinRequest: null, canRequest: false }] },
   };
   mocks.decideGuestApproval.mockResolvedValue({ decided: 'approved' });
-  mocks.reassignAutomation.mockResolvedValue({ reassigned: true });
+  mocks.reassignAutomation.mockResolvedValue({ reassigned: true, enabled: true });
   mocks.deleteAutomation.mockResolvedValue({ deleted: true });
 });
 
@@ -102,6 +102,16 @@ describe('Needs your attention', () => {
     await waitFor(() => expect(mocks.reassignAutomation).toHaveBeenCalledWith('org_nw', expect.objectContaining({ kind: 'workflow', id: 'wf_1' }), 'u_lena'));
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(mocks.deleteAutomation).toHaveBeenCalledWith('org_nw', expect.objectContaining({ id: 'wf_1' })));
+  });
+
+  it('SPEND-6 (partial): an automation that stays off after it is reassigned says why', async () => {
+    mocks.reassignAutomation.mockResolvedValue({ reassigned: true, enabled: false });
+    render(<OrgAttentionPage />);
+    await userEvent.click(screen.getByRole('combobox', { name: 'New owner for Lead scoring' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Lena Schulz' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Reassign' }));
+    await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith('Lead scoring has a new owner, but stays off', { description: 'Its agent and its workflow are no longer in the same drive.' }));
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
   });
 
   it('a refused approval shows its copy', async () => {

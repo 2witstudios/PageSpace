@@ -10,15 +10,13 @@ import { pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { usersKeepingImagoOut } from '@pagespace/lib/agents/imago-reach';
 import { agentsInDrive } from '@pagespace/lib/permissions/agent-permissions';
+import type { WatchBar } from './wakeup-shared';
 
 /** An agent and the person it watches for; a null page is the account-wide assistant, which is that person's Imago. */
 export interface Watcher {
   readonly agentPageId: string | null;
   readonly userId: string;
 }
-
-/** Why an agent may not watch a drive: Imago is off there, it is someone else's Imago, or it isn't in the drive. */
-export type WatchBar = 'imago-off' | 'not-their-imago' | 'not-in-drive';
 
 /** For each of `watchers`, in order, what bars it from watching `driveId`, or null. All are asked at once. */
 export async function watchBars(watchers: readonly Watcher[], driveId: string): Promise<(WatchBar | null)[]> {
