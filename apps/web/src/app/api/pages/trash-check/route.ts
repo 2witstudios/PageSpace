@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { authenticateRequestWithOptions, canPrincipalDeletePage, checkMCPPageScope, isAuthError } from '@/lib/auth';
+import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { publishedBeforeTrash } from '@/lib/canvas/find-still-published';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
       const scopeError = await checkMCPPageScope(auth, pageId);
       if (scopeError) return scopeError;
       if (!(await canPrincipalDeletePage(auth, pageId))) {
-        return NextResponse.json({ error: 'You need delete permission to remove these pages' }, { status: 403 });
+        return deniedResponse(actorFromAuth(auth), pageId, NextResponse.json({ error: 'You need delete permission to remove these pages' }, { status: 403 }));
       }
     }
     return NextResponse.json(await publishedBeforeTrash(parsed.data.pageIds));
