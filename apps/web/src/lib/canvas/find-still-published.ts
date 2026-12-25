@@ -5,9 +5,10 @@ import { sql } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { notFoundFilesFrom } from './not-found-files';
+import { notFoundFilesFrom, type NotFoundFile } from './not-found-files';
 import { buildSiteFileKey, deletePublishedArtifact } from './published-storage';
-import { regeneratePublishedSiteFiles } from './publish-page';
+import { regenerateSiteFilesInTurn } from './publish-page';
+import { withSiteLock } from './site-lock';
 import type { PublishedAfterAction, StillPublishedPage } from './still-published';
 import { unpublishPage } from './unpublish-page';
 
@@ -106,6 +107,7 @@ export async function unpublishTrashed(
   const takenOff = new Set<string>();
   const failed: SitePage[] = [];
   const sites = new Set<string>();
+  let notFoundFiles: NotFoundFile[] = [];
   let siteUnchecked = false;
   try {
     const shown = await onSiteAmong(pageIds, { below, trashed: true });
@@ -120,22 +122,33 @@ export async function unpublishTrashed(
         failed.push(page);
       }
     }
-    for (const { pageId, driveId, prefix } of await notFoundFilesFrom(shown.filter(({ isNotFoundPage }) => isNotFoundPage).map(({ id }) => id))) {
-      sites.add(driveId);
-      try {
-        await deletePublishedArtifact(buildSiteFileKey(prefix, '404.html'));
-        takenOff.add(pageId);
-      } catch (error) {
-        loggers.api.error('Could not clear a 404 page made from a page in the trash', error as Error, { pageId, driveId });
-        siteUnchecked = true;
-      }
-    }
+    notFoundFiles = await notFoundFilesFrom(shown.filter(({ isNotFoundPage }) => isNotFoundPage).map(({ id }) => id));
   } catch (error) {
     loggers.api.error('Could not look up what the public site shows of the trash', error as Error);
     siteUnchecked = true;
   }
-  // The sitemap, and the generic 404 page in place of a cleared one. Never throws.
-  for (const driveId of sites) await regeneratePublishedSiteFiles(driveId);
+  // The sitemap, and the generic 404 page in place of a cleared one: in turn with a rendering of that 404 page, which
+  // would otherwise be written back.
+  for (const driveId of new Set([...sites, ...notFoundFiles.map((file) => file.driveId)])) {
+    const files = notFoundFiles.filter((file) => file.driveId === driveId);
+    try {
+      await withSiteLock(driveId, async () => {
+        for (const { pageId, prefix } of files) {
+          try {
+            await deletePublishedArtifact(buildSiteFileKey(prefix, '404.html'));
+            takenOff.add(pageId);
+          } catch (error) {
+            loggers.api.error('Could not clear a 404 page made from a page in the trash', error as Error, { pageId, driveId });
+            siteUnchecked = true;
+          }
+        }
+        await regenerateSiteFilesInTurn(driveId);
+      });
+    } catch (error) {
+      loggers.api.error('Could not rebuild a site after a move to the trash', error as Error, { driveId });
+      if (files.length > 0) siteUnchecked = true;
+    }
+  }
 
   let stillPublished: StillPublishedPage[] = [];
   try {

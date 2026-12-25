@@ -567,7 +567,7 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // The published page is already live and the DB is committed, so a failure to
     // refresh the crawl files must not roll back the publish — log and move on.
     // The next publish/unpublish regenerates them.
-    await regeneratePublishedSiteFiles(driveId, { pageId, actor });
+    await regenerateSiteFilesInTurn(driveId, { pageId, actor });
 
     // ------------------------------------------------------------------
     // 11. Mirror artifacts to active custom-domain host prefixes (best-effort)
@@ -631,7 +631,7 @@ export async function republishDriveCanonical(driveId: string): Promise<number> 
         });
       }
     }
-    if (refreshed > 0) await regeneratePublishedSiteFiles(driveId);
+    if (refreshed > 0) await regenerateSiteFilesInTurn(driveId);
     return refreshed;
   });
 }
@@ -908,7 +908,7 @@ async function changeSubdomainInTurn(
     await clearLeftSubdomain(driveId, oldSubdomain);
   }
   // Regenerate robots/sitemap/404 under the new prefix.
-  await regeneratePublishedSiteFiles(driveId);
+  await regenerateSiteFilesInTurn(driveId);
 
   // The old prefix is not cleared as a whole: once the DB pointer changes, the old
   // subdomain can be claimed by another drive, and prefix-wide deletion could remove
@@ -1124,8 +1124,27 @@ export async function renderDomainNotFoundOverride(params: {
   return true;
 }
 
-/** `publication`: the page being published now, if that is why the files are regenerated. */
+/**
+ * `regenerateSiteFilesInTurn`, for a caller that does not hold the drive's site lock. In turn with a move to the trash,
+ * so a 404 page being rendered from a page is not written back once that page is in the trash. Never throws.
+ */
 export async function regeneratePublishedSiteFiles(driveId: string, publication?: PagePublication): Promise<void> {
+  if (!isPublishConfigured()) return;
+  try {
+    await withSiteLock(driveId, () => regenerateSiteFilesInTurn(driveId, publication));
+  } catch (err) {
+    loggers.api.warn('Failed to regenerate published site files', {
+      driveId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/**
+ * The files themselves. The caller holds the drive's site lock. Never throws.
+ * `publication`: the page being published now, if that is why the files are regenerated.
+ */
+export async function regenerateSiteFilesInTurn(driveId: string, publication?: PagePublication): Promise<void> {
   try {
     if (!isPublishConfigured()) return;
 
@@ -1308,7 +1327,7 @@ async function syncHomeRootInTurn(driveId: string): Promise<void> {
   if (!drive.homePageId) {
     await deletePublishedArtifact(rootKey);
     // Regenerate so the sitemap stops advertising the now-dead `/` route.
-    await regeneratePublishedSiteFiles(driveId);
+    await regenerateSiteFilesInTurn(driveId);
     return;
   }
 
@@ -1322,7 +1341,7 @@ async function syncHomeRootInTurn(driveId: string): Promise<void> {
     // so `/` never serves content that is no longer the intended home page.
     await deletePublishedArtifact(rootKey);
     // Regenerate so the sitemap stops advertising the now-dead `/` route.
-    await regeneratePublishedSiteFiles(driveId);
+    await regenerateSiteFilesInTurn(driveId);
     return;
   }
 
@@ -1331,7 +1350,7 @@ async function syncHomeRootInTurn(driveId: string): Promise<void> {
   // that was deliberately published ever reaches the root.
   await copyPublishedArtifact(publishedRow.artifactKey, rootKey);
   // Regenerate site files so the sitemap advertises `/` for the home page.
-  await regeneratePublishedSiteFiles(driveId);
+  await regenerateSiteFilesInTurn(driveId);
 }
 
 /**

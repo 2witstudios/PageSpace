@@ -22,7 +22,7 @@ import type { ToolExecutionContext } from '@/lib/ai/core/types';
 
 const siteLock = vi.hoisted(() => ({ asked: 0 }));
 const caller = vi.hoisted(() => ({ auth: null as unknown }));
-const bucket = vi.hoisted(() => ({ keys: new Set<string>(), beforePut: null as null | (() => Promise<void>), failDelete: null as null | ((key: string) => boolean), onPut: null as null | (() => Promise<void>), rebuilt: [] as string[], deleted: [] as string[] }));
+const bucket = vi.hoisted(() => ({ keys: new Set<string>(), beforePut: null as null | (() => Promise<void>), failDelete: null as null | ((key: string) => boolean), onPut: null as null | (() => Promise<void>), notFound: new Map<string, string>(), onNotFound: null as null | (() => Promise<void>), rebuilt: [] as string[], deleted: [] as string[] }));
 vi.mock('@/lib/canvas/published-storage', () => {
   const keyOf = (prefix: string, path: string) => (path ? `published/${prefix}/${path}/index.html` : `published/${prefix}/index.html`);
   return {
@@ -32,12 +32,13 @@ vi.mock('@/lib/canvas/published-storage', () => {
     buildPublishedKey: keyOf,
     buildSiteFileKey: (prefix: string, file: string) => `published/${prefix}/${file}`,
     putPublishedArtifact: async (p: { subdomain: string; path: string }) => { await bucket.beforePut?.(); bucket.keys.add(keyOf(p.subdomain, p.path)); await bucket.onPut?.(); },
-    putPublishedSiteFile: async (p: { prefix: string; file: string }) => { bucket.keys.add(`published/${p.prefix}/${p.file}`); bucket.rebuilt.push(`${p.prefix}/${p.file}`); },
+    putPublishedSiteFile: async (p: { prefix: string; file: string; body: string }) => { if (p.file === '404.html') { await bucket.onNotFound?.(); bucket.notFound.set(p.prefix, p.body); } bucket.keys.add(`published/${p.prefix}/${p.file}`); bucket.rebuilt.push(`${p.prefix}/${p.file}`); },
     readPublishedArtifact: async (key: string) => (bucket.keys.has(key) ? '<html></html>' : null),
     publishedArtifactExists: async (key: string) => bucket.keys.has(key),
     deletePublishedArtifact: async (key: string) => {
       if (bucket.failDelete?.(key)) throw new Error('storage is down');
       bucket.keys.delete(key);
+      if (key.endsWith('/404.html')) bucket.notFound.delete(key.split('/')[1]);
       bucket.deleted.push(key);
     },
     copyPublishedArtifact: async () => undefined,
@@ -88,7 +89,8 @@ import { POST as checkTrash } from '../trash-check/route';
 import { POST as restore } from '../[pageId]/restore/route';
 import { DELETE as unpublish, POST as publishPage } from '../[pageId]/publish/route';
 import { DELETE as deleteTask } from '../[pageId]/tasks/[taskId]/route';
-import { republishDriveCanonical } from '@/lib/canvas/publish-page';
+import { mirrorDriveToCustomHost } from '@/lib/canvas/custom-domain-mirror';
+import { regeneratePublishedSiteFiles, renderDomainNotFoundOverride, republishDriveCanonical } from '@/lib/canvas/publish-page';
 import { withSiteLock } from '@/lib/canvas/site-lock';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { pageWriteTools } from '@/lib/ai/tools/page-write-tools';
@@ -123,6 +125,16 @@ const read = async (response: Response) => {
 const setPrivate = async (pageId: string, isPrivate: boolean) => read(await update(request('PATCH', { isPrivate }), params({ pageId })));
 const trashOne = async (pageId: string, trash_children: boolean) => read(await trash(request('DELETE', { trash_children }), params({ pageId })));
 
+// The trash waits for the site's turn before it takes anything down, so it runs beside what has it: this returns once the page is in the trash.
+let trashing: Promise<unknown> = Promise.resolve();
+const trashMeanwhile = async (pageId: string) => {
+  trashing = trashOne(pageId, true);
+  await vi.waitFor(async () => {
+    const [row] = await db.select({ isTrashed: pages.isTrashed }).from(pages).where(eq(pages.id, pageId));
+    expect(row.isTrashed).toBe(true);
+  }, { timeout: 5000 });
+};
+
 async function cleanup() {
   if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
   if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds.splice(0)));
@@ -143,6 +155,8 @@ beforeEach(async () => {
   bucket.failDelete = null;
   bucket.onPut = null;
   bucket.beforePut = null;
+  bucket.notFound.clear();
+  bucket.onNotFound = null;
   bucket.rebuilt = [];
   bucket.deleted = [];
   const owner = (await factories.createUser()).id;
@@ -315,6 +329,26 @@ describe('moving a 404 page to the trash', () => {
     expect(bucket.deleted).not.toContain(notFound(prefix));
     expect(bucket.rebuilt).toContain(`${prefix}/404.html`);
   });
+
+  it.each(['the site', 'a custom domain'])('is not put back by a rendering that was under way, for %s', async (chosenBy) => {
+    if (!dbAvailable) return;
+    const { prefix, host } = await site();
+    await db.update(pages).set({ type: 'DOCUMENT', content: '<p>Lost and found</p>' }).where(eq(pages.id, w.root));
+    const publication = { pageId: w.root, actor: actorFromAuth(caller.auth as AuthResult) };
+    let rendered = 0;
+    bucket.onNotFound = async () => { bucket.onNotFound = null; rendered += 1; await trashMeanwhile(w.root); };
+    if (chosenBy === 'the site') {
+      await db.update(drives).set({ notFoundPageId: w.root }).where(eq(drives.id, w.drive));
+      await regeneratePublishedSiteFiles(w.drive, publication);
+    } else {
+      await db.update(customDomains).set({ publishNotFoundPageId: w.root }).where(eq(customDomains.hostname, host));
+      await mirrorDriveToCustomHost(w.drive, host, (params) => renderDomainNotFoundOverride(params, publication));
+    }
+    await trashing;
+    expect(rendered).toBe(1);
+    expect([...bucket.notFound.keys()]).toEqual([prefix]);
+    expect(bucket.notFound.get(prefix)).not.toContain('Lost and found');
+  });
 });
 
 describe('before a move to the trash', () => {
@@ -349,16 +383,6 @@ describe('publishing', () => {
     await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, w.root));
     expect(await read(await publishRoot())).toMatchObject({ isPrivate: true });
   });
-
-  // The trash waits for the publish before it unpublishes, so it runs beside it: this returns once the page is in the trash.
-  let trashing: Promise<unknown> = Promise.resolve();
-  const trashMeanwhile = async (pageId: string) => {
-    trashing = trashOne(pageId, true);
-    await vi.waitFor(async () => {
-      const [row] = await db.select({ isTrashed: pages.isTrashed }).from(pages).where(eq(pages.id, pageId));
-      expect(row.isTrashed).toBe(true);
-    }, { timeout: 5000 });
-  };
 
   const stored = () => [...bucket.keys].filter((key) => key.endsWith('/index.html'));
 
