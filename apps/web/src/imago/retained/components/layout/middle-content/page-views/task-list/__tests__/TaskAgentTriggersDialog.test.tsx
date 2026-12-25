@@ -37,11 +37,11 @@ const remoteTrigger = () => ({
 
 const remoteAgent = () => ({ id: 'agent-1', title: 'Triage Bot' });
 
-const cannedFetch = () =>
+const cannedFetch = (extra: Record<string, unknown> = {}) =>
   vi.mocked(fetchWithAuth).mockImplementation(async (...args: unknown[]) => {
     const url = String(args[0]);
     if (url.endsWith('/triggers')) {
-      return new Response(JSON.stringify({ triggers: [remoteTrigger()] }), {
+      return new Response(JSON.stringify({ triggers: [{ ...remoteTrigger(), ...extra }] }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -127,6 +127,39 @@ describe('TaskAgentTriggersDialog — editing-store contract', () => {
       should: 'preserve the in-progress prompt text rather than refetching and clobbering it',
       actual: promptInput.value,
       expected: 'in-flight typing',
+    });
+  });
+});
+
+describe('TaskAgentTriggersDialog — who it runs as after saving', () => {
+  const NOTICE = 'After you save, this will run as you, with your access and sign-ins.';
+  const shownAfter = async (runsAsSomeoneElse: boolean) => {
+    vi.clearAllMocks();
+    useEditingStore.getState().clearAllSessions();
+    cannedFetch({ instructionPageId: null, contextPageIds: [], runsAsSomeoneElse });
+    const { unmount } = renderDialog();
+    const prompt = await waitFor(() => screen.getByDisplayValue('remote-prompt'));
+    const shown = [screen.queryByText(NOTICE) !== null];
+    await userEvent.type(prompt, ' more');
+    shown.push(screen.queryByText(NOTICE) !== null);
+    await userEvent.type(prompt, '{Backspace>5}');
+    shown.push(screen.queryByText(NOTICE) !== null);
+    unmount();
+    return shown;
+  };
+
+  test('shown only while the edit would move it', async () => {
+    assert({
+      given: 'a trigger that runs as someone else: opened, changed, then changed back',
+      should: 'show the line only while it is changed',
+      actual: await shownAfter(true),
+      expected: [false, true, false],
+    });
+    assert({
+      given: 'a trigger that already runs as the person editing',
+      should: 'never show the line',
+      actual: await shownAfter(false),
+      expected: [false, false, false],
     });
   });
 });

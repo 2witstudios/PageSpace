@@ -14,6 +14,7 @@ import {
 } from '@/lib/workflows/calendar-trigger-helpers';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { runsAsSomeoneElse } from '@/lib/workflows/run-definition';
 import { runErrorText } from '@/lib/workflows/run-error-text';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
@@ -96,6 +97,7 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
       prompt: workflows.prompt,
       instructionPageId: workflows.instructionPageId,
       contextPageIds: workflows.contextPageIds,
+      ownerLeftAt: workflows.ownerLeftAt,
     })
     .from(calendarTriggers)
     .innerJoin(workflows, eq(calendarTriggers.workflowId, workflows.id))
@@ -104,6 +106,14 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
   if (!row) {
     return NextResponse.json({ trigger: null });
   }
+  const { ownerLeftAt, ...trigger } = row;
+  // The newest row says who the event's next runs are made as (upsertCalendarTriggerWorkflowInTx).
+  const [newest] = await db
+    .select({ scheduledById: calendarTriggers.scheduledById })
+    .from(calendarTriggers)
+    .where(eq(calendarTriggers.calendarEventId, eventId))
+    .orderBy(desc(calendarTriggers.triggerAt))
+    .limit(1);
 
   // Latest run row gives us the equivalent of taskTriggers.lastFiredAt /
   // lastFireError for the UI's "Last run" line.
@@ -124,7 +134,9 @@ export async function GET(request: Request, context: { params: Promise<{ eventId
 
   return NextResponse.json({
     trigger: {
-      ...row,
+      ...trigger,
+      // The form is told only whether it runs as someone else, never who.
+      runsAsSomeoneElse: runsAsSomeoneElse({ createdBy: newest?.scheduledById ?? null, ownerLeftAt }, auth.userId),
       lastFiredAt: latestRun?.endedAt ?? null,
       lastFireError: latestRun ? runErrorText(latestRun.status, latestRun.error) : null,
       lastRunStatus: latestRun?.status ?? null,

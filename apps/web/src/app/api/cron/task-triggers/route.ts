@@ -6,6 +6,7 @@ import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { executeWorkflow, type WorkflowExecutionInput, type WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
+import { claimedTrigger } from '@/lib/workflows/task-trigger-helpers';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
@@ -103,7 +104,7 @@ export async function POST(req: Request) {
             await db.update(taskTriggers).set({
               isEnabled: false,
               lastFireError: 'Linked workflow not found',
-            }).where(eq(taskTriggers.id, trigger.id));
+            }).where(claimedTrigger(trigger));
             const skippedResult: WorkflowExecutionResult = { success: false, durationMs: 0, error: 'Linked workflow not found' };
             return { trigger, result: skippedResult };
           }
@@ -118,7 +119,7 @@ export async function POST(req: Request) {
               await db.update(taskTriggers).set({
                 isEnabled: false,
                 lastFireError: skipReason,
-              }).where(eq(taskTriggers.id, trigger.id));
+              }).where(claimedTrigger(trigger));
               const skippedResult: WorkflowExecutionResult = { success: false, durationMs: 0, error: skipReason };
               return { trigger, result: skippedResult };
             }
@@ -139,7 +140,7 @@ export async function POST(req: Request) {
               await db.update(taskTriggers).set({
                 isEnabled: false,
                 lastFireError: skipReason,
-              }).where(eq(taskTriggers.id, trigger.id));
+              }).where(claimedTrigger(trigger));
               const skippedResult: WorkflowExecutionResult = { success: false, durationMs: 0, error: skipReason };
               return { trigger, result: skippedResult };
             }
@@ -152,7 +153,7 @@ export async function POST(req: Request) {
             await db.update(taskTriggers).set({
               isEnabled: false,
               lastFireError: owner.error,
-            }).where(eq(taskTriggers.id, trigger.id));
+            }).where(claimedTrigger(trigger));
             const skippedResult: WorkflowExecutionResult = { success: false, skipped: true, durationMs: 0, error: owner.error };
             return { trigger, result: skippedResult };
           }
@@ -191,14 +192,14 @@ export async function POST(req: Request) {
             await db.update(taskTriggers).set({
               lastFiredAt: null,
               lastFireError: result.error ?? null,
-            }).where(eq(taskTriggers.id, trigger.id));
+            }).where(claimedTrigger(trigger));
             return { trigger, result };
           }
 
           await db.update(taskTriggers).set({
             isEnabled: false,
             lastFireError: result.error || null,
-          }).where(eq(taskTriggers.id, trigger.id));
+          }).where(claimedTrigger(trigger));
 
           return { trigger, result };
         }),
@@ -232,7 +233,7 @@ export async function POST(req: Request) {
           await db.update(taskTriggers).set({
             isEnabled: false,
             lastFireError: errorMsg,
-          }).where(eq(taskTriggers.id, trigger.id));
+          }).where(claimedTrigger(trigger));
         }
       }
     }

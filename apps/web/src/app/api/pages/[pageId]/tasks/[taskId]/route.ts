@@ -523,7 +523,8 @@ export async function PATCH(
     title: responseTitle,
     // Sourced from the linked page — the single ordering rail (#2143).
     position: taskWithRelations.page?.position ?? 0,
-    ...(agentTriggerResult ? { agentTrigger: agentTriggerResult } : {}),
+    // nowRunsAsSaver is for the AI tools' own answer (undefined: left out of the JSON).
+    ...(agentTriggerResult ? { agentTrigger: { ...agentTriggerResult, nowRunsAsSaver: undefined } } : {}),
   };
 
   // Broadcast events
