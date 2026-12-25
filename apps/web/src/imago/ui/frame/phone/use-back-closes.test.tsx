@@ -4,8 +4,13 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '../../test-support/dom';
 // First, as Next runs it: before the router listens.
-import '@/instrumentation-client';
+import '../../../../../instrumentation-client';
 import { useBackCloses } from './use-back-closes';
+
+// apps/web/instrumentation-client.ts sets it up beside the listener; under vitest it is the server's build.
+vi.mock('@sentry/nextjs', () => ({
+  init: vi.fn(), breadcrumbsIntegration: vi.fn(), makeFetchTransport: vi.fn(), captureRouterTransitionStart: vi.fn(),
+}));
 
 /** The browser's part: which entry is current, and the pop a step makes. */
 const browser = { index: 5, steps: [] as number[] };
@@ -73,6 +78,36 @@ describe('useBackCloses', () => {
       actual: { ours, then: closed.mock.calls.length },
       expected: { ours: { closed: 1, steps: [1], router: 0 }, then: 2 },
     });
+  });
+
+  test('a second Back before our own step lands', () => {
+    mount(<Probe />);
+    travel(-1);
+    travel(-1);
+    travel(browser.steps[0] ?? 0);
+    travel(browser.steps[1] ?? 0);
+    assert({
+      given: 'two quick Backs, then our steps landing',
+      should: 'end where it was, closed once, the router told nothing',
+      actual: { at: browser.index, steps: browser.steps, closed: closed.mock.calls.length, router: router.mock.calls.length },
+      expected: { at: 5, steps: [1, 1], closed: 1, router: 0 },
+    });
+    browser.steps = [];
+  });
+
+  test('a page opening before our own step lands', () => {
+    mount(<Probe />);
+    travel(-1);
+    unmountAll();
+    navigation.dispatchEvent(Object.assign(new Event('currententrychange'), { navigationType: 'push', from: { index: 4 } }));
+    travel(-1);
+    assert({
+      given: 'the tapped page opening over the entry we were returning to, then a Back',
+      should: 'leave that Back to the router',
+      actual: router.mock.calls.length,
+      expected: 1,
+    });
+    browser.steps = [];
   });
 
   test('our step landing after the sidebar has gone', () => {

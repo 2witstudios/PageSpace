@@ -11,6 +11,11 @@ import type { RecentItem } from './recent/recent';
 import type { Recent } from './recent/use-recent';
 
 const navigation = vi.hoisted(() => ({ pathname: '/d1/files', search: '' }));
+// apps/web/instrumentation-client.ts sets it up beside the listener; under vitest it is the server's build.
+vi.mock('@sentry/nextjs', () => ({
+  init: vi.fn(), breadcrumbsIntegration: vi.fn(), makeFetchTransport: vi.fn(), captureRouterTransitionStart: vi.fn(),
+}));
+
 vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
@@ -32,7 +37,7 @@ vi.mock('../avatar-menu/avatar-menu', () => ({
 }));
 
 // First, as Next runs it: before the router listens.
-await import('@/instrumentation-client');
+await import('../../../../../instrumentation-client');
 const { OpenSidebar, PhoneCountsProvider, PhoneDrawer } = await import('./phone-drawer');
 
 const list: ReactNode = h('section', { 'data-list': '' }, h('a', { href: '/d1/files/item' }, 'item'));
