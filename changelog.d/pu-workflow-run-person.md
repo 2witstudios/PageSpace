@@ -1,0 +1,2 @@
+- **Edited automations run as the person who edited them.** Change what a workflow, task trigger or calendar trigger does (its agent, prompt, instruction page, context pages or steps) and it runs as you from then on, with your page access, saved website sign-ins and AI key. Changing only its name, schedule or paused state keeps the person it had.
+- **A run says when a page was unavailable.** If an automation's instruction page or a context page can't be used, the run leaves it out and says so.

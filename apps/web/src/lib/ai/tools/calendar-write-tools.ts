@@ -546,6 +546,7 @@ export const calendarWriteTools = {
               driveId: event.driveId,
               agentTrigger,
               canViewPage: (id) => canActorViewPage(ctx as ToolExecutionContext, id),
+              calendarEventId: eventId,
             });
           } catch (err) {
             if (!(err instanceof AgentTriggerInputError)) throw err;

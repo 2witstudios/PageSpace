@@ -11,6 +11,7 @@ import { pages } from '@pagespace/db/schema/core'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
 import { CONTEXT_PAGES_REFUSED, MAX_CONTEXT_PAGES, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
+import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definition';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
 import { AUTOMATION_OWNER_LEFT_CODE } from '@pagespace/lib/permissions/automation-ownership';
@@ -112,7 +113,7 @@ export async function PATCH(
   }
 
   // If changing the instruction page, validate it exists, is not trashed, and is in the same drive
-  if (data.instructionPageId) {
+  if (data.instructionPageId && data.instructionPageId !== workflow.instructionPageId) {
     const [instructionPage] = await db
       .select()
       .from(pages)
@@ -187,10 +188,12 @@ export async function PATCH(
   const isEnabled = data.isEnabled ?? workflow.isEnabled;
   const nextRunAt = isEnabled ? getNextRunDate(cronExpr, effectiveTimezone) : null;
 
-  const [updated] = await db
-    .update(workflows)
-    .set({
+  // Whoever changes what the run does becomes the person it runs as (run-definition.ts).
+  const [updated] = await db.transaction(async (tx) => {
+    const current = await lockWorkflowForEdit(tx, workflowId);
+    return tx.update(workflows).set({
       ...data,
+      ...(current && editTakesOver(current, data) ? { createdBy: auth.userId } : {}),
       // Persist the CANONICAL zone this request validated, not the raw field —
       // `...data` would spread a space-padded or whitespace-only string past the
       // validation above and straight into the column. The cron runner hands
@@ -200,9 +203,8 @@ export async function PATCH(
       timezone: data.timezone === undefined ? undefined : effectiveTimezone,
       nextRunAt,
       updatedAt: new Date(),
-    })
-    .where(eq(workflows.id, workflowId))
-    .returning();
+    }).where(eq(workflows.id, workflowId)).returning();
+  });
 
   auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'workflow', resourceId: workflowId, details: { updatedFields: Object.keys(data) } });
 

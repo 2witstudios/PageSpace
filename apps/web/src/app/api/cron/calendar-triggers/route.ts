@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
-import { eq, and, lte, inArray, asc, sql, isNotNull } from '@pagespace/db/operators'
+import { eq, and, lte, inArray, asc, desc, sql, isNotNull } from '@pagespace/db/operators'
 import { calendarEvents } from '@pagespace/db/schema/calendar'
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
@@ -192,9 +192,9 @@ async function refillRecurringTriggers(now: Date): Promise<void> {
   // Find recurring events whose trigger queue has no rows beyond the lookahead
   // window — these need a fresh batch of future occurrence rows. Driving from
   // calendarEvents (not calendarTriggers) means events whose all trigger rows
-  // were fired and none remain are still found correctly.
+  // were fired and none remain are still found correctly. Each event's newest row says who it runs as.
   const needsRefill = await db
-    .selectDistinct({
+    .selectDistinctOn([calendarEvents.id], {
       calendarEventId: calendarEvents.id,
       workflowId: calendarTriggers.workflowId,
       driveId: calendarTriggers.driveId,
@@ -211,6 +211,7 @@ async function refillRecurringTriggers(now: Date): Promise<void> {
           AND ct2."triggerAt" > ${lookaheadCutoff}
       )`,
     ))
+    .orderBy(calendarEvents.id, desc(calendarTriggers.triggerAt))
     .limit(REFILL_MAX_EVENTS);
 
   if (needsRefill.length === 0) return;

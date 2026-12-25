@@ -9,6 +9,7 @@ import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket/so
 import type { ToolExecutionContext } from '../core/types';
 import { canActorManageDrive, canActorViewPage } from './actor-permissions';
 import { agentTriggerBaseSchema, validateAgentTrigger } from '@/lib/workflows/agent-trigger-shared';
+import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definition';
 import { AUTOMATION_OWNER_LEFT_ERROR } from '@pagespace/lib/permissions/automation-ownership';
 import {
   validateCronExpression,
@@ -165,7 +166,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
   }),
 
   update_workflow: tool({
-    description: `Update a standalone cron workflow: rename, reschedule (new cronExpression / timezone), pause or resume (isEnabled), or change which agent runs and with what context. Only standalone workflows can be edited here — task- and calendar-bound triggers are managed via their own tools.`,
+    description: `Update a standalone cron workflow: rename, reschedule (new cronExpression / timezone), pause or resume (isEnabled), or change which agent runs and with what context. Changing what it runs makes it run as the user from then on. Only standalone workflows can be edited here — task- and calendar-bound triggers are managed via their own tools.`,
     inputSchema: z.object({
       workflowId: z.string().describe('ID of the workflow to update'),
       name: z.string().min(1).max(200).optional().describe('New name'),
@@ -214,7 +215,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
           contextPageIds:
             agentTrigger.contextPageIds !== undefined ? agentTrigger.contextPageIds : (workflow.contextPageIds ?? []),
         };
-        await validateAgentTrigger(db, { driveId: workflow.driveId, agentTrigger: merged, canViewPage: (id) => canActorViewPage(ctx, id), entityLabel: 'workflow' });
+        await validateAgentTrigger(db, { driveId: workflow.driveId, agentTrigger: merged, canViewPage: (id) => canActorViewPage(ctx, id), kept: workflow, entityLabel: 'workflow' });
         updates.agentPageId = merged.agentPageId;
         updates.prompt = merged.prompt?.trim() || DEFAULT_TRIGGER_PROMPT;
         updates.instructionPageId = merged.instructionPageId ?? null;
@@ -255,7 +256,12 @@ The cron expression must not fire more often than every 5 minutes (the polling c
         };
       }
 
-      await db.update(workflows).set(updates).where(eq(workflows.id, workflowId));
+      // Whoever changes what the run does becomes the person it runs as (run-definition.ts).
+      await db.transaction(async (tx) => {
+        const current = await lockWorkflowForEdit(tx, workflowId);
+        const takesOver = current !== null && editTakesOver(current, updates);
+        await tx.update(workflows).set({ ...updates, ...(takesOver ? { createdBy: ctx.userId } : {}) }).where(eq(workflows.id, workflowId));
+      });
 
       logger.info('Updated cron workflow', { workflowId, fields: Object.keys(updates) });
       void broadcastWorkflowChange(workflow.driveId);
