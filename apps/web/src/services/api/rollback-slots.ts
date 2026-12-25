@@ -55,13 +55,14 @@ export function createSlots(limit: number, maxWaitMs: number): WithSlot {
 
 /** The pool's size, read as packages/db/src/db.ts reads it. */
 const poolSize = Number.parseInt(process.env.DB_POOL_MAX ?? '', 10) || 10;
+export const THIRD_OF_POOL = Math.max(1, Math.floor(poolSize / 3));
 const MAX_WAIT_MS = 10_000;
 
 /**
  * Wrap the outermost transaction of a rollback in this: one slot for the whole run, however many changes it undoes.
  * Never nest it, since the inner one could wait for the outer. Throws RollbackBusyError when no slot comes free in time.
  */
-export const withRollbackSlot = createSlots(Math.max(1, Math.floor(poolSize / 3)), MAX_WAIT_MS);
+export const withRollbackSlot = createSlots(THIRD_OF_POOL, MAX_WAIT_MS);
 
 const DEADLOCK_DETECTED = '40P01';
 

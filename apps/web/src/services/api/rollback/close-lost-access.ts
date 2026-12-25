@@ -10,15 +10,16 @@ import { eq, inArray } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
-import { kickForDriveMembershipRevocation, kickForPagePermissionRevocation, type PageRevocationReason } from '@pagespace/lib/permissions/revocation-kick';
+import { kickForDriveMembershipRevocation } from '@pagespace/lib/permissions/revocation-kick';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
-import { broadcastPageTreeChanged } from '@/lib/websocket';
+import { closeAfterMemberChange, closeAfterRoleUndo } from '../close-role-access';
+import { waitBriefly } from '../wait-briefly';
+import { closePages } from './close-pages';
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 
-type UndoneChange = Pick<typeof activityLogs.$inferSelect, 'resourceType' | 'driveId' | 'pageId' | 'metadata' | 'previousValues' | 'newValues'>;
+type UndoneChange = Pick<typeof activityLogs.$inferSelect, 'resourceType' | 'resourceId' | 'driveId' | 'pageId' | 'metadata' | 'previousValues' | 'newValues'>;
 
 /** Whose membership or page permission the change is about. The log of an undo keeps the first change's metadata inside its own. */
 function targetUserId({ metadata, previousValues, newValues }: UndoneChange): string | null {
@@ -30,18 +31,18 @@ function targetUserId({ metadata, previousValues, newValues }: UndoneChange): st
 const touchesPrivacy = ({ previousValues, newValues }: UndoneChange): boolean =>
   'isPrivate' in record(previousValues) || 'isPrivate' in record(newValues);
 
-/** Ask `candidates` to leave the page unless they can view it. The trash is not asked about: that is not a loss of access. */
-async function closePage(pageId: string, driveId: string, candidates: string[], reason: PageRevocationReason): Promise<void> {
-  const viewers = await getUsersWhoCanViewPage(pageId, candidates, { trashedToo: true });
-  const lost = candidates.filter((userId) => !viewers.has(userId));
-  await Promise.all(lost.map((userId) => kickForPagePermissionRevocation({ userId, pageId, reason })));
-  await broadcastPageTreeChanged(driveId, lost);
-}
+const isReorder = ({ previousValues, newValues }: UndoneChange): boolean =>
+  'order' in record(previousValues) || 'order' in record(newValues);
+
+/** The pages a role named before or after the change. */
+const namedPageIds = ({ previousValues, newValues }: UndoneChange): string[] =>
+  [previousValues, newValues].flatMap((values) => Object.keys(record(record(values).permissions)));
 
 async function closeAll(activityIds: readonly string[]): Promise<void> {
   const changes = await db
     .select({
       resourceType: activityLogs.resourceType,
+      resourceId: activityLogs.resourceId,
       driveId: activityLogs.driveId,
       pageId: activityLogs.pageId,
       metadata: activityLogs.metadata,
@@ -54,10 +55,15 @@ async function closeAll(activityIds: readonly string[]): Promise<void> {
   const members = new Map<string, Set<string>>();
   const permissions = new Map<string, Set<string>>();
   const privacy = new Set<string>();
+  const roles = new Map<string, { driveId: string; pageIds: string[] }>();
   const add = (map: Map<string, Set<string>>, key: string, userId: string) => map.set(key, (map.get(key) ?? new Set()).add(userId));
   for (const change of changes) {
     const userId = targetUserId(change);
     if (change.resourceType === 'member' && change.driveId && userId) add(members, change.driveId, userId);
+    // The order of the roles decides nobody's access
+    if (change.resourceType === 'role' && change.driveId && !isReorder(change)) {
+      roles.set(change.resourceId, { driveId: change.driveId, pageIds: [...(roles.get(change.resourceId)?.pageIds ?? []), ...namedPageIds(change)] });
+    }
     if (change.resourceType === 'permission' && change.pageId && userId) add(permissions, change.pageId, userId);
     if (change.resourceType === 'page' && change.pageId && touchesPrivacy(change)) privacy.add(change.pageId);
   }
@@ -66,21 +72,21 @@ async function closeAll(activityIds: readonly string[]): Promise<void> {
     const audience = new Set(await getDriveRecipientUserIds(driveId));
     const removed = [...userIds].filter((userId) => !audience.has(userId));
     await Promise.all(removed.map((userId) => kickForDriveMembershipRevocation({ userId, driveId, reason: 'member_removed' })));
+    for (const userId of userIds) if (audience.has(userId)) await closeAfterMemberChange(driveId, userId);
   }
+  for (const [roleId, { driveId, pageIds }] of roles) await closeAfterRoleUndo(driveId, roleId, pageIds);
   for (const pageId of new Set([...permissions.keys(), ...privacy])) {
     const [page] = await db.select({ driveId: pages.driveId, isPrivate: pages.isPrivate }).from(pages).where(eq(pages.id, pageId)).limit(1);
     if (!page) continue;
-    await closePage(pageId, page.driveId, [...(permissions.get(pageId) ?? [])], 'permission_revoked');
-    if (privacy.has(pageId) && page.isPrivate) await closePage(pageId, page.driveId, await getDriveRecipientUserIds(page.driveId), 'page_private');
+    await closePages([pageId], page.driveId, [...(permissions.get(pageId) ?? [])], 'permission_revoked');
+    if (privacy.has(pageId) && page.isPrivate) await closePages([pageId], page.driveId, await getDriveRecipientUserIds(page.driveId), 'page_private');
   }
 }
 
 /** Call once the undo has committed. Never throws: the undo stands, and every live event is checked again on its own. */
 export async function closeLostAccess(activityIds: readonly string[]): Promise<void> {
   if (activityIds.length === 0) return;
-  try {
-    await closeAll(activityIds);
-  } catch (error) {
+  await waitBriefly(closeAll(activityIds).catch((error: unknown) => {
     loggers.api.error('Closing live access after an undo failed', error as Error);
-  }
+  }));
 }
