@@ -110,6 +110,14 @@ describe.each(routes)('%s', (_name, undo) => {
     expect(await inTrash()).toEqual({ drive: false, page: false });
   });
 
+  it.each([['update', false], ['update', true], ['delete', false], ['delete', true]] as const)('should refuse an entry of an %s that says nothing about the drive, and leave the drive alone (force: %s)', async (operation, force) => {
+    const before = await db.select().from(drives).where(eq(drives.id, driveId));
+    const response = await undo(await entry({ operation, resourceTitle: null }), force);
+    expect(response.ok).toBe(false);
+    expect(await db.select().from(drives).where(eq(drives.id, driveId))).toEqual(before);
+    expect(await inTrash()).toEqual({ drive: false, page: false });
+  });
+
   it.each(['A drive', null])('should still move a drive to the trash that the AI created (title: %s)', async (resourceTitle) => {
     // Logged a moment after the drive was made
     await db.update(drives).set({ createdAt: new Date(Date.now() - 20_000) }).where(eq(drives.id, driveId));
