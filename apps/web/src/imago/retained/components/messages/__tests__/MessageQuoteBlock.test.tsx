@@ -11,6 +11,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('streamdown', () => ({
   defaultRemarkPlugins: { gfm: () => undefined },
+  defaultRehypePlugins: {},
   Streamdown: ({ children }: { children: string }) => <span>{children}</span>,
 }));
 
