@@ -415,6 +415,22 @@ describe('movePagesToDrive', () => {
   // ── Descendant cascade ────────────────────────────────────────────────
 
   describe('descendant cascade', () => {
+    it('asks for edit on every page below the moved one, and refuses the whole move without it', async () => {
+      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'child-1' }]).mockResolvedValueOnce([{ id: 'grandchild-1' }]).mockResolvedValue([]);
+      const authorize = makeAuthorizer({
+        editablePages: vi.fn().mockResolvedValue(new Set(['child-1'])),
+        canEditPage: vi.fn(async (id: string) => id === 'page-1'),
+      });
+
+      const result = await run({}, authorize);
+
+      expect(authorize.canEditPage.mock.calls).toEqual([['page-1'], ['grandchild-1']]);
+      expect(result).toEqual({
+        success: false, code: 'DESCENDANT_FORBIDDEN', status: 403, message: 'Some pages below this one can only be moved by a drive admin',
+      });
+      expect(logPageActivity).not.toHaveBeenCalled();
+    });
+
     it('rewrites each level in a single batched update and counts descendants', async () => {
       txQueryPagesFindMany
         .mockResolvedValueOnce([{ id: 'child-1' }, { id: 'child-2' }])
