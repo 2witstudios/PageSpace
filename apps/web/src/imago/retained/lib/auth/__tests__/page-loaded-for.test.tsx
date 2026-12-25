@@ -51,11 +51,10 @@ describe('a page, once the session has named its person', () => {
   });
 
   it('should be loaded anew when it was loaded for someone else, whoever the browser remembers', async () => {
-    const page = await loadPage('ada', 'ben');
+    const page = await loadPage('ada', 'ben', <p>what Ada has open</p>);
     page.show();
-    page.dispatch(page.transactions.setChatDraft, 'from Ada');
     await page.name('ben');
-    expect(page.resources().chatDraft).toBe('');
+    expect(screen.queryByText('what Ada has open')).toBeNull();
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 
@@ -223,6 +222,7 @@ describe('a draft on a page loaded for Ben, where Ada used the browser last', ()
 
   it('should be nobody’s when the session names a third person', async () => {
     const page = await loadPage('ben', 'ada');
+    page.show();
     const { result, unmount } = page.field();
     act(() => result.current.setDraft('from Ben'));
     unmount();

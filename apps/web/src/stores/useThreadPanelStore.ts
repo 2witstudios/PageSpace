@@ -15,7 +15,6 @@
  */
 
 import { create } from 'zustand';
-import { onPagePersonChange } from '@/lib/auth/session-end';
 
 export type ThreadPanelSource = 'channel' | 'dm';
 
@@ -65,5 +64,3 @@ export const useThreadPanelStore = create<ThreadPanelState>((set) => ({
       return { replyEdits };
     }),
 }));
-
-onPagePersonChange(() => useThreadPanelStore.setState({ replyEdits: {} }));
