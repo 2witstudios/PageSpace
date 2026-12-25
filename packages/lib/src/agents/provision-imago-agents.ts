@@ -40,12 +40,13 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from '@pagespace/db/operators';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
+import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
-import { integrationConnections, integrationToolGrants } from '@pagespace/db/schema/integrations';
+import { integrationToolGrants } from '@pagespace/db/schema/integrations';
 import { driveAgentMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
@@ -522,12 +523,8 @@ class PageCreator {
 
     if (!outsideHome.ownerMayEdit) {
       await this.setUserScopedAccess(page.id, false);
-      // Unused while the page was the owner's Imago; on an ordinary agent they would work for whoever chats with it.
-      await tx.delete(integrationToolGrants).where(and(
-        eq(integrationToolGrants.agentId, page.id),
-        inArray(integrationToolGrants.connectionId, tx.select({ id: integrationConnections.id })
-          .from(integrationConnections).where(eq(integrationConnections.userId, userId))),
-      ));
+      // Ignored while the page was the owner's Imago; on an ordinary agent they would start to work.
+      await tx.delete(integrationToolGrants).where(eq(integrationToolGrants.agentId, page.id));
       return 'left';
     }
 
@@ -563,7 +560,7 @@ class PageCreator {
 
   /**
    * Take `roots` and what is under them, trash included, from `fromDriveId` to Home, each still under its own parent.
-   * A page below them that the owner did not create stays in the old drive with what is under it, moved up to
+   * A page below them that is not the owner's (`ownPageIds`) stays in the old drive with what is under it, moved up to
    * `stayParentId`. Returns the ids that moved.
    */
   private async moveOwnTree(roots: (typeof pages.$inferSelect)[], fromDriveId: string, stayParentId: string | null): Promise<string[]> {
@@ -575,12 +572,31 @@ class PageCreator {
       for (const page of level) await this.mutate(page, 'move', { driveId: this.driveId, defaultEnvId: null });
       moved.push(...ids);
       level = [];
+      const own = await this.ownPageIds(below);
       for (const page of below) {
-        if (page.createdBy === this.userId) level.push(page);
+        if (own.has(page.id)) level.push(page);
         else await this.mutate(page, 'move', { parentId: stayParentId });
       }
     }
     return moved;
+  }
+
+  /**
+   * Which of `candidates` are the owner's. A dream runs as the owner of the drive its agent is in, who may be somebody
+   * else, so a page dreams wrote belongs to the person whose dreams they were, whoever created it; if they were not
+   * all one person's, it is not the owner's. Any other page belongs to its creator.
+   */
+  private async ownPageIds(candidates: (typeof pages.$inferSelect)[]): Promise<Set<string>> {
+    const ids = candidates.map((page) => page.id);
+    if (ids.length === 0) return new Set();
+    const dreams = await this.tx
+      .select({ userId: agentDreams.userId, journalPageId: agentDreams.journalPageId, memoryPageId: agentDreams.memoryPageId })
+      .from(agentDreams)
+      .where(or(inArray(agentDreams.journalPageId, ids), inArray(agentDreams.memoryPageId, ids)));
+    return new Set(candidates.filter((page) => {
+      const wrote = dreams.filter((dream) => dream.journalPageId === page.id || dream.memoryPageId === page.id);
+      return wrote.length > 0 ? wrote.every((dream) => dream.userId === this.userId) : page.createdBy === this.userId;
+    }).map((page) => page.id));
   }
 
   /** Put a live page at the root when the page it was in is one of `trashedIds`. Returns whether it moved. */
