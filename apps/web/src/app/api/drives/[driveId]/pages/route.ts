@@ -59,8 +59,9 @@ async function getPermittedPages(driveId: string, actor: AccessActor): Promise<D
       SELECT p.id, p."parentId"
       FROM pages p
       JOIN ancestors a ON p.id = a."parentId"
+      WHERE p."isTrashed" = false
     )
-    SELECT p.id, p."parentId", p.position FROM pages p JOIN ancestors a ON a.id = p.id WHERE p."isTrashed" = false;
+    SELECT p.id, p."parentId", p.position FROM pages p JOIN ancestors a ON a.id = p.id;
   `);
   const permitted = new Set(permittedPageIds);
   const placeholders = (ancestorsQuery.rows as { id: string; parentId: string | null; position: number }[])

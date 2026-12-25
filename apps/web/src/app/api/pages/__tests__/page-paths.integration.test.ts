@@ -135,6 +135,17 @@ describe('a page below one the reader cannot open', () => {
     expectUnnamed(top);
   });
 
+  it('the drive tree has no row for an ancestor above a page in the trash', async () => {
+    if (!dbAvailable) return;
+    const between = (await factories.createPage(w.drive, { title: 'Between', type: 'FOLDER', parentId: w.closed, isTrashed: true })).id;
+    await db.update(pages).set({ parentId: between }).where(eq(pages.id, w.leaf));
+
+    const tree = await driveRequest(getDrivePages, 'pages');
+
+    expect(tree.map((page: { title: string }) => page.title).sort()).toEqual(['Leaf', 'Top']);
+    expect(JSON.stringify(tree)).not.toContain(w.closed);
+  });
+
   it('the drive listing names it nowhere', async () => {
     if (!dbAvailable) return;
     const body = await driveRequest(getDrivePages, `pages?ls=true&recursive=true&parentId=${w.closed}`);
