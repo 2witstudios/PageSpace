@@ -104,8 +104,7 @@ vi.mock('../../api/avatar', () => ({
 }));
 
 vi.mock('@pagespace/lib/repositories/still-published', () => ({
-  publishingDrives: vi.fn().mockResolvedValue([]),
-  DriveStillPublishedError: class extends Error {},
+  assertErasureSitesCleared: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../api/subject-avatar', () => ({
@@ -121,7 +120,7 @@ import { accountRepository } from '@pagespace/lib/repositories/account-repositor
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
 import { deleteUserAvatars } from '../../api/avatar';
 import { deleteSubjectAvatars } from '../../api/subject-avatar';
-import { publishingDrives } from '@pagespace/lib/repositories/still-published';
+import { assertErasureSitesCleared } from '@pagespace/lib/repositories/still-published';
 import { LeaveOrganizationRefusedError } from '@pagespace/lib/organizations/leave';
 
 describe('runAccountErasureJob — resourceTitle PII scrub wiring (#541)', () => {
@@ -239,16 +238,16 @@ describe('runAccountErasureJob — drive image folders', () => {
   });
 });
 
-describe('runAccountErasureJob — published pages', () => {
+describe('runAccountErasureJob — published sites', () => {
   beforeEach(() => {
     callOrder.length = 0;
     vi.clearAllMocks();
   });
 
-  it('waits, deleting nothing and calling nobody, while a drive has published pages', async () => {
+  it('waits, deleting nothing and calling nobody, while a site is not cleared', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     vi.mocked(accountRepository.getOwnedDrives).mockResolvedValueOnce([{ id: 'drive-1', name: 'Work' }]);
-    vi.mocked(publishingDrives).mockResolvedValueOnce(['drive-1']);
+    vi.mocked(assertErasureSitesCleared).mockRejectedValueOnce(new Error('not cleared'));
     await expect(runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' })).rejects.toThrow('account-erasure failed at step drive-disposition');
 
     expect(deleteSubjectAvatars).not.toHaveBeenCalled();
@@ -258,9 +257,10 @@ describe('runAccountErasureJob — published pages', () => {
     fetchSpy.mockRestore();
   });
 
-  it('deletes the drive once they are gone', async () => {
+  it('deletes the drive once it is', async () => {
     vi.mocked(accountRepository.getOwnedDrives).mockResolvedValueOnce([{ id: 'drive-1', name: 'Work' }]);
     await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' });
+    expect(assertErasureSitesCleared).toHaveBeenCalledWith('dsr-1', ['drive-1']);
     expect(accountRepository.deleteDrive).toHaveBeenCalledWith('drive-1');
   });
 });

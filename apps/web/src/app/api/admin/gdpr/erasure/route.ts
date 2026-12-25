@@ -5,7 +5,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { accountRepository } from '@pagespace/lib/repositories/account-repository';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
 import { lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
-import { clearSitesAtLodging } from '@/lib/erasure/clear-sites';
+import { clearSitesOfQueuedErasure } from '@/lib/erasure/clear-sites';
 import { enqueueAccountErasure } from '@/lib/erasure/enqueue';
 import { actorFromVerifiedUser } from '@/lib/auth/request-actor';
 
@@ -74,7 +74,7 @@ export const POST = withAdminAuth(async (admin, request) => {
           caller: actorFromVerifiedUser(admin),
         });
         await dataSubjectRequestRepository.markQueued(existing.id, jobId);
-        await clearSitesAtLodging(existing.id, userId, { forceDelete: true });
+        await clearSitesOfQueuedErasure(existing.id);
         loggers.auth.info(
           `Admin ${admin.id} re-queued blocked erasure ${existing.id} for ${userId} with force-delete`
         );

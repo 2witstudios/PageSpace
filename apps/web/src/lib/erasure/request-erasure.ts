@@ -12,7 +12,7 @@ import {
   type AppleSignInDeletionOutcome,
 } from '@pagespace/lib/auth/apple/revoke-apple-tokens';
 import { stripe } from '@/lib/stripe/client';
-import { clearSitesAtLodging } from './clear-sites';
+import { clearSitesOfQueuedErasure } from './clear-sites';
 import { enqueueAccountErasure } from './enqueue';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -130,8 +130,8 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
   await dataSubjectRequestRepository.markQueued(request.id, jobId);
 
   // Last: a request that could not be queued leaves the account and its sites as they are. If the worker gets to a
-  // drive first, it refuses to delete it while pages are published and tries again.
-  await clearSitesAtLodging(request.id, input.subjectUserId, { forceDelete: input.forceDelete });
+  // drive first, it deletes nothing before the clearing is recorded and tries again.
+  await clearSitesOfQueuedErasure(request.id);
 
   return { requestId: request.id, jobId, slaDeadline: request.slaDeadline, appleSignIn };
 }
