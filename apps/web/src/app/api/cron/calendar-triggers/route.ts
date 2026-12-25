@@ -1,13 +1,12 @@
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
-import { eq, and, lte, inArray, asc, desc, sql, isNotNull } from '@pagespace/db/operators'
+import { eq, and, lte, inArray, asc, sql, isNotNull } from '@pagespace/db/operators'
 import { calendarEvents } from '@pagespace/db/schema/calendar'
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { executeCalendarTrigger } from '@/lib/workflows/calendar-trigger-executor';
-import { bulkCreateOccurrenceTriggerRows } from '@/lib/workflows/calendar-trigger-helpers';
-import { expandOccurrences } from '@/lib/workflows/recurrence-utils';
+import { refillEventTrigger } from '@/lib/workflows/calendar-trigger-helpers';
 import type { WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
@@ -192,13 +191,10 @@ async function refillRecurringTriggers(now: Date): Promise<void> {
   // Find recurring events whose trigger queue has no rows beyond the lookahead
   // window — these need a fresh batch of future occurrence rows. Driving from
   // calendarEvents (not calendarTriggers) means events whose all trigger rows
-  // were fired and none remain are still found correctly. Each event's newest row says who it runs as.
+  // were fired and none remain are still found correctly.
   const needsRefill = await db
     .selectDistinctOn([calendarEvents.id], {
       calendarEventId: calendarEvents.id,
-      workflowId: calendarTriggers.workflowId,
-      driveId: calendarTriggers.driveId,
-      scheduledById: calendarTriggers.scheduledById,
     })
     .from(calendarEvents)
     .innerJoin(calendarTriggers, eq(calendarTriggers.calendarEventId, calendarEvents.id))
@@ -211,40 +207,11 @@ async function refillRecurringTriggers(now: Date): Promise<void> {
           AND ct2."triggerAt" > ${lookaheadCutoff}
       )`,
     ))
-    .orderBy(calendarEvents.id, desc(calendarTriggers.triggerAt))
+    .orderBy(calendarEvents.id)
     .limit(REFILL_MAX_EVENTS);
 
   if (needsRefill.length === 0) return;
 
-  const eventIds = needsRefill.map((r) => r.calendarEventId);
-  const events = await db
-    .select()
-    .from(calendarEvents)
-    .where(inArray(calendarEvents.id, eventIds));
-
-  const eventMap = new Map(events.map((e) => [e.id, e]));
   const horizon = new Date(now.getTime() + REFILL_HORIZON_DAYS * 86_400_000);
-
-  await Promise.allSettled(
-    needsRefill.map(async (row) => {
-      const event = eventMap.get(row.calendarEventId);
-      if (!event?.recurrenceRule) return;
-
-      const occurrences = expandOccurrences(
-        event.recurrenceRule,
-        event.startAt,
-        now,
-        horizon,
-        event.recurrenceExceptions ?? [],
-      );
-
-      await bulkCreateOccurrenceTriggerRows(db, {
-        workflowId: row.workflowId,
-        calendarEventId: row.calendarEventId,
-        driveId: row.driveId,
-        scheduledById: row.scheduledById,
-        occurrences,
-      });
-    }),
-  );
+  await Promise.allSettled(needsRefill.map((row) => refillEventTrigger(db, row.calendarEventId, now, horizon)));
 }

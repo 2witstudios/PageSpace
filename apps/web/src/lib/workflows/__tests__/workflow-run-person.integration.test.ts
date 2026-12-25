@@ -9,7 +9,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockLanguageModelV3 } from 'ai/test';
 import { db } from '@pagespace/db/db';
-import { and, asc, eq, inArray, ne } from '@pagespace/db/operators';
+import { and, asc, eq, inArray, ne, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
 import { pagePermissions } from '@pagespace/db/schema/members';
@@ -65,6 +65,8 @@ vi.mock('@/lib/websocket', async (importOriginal) => {
 // The tool registry and the workflow executor import each other; load the registry first, as the app's agent routes do.
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
+import { upsertCalendarTriggerWorkflowInTx } from '@/lib/workflows/calendar-trigger-helpers';
+import { lockWorkflowForEdit } from '@/lib/workflows/run-definition';
 import { executeCalendarTrigger } from '@/lib/workflows/calendar-trigger-executor';
 import { fireCompletionTrigger } from '@/lib/workflows/task-trigger-helpers';
 import { executePageWebhookTrigger } from '@/lib/webhooks/page-webhook-trigger-executor';
@@ -133,6 +135,29 @@ function run() {
   const people = new Set([...seen.gated.splice(0), ...seen.models.splice(0)]);
   expect(people.size).toBe(1);
   return { as: [...people][0], closed: prompt.includes('CLOSED-BODY'), note: prompt.includes('a context page was unavailable'), prompt };
+}
+
+/** Do `change` in a transaction and commit it only once the `count` saves that `start` begins are waiting for it. */
+async function whileHeld(change: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<unknown>, count: number, start: () => Promise<unknown>) {
+  let started: Promise<unknown> = Promise.resolve();
+  await db.transaction(async (tx) => {
+    await change(tx);
+    const { rows: [{ pid }] } = await tx.execute(sql`SELECT pg_backend_pid() AS pid`);
+    started = start();
+    started.catch(() => {});
+    for (let tries = 0; ; tries++) {
+      // Not through tx: a transaction keeps the first pg_stat_activity it reads.
+      const { rows } = await db.execute(sql`
+        WITH RECURSIVE waiting(pid) AS (
+          SELECT pid FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
+          UNION SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid = ANY(pg_blocking_pids(a.pid))
+        ) SELECT count(*)::int AS n FROM waiting`);
+      if (Number(rows[0].n) === count) return;
+      if (tries > 150) throw new Error(`${rows[0].n} of ${count} waiting`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  });
+  await started;
 }
 
 const personOf = async (workflowId: string) => (await db.select({ createdBy: workflows.createdBy }).from(workflows).where(eq(workflows.id, workflowId)))[0].createdBy;
@@ -296,6 +321,52 @@ describe('a calendar trigger', () => {
     const added = (await rows(f)).slice(2);
     expect(added.length).toBeGreaterThan(5);
     expect(new Set(added.map((row) => row.scheduledById))).toEqual(new Set([f.member.id]));
+  });
+
+  it('the same change saved twice at once gives every day to the person who made it', async () => {
+    const f = await fixture();
+    await repeat(f);
+    await put(f, f.owner.id);
+    const [{ workflowId }] = await rows(f);
+    const save = () => put(f, f.member.id, { prompt: 'List everything.' });
+    await whileHeld((tx) => lockWorkflowForEdit(tx, workflowId), 2, () => Promise.all([save(), save()]));
+    expect((await rows(f)).length).toBeGreaterThan(5);
+    expect(await people(f)).toEqual([f.member.id]);
+  });
+
+  it('a new time saved while someone changes what it does keeps the person who changed it', async () => {
+    const f = await fixture();
+    await repeat(f);
+    await put(f, f.owner.id);
+    const recurrenceRule = { frequency: 'WEEKLY' as const, interval: 1 };
+    await whileHeld((tx) => upsertCalendarTriggerWorkflowInTx(tx, {
+      driveId: f.drive.id, scheduledById: f.member.id, calendarEventId: f.event.id, triggerAt: f.event.startAt, timezone: 'UTC', recurrenceRule,
+      agentTrigger: { ...f.definition, prompt: 'List everything.' },
+    }), 1, () => patch(f, f.owner.id, { startAt: new Date(Date.now() + 2 * DAY).toISOString(), endAt: new Date(Date.now() + 2 * DAY + 3_600_000).toISOString() }));
+    expect((await rows(f)).length).toBeGreaterThan(5);
+    expect(await people(f)).toEqual([f.member.id]);
+  });
+
+  it('the days the cron adds go to the person it was given to while the cron was running', async () => {
+    const f = await fixture();
+    await put(f, f.owner.id);
+    const [{ workflowId }] = await rows(f);
+    const at = (day: number) => new Date(Date.UTC(2002, 0, day, 9));
+    await db.update(calendarEvents).set({ startAt: at(1), endAt: at(2), recurrenceRule: { frequency: 'WEEKLY', interval: 1 } }).where(eq(calendarEvents.id, f.event.id));
+    const [first] = await db.update(calendarTriggers).set({ triggerAt: at(1), occurrenceDate: at(1) }).where(eq(calendarTriggers.calendarEventId, f.event.id)).returning();
+    await db.insert(workflowRuns).values({ workflowId, sourceTable: 'calendarTriggers', sourceId: first.id, status: 'success' });
+    vi.useFakeTimers({ toFake: ['Date'], now: at(3) });
+    try {
+      // As a reassignment does: the workflow, then every row there is.
+      await whileHeld(async (tx) => {
+        await lockWorkflowForEdit(tx, workflowId);
+        await tx.update(calendarTriggers).set({ scheduledById: f.member.id }).where(eq(calendarTriggers.calendarEventId, f.event.id));
+      }, 1, async () => expect((await cronCalendarTriggers(new Request('https://app.test/api/cron', { method: 'POST' }))).status).toBe(200));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await rows(f)).length).toBeGreaterThan(5);
+    expect(await people(f)).toEqual([f.member.id]);
   });
 
   it('a run started from a row read before the edit runs as the person who made the edit', async () => {

@@ -1,6 +1,7 @@
 import type { db as DbType } from '@pagespace/db/db';
 import { asc, desc, eq, and, inArray, ne, gt, sql } from '@pagespace/db/operators';
 import { workflows } from '@pagespace/db/schema/workflows';
+import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { expandOccurrences, type RecurrenceRule } from './recurrence-utils';
@@ -13,13 +14,14 @@ const TRIGGER_HORIZON_DAYS = 180;
 /** The cancelled run that keeps a series' agent setup when it stopped repeating before the agent ran. */
 const ENDED_BEFORE_RUNNING = 'The event stopped repeating after its first day';
 
-type DbOrTx = typeof DbType | Parameters<Parameters<typeof DbType.transaction>[0]>[0];
+type Tx = Parameters<Parameters<typeof DbType.transaction>[0]>[0];
+type DbOrTx = typeof DbType | Tx;
 
 /** @deprecated Use AgentTriggerPayload from agent-trigger-shared. Kept as an alias for call sites. */
 export type CalendarAgentTriggerInput = AgentTriggerPayload;
 
 export interface CreateCalendarTriggerWorkflowParams {
-  tx: Parameters<Parameters<typeof DbType.transaction>[0]>[0];
+  tx: Tx;
   driveId: string;
   scheduledById: string;
   calendarEventId: string;
@@ -155,9 +157,52 @@ export async function removeCalendarTrigger(
   await database.delete(workflows).where(inArray(workflows.id, workflowIds));
 }
 
+/**
+ * An event's trigger rows, newest first, with its workflow held: read this way before writing rows that take their
+ * person from the rows there are, so an edit or a reassignment made at the same moment is seen. Null when it has none.
+ */
+async function lockEventTrigger(tx: Tx, calendarEventId: string) {
+  const read = () => tx
+    .select({
+      id: calendarTriggers.id,
+      workflowId: calendarTriggers.workflowId,
+      driveId: calendarTriggers.driveId,
+      scheduledById: calendarTriggers.scheduledById,
+    })
+    .from(calendarTriggers)
+    .where(eq(calendarTriggers.calendarEventId, calendarEventId))
+    .orderBy(desc(calendarTriggers.triggerAt));
+
+  let [newest] = await read();
+  while (newest) {
+    const { workflowId } = newest;
+    const workflow = await lockWorkflowForEdit(tx, workflowId);
+    const rows = await read();
+    if (rows[0]?.workflowId === workflowId) return { workflowId, workflow, rows };
+    // The trigger was removed, or removed and set up again, while this waited.
+    [newest] = rows;
+  }
+  return null;
+}
+
+/** Add the days a repeating event's trigger is missing up to `horizon`, for the person of its newest row. */
+export async function refillEventTrigger(database: typeof DbType, calendarEventId: string, now: Date, horizon: Date): Promise<void> {
+  await database.transaction(async (tx) => {
+    const trigger = await lockEventTrigger(tx, calendarEventId);
+    if (!trigger) return;
+    const [event] = await tx.select().from(calendarEvents).where(eq(calendarEvents.id, calendarEventId));
+    if (!event?.recurrenceRule || event.isTrashed) return;
+    const [{ workflowId, driveId, scheduledById }] = trigger.rows;
+    await bulkCreateOccurrenceTriggerRows(tx, {
+      workflowId, calendarEventId, driveId, scheduledById,
+      occurrences: expandOccurrences(event.recurrenceRule, event.startAt, now, horizon, event.recurrenceExceptions ?? []),
+    });
+  });
+}
+
 /** A setup kept by ENDED_BEFORE_RUNNING waits again once its event has a start still to come. */
 async function wakeKeptSetup(
-  tx: Parameters<Parameters<typeof DbType.transaction>[0]>[0],
+  tx: Tx,
   calendarEventId: string,
   startAt: Date,
 ): Promise<void> {
@@ -210,27 +255,24 @@ export interface CalendarTriggerWorkflowResult {
  * every row of the event, as a reassignment does: later rows take their person from the rows there are.
  */
 export async function upsertCalendarTriggerWorkflowInTx(
-  tx: Parameters<Parameters<typeof DbType.transaction>[0]>[0],
+  tx: Tx,
   params: UpsertCalendarTriggerWorkflowParams,
 ): Promise<CalendarTriggerWorkflowResult> {
   const triggerPrompt = params.agentTrigger.prompt?.trim() || DEFAULT_TRIGGER_PROMPT;
   const contextPageIds = params.agentTrigger.contextPageIds ?? [];
 
-  const existing = await tx
-    .select({ id: calendarTriggers.id, workflowId: calendarTriggers.workflowId, scheduledById: calendarTriggers.scheduledById })
-    .from(calendarTriggers)
-    .where(eq(calendarTriggers.calendarEventId, params.calendarEventId))
-    .orderBy(desc(calendarTriggers.triggerAt));
+  const trigger = await lockEventTrigger(tx, params.calendarEventId);
+  const existing = trigger?.rows ?? [];
 
   let workflowId: string;
   let runsAs: string | null = params.scheduledById;
   let nowRunsAsSaver = false;
 
-  if (existing.length > 0) {
-    workflowId = existing[0].workflowId;
+  if (trigger) {
+    workflowId = trigger.workflowId;
     // [D-OW-36] Editing the trigger of an owner-left workflow saves the edit but never switches it back
     // on: only an Owner or Admin's reassignment does.
-    const current = await lockWorkflowForEdit(tx, workflowId);
+    const current = trigger.workflow;
     const ownerLeft = Boolean(current?.ownerLeftAt);
     const definition = {
       agentPageId: params.agentTrigger.agentPageId,
@@ -403,26 +445,17 @@ export async function upsertCalendarTriggerWorkflow(
  * No-op if the event has no trigger rows at all.
  */
 export async function resyncCalendarTriggerTimings(
-  tx: Parameters<Parameters<typeof DbType.transaction>[0]>[0],
+  tx: Tx,
   calendarEventId: string,
   newBaseAt: Date,
   effectiveRecurrenceRule: RecurrenceRule | null | undefined,
   exceptions: string[],
 ): Promise<void> {
+  const trigger = await lockEventTrigger(tx, calendarEventId);
+  if (!trigger) return;
+
   if (effectiveRecurrenceRule) {
-    const existingTrigger = await tx
-      .select({
-        workflowId: calendarTriggers.workflowId,
-        driveId: calendarTriggers.driveId,
-        scheduledById: calendarTriggers.scheduledById,
-      })
-      .from(calendarTriggers)
-      .where(eq(calendarTriggers.calendarEventId, calendarEventId))
-      .orderBy(desc(calendarTriggers.triggerAt));
-
-    if (existingTrigger.length === 0) return;
-
-    const { workflowId, driveId, scheduledById } = existingTrigger[0];
+    const [{ workflowId, driveId, scheduledById }] = trigger.rows;
     const now = new Date();
     await tx.delete(calendarTriggers).where(
       and(

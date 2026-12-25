@@ -354,10 +354,11 @@ describe('upsertCalendarTriggerWorkflow', () => {
   it('updates the existing workflow row when a trigger already exists for the event', async () => {
     // Validation calls
     mockQueryPages.findFirst.mockResolvedValueOnce({ id: 'agent-1', driveId: 'drive-1' });
-    // 1st select: existing trigger lookup (for workflowId)
+    // The event's rows, read before and after its workflow is locked
+    mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing', workflowId: 'wf-existing' }]);
     mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing', workflowId: 'wf-existing' }]);
     mockLockWorkflowForEdit.mockResolvedValueOnce({ ownerLeftAt: null });
-    // 2nd select: pending (unfired) trigger lookup
+    // Then the pending (unfired) trigger lookup
     mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing' }]);
 
     await upsertCalendarTriggerWorkflow(db, baseParams);
@@ -373,6 +374,7 @@ describe('upsertCalendarTriggerWorkflow', () => {
 
   it('SPEND-6 (partial) editing the trigger of an owner-left workflow saves the edit but leaves it switched off ([D-OW-36], review #2831 P3-1)', async () => {
     mockQueryPages.findFirst.mockResolvedValueOnce({ id: 'agent-1', driveId: 'drive-1' });
+    mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing', workflowId: 'wf-existing' }]);
     mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing', workflowId: 'wf-existing' }]);
     mockLockWorkflowForEdit.mockResolvedValueOnce({ ownerLeftAt: new Date() });
     mockSelectWhere.mockResolvedValueOnce([{ id: 'trg-existing' }]);
