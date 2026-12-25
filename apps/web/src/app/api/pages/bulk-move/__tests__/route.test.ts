@@ -65,6 +65,12 @@ vi.mock('@pagespace/lib/agents/imago-page-care', () => ({ IMAGO_PAGE_MOVE_ERROR:
 // file's db mock does not intercept. Left unmocked this route test would reach
 // a real database: green in CI where Postgres exists, failing anywhere else.
 // Real constants kept so a reworded refusal cannot pass silently.
+// Covered against a real database in app/api/pages/__tests__/move-agents.integration.test.ts.
+vi.mock('@pagespace/lib/agents/agent-drive-reach', () => ({
+  lockAgentsAmong: vi.fn(async () => []),
+  moveAgentReach: vi.fn(async () => ({ memberships: [], grants: [] })),
+  agentsCanBeAddedTo: vi.fn(async () => true),
+}));
 vi.mock('@pagespace/lib/memory/memory-pages', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@pagespace/lib/memory/memory-pages')>();
   return { ...actual, findProtectedMemoryPages: vi.fn().mockResolvedValue(new Set<string>()) };

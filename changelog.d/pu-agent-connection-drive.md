@@ -1,0 +1,1 @@
+- **A moved agent works in its new drive.** When you move an agent page to another drive, it becomes a member there and leaves the old drive, along with that drive's connections. Your own connections and the agent's other drives stay. The Move dialog says so first.

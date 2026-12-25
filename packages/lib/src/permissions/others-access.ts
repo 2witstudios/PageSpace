@@ -78,6 +78,7 @@ export async function removeOthersAccess(tx: Executor, pageIds: readonly string[
 export interface MovingPage {
   id: string;
   driveId: string;
+  type: string;
 }
 
 /** These pages and everything under them, trash included, without those of `pageIds` that are in `targetDriveId` already. */
@@ -87,11 +88,11 @@ export async function pagesThatWouldMove(pageIds: readonly string[], targetDrive
   // UNION, not UNION ALL: a page met twice ends the walk instead of looping.
   const { rows } = await db.execute(sql`
     WITH RECURSIVE moving AS (
-      SELECT p.id, p."driveId" FROM ${pages} p WHERE p.id IN (${roots}) AND p."driveId" <> ${targetDriveId}
+      SELECT p.id, p."driveId", p.type FROM ${pages} p WHERE p.id IN (${roots}) AND p."driveId" <> ${targetDriveId}
       UNION
-      SELECT p.id, p."driveId" FROM ${pages} p JOIN moving m ON p."parentId" = m.id
+      SELECT p.id, p."driveId", p.type FROM ${pages} p JOIN moving m ON p."parentId" = m.id
     )
-    SELECT id, "driveId" FROM moving
+    SELECT id, "driveId", type FROM moving
   `);
   return rows as unknown as MovingPage[];
 }
