@@ -176,6 +176,29 @@ describe('grantPagePermission asks the guests policy', () => {
   });
 });
 
+describe('a grant that has ended, to an outsider', () => {
+  const PAST = new Date('2020-01-01T00:00:00.000Z');
+  const ended = () => db.insert(pagePermissions).values({ pageId: w.page, userId: w.outsider, ...EDIT, grantedBy: w.owner, expiresAt: PAST });
+
+  it('POL-2 (partial) is no reason to skip the policy: giving the page again is an admission, and a refusal leaves the row alone', async () => {
+    await setGuests('off');
+    await ended();
+    expect(await grant(w.outsider, VIEW)).toMatchObject({ ok: false, error: { code: 'GUEST_POLICY_OFF' } });
+    expect(await grantsOf(w.outsider)).toEqual([expect.objectContaining({ ...EDIT, expiresAt: PAST })]);
+  });
+
+  it('POL-2 (partial) guests APPROVE: the approved grant starts afresh, without an end date', async () => {
+    await setGuests('approve');
+    await ended();
+    expect(await grant(w.outsider, VIEW)).toMatchObject({ ok: false, error: { code: 'GUEST_APPROVAL_PENDING' } });
+    const [hold] = await holdsOf('pending_approval');
+    const claim = await claimPendingGuestApproval({ orgId: w.orgId, holdId: hold.id });
+    if (!claim) throw new Error('expected a claim');
+    expect(await completeApprovedPageGrant(claim)).toMatchObject({ ok: true });
+    expect(await grantsOf(w.outsider)).toEqual([expect.objectContaining({ ...VIEW, expiresAt: null })]);
+  });
+});
+
 describe('approving a queued page grant', () => {
   async function queue(permissions = EDIT) {
     await setGuests('approve');
@@ -190,6 +213,21 @@ describe('approving a queued page grant', () => {
     const claim = await queue();
     expect(await completeApprovedPageGrant(claim)).toEqual({ ok: true, driveId: w.orgDrive, userId: w.outsider, pageIds: [w.page] });
     expect(await grantsOf(w.outsider)).toEqual([expect.objectContaining({ pageId: w.page, ...EDIT, grantedBy: w.owner })]);
+  });
+
+  it('POL-2 (partial) a grant that still runs keeps its end date when the request names none', async () => {
+    const claim = await queue();
+    const later = new Date('2031-01-01T00:00:00.000Z');
+    await db.insert(pagePermissions).values({ pageId: w.page, userId: w.outsider, ...VIEW, grantedBy: w.owner, expiresAt: later });
+    expect(await completeApprovedPageGrant(claim)).toMatchObject({ ok: true });
+    expect(await grantsOf(w.outsider)).toEqual([expect.objectContaining({ ...EDIT, expiresAt: later })]);
+  });
+
+  it('POL-2 (partial) a request whose end date is no date grants nothing', async () => {
+    const claim = await queue();
+    const permissions = (claim.request.permissions ?? []).map((p) => ({ ...p, expiresAt: 'soon' }));
+    await expect(completeApprovedPageGrant({ ...claim, request: { ...claim.request, permissions } })).rejects.toThrow('not a date');
+    expect(await grantsOf(w.outsider)).toEqual([]);
   });
 
   it('POL-2 (partial) guests turned OFF since the request: nothing is granted', async () => {

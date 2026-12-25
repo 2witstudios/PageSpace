@@ -12,10 +12,11 @@
  * permissions layer, beside every other drive_members read.
  */
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray, isNotNull, sql } from '@pagespace/db/operators';
+import { and, eq, inArray, isNotNull } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, pagePermissions, userProfiles } from '@pagespace/db/schema/members';
+import { grantRuns } from './page-grant-end';
 import { decryptUserRow } from '../auth/user-repository';
 import { orgMembers } from '@pagespace/db/schema/organizations';
 
@@ -59,13 +60,13 @@ export interface DrivePageLinkGuest {
   avatarUrl: string | null;
   acceptedAt: Date | null;
   source: 'invite' | 'org';
-  /** Pages in this drive the guest holds a grant on. */
+  /** Pages in this drive the guest holds a grant on now. */
   pageGrantCount: number;
   /** Those grants, by page title: the role and expiry each carries, for the lead to revoke one (UI-5). */
   pages: { pageId: string; title: string; role: 'view' | 'edit'; expiresAt: Date | null }[];
 }
 
-/** Every accepted GUEST row of the drive (D-OW-24), by name. */
+/** The accepted GUEST rows of the drive (D-OW-24) that hold a page now, by name: a grant that has ended is not listed. */
 export async function listDrivePageLinkGuests(driveId: string): Promise<DrivePageLinkGuest[]> {
   const rows = await db
     .select({
@@ -76,7 +77,6 @@ export async function listDrivePageLinkGuests(driveId: string): Promise<DrivePag
       username: userProfiles.username,
       displayName: userProfiles.displayName,
       avatarUrl: userProfiles.avatarUrl,
-      pageGrantCount: sql<number>`(SELECT count(*)::int FROM ${pagePermissions} pp JOIN ${pages} p ON pp."pageId" = p.id WHERE p."driveId" = ${driveId} AND pp."userId" = ${driveMembers.userId})`,
     })
     .from(driveMembers)
     .leftJoin(users, eq(users.id, driveMembers.userId))
@@ -87,12 +87,14 @@ export async function listDrivePageLinkGuests(driveId: string): Promise<DrivePag
     .select({ userId: pagePermissions.userId, pageId: pages.id, title: pages.title, canEdit: pagePermissions.canEdit, expiresAt: pagePermissions.expiresAt })
     .from(pagePermissions)
     .innerJoin(pages, eq(pages.id, pagePermissions.pageId))
-    .where(and(eq(pages.driveId, driveId), inArray(pagePermissions.userId, rows.map((r) => r.userId))));
+    .where(and(eq(pages.driveId, driveId), inArray(pagePermissions.userId, rows.map((r) => r.userId)), grantRuns()));
   const pagesOf = (userId: string) => grants
     .filter((g) => g.userId === userId)
     .map((g) => ({ pageId: g.pageId, title: g.title, role: g.canEdit ? ('edit' as const) : ('view' as const), expiresAt: g.expiresAt }))
     .sort((a, b) => a.title.localeCompare(b.title));
   return named
+    .map((r) => ({ ...r, pages: pagesOf(r.userId) }))
+    .filter((r) => r.pages.length > 0)
     .map((r) => ({
       userId: r.userId,
       displayName: r.displayName ?? r.name ?? r.username ?? 'Unknown user',
@@ -100,8 +102,8 @@ export async function listDrivePageLinkGuests(driveId: string): Promise<DrivePag
       avatarUrl: r.avatarUrl,
       acceptedAt: r.acceptedAt,
       source: r.source,
-      pageGrantCount: Number(r.pageGrantCount ?? 0),
-      pages: pagesOf(r.userId),
+      pageGrantCount: r.pages.length,
+      pages: r.pages,
     }))
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 }

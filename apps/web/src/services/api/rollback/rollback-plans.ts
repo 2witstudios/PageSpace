@@ -8,7 +8,8 @@
  * needed for a cascade (children, affected members) are performed by the
  * executor, not baked into the plan.
  */
-import { recordedDate, restoreFields, restoreGrantFields } from './page-mutation-plan';
+import { recordedDate } from '@pagespace/lib/permissions/page-grant-end';
+import { restoreFields, restoreGrantFields } from './page-mutation-plan';
 import type { ActivityLogForRollback } from './types';
 
 type Values = Record<string, unknown>;
@@ -172,7 +173,7 @@ export function planPermissionRollback(activity: ActivityLogForRollback): Permis
           canDelete: (previousValues.canDelete as boolean) ?? false,
           grantedBy: previousValues.grantedBy as string | null,
           note: previousValues.note as string | null,
-          ...(previousValues.expiresAt ? { expiresAt: recordedDate(previousValues.expiresAt) } : {}),
+          ...(previousValues.expiresAt != null ? { expiresAt: recordedDate(previousValues.expiresAt) } : {}),
         },
       };
 

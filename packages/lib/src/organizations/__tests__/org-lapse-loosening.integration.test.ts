@@ -276,6 +276,24 @@ describe('[D-OW-33] a lapsed org may only restrict, on every guarded write (real
     expect(await grantOf(w.doc, w.ids.marcus)).toEqual({ canView: true, canEdit: false });
   });
 
+  it('SEAT-9 (partial) [D-OW-33] a page grant that has ended counts as none: giving the same access again is refused while lapsed, and goes through once paid', async () => {
+    if (!world) return;
+    const w = world;
+    const PAST = new Date('2020-01-01T00:00:00.000Z');
+    await db.update(pagePermissions).set({ expiresAt: PAST }).where(eq(pagePermissions.pageId, w.doc));
+    const again = () => grantPagePermission(ctxFor(w.ids.dana), { pageId: w.doc, targetUserId: w.ids.marcus, permissions: { ...READ, canDelete: false } });
+    const save = () => updateMemberAccess(w.product, w.ids.marcus, w.ids.dana, { role: 'MEMBER', permissions: [{ pageId: w.doc, ...READ }] });
+    const endDate = async () => (await db.select({ expiresAt: pagePermissions.expiresAt }).from(pagePermissions).where(eq(pagePermissions.pageId, w.doc)))[0].expiresAt;
+    await lapse(w);
+    expect(await again()).toMatchObject({ ok: false, error: { code: 'ORG_LAPSED' } });
+    await expect(save()).rejects.toBeInstanceOf(OrgLapsedError);
+    expect(await endDate()).toEqual(PAST);
+
+    await pay(w);
+    expect(await again()).toMatchObject({ ok: true });
+    expect(await endDate()).toBeNull();
+  });
+
   it('SEAT-9 (partial) [D-OW-33] inventory #13-#15 share links: no drive or page link is created while lapsed (ORG_LAPSED, no row); an org member redeeming a pre-lapse link is refused like a missing link and gets no row; revoking works; paid, both go through', async () => {
     if (!world) return;
     const w = world;

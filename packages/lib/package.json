@@ -813,6 +813,7 @@
     "./permissions/org-lapse-guard": "./dist/permissions/org-lapse-guard.js",
     "./permissions/lock-actor-access": "./dist/permissions/lock-actor-access.js",
     "./permissions/page-grant-admission": "./dist/permissions/page-grant-admission.js",
+    "./permissions/page-grant-end": "./dist/permissions/page-grant-end.js",
     "./organizations/open-role-floor": "./dist/organizations/open-role-floor.js",
     "./feature-flags/flags": "./dist/feature-flags/flags.js",
     "./feature-flags/decide-feature-flag": "./dist/feature-flags/decide-feature-flag.js",
@@ -1864,6 +1865,9 @@
       ],
       "permissions/page-grant-admission": [
         "./dist/permissions/page-grant-admission.d.ts"
+      ],
+      "permissions/page-grant-end": [
+        "./dist/permissions/page-grant-end.d.ts"
       ],
       "organizations/open-role-floor": [
         "./dist/organizations/open-role-floor.d.ts"

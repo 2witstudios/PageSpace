@@ -56,6 +56,13 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
   'packages/lib/src/services/drive-member-service.ts#updateMemberPermissions': { guard: 'caller', by: [MEMBER_ACCESS] },
   'apps/web/src/lib/repositories/drive-invite-repository.ts#driveInviteRepository.createAcceptedMemberWithPermissions': SELF,
   'apps/web/src/lib/repositories/drive-invite-repository.ts#driveInviteRepository.upgradeMemberWithPermissions': SELF,
+  'apps/web/src/lib/repositories/drive-invite-repository.ts#writeInvitedGrants': {
+    guard: 'caller',
+    by: [
+      'apps/web/src/lib/repositories/drive-invite-repository.ts#driveInviteRepository.createAcceptedMemberWithPermissions',
+      'apps/web/src/lib/repositories/drive-invite-repository.ts#driveInviteRepository.upgradeMemberWithPermissions',
+    ],
+  },
   'apps/web/src/lib/repositories/drive-invite-repository.ts#driveInviteRepository.createPendingInvite': SELF,
   'apps/web/src/lib/repositories/drive-invite-repository.ts#driveInviteRepository.consumeInviteAndCreateMembership': SELF,
   'apps/web/src/lib/repositories/page-invite-repository.ts#pageInviteRepository.consumeInviteAndGrantPage': SELF,

@@ -1,0 +1,3 @@
+- **Saving a member's settings keeps the end date of their page access.** Pages that stay ticked keep everything the settings don't show, and only the boxes you change are changed. A page someone is kept out of stays that way until you tick it.
+- **Sharing a page again after its end date.** When someone's access to a page ended on a set day, sharing the page with them again gives them access like the first time, without an end date. Changing access that is still running keeps its end date. You can undo and redo changes you make in the Share dialog.
+- **The Share dialog and the Members page show the access people have now.** Page access with an end date is listed and counted until that day, and it includes the right to share the page until then.

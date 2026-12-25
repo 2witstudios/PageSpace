@@ -48,11 +48,14 @@ function setupTx() {
   const consumeSet = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'inv_1' }]) }) });
   const memberLookup = vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }) });
   const memberValues = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'mem_1' }]) });
-  const grantValues = vi.fn().mockResolvedValue(undefined);
+  const grantValues = vi.fn().mockReturnValue({ onConflictDoNothing: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'perm_1' }]) }) });
   const insert = vi.fn()
     .mockReturnValueOnce({ values: memberValues })
     .mockReturnValueOnce({ values: grantValues });
-  const tx = { update: vi.fn().mockReturnValue({ set: consumeSet }), select: memberLookup, insert };
+  const tx = {
+    update: vi.fn().mockReturnValue({ set: consumeSet }), select: memberLookup, insert,
+    delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+  };
   mockTransaction.mockImplementation(async (cb: (t: unknown) => Promise<unknown>) => cb(tx));
   return { tx, consumeSet, insert };
 }

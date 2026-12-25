@@ -8,6 +8,7 @@ import { loadDriveRelationship } from '@pagespace/lib/permissions/drive-relation
 import { verifyAuth } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
+import { grantRuns } from '@pagespace/lib/permissions/page-grant-end';
 import { getGrantedAccessLevel } from '@pagespace/lib/permissions/permissions';
 import { actorFromVerifiedUser, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -71,12 +72,12 @@ export async function GET(
       eq(pages.isTrashed, false)
     ));
 
-    // Get existing permissions if targetUserId is provided
+    // The permissions this person has now, if targetUserId is provided: one that has ended is not among them
     const existingPermissions = new Map<string, { canView: boolean; canEdit: boolean; canShare: boolean }>();
     if (targetUserId) {
       const permissions = await db.select()
         .from(pagePermissions)
-        .where(eq(pagePermissions.userId, targetUserId));
+        .where(and(eq(pagePermissions.userId, targetUserId), grantRuns()));
       
       permissions.forEach(perm => {
         existingPermissions.set(perm.pageId, {

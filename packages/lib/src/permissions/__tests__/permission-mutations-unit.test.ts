@@ -30,6 +30,7 @@ vi.mock('@pagespace/db/schema/members', () => ({
   pagePermissions: {
     pageId: 'pageId', userId: 'userId', canView: 'canView', canEdit: 'canEdit',
     canShare: 'canShare', canDelete: 'canDelete', id: 'id', grantedBy: 'grantedBy',
+    expiresAt: 'expiresAt',
   },
 }));
 vi.mock('@pagespace/db/schema/auth', () => ({
@@ -39,6 +40,9 @@ vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((_a, _b) => 'eq'),
   and: vi.fn((...args) => ({ and: args })),
   isNotNull: vi.fn((a) => ({ isNotNull: a })),
+  or: vi.fn((...args) => ({ or: args })),
+  isNull: vi.fn((a) => ({ isNull: a })),
+  gt: vi.fn((a, b) => ({ gt: [a, b] })),
 }));
 
 vi.mock('@paralleldrive/cuid2', () => ({

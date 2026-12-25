@@ -17,7 +17,40 @@ import { decideOrgDriveAdmission } from '@pagespace/lib/permissions/guest-admiss
 import type { GuestAdmissionRefusal } from '@pagespace/lib/organizations/sharing-decisions';
 import { consumeApprovedInvitation, requestGuestApproval } from '@pagespace/lib/permissions/guest-holds';
 import { OrgLapsedError, checkDriveMayLoosen, guardDriveAccess } from '@pagespace/lib/permissions/org-lapse-guard';
+import { dropEndedGrant } from '@pagespace/lib/permissions/page-grant-end';
 import { stageOrgAuditEvents, type OrgAuditEvent, type StagedOrgAuditEvent } from '@pagespace/lib/audit/org-audit';
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+interface InvitedGrants {
+  userId: string;
+  permissions: Array<{ pageId: string; canView: boolean; canEdit: boolean; canShare: boolean }>;
+  grantedBy: string;
+  validPageIds: Set<string>;
+}
+
+/** Write the page grants an invitation to a drive names. A grant that still runs is changed and keeps its end date. */
+async function writeInvitedGrants(tx: Tx, input: InvitedGrants): Promise<{ permissionsGranted: number; skippedPageIds: string[] }> {
+  const { userId, grantedBy } = input;
+  let permissionsGranted = 0;
+  const skippedPageIds: string[] = [];
+  for (const { pageId, canView, canEdit, canShare } of input.permissions) {
+    if (!input.validPageIds.has(pageId)) {
+      skippedPageIds.push(pageId);
+      continue;
+    }
+    await dropEndedGrant(tx, pageId, userId);
+    await tx
+      .insert(pagePermissions)
+      .values({ pageId, userId, canView, canEdit, canShare, canDelete: false, grantedBy })
+      .onConflictDoUpdate({
+        target: [pagePermissions.pageId, pagePermissions.userId],
+        set: { canView, canEdit, canShare, grantedBy, grantedAt: new Date() },
+      });
+    permissionsGranted += 1;
+  }
+  return { permissionsGranted, skippedPageIds };
+}
 
 export const driveInviteRepository = {
   async findDriveById(driveId: string) {
@@ -154,20 +187,7 @@ export const driveInviteRepository = {
         })
         .returning();
 
-      let permissionsGranted = 0;
-      for (const perm of input.permissions) {
-        if (!input.validPageIds.has(perm.pageId)) continue;
-        await tx.insert(pagePermissions).values({
-          pageId: perm.pageId,
-          userId: input.userId,
-          canView: perm.canView,
-          canEdit: perm.canEdit,
-          canShare: perm.canShare,
-          canDelete: false,
-          grantedBy: input.grantedBy,
-        });
-        permissionsGranted += 1;
-      }
+      const { permissionsGranted } = await writeInvitedGrants(tx, input);
 
       const staged = input.approval ? await stageOrgAuditEvents(tx, [input.approval]) : [];
       return { memberId: member.id, permissionsGranted, staged };
@@ -196,36 +216,7 @@ export const driveInviteRepository = {
         .update(driveMembers)
         .set({ role: input.role, customRoleId: input.customRoleId })
         .where(eq(driveMembers.id, input.memberId));
-      let permissionsGranted = 0;
-      const skippedPageIds: string[] = [];
-      for (const perm of input.permissions) {
-        if (!input.validPageIds.has(perm.pageId)) {
-          skippedPageIds.push(perm.pageId);
-          continue;
-        }
-        const [existing] = await tx
-          .select({ id: pagePermissions.id })
-          .from(pagePermissions)
-          .where(and(eq(pagePermissions.pageId, perm.pageId), eq(pagePermissions.userId, input.userId)))
-          .limit(1);
-        if (existing) {
-          await tx
-            .update(pagePermissions)
-            .set({ canView: perm.canView, canEdit: perm.canEdit, canShare: perm.canShare, grantedBy: input.grantedBy, grantedAt: new Date() })
-            .where(eq(pagePermissions.id, existing.id));
-        } else {
-          await tx.insert(pagePermissions).values({
-            pageId: perm.pageId,
-            userId: input.userId,
-            canView: perm.canView,
-            canEdit: perm.canEdit,
-            canShare: perm.canShare,
-            canDelete: false,
-            grantedBy: input.grantedBy,
-          });
-        }
-        permissionsGranted += 1;
-      }
+      const { permissionsGranted, skippedPageIds } = await writeInvitedGrants(tx, input);
       const staged = input.approval ? await stageOrgAuditEvents(tx, [input.approval]) : [];
       return { permissionsGranted, skippedPageIds, staged };
     });

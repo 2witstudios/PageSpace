@@ -22,6 +22,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { decideOrgDriveAdmission } from '@pagespace/lib/permissions/guest-admission';
 import { OrgLapsedError, checkDriveMayLoosen, checkPageMayLoosen } from '@pagespace/lib/permissions/org-lapse-guard';
 import { consumeApprovedInvitation, requestGuestApproval } from '@pagespace/lib/permissions/guest-holds';
+import { dropEndedGrant, grantRuns } from '@pagespace/lib/permissions/page-grant-end';
 import {
   pendingPageInvites,
   type PendingPagePermission,
@@ -140,12 +141,13 @@ export const pageInviteRepository = {
     return results.at(0) ?? null;
   },
 
+  /** The grant this person has on the page now; one that has ended is none. */
   async findExistingPagePermission(pageId: string, userId: string) {
     const results = await db
       .select({ id: pagePermissions.id })
       .from(pagePermissions)
       .where(
-        and(eq(pagePermissions.pageId, pageId), eq(pagePermissions.userId, userId)),
+        and(eq(pagePermissions.pageId, pageId), eq(pagePermissions.userId, userId), grantRuns()),
       )
       .limit(1);
     return results.at(0) ?? null;
@@ -289,8 +291,10 @@ export const pageInviteRepository = {
         }
 
         const flags = PAGE_PERMISSION_FLAGS(input.permissions);
-        try {
-          await tx.insert(pagePermissions).values({
+        await dropEndedGrant(tx, input.pageId, input.userId);
+        const granted = await tx
+          .insert(pagePermissions)
+          .values({
             pageId: input.pageId,
             userId: input.userId,
             canView: flags.canView,
@@ -298,17 +302,10 @@ export const pageInviteRepository = {
             canShare: flags.canShare,
             canDelete: false,
             grantedBy: input.invitedBy,
-          });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          const isUniqueViolation =
-            message.includes('page_permissions_page_user_key') ||
-            (message.includes('duplicate key') && message.includes('page_permissions'));
-          if (isUniqueViolation) {
-            throw ALREADY_HAS_PERMISSION;
-          }
-          throw error;
-        }
+          })
+          .onConflictDoNothing({ target: [pagePermissions.pageId, pagePermissions.userId] })
+          .returning({ id: pagePermissions.id });
+        if (granted.length === 0) throw ALREADY_HAS_PERMISSION;
 
         return createdMemberId;
       });
@@ -382,7 +379,7 @@ export const pageInviteRepository = {
   /**
    * Grant a page directly (share-invite to a verified account). `driveId` is the page's drive: the org's guests
    * policy is asked again at the write, under the org row's share lock, and an outsider is refused (null) if guests
-   * were turned OFF since the route asked. An existing grant is left as it is and its id returned.
+   * were turned OFF since the route asked. A grant that still runs is left as it is and its id returned.
    */
   async createDirectPagePermission(data: {
     pageId: string;
@@ -398,7 +395,7 @@ export const pageInviteRepository = {
       const [existing] = await tx
         .select({ id: pagePermissions.id })
         .from(pagePermissions)
-        .where(and(eq(pagePermissions.pageId, grant.pageId), eq(pagePermissions.userId, grant.userId)))
+        .where(and(eq(pagePermissions.pageId, grant.pageId), eq(pagePermissions.userId, grant.userId), grantRuns()))
         .limit(1);
       if (existing) return existing;
 
@@ -407,6 +404,7 @@ export const pageInviteRepository = {
       // [D-OW-33] a new grant loosens access: refused while the drive's org is lapsed (an org member too).
       if (await checkDriveMayLoosen(tx, driveId, true)) throw new OrgLapsedError();
 
+      await dropEndedGrant(tx, grant.pageId, grant.userId);
       const [row] = await tx
         .insert(pagePermissions)
         .values({ id: createId(), ...grant, canDelete: false })

@@ -7,7 +7,7 @@
 
 import { checkActorDriveAuthentication } from '../permissions/actor-authentication';
 import { db } from '@pagespace/db/db';
-import { eq, and, sql, isNotNull } from '@pagespace/db/operators';
+import { eq, and, inArray, sql, isNotNull } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, userProfiles, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
@@ -18,6 +18,7 @@ import { isDriveLead } from '../permissions/drive-relationship';
 import { listDriveAudience } from '../permissions/drive-audience';
 import { isGuestRole } from '../permissions/guest-role';
 import { guardDriveAccess } from '../permissions/org-lapse-guard';
+import { grantHasEnded, grantRuns } from '../permissions/page-grant-end';
 import type { AccessActor } from '../permissions/access-actor';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -227,6 +228,7 @@ export async function listDriveMembers(driveId: string): Promise<MemberWithDetai
     JOIN pages p ON pp."pageId" = p.id
     WHERE p."driveId" = ${driveId}
       AND pp."userId" IN (${idList})
+      AND (pp."expiresAt" IS NULL OR pp."expiresAt" > (now() at time zone 'utc'))
     GROUP BY pp."userId"
   `);
 
@@ -364,7 +366,7 @@ export async function getDriveMemberDetails(
 }
 
 /**
- * Get permissions for a member in a drive
+ * Get the page permissions a member has in a drive now: one that has ended is not among them
  */
 export async function getMemberPermissions(
   driveId: string,
@@ -379,7 +381,7 @@ export async function getMemberPermissions(
     })
     .from(pagePermissions)
     .innerJoin(pages, eq(pagePermissions.pageId, pages.id))
-    .where(and(eq(pagePermissions.userId, targetUserId), eq(pages.driveId, driveId)));
+    .where(and(eq(pagePermissions.userId, targetUserId), eq(pages.driveId, driveId), grantRuns()));
 
   return permissions;
 }
@@ -421,8 +423,21 @@ export async function updateMemberRole(
   return { oldRole, oldCustomRoleId };
 }
 
+/** The flags the member settings show for a page. */
+type PageFlags = Pick<MemberPermission, 'canView' | 'canEdit' | 'canShare'>;
+
+const sameFlags = (a: PageFlags, b: PageFlags): boolean => a.canView === b.canView && a.canEdit === b.canEdit && a.canShare === b.canShare;
+
+/** A grant that allows nothing: it keeps the person out of the page. */
+const isDenial = (grant: PageFlags & { canDelete: boolean }): boolean => !grant.canView && !grant.canEdit && !grant.canShare && !grant.canDelete;
+
 /**
- * Update member's page permissions (replaces all existing permissions). Reached through updateMemberAccess.
+ * Set a member's page permissions in a drive to the pages ticked in `permissions`. Reached through updateMemberAccess.
+ *
+ * A page that stays ticked keeps its grant: only the three flags change, and its end date, its note and who gave it stay.
+ * The right to delete stays too, as long as the page can be viewed. An unticked page loses its grant, unless that grant
+ * is a denial, which allows nothing and stays as it is. A newly ticked page gets a fresh grant, also where the one it had
+ * was a denial or has ended.
  */
 export async function updateMemberPermissions(
   driveId: string,
@@ -431,44 +446,59 @@ export async function updateMemberPermissions(
   permissions: MemberPermission[],
   executor: Executor = db,
 ): Promise<number> {
-  // Get all pages in the drive to validate pageIds
-  const drivePages = await executor.select({ id: pages.id }).from(pages).where(eq(pages.driveId, driveId));
+  const ticked = new Map<string, PageFlags>(permissions
+    .map((p) => [p.pageId, { canView: p.canView || false, canEdit: p.canEdit || false, canShare: p.canShare || false }] as const)
+    .filter(([, flags]) => flags.canView || flags.canEdit || flags.canShare));
 
-  const validPageIds = new Set(drivePages.map((p) => p.id));
+  const tickedPages = ticked.size === 0 ? [] : await executor
+    .select({ id: pages.id })
+    .from(pages)
+    .where(and(eq(pages.driveId, driveId), inArray(pages.id, [...ticked.keys()])));
 
-  // Get existing permissions for this user in this drive
-  const existingPermissions = await executor
-    .select({ pageId: pagePermissions.pageId })
+  const held = await executor
+    .select({
+      id: pagePermissions.id,
+      pageId: pagePermissions.pageId,
+      canView: pagePermissions.canView,
+      canEdit: pagePermissions.canEdit,
+      canShare: pagePermissions.canShare,
+      canDelete: pagePermissions.canDelete,
+      expiresAt: pagePermissions.expiresAt,
+    })
     .from(pagePermissions)
     .innerJoin(pages, eq(pagePermissions.pageId, pages.id))
     .where(and(eq(pagePermissions.userId, targetUserId), eq(pages.driveId, driveId)));
+  const kept = held.filter((grant) => ticked.has(grant.pageId) && !isDenial(grant) && !grantHasEnded(grant.expiresAt));
+  const keptIds = new Set(kept.map(({ id }) => id));
+  const keptPages = new Set(kept.map(({ pageId }) => pageId));
 
-  // Delete existing permissions
-  for (const perm of existingPermissions) {
-    await executor
-      .delete(pagePermissions)
-      .where(and(eq(pagePermissions.userId, targetUserId), eq(pagePermissions.pageId, perm.pageId)));
+  const dropped = held
+    .filter((grant) => !keptIds.has(grant.id) && (ticked.has(grant.pageId) || !isDenial(grant)))
+    .map(({ id }) => id);
+  if (dropped.length > 0) await executor.delete(pagePermissions).where(inArray(pagePermissions.id, dropped));
+
+  // One update for each set of flags, however many pages it is for.
+  const changes = new Map<string, { flags: PageFlags; ids: string[] }>();
+  for (const grant of kept) {
+    const flags = ticked.get(grant.pageId)!;
+    if (sameFlags(grant, flags)) continue;
+    const key = `${flags.canView}:${flags.canEdit}:${flags.canShare}`;
+    const change = changes.get(key) ?? { flags, ids: [] };
+    change.ids.push(grant.id);
+    changes.set(key, change);
+  }
+  for (const { flags, ids } of changes.values()) {
+    await executor.update(pagePermissions)
+      .set(flags.canView ? flags : { ...flags, canDelete: false })
+      .where(inArray(pagePermissions.id, ids));
   }
 
-  // Insert new permissions
-  const newPermissions = permissions
-    .filter((p) => validPageIds.has(p.pageId))
-    .filter((p) => p.canView || p.canEdit || p.canShare)
-    .map((p) => ({
-      pageId: p.pageId,
-      userId: targetUserId,
-      canView: p.canView || false,
-      canEdit: p.canEdit || false,
-      canShare: p.canShare || false,
-      grantedBy,
-      grantedAt: new Date(),
-    }));
+  const fresh = tickedPages
+    .filter(({ id }) => !keptPages.has(id))
+    .map(({ id }) => ({ pageId: id, userId: targetUserId, ...ticked.get(id)!, grantedBy, grantedAt: new Date() }));
+  if (fresh.length > 0) await executor.insert(pagePermissions).values(fresh);
 
-  if (newPermissions.length > 0) {
-    await executor.insert(pagePermissions).values(newPermissions);
-  }
-
-  return newPermissions.length;
+  return tickedPages.length;
 }
 
 /**

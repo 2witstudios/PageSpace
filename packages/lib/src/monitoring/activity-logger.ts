@@ -801,6 +801,7 @@ export function logPermissionActivity(
       canEdit?: boolean;
       canShare?: boolean;
       canDelete?: boolean;
+      expiresAt?: Date | null;
     };
     pageTitle?: string;
   },
