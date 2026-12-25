@@ -30,10 +30,10 @@ afterEach(() => {
 describe('savesData()', () => {
   test('the connection', () => {
     assert({
-      given: 'data saver, a 2G connection, a fast one, and a browser that says nothing',
-      should: 'save data on the first two',
-      actual: [{ saveData: true }, { effectiveType: 'slow-2g' }, { saveData: false, effectiveType: '4g' }, undefined].map(savesData),
-      expected: [true, true, false, false],
+      given: 'data saver, 2G and 3G connections, a fast one, and a browser that says nothing',
+      should: 'save data on all but the last two',
+      actual: [{ saveData: true }, { effectiveType: 'slow-2g' }, { effectiveType: '2g' }, { effectiveType: '3g' }, { saveData: false, effectiveType: '4g' }, undefined].map(savesData),
+      expected: [true, true, true, true, false, false],
     });
   });
 });

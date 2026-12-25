@@ -1,1 +1,1 @@
-- **The first page you open on a phone comes up sooner.** Its editor loads in the background once the first screen has settled and the phone is idle. On data saver it still loads only when you open a page.
+- **The first page you open on a phone comes up sooner.** Its editor loads in the background once the first screen has settled and the phone is idle. On data saver or a slow connection it still loads only when you open a page.

@@ -13,7 +13,7 @@ type Connection = { readonly saveData?: boolean; readonly effectiveType?: string
 
 /** Whether this connection should fetch only what was asked for. Safari never says, so it reads as no. */
 export const savesData = (connection: Connection | undefined): boolean =>
-  connection?.saveData === true || /2g$/.test(connection?.effectiveType ?? '');
+  connection?.saveData === true || /[23]g$/.test(connection?.effectiveType ?? '');
 
 /** Runs once when the browser is idle. Returns the way to call it off. */
 export const whenIdle = (run: () => void): (() => void) => {
@@ -61,7 +61,7 @@ const loadDocumentPage = (): void => {
 /**
  * Fetches a document page's code once the first screen has settled, no chat is loading and the
  * browser is idle, so the first page opened need not wait for it. Never on a connection that is
- * saving data.
+ * saving data, nor on 2G or 3G.
  */
 export const useWarmDocumentEditor = (enabled: boolean, load: () => void = loadDocumentPage): void => {
   useEffect(() => {
