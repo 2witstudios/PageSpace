@@ -127,6 +127,14 @@ describe("ShareDialog (re-skinned share dialog)", () => {
     expect(screen.getByRole("switch", { name: "Toggle page privacy" })).toBeTruthy()
   })
 
+  it("asks for the roles of the drive it is given, not the address's", async () => {
+    vi.mocked(fetchWithAuth).mockClear()
+    render(<ShareDialog pageId="plan" driveId="lab" />)
+    fireEvent.click(screen.getByRole("button", { name: /Share/ }))
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith("/api/drives/lab/roles"))
+    expect(fetchWithAuth).not.toHaveBeenCalledWith("/api/drives/studio/roles")
+  })
+
   it("offers Share and Permissions tabs, and switches to the Permissions list", async () => {
     render(<ShareDialog pageId="plan" />)
     fireEvent.click(screen.getByRole("button", { name: /Share/ }))

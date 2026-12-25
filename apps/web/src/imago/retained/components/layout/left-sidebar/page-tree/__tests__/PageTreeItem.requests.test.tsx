@@ -26,6 +26,7 @@ vi.mock('@/imago/retained/components/common/PageViewers', () => ({ PageViewersIn
 
 const props = (at: number): PageTreeItemProps => ({
   item: { id: `page-${at}`, title: `Page ${at}`, type: 'DOCUMENT', position: at, children: [], parentId: null } as unknown as TreePage,
+  driveId: 'drive-1',
   depth: 0,
   isActive: false,
   isOver: false,
