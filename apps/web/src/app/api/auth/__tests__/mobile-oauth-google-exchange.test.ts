@@ -20,6 +20,7 @@ vi.mock('@pagespace/lib/auth/csrf-utils', () => ({
 vi.mock('@pagespace/lib/auth/device-auth-utils', () => ({
   validateOrCreateDeviceToken: vi.fn().mockResolvedValue({
       deviceToken: 'mock-device-token',
+      deviceId: 'device-1',
     }),
 }));
 vi.mock('@pagespace/lib/auth/oauth-utils', () => ({
@@ -158,6 +159,7 @@ describe('/api/auth/mobile/oauth/google/exchange', () => {
     vi.mocked(createOrLinkOAuthUser).mockResolvedValue({ status: 'linked', user: mockUser } as never);
     vi.mocked(validateOrCreateDeviceToken).mockResolvedValue({
       deviceToken: 'mock-device-token',
+      deviceId: 'device-1',
     } as never);
     vi.mocked(sessionService.createSession).mockResolvedValue('ps_sess_oauth-token');
     vi.mocked(sessionService.validateSession).mockResolvedValue({

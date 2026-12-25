@@ -349,6 +349,7 @@ describe('device-auth-utils', () => {
       mockAtomicValidateOrCreate.mockResolvedValueOnce({
         deviceToken: 'ps_dev_new_token',
         deviceTokenRecordId: 'record-id',
+        deviceId: 'device-1',
         isNew: true,
       });
 
@@ -363,6 +364,7 @@ describe('device-auth-utils', () => {
       expect(result).toEqual({
         deviceToken: 'ps_dev_new_token',
         deviceTokenRecordId: 'record-id',
+        deviceId: 'device-1',
         isNew: true,
       });
       expect(mockAtomicValidateOrCreate).toHaveBeenCalledWith(

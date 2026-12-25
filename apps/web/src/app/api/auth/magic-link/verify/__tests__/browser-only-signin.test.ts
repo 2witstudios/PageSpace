@@ -33,6 +33,7 @@ vi.mock('@pagespace/lib/auth/device-auth-utils', () => ({
   validateOrCreateDeviceToken: vi.fn().mockResolvedValue({
     deviceToken: 'ps_dev_desktop',
     deviceTokenRecordId: 'dt-1',
+    deviceId: 'device-1',
     isNew: true,
   }),
 }));
