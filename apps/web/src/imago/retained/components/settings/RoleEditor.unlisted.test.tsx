@@ -20,7 +20,10 @@ const show = async (driveWidePermissions: typeof VIEW | null) => {
 };
 const toggle = (title: string) => fireEvent.click(screen.getByRole('checkbox', { name: `View ${title}` }));
 const noted = (note: string) => pages.map(({ title }) => title).filter((title) =>
-  within(screen.getByRole('checkbox', { name: `View ${title}` }).closest('[role=row]') as HTMLElement).queryByText(note) !== null);
+  within(screen.getByRole('checkbox', { name: `View ${title}` }).closest('[role=row]') as HTMLElement).queryByText(note, { selector: 'span' }) !== null);
+/** The pages with a control to take them out of the role, by its text. */
+const unlistable = (label: string) => pages.map(({ title }) => title).filter((title) => screen.queryByRole('button', { name: `${label}: ${title}` }) !== null);
+const unlist = (label: string, title: string) => fireEvent.click(screen.getByRole('button', { name: `${label}: ${title}` }));
 
 it('should say of a page the role does not list that it is as for every member, so that unticked means closed', async () => {
   await show(null);
@@ -29,8 +32,19 @@ it('should say of a page the role does not list that it is as for every member, 
   expect(noted('As every member')).toEqual(['Unlisted']);
   toggle('Unlisted');
   expect(noted('As every member')).toEqual([]);
-  // Unticked again it is not saved, so it is as before
+  // Unticked again it is closed, until it is taken out of the role
   toggle('Unlisted');
+  expect(noted('As every member')).toEqual([]);
+  expect(unlistable('As every member')).toEqual(['Closed', 'Open', 'Unlisted']);
+  unlist('As every member', 'Unlisted');
+  unlist('As every member', 'Closed');
+  expect(noted('As every member')).toEqual(['Closed', 'Unlisted']);
+  expect(unlistable('As every member')).toEqual(['Open']);
+});
+
+it('should leave a page the role does not list as it is when everything is cleared', async () => {
+  await show(null);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   expect(noted('As every member')).toEqual(['Unlisted']);
 });
 
@@ -40,6 +54,8 @@ it('should say that it is as in the whole drive when the role has permissions fo
   toggle('Unlisted');
   toggle('Unlisted');
   expect(noted('As in the whole drive')).toEqual([]);
+  unlist('As in the whole drive', 'Unlisted');
+  expect(noted('As in the whole drive')).toEqual(['Unlisted']);
 });
 
 it.each([['with', VIEW], ['without', null]])('should call a private page the role does not list private, %s permissions for the whole drive', async (_with, driveWidePermissions) => {
@@ -47,4 +63,6 @@ it.each([['with', VIEW], ['without', null]])('should call a private page the rol
   expect(noted('Private')).toEqual(['Secluded']);
   toggle('Secluded');
   expect(noted('Private')).toEqual([]);
+  unlist('Not in this role', 'Secluded');
+  expect(noted('Private')).toEqual(['Secluded']);
 });

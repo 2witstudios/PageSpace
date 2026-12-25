@@ -1,0 +1,1 @@
+- In the role editor, a page you tick and untick again is saved as closed for that role. A small **As every member** control on each page the role lists takes the page out of the role again.
