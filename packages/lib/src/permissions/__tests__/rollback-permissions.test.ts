@@ -28,10 +28,30 @@ import {
 vi.mock('../permissions', () => ({
   canUserEditPage: vi.fn(),
   canUserSharePage: vi.fn(),
+  canUserDeletePage: vi.fn(),
+  canUserViewPage: vi.fn(),
   isDriveOwnerOrAdmin: vi.fn(),
 }));
+vi.mock('../conversation-access', () => ({ canAccessConversation: vi.fn() }));
+vi.mock('../drive-relationship-loader', () => ({ loadDriveLeadAuthority: vi.fn() }));
+vi.mock('../../services/drive-member-service', () => ({ checkDriveAccess: vi.fn() }));
+// Each check reads one row: the page, the drive, or the message with its conversation. rollback-access.integration.test.ts
+// in apps/web runs the same rules against real Postgres.
+const { row } = vi.hoisted(() => ({
+  row: {
+    driveId: 'drive_123', parentId: null, isPrivate: false, isTrashed: false, userScopedAccess: false, ownerId: 'user_456',
+    userId: 'user_123', pageId: 'page_123', aiMeta: null, isShared: false, type: 'page', contextId: 'page_123', agentPageId: null,
+  },
+}));
+vi.mock('@pagespace/db/db', () => {
+  const chain = { from: () => chain, innerJoin: () => chain, where: () => chain, limit: async () => [row] };
+  return { db: { select: () => chain } };
+});
 
-import { canUserEditPage, canUserSharePage, isDriveOwnerOrAdmin } from '../permissions';
+import { canUserDeletePage, canUserEditPage, canUserSharePage, canUserViewPage, isDriveOwnerOrAdmin } from '../permissions';
+import { canAccessConversation } from '../conversation-access';
+import { loadDriveLeadAuthority } from '../drive-relationship-loader';
+import { checkDriveAccess } from '../../services/drive-member-service';
 import { credentialActor } from '../access-actor';
 
 // Test fixtures
@@ -49,6 +69,9 @@ const createActivity = (overrides: Partial<ActivityForPermissionCheck> = {}): Ac
   pageId: mockPageId,
   isAiGenerated: false,
   operation: 'update',
+  rollbackSourceOperation: null,
+  metadata: null,
+  writes: {},
   ...overrides,
 });
 
@@ -58,28 +81,54 @@ describe('rollback-permissions', () => {
   });
 
   describe('present access', () => {
-    const none = { edit: false, share: false, admin: false };
+    const none = { edit: false, share: false, remove: false, view: false, admin: false, owner: false, lead: false, chat: false };
+    const all = { edit: true, share: true, remove: true, view: true, admin: true, owner: true, lead: true, chat: true };
+    const drive = { resourceType: 'drive', pageId: null } as const;
+    const message = { resourceType: 'message' } as const;
+    const channel = { ...message, metadata: { conversationType: 'channel' } };
     it.each([
-      ['a page change', { resourceType: 'page' }, { ...none, edit: true }, true],
-      ['a page change without edit', { resourceType: 'page' }, { ...none, share: true, admin: true }, false],
-      ['an agent change without edit', { resourceType: 'agent' }, none, false],
-      ['a page change whose page is gone, by an admin', { resourceType: 'page', pageId: null }, { ...none, admin: true }, true],
-      ['a page change whose page is gone', { resourceType: 'page', pageId: null }, none, false],
-      ['a page change with neither page nor drive', { resourceType: 'page', pageId: null, driveId: null }, { edit: true, share: true, admin: true }, false],
+      ['a page change', {}, { ...none, edit: true }, true],
+      ['a page change without edit', {}, { ...all, edit: false }, false],
+      ['a page change whose page is gone, by an admin', { pageId: null }, { ...none, admin: true }, true],
+      ['a page change whose page is gone', { pageId: null }, { ...all, admin: false }, false],
+      ['a page change with neither page nor drive', { pageId: null, driveId: null }, all, false],
+      ['a visibility change', { writes: { isPrivate: true } }, { ...none, edit: true, share: true }, true],
+      ['a visibility change without share', { writes: { isPrivate: true } }, { ...all, share: false }, false],
+      ['a visibility write that changes nothing', { writes: { isPrivate: false } }, { ...none, edit: true }, true],
+      ['putting a page in the trash', { writes: { isTrashed: true } }, { ...none, edit: true, remove: true }, true],
+      ['putting a page in the trash without delete', { writes: { isTrashed: true } }, { ...all, remove: false }, false],
+      ['their own new page, by edit', { operation: 'create', writes: { isTrashed: true } }, { ...none, edit: true }, true],
+      ['their own new page without view or edit', { operation: 'create', writes: { isTrashed: true } }, none, false],
+      ['an agent change', { resourceType: 'agent' }, { ...none, edit: true }, true],
+      ['an agent change without edit', { resourceType: 'agent' }, { ...all, edit: false }, false],
+      ['the reach of an agent', { resourceType: 'agent', writes: { userScopedAccess: true } }, { ...none, edit: true, owner: true }, true],
+      ['the reach of an agent without owning the drive', { resourceType: 'agent', writes: { userScopedAccess: true } }, { ...all, owner: false }, false],
       ['a sharing change', { resourceType: 'permission' }, { ...none, share: true }, true],
-      ['a sharing change with edit only', { resourceType: 'permission' }, { ...none, edit: true }, false],
+      ['a sharing change without share', { resourceType: 'permission' }, { ...all, share: false }, false],
       ['a member change', { resourceType: 'member', pageId: null }, { ...none, admin: true }, true],
-      ['a member change without an admin role', { resourceType: 'member', pageId: null }, { ...none, edit: true }, false],
-      ['a role change without an admin role', { resourceType: 'role', pageId: null }, none, false],
-      ['a drive change without an admin role', { resourceType: 'drive', pageId: null }, none, false],
-      ['a message on a page without edit', { resourceType: 'message' }, none, false],
-      ['a global assistant message', { resourceType: 'message', pageId: null, driveId: null }, none, true],
+      ['a member change without an admin role', { resourceType: 'member', pageId: null }, { ...all, admin: false }, false],
+      ['a role change without an admin role', { resourceType: 'role', pageId: null }, { ...all, admin: false }, false],
+      ['a drive change', { ...drive, writes: { name: 'Before' } }, { ...none, admin: true }, true],
+      ['a drive change without an admin role', drive, { ...all, admin: false }, false],
+      ['the owner of a drive', { ...drive, writes: { ownerId: 'user_789' } }, { ...none, admin: true, lead: true }, true],
+      ['the owner of a drive without lead authority', { ...drive, writes: { ownerId: 'user_789' } }, { ...all, lead: false }, false],
+      ['an AI chat message', message, { ...none, edit: true, chat: true }, true],
+      ['an AI chat message without its conversation', message, { ...all, chat: false }, false],
+      ['an AI chat message without edit on its page', message, { ...all, edit: false }, false],
+      ['their own channel message', channel, { ...none, edit: true }, true],
+      ['their own channel message without edit on the channel', channel, { ...all, edit: false }, false],
+      ['a type with no rule', { resourceType: 'user' }, all, false],
     ] satisfies [string, Partial<ActivityForPermissionCheck>, typeof none, boolean][])(
       'given their own change, %s, should answer from the access held now',
       async (_what, activity, access, expected) => {
         (canUserEditPage as Mock).mockResolvedValue(access.edit);
         (canUserSharePage as Mock).mockResolvedValue(access.share);
+        (canUserDeletePage as Mock).mockResolvedValue(access.remove);
+        (canUserViewPage as Mock).mockResolvedValue(access.view);
         (isDriveOwnerOrAdmin as Mock).mockResolvedValue(access.admin);
+        (checkDriveAccess as Mock).mockResolvedValue({ isOwner: access.owner });
+        (loadDriveLeadAuthority as Mock).mockResolvedValue({ allowed: access.lead });
+        (canAccessConversation as Mock).mockResolvedValue(access.chat);
         for (const context of ['user_dashboard', 'ai_tool'] as const) {
           const result = await canUserRollback(credentialActor(mockUserId, null), createActivity({ isAiGenerated: true, ...activity }), context);
           expect(result.canRollback).toBe(expected);

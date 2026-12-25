@@ -15,9 +15,11 @@ import {
   getActivityById,
   type RollbackContext,
 } from './rollback-service';
-import { canUserRollback, isSignInOperation } from '@pagespace/lib/permissions/rollback-permissions';
+import { isSignInOperation } from '@pagespace/lib/permissions/rollback-permissions';
 import type { ActivityActionPreview } from '@/types/activity-actions';
+import { mapActivityRow } from './rollback/activity-mapping';
 import { ACTIVITY_NOT_FOUND } from './rollback/activity-not-found';
+import { checkRollbackAccess } from './rollback/rollback-access';
 import { lockOrgsOfDrivesForShare } from '@pagespace/lib/organizations/policy-reader';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -105,7 +107,7 @@ export async function previewRollbackToPoint(
     }
 
     // Access is decided before anything else is read. Without it the answer is the one an unknown id gets.
-    if (!(await canUserRollback(actor, startActivity, context)).canRollback) {
+    if (!(await checkRollbackAccess(actor, startActivity, context)).canRollback) {
       loggers.api.warn('[RollbackToPoint] Activity not available', { activityId, context });
       return null;
     }
@@ -190,7 +192,7 @@ export async function previewRollbackToPoint(
         preview = await previewRollback(activity.id, actor, rollbackContext, { undoGroupActivityIds });
         permitted = preview.reason !== ACTIVITY_NOT_FOUND;
         if (!permitted) {
-          const { reason } = await canUserRollback(actor, activity, rollbackContext);
+          const { reason } = await checkRollbackAccess(actor, mapActivityRow(activity), rollbackContext);
           preview = fallbackPreview(reason ?? 'Preview failed');
         }
       } catch {

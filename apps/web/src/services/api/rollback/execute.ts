@@ -21,6 +21,7 @@ import { AGENT_CONFIG_ROLLBACK_FIELDS } from './operations';
 import { isRollingBackRollback } from './target-values';
 import { ACTIVITY_NOT_FOUND } from './activity-not-found';
 import { getPermittedActivity } from './permitted-activity';
+import { checkRollbackAccess } from './rollback-access';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import { previewFromActivity, previewActivityAction } from './preview';
 import {
@@ -91,6 +92,18 @@ async function accessDriveId(deps: RollbackDeps, activity: { driveId: string | n
   return row?.driveId ?? null;
 }
 
+const notAvailable = (): RollbackResult => ({
+  success: false,
+  action: 'rollback',
+  status: 'failed',
+  message: ACTIVITY_NOT_FOUND,
+  warnings: [],
+  changesApplied: [],
+});
+
+/** The person's access ended between the first check and the write. */
+class AccessEndedError extends Error {}
+
 export async function executeRollback(
   deps: RollbackDeps,
   activityId: string,
@@ -109,14 +122,7 @@ export async function executeRollback(
   const activity = await getPermittedActivity(deps, activityId, actor, context);
   if (!activity) {
     deps.logger.debug('[Rollback:Execute] Aborting - activity not available', { activityId });
-    return {
-      success: false,
-      action,
-      status: 'failed',
-      message: ACTIVITY_NOT_FOUND,
-      warnings: [],
-      changesApplied: [],
-    };
+    return notAvailable();
   }
 
   const resolvedContentSnapshot = await resolveActivityContentSnapshot(deps, activity);
@@ -143,6 +149,13 @@ export async function executeRollback(
   /** Run a write in the caller's transaction, or in one of its own when there is none. */
   const inTransaction = <T>(run: (d: RollbackDeps) => Promise<T>): Promise<T> =>
     tx ? run(txDeps) : deps.db.transaction((t) => run(withTx(deps, t as unknown as typeof db)));
+  /** The access check once more, inside the transaction that writes and right before it does. */
+  const checked = <T>(run: (d: RollbackDeps) => Promise<T>) => async (d: RollbackDeps): Promise<T> => {
+    await d.lockActorAccess(d.db, userId, activity);
+    const { canRollback } = await checkRollbackAccess(actor, activity, context, { audit: true }, d.canUserRollback);
+    if (!canRollback) throw new AccessEndedError();
+    return run(d);
+  };
   /**
    * [D-OW-33] Run an access write (member, permission, role, drive) under the lapse guard: in a savepoint of the
    * caller's transaction (or a transaction of its own), undone with OrgLapsedError when it gave anyone more on the
@@ -151,8 +164,8 @@ export async function executeRollback(
    */
   const guardedAccessWrite = <T>(driveId: string | null, scope: DriveAccessScope, run: (d: RollbackDeps) => Promise<T>): Promise<T> =>
     driveId === null
-      ? inTransaction(run)
-      : deps.guardDriveAccess(tx ?? deps.db, driveId, scope, (t) => run(withTx(deps, t)));
+      ? inTransaction(checked(run))
+      : deps.guardDriveAccess(tx ?? deps.db, driveId, scope, (t) => checked(run)(withTx(deps, t)));
   const changeGroupId = deps.genChangeGroupId();
   const changeGroupType = deps.inferChangeGroupType({ isAiGenerated: false });
 
@@ -225,9 +238,9 @@ export async function executeRollback(
         break;
 
       case 'agent': {
-        const result = rollingBackRollback
-          ? await redoAgentConfigChange(txDeps, activity, preview.targetValues, pageUpdateContext, AGENT_CONFIG_ROLLBACK_FIELDS)
-          : await rollbackAgentConfigChange(txDeps, activity, pageUpdateContext, AGENT_CONFIG_ROLLBACK_FIELDS);
+        const result = await inTransaction(checked((d) => rollingBackRollback
+          ? redoAgentConfigChange(d, activity, preview.targetValues, pageUpdateContext, AGENT_CONFIG_ROLLBACK_FIELDS)
+          : rollbackAgentConfigChange(d, activity, pageUpdateContext, AGENT_CONFIG_ROLLBACK_FIELDS)));
         restoredValues = result.restoredValues;
         pageMutationMeta = result.pageMutationMeta;
         break;
@@ -253,9 +266,9 @@ export async function executeRollback(
       }
 
       case 'message':
-        restoredValues = rollingBackRollback
-          ? await redoMessageChange(txDeps, activity, preview.targetValues, effectiveSourceOperation)
-          : await rollbackMessageChange(txDeps, activity);
+        restoredValues = await inTransaction(checked((d) => rollingBackRollback
+          ? redoMessageChange(d, activity, preview.targetValues, effectiveSourceOperation)
+          : rollbackMessageChange(d, activity)));
         break;
 
       case 'conversation':
@@ -359,6 +372,7 @@ export async function executeRollback(
       deferredWorkflowTrigger,
     };
   } catch (error) {
+    if (error instanceof AccessEndedError) return notAvailable();
     deps.logger.error('[RollbackService] Error executing rollback', {
       activityId,
       userId,

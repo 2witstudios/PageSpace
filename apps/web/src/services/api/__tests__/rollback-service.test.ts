@@ -101,6 +101,9 @@ vi.mock('@pagespace/lib/permissions/rollback-permissions', () => ({
     isRollbackableOperation: vi.fn(),
 }));
 
+// Taking the person's access rows FOR UPDATE is proven against real Postgres in rollback-access.integration.test.ts.
+vi.mock('@pagespace/lib/permissions/lock-actor-access', () => ({ lockActorAccess: vi.fn(async () => undefined) }));
+
 // Mock activity logger
 vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
     logRollbackActivity: vi.fn(),

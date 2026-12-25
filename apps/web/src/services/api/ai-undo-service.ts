@@ -21,7 +21,8 @@ import {
   previewRollback,
   type RollbackContext,
 } from './rollback-service';
-import { canUserRollback } from '@pagespace/lib/permissions/rollback-permissions';
+import { mapActivityRow } from './rollback/activity-mapping';
+import { checkRollbackAccess } from './rollback/rollback-access';
 import type { ActivityActionPreview } from '@/types/activity-actions';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import type { BumpedConversationRow } from '@/lib/repositories/conversation-rev';
@@ -333,7 +334,7 @@ export async function previewAiUndo(
       });
 
       // A change the person may not undo keeps its place, so the undo still stops there, but is not described.
-      const permission = await canUserRollback(actor, activity, context);
+      const permission = await checkRollbackAccess(actor, mapActivityRow(activity), context);
       const resourceTitle = permission.canRollback ? activity.resourceTitle : null;
 
       let preview: ActivityActionPreview;

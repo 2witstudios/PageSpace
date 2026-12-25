@@ -6,10 +6,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { and, desc, eq, inArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
+import { channelMessages } from '@pagespace/db/schema/chat';
+import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
+import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -30,6 +32,8 @@ vi.mock('@pagespace/lib/services/page-content-store', async (importOriginal) => 
 import { POST as rollback } from '../rollback/route';
 import { GET as pointPreview, POST as rollbackToPoint } from '../rollback-to-point/route';
 import { GET as activityDetail } from '../route';
+import { executeAiUndo } from '@/services/api/ai-undo-service';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 type Context = 'page' | 'drive' | 'ai_tool' | 'user_dashboard';
 interface Person { id: string; cookie: string; csrf: string }
@@ -306,9 +310,9 @@ describe('/api/activities/[activityId]/rollback-to-point — access', () => {
     expect(body.activitiesAffected.map((row: { id: string }) => row.id)).toEqual([second, first]);
     expect(body.activitiesAffected[0]).toMatchObject({
       resourceTitle: null, actorEmail: null, actorDisplayName: null,
-      preview: { ...NOT_FOUND_PREVIEW, reason: 'You no longer have the access this change needs' },
+      preview: { ...NOT_FOUND_PREVIEW, reason: 'You do not have the access this change needs' },
     });
-    expect(body.warnings).toEqual(['Cannot undo update on page: You no longer have the access this change needs']);
+    expect(body.warnings).toEqual(['Cannot undo update on page: You do not have the access this change needs']);
     expect((await runToPoint(editor, first, 'user_dashboard', true)).status).toBe(400);
     expect(await titleNow()).toBe('marker-title');
   });
@@ -336,5 +340,252 @@ describe('GET /api/activities/[activityId] — rollback preview', () => {
     const response = await read(await activityDetail(new Request('http://localhost/api/activities/x?context=page', { headers: { cookie: viewer.cookie } }), params(id)));
     expect(response.status).toBe(200);
     expect(response.body.preview).toEqual({ ...NOT_FOUND_PREVIEW, reason: 'You cannot undo this change' });
+  });
+});
+
+type Row = Partial<typeof activityLogs.$inferInsert>;
+
+/** A change and, as a second row, the undo of the opposite change: both write `previousValues` back. */
+const undoAndRedo = (operation: string, redone: string, row: Row): [string, Row][] => [
+  ['undo', { ...row, operation }],
+  ['redo', { ...row, operation: 'rollback', rollbackSourceOperation: redone }],
+];
+
+/** Preview and run, forced or not, answer as for an unknown activity. */
+async function expectRefused(who: Person, id: string, context: Context) {
+  for (const force of [false, true]) {
+    expect(await dryRun(who, id, context, force)).toEqual(await dryRun(who, createId(), context, force));
+    expect(await run(who, id, context, force)).toEqual(await run(who, createId(), context, force));
+  }
+}
+async function expectApplied(who: Person, id: string, context: Context, force = false) {
+  const { status, body } = await run(who, id, context, force);
+  expect(body).toMatchObject({ success: true });
+  expect(status).toBe(200);
+}
+const pageNow = async (id: string) => (await db.select().from(pages).where(eq(pages.id, id)))[0];
+const driveNow = async () => (await db.select().from(drives).where(eq(drives.id, driveId)))[0];
+
+describe('a rollback needs the access its change needs', () => {
+  describe.each(undoAndRedo('update', 'update', { updatedFields: ['isPrivate'], previousValues: { isPrivate: false }, newValues: { isPrivate: true } }))('page visibility, %s', (_kind, row) => {
+    it('should need share on the page', async () => {
+      const id = await change(row);
+      await expectRefused(editor, id, 'page');
+      expect((await pageNow(pageId)).isPrivate).toBe(true);
+      await db.update(pagePermissions).set({ canShare: true }).where(eq(pagePermissions.userId, editor.id));
+      await expectApplied(editor, id, 'page', true);
+      expect((await pageNow(pageId)).isPrivate).toBe(false);
+    });
+  });
+
+  describe.each(undoAndRedo('agent_config_update', 'agent_config_update', {
+    resourceType: 'agent', updatedFields: ['userScopedAccess'], previousValues: { userScopedAccess: true }, newValues: { userScopedAccess: false },
+  }))('agent reach, %s', (_kind, row) => {
+    it('should need the owner of the drive', async () => {
+      const agent = await factories.createPage(driveId, { type: 'AI_CHAT' });
+      await factories.createPagePermission(agent.id, editor.id, { canEdit: true, canShare: true, canDelete: true });
+      const id = await change({ ...row, pageId: agent.id, resourceId: agent.id });
+      await expectRefused(editor, id, 'page');
+      await expectRefused(admin, id, 'drive');
+      expect((await pageNow(agent.id)).userScopedAccess).toBe(false);
+      await expectApplied(owner, id, 'page');
+      expect((await pageNow(agent.id)).userScopedAccess).toBe(true);
+    });
+
+    it('should leave other settings to an editor', async () => {
+      const agent = await factories.createPage(driveId, { type: 'AI_CHAT', systemPrompt: 'after' });
+      await factories.createPagePermission(agent.id, editor.id, { canEdit: true });
+      const id = await change({
+        ...row, pageId: agent.id, resourceId: agent.id, updatedFields: ['systemPrompt'],
+        previousValues: { systemPrompt: 'before', userScopedAccess: false }, newValues: { systemPrompt: 'after', userScopedAccess: false },
+      });
+      await expectApplied(editor, id, 'page');
+      expect((await pageNow(agent.id)).systemPrompt).toBe('before');
+    });
+  });
+
+  describe.each<[string, Row]>([
+    ['undo of a create', { operation: 'create', previousValues: null, newValues: null, updatedFields: null }],
+    ['redo of a trash', { operation: 'rollback', rollbackSourceOperation: 'trash', updatedFields: ['isTrashed'], previousValues: { isTrashed: true }, newValues: { isTrashed: false } }],
+  ])('page trash, %s', (_kind, row) => {
+    it('should need delete on a page someone else created', async () => {
+      // Every member may post in an open channel, which takes edit on it
+      const channel = await factories.createPage(driveId, { type: 'CHANNEL' });
+      const id = await change({ ...row, pageId: channel.id, resourceId: channel.id });
+      await expectRefused(member, id, 'page');
+      expect((await pageNow(channel.id)).isTrashed).toBe(false);
+      await expectApplied(admin, id, 'page');
+      expect((await pageNow(channel.id)).isTrashed).toBe(true);
+    });
+  });
+
+  describe.each(undoAndRedo('trash', 'create', { resourceType: 'drive', pageId: null, updatedFields: ['isTrashed'], previousValues: { isTrashed: false }, newValues: { isTrashed: true } }))('drive restore, %s', (_kind, row) => {
+    it('should need the authority a restore needs', async () => {
+      await db.update(drives).set({ isTrashed: true, trashedAt: new Date() }).where(eq(drives.id, driveId));
+      const id = await change({ ...row, resourceId: driveId });
+      const own = await change({ ...row, resourceId: driveId, userId: admin.id });
+      await expectRefused(admin, id, 'drive');
+      await expectRefused(admin, own, 'user_dashboard');
+      expect((await driveNow()).isTrashed).toBe(true);
+      await expectApplied(owner, id, 'drive');
+      expect((await driveNow()).isTrashed).toBe(false);
+    });
+  });
+
+  describe.each(undoAndRedo('ownership_transfer', 'ownership_transfer', { resourceType: 'drive', pageId: null, updatedFields: ['ownerId'] }))('drive ownership, %s', (_kind, row) => {
+    it('should need the present owner, in every context', async () => {
+      // The admin owned the drive before and handed it over
+      const id = await change({ ...row, resourceId: driveId, userId: admin.id, isAiGenerated: true, previousValues: { ownerId: admin.id }, newValues: { ownerId: owner.id } });
+      for (const context of ['drive', 'user_dashboard', 'ai_tool'] as const) await expectRefused(admin, id, context);
+      expect((await driveNow()).ownerId).toBe(owner.id);
+      await expectApplied(owner, id, 'drive');
+      expect((await driveNow()).ownerId).toBe(admin.id);
+    });
+  });
+});
+
+describe('a rollback of a message', () => {
+  async function chatMessage(options: { isShared?: boolean; global?: boolean } = {}) {
+    const conversationId = createId();
+    const messageId = createId();
+    await db.insert(conversations).values({
+      id: conversationId, userId: owner.id, type: options.global ? 'global' : 'page', contextId: options.global ? null : pageId, isShared: options.isShared ?? false,
+    });
+    await db.insert(messages).values({ id: messageId, conversationId, userId: owner.id, role: 'user', content: 'marker-now' });
+    return messageId;
+  }
+  const contentNow = async (id: string) => (await db.select({ content: messages.content }).from(messages).where(eq(messages.id, id)))[0].content;
+  const edits = (messageId: string, conversationType: string, overrides: Row = {}) => undoAndRedo('message_update', 'message_update', {
+    resourceType: 'message', resourceId: messageId, resourceTitle: null, updatedFields: null,
+    previousValues: { content: 'marker-before' }, newValues: { content: 'marker-now' }, metadata: { conversationType }, ...overrides,
+  });
+
+  it('should need access to the conversation of an AI chat message', async () => {
+    const messageId = await chatMessage();
+    for (const [, row] of edits(messageId, 'ai_chat')) {
+      const id = await change(row);
+      await expectRefused(editor, id, 'page');
+      await expectRefused(admin, id, 'drive');
+      expect(await contentNow(messageId)).toBe('marker-now');
+      await expectApplied(owner, id, 'page');
+      expect(await contentNow(messageId)).toBe('marker-before');
+      await db.update(messages).set({ content: 'marker-now' }).where(eq(messages.id, messageId));
+    }
+  });
+
+  it('should be open to an editor of the page once the conversation is shared, and not to a viewer', async () => {
+    const messageId = await chatMessage({ isShared: true });
+    const id = await change(edits(messageId, 'ai_chat')[0][1]);
+    await expectRefused(viewer, id, 'page');
+    await expectApplied(editor, id, 'page');
+    expect(await contentNow(messageId)).toBe('marker-before');
+  });
+
+  it('should be refused once the message is gone', async () => {
+    await expectRefused(owner, await change(edits(createId(), 'ai_chat')[0][1]), 'page');
+  });
+
+  it('should let the owner of a global assistant chat undo an edit', async () => {
+    const messageId = await chatMessage({ global: true });
+    await expectApplied(owner, await change(edits(messageId, 'global', { pageId: null, driveId: null })[0][1]), 'user_dashboard');
+    expect(await contentNow(messageId)).toBe('marker-before');
+  });
+
+  it('should need the author of a channel message', async () => {
+    const channel = await factories.createPage(driveId, { type: 'CHANNEL' });
+    const resourceId = createId();
+    await db.insert(channelMessages).values({ id: resourceId, content: 'marker-text', pageId: channel.id, userId: editor.id, isActive: false });
+    const activeNow = async () => (await db.select({ isActive: channelMessages.isActive }).from(channelMessages).where(eq(channelMessages.id, resourceId)))[0].isActive;
+    for (const [, row] of undoAndRedo('message_delete', 'create', {
+      resourceType: 'message', resourceId, resourceTitle: null, pageId: channel.id, updatedFields: null, previousValues: null, newValues: null, metadata: { conversationType: 'channel' },
+    })) {
+      const id = await change({ ...row, previousValues: row.operation === 'rollback' ? { isActive: true } : null });
+      await expectRefused(member, id, 'page');
+      await expectRefused(admin, id, 'drive');
+      expect(await activeNow()).toBe(false);
+      await expectApplied(editor, id, 'page');
+      expect(await activeNow()).toBe(true);
+      await db.update(channelMessages).set({ isActive: false }).where(eq(channelMessages.id, resourceId));
+    }
+  });
+});
+
+describe('undoing your own new page', () => {
+  /** A page at the top of the drive, made by a plain member, who can view but not edit it. */
+  async function ownPage(overrides: Row = {}) {
+    const page = await factories.createPage(driveId, { title: 'Mine' });
+    const id = await change({
+      operation: 'create', userId: member.id, pageId: page.id, resourceId: page.id, isAiGenerated: true, previousValues: null, newValues: null, updatedFields: null, ...overrides,
+    });
+    return { page, id };
+  }
+
+  it.each(['ai_tool', 'user_dashboard'] as const)('should work for a plain member in the %s context, and so should redoing it', async (context) => {
+    const { page, id } = await ownPage();
+    await expectApplied(member, id, context);
+    expect((await pageNow(page.id)).isTrashed).toBe(true);
+    const [undo] = await db.select({ id: activityLogs.id }).from(activityLogs)
+      .where(and(eq(activityLogs.pageId, page.id), eq(activityLogs.operation, 'rollback'))).orderBy(desc(activityLogs.timestamp)).limit(1);
+    await expectApplied(member, undo.id, 'user_dashboard');
+    expect((await pageNow(page.id)).isTrashed).toBe(false);
+  });
+
+  it('should work as part of a full AI undo', async () => {
+    const conversationId = createId();
+    const messageId = createId();
+    await db.insert(conversations).values({ id: conversationId, userId: member.id, type: 'global' });
+    await db.insert(messages).values({ id: messageId, conversationId, userId: member.id, role: 'user', content: 'Make a page', createdAt: new Date(Date.now() - 5000) });
+    const { page } = await ownPage({ aiConversationId: conversationId });
+    const result = await executeAiUndo(messageId, credentialActor(member.id, null), 'messages_and_changes');
+    expect(result).toMatchObject({ success: true, activitiesRolledBack: 1 });
+    expect((await pageNow(page.id)).isTrashed).toBe(true);
+  });
+
+  it('should be refused after leaving the drive, or once the page is private', async () => {
+    const { page, id } = await ownPage();
+    await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, page.id));
+    for (const context of ['ai_tool', 'user_dashboard'] as const) await expectRefused(member, id, context);
+    await db.update(pages).set({ isPrivate: false }).where(eq(pages.id, page.id));
+    await db.delete(driveMembers).where(eq(driveMembers.userId, member.id));
+    for (const context of ['ai_tool', 'user_dashboard'] as const) await expectRefused(member, id, context);
+    expect((await pageNow(page.id)).isTrashed).toBe(false);
+  });
+
+  it('should not extend to a page someone else created', async () => {
+    const { id } = await ownPage({ userId: owner.id });
+    const undoOfIt = await change({ operation: 'rollback', rollbackSourceOperation: 'create', userId: member.id, pageId, resourceId: pageId, previousValues: { isTrashed: true } });
+    await expectRefused(member, id, 'user_dashboard');
+    await expectRefused(member, undoOfIt, 'user_dashboard');
+  });
+});
+
+describe('access that has ended', () => {
+  it('should stop a former admin undoing their own role and member changes', async () => {
+    const [role] = await db.insert(driveRoles).values({ driveId, name: 'After', permissions: {}, updatedAt: new Date() }).returning();
+    const roleChange = await change({ userId: admin.id, resourceType: 'role', resourceId: role.id, pageId: null, updatedFields: ['name'], previousValues: { name: 'Before' }, newValues: { name: 'After' } });
+    const memberChange = await change({
+      userId: admin.id, operation: 'member_role_change', resourceType: 'member', resourceId: member.id, pageId: null, updatedFields: ['role'],
+      previousValues: { role: 'ADMIN' }, newValues: { role: 'MEMBER' }, metadata: { targetUserId: member.id },
+    });
+    await db.update(driveMembers).set({ role: 'MEMBER' }).where(eq(driveMembers.userId, admin.id));
+    for (const id of [roleChange, memberChange]) await expectRefused(admin, id, 'user_dashboard');
+    await db.update(driveMembers).set({ role: 'ADMIN' }).where(eq(driveMembers.userId, admin.id));
+    for (const id of [roleChange, memberChange]) await expectApplied(admin, id, 'user_dashboard');
+  });
+
+  it('should be noticed when it ends while the rollback is running', async () => {
+    const id = await change({ userId: editor.id });
+    let running: ReturnType<typeof run> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.delete(pagePermissions).where(eq(pagePermissions.userId, editor.id));
+      running = run(editor, id, 'page');
+      // The rollback passed its first check and now waits for this transaction
+      await vi.waitFor(async () => {
+        const { rows } = await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike '%page_permissions%'`);
+        expect(rows).toHaveLength(1);
+      }, { timeout: 5000 });
+    });
+    expect(await running).toEqual(await run(editor, createId(), 'page'));
+    expect(await titleNow()).toBe('marker-title');
   });
 });

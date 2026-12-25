@@ -25,6 +25,7 @@ import type { SyncMentionsResult } from '@/services/api/page-mention-service';
 import { syncMentions } from '@/services/api/page-mention-service';
 import { createMentionNotification } from '@pagespace/lib/notifications/notifications';
 import { admitReentry, type ReentryDecision } from '@pagespace/lib/permissions/guest-holds';
+import { lockActorAccess } from '@pagespace/lib/permissions/lock-actor-access';
 import { guardDriveAccess, type DriveAccessScope } from '@pagespace/lib/permissions/org-lapse-guard';
 
 export interface RollbackDeps {
@@ -45,6 +46,7 @@ export interface RollbackDeps {
   getActorInfo: typeof getActorInfo;
   logRollbackActivity: typeof logRollbackActivity;
   canUserRollback: typeof canUserRollback;
+  lockActorAccess: typeof lockActorAccess;
   isRollbackableOperation: typeof isRollbackableOperation;
   createMentionNotification: typeof createMentionNotification;
   /**
@@ -81,6 +83,7 @@ export function defaultRollbackDeps(): RollbackDeps {
     getActorInfo,
     logRollbackActivity,
     canUserRollback,
+    lockActorAccess,
     isRollbackableOperation,
     createMentionNotification,
     admitReentry: (handle, input) => admitReentry(handle, input),
