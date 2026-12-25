@@ -202,8 +202,9 @@ describe('what a request shows of a stored notification', () => {
 
   it('should answer with an error, not with fewer notifications, when the permission check fails', async () => {
     const token = await sessionService.createSession({ userId: member.id, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
-    const status = async (route: (request: Request) => Promise<Response>, path: string) =>
-      (await route(new Request(`http://localhost${path}`, { headers: { cookie: `${COOKIE_CONFIG.session.name}=${token}` } }))).status;
+    const ask = (route: (request: Request) => Promise<Response>, path: string) =>
+      route(new Request(`http://localhost${path}`, { headers: { cookie: `${COOKIE_CONFIG.session.name}=${token}` } }));
+    const status = async (...of: Parameters<typeof ask>) => (await ask(...of)).status;
     const statuses = async () => [
       await status(GET, '/api/notifications'), await status(GET, '/api/notifications?countOnly=true'), await status(getBadges, '/api/sidebar/badges'),
     ];
@@ -223,7 +224,9 @@ describe('what a request shows of a stored notification', () => {
       return query.apply(this, args);
     });
     try {
-      expect(await statuses()).toEqual([500, 500, 500]);
+      // The sidebar totals leave out the two counts that need the check, and still give the others
+      expect(await statuses()).toEqual([500, 500, 200]);
+      expect(Object.keys(await (await ask(getBadges, '/api/sidebar/badges')).json()).sort()).toEqual(['calendar', 'channels', 'dms']);
       expect(failed).toBeGreaterThan(0);
     } finally {
       spy.mockRestore();

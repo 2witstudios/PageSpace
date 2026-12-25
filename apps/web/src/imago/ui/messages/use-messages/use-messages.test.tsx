@@ -320,6 +320,27 @@ describe('useUnreadBadges()', () => {
     return null;
   };
 
+  test('a count left out of an answer', async () => {
+    const { files: _files, tasks: _tasks, ...partial } = badges({ channels: 5 });
+    let current: SidebarBadges = badges({ channels: 2, files: 3, tasks: 4 });
+    const seen: Seen = {};
+    const { rt } = mount({ [BADGES]: () => Response.json(current) }, <BadgesProbe seen={seen} />);
+    await loaded(seen, 'badges');
+
+    current = partial;
+    rt.emit('inbox:channel_updated', channelUpdated('c1'));
+    await settle(() => {
+      if (seen.badges?.channels !== 5) throw new Error('not refreshed');
+    });
+
+    assert({
+      given: 'an answer without the files and tasks counts',
+      should: 'keep the last ones and take the others',
+      actual: [seen.badges?.channels, seen.badges?.files, seen.badges?.tasks],
+      expected: [5, 3, 4],
+    });
+  });
+
   test('loading and live', async () => {
     let current = badges({ dms: 1, channels: 2 });
     const seen: Seen = {};

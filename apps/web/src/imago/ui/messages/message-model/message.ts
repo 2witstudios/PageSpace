@@ -48,12 +48,12 @@ export type ConversationsResponse = {
   };
 };
 
-/** GET /api/sidebar/badges: the viewer's unread totals across every drive. */
+/** GET /api/sidebar/badges: the viewer's unread totals across every drive. `files` and `tasks` are absent when they could not be counted. */
 export type SidebarBadges = {
   readonly dms: number;
   readonly channels: number;
-  readonly files: number;
-  readonly tasks: number;
+  readonly files?: number;
+  readonly tasks?: number;
   readonly calendar: number;
 };
 
