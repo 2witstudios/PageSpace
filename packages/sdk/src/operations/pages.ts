@@ -82,7 +82,7 @@ export const getPageDetails = defineOperation({
   inputSchema: z.strictObject({ pageId: z.string() }),
   outputSchema: pageWithDetailsSchema,
   requiredScope: 'drive',
-  description: 'Get full page details (metadata and children) by id. `messages` is always empty: read chats with `conversations.list` and `conversations.read`.',
+  description: 'Get full page details (metadata and children) by id. Children come without their content: read each with its own id. `messages` is always empty: read chats with `conversations.list` and `conversations.read`.',
 });
 
 /**

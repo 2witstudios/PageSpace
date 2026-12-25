@@ -1,11 +1,12 @@
 import { normalizeEmptyDocumentContent as sanitizeEmptyContent } from '@pagespace/lib/documents/page-save';
 import { db } from '@pagespace/db/db'
 import { DEFAULT_PROVIDER, DEFAULT_MODEL } from '@/lib/ai/core/ai-providers-config';
-import { eq, and, desc, isNull } from '@pagespace/db/operators'
+import { eq, and, asc, desc, isNull } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { pages, drives } from '@pagespace/db/schema/core';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { canUserViewPage, canUserEditPage, canUserDeletePage } from '@pagespace/lib/permissions/permissions'
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger'
 import { detectPageContentFormat } from '@pagespace/lib/content/page-content-format'
 import { hashWithPrefix } from '@pagespace/lib/utils/hash-utils'
@@ -116,11 +117,18 @@ export interface PageData {
   isPaginated: boolean | null;
 }
 
+/** A child page in its parent's details. The published SDK schema requires the three nulls; open the child for them. */
+export type ChildPageData = PageData & { content: null; systemPrompt: null; enabledTools: null };
+
+/** What a caller may do on each of these pages. Routes pass getPrincipalBatchPagePermissions with their own caller. */
+export type PagePermissionsLookup = (pageIds: string[]) => Promise<ReadonlyMap<string, { canView: boolean }>>;
+
 /**
  * Page data with its children
  */
 export interface PageWithDetails extends PageData {
-  children: PageData[];
+  /** The child pages the page tree lists, in its order. */
+  children: ChildPageData[];
   /**
    * Always empty. The published SDK schema requires the field; a chat's
    * messages load through the conversation routes, a page of them at a time.
@@ -256,6 +264,8 @@ export interface UpdatePageOptions {
   /** Edit-authorization predicate; defaults to the user-level check. Routes
    * serving scoped MCP tokens inject canPrincipalEditPage. */
   authorizeEdit?: (pageId: string) => Promise<boolean>;
+  /** Decides which children the answer lists. Without it, none. */
+  childPermissions?: PagePermissionsLookup;
 }
 
 type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -307,6 +317,23 @@ async function recursivelyTrash(
   return triggers;
 }
 
+/** A page's children as the page tree lists them, without their content. No lookup, no children. */
+async function listChildren(pageId: string, childPermissions: PagePermissionsLookup | undefined): Promise<ChildPageData[]> {
+  if (!childPermissions) return [];
+  // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
+  const listed = await db.query.pages.findMany({
+    columns: { content: false, systemPrompt: false, enabledTools: false },
+    where: and(eq(pages.parentId, pageId), eq(pages.isTrashed, false)),
+    orderBy: [asc(pages.position)],
+  });
+  if (listed.length === 0) return [];
+  const permissions = await childPermissions(listed.map((child) => child.id));
+  const omitted = { content: null, systemPrompt: null, enabledTools: null };
+  return listed
+    .filter((child) => permissions.get(child.id)?.canView === true)
+    .map((child) => ({ ...toPageData({ ...child, ...omitted }), ...omitted }));
+}
+
 /**
  * Page service - encapsulates all DB operations for page CRUD
  * This is the boundary seam that route tests should mock
@@ -353,7 +380,7 @@ export const pageService = {
   async getPage(
     pageId: string,
     actor: AccessActor,
-    options?: { authorizeView?: (pageId: string) => Promise<boolean> },
+    options?: { authorizeView?: (pageId: string) => Promise<boolean>; childPermissions?: PagePermissionsLookup },
   ): Promise<GetPageResult> {
     // Check authorization — routes serving scoped MCP tokens inject
     // canPrincipalViewPage so the token's own role decides (see CreatePageOptions.authorizeEdit).
@@ -372,10 +399,7 @@ export const pageService = {
       return { success: false, error: 'Page not found', status: 404 };
     }
 
-    // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-    const children = await db.query.pages.findMany({
-      where: eq(pages.parentId, pageId)
-    });
+    const children = await listChildren(pageId, options?.childPermissions);
 
     const pageData = toPageData(page);
 
@@ -396,7 +420,7 @@ export const pageService = {
       page: {
         ...pageData,
         content,
-        children: children.map(toPageData),
+        children,
         messages: [],
       },
       driveId: page.driveId,
@@ -547,9 +571,10 @@ export const pageService = {
       committedPage ?? db.query.pages.findFirst({
         where: eq(pages.id, pageId),
       }),
-      // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-      db.query.pages.findMany({
-        where: eq(pages.parentId, pageId)
+      // The save is already stored: failing here would tell the caller it was not, so the list is left empty instead.
+      listChildren(pageId, options?.childPermissions).catch((error: unknown) => {
+        loggers.api.error(`Error listing the children of saved page ${pageId}:`, error as Error);
+        return [];
       }),
     ]);
 
@@ -573,7 +598,7 @@ export const pageService = {
       page: {
         ...pageData,
         content: responseContent,
-        children: children.map(toPageData),
+        children,
         messages: [],
       },
       driveId: updatedPage.driveId,

@@ -37,6 +37,8 @@ const chat = async (userId: string) => {
   );
 };
 
+const childPermissions = async (ids: string[]) => new Map(ids.map((id) => [id, { canView: true }]));
+
 describe('a page response', () => {
   beforeAll(async () => {
     try {
@@ -61,7 +63,7 @@ describe('a page response', () => {
     ['first', () => firstId],
     ['second', () => secondId],
   ])('carries the children and no chat history when the %s user opens it', async (_which, readerId) => {
-    const result = await pageService.getPage(agentId, credentialActor(readerId(), null), { authorizeView: async () => true });
+    const result = await pageService.getPage(agentId, credentialActor(readerId(), null), { authorizeView: async () => true, childPermissions });
     if (!result.success) throw new Error(result.error);
 
     expect(result.page.children).toHaveLength(1);
@@ -70,12 +72,23 @@ describe('a page response', () => {
   });
 
   it('carries the children and no chat history when it is saved', async () => {
-    const result = await pageService.updatePage(agentId, credentialActor(firstId, null), { title: 'Renamed' });
+    const result = await pageService.updatePage(agentId, credentialActor(firstId, null), { title: 'Renamed' }, { childPermissions });
     if (!result.success) throw new Error(result.error);
 
     expect(result.page.title).toBe('Renamed');
     expect(result.page.children).toHaveLength(1);
     expect(result.page.messages).toEqual([]);
     expect(JSON.stringify(result)).not.toContain(TEXT);
+  });
+
+  it('lists no children when it cannot check them, and still answers a save that is stored', async () => {
+    const actor = credentialActor(firstId, null);
+    const opened = await pageService.getPage(agentId, actor, { authorizeView: async () => true });
+    const failing = { childPermissions: async () => { throw new Error('unavailable'); } };
+    const saved = await pageService.updatePage(agentId, actor, { title: 'Stored' }, failing);
+
+    expect(opened).toMatchObject({ success: true, page: { children: [] } });
+    expect(saved).toMatchObject({ success: true, page: { title: 'Stored', children: [] } });
+    await expect(pageService.getPage(agentId, actor, { authorizeView: async () => true, ...failing })).rejects.toThrow('unavailable');
   });
 });
