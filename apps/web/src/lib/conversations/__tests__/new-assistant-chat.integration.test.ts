@@ -2,13 +2,14 @@
 /** Where a new assistant chat goes. Requires DATABASE_URL → a migrated Postgres. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
+import { and, eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { factories } from '@pagespace/db/test/factories';
 import * as provisioning from '@pagespace/lib/agents/provision-imago-agents';
 import * as flags from '@pagespace/lib/feature-flags/feature-flag-repository';
+import * as homes from '@pagespace/lib/onboarding/home-drive';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import * as pointers from '@/lib/agents/builtin-agent-pointers';
 import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
@@ -19,6 +20,7 @@ let userId: string;
 const setting = (enabled: boolean) => db.insert(featureFlagUserOverrides).values({ flagKey: 'assistant_page_chats', userId, enabled })
   .onConflictDoUpdate({ target: [featureFlagUserOverrides.flagKey, featureFlagUserOverrides.userId], set: { enabled } });
 const home = () => factories.createDrive(userId, { kind: 'HOME', name: 'Home', slug: 'home' });
+const homesOf = () => db.select({ id: drives.id }).from(drives).where(and(eq(drives.ownerId, userId), eq(drives.kind, 'HOME')));
 const ask = () => pageForNewAssistantChat(userId, 'voice');
 const recorded = async () => (await readBuiltinAgents(userId)).agents.find((agent) => agent.key === 'imago')!.pageId;
 
@@ -65,11 +67,25 @@ describe('pageForNewAssistantChat', () => {
     expect(await pageForNewAssistantChat(userId, at)).toBe(await recorded());
   });
 
-  it('refuses nothing without a Home, where the picker names no other drive', async () => {
-    await setting(true);
-    vi.spyOn(loggers.api, 'warn').mockImplementation(() => undefined);
-    expect(await driveForNewAssistantChat(userId)).toBeNull();
-    expect(await pageForNewAssistantChat(userId, 'first-message')).toBeNull();
+  it('gives someone without a Home one, with its page, once also when two chats start together', async () => {
+    const [first, second] = await Promise.all([pageForNewAssistantChat(userId, 'first-message'), pageForNewAssistantChat(userId, 'wallet-choice')]);
+    expect(first).not.toBeNull();
+    expect([first, second]).toEqual([await recorded(), first]);
+    expect((await homesOf()).length).toBe(1);
+  });
+
+  it('refuses where who pays was shown, and elsewhere makes the chat on no page, when the Home cannot be made', async () => {
+    vi.spyOn(homes, 'provisionHomeDriveIfNeeded').mockRejectedValue(new TypeError('no'));
+    const warn = vi.spyOn(loggers.api, 'warn').mockImplementation(() => undefined);
+    for (const at of ['first-message', 'wallet-choice'] as const) {
+      await expect(pageForNewAssistantChat(userId, at)).rejects.toThrow(NewChatPlaceUnavailableError);
+    }
+    warn.mockClear();
+    expect(await ask()).toBeNull();
+    // It names the place and the cause, but not whose chat it is.
+    expect(warn.mock.calls).toEqual([['New assistant chat has no page', { at: 'voice', reason: 'failed', error: 'TypeError' }]]);
+    await expect(driveForNewAssistantChat(userId)).rejects.toThrow('no');
+    expect(await homesOf()).toEqual([]);
   });
 
   it('makes the page for someone who has none, and replaces one in the trash', async () => {
@@ -84,13 +100,6 @@ describe('pageForNewAssistantChat', () => {
     expect(second).not.toBeNull();
     expect(second).not.toBe(first);
   });
-
-  it('answers null without a Home, and logs the place and the cause but not whose chat it is', async () => {
-    await setting(true);
-    const warn = vi.spyOn(loggers.api, 'warn').mockImplementation(() => undefined);
-    expect(await ask()).toBeNull();
-    expect(warn.mock.calls).toEqual([['New assistant chat has no page', { at: 'voice', reason: 'no_home' }]]);
-  });
 });
 
 describe('driveForNewAssistantChat', () => {
@@ -103,6 +112,11 @@ describe('driveForNewAssistantChat', () => {
     expect(await recorded()).toBeNull();
     await provisioning.provisionImagoAgents(userId);
     expect(await driveForNewAssistantChat(userId)).toBe(id);
+  });
+
+  it('gives someone without a Home one, and names it', async () => {
+    const driveId = await driveForNewAssistantChat(userId);
+    expect((await homesOf()).map((drive) => drive.id)).toEqual([driveId]);
   });
 
   it('names no drive, and throws, when there is a page but its drive is not found', async () => {

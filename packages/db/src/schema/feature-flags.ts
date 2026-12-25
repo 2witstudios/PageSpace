@@ -2,10 +2,11 @@
  * FEATURE FLAGS — features a PageSpace admin turns on for everyone or for named people.
  *
  * `feature_flags` holds the default for a flag. A row in `feature_flag_user_overrides`
- * decides it for one person and wins over the default. A flag with no row is off: a
- * feature behind a flag never ships to anyone until an admin says so. The keys a flag
- * may take are fixed in code (`packages/lib/src/feature-flags/flags.ts`), so an unknown
- * key in either table is ignored, never interpreted.
+ * decides it for one person and wins over the default. A flag with no row is
+ * what the code says for it (`onWhenUnset`): off, unless a feature is meant for everyone
+ * until an admin turns it off. The keys a flag may take are fixed in code
+ * (`packages/lib/src/feature-flags/flags.ts`), so an unknown key in either table is
+ * ignored, never interpreted.
  */
 import { pgTable, text, timestamp, boolean, primaryKey, index } from 'drizzle-orm/pg-core';
 import { users } from './auth';
