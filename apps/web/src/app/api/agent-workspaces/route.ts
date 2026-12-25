@@ -178,7 +178,7 @@ export async function GET(request: Request) {
     const workspaceIds = sessions.map((session) => session.workspaceId);
     const [shellsBySession, conversationsBySession, nodesBySession] = await Promise.all([
       listShellsBulk(workspaceIds),
-      listSessionConversationsBulk(workspaceIds),
+      listSessionConversationsBulk(workspaceIds, actor),
       // THE NODE TREE, one per listed session — the sidebar's own source now
       // that it renders the live tree out of the store instead of a polled
       // grid snapshot. One statement for one workspace and for fifty, and the

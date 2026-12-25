@@ -205,8 +205,8 @@ vi.mock('@pagespace/db/operators', () => ({
   sql: Object.assign(() => ({}), { raw: () => ({}) }),
 }));
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
-  explainSignInRefusal: vi.fn().mockResolvedValue(null), getUserAccessLevel: async () => 'VIEW' }));
-vi.mock('@pagespace/lib/permissions/conversation-access', () => ({ canAccessConversation: async () => true }));
+  explainSignInRefusal: vi.fn().mockResolvedValue(null), getUserAccessLevel: async () => 'VIEW',
+  getBatchPagePermissions: async (_viewer: unknown, ids: string[]) => new Map(ids.map((id) => [id, { canView: true }])) }));
 
 const {
   applyWorkspaceMembershipWrite,
@@ -611,7 +611,7 @@ describe('targets ride BESIDE the tree, resolved once per viewer', () => {
     ];
     const snapshot = await readWorkspaceNodes(WORKSPACE, credentialActor(VIEWER, null));
     expect(snapshot.targets).toEqual([
-      { id: 'conv-1', kind: 'chat', title: '(private thread)', lastMessageAt: null, agentPageId: null },
+      { id: 'conv-1', kind: 'chat', title: '(private thread)', lastMessageAt: null, agentPageId: null, agentUnnamed: true },
     ]);
   });
 

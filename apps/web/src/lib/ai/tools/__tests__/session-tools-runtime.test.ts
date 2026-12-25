@@ -819,7 +819,7 @@ describe('listSharedWorkspaces — member-visible discovery, gated by the one se
     );
     expect(mockListSessions).toHaveBeenCalledTimes(1);
     expect(mockListSessions).toHaveBeenCalledWith({ driveId: 'drive-member' });
-    expect(mockListSessionConversationsBulk).toHaveBeenCalledWith(['ses-shared']);
+    expect(mockListSessionConversationsBulk).toHaveBeenCalledWith(['ses-shared'], expect.objectContaining({ userId: VIEWER }));
   });
 
   test('a NON-member sees nothing: the same pure decision that refuses the spawn refuses the discovery', async () => {
@@ -842,9 +842,9 @@ describe('listSharedWorkspaces — member-visible discovery, gated by the one se
         [
           'ses-shared',
           [
-            { conversationId: 'conv-mine', title: 'my research', agentPageId: null, lastMessageAt: new Date('2026-08-02T00:00:00.000Z'), ownerId: VIEWER, isShared: false },
-            { conversationId: 'conv-shared', title: 'team notes', agentPageId: null, lastMessageAt: null, ownerId: OTHER_OWNER, isShared: true },
-            { conversationId: 'conv-private', title: 'their secret', agentPageId: null, lastMessageAt: new Date('2026-08-01T12:00:00.000Z'), ownerId: OTHER_OWNER, isShared: false },
+            { conversationId: 'conv-mine', title: 'my research', agentPageId: null, lastMessageAt: new Date('2026-08-02T00:00:00.000Z'), ownerId: VIEWER, isShared: false, viewerCanViewPage: false },
+            { conversationId: 'conv-shared', title: 'team notes', agentPageId: null, lastMessageAt: null, ownerId: OTHER_OWNER, isShared: true, viewerCanViewPage: true },
+            { conversationId: 'conv-private', title: 'their secret', agentPageId: null, lastMessageAt: new Date('2026-08-01T12:00:00.000Z'), ownerId: OTHER_OWNER, isShared: false, viewerCanViewPage: false },
           ],
         ],
       ]),
@@ -871,11 +871,11 @@ describe('listSharedWorkspaces — member-visible discovery, gated by the one se
     const { isConversationVisibleToViewer, redactConversationTitleForViewer, PRIVATE_THREAD_REDACTION } =
       await import('@pagespace/lib/agent-workspaces/redact-conversation-listing');
 
-    for (const isShared of [true, false]) {
+    for (const [isShared, viewerCanViewPage] of [[true, true], [true, false], [false, true], [false, false]]) {
       const input = {
         viewerId: VIEWER,
         workspaceOwnerId: OTHER_OWNER,
-        conversation: { ownerId: OTHER_OWNER, isShared, title: 'their secret' },
+        conversation: { ownerId: OTHER_OWNER, isShared, viewerCanViewPage, title: 'their secret' },
       };
       const named = redactConversationTitleForViewer(input) !== PRIVATE_THREAD_REDACTION;
       expect(named).toBe(isConversationVisibleToViewer(input));
@@ -995,7 +995,7 @@ describe('listOwnWorkspaces — owned, and separately still accessible', () => {
     const own = await deps.listOwnWorkspaces({ actor: credentialActor(OWNER, null) });
 
     expect(own.map((w) => w.workspaceId)).toEqual(['ses-kept']);
-    expect(mockListSessionConversationsBulk).toHaveBeenCalledWith(['ses-kept']);
+    expect(mockListSessionConversationsBulk).toHaveBeenCalledWith(['ses-kept'], expect.anything());
   });
 
   test('the bound workspace is still excluded — the detail view owns it', async () => {

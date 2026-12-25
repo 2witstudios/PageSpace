@@ -365,7 +365,7 @@ export const arrangePanesInputSchema = z
 export interface WorkerListingEntry {
   sessionId: string;
   name: string;
-  /** The agent the worker runs under, or null for a global-assistant worker. */
+  /** The agent the worker runs under. Null for a global-assistant worker, and for one whose agent page the caller may not view. */
   agent: { agentId: string; title: string } | null;
   /** True for the calling conversation itself, so the model can tell self from workers. */
   isCaller: boolean;
@@ -488,6 +488,8 @@ export interface WorkerRow {
    * (`isConversationVisibleToViewer`).
    */
   isShared: boolean;
+  /** The caller may view the page this thread is shared through. Without that, sharing opens nothing. */
+  viewerCanViewPage: boolean;
   /**
    * The owner of the workspace this worker lives in, or null when it has none.
    * A caller who owns the WORKSPACE reaches every thread in it — they are the
@@ -619,7 +621,7 @@ export interface SessionToolsDeps {
   /**
    * The workspace's workers + shells + sandbox status, labels resolved.
    *
-   * `callerUserId` is the VIEWER: a caller listing a workspace they do not own
+   * `actor` is the VIEWER: a caller listing a workspace they do not own
    * (spawned into a shared one) gets other members' private-thread titles
    * redacted — the one listing rule (`redact-conversation-listing.ts`), which is
    * also the rule the worker verbs address by, so what this returns named is
@@ -628,7 +630,7 @@ export interface SessionToolsDeps {
   listWorkspaceWorkers: (input: {
     workspaceId: string;
     callerConversationId: string;
-    callerUserId: string;
+    actor: AccessActor;
   }) => Promise<SessionWorkspaceListing>;
   /**
    * The caller's active workspaces they can still ACCESS (minus
@@ -659,8 +661,8 @@ export interface SessionToolsDeps {
     callerConversationId?: string;
     excludeWorkspaceId?: string;
   }) => Promise<SharedWorkspaceSummary[]>;
-  /** One worker conversation's identity slice, or null. */
-  findWorker: (conversationId: string) => Promise<WorkerRow | null>;
+  /** One worker conversation's identity slice as `actor` may use it, or null. */
+  findWorker: (conversationId: string, actor: AccessActor) => Promise<WorkerRow | null>;
   /**
    * OPEN conversations already living in the target workspace — what a spawn
    * actually mints, and what `MAX_SESSION_CONVERSATIONS` bounds. The ONLY
@@ -1303,7 +1305,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
    *    context, not every private conversation inside it, so a foreign worker is
    *    addressable only when `isConversationVisibleToViewer` says its title is
    *    legible to this caller: they own the workspace, they own the thread, or
-   *    its owner DELIBERATELY shared it (`conversations.isShared`). Same
+   *    its owner shared it (`conversations.isShared`) on a page they may view. Same
    *    predicate as the listing, deliberately — an agent can address exactly the
    *    rows it can name, and a member's private thread stays private until they
    *    share it. Skipping this gate would have made a per-thread opt-in that
@@ -1345,7 +1347,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
   > => {
     const actor = readActor(context);
     if (!actor) return { ok: false, error: NEEDS_AUTH };
-    const row = await deps.findWorker(conversationId);
+    const row = await deps.findWorker(conversationId, actor);
     // Not-found and not-reachable are ONE answer, settled before anything about
     // the row's state leaks into the response shape.
     if (!row) return { ok: false, error: notYourSession(conversationId) };
@@ -1383,7 +1385,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // Unknown owner never grants — the empty id matches nobody, so an
         // unresolvable workspace fails CLOSED rather than opening every thread.
         workspaceOwnerId: row.workspaceOwnerId ?? '',
-        conversation: { ownerId: row.ownerId, isShared: row.isShared, title: row.name },
+        conversation: { ownerId: row.ownerId, isShared: row.isShared, viewerCanViewPage: row.viewerCanViewPage, title: row.name },
       });
       if (!visible) {
         return { ok: false, error: notYourSession(conversationId) };
@@ -1722,7 +1724,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
         const [listing] = await withoutClosedWorkers(context, [await deps.listWorkspaceWorkers({
           workspaceId: workspace.workspaceId,
           callerConversationId: conversationId,
-          callerUserId: actor.userId,
+          actor,
         })]);
         // The caller's own workspace reports its NAME as well as its id. Every
         // other workspace in this result already carried one, so an agent could

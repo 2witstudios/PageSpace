@@ -139,8 +139,10 @@ export function isOnGrid(nodes: readonly WorkspaceNode[], nodeId: string): boole
  */
 export interface WorkspaceConversationMember {
   conversationId: string;
-  /** `null` is the Global Assistant — a REAL agent, never "unknown". See below. */
+  /** `null` is the Global Assistant — a REAL agent, never "unknown", unless `agentUnnamed` says so. */
   agentPageId: string | null;
+  /** Someone else's thread whose agent this viewer is not told: a member, but no agent's match. */
+  agentUnnamed?: true;
   lastMessageAt: string | null;
 }
 
@@ -219,6 +221,7 @@ export function conversationDirectoryOf(
     resolved.push({
       conversationId,
       agentPageId: target.agentPageId,
+      ...(target.agentUnnamed && { agentUnnamed: true as const }),
       lastMessageAt: target.lastMessageAt,
     });
   }

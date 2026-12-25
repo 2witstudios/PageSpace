@@ -48,7 +48,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createId } from '@paralleldrive/cuid2';
 import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { ImagoOrb } from '@/imago/ui/metal/imago-orb/imago-orb';
-import { Loader2 } from 'lucide-react';
+import { Bot, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import type { Cache } from 'swr';
@@ -77,6 +77,7 @@ import { useProviderSettings } from '@/lib/ai/shared/hooks/useProviderSettings';
 import { PageAgentHistoryTab, PageAgentSettingsTab, type PageAgentSettingsTabRef } from '@/components/ai/page-agents';
 import { buildAgentSelectionUrl } from '@/lib/agents/agent-selection';
 import EndSessionDialog from '@/components/agents/EndSessionDialog';
+import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { useResolvedAgent } from '@/components/agents/useResolvedAgent';
 import { useSessionRecord } from '@/components/agents/useSessionRecord';
 import SessionPanes from './SessionPanes';
@@ -100,6 +101,7 @@ import {
   forgetWorkspaceInCache,
   restoreWorkspaceInCache,
   type SessionListEntry,
+  UNNAMED_AGENT_LABEL,
 } from '@/components/agents/panes/workspace-conversations';
 import PaneChat from './PaneChat';
 import PagePaneView from './PagePaneView';
@@ -1551,6 +1553,7 @@ export default function AgentPanes({
           // has no entry at all, so this reads as the Assistant — which is what
           // an unnameable thread renders as everywhere else.
           agentPageId={resolved?.agentPageId ?? null}
+          agentUnnamed={resolved?.agentUnnamed === true}
           title={titleOf(targetIndex, node)}
           isActive={isActive}
           canSplit={canSplit}
@@ -1687,6 +1690,7 @@ function ChatPane({
   sourceNodeId,
   conversationId,
   agentPageId,
+  agentUnnamed,
   title,
   isActive,
   canSplit,
@@ -1711,6 +1715,8 @@ function ChatPane({
   sourceNodeId: string;
   /** Resolved from `targets[]` — `null` for the Assistant and for a thread this viewer cannot name. */
   agentPageId: string | null;
+  /** Someone else's chat whose agent is not named here: the bar says so, and offers no agent, history or settings. */
+  agentUnnamed: boolean;
   title: string;
   isActive: boolean;
   canSplit: boolean;
@@ -1748,9 +1754,10 @@ function ChatPane({
 }) {
   const { user } = useAuth();
   const { agent } = useResolvedAgent(agentPageId);
+  const imagoPageId = useImagoPageId();
   // The channel a stream for this conversation would be tagged with — an agent's
   // own page id, or the user's global channel for the Assistant.
-  const streamPageId = agentPageId ?? (user?.id ? globalChannelId(user.id) : null);
+  const streamPageId = agentPageId ?? (user?.id && !agentUnnamed ? globalChannelId(user.id) : null);
   const activeStream = useConversationActiveStream(streamPageId, conversationId);
   // Mid-stream, or the switch decision's own data doesn't know this workspace
   // yet: neither has anything safe to switch against.
@@ -1889,8 +1896,10 @@ function ChatPane({
         identity={
           <div className="flex min-w-0 flex-1 items-center gap-0.5">
             {/* Who this pane talks to, as its orb (Imago maintained edit). */}
-            {agentPageId === null ? <ImagoOrb size="glyph" className="size-4 shrink-0" /> : <AgentOrb agentId={agentPageId} size="glyph" className="size-4 shrink-0" />}
-            {isHostIdentity ? (
+            {agentUnnamed ? <Bot className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : agentPageId === null ? <ImagoOrb size="glyph" className="size-4 shrink-0" /> : <AgentOrb agentId={agentPageId} size="glyph" className="size-4 shrink-0" />}
+            {agentUnnamed ? (
+              <PaneSessionIdentity name={`${UNNAMED_AGENT_LABEL} — ${title}`} />
+            ) : isHostIdentity ? (
               // The host pane cannot leave its agent — the page IS that agent —
               // so a selector here would offer a switch that does not exist.
               // (It used to be justified by the page header naming the agent
@@ -1911,13 +1920,15 @@ function ChatPane({
                 className="h-6 min-w-0 flex-1 justify-start gap-1 px-1.5 py-0 text-xs font-medium"
               />
             )}
-            <PaneChatTabStrip
-              activeTab={activeTab}
-              onSelectTab={setActiveTab}
-              // The Assistant (agentPageId null) has no page, so no Settings.
-              showSettings={agentPageId !== null}
-              agentTitle={agent?.title ?? 'Agent'}
-            />
+            {agentUnnamed ? null : (
+              <PaneChatTabStrip
+                activeTab={activeTab}
+                onSelectTab={setActiveTab}
+                // The Assistant (agentPageId null) has no page, so no Settings.
+                showSettings={agentPageId !== null}
+                agentTitle={agent?.title ?? UNNAMED_AGENT_LABEL}
+              />
+            )}
           </div>
         }
         actions={
@@ -1928,7 +1939,7 @@ function ChatPane({
                 onSave={() => settingsRef.current?.submitForm()}
               />
             )}
-            {chatContext === 'page' && (
+            {chatContext === 'page' && !agentUnnamed && (
               // Page-hosted only: inside the console this would link to the
               // surface the user is already looking at. It replaced the AI_CHAT
               // page's own header link when that header was removed — the pane
@@ -1943,10 +1954,12 @@ function ChatPane({
                 })}
               />
             )}
-            <PaneNewConversationAction
-              disabled={disabledNewConversation}
-              onCreate={() => void handleCreateNewFromHistory()}
-            />
+            {agentUnnamed ? null : (
+              <PaneNewConversationAction
+                disabled={disabledNewConversation}
+                onCreate={() => void handleCreateNewFromHistory()}
+              />
+            )}
             <PaneSplitCloseActions
               canSplit={canSplit}
               canClose
@@ -1964,6 +1977,7 @@ function ChatPane({
             sessionId={sessionId}
             conversationId={conversationId}
             agentPageId={agentPageId}
+            agentUnnamed={agentUnnamed}
             driveId={driveId}
             context={chatContext}
             isReadOnly={isReadOnly}
@@ -1989,7 +2003,8 @@ function ChatPane({
                 if (succeeded) onHistoryDeleteConversation(id);
               });
             }}
-            onToggleShare={toggleConversationShare}
+            // Nobody else can open the person's own Imago page, so sharing there has nothing to do.
+            onToggleShare={agentPageId !== null && agentPageId === imagoPageId ? undefined : toggleConversationShare}
             isLoading={conversationsLoading}
           />
         ) : agentPageId !== null && agent ? (

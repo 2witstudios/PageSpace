@@ -50,6 +50,16 @@ describe('selectPaneAgent', () => {
     ).toEqual({ action: 'focus-existing', conversationId: 'conv-elsewhere' });
   });
 
+  it('given only a thread whose agent is not named, should mint an Assistant chat rather than focus that thread', () => {
+    expect(
+      selectPaneAgent({
+        sessionConversations: [conversation('conv-1', 'agent-1'), { ...conversation('conv-other', null), agentUnnamed: true }],
+        selectedAgentPageId: null,
+        currentAgentPageId: 'agent-1',
+      }),
+    ).toEqual({ action: 'mint' });
+  });
+
   it('given no conversation for the picked agent anywhere, should mint', () => {
     expect(
       selectPaneAgent({

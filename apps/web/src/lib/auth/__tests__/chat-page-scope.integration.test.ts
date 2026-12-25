@@ -412,7 +412,7 @@ describe('tools', () => {
       listEnvironmentShells: async () => [],
       findWorker: async (conversationId) => ({
         conversationId, ownerId: userId, agentPageId: conversationId === imago.conversationId ? imago.pageId : plain.pageId, name: 'w',
-        workspaceId: 'ws', isClosed: false, isShared: false, workspaceOwnerId: userId, workspaceDriveId: homeId,
+        workspaceId: 'ws', isClosed: false, isShared: false, viewerCanViewPage: false, workspaceOwnerId: userId, workspaceDriveId: homeId,
       }),
       countOpenConversations: async () => 0,
       canUseAgent: async () => true,
@@ -447,7 +447,7 @@ describe('tools', () => {
       checkWorkspaceAccess: async () => ({ allowed: true }),
       findWorker: async (conversationId) => ({
         conversationId, ownerId: userId, agentPageId: pageOf[conversationId], name: 'w',
-        workspaceId: 'ws', isClosed: false, isShared: false, workspaceOwnerId: userId, workspaceDriveId: homeId,
+        workspaceId: 'ws', isClosed: false, isShared: false, viewerCanViewPage: false, workspaceOwnerId: userId, workspaceDriveId: homeId,
       }),
       countOpenConversations: async () => 0,
       canUseAgent: async () => true,
@@ -575,7 +575,7 @@ describe('tools', () => {
         listSharedWorkspaces: async () => [],
         listEnvironmentShells: async () => [],
         findWorker: async (conversationId) => ({
-          conversationId, ownerId: userId, name: 'w', workspaceId: 'ws', isClosed: false, isShared: false, workspaceOwnerId: userId, ...rows[conversationId],
+          conversationId, ownerId: userId, name: 'w', workspaceId: 'ws', isClosed: false, isShared: false, viewerCanViewPage: false, workspaceOwnerId: userId, ...rows[conversationId],
         }),
         readTranscript,
         killWorker,

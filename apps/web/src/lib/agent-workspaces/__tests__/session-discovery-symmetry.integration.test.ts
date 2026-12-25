@@ -70,6 +70,7 @@ describe('discovery symmetry + shared-metadata redaction (issue #2262 finding 6,
     const stranger = await factories.createUser();
     const drive = await factories.createDrive(owner.id);
     await factories.createDriveMember(drive.id, member.id);
+    const agent = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Team agent' });
 
     // The OWNER's drive-scoped workspace, hosting three threads: the owner's
     // private one, the owner's deliberately shared one, and the member's own.
@@ -89,7 +90,7 @@ describe('discovery symmetry + shared-metadata redaction (issue #2262 finding 6,
     await createConversationInSession({
       conversationId: ownerSharedId,
       actor: credentialActor(owner.id, null),
-      agentPageId: null,
+      agentPageId: agent.id,
       workspaceId: workspaceId,
       title: 'team notes',
     });
@@ -125,7 +126,7 @@ describe('discovery symmetry + shared-metadata redaction (issue #2262 finding 6,
       isConversationVisibleToViewer({
         viewerId: member.id,
         workspaceOwnerId: owner.id,
-        conversation: { ownerId: owner.id, isShared: false, title: 'owner secret plans' },
+        conversation: { ownerId: owner.id, isShared: false, viewerCanViewPage: false, title: 'owner secret plans' },
       }),
     ).toBe(false);
 
@@ -162,7 +163,7 @@ describe('discovery symmetry + shared-metadata redaction (issue #2262 finding 6,
     const ownerDetail = await deps.listWorkspaceWorkers({
       workspaceId,
       callerConversationId: ownerPrivateId,
-      callerUserId: owner.id,
+      actor: credentialActor(owner.id, null),
     });
     const ownerTitles = new Map(ownerDetail.workers.map((w) => [w.sessionId, w.name]));
     expect(ownerTitles.get(ownerPrivateId)).toBe('owner secret plans');

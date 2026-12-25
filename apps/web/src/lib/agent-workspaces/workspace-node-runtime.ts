@@ -38,8 +38,7 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { agentWorkspaceShells, agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { pages } from '@pagespace/db/schema/core';
 import { getUserAccessLevel } from '@pagespace/lib/permissions/permissions';
-import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
-import { redactConversationTitleForViewer } from '@pagespace/lib/agent-workspaces/redact-conversation-listing';
+import { namedAgentPage, redactConversationTitleForViewer, type NamedAgentPage } from '@pagespace/lib/agent-workspaces/redact-conversation-listing';
 import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 import { rootOf, type PaneTargetKind, type WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import { destroy } from '@pagespace/lib/agent-workspaces/workspace-node-algebra';
@@ -79,6 +78,7 @@ import { broadcastWorkspaceNodesUpdated } from '@/lib/websocket/agent-workspace-
 import { conversationEvents } from '@/lib/websocket/conversation-events';
 import { emitContextFromRow } from '@/lib/repositories/conversation-rev';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { viewableAgentPages, viewerCanViewPageOf } from './viewable-agent-pages';
 import { announceWithoutUnsucceeding } from './close-conversation-in-workspace';
 import { authorizePaneTargets, introducedPaneTargets, paneScopeDeps } from './authorize-pane-scope';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
@@ -928,12 +928,8 @@ async function resolveTargets(
  * verb model's `resolvePaneLabels` applies, ported rather than re-derived:
  *
  *  - `chat` — the conversation must be genuinely IN the workspace whose tree
- *    this is, or be one the viewer may access on its own footing
- *    (`canAccessConversation`). Containment is the load-bearing half: without
- *    it, an attacker who binds a foreign conversation into a workspace they OWN
- *    passes the redaction rule's owner branch and reads the real title. What
- *    survives still goes through `redactConversationTitleForViewer`, the epic's
- *    ONE listing rule.
+ *    this is. What survives still goes through `redactConversationTitleForViewer`,
+ *    the epic's ONE listing rule, and its agent through `namedAgentPage`.
  *  - `terminal` — the shell must belong to THIS workspace. Shells are
  *    workspace-scoped rows, so containment is the whole rule.
  *  - `page` — the viewer must have page access. Pages are not workspace-scoped
@@ -1038,9 +1034,9 @@ async function resolveTargetsByWorkspace(
       : Promise.resolve([]),
   ]);
 
-  const [readablePages, accessibleConversations] = await Promise.all([
+  const [readablePages, viewableAgents] = await Promise.all([
     resolveReadablePages(pageRows, viewer),
-    resolveAccessibleConversations(chatRows, viewer),
+    viewableAgentPages(viewer, chatRows.map((row) => ({ ownerId: row.userId, agentPageId: conversationPageId(row) }))),
   ]);
 
   const owners = new Map(workspaceRows.map((row) => [row.id, row.ownerId]));
@@ -1062,17 +1058,17 @@ async function resolveTargetsByWorkspace(
       id: string,
       title: string,
       lastMessageAt: Date | null,
-      agentPageId: string | null,
+      agent: NamedAgentPage,
     ): void => {
       if (!wanted.has(`${kind}:${id}`)) return;
-      targets.push({ id, kind, title, lastMessageAt: lastMessageAt?.toISOString() ?? null, agentPageId });
+      targets.push({ id, kind, title, lastMessageAt: lastMessageAt?.toISOString() ?? null, ...agent });
     };
 
     // A ports pane has no row to join: its target IS this workspace and its
     // title is constant. It still goes through `push`, so it appears only when
     // a node of THIS subject points at it — and without it `list_panes` reported
     // the pane as unresolved (`name: ''`) while the grid labelled it "Ports".
-    push('ports', subject.workspaceId, 'Ports', null, null);
+    push('ports', subject.workspaceId, 'Ports', null, { agentPageId: null });
 
     for (const row of chatRows) {
       // CONTAINMENT, and it has moved from a column compare to the tree itself.
@@ -1090,25 +1086,32 @@ async function resolveTargetsByWorkspace(
       // in this tree because someone who could access it put it there — which
       // is exactly what the column used to attest, checked once at the write
       // instead of again at every read.
-      const containedHere = wanted.has(`chat:${row.id}`);
-      if (!containedHere && !accessibleConversations.has(row.id)) continue;
+      if (!wanted.has(`chat:${row.id}`)) continue;
       const title = redactConversationTitleForViewer({
         viewerId: viewer.userId,
         workspaceOwnerId,
-        conversation: { ownerId: row.userId, isShared: row.isShared === true, title: row.title },
+        conversation: {
+          ownerId: row.userId,
+          isShared: row.isShared === true,
+          viewerCanViewPage: viewerCanViewPageOf(row, viewableAgents),
+          title: row.title,
+        },
       });
-      // Behind the SAME gate the title just passed — a target that fails it has
-      // no entry at all, so this can never name the agent of a thread the
-      // viewer could not otherwise name.
-      push('chat', row.id, title ?? '', row.lastMessageAt, conversationPageId(row));
+      const agent = namedAgentPage({
+        viewerId: viewer.userId,
+        ownerId: row.userId,
+        agentPageId: conversationPageId(row),
+        viewablePageIds: viewableAgents,
+      });
+      push('chat', row.id, title ?? '', row.lastMessageAt, agent);
     }
     for (const row of shellRows) {
       if (row.workspaceId !== subject.workspaceId) continue;
-      push('terminal', row.id, row.name, null, null);
+      push('terminal', row.id, row.name, null, { agentPageId: null });
     }
     for (const row of pageRows) {
       if (!readablePages.has(row.id)) continue;
-      push('page', row.id, row.title, null, null);
+      push('page', row.id, row.title, null, { agentPageId: null });
     }
 
     resolved.set(subject.workspaceId, targets);
@@ -1123,29 +1126,6 @@ async function resolveReadablePages(
 ): Promise<Set<string>> {
   const decided = await Promise.all(
     pageRows.map(async (row) => ((await getUserAccessLevel(viewer, row.id)) !== null ? row.id : null)),
-  );
-  return new Set(decided.filter((id): id is string => id !== null));
-}
-
-/**
- * The subset of `chatRows` this viewer may access on the conversation's OWN
- * footing. Routed through `canAccessConversation` — the SAME predicate the
- * `conv:` room join and `/stream-join` enforce — rather than a second copy of
- * the rule.
- */
-async function resolveAccessibleConversations(
-  chatRows: ReadonlyArray<{ id: string; userId: string; isShared: boolean | null; type: string; contextId: string | null }>,
-  viewer: AccessActor,
-): Promise<Set<string>> {
-  const decided = await Promise.all(
-    chatRows.map(async (row) => {
-      const allowed = await canAccessConversation(
-        viewer,
-        { userId: row.userId, isShared: row.isShared === true, type: row.type, contextId: row.contextId },
-        { getPageAccess: async (actor, pageId) => (await getUserAccessLevel(actor, pageId)) !== null },
-      );
-      return allowed ? row.id : null;
-    }),
   );
   return new Set(decided.filter((id): id is string => id !== null));
 }

@@ -41,8 +41,9 @@ vi.mock('@/imago/retained-adapters/agent-settings', async () => {
   };
 });
 
+const builtin = vi.hoisted(() => ({ agents: [] as Array<{ key: string; pageId: string }> }));
 vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({
-  useImagoAgents: () => ({ agents: [] }),
+  useImagoAgents: () => ({ agents: builtin.agents }),
   useAgentConversations: () => ({
     conversations: [
       {
@@ -79,6 +80,7 @@ let realtime = fakeRealtime();
 const mount = (node: ReactNode) => mountBare(h(RealtimeProvider, { client: realtime.client, children: node }));
 
 beforeEach(() => {
+  builtin.agents = [];
   realtime = fakeRealtime();
   window.history.replaceState(null, '', '/');
   useSettingsSubnavStore.setState({ open: true });
@@ -235,6 +237,21 @@ describe('AgentPage', () => {
         deleteButton: deleteButton !== null,
       },
       expected: { heading: true, preview: true, sharedOn: 'true', deleteButton: true },
+    });
+  });
+
+  test('has no Shared switch in the history of the built-in Imago page', () => {
+    builtin.agents = [{ key: 'imago', pageId: 'a1' }];
+    window.history.replaceState(null, '', '/?tab=history');
+    const container = mount(h(AgentPage, props));
+    assert({
+      given: 'the History tab of the built-in Imago page',
+      should: 'list the conversations without a Shared switch',
+      actual: {
+        listed: (container.textContent ?? '').includes('What is still blocking the beta?'),
+        switches: container.querySelectorAll('button[role="switch"]').length,
+      },
+      expected: { listed: true, switches: 0 },
     });
   });
 

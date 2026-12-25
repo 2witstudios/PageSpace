@@ -25,6 +25,7 @@ export default function PaneChat({
   sourceNodeId,
   conversationId,
   agentPageId,
+  agentUnnamed = false,
   driveId,
   context = 'console',
   isReadOnly = false,
@@ -34,6 +35,8 @@ export default function PaneChat({
   sourceNodeId: string;
   conversationId: string;
   agentPageId: string | null;
+  /** Someone else's chat whose agent this viewer is not told, so it cannot be opened here. */
+  agentUnnamed?: boolean;
   /** This pane's session's own drive — `null` for a global-assistant session. Only the assistant branch needs it (an agent already carries its own `driveId`). */
   driveId: string | null;
   /** Which message renderer to use — the page grid hosts the full one. */
@@ -43,6 +46,14 @@ export default function PaneChat({
   // Hook order is safe across the branch: the hook itself branches on a null
   // id (null SWR keys), so it runs unconditionally either way.
   const { agent, isLoading, retry } = useResolvedAgent(agentPageId);
+
+  if (agentUnnamed) {
+    return (
+      <div className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
+        <p>This chat belongs to someone else, and you can&apos;t open it here.</p>
+      </div>
+    );
+  }
 
   if (agentPageId === null) {
     return (

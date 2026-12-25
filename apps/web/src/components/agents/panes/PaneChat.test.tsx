@@ -48,4 +48,14 @@ describe('PaneChat', () => {
       expected: [null, 'agent-1'],
     });
   });
+
+  test("someone else's chat with an unnamed agent is not opened as an Imago chat", () => {
+    const root = mount(<PaneChat sourceNodeId="source-pane" sessionId="s1" conversationId="c1" agentPageId={null} agentUnnamed driveId="d1" />);
+    assert({
+      given: 'a chat whose agent the viewer is not told',
+      should: 'say it belongs to someone else, and render no chat',
+      actual: [root.textContent?.includes('belongs to someone else'), root.querySelector('[data-assistant]'), root.querySelector('[data-chat]')],
+      expected: [true, null, null],
+    });
+  });
 });

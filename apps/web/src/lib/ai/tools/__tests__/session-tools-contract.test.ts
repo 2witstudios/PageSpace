@@ -50,7 +50,7 @@ const OWN_WORKER = {
   name: 'worker',
   workspaceId: WORKSPACE_ID,
   isClosed: false,
-  isShared: false,
+  isShared: false, viewerCanViewPage: false,
   workspaceOwnerId: null,
   workspaceDriveId: null,
 };
@@ -247,7 +247,7 @@ describe('spawn_session description: workspace placement modes', () => {
     expect(address).toBe('minted-conversation-id');
     const sent = await run(tools.send_session, { sessionId: address, input: 'more' }, contextOptions());
     expect(sent.success).toBe(true);
-    expect(findWorker).toHaveBeenCalledWith(address);
+    expect(findWorker).toHaveBeenCalledWith(address, expect.objectContaining({ userId: expect.any(String) }));
   });
 
   it('"Pass agent to run it under another agent ... omit it to use this conversation\'s own agent"', async () => {

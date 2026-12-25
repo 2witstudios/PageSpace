@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Boxes,
   ChevronDown,
+  Bot,
   ChevronRight,
   FileText,
   Folder,
@@ -58,6 +59,7 @@ import {
   forgetWorkspaceInCache,
   forgetConversationInCache,
   restoreWorkspaceInCache,
+  UNNAMED_AGENT_LABEL,
 } from '@/components/agents/panes/workspace-conversations';
 import { decideClosePane } from '@/components/agents/panes/close-pane';
 import { buildSessionGroups, ASSISTANT_GROUP_KEY } from '@/components/layout/left-sidebar/session-groups';
@@ -213,6 +215,8 @@ interface SessionConversationEntry {
   conversationId: string;
   title: string | null;
   agentPageId: string | null;
+  /** Someone else's thread whose agent is not named to this viewer. */
+  agentUnnamed?: true;
 }
 
 interface SessionListEntry {
@@ -1522,9 +1526,11 @@ function SessionRow({
   const conversationLabel = useCallback(
     (conversation: SessionConversationEntry) => {
       const agentName =
-        conversation.agentPageId === null
-          ? 'Imago'
-          : (agentNamesById.get(conversation.agentPageId) ?? 'Agent');
+        conversation.agentUnnamed
+          ? UNNAMED_AGENT_LABEL
+          : conversation.agentPageId === null
+            ? 'Imago'
+            : (agentNamesById.get(conversation.agentPageId) ?? UNNAMED_AGENT_LABEL);
       return conversation.title ? `${agentName} — ${conversation.title}` : agentName;
     },
     [agentNamesById],
@@ -1662,6 +1668,7 @@ function SessionRow({
               placement={placement}
               label={conversationLabel(conversation)}
               agentPageId={conversation.agentPageId}
+              agentUnnamed={conversation.agentUnnamed === true}
               isSelected={selectedConversationId === conversation.conversationId}
               onOpen={() => openConversation(conversation)}
               onClose={() => closeConversationRow(conversation.conversationId, placement, nodeId)}
@@ -1735,6 +1742,7 @@ function ConversationRow({
   placement,
   label,
   agentPageId,
+  agentUnnamed,
   isSelected,
   onOpen,
   onClose,
@@ -1743,6 +1751,8 @@ function ConversationRow({
   label: string;
   /** The agent the thread is with; null is the assistant. */
   agentPageId: string | null;
+  /** Someone else's thread whose agent is not named here. */
+  agentUnnamed: boolean;
   isSelected: boolean;
   onOpen: () => void;
   onClose: () => void;
@@ -1776,7 +1786,7 @@ function ConversationRow({
         title={placement === 'grid' ? label : `${label} (not in this session)`}
       >
         {/* Who the thread is with, as its orb (Imago maintained edit). */}
-        {agentPageId === null ? <ImagoOrb size="glyph" className="size-4 shrink-0" /> : <AgentOrb agentId={agentPageId} size="glyph" className="size-4 shrink-0" />}
+        {agentUnnamed ? <Bot className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : agentPageId === null ? <ImagoOrb size="glyph" className="size-4 shrink-0" /> : <AgentOrb agentId={agentPageId} size="glyph" className="size-4 shrink-0" />}
         <span className="truncate">{label}</span>
       </button>
     </RowMenu>
