@@ -11,6 +11,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`pages.details` lists the same `children` as the page tree, without their content.** Each child's
+  `content`, `systemPrompt` and `enabledTools` are null; read the child itself for them.
+- **`pages.details` answers with an empty `messages` list.** Opening a page no longer loads its whole
+  chat history. The field stays, so existing clients keep parsing; read a chat with
+  `conversations.list` and `conversations.read`.
 - **`classifyTaskCompletionGate` can answer `{ pending: 0, total: 0 }`.** The task is blocked, but
   every open sub-task is on a page the caller cannot open, so the server gives no counts. Say that
   sub-tasks are unfinished rather than printing "0 of 0".

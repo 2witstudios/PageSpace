@@ -158,6 +158,22 @@ vi.mock('@pagespace/db/schema/personalization', () => ({
   personalizationCandidates: mockTable('personalizationCandidates'),
 }));
 
+// Access is proven against Postgres (openable-pages-export.integration.test.ts); here every page opens but `closed-*`.
+const access = vi.hoisted(() => (ids: Iterable<string>) => {
+  const all = [...ids];
+  return { open: new Set(all.filter((id) => !id.startsWith('closed'))), closed: new Set(all.filter((id) => id.startsWith('closed'))) };
+});
+vi.mock('./export-page-access', () => ({
+  chunkIds: (ids: Iterable<string>) => { const all = [...ids]; return all.length ? [all] : []; },
+  resolveExportPageAccess: async (_userId: string, ids: Iterable<string>) => access(ids),
+  openPagesInDrives: async (_userId: string, driveIds: string[]) => driveIds.map((id) => `page-of-${id}`),
+}));
+vi.mock('../../permissions/drive-relationship-loader', () => ({
+  loadUserDriveRelationships: async (_userId: string, rows: { id: string; role: string }[]) =>
+    new Map(rows.map((row) => [row.id, { isOwner: false, membership: { role: row.role } }])),
+}));
+vi.mock('../../notifications/closed-notices', () => ({ getClosedNoticeIds: vi.fn(async () => []) }));
+
 vi.mock('drizzle-orm', () => ({
   eq: (col: unknown, val: unknown) => ({ _op: 'eq', col, val }),
   inArray: (col: unknown, vals: unknown[]) => ({ _op: 'inArray', col, vals }),
@@ -165,6 +181,7 @@ vi.mock('drizzle-orm', () => ({
   and: (...conditions: unknown[]) => ({ _op: 'and', conditions }),
   ne: (col: unknown, val: unknown) => ({ _op: 'ne', col, val }),
   isNull: (col: unknown) => ({ _op: 'isNull', col }),
+  isNotNull: (col: unknown) => ({ _op: 'isNotNull', col }),
   gt: (col: unknown, val: unknown) => ({ _op: 'gt', col, val }),
   asc: (col: unknown) => ({ _op: 'asc', col }),
 }));
@@ -197,6 +214,7 @@ import {
 
 /** A gate that withholds nothing (the sign-in gate itself is proven in export-sign-in-gate.integration.test.ts). */
 const ADMIT_ALL: ExportSignInGate = {
+  subjectOpensContent: true,
   derivedContent: async () => ({ allowed: true }),
   refusedDrives: async () => new Map(),
   refusedDerivedPages: async () => new Map(),
@@ -287,7 +305,7 @@ describe('collectUserDrives', () => {
 });
 
 describe('collectUserPages', () => {
-  it('given_driveIds_returnsPagesFromThoseDrives', async () => {
+  it('given_pageIds_returnsThosePages', async () => {
     const page = {
       id: 'page-1',
       title: 'Test Page',
@@ -299,13 +317,13 @@ describe('collectUserPages', () => {
     };
     const db = createChainDb([[page]]);
 
-    const result = await collectUserPages(db as never, 'user-1', ['drive-1']);
+    const result = await collectUserPages(db as never, 'user-1', ['page-1']);
 
     expect(result).toHaveLength(1);
     expect(result[0].title).toBe('Test Page');
   });
 
-  it('given_emptyDriveIds_returnsEmptyArrayWithoutQuery', async () => {
+  it('given_noPageIds_returnsEmptyArrayWithoutQuery', async () => {
     const db = createChainDb([]);
 
     const result = await collectUserPages(db as never, 'user-1', []);
@@ -313,7 +331,7 @@ describe('collectUserPages', () => {
     expect(result).toEqual([]);
   });
 
-  it('given_noPreloadedDriveIds_fetchesDrivesFirst', async () => {
+  it('given_noPreloadedPageIds_fetchesDrivesFirst', async () => {
     // owned drives → empty, member drives → empty → no pages
     const db = createChainDb([[], []]);
 
@@ -743,7 +761,8 @@ describe('collectUserTasks', () => {
   it('given_tasksExist_returnsListsWithItems', async () => {
     const list = { id: 'tl1', pageId: 'page_tl1', title: 'My Tasks' };
     const item = { id: 'ti1', title: 'Task 1', status: 'pending', priority: 'high', taskListPageId: 'page_tl1', createdAt: new Date() };
-    const db = createChainDb([[list], [item]]);
+    // lists, the tasks' page ids, the tasks
+    const db = createChainDb([[list], [{ pageId: 'page_ti1' }], [item]]);
 
     const result = await collectUserTasks(db as never, 'user-1');
 

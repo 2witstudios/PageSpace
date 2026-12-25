@@ -70,6 +70,7 @@ vi.mock('@pagespace/lib/permissions/member-drives', () => ({
   getMemberDriveIds: vi.fn(async () => ['drive-1']),
 }));
 
+vi.mock('@pagespace/lib/permissions/accessible-conversations', () => ({ accessibleConversations: vi.fn(async (_actor: unknown, scope: unknown) => scope) }));
 vi.mock('@pagespace/lib/permissions/accessible-page-ids', () => ({
   accessiblePageIds: vi.fn(() => Promise.resolve(h.accessiblePageIds)),
 }));

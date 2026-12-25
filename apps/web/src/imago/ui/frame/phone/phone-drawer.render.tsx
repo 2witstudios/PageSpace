@@ -6,7 +6,7 @@ import { drawerMenuClass } from '../avatar-menu/avatar-menu-class';
 import { renderSpineCount } from '../rail-button/rail-button.render';
 import { unreadName } from '../rail/rail-items';
 import { renderToolMenuRow } from '../rail/rail.render';
-import { drawerTap, openSidebarName, type DrawerLink, type DrawerRow, type DrawerSection } from './phone-drawer-model';
+import { openSidebarName, type DrawerLink, type DrawerRow } from './phone-drawer-model';
 import { phoneSheetScrimClass } from './phone-doc-class';
 import { phoneHitControlClass } from './phone-head-class';
 import {
@@ -19,8 +19,10 @@ import {
   phoneDrawerListClass,
   phoneDrawerRowClass,
   phoneDrawerRowIconClass,
+  phoneDrawerRowItemClass,
   phoneDrawerRowLabelClass,
   phoneDrawerRowsClass,
+  phoneDrawerSectionListClass,
   phoneDrawerSpineClass,
   phoneDrawerSpineControlClass,
   phoneDrawerSwitchClass,
@@ -38,10 +40,6 @@ const DRAWER_NAV_LABEL = 'Sidebar navigation';
 export type PhoneDrawerRenderProps = {
   readonly open?: boolean;
   readonly rows: readonly DrawerRow[];
-  /** Void action: a row that is not the selected one was tapped; its list swaps in. */
-  readonly onSelect: (section: DrawerSection) => void;
-  /** Void action: the selected row's link was followed, so the drawer closes. */
-  readonly onLand: () => void;
   /** The open drive; null until the drive list has it. */
   readonly drive: DriveMarkDrive | null;
   /** Void action: the drive tile was pressed. */
@@ -51,7 +49,9 @@ export type PhoneDrawerRenderProps = {
   readonly switcher?: ReactNode;
   /** Void action: opens the ⌘K palette. */
   readonly onSearch: () => void;
-  /** The selected section's list: its pane in the drawer variant. */
+  /** What the viewer used last, over the list. */
+  readonly recent?: ReactNode;
+  /** The list of the section the URL is in: its pane in the drawer variant. */
   readonly list: ReactNode;
   /** The account menu, at the foot. */
   readonly account: ReactNode;
@@ -67,12 +67,14 @@ export type PhoneDrawerRenderProps = {
   readonly onDismiss: () => void;
   /** Escape and the focus trap, bound by the container. */
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
-  /** Void action, before any press in the drawer: a followed link closes it. */
-  readonly onClickCapture?: (event: MouseEvent<HTMLDivElement>) => void;
+  /** Void action, once a press in the drawer has reached what it is on. */
+  readonly onClick?: (event: MouseEvent<HTMLDivElement>) => void;
   readonly panelRef?: Ref<HTMLDivElement>;
 };
 
-const renderRow = (row: DrawerRow, props: PhoneDrawerRenderProps): ReactNode => {
+/** A section row is a link to its landing route; with no drive to link into it is a disabled button. */
+const renderRow = (row: DrawerRow): ReactNode => {
+  const { href } = row;
   const inner = (
     <>
       {renderIcon({ name: row.icon, size: 20, className: phoneDrawerRowIconClass(row.selected) })}
@@ -80,29 +82,36 @@ const renderRow = (row: DrawerRow, props: PhoneDrawerRenderProps): ReactNode => 
       {renderSpineCount(row.count, phoneDrawerCountClass)}
     </>
   );
-  // The selected row lands on its section's route; any other swaps the list below in place.
-  const tap = drawerTap(row);
-  switch (tap.kind) {
-    case 'none':
-      return (
-        <button type="button" className={phoneDrawerRowClass(false, false)} aria-label={row.name} disabled>
-          {inner}
-        </button>
-      );
-    case 'navigate':
-      return (
-        <Link href={tap.href} prefetch={true} className={phoneDrawerRowClass(true)} aria-label={row.name} aria-current="true" onClick={props.onLand}>
-          {inner}
-        </Link>
-      );
-    case 'select':
-      return (
-        <button type="button" className={phoneDrawerRowClass(false)} aria-label={row.name} onClick={() => props.onSelect(tap.section)}>
-          {inner}
-        </button>
-      );
-  }
+  return href === null ? (
+    <button type="button" className={phoneDrawerRowClass(false, false)} aria-label={row.name} disabled>
+      {inner}
+    </button>
+  ) : (
+    <Link
+      href={href}
+      prefetch={true}
+      className={phoneDrawerRowClass(row.selected)}
+      aria-label={row.name}
+      aria-current={row.selected ? 'true' : undefined}
+    >
+      {inner}
+    </Link>
+  );
 };
+
+/** The list of chats: a full 44px button at the end of the Chat row. */
+const renderHistory = ({ history }: DrawerRow): ReactNode =>
+  history === undefined ? null : (
+    <Link
+      href={history.href}
+      prefetch={true}
+      className={phoneDrawerSpineControlClass}
+      aria-label="Chat history"
+      aria-current={history.current ? 'page' : undefined}
+    >
+      {renderIcon({ name: 'history', size: 19 })}
+    </Link>
+  );
 
 const renderDriveSwitch = (props: PhoneDrawerRenderProps): ReactNode => (
   <button
@@ -161,8 +170,8 @@ const renderFooter = (props: PhoneDrawerRenderProps): ReactNode => {
 
 /**
  * The phone's left drawer (Imago's rail and list pane in one): over a scrim, a modal panel with
- * the drive row (switcher, Search), the section rows on the drawer's ground, the selected
- * section's list, and the account, Notifications and Drive settings at the foot.
+ * the drive row (switcher, Search), the section rows on the drawer's ground, the list of the
+ * section the URL is in, and the account, Notifications and Drive settings at the foot.
  */
 export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
   const open = props.open ?? true;
@@ -177,7 +186,7 @@ export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
         tabIndex={-1}
         className={phoneDrawerClass}
         onKeyDown={props.onKeyDown}
-        onClickCapture={props.onClickCapture}
+        onClick={props.onClick}
       >
         <div className={phoneDrawerSpineClass}>
           <div className={phoneDrawerDriveRowClass}>
@@ -190,13 +199,14 @@ export function renderPhoneDrawer(props: PhoneDrawerRenderProps): ReactNode {
           <nav aria-label={DRAWER_NAV_LABEL}>
             <ul className={phoneDrawerRowsClass}>
               {props.rows.map((row) => (
-                <li key={row.id}>{renderRow(row, props)}</li>
+                <li key={row.id} className={phoneDrawerRowItemClass}>{renderRow(row)}{renderHistory(row)}</li>
               ))}
             </ul>
           </nav>
         </div>
-        <div className={phoneDrawerListClass} data-drawer-list={props.rows.find((row) => row.selected)?.id}>
-          {props.list}
+        <div className={phoneDrawerListClass}>
+          {props.recent}
+          <div className={phoneDrawerSectionListClass}>{props.list}</div>
         </div>
         {renderFooter(props)}
       </div>

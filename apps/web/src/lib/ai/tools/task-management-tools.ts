@@ -256,6 +256,7 @@ Agent Triggers:
                 taskId,
                 taskMetadata: updatedTask.metadata as Record<string, unknown> | null,
                 agentTrigger,
+                canViewPage: (id) => canActorViewPage(context as ToolExecutionContext, id),
                 dueDate: updatedTask.dueDate,
                 timezone: taskTimezone,
               });

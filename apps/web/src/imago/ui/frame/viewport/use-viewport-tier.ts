@@ -1,6 +1,7 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
+import { serializeTierCookie } from './served-tier';
 import { tierFromMatches, tierQueries, type ViewportTier } from './viewport-tier';
 
 const lists = (): readonly MediaQueryList[] | null =>
@@ -20,11 +21,26 @@ const snapshot = (): ViewportTier => {
   return found === null ? 'desktop' : tierFromMatches(found.map((list) => list.matches));
 };
 
-/** The server render and the hydrating pass are always desktop: the width is unknown there. */
-const serverSnapshot = (): ViewportTier => 'desktop';
+const ServedTierContext = createContext<ViewportTier>('desktop');
 
-/** The viewer's tier, following the window as it crosses a boundary. */
-export const useViewportTier = (): ViewportTier => useSyncExternalStore(subscribe, snapshot, serverSnapshot);
+/** The tier the server drew this page for (servedTier). */
+export const ServedTierProvider = ServedTierContext.Provider;
+
+/**
+ * The viewer's tier, following the window as it crosses a boundary. The server render and the
+ * hydrating pass that must match it use the served tier; the window's own follows at once.
+ */
+export const useViewportTier = (): ViewportTier => {
+  const served = useContext(ServedTierContext);
+  return useSyncExternalStore(subscribe, snapshot, () => served);
+};
+
+/** Remembers whether the window is a phone's, for the next page load's first paint. */
+export const useRememberTier = (tier: ViewportTier, hydrated: boolean): void => {
+  useEffect(() => {
+    if (hydrated) document.cookie = serializeTierCookie(tier);
+  }, [tier, hydrated]);
+};
 
 /** Whether the viewport is a phone (under 600px). */
 export const usePhone = (): boolean => useViewportTier() === 'phone';

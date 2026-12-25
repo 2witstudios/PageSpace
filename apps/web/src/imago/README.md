@@ -16,7 +16,7 @@ Run `bun run dev` and open `http://localhost:3000/d`.
 
 ## Two UIs, one app
 
-- `src/app/(imago)` and `src/app/(classic)` are separate root layouts, so moving between them is a
+- `src/app/(imago)` and `src/app/(standalone)` are separate root layouts, so moving between them is a
   full page load and their stylesheets never meet. There is no `src/app/layout.tsx`; the
   catch-all 404 page is Imago's.
 - **Paths are Imago's own:** `/` is home and `/<drive>/files` a drive's files, with no `/d`. Import
@@ -50,12 +50,22 @@ browser addresses. Never point the integration suites at a database you want to 
 - `ui/frame` is the shell: rail, panes, drive switcher, and the edge states (`edge-state`,
   `not-found`) that an empty section, a failed request and an unknown id render.
 - `ui/{files,messages,tasks}` are the sections, on web's routes through `api/`'s client and SWR.
+- The server cannot measure the window, so it draws the phone or the desktop frame, whichever this browser last had
+  (the `imago-tier` cookie), else its user agent's (`ui/frame/viewport/served-tier.ts`). Read the tier
+  only through `useViewportTier()`, which hydrates on that same guess; a wrong one shows plain ground
+  until then (`theme/phone.css`), never the other frame.
 - Under 600px (`src/imago/ui/frame/phone`) the shell shows one screen, chosen by the URL, running to the
   bottom edge with no bottom bar. Every screen's head starts with Open sidebar, which opens a left
   drawer: the drive switcher and Search, the rail's sections as rows (`railItems` then
-  `secondaryItems`), the selected section's own left pane in its `drawer` variant, and the account,
-  Notifications and Drive settings at the foot. Tapping another section swaps the list in place;
-  tapping the selected one goes to its landing route. Every screen but a chat ends its head with Ask.
+  `secondaryItems`), the left pane of the section the URL is in, in its `drawer` variant, and the
+  account, Notifications and Drive settings at the foot. One rule, as on the desktop rail: the sidebar
+  navigates and the middle follows. Every section row and list row is a destination that opens in the
+  middle and closes the drawer; the drawer keeps no section of its own. A followed row shows its destination
+  at once, on every tier, with Loading… until the route lands (`shell/followed-path.ts`). Chat's row opens
+  the chat, and the history button beside it the list of chats (`?list=chats`). Over the section's list
+  sits Recent (`phone/recent`): the five things used last, whatever their section, from lists the server
+  already filters, picked once per opening. `ListBody` keeps each screen's scroll position. From 600px up the
+  rail's tile for the section you are in shows or hides its list and leaves the open page alone. Every screen but a chat ends its head with Ask.
   A document's Formatting toolbar stays hidden until the editor has focus, then docks over the
   on-screen keyboard (`lib/native/keyboard-viewport.ts`: the keyboard plugin's events in the iOS app,
   `visualViewport` elsewhere). In a browser the frame is sized to what the keyboard leaves; in the iOS

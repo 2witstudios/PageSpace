@@ -29,7 +29,7 @@ export type ShellRenderProps = {
   readonly palette: ReactNode;
   readonly drawer?: ReactNode;
   readonly onDismissImago?: () => void;
-  readonly onRowClickCapture?: MouseEventHandler<HTMLDivElement>;
+  readonly onRowClick?: MouseEventHandler<HTMLDivElement>;
   readonly leftHandle?: ReactNode;
   readonly imagoHandle?: ReactNode;
   readonly columnsRowRef?: Ref<HTMLDivElement>;
@@ -84,7 +84,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
         <div
           ref={props.columnsRowRef}
           className={columnsRowClass}
-          onClickCapture={props.onRowClickCapture}
+          onClick={props.onRowClick}
           data-docked-left={workspace.docked.left === null ? undefined : ''}
           data-docked-right={workspace.docked.imago === null ? undefined : ''}
         >

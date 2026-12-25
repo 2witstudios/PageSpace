@@ -20,6 +20,8 @@ import {
 } from '../../permissions/org-derived-content';
 
 export interface ExportSignInGate {
+  /** The subject downloads the bundle themselves, so what it carries is content they open (the ORG-4 access record). */
+  readonly subjectOpensContent: boolean;
   /** May the export carry content derived from these orgs' drives? Empty: always. */
   derivedContent(orgIds: readonly string[]): Promise<DerivedContentAccess>;
   /** The drives (of `driveIds`) whose content the export may not carry, each with the code that unlocks it. */
@@ -31,6 +33,7 @@ export interface ExportSignInGate {
 /** The export requested through the subject's own credential: carries only what that credential may read. */
 export function credentialExportGate(actor: AccessActor): ExportSignInGate {
   return {
+    subjectOpensContent: true,
     derivedContent: (orgIds) => checkDerivedContentAccess(actor, orgIds),
     refusedDrives: async (driveIds) => {
       const refused = new Map<string, OrgAuthenticationDenialCode>();
@@ -49,6 +52,7 @@ export function credentialExportGate(actor: AccessActor): ExportSignInGate {
  * sign-in policy governs how a person signs in, not the controller's own disclosure duty, so nothing is withheld.
  */
 export const OPERATOR_EXPORT_GATE: ExportSignInGate = {
+  subjectOpensContent: false,
   derivedContent: async () => ({ allowed: true }),
   refusedDrives: async () => new Map(),
   refusedDerivedPages: async () => new Map(),

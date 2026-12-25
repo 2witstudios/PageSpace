@@ -55,6 +55,9 @@ vi.mock('@pagespace/lib/auth/csrf-utils', () => ({
 vi.mock('@pagespace/lib/auth/exchange-codes', () => ({
   createExchangeCode: vi.fn().mockResolvedValue('mock-exchange-code'),
 }));
+vi.mock('@pagespace/lib/auth/desktop-signin-claim', () => ({
+  claimDesktopSignin: vi.fn().mockResolvedValue(true),
+}));
 vi.mock('@pagespace/lib/auth/constants', () => ({
   SESSION_DURATION_MS: 7 * 24 * 60 * 60 * 1000,
 }));
@@ -160,6 +163,8 @@ import { getClientIP, isSafeReturnUrl, createWebDeviceToken } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { validateOrCreateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
+import { createExchangeCode } from '@pagespace/lib/auth/exchange-codes';
+import { claimDesktopSignin } from '@pagespace/lib/auth/desktop-signin-claim';
 import { trackAuthEvent } from '@pagespace/lib/monitoring/activity-tracker';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { appendSessionCookie } from '@/lib/auth/cookie-config';
@@ -266,6 +271,10 @@ describe('POST /api/auth/apple/callback', () => {
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
     });
     vi.mocked(provisionHomeDriveIfNeeded).mockResolvedValue({ driveId: 'new-drive-id', created: false });
+    // Default: the desktop single-use claim succeeds. Tests that exercise a
+    // refused return override this per-case; re-prime it here so an override
+    // does not leak into later tests (beforeEach clears calls, not impls).
+    vi.mocked(claimDesktopSignin).mockResolvedValue(true);
 
     // vi.resetAllMocks() above wipes the vi.mock factory implementations of
     // the dispatcher; re-prime them so the route's await-and-destructure
@@ -910,8 +919,8 @@ describe('POST /api/auth/apple/callback', () => {
     });
   });
 
-  describe('desktop platform return is not completed here', () => {
-    it('bounces a desktop return back to the app with an error and does no account work', async () => {
+  describe('desktop platform return completes through the exchange-code handoff', () => {
+    it('serves the handoff bridge page with a deep link carrying the exchange code and provider', async () => {
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'desktop',
@@ -919,19 +928,53 @@ describe('POST /api/auth/apple/callback', () => {
         deviceName: 'My Mac',
       });
 
-      const request = createCallbackRequest({ id_token: 'valid-token', state });
-      const response = await POST(request);
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
 
-      expect(response.status).toBe(303);
-      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
-      // No session, no device token, no drive provisioning: refused before any
-      // account work runs.
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toContain('text/html');
+      const body = await response.text();
+      expect(body).toContain('pagespace://auth-exchange');
+      expect(body).toContain('code=mock-exchange-code');
+      expect(body).toContain('provider=apple');
+      // A desktop device token is minted; no web session cookie is set here —
+      // the app completes the session through the exchange code. The handoff
+      // page sets no cookie.
+      expect(validateOrCreateDeviceToken).toHaveBeenCalled();
       expect(appendSessionCookie).not.toHaveBeenCalled();
-      expect(validateOrCreateDeviceToken).not.toHaveBeenCalled();
-      expect(provisionHomeDriveIfNeeded).not.toHaveBeenCalled();
+      expect(response.headers.get('Set-Cookie')).toBeNull();
     });
 
-    it('records the refusal as a login failure', async () => {
+    it('sends a desktop cancel back to the app via the auth-error deep link (303), not the browser', async () => {
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+      });
+
+      // Cancel at Apple: an error with a valid desktop state and no id_token.
+      const response = await POST(
+        createCallbackRequest({ error: 'user_cancelled_authorize', state }),
+      );
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=access_denied');
+    });
+
+    it('echoes the exchange state on the deep link when the signed state carries one', async () => {
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+        exchangeState: 'desktop-exchange-state-1',
+      });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+      const body = await response.text();
+
+      expect(body).toContain('state=desktop-exchange-state-1');
+    });
+
+    it('records the sign-in as a success', async () => {
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'desktop',
@@ -943,11 +986,164 @@ describe('POST /api/auth/apple/callback', () => {
 
       expect(auditRequest).toHaveBeenCalledWith(
         request,
-        expect.objectContaining({
-          eventType: 'auth.login.failure',
-          details: expect.objectContaining({ reason: 'apple_oauth_rejected' }),
-        })
+        expect.objectContaining({ eventType: 'auth.login.success' }),
       );
+    });
+
+    it('redirects with an error when a desktop return carries no deviceId', async () => {
+      const state = createSignedState({ returnUrl: '/d', platform: 'desktop' });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toContain('/auth/signin?error=oauth_error');
+    });
+
+    it('sends a desktop nonce mismatch back to the app via the auth-error deep link (303), not the browser', async () => {
+      vi.mocked(verifyAppleIdToken).mockResolvedValue({
+        success: true,
+        nonce: deriveOidcNonce('a-different-login-nonce'),
+        // @ts-expect-error - partial mock data
+        userInfo: { providerId: 'apple-sub-123', email: 'test@example.com', emailVerified: true },
+      });
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+      });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+    });
+
+    it('sends a desktop account-match rejection back to the app via the auth-error deep link (303)', async () => {
+      // Email collides with an existing account but the token's email is
+      // unverified and there is no subject match: the shared resolver rejects
+      // the link. On desktop this must return to the app, not a browser page.
+      vi.mocked(verifyAppleIdToken).mockResolvedValue({
+        success: true,
+        nonce: deriveOidcNonce(TEST_LOGIN_NONCE),
+        // @ts-expect-error - partial mock data
+        userInfo: { providerId: 'attacker-apple-sub', email: 'victim@example.com', emailVerified: false },
+      });
+      vi.mocked(authRepository.findUserByAppleId).mockResolvedValue(null);
+      vi.mocked(authRepository.findUserByEmail).mockResolvedValue({
+        id: 'victim-id',
+        name: 'Victim',
+        email: 'victim@example.com',
+        image: null,
+        emailVerified: new Date(),
+        tokenVersion: 0,
+        appleId: null,
+      } as never);
+
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+      });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+      expect(authRepository.createUser).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+    });
+
+    it('sends a desktop error on the Coder shell back to the Coder app (auth-error deep link, 303)', async () => {
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+        shell: 'coder',
+      });
+
+      // An error at Apple (no id_token) with a valid Coder desktop state.
+      const response = await POST(createCallbackRequest({ error: 'some_error', state }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace-coder://auth-error?error=oauth_error');
+    });
+
+    it('deep-links back into the Coder shell when the signed state says shell=coder', async () => {
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+        shell: 'coder',
+      });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      expect(body).toContain('pagespace-coder://auth-exchange');
+      expect(body).toContain('provider=apple');
+    });
+
+    it('applies a desktop return once: a second identical return is refused with no session, device-token or exchange-code work', async () => {
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+      });
+
+      // First return claims the sign-in on the server and completes.
+      const first = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+      expect(first.status).toBe(200);
+      expect(validateOrCreateDeviceToken).toHaveBeenCalled();
+      expect(createExchangeCode).toHaveBeenCalled();
+
+      // Reset call history and stand in for the claim already being present.
+      vi.clearAllMocks();
+      vi.mocked(claimDesktopSignin).mockResolvedValue(false);
+      const { revokeSessionsForLogin } = await import('@/lib/auth');
+
+      // The same return, replayed, is refused before any further work.
+      const second = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+      expect(second.status).toBe(303);
+      expect(second.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+      expect(revokeSessionsForLogin).not.toHaveBeenCalled();
+      expect(validateOrCreateDeviceToken).not.toHaveBeenCalled();
+      expect(createExchangeCode).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+    });
+
+    it('refuses a desktop return when the server claim cannot be recorded', async () => {
+      vi.mocked(claimDesktopSignin).mockResolvedValue(false);
+      const { revokeSessionsForLogin } = await import('@/lib/auth');
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+      });
+
+      const response = await POST(createCallbackRequest({ id_token: 'valid-token', state }));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
+      expect(revokeSessionsForLogin).not.toHaveBeenCalled();
+      expect(validateOrCreateDeviceToken).not.toHaveBeenCalled();
+      expect(createExchangeCode).not.toHaveBeenCalled();
+      expect(sessionService.createSession).not.toHaveBeenCalled();
+    });
+
+    it('does not claim on web or android returns; the browser flow is unaffected', async () => {
+      const webState = createSignedState({ returnUrl: '/d', platform: 'web' });
+      const webResponse = await POST(createCallbackRequest({ id_token: 'valid-token', state: webState }));
+      expect(webResponse.status).toBe(303);
+      expect(webResponse.headers.get('Location')).not.toContain('auth-error');
+      expect(sessionService.createSession).toHaveBeenCalled();
+      expect(claimDesktopSignin).not.toHaveBeenCalled();
+
+      vi.clearAllMocks();
+
+      const androidState = createSignedState({ returnUrl: '/d', platform: 'android' });
+      await POST(createCallbackRequest({ id_token: 'valid-token', state: androidState }));
+      expect(claimDesktopSignin).not.toHaveBeenCalled();
     });
   });
 
@@ -1409,7 +1605,13 @@ describe('POST /api/auth/apple/callback', () => {
       expect(location).toContain('inviteError=TOKEN_CONSUMED');
     });
 
-    it('refuses a desktop return and does not consume the invite', async () => {
+    it('consumes the invite on a desktop return and carries invitedDriveId on the deep link', async () => {
+      vi.mocked(consumeAnyInviteIfPresent).mockResolvedValueOnce({
+        kind: 'drive',
+        invitedDriveId: 'drive-apple-desktop',
+        invitedPageId: null,
+        connectionId: null, invitedOrgId: null, orgLandingPath: null,
+      });
       const state = createSignedState({
         returnUrl: '/d',
         platform: 'desktop',
@@ -1420,9 +1622,12 @@ describe('POST /api/auth/apple/callback', () => {
       const request = createCallbackRequest({ id_token: 'valid-token', state });
       const response = await POST(request);
 
-      expect(response.status).toBe(303);
-      expect(response.headers.get('Location')).toBe('pagespace://auth-error?error=oauth_error');
-      expect(consumeAnyInviteIfPresent).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      expect(body).toContain('invitedDriveId=drive-apple-desktop');
+      expect(consumeAnyInviteIfPresent).toHaveBeenCalledWith(
+        expect.objectContaining({ inviteToken: 'ps_invite_apple_desktop' }),
+      );
     });
 
     it('refuses an iOS return and does not consume the invite', async () => {

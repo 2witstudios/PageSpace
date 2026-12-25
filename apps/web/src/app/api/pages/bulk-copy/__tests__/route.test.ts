@@ -28,6 +28,7 @@ vi.mock('@/lib/auth', () => ({
     const { canUserViewPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserViewPage(credentialActor(auth.userId, null), pageId);
   }),
+  getPrincipalBatchPagePermissions: vi.fn(async (_auth: unknown, pageIds: string[]) => new Map(pageIds.map((id) => [id, { canView: true }]))),
 }));
 
 vi.mock('@pagespace/lib/permissions/app-permissions', () => ({
@@ -135,7 +136,7 @@ vi.mock('@pagespace/db/schema/members', () => ({
 import { POST } from '../route';
 import type { DriveRelationship } from '@pagespace/lib/permissions/drive-relationship';
 import { loadDriveRelationship } from '@pagespace/lib/permissions/drive-relationship-loader';
-import { authenticateRequestWithOptions, checkMCPDriveScope, getAllowedDriveIds, isMCPAuthResult } from '@/lib/auth';
+import { authenticateRequestWithOptions, checkMCPDriveScope, getAllowedDriveIds, getPrincipalBatchPagePermissions, isMCPAuthResult } from '@/lib/auth';
 import { broadcastPageEvent } from '@/lib/websocket';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { logPageActivity } from '@pagespace/lib/monitoring/activity-logger';
@@ -524,14 +525,15 @@ describe('POST /api/pages/bulk-copy', () => {
       expect(body.error).toMatch(/permission.*copy.*page/i);
     });
 
-    it('includes page title in permission error', async () => {
+    it('names the page by the id the caller sent in the permission error', async () => {
       vi.mocked(canUserViewPage).mockResolvedValue(false);
       vi.mocked(db.query.pages.findMany).mockResolvedValue([mockSourcePage({ title: 'Secret Doc' })] as never);
 
       const response = await POST(createRequest(validBody));
       const body = await response.json();
 
-      expect(body.error).toContain('Secret Doc');
+      expect(body.error).toContain('page-1');
+      expect(body.error).not.toContain('Secret Doc');
     });
   });
 
@@ -890,6 +892,17 @@ describe('POST /api/pages/bulk-copy — content blocklist', () => {
     // The changed child is never inserted: only the top-level page was, before
     // the throw that (in the real transaction) rolls it back.
     expect(txInsertValues).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies nothing when the view check fails after the source page passed', async () => {
+    mockTree([mockSourcePage()], [filePage({ id: 'child-1' })]);
+    // How the batch check answers when it fails: "no" to everything, the source page included.
+    vi.mocked(getPrincipalBatchPagePermissions).mockResolvedValueOnce(new Map());
+
+    const response = await POST(createRequest(validBody));
+
+    expect(response.status).toBe(409);
+    expect(mockTransaction).not.toHaveBeenCalled();
   });
 
   it('copies a screened child whose file reference is unchanged', async () => {

@@ -80,8 +80,13 @@ export interface CrossDriveMoveAuthorizer {
   isDriveInScope(driveId: string): boolean | Promise<boolean>;
   /** Owner/admin on the DESTINATION drive. Never asked about a source drive. */
   canAdministerDrive(driveId: string): Promise<boolean>;
-  /** Edit access on ONE source page. Called once per source page, in order. */
+  /** Edit access on ONE page: each source page, in order, then the pages below them that change drive too. */
   canEditPage(pageId: string): Promise<boolean>;
+  /**
+   * Which of these pages below the moved ones the caller may edit, in one read. Any page it leaves out (it may not
+   * see the trash) is asked of `canEditPage`, so a caller without a batch read can omit it.
+   */
+  editablePages?(pageIds: string[]): Promise<ReadonlySet<string>>;
 }
 
 export interface CrossDriveMoveActivity {
@@ -112,6 +117,7 @@ export type CrossDriveMoveFailureCode =
   | 'SOURCE_PAGES_NOT_FOUND'
   | 'SOURCE_DRIVE_OUT_OF_SCOPE'
   | 'SOURCE_PAGE_FORBIDDEN'
+  | 'DESCENDANT_FORBIDDEN'
   | 'CIRCULAR_REFERENCE'
   | 'MEMORY_PAGE_PROTECTED'
   | 'SUBTREE_TOO_DEEP'
@@ -155,6 +161,22 @@ export type CrossDriveMoveResult =
 
 /** Internal signal: the cascade hit MAX_SUBTREE_DEPTH (almost certainly a parentId cycle). */
 class PageSubtreeTooDeepError extends Error {}
+
+/** Internal signal: the caller may not edit every page below the moved ones. The whole move rolls back. */
+class DescendantForbiddenError extends Error {}
+
+/**
+ * The pages below a moved page change drive with it, trash included, so the caller needs edit on each. Asked inside
+ * the transaction, of the pages it moved: the authorizer reads on another connection, which still sees them in their
+ * old drive, so a page moved in, or one whose access changed, before this point counts.
+ */
+async function assertMayMoveDescendants(authorize: CrossDriveMoveAuthorizer, pageIds: string[]): Promise<void> {
+  if (pageIds.length === 0) return;
+  const editable = await authorize.editablePages?.(pageIds);
+  for (const id of pageIds) {
+    if (!editable?.has(id) && !(await authorize.canEditPage(id))) throw new DescendantForbiddenError();
+  }
+}
 
 function fail(
   code: CrossDriveMoveFailureCode,
@@ -391,6 +413,7 @@ export async function movePagesToDrive(
       if (cascadeRoots.length > 0) {
         movedDescendants = await cascadeDriveIdToDescendants(tx, cascadeRoots, targetDriveId);
         descendantCount = movedDescendants.length;
+        await assertMayMoveDescendants(authorize, movedDescendants);
 
         // The roots' membership change is handled by syncTaskItemOnMove above, but a
         // descendant's parentId never changes, so no membership event fires for it even
@@ -457,6 +480,9 @@ export async function movePagesToDrive(
   } catch (error) {
     if (error instanceof PageSubtreeTooDeepError) {
       return fail('SUBTREE_TOO_DEEP', 400, error.message);
+    }
+    if (error instanceof DescendantForbiddenError) {
+      return fail('DESCENDANT_FORBIDDEN', 403, 'Some pages below this one can only be moved by a drive admin');
     }
     if (isOrgLapsedError(error)) return fail('ORG_LAPSED', 402, error.message);
     if (error instanceof OrgModelPolicyError) return { success: false, code: 'ORG_POLICY', status: error.refusal.status, message: error.message, policy: error.refusal.policy };

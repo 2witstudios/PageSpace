@@ -1056,9 +1056,6 @@
     .bottom-6 {
       bottom: calc(var(--spacing) * 6);
     }
-    .bottom-8 {
-      bottom: calc(var(--spacing) * 8);
-    }
     .bottom-44 {
       bottom: calc(var(--spacing) * 44);
     }
@@ -4942,11 +4939,6 @@
       transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
       transition-duration: var(--tw-duration, var(--default-transition-duration));
     }
-    .transition-\[padding-bottom\] {
-      transition-property: padding-bottom;
-      transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
-      transition-duration: var(--tw-duration, var(--default-transition-duration));
-    }
     .transition-all {
       transition-property: all;
       transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
@@ -7168,11 +7160,6 @@
         :where(& > :not(:last-child)) {
           border-color: var(--color-gray-700);
         }
-      }
-    }
-    .dark\:border-\[var\(--separator\)\] {
-      &:is(.dark *) {
-        border-color: var(--separator);
       }
     }
     .dark\:border-amber-700 {

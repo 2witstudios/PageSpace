@@ -1,0 +1,1 @@
+- **Old bookmarks of one drive's tasks or channels open that drive again.** Addresses like `/dashboard/tasks?driveId=…` had started to open the list across all drives.

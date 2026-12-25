@@ -81,7 +81,7 @@ Three pieces have to agree, and they broke independently before:
    `application/json` — the file is deliberately extensionless, so `apps/marketing/next.config.ts`
    sets the header.
 3. **Routing** — `apps/web/src/components/DeepLinkHandler.tsx`, mounted in the **root**
-   `apps/web/src/app/(classic)/layout.tsx`, not the dashboard layout: a signed-out `/imago` is redirected
+   `apps/web/src/app/(standalone)/layout.tsx`, not the dashboard layout: a signed-out `/imago` is redirected
    to `/auth/signin`, and both an invite tap and a magic-link tap are very often signed out, so
    mounted any lower the launch URL is never read. Both halves are required: `App.getLaunchUrl()` for a cold start (the
    URL is spent before any listener exists) and the `appUrlOpen` listener for a warm one (the
@@ -120,7 +120,7 @@ authenticates with a bearer token read from the Keychain (`platform-storage/ios-
 Now `apps/web/src/lib/auth/magic-link-platform-fields.ts` reports the shell and this device's id
 (the same id native Google / Apple sign-in use), the send route binds the link to it, and the
 adapter mints `https://pagespace.ai/auth/magic-link/<token>` instead — a claimed path, so the tap
-opens the app. `apps/web/src/app/(classic)/auth/magic-link/[token]/page.tsx` then redeems the token with a
+opens the app. `apps/web/src/app/(standalone)/auth/magic-link/[token]/page.tsx` then redeems the token with a
 same-origin `POST /api/auth/magic-link/verify`: the response's `Set-Cookie` lands in the WebView's
 own jar, and because the page presents the bound `deviceId`, the route also returns
 `sessionToken` / `csrfToken` / `deviceToken`, which the page writes to the Keychain — the same

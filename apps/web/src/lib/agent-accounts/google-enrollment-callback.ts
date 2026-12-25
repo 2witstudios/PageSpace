@@ -38,7 +38,9 @@ function back(returnTo: string, outcome: string, clearBinding = false): NextResp
   }
   url.searchParams.set('agentAccount', outcome);
   const response = NextResponse.redirect(url);
-  if (clearBinding) response.headers.append('set-cookie', `${ENROLLMENT_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+  // With the attributes the start route set it with.
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  if (clearBinding) response.headers.append('set-cookie', `${ENROLLMENT_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
   return response;
 }
 

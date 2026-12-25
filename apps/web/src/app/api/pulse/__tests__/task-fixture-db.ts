@@ -36,6 +36,8 @@ export const fixtureOperators = {
   isNotNull: (col: string): Cond => ({ type: 'isNotNull', col }),
   desc: (col: string) => col,
   count: () => COUNT_SENTINEL,
+  // Raw SQL can't be evaluated here, so it filters nothing; the Postgres suites cover it.
+  sql: (): Cond => undefined,
 };
 
 export function evalCond(cond: Cond, row: Record<string, unknown>): boolean {

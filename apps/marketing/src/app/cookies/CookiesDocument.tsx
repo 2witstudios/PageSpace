@@ -79,11 +79,15 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
             </p>
             <p className="mb-4">
               The complete list of first-party browser storage we use is: the session cookie,{" "}
-              <code>ps_consent</code>, <code>login_csrf</code>, and <code>theme</code> (cookies);
+              <code>ps_consent</code>, <code>login_csrf</code>, <code>theme</code>,{" "}
+              <code>imago-text-size</code> (your text-size choice), and <code>imago-tier</code>{" "}
+              (whether this browser last showed the phone or the desktop layout, so the right one
+              appears first), all cookies;
               and <code>deviceToken</code> (a per-device sign-in credential used to refresh your
               session) and <code>browser_device_id</code> (above) in local storage — both strictly
               necessary. If you allow analytics, <code>sentryReplaySession</code> (above) is kept in
-              session storage. <code>ps_consent</code> and <code>theme</code> each expire after 1 year.
+              session storage. <code>ps_consent</code>, <code>theme</code>,{" "}
+              <code>imago-text-size</code> and <code>imago-tier</code> each expire after 1 year.
             </p>
           </section>
 

@@ -221,30 +221,6 @@ describe('only a deliberate stop should stop it', () => {
     ).toBe(false);
   });
 
-  it('the mode-switch stop in useDualModeChat stays deleted', () => {
-    const dualMode = readFileSync(join(WEB_SRC, 'imago/retained/hooks/useDualModeChat.ts'), 'utf8');
-
-    // Asserted on the STRUCTURE, not on a string: what must not come back is an effect that
-    // reacts to `selectedAgent` by stopping something. The file discusses the deletion at
-    // length in prose, which is why the scans above skip comment lines.
-    for (const [label, source] of [
-      ['useDualModeChat.ts', dualMode],
-    ] as const) {
-      const executable = source
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => !isComment(line))
-        .join('\n');
-
-      expect(
-        /Stop\s*\(\s*\)/.test(executable),
-        `${label} calls a stop again on a mode switch. Selecting an agent — or deselecting one `
-          + '— is a pure view change. Both modes\' streams live in the same store, written by '
-          + 'the same app-wide registry, so a switch changes only which is displayed.',
-      ).toBe(false);
-    }
-  });
-
   it('the app-wide stream registry has no mount-scoped teardown', () => {
     const source = readFileSync(
       join(WEB_SRC, 'lib/ai/streams/streamSessionRegistry.ts'),

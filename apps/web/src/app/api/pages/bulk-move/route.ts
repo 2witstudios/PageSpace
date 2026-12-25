@@ -8,7 +8,7 @@ import { eq } from '@pagespace/db/operators'
 import { drives } from '@pagespace/db/schema/core'
 import { driveRoleOf } from '@pagespace/lib/permissions/drive-relationship';
 import { loadDriveRelationship } from '@pagespace/lib/permissions/drive-relationship-loader';
-import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, getAllowedDriveIds, isMCPAuthResult, isScopedMCPAuth, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, getAllowedDriveIds, isMCPAuthResult, isScopedMCPAuth, canPrincipalEditPage, getPrincipalBatchPagePermissions } from '@/lib/auth';
 import { getAppDriveMembership } from '@pagespace/lib/permissions/app-permissions';
 import { movePagesToDrive } from '@/services/api/page-cross-drive-move-service';
 import { syncPublishedHomeRoot } from '@/lib/canvas/publish-page';
@@ -90,6 +90,10 @@ export async function POST(request: Request) {
         },
 
         canEditPage: (pageId) => canPrincipalEditPage(auth, pageId),
+        editablePages: async (ids) => {
+          const permissions = await getPrincipalBatchPagePermissions(auth, ids);
+          return new Set(ids.filter((id) => permissions.get(id)?.canEdit));
+        },
       },
       activity: {
         changeGroupType: 'user',

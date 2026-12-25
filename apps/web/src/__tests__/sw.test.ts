@@ -78,7 +78,7 @@ describe('removal script of the root layouts', () => {
     expect(() => runInNewContext(REMOVE_SERVICE_WORKER_SCRIPT, { window: {}, navigator: {} })).not.toThrow();
   });
 
-  test.each(['(classic)', '(imago)'])('should run in the %s root layout, with the nonce the CSP asks for', (group) => {
+  test.each(['(standalone)', '(imago)'])('should run in the %s root layout, with the nonce the CSP asks for', (group) => {
     expect(read(`src/app/${group}/layout.tsx`)).toContain(
       '<script nonce={nonce} dangerouslySetInnerHTML={{ __html: REMOVE_SERVICE_WORKER_SCRIPT }} />',
     );

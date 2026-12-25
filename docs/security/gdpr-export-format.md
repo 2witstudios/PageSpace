@@ -20,12 +20,12 @@ out-of-band knowledge.
 
 ```json
 {
-  "schemaVersion": "1.1.0",
+  "schemaVersion": "1.5.0",
   "generator": "PageSpace GDPR export",
   "exportedAt": "2026-06-24T00:00:00.000Z",
   "format": "native",
   "files": [
-    { "name": "pages.json", "description": "Pages across your drives", "recordCount": 42 }
+    { "name": "pages.json", "description": "Pages you can open in your drives", "recordCount": 42 }
   ]
 }
 ```
@@ -65,6 +65,28 @@ agents, session/request correlation IDs, and internal admin references
 (e.g. `resolvedBy`), keeping only what/when/where fields (timestamp,
 level/name, message, category, endpoint, method, duration/status,
 file/line/column, resolved).
+
+### Which pages are listed
+
+`pages.json`, `sheets.json` and `content-tags.json` cover the pages the user can
+open in the drives they own or have joined (accepted memberships; an invitation
+or a single shared page is not a joined drive). Pages in the trash are listed
+for the drive's owner and admins. `export-page-access.ts` decides it once,
+before any content is read, for both `GET /api/account/export` and the admin
+export, and a check that fails fails the export.
+
+A download by the user themselves writes the same org-admin access event that
+opening a page writes (`org-admin-access-audit.ts`): once per private
+organization drive that their organization role opens. The admin export writes
+only its own `data.export` event, since the user opened nothing.
+
+What the user wrote or did is always listed: their messages, files, activity,
+task lists, notifications and settings. Where such an entry refers to a page
+they cannot open, the entry stays and the page's name is null: `listTitle` in
+`tasks.json` (whose items are the tasks they can open), `message` and `metadata`
+of a mention or assignment in `notifications.json`, and `metadata` in
+`activity.json`. A watch in `agent-wakeups.json` names such a page by its id.
+Received direct messages are those still in the conversation.
 
 ## Portable format (schema.org)
 

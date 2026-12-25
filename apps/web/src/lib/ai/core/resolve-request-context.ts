@@ -3,6 +3,7 @@ import { eq } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import type { AuthResult } from '@/lib/auth';
 import { canPrincipalViewPage, isPrincipalDriveMember } from '@/lib/auth/principal-permissions';
+import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { getPageBreadcrumbTrail } from '@/lib/pages/get-page-breadcrumb-trail';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
@@ -31,7 +32,7 @@ async function resolvePageContext(
     return null;
   }
 
-  const trail = await getPageBreadcrumbTrail(pageId);
+  const trail = await getPageBreadcrumbTrail(pageId, viewableByPrincipal(auth));
   if (trail.length === 0) return null; // page gone / broken ancestor chain
 
   const current = trail[trail.length - 1];

@@ -4,7 +4,9 @@ import { z } from 'zod/v4';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 
 import { getDriveVersionHistory, getUserRetentionDays } from '@/services/api';
-import { isActivityEligibleForRollback } from '@pagespace/lib/permissions/rollback-permissions';
+import { eq } from '@pagespace/db/operators';
+import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { activityAccess, withoutDeletedChannelText } from '@/lib/activities/activity-access';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskIdentifier } from '@/lib/logging/mask';
@@ -95,6 +97,7 @@ export async function GET(
 
   // Fetch version history
   const { activities, total } = await getDriveVersionHistory(driveId, userId, {
+    access: (await activityAccess(auth, eq(activityLogs.driveId, driveId))).rows,
     limit: params.limit,
     offset: params.offset,
     startDate: effectiveStartDate,
@@ -104,12 +107,8 @@ export async function GET(
     resourceType: params.resourceType,
   });
 
-  // Add rollback eligibility to each activity
   // The actor's live accountType marks an agent at render (Agent Signup Phase 2c).
-  const versionsWithRollback = (await withActorAccountTypes(activities)).map((activity) => ({
-    ...activity,
-    canRollback: isActivityEligibleForRollback(activity),
-  }));
+  const versionsWithRollback = await withActorAccountTypes(await withoutDeletedChannelText(activities));
 
   loggers.api.debug('[History:Route] Returning drive history', {
     versionsCount: versionsWithRollback.length,

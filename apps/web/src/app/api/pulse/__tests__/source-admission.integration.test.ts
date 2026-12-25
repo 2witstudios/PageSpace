@@ -75,7 +75,7 @@ afterEach(async () => {
 
 async function previous(summary: string) {
   const now = new Date();
-  await db.insert(pulseSummaries).values({ userId: state.userId, summary, type: 'scheduled', orgIds: [orgId], periodStart: now, periodEnd: now, expiresAt: new Date(+now + 86400_000) });
+  await db.insert(pulseSummaries).values({ userId: state.userId, summary, type: 'scheduled', orgIds: [orgId], contextData: { reusable: true } as typeof pulseSummaries.$inferInsert['contextData'], periodStart: now, periodEnd: now, expiresAt: new Date(+now + 86400_000) });
 }
 
 describe('Pulse source admission and retained provenance', () => {

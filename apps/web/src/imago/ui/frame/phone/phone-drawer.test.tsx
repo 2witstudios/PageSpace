@@ -7,9 +7,15 @@ import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
 import { mount, unmountAll } from '../../test-support/dom';
 import { stageFor } from '../stage/stage';
-import type { DrawerSection } from './phone-drawer-model';
+import type { RecentItem } from './recent/recent';
+import type { Recent } from './recent/use-recent';
 
 const navigation = vi.hoisted(() => ({ pathname: '/d1/files', search: '' }));
+// apps/web/instrumentation-client.ts sets it up beside the listener; under vitest it is the server's build.
+vi.mock('@sentry/nextjs', () => ({
+  init: vi.fn(), breadcrumbsIntegration: vi.fn(), makeFetchTransport: vi.fn(), captureRouterTransitionStart: vi.fn(),
+}));
+
 vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.search),
@@ -17,6 +23,9 @@ vi.mock('@/imago/routing/navigation', () => ({
 }));
 const counts = vi.hoisted(() => ({ badges: { dms: 2, channels: 3, files: 1, tasks: 0, calendar: 0 } as unknown, notifications: 2 }));
 vi.mock('../../messages/use-messages/use-messages', () => ({ useUnreadBadges: () => ({ badges: counts.badges }) }));
+/** What the phone frame has loaded for Recent; its own suite proves the loading. */
+const recent = vi.hoisted(() => ({ value: { items: [], ready: true, chatId: null, refresh: () => {} } as import('./recent/use-recent').Recent }));
+vi.mock('./recent/use-recent', () => ({ useRecent: () => recent.value }));
 vi.mock('../rail/notification-count', () => ({ useNotificationCount: () => counts.notifications }));
 vi.mock('@/hooks/useMyOrganizations', () => ({ useMyOrganizations: () => ({ orgById: () => null }) }));
 vi.mock('@/imago/retained/components/layout/navbar/DriveSwitcherDialog', () => ({
@@ -27,20 +36,18 @@ vi.mock('../avatar-menu/avatar-menu', () => ({
   AvatarMenu: ({ drawer }: { drawer?: boolean }) => h('details', { 'data-account': drawer ? 'drawer' : 'rail' }, h('summary', { 'aria-label': 'Account menu' })),
 }));
 
+// First, as Next runs it: before the router listens.
+await import('../../../../../instrumentation-client');
 const { OpenSidebar, PhoneCountsProvider, PhoneDrawer } = await import('./phone-drawer');
 
-const listed: DrawerSection[] = [];
-const list = (section: DrawerSection): ReactNode => {
-  listed.push(section);
-  return h('section', { 'data-list': section }, h('a', { href: `/${section}/item` }, `${section} item`));
-};
+const list: ReactNode = h('section', { 'data-list': '' }, h('a', { href: '/d1/files/item' }, 'item'));
 
 const tree = (driveId: string | null) =>
   h(
     PhoneCountsProvider,
     null,
     h('header', null, h(OpenSidebar)),
-    h(PhoneDrawer, { stage: stageFor(navigation.pathname), driveId, drive: driveId === null ? undefined : { name: 'Studio' }, list }),
+    h(PhoneDrawer, { address: `${navigation.pathname}?${navigation.search}`, stage: stageFor(navigation.pathname), driveId, drive: driveId === null ? undefined : { name: 'Studio' }, list }),
   );
 
 const render = (driveId: string | null = 'd1') => mount(tree(driveId));
@@ -78,9 +85,9 @@ beforeEach(() => {
   setUiState(createInitialState());
   navigation.pathname = '/d1/files';
   navigation.search = '';
+  recent.value = { items: [], ready: true, chatId: null, refresh: () => {} };
   counts.badges = { dms: 2, channels: 3, files: 1, tasks: 0, calendar: 0 };
   counts.notifications = 2;
-  listed.length = 0;
   document.addEventListener('click', noNavigation, { capture: true });
 });
 
@@ -130,13 +137,13 @@ describe('PhoneDrawer', () => {
     const panel = dialog(root);
     assert({
       given: 'the drawer open on a Files screen in Studio',
-      should: 'carry the drive switcher and Search, the six rows with their counts (Pages current), Pages’ list, and the footer controls',
+      should: 'carry the drive switcher and Search, the six rows with their counts (Pages current), the list it was given, and the footer controls',
       actual: [
         byLabel(root, 'Switch drive: Studio') !== null,
         byLabel(root, 'Search') !== null,
         [...(panel?.querySelectorAll('nav[aria-label="Sidebar navigation"] li > *') ?? [])].map((row) => row.getAttribute('aria-label')),
         panel?.querySelector('[aria-current]')?.getAttribute('aria-label'),
-        panel?.querySelector('[data-list]')?.getAttribute('data-list'),
+        panel?.querySelector('[data-list]') !== null,
         panel?.querySelector('[data-account]')?.getAttribute('data-account'),
         byLabel(root, 'Notifications, 2 unread')?.getAttribute('href'),
         [...(panel?.querySelectorAll('ul[aria-label="Drive settings"] li') ?? [])].map((row) => row.textContent),
@@ -144,9 +151,9 @@ describe('PhoneDrawer', () => {
       expected: [
         true,
         true,
-        ['Chat', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'],
+        ['Chat', 'Chat history', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'],
         'Pages, 1 unread',
-        'files',
+        true,
         'drawer',
         '/notifications',
         ['Drive settings', 'Workflows', 'Activity', 'Members', 'Trash'],
@@ -154,44 +161,110 @@ describe('PhoneDrawer', () => {
     });
   });
 
-  test('another section swaps the list in place; the drawer stays', () => {
+  test('every section row is a link that closes the drawer', () => {
     const root = render();
-    open(root);
-    press(byLabel(root, 'Messages, 5 unread'));
-    const messages = [dialog(root)?.querySelector('[data-list]')?.getAttribute('data-list'), getUiState().resources.phoneDrawerOpen];
-    press(byLabel(root, 'Console'));
+    const taps = ['Chat', 'Chat history', 'Pages, 1 unread', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console'].map((label) => {
+      open(root);
+      const row = byLabel(root, label);
+      const href = row?.getAttribute('href');
+      press(row);
+      return [href, getUiState().resources.phoneDrawerOpen];
+    });
     assert({
-      given: 'Messages, then Console tapped',
-      should: 'show each section’s list under the rows, mark it current and keep the drawer open',
-      actual: [messages, dialog(root)?.querySelector('[data-list]')?.getAttribute('data-list'), dialog(root)?.querySelector('[aria-current]')?.getAttribute('aria-label')],
-      expected: [['messages', true], 'agents', 'Console'],
+      given: 'each section tapped once, the one the URL is in included',
+      should: 'go to the section’s landing route and close the drawer, every time',
+      actual: taps,
+      expected: ['/d1', '/d1?list=chats', '/d1/files', '/d1/messages', '/d1/tasks', '/d1/calendar/view', '/d1/agents'].map((href) => [href, false]),
     });
   });
 
-  test('the selected section lands on its route and closes', () => {
-    const root = render();
-    open(root);
-    press(byLabel(root, 'Tasks'));
-    const tasks = byLabel(root, 'Tasks');
-    const href = tasks?.getAttribute('href');
-    press(tasks);
-    assert({
-      given: 'Tasks tapped, then tapped again',
-      should: 'link the selected row to the drive’s Tasks and close the drawer',
-      actual: [href, getUiState().resources.phoneDrawerOpen, dialog(root)],
-      expected: ['/d1/tasks', false, null],
+  describe('Recent', () => {
+    const at = new Date().toISOString();
+    const page = (id: string): RecentItem => ({ key: `page:${id}`, kind: 'page', id, title: `Page ${id}`, at, href: `/d1/files/${id}`, type: 'DOCUMENT' });
+    const chat: RecentItem = { key: 'chat:c1', kind: 'chat', id: 'c1', title: 'Q3 launch', at, href: null };
+    const section = (root: HTMLElement) => dialog(root)?.querySelector<HTMLElement>('section[aria-label="Recent"]') ?? null;
+    const names = (root: HTMLElement) => [...(section(root)?.querySelectorAll('li') ?? [])].map((row) => row.querySelector('.truncate')?.textContent);
+    const use = (value: Partial<Recent>) => { recent.value = { ...recent.value, ...value }; };
+
+    test('sits over the section list, without the open item', () => {
+      navigation.pathname = '/d1/files/a';
+      use({ items: [page('a'), chat, page('b')] });
+      const root = render();
+      open(root);
+      const order = section(root)?.compareDocumentPosition(dialog(root)?.querySelector('[data-list]') ?? document.body);
+      assert({
+        given: 'page a open, a chat and page b used lately',
+        should: 'list the chat and page b ahead of the section\u2019s list',
+        actual: [names(root), order === Node.DOCUMENT_POSITION_FOLLOWING],
+        expected: [['Q3 launch', 'Page b'], true],
+      });
+    });
+
+    test('holds its place while it loads, then its order until the sidebar closes', () => {
+      use({ items: [], ready: false });
+      const shell = live();
+      open(shell.container);
+      const held = dialog(shell.container)?.querySelector('[data-recent="loading"]');
+      const loading = [held?.querySelectorAll('div').length, held?.getAttribute('aria-hidden')];
+      use({ items: [page('a'), page('b'), page('c')], ready: true });
+      shell.draw();
+      const first = names(shell.container);
+      const room = section(shell.container)?.querySelectorAll('.h-phone-row').length;
+      use({ items: [page('new'), page('c'), page('a')] });
+      shell.draw();
+      const second = names(shell.container);
+      shell.unmount();
+      assert({
+        given: 'the sidebar opened before Recent answered, then an answer, then a newer one without page b',
+        should: 'keep room for five rows, then keep the first order, adding nothing and dropping only page b',
+        actual: [loading, first, room, second],
+        expected: [[5, 'true'], ['Page a', 'Page b', 'Page c'], 5, ['Page a', 'Page c']],
+      });
+    });
+
+    test('is not there with nothing to show', () => {
+      const root = render();
+      open(root);
+      assert({ given: 'nothing used yet', should: 'draw no Recent', actual: dialog(root)?.querySelector('[data-recent]'), expected: null });
+    });
+
+    test('a chat tapped shows that chat, and every item closes the sidebar', () => {
+      use({ items: [chat, page('b')] });
+      let picked = 0;
+      const root = mount(h(PhoneCountsProvider, null, h(OpenSidebar), h(PhoneDrawer, { address: `${navigation.pathname}?${navigation.search}`, stage: stageFor('/d1/files'), driveId: 'd1', list, onChatPick: () => { picked += 1; } })));
+      open(root);
+      press(section(root)?.querySelector('button'));
+      const afterChat = [getUiState().resources.chatConversationId, picked, getUiState().resources.phoneDrawerOpen];
+      open(root);
+      const link = section(root)?.querySelector('a');
+      press(link);
+      assert({
+        given: 'a recent chat tapped, then a recent page',
+        should: 'show the chat and hand over to the shell, then follow the page, closing the sidebar both times',
+        actual: [afterChat, link?.getAttribute('href'), getUiState().resources.phoneDrawerOpen],
+        expected: [['c1', 1, false], '/d1/files/b', false],
+      });
+    });
+
+    test('asks the server again at each opening', () => {
+      const refresh = vi.fn();
+      use({ refresh });
+      const root = render();
+      const before = refresh.mock.calls.length;
+      open(root);
+      assert({ given: 'the sidebar opened', should: 'refresh what the viewer can open, once', actual: [before, refresh.mock.calls.length], expected: [0, 1] });
     });
   });
 
-  test('a list per section', () => {
+  test('no row is marked where no section is', () => {
+    navigation.pathname = '/account';
     const root = render();
     open(root);
-    for (const label of ['Chat', 'Messages, 5 unread', 'Tasks', 'Calendar', 'Console']) press(byLabel(root, label));
     assert({
-      given: 'each section tapped in turn',
-      should: 'ask the shell for each section’s list',
-      actual: [...new Set(listed)],
-      expected: ['files', 'chat', 'messages', 'tasks', 'calendar', 'agents'],
+      given: 'the account open',
+      should: 'mark no section row',
+      actual: dialog(root)?.querySelector('nav [aria-current]') ?? null,
+      expected: null,
     });
   });
 
@@ -219,6 +292,40 @@ describe('PhoneDrawer', () => {
       should: 'close it each time and put focus back on Open sidebar',
       actual: [escaped, dialog(root), document.activeElement?.hasAttribute('data-phone-drawer-opener')],
       expected: [[null, true], null, true],
+    });
+  });
+
+  test('Back only closes it', () => {
+    const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+    const router = vi.fn();
+    window.addEventListener('popstate', router);
+    const root = render();
+    open(root);
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    const steps = go.mock.calls.flat();
+    // The browser's answer to that step.
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    assert({
+      given: 'Back with the drawer open',
+      should: 'close it, step back to where the viewer was and tell the router nothing',
+      actual: [getUiState().resources.phoneDrawerOpen, steps, router.mock.calls.length],
+      expected: [false, [1], 0],
+    });
+    window.removeEventListener('popstate', router);
+    go.mockRestore();
+  });
+
+  test('a press its row swallowed leaves it open', () => {
+    const root = render();
+    open(root);
+    const row = dialog(root)?.querySelector<HTMLElement>('[data-list] a');
+    row?.addEventListener('click', (event) => event.stopPropagation());
+    press(row);
+    assert({
+      given: 'the click that ends a long press, stopped by the row whose menu it opened',
+      should: 'keep the drawer open under that menu',
+      actual: getUiState().resources.phoneDrawerOpen,
+      expected: true,
     });
   });
 

@@ -42,6 +42,8 @@ vi.mock('@pagespace/db/operators', () => ({
   })),
   asc: vi.fn((field) => ({ op: 'asc', field })),
 }));
+// Which conversations the actor may open is tested against PostgreSQL (chat-history-access.integration.test.ts).
+vi.mock('@pagespace/lib/permissions/accessible-conversations', () => ({ accessibleConversations: vi.fn(async (_actor: unknown, scope: unknown) => scope) }));
 vi.mock('../actor-permissions', () => ({
   toolActor: (ctx: { userId: string; accessActor?: unknown }) => ctx.accessActor ?? { via: 'credential', userId: ctx.userId, authentication: null },
   canActorAccessDrive: mockCanActorAccessDrive,
