@@ -17,6 +17,7 @@ import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import { takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
 const bucket = vi.hoisted(() => ({ keys: new Set<string>(), down: false }));
@@ -178,6 +179,22 @@ describe.each(routes)('%s', (_name, undo) => {
     expect(await holds()).toEqual([{ source: 'drive_trash' }]);
   });
 
+  it('should bring the site of a drive back that it takes out of the trash, and a redo should take it offline again', async () => {
+    await publish(pageId);
+    const before = await published();
+    expect(await takeTrashedDriveSitesOffline(driveId, ownerId)).toEqual({ status: 'parked' });
+    expect((await published()).files).not.toEqual(before.files);
+    await db.update(drives).set({ isTrashed: true, trashedAt: new Date() }).where(eq(drives.id, driveId));
+    // As the route that trashes a drive logs it
+    await answer(await undo(await change({ operation: 'trash', resourceType: 'drive', resourceId: driveId, pageId: null, previousValues: { isTrashed: false }, newValues: { isTrashed: true, publishedSites: 'parked' } })));
+    expect(await published()).toEqual(before);
+    expect(await holds()).toEqual([]);
+
+    await answer(await undoOne(await lastUndo()));
+    expect((await published()).files).not.toEqual(before.files);
+    expect(await holds()).toEqual([{ source: 'drive_trash' }]);
+  });
+
   it('should make a task list a task again when it goes back into a list, and a redo should end that', async () => {
     const list = (await factories.createPage(driveId, { type: 'TASK_LIST', title: 'A list' })).id;
     const moved = (await factories.createPage(driveId, { type: 'TASK_LIST', title: 'A task', parentId: null })).id;
@@ -188,6 +205,11 @@ describe.each(routes)('%s', (_name, undo) => {
     await answer(await undoOne(await lastUndo()));
     expect(await tasksOf(moved)).toEqual([]);
   });
+});
+
+it('should still ask first when the drive was changed in another way since', async () => {
+  const id = await change({ resourceType: 'drive', resourceId: driveId, pageId: null, updatedFields: ['name'], previousValues: { name: 'Before' }, newValues: { name: 'Since renamed' } });
+  expect((await undoOne(id)).ok).toBe(false);
 });
 
 const tasksOf = (id: string) => db.select({ status: taskItems.status }).from(taskItems).where(eq(taskItems.pageId, id));

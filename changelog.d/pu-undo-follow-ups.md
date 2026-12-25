@@ -1,3 +1,4 @@
 - Undoing a change now takes a page that goes to the trash off the public site, and says when a page that becomes private again is still published. A redo never publishes anything.
 - A task list that an undo or redo moves into or out of another list becomes a task there, or stops being one, as when you move it yourself.
 - Restoring a drive from a backup, or making a page private, now closes open pages right away for people who can no longer view them.
+- Undoing the move of a drive to the trash also brings its site back, and no longer says that the drive was changed since.

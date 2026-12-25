@@ -1,7 +1,7 @@
 /**
  * What the direct routes do on the public site, for the changes an undo has committed: pages that went to the trash leave
- * it, a drive that went there takes its site offline, and a page that became private is named when it is still published.
- * An undo or redo never publishes anything.
+ * it, a drive that went there takes its site offline and one that came back gets it back, and a page that became private
+ * is named when it is still published. An undo or redo never publishes anything new.
  *
  * Decided by how the pages are now, not by what each undo did: one group may trash a page and restore it.
  */
@@ -13,7 +13,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { canPrincipalEditPage, canPrincipalViewPage, type AuthResult } from '@/lib/auth';
 import { findStillPublished, unpublishTrashed } from '@/lib/canvas/find-still-published';
 import { stillPublishedField, trashedSiteFields } from '@/lib/canvas/still-published';
-import { takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
+import { bringRestoredDriveSitesBack, takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
 import { touchesPrivacy } from './close-lost-access';
 import { loggedRollbackError } from './shown-error';
 
@@ -36,10 +36,11 @@ async function settle(activityIds: readonly string[], auth: AuthResult): Promise
 
   const ofPages = changes.flatMap((change) => (change.resourceType === 'page' && change.pageId ? [{ ...change, pageId: change.pageId }] : []));
   const changedDriveIds = changes.flatMap(({ resourceType, driveId }) => (resourceType === 'drive' && driveId ? [driveId] : []));
-  const trashedDrives = changedDriveIds.length === 0 ? [] : await db
-    .select({ id: drives.id })
+  const changedDrives = changedDriveIds.length === 0 ? [] : await db
+    .select({ id: drives.id, isTrashed: drives.isTrashed })
     .from(drives)
-    .where(and(inArray(drives.id, changedDriveIds), eq(drives.isTrashed, true)));
+    .where(inArray(drives.id, changedDriveIds));
+  const trashedDrives = changedDrives.filter((drive) => drive.isTrashed);
   const inTrashedDrives = trashedDrives.length === 0 ? [] : await db
     .select({ id: pages.id })
     .from(pages)
@@ -60,6 +61,9 @@ async function settle(activityIds: readonly string[], auth: AuthResult): Promise
       siteUnchecked = true;
     }
   }
+
+  // Only what was taken offline with the drive. Never throws, and tries again later by itself.
+  for (const { id } of changedDrives.filter((drive) => !drive.isTrashed)) await bringRestoredDriveSitesBack(id);
 
   const privacyChanged = ofPages.filter(touchesPrivacy).map(({ pageId }) => pageId);
   const madePrivate = privacyChanged.length === 0 ? [] : await db

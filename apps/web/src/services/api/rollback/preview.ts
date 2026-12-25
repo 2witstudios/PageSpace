@@ -322,7 +322,9 @@ export async function previewFromActivity(
     }
 
     // Check for conflicts and distinguish internal vs external
-    conflictFields = await resolveConflictFields(deps, activity, currentValues, 'drive', undoGroupActivityIds);
+    // The entry of a drive's trash or restore also says what happened to its site, which is no field of the drive
+    const { publishedSites: _site, ...recorded } = activity.newValues ?? {};
+    conflictFields = await resolveConflictFields(deps, { ...activity, newValues: activity.newValues && recorded }, currentValues, 'drive', undoGroupActivityIds);
 
     if (conflictFields.length > 0) {
       hasConflict = true;
