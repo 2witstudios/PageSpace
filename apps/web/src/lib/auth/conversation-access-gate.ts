@@ -6,6 +6,8 @@
  * conversation exists. The one exception is the org sign-in code, given only to someone the
  * conversation belongs to or is shared with, who can open it again after signing in.
  *
+ * A deleted conversation is not found, for its owner too.
+ *
  * Page access is asked of the CREDENTIAL (`canPrincipalViewPage`), so a scoped key reaches a shared
  * conversation only through a page inside its scope.
  */
@@ -14,12 +16,15 @@ import { canAccessConversation, type ConversationAccessRow } from '@pagespace/li
 import { canPrincipalViewPage, type AuthResult } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
+/** What the gate reads of a conversation: the access facts, and whether it was deleted. */
+export type GatedConversation = ConversationAccessRow & { isActive: boolean };
+
 export async function conversationAccessRefusal(
   auth: AuthResult,
-  conversation: ConversationAccessRow | null | undefined,
+  conversation: GatedConversation | null | undefined,
   notFound: NextResponse,
 ): Promise<NextResponse | null> {
-  if (!conversation) return notFound;
+  if (!conversation?.isActive) return notFound;
   const actor = actorFromAuth(auth);
   const allowed = await canAccessConversation(actor, conversation, {
     getPageAccess: (_actor, pageId) => canPrincipalViewPage(auth, pageId),

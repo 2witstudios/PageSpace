@@ -48,7 +48,7 @@ export const canSubscribeToStream = async ({
       contextId: conversations.contextId,
     })
     .from(conversations)
-    .where(eq(conversations.id, conversationId))
+    .where(and(eq(conversations.id, conversationId), eq(conversations.isActive, true)))
     .limit(1);
 
   if (!conversation) return false;
@@ -81,6 +81,7 @@ export const filterSubscribableStreams = async <
     .where(and(
       inArray(conversations.id, [...new Set(foreign.map((r) => r.conversationId))]),
       eq(conversations.isShared, true),
+      eq(conversations.isActive, true),
     ));
 
   const shared = new Set(sharedIds.map((c) => c.id));

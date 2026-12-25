@@ -8,17 +8,20 @@ import type { AccessActor } from './access-actor';
 const CHECKS_AT_ONCE = 10;
 
 /**
- * The conversations in `scope` that `actor` may open, as a WHERE condition on `conversations`, so a listing or a
+ * The conversations `within` that `actor` may open, as a WHERE condition on `conversations`, so a listing or a
  * search filters before it counts or limits.
  *
- * `canAccessConversation` makes every decision. Its answer depends only on whether the actor owns the row and on the
+ * A conversation its owner deleted is in nobody's results, whatever its messages say.
+ *
+ * `canAccessConversation` makes every access decision. Its answer depends only on whether the actor owns the row and on the
  * row's sharing, type and context, so it is asked once per such group and the condition names the groups it allowed.
  * A group nothing allowed is never named: no allowed group matches no row.
  *
  * This decides the CONVERSATION. The caller still checks the page or drive it reads through (`canActorViewPage`,
  * `canPrincipalViewPage`), which is also where a scoped credential's limits apply.
  */
-export async function accessibleConversations(actor: AccessActor, scope: SQL): Promise<SQL> {
+export async function accessibleConversations(actor: AccessActor, within: SQL): Promise<SQL> {
+  const scope = and(within, eq(conversations.isActive, true))!;
   const isOwn = eq(conversations.userId, actor.userId);
   const groups = await db
     .select({

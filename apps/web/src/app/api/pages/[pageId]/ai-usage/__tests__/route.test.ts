@@ -45,6 +45,7 @@ vi.mock('@pagespace/db/db', () => ({
   },
 }));
 vi.mock('@pagespace/db/operators', () => ({
+  and: vi.fn(),
   eq: vi.fn(),
   desc: vi.fn(),
   inArray: vi.fn(),

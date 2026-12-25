@@ -48,7 +48,7 @@ export interface AiUndoPreview {
    * verb rather than gating on page permission alone (review finding). Null
    * when the message has no conversation row, which the gate denies.
    */
-  conversationAccess: ConversationAccessRow | null;
+  conversationAccess: (ConversationAccessRow & { isActive: boolean }) | null;
   driveId: string | null;
   source: MessageSource;
   createdAt: Date; // Message creation timestamp for undo cutoff
@@ -110,7 +110,7 @@ interface AiMessage {
   isActive: boolean;
   source: MessageSource;
   /** The conversation's own facts, for the route's access decision. Null when the row has no conversation. */
-  conversationAccess: ConversationAccessRow | null;
+  conversationAccess: (ConversationAccessRow & { isActive: boolean }) | null;
 }
 
 /**
@@ -138,7 +138,7 @@ async function getMessage(messageId: string): Promise<AiMessage | null> {
     // conversation-scoped verb — the facts its access decision needs.
     with: {
       conversation: {
-        columns: { type: true, contextId: true, agentPageId: true, userId: true, isShared: true },
+        columns: { type: true, contextId: true, agentPageId: true, userId: true, isShared: true, isActive: true },
       },
     },
   });
@@ -181,6 +181,7 @@ async function getMessage(messageId: string): Promise<AiMessage | null> {
           isShared: conversation.isShared === true,
           type: conversation.type,
           contextId: conversation.contextId,
+          isActive: conversation.isActive,
         }
       : null,
   };

@@ -58,7 +58,7 @@ const makeChain = () => {
 vi.mock('@pagespace/db/db', () => ({
   db: { select: () => makeChain() },
 }));
-vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn(() => ({})) }));
+vi.mock('@pagespace/db/operators', () => ({ and: vi.fn(() => ({})), eq: vi.fn(() => ({})) }));
 vi.mock('@/lib/repositories/conversation-repository', () => ({
   conversationRepository: {
     setConversationPlan: (...a: unknown[]) => setConversationPlan(...a),

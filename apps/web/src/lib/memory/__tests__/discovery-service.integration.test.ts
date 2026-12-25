@@ -107,6 +107,20 @@ describe('runDiscoveryPasses (integration)', () => {
     expect(read).not.toContain('replied-');
   });
 
+  it('should not read a deleted chat, though its messages are still there', async () => {
+    await allowOnly(null);
+    for (const [pageId, name] of [[null, 'global'], [imagoPageId, 'imago'], [plainPageId, 'plain']] as const) {
+      await chat(pageId, name);
+      const deleted = await chat(pageId, `deleted-${name}`);
+      await db.update(conversations).set({ isActive: false }).where(eq(conversations.id, deleted));
+    }
+
+    const { read } = await discover();
+
+    for (const name of ['global', 'imago', 'plain']) expect(read).toContain(`asked-${name}`);
+    expect(read).not.toContain('asked-deleted-');
+  });
+
   it('should count only what the person typed or said, not what an agent or automation wrote under their id', async () => {
     await allowOnly(null);
     for (const pageId of [null, plainPageId]) {

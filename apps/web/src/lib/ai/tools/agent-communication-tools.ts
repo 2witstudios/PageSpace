@@ -579,7 +579,7 @@ export async function executeAskAgent(
           // The id already names a conversation: continue it only if the actor may open it and it is this agent's.
           // Every refusal reads the same, whatever the id names.
           const existing = await conversationRepository.getConversation(activeConversationId);
-          const continues = existing?.type === 'page' && existing.contextId === agentId
+          const continues = existing?.isActive && existing.type === 'page' && existing.contextId === agentId
             && await canAccessConversation(toolActor(executionContext), existing);
           if (!continues) throw new Error(`Conversation "${activeConversationId}" not found`);
         }
@@ -618,6 +618,7 @@ export async function executeAskAgent(
             .where(and(
               eq(conversationsTable.type, 'page'),
               eq(conversationsTable.contextId, agentId),
+              eq(conversationsTable.isActive, true),
               eq(unifiedMessages.conversationId, conversationId),
               eq(unifiedMessages.isActive, true),
               ne(unifiedMessages.status, 'streaming')

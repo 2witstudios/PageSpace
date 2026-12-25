@@ -74,6 +74,11 @@ export { conversationPageId, type ConversationPageSubject } from '@pagespace/lib
  * messages.conversationId))`. Safe for every row: `messages.conversationId`
  * carries a validated FK, so the inner join drops nothing.
  *
+ * A DELETED conversation belongs to no page here. Its own row says so, never
+ * its messages alone: they can still be active under a deleted conversation.
+ * Code that must reach deleted ones (retention, page teardown, a person's own
+ * data export) has its own query.
+ *
  * Two disjuncts, for the same reason `derivedPageId` has two branches. A row
  * cannot be caught by the wrong one — the two columns are disjoint by `type`.
  *
@@ -86,9 +91,12 @@ export { conversationPageId, type ConversationPageSubject } from '@pagespace/lib
  * by `__tests__/unified-reader-parity.integration.test.ts`.
  */
 export function unifiedPageScope(pageId: string): SQL {
-  return or(
-    and(eq(conversations.type, 'page'), eq(conversations.contextId, pageId)),
-    and(eq(conversations.type, 'client'), eq(conversations.agentPageId, pageId)),
+  return and(
+    eq(conversations.isActive, true),
+    or(
+      and(eq(conversations.type, 'page'), eq(conversations.contextId, pageId)),
+      and(eq(conversations.type, 'client'), eq(conversations.agentPageId, pageId)),
+    ),
   )!;
 }
 
@@ -99,5 +107,5 @@ export function unifiedPageScope(pageId: string): SQL {
  * be aliased `pc`.
  */
 export function unifiedPageScopeSql(pageId: string): SQL {
-  return sql`((pc.type = 'page' AND pc."contextId" = ${pageId}) OR (pc.type = 'client' AND pc."agentPageId" = ${pageId}))`;
+  return sql`(pc."isActive" = true AND ((pc.type = 'page' AND pc."contextId" = ${pageId}) OR (pc.type = 'client' AND pc."agentPageId" = ${pageId})))`;
 }

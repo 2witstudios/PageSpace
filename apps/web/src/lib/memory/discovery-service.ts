@@ -235,6 +235,7 @@ async function gatherRecentConversations(
     .where(
       and(
         eq(conversations.type, 'global'),
+        eq(conversations.isActive, true),
         eq(conversations.userId, userId),
         writtenByPerson(),
         eq(messages.isActive, true),
@@ -273,6 +274,7 @@ async function gatherRecentConversations(
       .where(
         and(
           eq(conversations.type, 'page'),
+          eq(conversations.isActive, true),
           allReadable ? undefined : notOnImagoPage(conversations.contextId),
           eq(messages.userId, userId),
           writtenByPerson(),

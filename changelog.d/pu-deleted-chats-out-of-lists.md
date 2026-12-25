@@ -1,0 +1,1 @@
+- **Deleted chats stay out of lists.** A chat deleted through the API no longer stays in its agent's list of chats.

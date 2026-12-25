@@ -110,6 +110,19 @@ describe('loadPagePayload (integration)', () => {
     expect(payload.context.chatMessages?.every((m) => m.pageId === chat.id)).toBe(true);
   });
 
+  it('leaves out a deleted conversation whose messages are still active', async () => {
+    const owner = await factories.createUser();
+    const drive = await factories.createDrive(owner.id);
+    const chat = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'AI' });
+    await factories.createChatMessage(chat.id, { content: 'kept', userId: owner.id });
+    const deleted = await factories.createChatMessage(chat.id, { content: 'deleted with its chat', userId: owner.id });
+    await db.update(conversations).set({ isActive: false }).where(eq(conversations.id, deleted.conversationId));
+
+    const payload = await loadPagePayload(credentialActor(owner.id, null), chat.id);
+
+    expect(payload.context.chatMessages?.map((m) => m.content)).toEqual(['kept']);
+  });
+
   it('returns a member their own and shared conversations', async () => {
     const owner = await factories.createUser();
     const member = await factories.createUser();
