@@ -52,6 +52,16 @@ vi.mock('drizzle-orm/node-postgres', () => ({
   })),
 }));
 
+const gate = { onUpgrade: false, before: null as string | null };
+const mockMoveChats = vi.fn();
+const mockSplit = vi.fn((migrations: unknown[]) => ({ first: migrations, rest: [] as unknown[] }));
+vi.mock('../chat-move-gate', async (original) => ({
+  ...(await original<typeof import('../chat-move-gate')>()),
+  CHAT_MOVE_GATE: gate,
+  moveChats: mockMoveChats,
+  splitMigrations: mockSplit,
+}));
+
 describe('migrate.ts', () => {
   let processExitSpy: MockInstance;
   let consoleLogSpy: MockInstance;
@@ -114,6 +124,57 @@ describe('migrate.ts', () => {
     await vi.waitFor(() => expect(processExitSpy).toHaveBeenCalledWith(0));
     expect(mockTransaction).toHaveBeenCalledTimes(1);
     expect(mockPoolEnd).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the move of chats', () => {
+    const steps: string[] = [];
+    const pending = (hash: string) => ({ sql: [hash], folderMillis: 1000, hash });
+
+    beforeEach(() => {
+      steps.length = 0;
+      Object.assign(gate, { onUpgrade: true, before: '0002_refuses' });
+      mockReadMigrationFiles.mockReturnValue([pending('one'), pending('refuses'), pending('later')]);
+      mockSplit.mockImplementation((all) => ({ first: all.slice(0, 1), rest: all.slice(1) }));
+      mockTransaction.mockImplementation(async () => { steps.push('migration'); });
+      mockMoveChats.mockReset().mockImplementation(() => { steps.push('move'); });
+    });
+    afterEach(() => {
+      Object.assign(gate, { onUpgrade: false, before: null });
+      mockSplit.mockImplementation((all) => ({ first: all, rest: [] }));
+      mockTransaction.mockImplementation(async (fn) => { await fn({ execute: mockTxExecute }); });
+    });
+    const migrate = async () => {
+      await import('../migrate');
+      await vi.waitFor(() => expect(processExitSpy).toHaveBeenCalled());
+    };
+
+    it('given the Compose files ask for it, should run between the migrations before the check and the check', async () => {
+      vi.stubEnv('MOVE_CHATS_DURING_MIGRATE', '1');
+      await migrate();
+      expect(steps).toEqual(['migration', 'move', 'migration', 'migration']);
+      expect(processExitSpy).toHaveBeenCalledWith(0);
+    });
+
+    it('given a chat is left, should stop before the check', async () => {
+      vi.stubEnv('MOVE_CHATS_DURING_MIGRATE', '1');
+      mockMoveChats.mockImplementation(() => { throw new Error('left'); });
+      await migrate();
+      expect(steps).toEqual(['migration']);
+      expect(processExitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('given a plain db:migrate, as in production, should run every migration and no move', async () => {
+      vi.stubEnv('MOVE_CHATS_DURING_MIGRATE', undefined);
+      await migrate();
+      expect(steps).toEqual(['migration', 'migration', 'migration']);
+    });
+
+    it('given a release that still has the chats, should not move them', async () => {
+      vi.stubEnv('MOVE_CHATS_DURING_MIGRATE', '1');
+      gate.onUpgrade = false;
+      await migrate();
+      expect(steps).toEqual(['migration', 'migration', 'migration']);
+    });
   });
 
   it('runs on the dedicated migration pool (getMigrationPool), not the app-throttled db, and ends it before exiting', async () => {

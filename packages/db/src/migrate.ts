@@ -5,6 +5,7 @@ import { getMigrationPool } from "./db";
 import { assertOrgFundingCutoverOffline, assertPersonalBillingCutoverOffline } from "./personal-cutover-gate";
 import { withMigrationLock } from "./migration-lock";
 import { runMigrations } from "./migration-runner";
+import { CHAT_MOVE_GATE, MOVE_CHATS_ENV, moveChats, movesChats, splitMigrations } from "./chat-move-gate";
 
 /**
  * Main-DB migration entrypoint. The per-migration-transaction logic lives in
@@ -20,6 +21,7 @@ async function main() {
   console.log("DATABASE_URL:", process.env.DATABASE_URL ? "Set" : "Not set");
 
   const migrations = readMigrationFiles({ migrationsFolder: "drizzle" });
+  const { first, rest } = splitMigrations(migrations, CHAT_MOVE_GATE.before, "drizzle");
   const migrationPool = getMigrationPool();
 
   try {
@@ -42,12 +44,16 @@ async function main() {
         { fundingTableExists: funding.rows[0]?.funding === true, hasOrgSubscriptions },
         process.env.BILLING_CUTOVER_OFFLINE,
       );
-      await runMigrations(
+      const run = (some: typeof migrations) => runMigrations(
         drizzle(client),
-        migrations,
+        some,
         { migrationsSchema: "drizzle", migrationsTable: "__drizzle_migrations" },
         console.log,
       );
+      await run(first);
+      // Under the same lock, so that two upgrades at once don't move beside each other.
+      if (movesChats(CHAT_MOVE_GATE, process.env[MOVE_CHATS_ENV])) moveChats();
+      if (rest.length > 0) await run(rest);
     });
   } finally {
     await migrationPool.end();

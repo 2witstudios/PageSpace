@@ -58,6 +58,8 @@
     "__tests__/backfill-imago-agents*.test.ts",
     "move-global-conversations.ts",
     "__tests__/move-global-conversations*.test.ts",
+    "move-chats-on-upgrade.ts",
+    "__tests__/move-chats-on-upgrade*.test.ts",
     "backfill-home-envs.ts",
     "__tests__/backfill-home-envs.test.ts",
     "__tests__/setup.ts",

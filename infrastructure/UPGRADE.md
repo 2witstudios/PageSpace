@@ -50,6 +50,11 @@ migrations, then recreate the processor, web, realtime and cron.
   for any other reason, it finishes with an `Imago backfill warning` naming them; the control plane keeps that
   warning in its `upgraded` event (`GET /api/tenants/<slug>`). Running it again is safe; see
   [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
+- **From the release whose web app has no assistant chats without a page,** the upgrade first moves those chats onto
+  each person's Imago page. A chat in use is waited for, five minutes at most. If one is still left, the upgrade stops
+  with `Moving chats stopped:` and the number and reasons; run the same command again. It needs the
+  `docker-compose.tenant.yml` of that release: with an older one the chats are not moved, and the migration that needs
+  them moved stops.
 - The control plane upgrades only an `active` tenant. Resume a suspended one first.
 - Neither runs the other manual steps below. Do those first, starting with the
   new `docker-compose.tenant.yml`. Where a release has a step between migrating

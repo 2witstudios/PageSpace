@@ -50,6 +50,7 @@ const SAFE_OUTPUT = [
   /Follow docs\/[\w-]+\.md and set BILLING_CUTOVER_OFFLINE=true/g,
   /ENCRYPTION_KEY does not reach the migrate service[^\n]*/g,
   /^Backfill failed: (?!ENCRYPTION_KEY).*$/gm, // the same script's own, by error class only
+  /Moving chats stopped: [^\n]*/g, // scripts/move-chats-on-upgrade.ts: counts and error classes only
   /^did not complete: .*$/gm, // the shell executor's own, when the command could not start
 ]
 
