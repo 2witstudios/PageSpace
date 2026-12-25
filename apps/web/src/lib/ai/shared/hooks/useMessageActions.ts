@@ -1,6 +1,5 @@
 /**
  * useMessageActions - Shared hook for message edit/delete/retry operations
- * Used by both Agent engine and Global Assistant engine
  */
 
 import { useCallback, useRef } from 'react';
@@ -19,10 +18,9 @@ const browserSessionHeaders = (): Record<string, string> => ({
 
 interface UseMessageActionsOptions {
   /**
-   * For agent mode: the agent/page ID
-   * For global mode: null
+   * The agent's page ID
    */
-  agentId: string | null;
+  agentId: string;
   /**
    * Current conversation ID
    */
@@ -73,8 +71,6 @@ export function useMessageActions({
   buildBody,
   onEditVersionChange,
 }: UseMessageActionsOptions): UseMessageActionsResult {
-  const isAgentMode = Boolean(agentId);
-
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
 
@@ -95,19 +91,11 @@ export function useMessageActions({
       // is what actually renders under store-first rendering; the write that used to be here
       // went into useChat's array, which never rendered anything.
       try {
-        if (isAgentMode) {
-          await patch(
-            `/api/ai/page-agents/${agentId}/conversations/${conversationId}/messages/${messageId}`,
-            { content: newContent },
-            { headers: browserSessionHeaders() }
-          );
-        } else {
-          await patch(
-            `/api/ai/global/${conversationId}/messages/${messageId}`,
-            { content: newContent },
-            { headers: browserSessionHeaders() }
-          );
-        }
+        await patch(
+          `/api/ai/page-agents/${agentId}/conversations/${conversationId}/messages/${messageId}`,
+          { content: newContent },
+          { headers: browserSessionHeaders() }
+        );
 
         onEditVersionChange?.();
         toast.success('Message updated successfully');
@@ -134,7 +122,7 @@ export function useMessageActions({
         throw error;
       }
     },
-    [isAgentMode, agentId, conversationId, onEditVersionChange]
+    [agentId, conversationId, onEditVersionChange]
   );
 
   // Delete a message
@@ -148,19 +136,11 @@ export function useMessageActions({
       }
 
       try {
-        if (isAgentMode) {
-          await del(
-            `/api/ai/page-agents/${agentId}/conversations/${conversationId}/messages/${messageId}`,
-            undefined,
-            { headers: browserSessionHeaders() }
-          );
-        } else {
-          await del(
-            `/api/ai/global/${conversationId}/messages/${messageId}`,
-            undefined,
-            { headers: browserSessionHeaders() }
-          );
-        }
+        await del(
+          `/api/ai/page-agents/${agentId}/conversations/${conversationId}/messages/${messageId}`,
+          undefined,
+          { headers: browserSessionHeaders() }
+        );
 
         toast.success('Message deleted');
       } catch (error) {
@@ -171,7 +151,7 @@ export function useMessageActions({
         throw error;
       }
     },
-    [isAgentMode, agentId, conversationId]
+    [agentId, conversationId]
   );
 
   // Retry/regenerate a response — a `regenerate` TURN (CHAT-3).
@@ -184,8 +164,8 @@ export function useMessageActions({
   // against the POST that handed the model its own previous answer as the newest turn.
   //
   // The body is the surface's SEND body with this conversation stamped last, so the regenerated
-  // reply runs on the same model and toggles a fresh send would. conversationId is included for
-  // both modes — it is what determines which conversation this lands in after a switch.
+  // reply runs on the same model and toggles a fresh send would. conversationId
+  // is what determines which conversation this lands in after a switch.
   const handleRetry = useCallback((userMessageId: string): void => {
     if (!conversationId) return;
 
@@ -193,10 +173,11 @@ export function useMessageActions({
       userMessageId,
       body: {
         ...buildBody(),
-        ...(isAgentMode ? { chatId: agentId, conversationId } : { conversationId }),
+        chatId: agentId,
+        conversationId,
       },
     });
-  }, [isAgentMode, agentId, conversationId, regenerate, buildBody]);
+  }, [agentId, conversationId, regenerate, buildBody]);
 
   // Compute last message IDs for UI
   const lastAssistantMessageId = messages

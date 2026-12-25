@@ -681,7 +681,7 @@ export async function POST(request: Request) {
 
     // Hide account-level-only tools (e.g. create_drive) from a drive-scoped MCP token's tool list.
     // Image generation is in an ADMIN-ONLY rollout and is exposed solely through the
-    // chat/global routes' explicit toggle — never through agent-to-agent consult.
+    // chat route's explicit toggle — never through agent-to-agent consult.
     const scopedPageSpaceTools = filterToolsForImageGen(
       filterToolsForMcpScope(pageSpaceTools, isScopedMCPAuth(auth)),
       false,

@@ -15,7 +15,7 @@
  *
  * 'ai-streaming' editing-store protection is NOT registered here: it comes
  * for free from `useSendHandoff`'s pendingSend bookkeeping plus the app-wide
- * `DerivedStreamingRegistrations` (mounted once by `GlobalChatProvider`),
+ * `DerivedStreamingRegistrations` (mounted once by the retained provider),
  * which derives a registration for ANY conversation with a pending send or a
  * live stream entry — see that module for why a per-surface registration
  * would only risk two owners disagreeing about when to end it.

@@ -169,14 +169,14 @@ type OpenChange = { context: ToolExecutionContext; call: ServerAnsweredToolCall;
 async function openChange({ actor, conversationId, toolCallId }: EnvironmentChangeRef): Promise<OpenChange | null> {
   const assistant = await resolveUserAssistantIdentity(actor, conversationId);
   if (!assistant) return null;
-  const pageId = assistant.kind === 'imago' ? assistant.agentPageId : null;
+  const pageId = assistant.agentPageId;
   const call = await findServerAnsweredToolCall({ conversationId, pageId, toolCallId });
   if (!call || !isEnvironmentChangeToolName(call.toolName)) return null;
   const context: ToolExecutionContext = {
     userId: actor.userId,
     accessActor: actor,
     conversationId,
-    chatSource: pageId === null ? { type: 'global' } : { type: 'page', agentPageId: pageId },
+    chatSource: { type: 'page', agentPageId: pageId },
   };
   return { context, call, tool: call.toolName };
 }

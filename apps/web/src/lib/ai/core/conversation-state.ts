@@ -4,17 +4,6 @@
  */
 
 import { getCookieValue } from '@/lib/utils/get-cookie-value';
-import { createId } from '@paralleldrive/cuid2';
-
-/**
- * Pure function: classify a conversation GET response status for loadConversation.
- * 404 = conversation not yet persisted (lazy creation) → treat as empty, not an error.
- */
-export function classifyConversationLoadResponse(status: number): 'ok' | 'not-found' | 'error' {
-  if (status >= 200 && status < 300) return 'ok';
-  if (status === 404) return 'not-found';
-  return 'error';
-}
 
 const ACTIVE_CONVERSATION_COOKIE = 'activeConversationId';
 const ACTIVE_AGENT_COOKIE = 'activeAgentId';
@@ -52,36 +41,6 @@ export const conversationState = {
   },
 
   /**
-   * Create a new conversation ID locally and set it as active.
-   * No backend call — the conversation row is created on the first message POST.
-   * The useChat({ id }) prop is a React state key only; it does not require a DB record.
-   * Source: useChatTransport.ts (DefaultChatTransport routes to api URL, not id prop).
-   */
-  async createAndSetActiveConversation(options: {
-    title?: string;
-    type?: 'global' | 'page' | 'drive';
-    contextId?: string;
-  } = {}) {
-    const id = createId();
-    this.setActiveConversationId(id);
-    return {
-      id,
-      type: options.type ?? 'global',
-      title: null,
-      lastMessageAt: null,
-      createdAt: new Date().toISOString(),
-    };
-  },
-
-  /**
-   * Start a new conversation
-   */
-  async startNewConversation() {
-    const conversation = await this.createAndSetActiveConversation();
-    return conversation;
-  },
-
-  /**
    * Get the active agent ID from cookies (client-side)
    */
   getActiveAgentId(): string | null {
@@ -90,7 +49,7 @@ export const conversationState = {
 
   /**
    * Set the active agent ID in cookies (client-side)
-   * Pass null to clear the agent (switches to Global Assistant)
+   * Pass null to clear the agent (back to Imago)
    */
   setActiveAgentId(agentId: string | null) {
     if (typeof document === 'undefined') return;
@@ -107,12 +66,5 @@ export const conversationState = {
     } catch (error) {
       console.error('Error setting active agent ID:', error);
     }
-  },
-
-  /**
-   * Clear the active agent (switch to Global Assistant)
-   */
-  clearActiveAgent() {
-    this.setActiveAgentId(null);
   },
 };

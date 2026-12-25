@@ -33,9 +33,8 @@ import { conversations } from '@pagespace/db/schema/conversations';
  *                     what a drive-scoped MCP token is authorized against), so
  *                     their page needs a column of its own.
  *
- * Everything else — `type='global'`, `type='drive'` — derives NULL, and a NULL
- * here is what the page-scoped edit/delete routes 404 on: a page route must
- * never become a second door onto a global-assistant message.
+ * Everything else — `type='drive'` — derives NULL, and a NULL
+ * here is what the page-scoped edit/delete routes 404 on.
  *
  * Until PR 15 the `type='client'` branch read the transitional
  * `messages.pageId`, copied onto every row of the thread. Moving it to the

@@ -77,7 +77,6 @@ import {
   endSession,
   ensureDriveSessionForConversation,
   ensureEnvironmentSession,
-  ensureGlobalSandboxSession,
   findSessionForConversation,
   findSessionRecord,
   listSessions,
@@ -129,7 +128,7 @@ import { DENIAL_MESSAGES, localRefusalToToolDenial, nameEnvironmentOnResult, typ
 import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 import { viewableAgentPages, viewerCanViewPageOf } from '@/lib/agent-workspaces/viewable-agent-pages';
 import { derivedCredentialEvidence, type AccessActor } from '@pagespace/lib/permissions/access-actor';
-import { AGENT_CALLER } from '@/lib/monitoring/conversation-use';
+import { NewChatPlaceUnavailableError } from '@/lib/conversations/new-assistant-chat';
 
 // ---------------------------------------------------------------------------
 // Worker dispatch through the standard chat pipeline
@@ -250,10 +249,7 @@ export async function dispatchThroughChatPipeline(input: {
     };
   }
 
-  // ONE internal path, whatever the worker is (epic "Agent-Session Single
-  // Source of Truth", Phase 5 — chat route consolidation). A page worker sends
-  // `chatId`; a global worker sends none, and the receiving route's strategy
-  // selection resolves its conversation. The target is now the internal
+  // ONE internal path, whatever the worker is. The target is the internal
   // dispatch route rather than the public `/api/ai/chat`, because the public
   // URL's auth matrix is a policy about untrusted clients addressing arbitrary
   // conversation ids — a policy that has no bearing on a hop whose actor the
@@ -778,8 +774,9 @@ type CallerSessionResolution =
  *  - A bound session is used AS IS, even if ended: ended sessions are
  *    resumable by the lifecycle's own model (ensure fresh-provisions them),
  *    and the worker's claim reopens the listing (`planSessionReopen`).
- *  - An unbound GLOBAL conversation mints a global session — the caller acts
- *    with the user's own authority, which is the whole permission check.
+ *  - An unbound chat with the person's own Imago mints a session in their
+ *    Home — the caller acts with the user's own authority, which is the whole
+ *    permission check.
  *  - An unbound PAGE conversation mints a session in ITS AGENT'S drive,
  *    gated by the exact primitives the manual "New session" route enforces:
  *    the agent view check plus `checkAccessForSubject` on the drive. Same
@@ -822,11 +819,7 @@ export async function resolveCallerSessionForWorker(
   }
 
   const assistant = await resolveUserAssistantIdentity(owner, callerConversationId);
-  if (assistant?.kind === 'classic') {
-    if (outside(null)) return { ok: false, reason: 'outside_drives' };
-    return mapEnsured(await ensureGlobalSandboxSession(callerConversationId, owner));
-  }
-  if (assistant?.kind === 'imago') {
+  if (assistant) {
     if (outside(assistant.homeDriveId)) return { ok: false, reason: 'outside_drives' };
     return mapEnsured(await ensureDriveSessionForConversation(callerConversationId, owner, assistant.homeDriveId, 'Imago', 'home', { requireHome: true }));
   }
@@ -874,7 +867,7 @@ async function autoSessionEnvForAgent(
 }
 
 function mapEnsured(
-  ensured: Awaited<ReturnType<typeof ensureGlobalSandboxSession>>,
+  ensured: Awaited<ReturnType<typeof ensureDriveSessionForConversation>>,
 ): CallerSessionResolution {
   if (ensured.ok) return { ok: true, session: ensured.session };
   return {
@@ -1072,7 +1065,7 @@ async function resolveWorkerPlacement(input: {
  * COMMITTED despite the throw before tearing anything down.
  *
  * The claim's guarded UPDATE may have committed before this call saw the
- * failure — the exact ambiguous-throw hazard `ensureGlobalSandboxSession`
+ * failure — the exact ambiguous-throw hazard `ensureDriveSessionForConversation`
  * already documents and guards against elsewhere in this file (a connection
  * dropping between a durable autocommit write and its acknowledgment).
  * Unwinding blind on that false negative would end a session the worker is
@@ -1518,7 +1511,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
           // P2: the old path reported the name in the tool response and then
           // discarded it).
           title: name,
-          countAs: { at: 'agent-tool', caller: AGENT_CALLER },
+          at: 'agent-tool',
         });
         return landed(usedPageId);
       } catch (error) {
@@ -1532,6 +1525,9 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
         // The real error is logged server-side for whoever debugs the denial.
         if (error instanceof SessionFullError) {
           return { ok: false, reason: 'session_full', detail: 'This session already has its maximum number of conversations.' };
+        }
+        if (error instanceof NewChatPlaceUnavailableError) {
+          return { ok: false, reason: 'conversation_unavailable', detail: "The assistant's page could not be opened just now, so no worker was started. Try again." };
         }
         if (error instanceof AgentNotInSessionDriveError) {
           return { ok: false, reason: 'conversation_unavailable', detail: 'That agent belongs to a different drive than this session.' };

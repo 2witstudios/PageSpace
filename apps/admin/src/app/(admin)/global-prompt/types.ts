@@ -111,7 +111,7 @@ export interface ExperimentalContext {
     currentPage?: { id: string; title: string; type: string; path: string };
     breadcrumbs?: Array<{ id: string; title: string }>;
   } | null;
-  chatSource: { type: 'global' };
+  chatSource: { type: 'page' };
   enabledTools: string[] | null;
 }
 

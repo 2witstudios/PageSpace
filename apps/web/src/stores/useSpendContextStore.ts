@@ -16,12 +16,8 @@ import { create } from 'zustand';
  */
 export interface SpendContext {
   conversationId: string;
-  /** The drive the conversation spends in; for a global conversation, the drive the person is in. */
+  /** The drive the conversation spends in. */
   driveId: string | null;
-  /** A global (assistant) conversation names its drive on the preview request (?driveId=). */
-  isGlobal: boolean;
-  /** The drive is not known yet. The surface keeps its place, and no source is shown for it. */
-  isResolving?: boolean;
 }
 
 interface SpendContextEntry extends SpendContext {
@@ -48,7 +44,7 @@ interface SpendContextState {
 
 const activeOf = (entries: SpendContextEntry[]): SpendContext | null => {
   const last = entries[entries.length - 1];
-  return last ? { conversationId: last.conversationId, driveId: last.driveId, isGlobal: last.isGlobal, ...(last.isResolving && { isResolving: true }) } : null;
+  return last ? { conversationId: last.conversationId, driveId: last.driveId } : null;
 };
 
 export const useSpendContextStore = create<SpendContextState>((set, get) => ({

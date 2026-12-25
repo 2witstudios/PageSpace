@@ -3,8 +3,8 @@
  *   → 200 { ok: true, releasedConversations }
  *
  * "Previous sessions → End all", step one: free the caller's threads in this
- * session that would AUTO-PROVISION into Home (their own Global Assistant and
- * own-Imago conversations — `releaseAutoProvisionedConversations`), so their
+ * session that would AUTO-PROVISION into Home (their own
+ * Imago conversations — `releaseAutoProvisionedConversations`), so their
  * next tool call lands in Home instead of re-provisioning this session's own
  * Sprite. The client then ends the session with the ordinary DELETE.
  *

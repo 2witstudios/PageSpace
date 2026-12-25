@@ -195,7 +195,7 @@ export const createTurnTimer = ({
 
 /**
  * Run a turn and end its timer unless the turn handed a stream to the pump (which then
- * owns the end). Both strategies catch their own failures and answer a 5xx `Response`, so
+ * owns the end). The turn catches its own failures and answers a 5xx `Response`, so
  * the outcome is read from the status as well as from a rejection: a failure is `error`
  * (always logged at warn), anything else that never reached the model is `no_generation`.
  * Ending is idempotent, so an outer and an inner wrapper around one timer are harmless.

@@ -9,7 +9,6 @@ import { useChannelStreamSocket, type UseChannelStreamSocketOptions } from './us
 import { conversationMessagesActions } from '@/hooks/conversationMessagesActions';
 import {
   loadAgentConversationMessages,
-  loadGlobalConversationMessages,
   refreshConversationSnapshot,
 } from '@/hooks/conversationMessagesLoaders';
 import { buildConversationCacheHandlers } from '@/hooks/conversationCacheSocketHandlers';
@@ -105,22 +104,17 @@ const isReplyArriving = (conversationId: string): boolean =>
 export interface ConversationSubscriptionContext {
   /**
    * The STREAM channel this conversation's streams broadcast on: the agent page
-   * id, or the user's global channel id.
+   * id.
    *
-   * Pass `undefined`/`null` to skip mounting a channel stream socket entirely —
-   * what the global-assistant panes do, since `GlobalChatProvider` already
-   * subscribes the user's one global channel app-wide and a second subscriber
-   * would only duplicate its bootstrap. The conversation plane (join, events, rev
-   * check) still runs; only the stream-lifecycle attach is skipped.
+   * Pass `undefined`/`null` to skip mounting a channel stream socket entirely. The
+   * conversation plane (join, events, rev check) still runs; only the
+   * stream-lifecycle attach is skipped.
    */
   channelId?: string | null;
   /**
-   * The agent page hosting the conversation, or `null` for a global-assistant
-   * conversation. Selects the load/refetch endpoint — NOT the same thing as
-   * `channelId`, which for the global case is a derived channel id and for a
-   * pane may be present while this is null.
+   * The agent page hosting the conversation: the load/refetch endpoint's page.
    */
-  agentPageId: string | null;
+  agentPageId: string;
 }
 
 export interface ConversationSubscription {
@@ -141,10 +135,7 @@ export function useConversationSubscription(
   agentPageIdRef.current = agentPageId;
 
   const loadConversation = useCallback(
-    (id: string): Promise<void> =>
-      agentPageIdRef.current
-        ? loadAgentConversationMessages(agentPageIdRef.current, id)
-        : loadGlobalConversationMessages(id),
+    (id: string): Promise<void> => loadAgentConversationMessages(agentPageIdRef.current, id),
     [],
   );
 
@@ -309,7 +300,7 @@ export function useConversationSubscription(
   );
 
   // A `undefined` channelId makes this a no-op by the hook's own contract (and
-  // its returned rejoin a no-op with it) — the global-assistant pane case.
+  // its returned rejoin a no-op with it).
   const { rejoinActiveStreams } = useChannelStreamSocket(
     channelId ?? undefined,
     cacheHandlers,

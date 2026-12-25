@@ -1068,7 +1068,7 @@ function readDispatchScope(
 
 /**
  * Whether a confined run may not start or message this worker, because the worker could not be held to the run's
- * drives: the Global Assistant and Imago work with the whole account. No drives at all counts too, since an empty
+ * drives: Imago works with the whole account. No drives at all counts too, since an empty
  * ceiling reads as none.
  */
 async function confinedRunCannotReach(context: ToolExecutionContext | undefined, agentPageId: string | null): Promise<boolean> {
@@ -1078,7 +1078,7 @@ async function confinedRunCannotReach(context: ToolExecutionContext | undefined,
 
 const CONFINED_RUN_DENIAL = {
   success: false as const,
-  error: 'A scheduled or triggered run works only in its own drives, so it cannot start or message a worker that works with the whole account (the Global Assistant or Imago). Use another agent.',
+  error: 'A scheduled or triggered run works only in its own drives, so it cannot start or message a worker that works with the whole account (Imago). Use another agent.',
   reason: 'confined_run',
 };
 
@@ -1794,9 +1794,9 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // Before the closed check, which also refuses Imago to such a run but could not say why.
         if (await confinedRunCannotReach(context, agentPageId)) return CONFINED_RUN_DENIAL;
         if (await isChatPageClosed(context, agentPageId)) {
-          // With no agent at all the worker is the Global Assistant, which the dispatch refuses to a limited token.
+          // With no agent at all the worker is Imago, which the dispatch refuses to a limited token.
           return agentPageId === null
-            ? { ...noSuchAgent, error: 'A drive-scoped credential cannot start a Global Assistant worker. Pass agent (an agentId from list_agents).' }
+            ? { ...noSuchAgent, error: 'A drive-scoped credential cannot start an Imago worker. Pass agent (an agentId from list_agents).' }
             : noSuchAgent;
         }
 

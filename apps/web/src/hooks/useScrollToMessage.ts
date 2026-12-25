@@ -22,7 +22,7 @@ const escapeForSelector = (value: string): string =>
  * agent-message notification lands on the message, not just the conversation). The message may
  * not be in the DOM yet — the conversation is still loading or switching — so this watches the
  * document until it appears, for up to WAIT_MS. Every chat renderer marks its rows with
- * `data-message-id`, so this works for the agent page, its panes and the global assistant alike.
+ * `data-message-id`, so this works for the agent page and its panes alike.
  * `onDone` runs once the message was found (or the wait gave up). Returns a stop.
  *
  * Tied to no component, for a link that leaves its own page to open the chat elsewhere.

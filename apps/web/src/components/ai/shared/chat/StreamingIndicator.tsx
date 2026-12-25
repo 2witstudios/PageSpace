@@ -1,6 +1,5 @@
 /**
  * StreamingIndicator - Shows "Thinking..." state during AI response generation
- * Used by both Agent engine and Global Assistant engine
  */
 
 import React from 'react';

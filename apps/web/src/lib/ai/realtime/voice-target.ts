@@ -18,7 +18,7 @@
 
 /**
  * Mirrors the shape the rest of the app already uses for a conversation
- * (`conversationState.createAndSetActiveConversation`, `useConversationSubscription`)
+ * (`useConversationSubscription`)
  * rather than inventing a voice-only address. A second addressing scheme would
  * be the beginning of a second substrate.
  */
@@ -29,10 +29,10 @@ export type VoiceTarget = {
    * to land — and the transcript is the artifact of record, not the audio.
    */
   readonly conversationId: string;
-  readonly type: 'global' | 'page' | 'drive';
+  readonly type: 'page' | 'drive';
   /** The page or drive the conversation hangs off, when it hangs off one. */
   readonly contextId?: string;
-  /** Set when the target is a page agent rather than the global assistant. */
+  /** The page agent the call talks to. */
   readonly agentPageId?: string;
 };
 

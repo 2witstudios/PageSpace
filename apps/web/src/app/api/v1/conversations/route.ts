@@ -112,9 +112,9 @@ export async function GET(request: Request): Promise<Response> {
   // SEC-2/3 (D-OW-45): a page or drive conversation is that org's content, so one whose org's sign-in policy refuses
   // this credential is not listed (its title and drive are org content too).
   const actor = actorFromAuth(authResult);
-  const contextIds = rows.flatMap((row) => (row.type !== 'global' && row.contextId ? [row.contextId] : []));
+  const contextIds = rows.flatMap((row) => (row.contextId ? [row.contextId] : []));
   const reachable = await filterResourcesForActor(actor, contextIds);
-  const listed = rows.filter((row) => row.type === 'global' || !row.contextId || reachable.has(row.contextId));
+  const listed = rows.filter((row) => !row.contextId || reachable.has(row.contextId));
 
   const driveIds = await conversationDriveIds(actor, listed);
 

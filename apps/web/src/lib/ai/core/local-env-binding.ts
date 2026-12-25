@@ -75,7 +75,7 @@ export async function withEnvApprovalTool<T extends Record<string, unknown>>(
     pauseToolNames.push(...Object.keys(environmentChangeTools));
   }
   // The SESSION ENVIRONMENT block rides the same call (and the same gating:
-  // no conversation id, no sandbox tools, no block), so both turns pick it up
+  // no conversation id, no sandbox tools, no block), so every caller picks it up
   // without a second copy-pasted lookup.
   let bindingAllowed = false;
   let environmentPrompt = '';

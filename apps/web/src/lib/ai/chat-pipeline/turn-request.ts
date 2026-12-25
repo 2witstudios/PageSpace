@@ -3,8 +3,8 @@
  *
  * ── WHY THIS EXISTS ───────────────────────────────────────────────────────────────────────
  *
- * Both chat strategies were already database-first: they load history from `messages` and
- * read the request's `messages[]` for exactly one thing, its LAST element (the new user
+ * The chat turn was already database-first: it loads history from `messages` and
+ * reads the request's `messages[]` for exactly one thing, its LAST element (the new user
  * message, or on an ask_user resume the client-patched assistant message carrying the
  * answers). The client nonetheless re-sent every settled message on every POST. A tool-heavy
  * conversation crossed Next's 10MB middleware body clone, the route received a truncated
@@ -20,9 +20,9 @@
  *
  * ── THE WIRE CONTRACT IS FROZEN, SO THIS IS ADDITIVE ──────────────────────────────────────
  *
- * `docs/2.0-architecture/agent-sessions.md` §3b: both URLs keep their body contract. So the
+ * `docs/2.0-architecture/agent-sessions.md` §3b: the chat URL keeps its body contract. So the
  * legacy `messages[]` body is accepted indefinitely and normalised by the same last-message
- * rule the strategies always applied — last = user → `user_message`; last = assistant →
+ * rule the turn always applied — last = user → `user_message`; last = assistant →
  * `tool_answer` via `extractClientAskUserResults`. Old tabs, imago's `agent-turn.ts` and the
  * internal agent-dispatch hop all keep working unchanged.
  *
@@ -31,7 +31,7 @@
  *
  * ── ONLY THE LAST ELEMENT IS READ ─────────────────────────────────────────────────────────
  *
- * A legacy array is never validated element by element: the strategies never looked past its
+ * A legacy array is never validated element by element: the turn never looked past its
  * end, and validating 500 messages would make a long conversation's body a liability all over
  * again. Only the element that decides the turn is parsed.
  */

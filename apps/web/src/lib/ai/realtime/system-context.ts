@@ -31,6 +31,7 @@
  * pointer should cost the plan pointer, not the conversation.
  */
 
+import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import type { ToolSet } from 'ai';
 import { buildAgentSystemPrompt } from '../core/prompt-assembly';
 import type { RealtimeTool } from './session';
@@ -255,16 +256,14 @@ export const buildVoiceCallContext = async (
   }
 
   const systemPrompt = buildAgentSystemPrompt({
-    surface: 'global',
+    surface: 'assistant',
     readOnly: false,
     personalization,
     allowedToolNames,
     skillCatalog,
     activePlan,
     pageTree: '',
-    // An unbound call has no conversation row yet — the same state a brand-new
-    // typed thread is in before its first message lands.
-    conversationType: request.conversation?.type ?? 'global',
+    conversationType: request.conversation?.type ?? 'page',
     conversationContextId: request.conversation?.contextId ?? null,
     // `ask_user` draws a card on a screen. The override block tells the model to
     // ask out loud instead, so describing the tool here would only argue with it.
@@ -273,6 +272,7 @@ export const buildVoiceCallContext = async (
     // Not the eager agent list the typed surface renders — see the note above.
     agentAwareness: '',
     nonCoreToolNames: exposure.nonCoreToolNames,
+    persona: getBuiltinAgent('imago').systemPrompt,
   });
 
   return { instructions: withVoiceOverride(exposure, systemPrompt), tools: toRealtimeTools(exposure.tools) };

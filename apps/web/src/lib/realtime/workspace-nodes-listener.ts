@@ -20,8 +20,8 @@ import { useAgentWorkspaceStore, type WorkspaceNodesUpdatedEvent } from '@/store
  * is no SWR surgery here and there should not be, because the tree is not in
  * SWR: the store holds it, and both renderings read the store.
  *
- * **MOUNTED EXACTLY ONCE**, from `GlobalChatProvider` (which wraps the whole
- * Layout), for the same reason `SessionDirectoryListener` and
+ * **MOUNTED EXACTLY ONCE**, in the retained provider (which wraps every
+ * chat surface), for the same reason `SessionDirectoryListener` and
  * `DerivedStreamingRegistrations` are: the tree is app-wide state, and N mounted
  * copies would be N identical adoptions per event.
  *

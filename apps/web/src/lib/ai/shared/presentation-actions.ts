@@ -10,7 +10,7 @@ import { imagoHref } from '@/imago/retained-adapters/navigation';
 export function createPresentationDelivery(input: {
   messageId: string;
   conversationId: string;
-  agentId: string | null;
+  agentId: string;
   grid?: PresentationGrid;
 }) {
   const update = createPresentationReceiver({

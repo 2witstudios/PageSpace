@@ -25,8 +25,8 @@ const log = browserLoggers.realtime.child({ module: 'conversation-rev-sync' });
  */
 
 interface ConversationWatch {
-  /** The agent page hosting it, or `null` for a global-assistant conversation — picks the refetch endpoint. */
-  agentPageId: string | null;
+  /** The agent page hosting it: the refetch endpoint's page. */
+  agentPageId: string;
   /** How many mounted subscriptions are watching this conversation. */
   count: number;
 }
@@ -34,13 +34,11 @@ interface ConversationWatch {
 const watches = new Map<string, ConversationWatch>();
 
 /** Adds one watcher for `conversationId`. Idempotent per mount; pair with `unregisterConversationWatch`. */
-export const registerConversationWatch = (conversationId: string, agentPageId: string | null): void => {
+export const registerConversationWatch = (conversationId: string, agentPageId: string): void => {
   const existing = watches.get(conversationId);
   if (existing) {
     existing.count += 1;
-    // Last mount wins on the endpoint. The two only ever disagree if the same
-    // conversation id is somehow opened as both page-anchored and global, which
-    // the data model forbids — this just refuses to hold a stale answer.
+    // Last mount wins on the endpoint, so a moved conversation is never refetched from its old page.
     existing.agentPageId = agentPageId;
     return;
   }
@@ -82,7 +80,7 @@ export const resetConversationWatches = (): void => {
  */
 export const healConversationToRev = async (
   conversationId: string,
-  agentPageId: string | null,
+  agentPageId: string,
   targetRev: number | null,
 ): Promise<void> => {
   await refreshConversationSnapshot(agentPageId, conversationId);

@@ -10,7 +10,7 @@
 
 import { generateObject } from 'ai';
 import { db } from '@pagespace/db/db';
-import { and, desc, eq, gte, inArray, ne } from '@pagespace/db/operators';
+import { and, desc, eq, gte, inArray } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { orgIdsOfDrives } from '@pagespace/lib/permissions/org-derived-content';
@@ -221,44 +221,9 @@ async function gatherRecentConversations(
   const allMessages: ConversationMessage[] = [];
   const { driveIds, allReadable } = memberDrives;
 
-  // Global/DM conversations. eq(type, 'global') is REQUIRED — see D6 comment
-  // in agent-epic "Agent-Session Single Source of Truth". POL-8: read only when
-  // every org the person is in allows the discovery model (see readableMemberDrives).
-  const globalMessages = !allReadable ? [] : await db
-    .select({
-      content: messages.content,
-      role: messages.role,
-      createdAt: messages.createdAt,
-    })
-    .from(messages)
-    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-    .where(
-      and(
-        eq(conversations.type, 'global'),
-        eq(conversations.isActive, true),
-        eq(conversations.userId, userId),
-        writtenByPerson(),
-        eq(messages.isActive, true),
-        // Skip streaming placeholder rows
-        ne(messages.status, 'streaming'),
-        gte(messages.createdAt, lookbackDate)
-      )
-    )
-    .orderBy(desc(messages.createdAt), desc(messages.id))
-    .limit(60); // was 150, reduced to 60 for tighter window
-
-  allMessages.push(
-    ...globalMessages.map((m) => ({
-      role: m.role,
-      content: m.content,
-      createdAt: m.createdAt,
-      driveId: null,
-    }))
-  );
-
   // Page agent conversations via drive membership. A chat with Imago is on a page too, but Imago reads every drive
-  // the person can open, so its chats follow the global rule above: read only when every org allows the model, and
-  // counted as belonging to no drive. A chat that was moved here is read from its move on.
+  // the person can open, so its chats are read only when every org the person is in allows the model (POL-8, see
+  // readableMemberDrives), and count as belonging to no drive. A chat that was moved here is read from its move on.
   if (driveIds.length > 0) {
     const pageMessages = await db
       .select({

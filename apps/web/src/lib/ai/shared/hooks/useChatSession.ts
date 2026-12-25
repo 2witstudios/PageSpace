@@ -125,7 +125,7 @@ export interface UseChatSessionOptions {
    * a detached send; an old server's body does not, so the surface has to say. It is the
    * store's partition key, and a stream filed under a channel nothing watches is invisible.
    */
-  channelId: string | null;
+  channelId: string;
   /** The conversation currently on screen — what `status` and `error` report on. */
   conversationId: string | null;
   /** Identity for the optimistic store entry. `userId` is what `isOwnStream` compares. */
@@ -287,7 +287,7 @@ export const useChatSession = ({
       const presentationFor = (messageId: string) => createPresentationDelivery({
         messageId,
         conversationId: targetConversationId,
-        agentId: typeof body.chatId === 'string' ? body.chatId : null,
+        agentId: typeof body.chatId === 'string' ? body.chatId : channel,
         grid,
       });
 

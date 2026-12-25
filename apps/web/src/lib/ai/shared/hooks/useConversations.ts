@@ -1,6 +1,5 @@
 /**
  * useConversations - Shared hook for conversation management
- * Used by both Agent engine and Global Assistant engine
  */
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
@@ -24,35 +23,9 @@ import type { OptimisticConversationEntry } from '@/stores/useOptimisticConversa
 // value when no optimistic entries exist (prevents unnecessary re-renders).
 const EMPTY_OPTIMISTIC: OptimisticConversationEntry[] = [];
 
-/** The shape `/api/ai/global?paginated=true` actually returns per conversation
- * (globalConversationRepository.ConversationSummary, serialized over JSON). */
-interface GlobalConversationSummary {
-  id: string;
-  title: string | null;
-  lastMessageAt: string | null;
-  createdAt: string;
-  sessionId: string | null;
-}
-
-/** Bridges GlobalConversationSummary to RawConversationData — see the cacheKey
- * comment below for why this exists. */
-function adaptGlobalConversationSummary(raw: GlobalConversationSummary): RawConversationData {
-  return {
-    id: raw.id,
-    title: raw.title ?? 'New conversation',
-    preview: '',
-    createdAt: raw.createdAt,
-    updatedAt: raw.lastMessageAt ?? raw.createdAt,
-    messageCount: 0,
-    sessionId: raw.sessionId,
-    lastMessage: { role: '', timestamp: raw.lastMessageAt ?? raw.createdAt },
-  };
-}
-
 interface UseConversationsOptions {
   /**
-   * For agent mode: the agent/page ID
-   * For global mode: null
+   * The agent's page ID, or null while there is none to list for: nothing is fetched then.
    */
   agentId: string | null;
   /**
@@ -116,9 +89,6 @@ export function useConversations({
   onConversationDelete,
 }: UseConversationsOptions): UseConversationsResult {
   const { mutate: mutate } = useSWRConfig();
-  // Determine API endpoints based on mode
-  const isAgentMode = Boolean(agentId);
-
   // Track if initial data has been loaded to avoid blocking first fetch
   const hasLoadedRef = useRef(false);
 
@@ -126,27 +96,10 @@ export function useConversations({
   // store can be addressed across hook-mount lifetimes (e.g. when a
   // chat:conversation_added broadcast arrives while the history tab is
   // closed).
-  //
-  // Global mode uses the PAGINATED endpoint (`?paginated=true`), not the
-  // legacy bare-array one: the legacy shape has no `.conversations` wrapper
-  // at all, so this hook's `data?.conversations` read silently resolved to
-  // nothing and the Assistant's History tab was always empty (review
-  // finding — chatgpt-codex-connector on PR #2299, round 13). `limit=100`
-  // (the route's own max) rather than its 20 default — this hook has no
-  // load-more path (same pre-existing limitation the page-agent History
-  // listing already has at its own default page size), so widening the
-  // single page is the safe mitigation; true pagination is a separate,
-  // larger scoped change (review finding, round 14).
-  const cacheKey = useMemo(
-    () =>
-      isAgentMode
-        ? `/api/ai/page-agents/${agentId}/conversations`
-        : `/api/ai/global?paginated=true&limit=100`,
-    [isAgentMode, agentId],
-  );
+  const cacheKey = `/api/ai/page-agents/${agentId}/conversations`;
   const isPageOutdated = useIsPageOutdated();
   // SWR key for conversations list — null disables the SWR fetch.
-  const swrKey = enabled ? cacheKey : null;
+  const swrKey = enabled && agentId !== null ? cacheKey : null;
 
   // Fetch conversations with SWR
   const { data, error, isLoading } = useSWR(
@@ -157,16 +110,7 @@ export function useConversations({
         notePageOutdated(response.status);
         throw new Error('Failed to load conversations');
       }
-      const json = await response.json();
-      if (isAgentMode) return json; // already { conversations: RawConversationData[] }
-      // The paginated global endpoint's ConversationSummary is narrower than
-      // RawConversationData — no preview/messageCount/lastMessage (those
-      // require a join this repository doesn't do yet). Adapted here with
-      // safe placeholders so the list renders at all rather than staying
-      // empty; a richer summary query is a scoped follow-up, not required
-      // to fix the reported bug (the list being empty).
-      const summaries = (json.conversations ?? []) as GlobalConversationSummary[];
-      return { conversations: summaries.map(adaptGlobalConversationSummary) };
+      return response.json();
     },
     {
       // Only pause revalidation after initial load - never block the first fetch
@@ -223,11 +167,7 @@ export function useConversations({
   const loadConversation = useCallback(
     async (conversationId: string) => {
       try {
-        const messagesUrl = isAgentMode
-          ? `/api/ai/page-agents/${agentId}/conversations/${conversationId}/messages`
-          : `/api/ai/global/${conversationId}/messages`;
-
-        const response = await fetchWithAuth(messagesUrl);
+        const response = await fetchWithAuth(`/api/ai/page-agents/${agentId}/conversations/${conversationId}/messages`);
         if (response.ok) {
           const messagesData = await response.json();
           const messages = messagesData.messages || [];
@@ -242,48 +182,19 @@ export function useConversations({
         toast.error('Failed to load conversation');
       }
     },
-    [isAgentMode, agentId, onConversationLoad, onConversationLoadError]
+    [agentId, onConversationLoad, onConversationLoadError]
   );
 
   // Create a new conversation.
   //
-  // Agent mode: the id is generated client-side (cuid2) and handed to the
+  // The id is generated client-side (cuid2) and handed to the
   // caller synchronously — the create POST is a fire-and-forget, idempotent
   // persist (the page-agents route accepts and honors a client-supplied id),
   // not the mechanism used to learn the id. This closes the race where a
   // send fired before the old server round trip resolved would carry a
   // stale conversationId.
-  //
-  // Global mode: the /api/ai/global route does not accept a client-supplied
-  // id (it always mints its own), so this path keeps the original
-  // await-then-adopt-the-server-id behavior to avoid diverging from what was
-  // actually persisted.
   const createConversation = useCallback(async (): Promise<string | null> => {
-    if (!isAgentMode) {
-      try {
-        const response = await fetchWithAuth('/api/ai/global', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Browser-Session-Id': getBrowserSessionId(),
-          },
-          body: JSON.stringify({ type: 'global' }),
-        });
-
-        if (!response.ok) return null;
-
-        const data = await response.json();
-        const newConversationId = data.conversationId || data.id;
-        if (swrKey) mutate(swrKey);
-        onConversationCreate?.(newConversationId);
-        return newConversationId;
-      } catch (error) {
-        console.error('Failed to create conversation:', error);
-        toast.error('Failed to create new conversation');
-        return null;
-      }
-    }
-
+    if (agentId === null) return null;
     const conversationId = createId();
     onConversationCreate?.(conversationId);
 
@@ -309,7 +220,7 @@ export function useConversations({
     }
 
     return conversationId;
-  }, [isAgentMode, agentId, swrKey, onConversationCreate]);
+  }, [agentId, swrKey, onConversationCreate]);
 
   // Delete a conversation. Returns whether it actually succeeded — a caller
   // that reacts to the deletion (e.g. resetting UI bound to this
@@ -322,11 +233,7 @@ export function useConversations({
   const deleteConversation = useCallback(
     async (conversationId: string): Promise<boolean> => {
       try {
-        const deleteUrl = isAgentMode
-          ? `/api/ai/page-agents/${agentId}/conversations/${conversationId}`
-          : `/api/ai/global/${conversationId}`;
-
-        const response = await fetchWithAuth(deleteUrl, { method: 'DELETE' });
+        const response = await fetchWithAuth(`/api/ai/page-agents/${agentId}/conversations/${conversationId}`, { method: 'DELETE' });
 
         if (!response.ok) {
           // Surface WHY — a 409 is a real, intentional refusal (not a
@@ -359,7 +266,7 @@ export function useConversations({
         return false;
       }
     },
-    [isAgentMode, agentId, swrKey, currentConversationId, onConversationDelete]
+    [agentId, swrKey, currentConversationId, onConversationDelete]
   );
 
   // Refresh conversations list

@@ -657,8 +657,7 @@ export const conversationRepository = {
         .set({ isActive: false, rev: revBump() })
         .where(eq(conversations.id, conversationId))
         .returning();
-      // Mirrors `globalConversationRepository.softDeleteConversation`'s
-      // pattern, and matches `conversations.isActive`'s own doc comment
+      // Matches `conversations.isActive`'s own doc comment
       // ("history soft-delete"). Every reader that gates on
       // `conversations.isActive` (agent-workspaces-runtime.ts's session
       // listings/caps, the v1/MCP conversations API, the compliance
@@ -710,11 +709,8 @@ export const conversationRepository = {
         .returning();
       // Still gated on `type='page'`, and deliberately so even now that the
       // legacy sweep beside it is gone (Phase 4 PR 14). This shape accepts ANY
-      // conversation id, including a global one, and for a global conversation
-      // this route has NEVER tombstoned messages — the legacy statement it
-      // used to run matched nothing there. Dropping the gate would be a
-      // behaviour change smuggled in by a write-removal PR; the global leg of
-      // this route is its own decision, for its own PR.
+      // conversation id, and for any other type this route has NEVER
+      // tombstoned messages.
       if (row?.type === 'page') {
         await deactivateUnifiedMessagesForConversation(tx, conversationId);
       }

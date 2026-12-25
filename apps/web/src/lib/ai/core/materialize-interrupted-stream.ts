@@ -1,7 +1,6 @@
 import { db } from '@pagespace/db/db';
 import { aiStreamSessions } from '@pagespace/db/schema/ai-streams';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { parseGlobalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { pageRepository } from '@pagespace/lib/repositories/page-repository';
 import { broadcastAiStreamComplete } from '@/lib/websocket';
 import { buildAssistantPersistencePayload } from '@/lib/ai/core/persistAssistantParts';
@@ -45,7 +44,7 @@ import type { UIMessagePart } from '@/lib/ai/core/stream-channel-registry';
  *
  *   1. Build the message payload from the parts snapshot (`buildAssistantPersistencePayload`,
  *      then `extractStructuredContentFromParts` — the SAME two-step pipeline execute-end and
- *      onFinish already use in `saveMessageToDatabase`/`saveGlobalAssistantMessageToDatabase`,
+ *      onFinish already use in `saveMessageToDatabase`,
  *      so a materialized reply preserves file/data parts and ordering exactly like one the
  *      model actually finished, instead of degrading to flat extracted text).
  *   2. Upsert the assistant message row as `status: 'interrupted'` — but ONLY if it is still
@@ -101,8 +100,6 @@ import type { UIMessagePart } from '@/lib/ai/core/stream-channel-registry';
  *
  * Best-effort by design: a failure here (lookup or notify) is warned, never propagated — the
  * reply itself was already durably materialized, and a notification must never un-succeed that.
- * Global-assistant rows never reach this (a global conversation has no page mention surface,
- * and the global save path has no mentionNotify seam either).
  */
 const notifyMentionsBestEffort = async (row: ReapClaim, content: string): Promise<void> => {
   try {
@@ -136,7 +133,6 @@ const notifyMentionsBestEffort = async (row: ReapClaim, content: string): Promis
  * shared, so its event goes to whoever started the stream.
  */
 const streamEventRoomFor = async (row: ReapClaim): Promise<string> => {
-  if (parseGlobalChannelId(row.channelId) !== null) return row.channelId;
   const conversation = await conversationRepository.getConversation(row.conversationId);
   return chatEventRoom(row.channelId, {
     ownerId: conversation?.userId ?? row.userId,
@@ -227,63 +223,32 @@ export const materializeInterruptedStream = async ({
     const toolCallsJson = payload.toolCalls ? JSON.stringify(payload.toolCalls) : null;
     const toolResultsJson = payload.toolResults ? JSON.stringify(payload.toolResults) : null;
 
-    const globalOwnerId = parseGlobalChannelId(row.channelId);
+    // Repository-owned CAS terminal write; returns whether the CAS landed.
+    // When false, the row already left 'streaming' via one of the route's
+    // own terminal writes — and the route guarantees whichever of those
+    // lands first carries this exact notification behind the same gate
+    // (`mentionNotifyFor` + its once-flag, route.ts; Codex P2 on PR #2097)
+    // — so notifying again here would double-page the mentioned user.
+    const written = await messageRepository.materializePageInterruptedMessage({
+      messageId: row.messageId,
+      pageId: row.channelId,
+      conversationId: row.conversationId,
+      structuredContent,
+      toolCallsJson,
+      toolResultsJson,
+      // Only reached if the placeholder insert (PR 2's seam) never happened — the stream's
+      // actual start, not reap time, so a recovered reply still sorts correctly against a
+      // user's later follow-up message.
+      createdAt: row.startedAt,
+      eventMessage: payload.uiMessage,
+    });
 
-    if (globalOwnerId !== null) {
-      // Repository-owned CAS terminal write (#2022 invariant preserved:
-      // `setWhere status = 'streaming'` inside the method) — bumps rev and
-      // emits `conversation:message_updated` when the write lands.
-      await messageRepository.materializeGlobalInterruptedMessage({
-        messageId: row.messageId,
-        conversationId: row.conversationId,
-        userId: row.userId,
-        structuredContent,
-        toolCallsJson,
-        toolResultsJson,
-        // Only reached if the placeholder insert (PR 2's seam) never happened — the stream's
-        // actual start, not reap time, so a recovered reply still sorts correctly against a
-        // user's later follow-up message.
-        createdAt: row.startedAt,
-        eventMessage: payload.uiMessage,
-      });
-
-      // The route's own terminal writes bump this after every persist
-      // (execute-end, onFinish) — the materializer is a terminal write by a
-      // different door and must not skip it, or the recovered conversation
-      // sorts stale in the history list (#2153). Deliberately inside this
-      // same try/catch as the message write: a failure here must degrade
-      // exactly like a failed write, leaving the row `'streaming'` for the
-      // next sweep to retry, not a half-materialized row whose session gets
-      // settled anyway.
-      await messageRepository.recomputeLastMessageAt(row.conversationId);
-    } else {
-      // Repository-owned CAS terminal write; returns whether the CAS landed.
-      // When false, the row already left 'streaming' via one of the route's
-      // own terminal writes — and the route guarantees whichever of those
-      // lands first carries this exact notification behind the same gate
-      // (`mentionNotifyFor` + its once-flag, route.ts; Codex P2 on PR #2097)
-      // — so notifying again here would double-page the mentioned user.
-      const written = await messageRepository.materializePageInterruptedMessage({
-        messageId: row.messageId,
-        pageId: row.channelId,
-        conversationId: row.conversationId,
-        structuredContent,
-        toolCallsJson,
-        toolResultsJson,
-        // Only reached if the placeholder insert (PR 2's seam) never happened — the stream's
-        // actual start, not reap time, so a recovered reply still sorts correctly against a
-        // user's later follow-up message.
-        createdAt: row.startedAt,
-        eventMessage: payload.uiMessage,
-      });
-
-      // Same gate order as the repository's own save path: assistant role is implicit here,
-      // and the content.trim() check keeps an empty recovered reply (no parts survived) from
-      // paying for two gate lookups that can never produce a mention. Fire-and-forget, like
-      // the finalize path's own `void notifyMentionedUsers` — the helper never rejects.
-      if (written && payload.content.trim()) {
-        void notifyMentionsBestEffort(row, payload.content);
-      }
+    // Same gate order as the repository's own save path: assistant role is implicit here,
+    // and the content.trim() check keeps an empty recovered reply (no parts survived) from
+    // paying for two gate lookups that can never produce a mention. Fire-and-forget, like
+    // the finalize path's own `void notifyMentionedUsers` — the helper never rejects.
+    if (written && payload.content.trim()) {
+      void notifyMentionsBestEffort(row, payload.content);
     }
   } catch (error) {
     loggers.ai.warn('materializeInterruptedStream: message upsert failed', {

@@ -115,8 +115,7 @@ interface DatabaseMessage {
    * the message-table merge (Phase 4 / D6) a page is DERIVED at read time from
    * `conversations.contextId` and can legitimately be absent for the rare
    * `type='client'` thread. Optional and nullable so the unified readers hand
-   * their rows straight in, exactly as `GlobalAssistantMessage.userId` was
-   * widened in the expand PR.
+   * their rows straight in.
    */
   pageId?: string | null;
   userId: string | null;
@@ -141,29 +140,6 @@ interface DatabaseMessage {
   source?: string | null;
 }
 
-
-interface GlobalAssistantMessage {
-  id: string;
-  conversationId: string;
-  /**
-   * NULL for an agent/system-authored row. `messages.userId` became nullable
-   * in migration 0249 (Phase 4 expand — see the attribution rule on the
-   * `messages` table in packages/db/src/schema/conversations.ts). Nothing
-   * writes NULL yet; this type widening is what lets the readers keep
-   * compiling ahead of the dual-write PR. The field is structural here — this
-   * converter never reads it.
-   */
-  userId: string | null;
-  role: string;
-  content: string;
-  toolCalls: unknown;
-  toolResults: unknown;
-  createdAt: Date;
-  isActive: boolean;
-  editedAt?: Date | null;
-  messageType?: 'standard' | 'todo_list';
-  status?: MessageStatus;
-}
 
 interface ReconstructableMessage {
   id: string;
@@ -485,7 +461,7 @@ export function neutralizeEnvelopeShapedText(text: string): string {
 
 /**
  * Shared helper: reconstruct a UIMessage from structured content data and
- * the common fields present on both DatabaseMessage and GlobalAssistantMessage.
+ * the message's own fields.
  */
 async function reconstructFromStructuredContent(
   msg: ReconstructableMessage,
@@ -714,50 +690,6 @@ export class MessageConversationConflictError extends Error {
     super(`Message id ${messageId} already belongs to a different conversation than ${conversationId}`);
     this.name = 'MessageConversationConflictError';
   }
-}
-
-/**
- * Convert Global Assistant database message to UIMessage format
- */
-export async function convertGlobalAssistantMessageToUIMessage(dbMessage: GlobalAssistantMessage): Promise<UIMessage> {
-  const parsed = parseStructuredContent(dbMessage.content);
-  if (parsed) {
-    debugLogAI('Global Assistant: Reconstructing message with structured content', {
-      textPartsCount: parsed.textParts.length,
-      totalPartsCount: parsed.partsOrder.length
-    });
-
-    try {
-      const structured = await reconstructFromStructuredContent(dbMessage, parsed);
-      return { ...structured, userId: dbMessage.userId, status: dbMessage.status } as ExtendedUIMessage;
-    } catch (error) {
-      loggers.ai.error('Failed to reconstruct structured global assistant message content', error as Error, { messageId: dbMessage.id });
-      return {
-        id: dbMessage.id,
-        role: dbMessage.role as 'user' | 'assistant' | 'system',
-        parts: [{ type: 'text' as const, text: parsed.originalContent || '' }],
-        createdAt: dbMessage.createdAt,
-        editedAt: dbMessage.editedAt,
-        messageType: dbMessage.messageType || 'standard',
-        userId: dbMessage.userId,
-        status: dbMessage.status,
-      } as ExtendedUIMessage;
-    }
-  }
-
-  // Simple text message. A 'streaming' row's content is '' here — the empty text part below
-  // is already graceful (renders as nothing, not an error); `status` lets callers filter or
-  // flag it explicitly instead of guessing from empty content.
-  return {
-    id: dbMessage.id,
-    role: dbMessage.role as 'user' | 'assistant' | 'system',
-    parts: plainRowParts(dbMessage),
-    createdAt: dbMessage.createdAt,
-    editedAt: dbMessage.editedAt,
-    messageType: dbMessage.messageType || 'standard',
-    userId: dbMessage.userId,
-    status: dbMessage.status,
-  } as ExtendedUIMessage;
 }
 
 const isUnheardNote = (message: UIMessage): boolean => (message as ExtendedUIMessage).source === VOICE_UNHEARD_MESSAGE_SOURCE;

@@ -18,10 +18,7 @@ import { useSpendSurface } from '@/components/wallets/SpendSurface';
 export function SpendFallbackNotice({ data }: { data: unknown }) {
   const surface = useSpendSurface();
   const [open, setOpen] = useState(false);
-  const { spend, canChoose, choose } = useConversationSpend(surface?.conversationId ?? null, {
-    driveId: surface?.driveId ?? null,
-    isGlobal: surface?.isGlobal ?? false,
-  });
+  const { spend, canChoose, choose } = useConversationSpend(surface?.conversationId ?? null);
   const from = typeof data === 'object' && data !== null ? (data as Record<string, unknown>).from : null;
   const fromLabel = spend?.options.find((o) => o.source === from)?.label ?? null;
   const text = spendFallbackNoticeText(data, fromLabel);

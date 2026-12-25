@@ -1,19 +1,9 @@
 import { resolvePresentationHost } from './presentation-host';
 /**
- * The PAGE-AGENT chat turn — one of the two strategies behind the single
- * chat pipeline (`handle-chat-turn.ts`).
+ * The chat turn: every chat is on a page, and the turn runs as that page's agent.
  *
- * Moved here verbatim from `app/api/ai/chat/route.ts`'s POST body (epic
- * "Agent-Session Single Source of Truth", Phase 5 — chat route consolidation).
- * The route file is now a thin surface that hands every POST to the shared
- * entry; the entry decides, from the CONVERSATION rather than the URL, which
- * strategy owns the turn. Nothing about this function's behaviour changed in
- * that move — its prologue (browser-session header, auth, the 25MB body guard,
- * the JSON parse) simply ran one frame earlier, in the entry, and arrives as
- * `ctx`.
- *
- * What stays page-specific, and why it could not be folded into the global
- * strategy, is enumerated in `handle-chat-turn.ts`'s divergence table.
+ * The route file is a thin surface that hands every POST to `handle-chat-turn.ts`, whose prologue (browser-session
+ * header, auth, the 25MB body guard, the JSON parse) runs first and arrives as `ctx`.
  */
 
 import { isAgentAccount } from '@pagespace/lib/auth/agent/display-name';
@@ -215,19 +205,11 @@ export interface PageChatTurnContext {
    * request body, so a browser cannot label its own message.
    */
   messageSource?: DeliveredMessageSource;
-  /**
-   * The channel the ANSWER names, when it is not the page: the client files the reply under that channel, so a turn that
-   * came by the global URL names the one its sender reads. The reply itself, its row and its events stay on the page's
-   * channel. Set by the entry, never read from a request body.
-   */
-  answerChannelId?: string;
 }
 
-
 /**
- * The body `POST /api/ai/chat` accepts. Unchanged — lifted out of the
- * destructure's inline annotation only because the shared entry now parses the
- * JSON and this strategy narrows what it was handed.
+ * The body `POST /api/ai/chat` accepts. The shared entry parses the JSON; this
+ * turn narrows what it was handed.
  */
 interface PageChatRequestBody {
   // `turn` / legacy `messages[]` are read by the entry, once, into `ctx.intent`.
@@ -459,8 +441,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     selectedProvider = requestSelectedProvider;
     selectedModel = requestSelectedModel;
 
-    // For Page AI, we'll use custom agent configuration instead of fixed roles
-    // Global assistant will continue to use the role system
+    // Agents use their own configuration, not fixed roles
     loggers.ai.debug('AI Page Chat API: Page AI using custom agent configuration');
 
     // Validate required parameters. The turn itself was validated by the entry.
@@ -565,16 +546,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // !mentionPage guard covers only the outer-catch running before this line executes.
     mentionPage = { driveId: page.driveId, title: page.title };
 
-    // A built-in Imago agent replaces the Global Assistant one for one
-    // (IMG-10.10): run by its owner, this turn hands it the Global Assistant's
-    // tools and context (`assistant-surface.ts`) minus the drives the owner
-    // keeps it out of; run by anyone else it gets no tools at all. Null for
+    // A built-in Imago agent (IMG-10.10): run by its owner, this turn hands it
+    // the assistant's tools and context (`assistant-surface.ts`) minus the
+    // drives the owner keeps it out of; run by anyone else it gets no tools at all. Null for
     // every other agent, whose turn this leaves unchanged. Fails closed: a
     // failed load fails the turn rather than running Imago as an ordinary
     // agent with per-agent integration grants (IMG-4.9).
     const imagoContext: ImagoAgentContext | null = await loadImagoAgentContext({ userId, agentPageId: chatId });
-    // The skills this agent may use answer to its owner's selection; Imago, like
-    // the Global Assistant, gets every skill its tools support.
+    // The skills this agent may use answer to its owner's selection; Imago
+    // gets every skill its tools support.
     const agentSkills: AgentSkillSettings = imagoContext ? FULL_SKILL_ACCESS : agentSkillSettings(page);
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     if (imagoContext) {
@@ -761,7 +741,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // The same message sent again (IMX-3.65): the conversation is authorized above, so name the
     // reply it already has before the gate reserves anything.
     const answeredReply = await findStandingReply({ conversationId, userMessageId: requestConversationId ? userMessage?.id : undefined });
-    if (answeredReply) return standingReplyResponse({ request, reply: answeredReply, channelId: ctx.answerChannelId ?? chatId, conversationId });
+    if (answeredReply) return standingReplyResponse({ request, reply: answeredReply, channelId: chatId, conversationId });
 
     // REGENERATE (CHAT-3) re-answers a message that is already saved in THIS conversation,
     // which was just authorized above. Read here — before the credit gate, which a solo
@@ -1386,8 +1366,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // null/undefined = unconfigured page — no restriction (backwards compat).
     // []            = zero tools selected — block all PageSpace tools.
     // ['tool1', …]  = only those tools.
-    // Imago is unrestricted, as the Global Assistant is: its owner's turn gets
-    // that assistant's tool set below, and execute_tool must not re-narrow it.
+    // Imago is unrestricted: its owner's turn gets the assistant's tool set
+    // below, and execute_tool must not re-narrow it.
     const agentEnabledTools = imagoContext ? null : page.enabledTools as string[] | null;
     let filteredTools: ToolSet;
     let toolExposureMode: 'upfront' | 'search';
@@ -1395,9 +1375,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     let preExposureTools: ToolSet;
     let userCommandCatalog: UserCommandCatalog;
     let toolDiscoveryPrompt: string;
-    // The deferred-tool catalog, for Imago's Global-Assistant-shaped prompt.
+    // The deferred-tool catalog, for Imago's own prompt.
     let imagoNonCoreToolNames: string[] = [];
-    // The per-agent sandbox switch (set on the page-agent arm below; Imago has the Global Assistant's tools instead).
+    // The per-agent sandbox switch (set on the page-agent arm below; Imago has the assistant's tools instead).
     let sandboxEnabled = false;
 
     const presentationHost = authResult.tokenType === 'session'
@@ -1405,8 +1385,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       : null;
 
     if (imagoContext) {
-      // The owner's Imago: the Global Assistant's tools for this user and these
-      // toggles, from the ONE selection both turns run — the registry through
+      // The owner's Imago: the assistant's tools for this user and these
+      // toggles (`selectAssistantTools`) — the registry through
       // the sandbox tier gate, agent-account, read-only, web_search and
       // image-generation filters, split behind tool_search/execute_tool. The
       // payer is the owner's Home-drive session (`resolveOrProvisionSession`).
@@ -1461,7 +1441,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       });
 
       // Step 5: Tool exposure mode. 'upfront' (default) sends every allowed tool
-      // schema directly. 'search' mirrors the Global Assistant — only core tools go
+      // schema directly. 'search' mirrors Imago — only core tools go
       // upfront; the rest are reached via tool_search/execute_tool. The allowlist has
       // already been applied above, so search mode can never discover a blocked tool.
       // web_search is a runtime override (added by the webSearchEnabled toggle above,
@@ -1510,7 +1490,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     });
 
     // INTEGRATION TOOLS: Resolve and merge integration tools for this agent.
-    // The owner's Imago gets the Global Assistant's — the one shared resolver —
+    // The owner's Imago gets the user's own — `resolveAssistantIntegrationTools` —
     // with drive integrations only from a drive in view it is not kept out of.
     // Onprem exposes no external integration to it at all.
     try {
@@ -1685,7 +1665,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
     // The Tier B approval click (GA wave 2), injected by the shared helper ONLY
     // when the session is bound to a LOCAL environment (never for a page agent
-    // with the sandbox off). Imago is offered it exactly as the Global Assistant is.
+    // with the sandbox off). Imago is always offered it.
     const envApproval = await withEnvApprovalTool(filteredTools, imagoContext || sandboxEnabled ? conversationId : undefined, imagoContext ? { actor: turnActor, toolCatalog: preExposureTools } : undefined);
     filteredTools = envApproval.tools as ToolSet;
     if (envApproval.injected) allowedToolNames.push(REQUEST_ENV_APPROVAL_TOOL_NAME);
@@ -1707,10 +1687,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     let personalization: Awaited<ReturnType<typeof getUserPersonalization>>;
     let locationPrompt: string;
     let timestampSystemPrompt: string;
-    // The owner's Imago: the Global Assistant's context — location with the
+    // The owner's Imago: the assistant's context — location with the
     // Home-drive hint, drive prompt, the drive tree or all-drives summary,
-    // personalization and timezone, the agents it can consult — from the ONE
-    // builder both turns run, minus the drives its owner keeps it out of.
+    // personalization and timezone, the agents it can consult — minus the
+    // drives its owner keeps it out of.
     let assistantContext: AssistantContext | null = null;
     if (imagoContext) {
       assistantContext = await buildAssistantContext({
@@ -1835,14 +1815,13 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       agentMemoryPrompt = buildAgentMemorySection(memoryContent);
     }
 
-    // Imago: the Global Assistant's prompt, with Imago's persona in place of
-    // that assistant's own line, plus its Agent Memory. Everyone else: the
-    // page agent's.
+    // Imago: the assistant's prompt with Imago's persona, plus its Agent
+    // Memory. Everyone else: the page agent's.
     let systemPrompt: string;
     if (assistantContext) {
       const imagoToolNames = Object.keys(preExposureTools);
       systemPrompt = buildAgentSystemPrompt({
-        surface: 'global',
+        surface: 'assistant',
         readOnly: readOnlyMode,
         personalization,
         allowedToolNames: imagoToolNames,
@@ -1859,7 +1838,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         agentMemory: agentMemoryPrompt,
       });
     } else {
-      // One assembly, shared with the Global Assistant and with voice — see
+      // One assembly, shared with voice — see
       // `buildAgentSystemPrompt`. A custom systemPrompt is a blank slate: it
       // skips the default persona and the workspace-knowledge block, but not the
       // capability metadata.
@@ -2052,12 +2031,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       browserSessionId,
       streamId,
       isShared: isConversationShared,
-      scope: { kind: 'page', pageId: chatId! },
+      pageId: chatId!,
     });
     // Another request with this message got here first.
     if ('standingReply' in started) {
       removeStream({ streamId });
-      return standingReplyResponse({ request, reply: started.standingReply, channelId: ctx.answerChannelId ?? chatId!, conversationId: conversationId! });
+      return standingReplyResponse({ request, reply: started.standingReply, channelId: chatId!, conversationId: conversationId! });
     }
     lifecycle = started.lifecycle;
     turnTimer.mark('generation_started');
@@ -2098,7 +2077,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           if (lifecycle!.preAborted) return;
 
           // SPEND-4 fallback part, then the command execution indicators (UX spec §7):
-          // the preamble both turns write before the model runs (turn-preamble.ts).
+          // the preamble a turn writes before the model runs (turn-preamble.ts).
           writeTurnPreamble(writer, { messageId: serverAssistantMessageId!, credit, commandPlans });
           // Resolve once outside the per-attempt factory (the factory is synchronous).
           // Gate tools on the CONCRETE backend model id (resolvedModelName), not the
@@ -2529,7 +2508,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
       result = {
         toUIMessageStreamResponse: () =>
-          pumpAndRespond({ sdkStream, lifecycle: lifecycle!, streamId, request, channelId: ctx.answerChannelId ?? chatId!, conversationId: conversationId!, timer: turnTimer }),
+          pumpAndRespond({ sdkStream, lifecycle: lifecycle!, streamId, request, channelId: chatId!, conversationId: conversationId!, timer: turnTimer }),
       };
     } catch (streamError) {
       removeStream({ streamId });

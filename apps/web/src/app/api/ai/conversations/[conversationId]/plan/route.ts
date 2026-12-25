@@ -2,7 +2,7 @@
  * The plan bound to a conversation (`conversations.planPageId`).
  *
  * Surface-agnostic on purpose: both chat surfaces (the right-sidebar page chat
- * and the Global Assistant) render the same plan chip, and both reach it here
+ * and Imago's) render the same plan chip, and both reach it here
  * rather than through their own conversation endpoints.
  *
  * This is the read side of the durable binding the agent writes with `set_plan`.

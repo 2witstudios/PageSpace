@@ -5,7 +5,6 @@ import { useMemo } from 'react';
 import { useDashboardContext } from '@/hooks/useDashboardContext';
 import { useSidebarAgentStore } from '@/hooks/page-agents';
 import { usePageAgentDashboardStore } from '@/stores/page-agents';
-import { useOptionalGlobalChatConversation } from '@/contexts/GlobalChatContext';
 import { resolveVoiceBinding, type VoiceBinding } from '@/lib/ai/realtime/voice-binding';
 
 /**
@@ -15,12 +14,8 @@ import { resolveVoiceBinding, type VoiceBinding } from '@/lib/ai/realtime/voice-
  * gathers goes straight into `resolveVoiceBinding`, which is pure and where the
  * "no second target picker" rule is actually enforced and tested.
  *
- * It is safe to mount anywhere inside `GlobalChatProvider`, which is where the
- * nav-bar trigger lives — and that matters more than it looks. The trigger is
- * on every route including ones where the sidebar is collapsed, so the binding
- * must be answerable WITHOUT the chat surface being mounted. Reading zustand
- * stores and the chat context (rather than asking the surface) is what makes
- * that true.
+ * The binding must be answerable WITHOUT the chat surface being mounted, so it
+ * reads zustand stores rather than asking the surface.
  */
 export function useVoiceBinding(): VoiceBinding {
   const { isDashboardContext } = useDashboardContext();
@@ -30,9 +25,6 @@ export function useVoiceBinding(): VoiceBinding {
   const dashboardAgent = usePageAgentDashboardStore((state) => state.selectedAgent);
   const dashboardConversationId = usePageAgentDashboardStore((state) => state.conversationId);
 
-  // Imago mounts no GlobalChatProvider; there the global thread is simply absent.
-  const globalConversationId = useOptionalGlobalChatConversation()?.currentConversationId ?? null;
-
   return useMemo(
     () =>
       resolveVoiceBinding({
@@ -41,7 +33,6 @@ export function useVoiceBinding(): VoiceBinding {
         dashboardConversationId,
         sidebarAgent: sidebarAgent ? { id: sidebarAgent.id } : null,
         sidebarConversationId,
-        globalConversationId,
       }),
     [
       isDashboardContext,
@@ -49,7 +40,6 @@ export function useVoiceBinding(): VoiceBinding {
       dashboardConversationId,
       sidebarAgent,
       sidebarConversationId,
-      globalConversationId,
     ],
   );
 }

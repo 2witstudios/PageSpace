@@ -13,8 +13,7 @@ import { TAKEOVER_SETTLE_TIMEOUT_MS } from '@/lib/ai/core/stream-horizons';
 import { materializeInterruptedStream } from '@/lib/ai/core/materialize-interrupted-stream';
 
 /**
- * Per-conversation in-flight guard. Used by both chat routes (POST /api/ai/chat and
- * POST /api/ai/global/[id]/messages) — every path that starts a generation.
+ * Per-conversation in-flight guard. Used by POST /api/ai/chat — every path that starts a generation.
  *
  * ── WHAT THIS DOES NOT GUARANTEE ────────────────────────────────────────────────────────────
  *

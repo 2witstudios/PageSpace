@@ -67,12 +67,11 @@ import {
   findSessionForConversation,
   provisionSessionSandbox,
   measureWarmSessionStorage,
-  ensureGlobalSandboxSession,
   isOwnHomeDrive,
   ensureEnvironmentSession,
   ensureDriveSessionForConversation,
   type AgentSessionRecord,
-  type EnsureGlobalSandboxSessionFailureReason,
+  type EnsureSessionFailureReason,
   ensureHomeEnvForOwner,
 } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { toolActor } from './tool-actor';
@@ -153,7 +152,7 @@ type ResolveOrProvisionResult =
   | { ok: false; attempted: false }
   /**
    * A global conversation's auto-provision was ATTEMPTED and failed.
-   * Deliberately carries the FULL `EnsureGlobalSandboxSessionFailureReason`
+   * Deliberately carries the FULL `EnsureSessionFailureReason`
    * set, not a narrowed subset: every one of them (session cap, a transient
    * spawn fault, a lost claim) is racy or retryable by nature — a
    * concurrent sibling call, or a bare retry of THIS SAME call, can succeed
@@ -164,7 +163,7 @@ type ResolveOrProvisionResult =
    * did too) — so this is a closed set on purpose, not narrowed to
    * whichever reason string the last bug happened to be about.
    */
-  | { ok: false; attempted: true; reason: EnsureGlobalSandboxSessionFailureReason };
+  | { ok: false; attempted: true; reason: EnsureSessionFailureReason };
 
 /**
  * Resolve a conversation's session, auto-provisioning one for a Global
@@ -195,9 +194,7 @@ async function resolveOrProvisionSession(
       ...(target?.preferredEnvironmentId !== undefined && { environmentId: target.preferredEnvironmentId }),
       ...(origin?.requestOrigin && { requestOrigin: origin.requestOrigin, agentPageId: origin.agentPageId }),
     };
-    const ensured = assistant.kind === 'classic'
-      ? await ensureGlobalSandboxSession(conversationId, actor, undefined, options)
-      : await ensureDriveSessionForConversation(conversationId, actor, assistant.homeDriveId, 'Imago', 'home', { ...options, requireHome: true });
+    const ensured = await ensureDriveSessionForConversation(conversationId, actor, assistant.homeDriveId, 'Imago', 'home', { ...options, requireHome: true });
     return ensured.ok
       ? validateResolvedPlacement(actor, ensured.session, target)
       : { ok: false, attempted: true, reason: ensured.reason };
@@ -624,10 +621,9 @@ const defaultResolveDeps: ResolveSandboxActorContextDeps = {
  *
  * BOUND SESSION first, for every chat source — its driveId/ownerId are the
  * payer coordinates provisioning will actually use. Unbound conversations
- * fall back by chatSource.type:
- *  - global: the user (the driveless auto-spawn's payer-to-be).
- *  - page / undefined chatSource: the agent page's drive (this path only
- *    shapes the eventual no_session denial); no driveId fails closed.
+ * fall back to the Home drive for the person's own assistant, else to the agent
+ * page's drive (this path only shapes the eventual no_session denial); no
+ * driveId fails closed.
  */
 export function createResolveSandboxActorContext(
   deps: ResolveSandboxActorContextDeps = defaultResolveDeps,
@@ -640,14 +636,13 @@ export function createResolveSandboxActorContext(
 
     const turnId = stampTurnId(context);
     const assistant = await deps.resolveAssistant(toolActor(context), conversationId);
-    const chatSourceType = context.chatSource?.type;
 
     // Which drive/owner the sandbox will ACTUALLY charge and authorize
     // against: the conversation's BOUND SESSION first, for EVERY chat source
     // (review #2326, two rounds) — provisioning and billing key on the bound
     // session's own coordinates, so gating on anything else diverges:
     //
-    //  - An unbound Classic conversation supplies the owner's Home payer.
+    //  - An unbound assistant conversation supplies the owner's Home payer.
     //    Target resolution replaces these coordinates for a saved or explicit
     //    environment. The viewed drive never decides the payer.
     //  - A PAGE conversation can be hosted in a driveless Global session
@@ -672,13 +667,11 @@ export function createResolveSandboxActorContext(
     if (session) {
       driveId = session.driveId ?? undefined;
       sessionOwnerId = session.ownerId;
-    } else if (chatSourceType === 'global') {
-      sessionOwnerId = userId;
     } else {
       // Owned Imago supplies its Home payer until target resolution applies
       // a saved or explicit environment.
       const agentPageId = context?.chatSource?.agentPageId;
-      const imagoHomeDriveId = assistant?.kind === 'imago' ? assistant.homeDriveId : null;
+      const imagoHomeDriveId = assistant?.homeDriveId ?? null;
       if (imagoHomeDriveId) {
         driveId = imagoHomeDriveId;
         sessionOwnerId = userId;
@@ -751,15 +744,11 @@ export function createResolveSandboxActorContext(
 }
 
 /**
- * Resolve the actor context from the chat tool context. For page agents the
- * drive is the page's own; for the Global Assistant the coordinates come from
- * the conversation's bound session (else the driveless auto-spawn's owner —
- * this user). The tenant is the drive's owning account (the cloud tenant
+ * Resolve the actor context from the chat tool context: the conversation's bound
+ * session, else the person's Home for their own assistant, else the agent page's
+ * drive. The tenant is the drive's owning account (the cloud tenant
  * boundary) and the quota tier is the PAYER's subscription tier.
- *
- * Global assistant context (chatSource.type === 'global') is a first-class path:
- * driveId may be absent and resolves with tenantId = userId.
- * Page AI (chatSource.type === 'page' or undefined) requires driveId — fail closed.
+ No drive at all fails closed.
  */
 export const resolveSandboxActorContext: ResolveSandboxContext =
   createResolveSandboxActorContext();

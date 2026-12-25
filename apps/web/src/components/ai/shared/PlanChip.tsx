@@ -38,7 +38,7 @@ interface MessagePart {
  * The tool name a part represents, unwrapping `execute_tool`.
  *
  * Unwrapping is not an edge case: `set_plan`/`clear_plan` are not in
- * `CORE_TOOL_NAMES`, and the Global Assistant route always splits its toolset,
+ * `CORE_TOOL_NAMES`, and Imago's turn always splits its toolset,
  * so on that surface the agent can ONLY reach them as
  * `execute_tool({ tool_name: 'set_plan' })`. Matching the top-level part name
  * alone would make this component's revalidation dead code exactly where the

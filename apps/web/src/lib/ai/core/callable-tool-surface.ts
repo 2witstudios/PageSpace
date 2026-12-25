@@ -238,7 +238,7 @@ export { isCallableToolKey };
 
 /**
  * {@link withCallableTools} bound to the database, for every surface that
- * assembles an agent's tools (page chat, Global Assistant/Imago, workflows,
+ * assembles an agent's tools (page chat, Imago, workflows,
  * consults). The runtime is imported lazily — only when the turn can run code
  * — exactly as integration tools are, so a surface without bash never loads
  * the store.

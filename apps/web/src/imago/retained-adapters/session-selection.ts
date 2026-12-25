@@ -1,7 +1,7 @@
  'use client';
 import { create } from 'zustand';
 export type RetainedChatSelection = {
-  sessionId: string | null; conversationId: string; agentId: string | null; driveId: string | null; isReadOnly: boolean; agentTitle?: string;
+  sessionId: string | null; conversationId: string; agentId: string; driveId: string | null; isReadOnly: boolean; agentTitle?: string;
 };
 export const useRetainedChatSelection = create<{
   selection: RetainedChatSelection | null;

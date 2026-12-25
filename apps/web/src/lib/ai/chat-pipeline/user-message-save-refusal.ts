@@ -5,8 +5,7 @@ import { contentBlockedResponseFor } from '@/lib/upload/content-blocked-response
 
 /**
  * The failures of a user-message save that are the caller's to hear about as a
- * 4xx rather than a 500 — shared by the page and global turns so the mapping
- * has one home:
+ * 4xx rather than a 500:
  *
  *   - the conversation's history was deleted while the turn was starting → 404;
  *   - an attachment is on the content blocklist → the neutral upload refusal.
@@ -27,8 +26,7 @@ export type DeliveredMessageSource = typeof MESSAGE_SOURCE_WAKEUP | typeof MESSA
 
 /**
  * The trusted `source` a turn's user message is saved with — set only by the
- * signed agent-dispatch hop, none for a typed turn. One definition for both strategies, so the page and global
- * turns cannot drift on how a scheduled turn is labelled.
+ * signed agent-dispatch hop, none for a typed turn.
  */
 export function userMessageSource(ctx: { messageSource?: DeliveredMessageSource }): { source?: DeliveredMessageSource } {
   return ctx.messageSource ? { source: ctx.messageSource } : {};

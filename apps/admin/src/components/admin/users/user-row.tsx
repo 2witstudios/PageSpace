@@ -141,12 +141,8 @@ export function UserRow({ user, onActionComplete }: UserRowProps) {
                           <TableCell>{user.stats.pages}</TableCell>
                         </TableRow>
                         <TableRow>
-                          <TableCell className="font-medium">Page Messages</TableCell>
-                          <TableCell>{user.stats.chatMessages}</TableCell>
-                        </TableRow>
-                        <TableRow>
-                          <TableCell className="font-medium">Global Messages</TableCell>
-                          <TableCell>{user.stats.globalMessages}</TableCell>
+                          <TableCell className="font-medium">AI Messages</TableCell>
+                          <TableCell>{user.stats.totalMessages}</TableCell>
                         </TableRow>
                       </TableBody>
                     </Table>

@@ -16,7 +16,7 @@ type Props = {
 
 /**
  * Where a link that knows only a conversation's id lands: classic's /dashboard?c=<id> and a
- * Global Assistant notification (IMX-4.6). It opens the conversation in the Console. An id the
+ * notification from the person's assistant (IMX-4.6). It opens the conversation in the Console. An id the
  * viewer cannot open, whatever the reason, opens the drive the link named, or Home. Like
  * /p/<page>, it is a way in: the address is replaced as soon as the conversation is found.
  */
