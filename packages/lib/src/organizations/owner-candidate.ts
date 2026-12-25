@@ -71,9 +71,13 @@ export const erasureUnderWay = () => and(
     and(eq(dataSubjectRequests.status, 'failed'), gte(dataSubjectRequests.startedAt, retriesOver()))),
 );
 
-/** An erasure that started, failed and is not retried any more. */
+/**
+ * An erasure that started and is not retried any more: it failed, or its process died in the last attempt and left it
+ * `in_progress`. An attempt sets `startedAt` when it begins and lasts minutes, so a live one never looks like this.
+ * The second kind still counts as under way too: nothing opens again before an admin has looked at it.
+ */
 export const erasureGivenUp = () => and(
-  eq(dataSubjectRequests.requestType, 'erasure'), eq(dataSubjectRequests.status, 'failed'),
+  eq(dataSubjectRequests.requestType, 'erasure'), inArray(dataSubjectRequests.status, ['failed', 'in_progress']),
   lt(dataSubjectRequests.startedAt, retriesOver()),
 );
 

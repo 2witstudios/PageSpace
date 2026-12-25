@@ -34,7 +34,11 @@ export interface LodgeErasureResult {
   slaDeadline: Date;
   /** What the delete flow must tell the user about Sign in with Apple. */
   appleSignIn: AppleSignInDeletionOutcome;
+  /** What became of the Stripe customer: `failed` means an admin has to delete it in Stripe. */
+  stripeCustomer: StepStatus;
 }
+
+type StepStatus = DataSubjectRequestStepResult['status'];
 
 /**
  * Lodge a Right-to-Erasure request and hand it to the durable queue (#906).
@@ -63,7 +67,7 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
     receivedAt: now,
   });
 
-  const appleSignIn = await closeOutsideAccounts(request.id, input);
+  const outside = await closeOutsideAccounts(request.id, input);
 
   let jobId: string;
   try {
@@ -97,7 +101,7 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
   // drive first, it deletes nothing before the clearing is recorded and tries again.
   await clearSitesOfQueuedErasure(request.id);
 
-  return { requestId: request.id, jobId, slaDeadline: request.slaDeadline, appleSignIn };
+  return { requestId: request.id, jobId, slaDeadline: request.slaDeadline, ...outside };
 }
 
 type OutsideAccounts = Pick<LodgeErasureInput, 'subjectUserId' | 'stripeCustomerId' | 'subjectAppleLinked'>;
@@ -106,13 +110,13 @@ type OutsideAccounts = Pick<LodgeErasureInput, 'subjectUserId' | 'stripeCustomer
  * Delete the subject's Stripe customer and revoke their Sign in with Apple, recording both on the request. For a new
  * request and for one queued again: the subject can have got a new customer or signed in with Apple again since.
  */
-export async function closeOutsideAccounts(requestId: string, subject: OutsideAccounts): Promise<AppleSignInDeletionOutcome> {
-  await deleteStripeCustomer(requestId, subject.stripeCustomerId);
-  return revokeAppleSignIn(requestId, subject);
+export async function closeOutsideAccounts(requestId: string, subject: OutsideAccounts): Promise<Pick<LodgeErasureResult, 'appleSignIn' | 'stripeCustomer'>> {
+  const stripeCustomer = await deleteStripeCustomer(requestId, subject.stripeCustomerId);
+  return { stripeCustomer, appleSignIn: await revokeAppleSignIn(requestId, subject) };
 }
 
 /** Cloud-only; the SDK is web-side. Best-effort: erasure cannot be gated on Stripe availability. */
-async function deleteStripeCustomer(requestId: string, stripeCustomerId: string | null): Promise<void> {
+async function deleteStripeCustomer(requestId: string, stripeCustomerId: string | null): Promise<StepStatus> {
   let stepResult: Pick<DataSubjectRequestStepResult, 'status' | 'detail'>;
   if (!isCloud() || !stripeCustomerId) {
     stepResult = { status: 'skipped', detail: 'no Stripe customer / non-cloud deployment' };
@@ -124,12 +128,14 @@ async function deleteStripeCustomer(requestId: string, stripeCustomerId: string 
       if (error instanceof Error && 'code' in error && error.code === 'resource_missing') {
         stepResult = { status: 'ok', detail: `already deleted ${stripeCustomerId}` };
       } else {
-        stepResult = { status: 'failed', detail: error instanceof Error ? error.message : String(error) };
+        // With the id: once the account is gone, this is the only place that still has it.
+        stepResult = { status: 'failed', detail: `not deleted ${stripeCustomerId}: ${error instanceof Error ? error.message : String(error)}` };
         loggers.auth.error('Could not delete Stripe customer during erasure:', error as Error);
       }
     }
   }
   await dataSubjectRequestRepository.appendStepResult(requestId, { step: 'stripe-customer', ...stepResult, at: new Date().toISOString() });
+  return stepResult.status;
 }
 
 /** Sign the subject out everywhere, now that their erasure is queued. Never throws: the erasure is queued either way. */

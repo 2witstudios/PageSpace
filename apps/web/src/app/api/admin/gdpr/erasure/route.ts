@@ -7,6 +7,7 @@ import { accountRepository } from '@pagespace/lib/repositories/account-repositor
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
 import { closeOutsideAccounts, endSubjectSessions, lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
 import { clearSitesOfQueuedErasure } from '@/lib/erasure/clear-sites';
+import type { DataSubjectRequestStatus } from '@pagespace/db/schema/data-subject-requests';
 import { enqueueAccountErasure } from '@/lib/erasure/enqueue';
 import { actorFromVerifiedUser } from '@/lib/auth/request-actor';
 
@@ -22,7 +23,8 @@ import { actorFromVerifiedUser } from '@/lib/auth/request-actor';
 
 const bodySchema = z.object({
   userId: z.string().min(1),
-  forceDelete: z.boolean().optional().default(true),
+  // No default here: left out and `false` mean different things for a request that is started again.
+  forceDelete: z.boolean().optional(),
   legalBasis: z.string().trim().min(1).optional(),
   // Must equal `ERASE <userId>` — proves the admin meant this exact subject.
   confirmation: z.string().min(1),
@@ -35,17 +37,18 @@ type Subject = NonNullable<Awaited<ReturnType<typeof accountRepository.findById>
  * Queue an existing request again, with the steps of lodging: close the subject's Stripe and Apple accounts, queue it,
  * end the subject's sessions, then clear the sites it will delete.
  */
-async function queueAgain({ request, admin, subject, requestId, forceDelete, was }: {
+async function queueAgain({ request, admin, subject, requestId, forceDelete, legalBasis, was }: {
   request: Request;
   admin: VerifiedAdmin;
   subject: Subject;
   requestId: string;
   forceDelete: boolean;
-  was: 'blocked' | 'failed';
+  legalBasis: string;
+  was: DataSubjectRequestStatus;
 }): Promise<Response> {
   const userId = subject.id;
   try {
-    await closeOutsideAccounts(requestId, {
+    const { stripeCustomer } = await closeOutsideAccounts(requestId, {
       subjectUserId: userId,
       stripeCustomerId: subject.stripeCustomerId,
       subjectAppleLinked: subject.appleId !== null,
@@ -58,12 +61,12 @@ async function queueAgain({ request, admin, subject, requestId, forceDelete, was
       userId: admin.id,
       resourceType: 'data_subject_request',
       resourceId: requestId,
-      details: { operation: 'requeue-erasure', subjectUserId: userId, was, forceDelete },
+      details: { operation: 'requeue-erasure', subjectUserId: userId, was, forceDelete, legalBasis },
     });
     await clearSitesOfQueuedErasure(requestId);
     loggers.auth.info(`Admin ${admin.id} re-queued ${was} erasure ${requestId} for ${userId} (force=${forceDelete})`);
     return Response.json(
-      { message: was === 'blocked' ? 'Blocked erasure re-queued with force-delete' : 'Failed erasure re-queued', requestId, jobId },
+      { message: 'Account erasure queued again', requestId, jobId, forceDelete, stripeCustomer },
       { status: 202 }
     );
   } catch (error) {
@@ -84,7 +87,8 @@ export const POST = withAdminAuth(async (admin, request) => {
     return Response.json({ error: 'Invalid request body' }, { status: 400 });
   }
 
-  const { userId, forceDelete, legalBasis, confirmation } = parsed;
+  const { userId, forceDelete, confirmation } = parsed;
+  const legalBasis = parsed.legalBasis ?? 'admin_escalation';
 
   if (confirmation.trim() !== `ERASE ${userId}`) {
     return Response.json(
@@ -111,17 +115,16 @@ export const POST = withAdminAuth(async (admin, request) => {
   const existing = await dataSubjectRequestRepository.findActiveErasureForUser(userId);
   if (existing) {
     // Two kinds of request are queued again here, the SAME row, rather than refused. One the worker BLOCKED on
-    // multi-member drives is exactly what this escalation route exists to resolve: grant force-delete. One whose
-    // retries have run out is started by nothing else. The others are genuinely in flight, so report them unchanged.
-    if (existing.status === 'blocked') {
-      await dataSubjectRequestRepository.setForceDelete(existing.id);
-      return queueAgain({ request, admin, subject, requestId: existing.id, forceDelete: true, was: 'blocked' });
-    }
-    if (existing.status === 'failed') {
-      const force = forceDelete || existing.forceDelete;
-      if (await dataSubjectRequestRepository.reopenGivenUpErasure(existing.id, { forceDelete: force })) {
-        return queueAgain({ request, admin, subject, requestId: existing.id, forceDelete: force, was: 'failed' });
-      }
+    // multi-member drives is exactly what this escalation route exists to resolve: grant force-delete, unless the
+    // admin says not to. One whose retries have run out is started by nothing else, and keeps what was decided about
+    // shared drives unless the admin says to force it. The others are genuinely in flight, so report them unchanged.
+    const reopened = await dataSubjectRequestRepository.reopenErasure(existing.id, {
+      grantForceDelete: forceDelete ?? existing.status === 'blocked',
+      admin: admin.id,
+      legalBasis,
+    });
+    if (reopened) {
+      return queueAgain({ request, admin, subject, requestId: existing.id, forceDelete: reopened.forceDelete, legalBasis, was: existing.status });
     }
 
     return Response.json(
@@ -130,24 +133,25 @@ export const POST = withAdminAuth(async (admin, request) => {
     );
   }
 
+  const force = forceDelete ?? true;
   try {
-    const { requestId, jobId, slaDeadline } = await lodgeAndEnqueueErasure({
+    const { requestId, jobId, slaDeadline, stripeCustomer } = await lodgeAndEnqueueErasure({
       subjectUserId: userId,
       subjectEmail: subject.email,
       stripeCustomerId: subject.stripeCustomerId,
       caller: actorFromVerifiedUser(admin),
       requestedByType: 'admin',
-      forceDelete,
-      legalBasis: legalBasis ?? 'admin_escalation',
+      forceDelete: force,
+      legalBasis,
       subjectAppleLinked: subject.appleId !== null,
     });
 
     loggers.auth.info(
-      `Admin ${admin.id} lodged force-delete erasure for ${userId} (request ${requestId}, force=${forceDelete})`
+      `Admin ${admin.id} lodged force-delete erasure for ${userId} (request ${requestId}, force=${force})`
     );
 
     return Response.json(
-      { message: 'Account erasure queued', requestId, jobId, forceDelete, slaDeadline },
+      { message: 'Account erasure queued', requestId, jobId, forceDelete: force, slaDeadline, stripeCustomer },
       { status: 202 }
     );
   } catch (error) {

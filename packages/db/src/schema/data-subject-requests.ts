@@ -43,6 +43,9 @@ export type DataSubjectRequestStepResult = {
   run?: number;
   clearedDrives?: string[];
   startsRun?: boolean;
+  /** Only on `requeued`: the admin who started the request again, and on what basis. */
+  requeuedBy?: string;
+  legalBasis?: string;
 };
 
 export const dataSubjectRequestType = pgEnum('data_subject_request_type', [

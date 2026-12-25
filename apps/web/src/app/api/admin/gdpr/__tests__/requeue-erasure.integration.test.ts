@@ -107,9 +107,9 @@ describe('an erasure whose retries have run out', () => {
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({ requestId: id, jobId: 'job-1' });
     expect(calls.order).toEqual([`apple ${userId}`, `queue ${id}`, `clear ${id}`]);
-    expect(await request(id)).toMatchObject({ status: 'queued', jobId: 'job-1', forceDelete: true });
+    expect(await request(id)).toMatchObject({ status: 'queued', jobId: 'job-1', forceDelete: false });
     expect(calls.audited).toEqual([expect.objectContaining({
-      userId: 'admin', resourceId: id, details: { operation: 'requeue-erasure', subjectUserId: userId, was: 'failed', forceDelete: true },
+      userId: 'admin', resourceId: id, details: { operation: 'requeue-erasure', subjectUserId: userId, was: 'failed', forceDelete: false, legalBasis: 'admin_escalation' },
     })]);
     expect(await tokenVersion()).toBe(before + 1);
     expect(await dataSubjectRequestRepository.claimErasure(id, userId)).toBe(true);
@@ -134,16 +134,37 @@ describe('an erasure whose retries have run out', () => {
     expect(drivesClearedInRun(stepResults)).toEqual(new Set());
   });
 
-  it('keeps what was decided about shared drives when the admin does not force it', async () => {
-    const id = await failedHoursAgo(25);
-    await post({ forceDelete: false });
-    expect(await request(id)).toMatchObject({ status: 'queued', forceDelete: false });
+  it.each([
+    { granted: false, asked: undefined, then: false },
+    { granted: false, asked: false, then: false },
+    { granted: false, asked: true, then: true },
+    { granted: true, asked: undefined, then: true },
+    { granted: true, asked: false, then: true },
+  ])('forces shared drives only when that was granted before or is asked for now: %o', async ({ granted, asked, then }) => {
+    const id = await failedHoursAgo(25, { forceDelete: granted });
+    expect(await (await post({ forceDelete: asked })).json()).toMatchObject({ forceDelete: then });
+    expect(await request(id)).toMatchObject({ status: 'queued', forceDelete: then });
   });
 
-  it('does not take back a force-delete granted before', async () => {
-    const id = await failedHoursAgo(25, { forceDelete: true });
-    await post({ forceDelete: false });
-    expect(await request(id)).toMatchObject({ status: 'queued', forceDelete: true });
+  it.each(['failed', 'blocked'] as const)('says who queued it again and on what basis: %s', async (status) => {
+    const id = await failedHoursAgo(25, { status, legalBasis: 'first' });
+    await post({ legalBasis: 'case 12' });
+    const after = await request(id);
+    expect(after.legalBasis).toBe('first');
+    expect(after.stepResults).toContainEqual(expect.objectContaining({ step: 'requeued', requeuedBy: 'admin', legalBasis: 'case 12' }));
+  });
+
+  it('includes one whose process died in its last attempt', async () => {
+    const id = await failedHoursAgo(25, { status: 'in_progress', stepResults: [{ step: 'published-sites', status: 'ok', run: 0, clearedDrives: ['d1'], at: new Date().toISOString() }] });
+    const counted = await dataSubjectRequestRepository.countGivenUpErasures();
+    expect(await dataSubjectRequestRepository.findErasureUnderWay(id)).not.toBeNull();
+
+    const bodies = await Promise.all((await Promise.all([post(), post()])).map((response) => response.json()));
+    expect(bodies.filter((body) => body.jobId)).toHaveLength(1);
+    const after = await request(id);
+    expect(after.status).toBe('queued');
+    expect(drivesClearedInRun(after.stepResults)).toEqual(new Set());
+    expect(await dataSubjectRequestRepository.countGivenUpErasures()).toBeLessThan(counted);
   });
 
   it('can be tried again when it cannot be queued', async () => {
@@ -197,12 +218,15 @@ describe('the accounts elsewhere of a request queued again', () => {
   });
 
   it('do not hold up the erasure when Stripe is down', async () => {
-    await customer();
+    const current = await customer();
     calls.stripeError = new Error('stripe is down');
     const id = await failedHoursAgo(25);
-    expect((await post()).status).toBe(202);
+    const response = await post();
+    expect(response.status).toBe(202);
+    const answer = await response.json();
     expect((await request(id)).status).toBe('queued');
-    expect((await steps(id))['stripe-customer']).toEqual({ status: 'failed', detail: 'stripe is down' });
+    expect((await steps(id))['stripe-customer']).toEqual({ status: 'failed', detail: `not deleted ${current}: stripe is down` });
+    expect(answer).toMatchObject({ requestId: id, stripeCustomer: 'failed' });
   });
 
   it('include no Stripe customer outside the cloud', async () => {
@@ -214,11 +238,35 @@ describe('the accounts elsewhere of a request queued again', () => {
   });
 });
 
+describe('an erasure the worker blocked', () => {
+  const blocked = (values: Partial<Row> = {}) => failedHoursAgo(1, { status: 'blocked', blockedReason: 'shared drives', ...values });
+
+  it.each([
+    { granted: false, asked: undefined, then: true },
+    { granted: false, asked: true, then: true },
+    { granted: false, asked: false, then: false },
+    { granted: true, asked: false, then: true },
+  ])('is forced unless the admin says not to: %o', async ({ granted, asked, then }) => {
+    const before = await tokenVersion();
+    const id = await blocked({ forceDelete: granted });
+    expect((await post({ forceDelete: asked })).status).toBe(202);
+    expect(await request(id)).toMatchObject({ status: 'queued', forceDelete: then, blockedReason: null });
+    expect(await tokenVersion()).toBe(before + 1);
+  });
+
+  it('is queued once when two admins ask at the same time', async () => {
+    const id = await blocked();
+    const bodies = await Promise.all((await Promise.all([post(), post()])).map((response) => response.json()));
+    expect(bodies.filter((body) => body.jobId)).toHaveLength(1);
+    expect(calls.order.filter((call) => call.startsWith('queue'))).toEqual([`queue ${id}`]);
+  });
+});
+
 describe('an erasure under way', () => {
   it.each([
     ['waiting for its next retry', { status: 'failed', startedAt: new Date(Date.now() - 23 * HOUR) }],
     ['queued', { status: 'queued', jobId: 'job-0' }],
-    ['running', { status: 'in_progress', startedAt: new Date(Date.now() - 25 * HOUR) }],
+    ['running', { status: 'in_progress', startedAt: new Date(Date.now() - 23 * HOUR) }],
   ] as const)('is left as it is: %s', async (_name, values) => {
     const id = await lodged(values);
     const before = await request(id);

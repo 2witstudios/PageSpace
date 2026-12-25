@@ -15,8 +15,7 @@ vi.mock('@pagespace/lib/repositories/data-subject-request-repository', () => ({
   dataSubjectRequestRepository: {
     findActiveErasureForUser: vi.fn(),
     listRecent: vi.fn(),
-    setForceDelete: vi.fn(),
-    reopenGivenUpErasure: vi.fn(),
+    reopenErasure: vi.fn(),
     markQueued: vi.fn(),
     markFailed: vi.fn(),
   },
@@ -41,7 +40,7 @@ import { POST as erasurePost } from '../erasure/route';
 import { POST as pseudoPost } from '../pseudonymize/route';
 import { accountRepository } from '@pagespace/lib/repositories/account-repository';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
-import { lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
+import { closeOutsideAccounts, lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
 import { clearSitesOfQueuedErasure } from '@/lib/erasure/clear-sites';
 import { enqueueAccountErasure } from '@/lib/erasure/enqueue';
 import { pseudonymizeActivityLogsForUser, pseudonymizeSecurityAuditLogForUser } from '@pagespace/lib/compliance/erasure/pseudonymize-repository';
@@ -63,8 +62,10 @@ describe('POST /api/admin/gdpr/erasure (force-delete escalation)', () => {
     vi.mocked(accountRepository.getOwnedOrganizationNames).mockResolvedValue([]);
     vi.mocked(dataSubjectRequestRepository.findActiveErasureForUser).mockResolvedValue(null);
     vi.mocked(lodgeAndEnqueueErasure).mockResolvedValue({
-      requestId: 'dsr_1', jobId: 'job_1', slaDeadline: new Date('2026-03-01T00:00:00Z'), appleSignIn: 'revoked',
+      requestId: 'dsr_1', jobId: 'job_1', slaDeadline: new Date('2026-03-01T00:00:00Z'), appleSignIn: 'revoked', stripeCustomer: 'ok',
     });
+    vi.mocked(closeOutsideAccounts).mockResolvedValue({ appleSignIn: 'revoked', stripeCustomer: 'ok' });
+    vi.mocked(dataSubjectRequestRepository.reopenErasure).mockResolvedValue(null);
   });
 
   it('ORG-6 (partial) given the subject owns an organization, should refuse with 400 and queue nothing, even with force', async () => {
@@ -117,14 +118,14 @@ describe('POST /api/admin/gdpr/erasure (force-delete escalation)', () => {
       id: 'dsr_blocked', status: 'blocked',
     } as never);
     vi.mocked(enqueueAccountErasure).mockResolvedValue('job_2');
-    vi.mocked(dataSubjectRequestRepository.setForceDelete).mockResolvedValue(undefined);
+    vi.mocked(dataSubjectRequestRepository.reopenErasure).mockResolvedValue({ forceDelete: true });
     vi.mocked(dataSubjectRequestRepository.markQueued).mockResolvedValue(1);
 
     const res = await post(erasurePost, { userId: 'u1', confirmation: 'ERASE u1' });
     const body = await res.json();
     expect(res.status).toBe(202);
     expect(body.requestId).toBe('dsr_blocked');
-    expect(dataSubjectRequestRepository.setForceDelete).toHaveBeenCalledWith('dsr_blocked');
+    expect(dataSubjectRequestRepository.reopenErasure).toHaveBeenCalledWith('dsr_blocked', { grantForceDelete: true, admin: 'admin_1', legalBasis: 'admin_escalation' });
     expect(clearSitesOfQueuedErasure).toHaveBeenCalledWith('dsr_blocked');
     expect(vi.mocked(clearSitesOfQueuedErasure).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(dataSubjectRequestRepository.markQueued).mock.invocationCallOrder[0]);
     expect(enqueueAccountErasure).toHaveBeenCalledWith(
@@ -139,6 +140,7 @@ describe('POST /api/admin/gdpr/erasure (force-delete escalation)', () => {
     vi.mocked(dataSubjectRequestRepository.findActiveErasureForUser).mockResolvedValue({
       id: 'dsr_blocked', status: 'blocked',
     } as never);
+    vi.mocked(dataSubjectRequestRepository.reopenErasure).mockResolvedValue({ forceDelete: true });
     vi.mocked(enqueueAccountErasure).mockRejectedValueOnce(new Error('processor down'));
 
     const res = await post(erasurePost, { userId: 'u1', confirmation: 'ERASE u1' });
@@ -154,7 +156,6 @@ describe('POST /api/admin/gdpr/erasure (force-delete escalation)', () => {
     const res = await post(erasurePost, { userId: 'u1', confirmation: 'ERASE u1' });
     expect(res.status).toBe(202);
     expect(enqueueAccountErasure).not.toHaveBeenCalled();
-    expect(dataSubjectRequestRepository.setForceDelete).not.toHaveBeenCalled();
   });
 });
 

@@ -157,6 +157,19 @@ describe('runAccountErasureJob — org Owner refusal', () => {
     vi.clearAllMocks();
   });
 
+  it('goes by the force-delete that stands once the request is claimed, not before', async () => {
+    let claimed = false;
+    vi.mocked(dataSubjectRequestRepository.claimErasure).mockImplementationOnce(async () => (claimed = true));
+    vi.mocked(dataSubjectRequestRepository.findById)
+      .mockImplementationOnce(async () => ({ status: 'blocked', attempts: 1, forceDelete: claimed }) as never)
+      .mockImplementationOnce(async () => ({ status: 'in_progress', attempts: 1, forceDelete: claimed }) as never);
+    vi.mocked(accountRepository.getOwnedDrives).mockResolvedValueOnce([{ id: 'shared', name: 'Shared' }] as never);
+    vi.mocked(accountRepository.getDriveMemberCount).mockResolvedValueOnce(2);
+
+    await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' });
+    expect(accountRepository.deleteDrive).toHaveBeenCalledWith('shared');
+  });
+
   it('ORG-6 (partial) an unclaimable cancelled request never starts a destructive step', async () => {
     vi.mocked(dataSubjectRequestRepository.claimErasure).mockResolvedValueOnce(false);
     await runAccountErasureJob({ requestId: 'dsr-1', userId: 'user-1' });

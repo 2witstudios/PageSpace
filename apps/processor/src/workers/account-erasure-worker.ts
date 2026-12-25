@@ -87,7 +87,8 @@ export async function runAccountErasureJob(data: AccountErasureJobData): Promise
   if (!claimed) return;
 
   const mode = resolveDeploymentMode();
-  const forceDelete = request.forceDelete;
+  // Read after the claim: an admin can have started the request again, with force-delete, since the read above.
+  const forceDelete = (await dataSubjectRequestRepository.findById(requestId))?.forceDelete ?? false;
 
   // Concrete step implementations keyed by the plan's step ids.
   const impls: Partial<Record<ErasureStepId, () => Promise<{ status: 'ok' | 'skipped'; detail?: string }>>> = {

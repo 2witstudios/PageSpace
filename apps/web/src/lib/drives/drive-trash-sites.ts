@@ -14,6 +14,7 @@ import {
   parkDriveSites,
   releaseDriveHold,
 } from '@pagespace/lib/organizations/published-visibility';
+import { PARKED_PREFIX, PUBLISHED_PREFIX } from '@pagespace/lib/organizations/published-visibility-core';
 import { clearPublishedPrefix, createPublishedObjectStoreOrEmpty, deletePublishedArtifact, isPublishConfigured } from '@/lib/canvas/published-storage';
 import { withSiteLock } from '@/lib/canvas/site-lock';
 import { unpublishPage } from '@/lib/canvas/unpublish-page';
@@ -94,6 +95,9 @@ export async function bringRestoredDriveSitesBack(driveId: string): Promise<Rest
  * refused and can be retried, rather than leaving a parked copy that the reconcile sweep would restore onto
  * whichever drive next claims the subdomain or domain.
  *
+ * Looks once more at the end and throws when a file is left or has come back: parking and restoring a site move its
+ * files without the lock below.
+ *
  * Covers the drive's published pages stored elsewhere too: at an earlier address, or on another drive's site.
  *
  * Once the files are gone, so are the drive's `published_pages` records: a record means there are files. Runs in turn
@@ -118,10 +122,22 @@ export async function purgeDriveSites(driveId: string): Promise<void> {
         if (!file.onOtherDriveSite) await deletePublishedArtifact(file.artifactKey);
       }
       for (const prefix of await listDrivePublishPrefixes(driveId)) await clearPublishedPrefix(prefix);
+      await assertSitesEmpty(driveId);
     }
     throwIfLockLost(signal, 'clearing a published site');
     await db.delete(publishedPages).where(eq(publishedPages.driveId, driveId));
   });
+}
+
+/** Throws when a public or parked file is left at one of the drive's addresses. */
+async function assertSitesEmpty(driveId: string): Promise<void> {
+  const store = createPublishedObjectStoreOrEmpty();
+  for (const prefix of await listDrivePublishPrefixes(driveId)) {
+    for (const root of [PUBLISHED_PREFIX, PARKED_PREFIX]) {
+      const left = await store.listKeys(`${root}${prefix}/`);
+      if (left.length > 0) throw new Error(`${left.length} file(s) left under ${root}${prefix}/ after clearing it`);
+    }
+  }
 }
 
 // Re-exported so the permanent-delete route takes everything about a drive's sites from this one module.

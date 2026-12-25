@@ -7,7 +7,7 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray, desc, sql } from '@pagespace/db/operators';
+import { and, eq, inArray, desc, or, sql } from '@pagespace/db/operators';
 import {
   dataSubjectRequests,
   type DataSubjectRequest,
@@ -51,8 +51,8 @@ export interface ErasureUnderWay {
   cleared: Set<string>;
 }
 
-const withStepResult = (result: DataSubjectRequestStepResult) =>
-  sql`coalesce(${dataSubjectRequests.stepResults}, '[]'::jsonb) || ${JSON.stringify([result])}::jsonb`;
+const withStepResults = (...results: DataSubjectRequestStepResult[]) =>
+  sql`coalesce(${dataSubjectRequests.stepResults}, '[]'::jsonb) || ${JSON.stringify(results)}::jsonb`;
 
 async function selectErasuresUnderWay(id?: string): Promise<ErasureUnderWay[]> {
   const rows = await db
@@ -92,15 +92,15 @@ export const dataSubjectRequestRepository = {
   /** Install durable retirement exclusion under the owner writers' user-row lock before any purge. */
   claimErasure: async (requestId: string, userId: string): Promise<boolean> => db.transaction(async (tx) => {
     await lockOwnershipSubject(tx, userId);
-    const [request] = await tx.select({ status: dataSubjectRequests.status, givenUp: sql<boolean>`${erasureGivenUp()}` }).from(dataSubjectRequests)
+    const [request] = await tx.select({ status: dataSubjectRequests.status, underWay: sql<boolean>`coalesce(${erasureUnderWay()}, false)` }).from(dataSubjectRequests)
       .where(and(eq(dataSubjectRequests.id, requestId), eq(dataSubjectRequests.userId, userId), eq(dataSubjectRequests.requestType, 'erasure'))).for('update');
     if (!request || request.status === 'completed' || request.status === 'cancelled') return false;
     await tx.update(dataSubjectRequests).set({
       status: 'in_progress',
       startedAt: new Date(),
       updatedAt: new Date(),
-      // Its drives could be published in until now.
-      ...(request.givenUp ? { stepResults: withStepResult(newSitesRun(new Date())) } : {}),
+      // Blocked, given up, or never known to be queued: its drives could be published in until now.
+      ...(request.underWay ? {} : { stepResults: withStepResults(newSitesRun(new Date())) }),
     }).where(eq(dataSubjectRequests.id, requestId));
     return true;
   }),
@@ -126,7 +126,7 @@ export const dataSubjectRequestRepository = {
   /** The request, if it is an erasure waiting to run, running or being retried. */
   findErasureUnderWay: async (id: string): Promise<ErasureUnderWay | null> => (await selectErasuresUnderWay(id))[0] ?? null,
 
-  /** How many erasures failed and are not retried any more. */
+  /** How many erasures stopped before the end and are not retried any more. */
   countGivenUpErasures: async (): Promise<number> => {
     const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(dataSubjectRequests).where(erasureGivenUp());
     return row?.count ?? 0;
@@ -173,26 +173,32 @@ export const dataSubjectRequestRepository = {
       .where(eq(dataSubjectRequests.id, id));
   },
 
-  /** Admin escalation: grant force-delete and clear the block on a request. Its sites have to be cleared (again) after. */
-  setForceDelete: async (id: string): Promise<void> => {
-    await db
-      .update(dataSubjectRequests)
-      .set({ forceDelete: true, blockedReason: null, stepResults: withStepResult(newSitesRun(new Date())), updatedAt: new Date() })
-      .where(eq(dataSubjectRequests.id, id));
-  },
-
   /**
-   * Admin: make an erasure whose retries have run out ready to be queued again (`pending`, as `markQueued` expects).
-   * False when it isn't given up (any more), so of two admins at once only one queues it. A force-delete granted before
-   * stays granted. Its drives could be published in until now, so their sites have to be cleared again.
+   * Admin: make an erasure ready to be queued again (`pending`, as `markQueued` expects), in one conditional update: one
+   * the worker blocked, or one whose retries have run out. Null when it is neither (any more), so of two admins at once
+   * only one queues it, and a running attempt is never doubled. `grantForceDelete` only ever adds: a force-delete
+   * granted before stays granted. The drives could be published in until now, so their sites have to be cleared again.
    */
-  reopenGivenUpErasure: async (id: string, options: { forceDelete: boolean }): Promise<boolean> => {
-    const rows = await db
+  reopenErasure: async (id: string, options: { grantForceDelete: boolean; admin: string; legalBasis: string }): Promise<{ forceDelete: boolean } | null> => {
+    const now = new Date();
+    const [row] = await db
       .update(dataSubjectRequests)
-      .set({ status: 'pending', forceDelete: options.forceDelete, stepResults: withStepResult(newSitesRun(new Date())), updatedAt: new Date() })
-      .where(and(eq(dataSubjectRequests.id, id), erasureGivenUp()))
-      .returning({ id: dataSubjectRequests.id });
-    return rows.length > 0;
+      .set({
+        status: 'pending',
+        blockedReason: null,
+        ...(options.grantForceDelete ? { forceDelete: true } : {}),
+        stepResults: withStepResults(newSitesRun(now), {
+          step: 'requeued', status: 'ok', requeuedBy: options.admin, legalBasis: options.legalBasis, at: now.toISOString(),
+        }),
+        updatedAt: now,
+      })
+      .where(and(
+        eq(dataSubjectRequests.id, id),
+        eq(dataSubjectRequests.requestType, 'erasure'),
+        or(eq(dataSubjectRequests.status, 'blocked'), erasureGivenUp()),
+      ))
+      .returning({ forceDelete: dataSubjectRequests.forceDelete });
+    return row ?? null;
   },
 
   /** Append a step result to the evidence trail (immutable accumulation). */
@@ -203,7 +209,7 @@ export const dataSubjectRequestRepository = {
     await db
       .update(dataSubjectRequests)
       .set({
-        stepResults: withStepResult(result),
+        stepResults: withStepResults(result),
         updatedAt: new Date(),
       })
       .where(eq(dataSubjectRequests.id, id));

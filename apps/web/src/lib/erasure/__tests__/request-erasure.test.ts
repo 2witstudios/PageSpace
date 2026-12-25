@@ -93,6 +93,7 @@ describe('lodgeAndEnqueueErasure', () => {
       jobId: 'job_1',
       slaDeadline: new Date('2026-03-01T00:00:00.000Z'),
       appleSignIn: 'none',
+      stripeCustomer: 'skipped',
     });
   });
 

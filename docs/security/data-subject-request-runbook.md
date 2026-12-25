@@ -73,8 +73,12 @@ for `overdue` / `due_soon` open requests and `blocked` rows.
 
 1. Inspect `blockedReason` (the multi-member drive names).
 2. Either help the subject transfer drive ownership, or run the admin
-   force-delete escalation with `forceDelete: true`.
+   force-delete escalation. For a blocked request `forceDelete` counts as `true`
+   when it is left out. After a transfer, send `false`: then drives that still have
+   other members keep blocking.
 3. Re-enqueue is automatic on a new escalation request.
+
+See "Starting a request again" below for what both kinds have in common.
 
 ### Handling a `failed` request
 
@@ -90,8 +94,21 @@ underlying cause (e.g. DB connectivity), and call the admin route
 (`POST /api/admin/gdpr/erasure`) for the same user. Once the retries have run out
 (24 hours after the last attempt started) it queues the same request again, so its
 evidence is kept; before that it answers that the erasure is already in progress.
-`forceDelete` defaults to `true` there: send `false` to keep shared drives blocking
-as before.
+The same goes for a row that is still `in_progress` 24 hours after its last attempt
+started: its process died. When `forceDelete` is left out, the request keeps what was
+decided before; only an explicit `true` grants it.
+
+### Starting a request again
+
+- An explicit `forceDelete: false` never takes back a force-delete granted before.
+- The admin and the legal basis (`legalBasis`, or `admin_escalation`) are recorded on
+  the request, as `requeued` in `stepResults`. The request's own `legalBasis` stays.
+- The person's current Stripe customer is deleted again, since they can have
+  subscribed in the meantime, and they are signed out. `stripeCustomer` in the answer
+  is `ok`, `skipped` (none, or not the cloud) or `failed`. `failed` doesn't stop the
+  erasure: delete the customer in Stripe by hand. Its id and the reason are in
+  `stepResults`.
+- The published sites have to be cleared again before a drive is deleted.
 
 ## Sub-processor propagation
 
