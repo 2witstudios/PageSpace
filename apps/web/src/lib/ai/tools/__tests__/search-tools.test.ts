@@ -5,7 +5,7 @@ import { PAGE_TYPE_VALUES } from '@pagespace/lib/utils/enums';
 const {
   mockSelect, mockSelectWhere,
   mockSelectDistinct, mockSelectDistinctWhere,
-  mockCanActorAccessDrive, mockGetActorAccessiblePagesInDrive,
+  mockCanActorAccessDrive, mockGetActorAccessiblePagesInDrive, mockWithPatternTimeout,
 } = vi.hoisted(() => {
   const mockSelectWhere = vi.fn();
   const mockSelectFrom = vi.fn(() => ({ where: mockSelectWhere }));
@@ -18,6 +18,7 @@ const {
     mockSelectDistinct, mockSelectDistinctFrom, mockSelectDistinctWhere,
     mockCanActorAccessDrive: vi.fn(),
     mockGetActorAccessiblePagesInDrive: vi.fn(),
+    mockWithPatternTimeout: vi.fn(async (run: (tx: unknown) => unknown) => run({ select: mockSelect })),
   };
 });
 
@@ -31,6 +32,11 @@ function chainable<T>(rows: T[]) {
 
 vi.mock('@pagespace/db/db', () => ({
   db: { select: mockSelect, selectDistinct: mockSelectDistinct },
+}));
+vi.mock('@pagespace/lib/services/page-pattern-search', async (original) => ({
+  ...(await original<typeof import('@pagespace/lib/services/page-pattern-search')>()),
+  pagesMatchPattern: (...args: unknown[]) => ({ op: 'pagesMatchPattern', args }),
+  withPatternTimeout: mockWithPatternTimeout,
 }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((field, value) => ({ op: 'eq', field, value })),
@@ -51,6 +57,7 @@ vi.mock('../actor-permissions', () => ({
 }));
 
 import { searchTools } from '../search-tools';
+import { PatternTimeoutError } from '@pagespace/lib/services/page-pattern-search';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import type { ToolExecutionContext } from '../../core/types';
@@ -329,6 +336,45 @@ describe('search-tools', () => {
   // internal AI tools built their own queries and never applied the same
   // filter — an in-app agent could surface pages the product intentionally
   // hides from search.
+  describe('a pattern that ran out of time', () => {
+    const tooSlow = { success: true, results: [], summary: 'Regex search timed out. Try a simpler pattern.' };
+    const chatPage = { id: 'chat-1', title: 'Chat', type: 'AI_CHAT', parentId: null };
+
+    beforeEach(() => {
+      mockCanActorAccessDrive.mockResolvedValue(true);
+      mockGetActorAccessiblePagesInDrive.mockResolvedValue([chatPage]);
+      mockSelectWhere.mockReturnValueOnce(chainable([{ slug: 'test-drive', name: 'Test Drive' }]));
+    });
+
+    const regexSearch = (contentTypes: Array<'documents' | 'conversations'>) => searchTools.regex_search.execute!(
+      { driveId: 'drive-1', pattern: 'a.*b', searchIn: 'content', maxResults: 10, contentTypes },
+      createAuthContext()
+    );
+
+    it('regex_search says so', async () => {
+      mockWithPatternTimeout.mockRejectedValueOnce(new PatternTimeoutError());
+
+      expect(await regexSearch(['documents'])).toMatchObject(tooSlow);
+    });
+
+    it('regex_search says so when the conversations were the slow part', async () => {
+      mockWithPatternTimeout.mockResolvedValueOnce([]).mockRejectedValueOnce(new PatternTimeoutError());
+
+      expect(await regexSearch(['conversations'])).toMatchObject(tooSlow);
+    });
+
+    it('multi_drive_search says so', async () => {
+      mockSelectWhere.mockReset();
+      mockSelectDistinctWhere.mockReturnValueOnce(chainable([{ id: 'drive-1', name: 'Drive', slug: 'drive-1' }]));
+      mockWithPatternTimeout.mockRejectedValueOnce(new PatternTimeoutError());
+
+      expect(await searchTools.multi_drive_search.execute!(
+        { searchQuery: 'a.*b', searchType: 'regex', maxResultsPerDrive: 10 },
+        createAuthContext()
+      )).toMatchObject(tooSlow);
+    });
+  });
+
   describe('excludeFromSearch filtering (issue #1774)', () => {
     beforeEach(() => {
       mockCanActorAccessDrive.mockResolvedValue(true);

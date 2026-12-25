@@ -38,7 +38,7 @@ describe('sheet search predicates', () => {
   });
 
   it('is a self-contained EXISTS, correlated on the page', () => {
-    const rendered = render(sheetCellsMatchRegex('^Total$'));
+    const rendered = render(sheetCellsMatchRegex('^Total$', ['page-1']));
     expect(rendered.trim().startsWith('EXISTS')).toBe(true);
     expect(rendered).toContain('"pageId"');
   });
@@ -48,7 +48,7 @@ describe('sheet search predicates', () => {
     const guarded = and(
       eq(pages.driveId, 'drive-1'),
       eq(pages.isTrashed, false),
-      sql`(${pages.content} ~ ${'p'} OR ${sheetCellsMatchRegex('p')})`
+      sql`(${pages.content} ~ ${'p'} OR ${sheetCellsMatchRegex('p', ['page-1'])})`
     );
     const rendered = render(guarded!);
 
@@ -59,7 +59,7 @@ describe('sheet search predicates', () => {
 
     const unguarded = and(
       eq(pages.driveId, 'drive-1'),
-      sql`${pages.content} ~ ${'p'} OR ${sheetCellsMatchRegex('p')}`
+      sql`${pages.content} ~ ${'p'} OR ${sheetCellsMatchRegex('p', ['page-1'])}`
     );
     // Demonstrates the hazard this test exists for: the same expression without
     // parens leaves the OR at the top level of the AND chain.

@@ -21,6 +21,7 @@
 import { sql, type SQL } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { sheetRows } from '@pagespace/db/schema/sheets';
+import { inIds } from '../db/in-ids';
 
 /** The text a cell contributes to search: its computed value, else its raw text. */
 const CELL_TEXT = sql`coalesce(payload ->> 'value', payload ->> 'raw', '')`;
@@ -38,26 +39,32 @@ function rowMatches(predicate: SQL): SQL {
   )`;
 }
 
-function pageHasMatchingRow(predicate: SQL): SQL {
+const regexPredicate = (pattern: string): SQL => sql`${CELL_TEXT} ~ ${pattern}`;
+const ilikePredicate = (pattern: string): SQL => sql`${CELL_TEXT} ILIKE ${pattern}`;
+
+/**
+ * True when any cell of the page matches `pattern` as a POSIX regex.
+ *
+ * Postgres may answer the EXISTS by reading `sheet_rows` once on its own (a hashed subplan), so the pages it is for
+ * are named inside it too: the pattern runs on no other page's rows.
+ */
+export function sheetCellsMatchRegex(pattern: string, pageIds: Iterable<string>): SQL {
   return sql`EXISTS (
     SELECT 1
     FROM ${sheetRows}
     WHERE ${sheetRows.pageId} = ${pages.id}
-      AND ${rowMatches(predicate)}
+      AND CASE WHEN ${inIds(sheetRows.pageId, pageIds)} THEN ${sheetRowMatchesRegex(pattern)} ELSE false END
   )`;
-}
-
-const regexPredicate = (pattern: string): SQL => sql`${CELL_TEXT} ~ ${pattern}`;
-const ilikePredicate = (pattern: string): SQL => sql`${CELL_TEXT} ILIKE ${pattern}`;
-
-/** True when any cell of the page matches `pattern` as a POSIX regex. */
-export function sheetCellsMatchRegex(pattern: string): SQL {
-  return pageHasMatchingRow(regexPredicate(pattern));
 }
 
 /** True when any cell of the page matches `pattern` as a case-insensitive LIKE. */
 export function sheetCellsMatchIlike(pattern: string): SQL {
-  return pageHasMatchingRow(ilikePredicate(pattern));
+  return sql`EXISTS (
+    SELECT 1
+    FROM ${sheetRows}
+    WHERE ${sheetRows.pageId} = ${pages.id}
+      AND ${rowMatches(ilikePredicate(pattern))}
+  )`;
 }
 
 /** Row-scoped form of {@link sheetCellsMatchRegex}. */

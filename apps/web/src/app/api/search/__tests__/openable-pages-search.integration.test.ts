@@ -151,6 +151,19 @@ describe('a member who can open one page of a drive', () => {
     await expectOwnAnswer(SEARCHES[name]);
   });
 
+  it("the AI's text search finds the caller's conversation in a page they can open", async () => {
+    if (!dbAvailable) return;
+    const [open] = await insertPages(w.drive, 1, { title: 'Chat', type: 'AI_CHAT' });
+    const [closed] = await insertPages(w.drive, 1, { title: 'Chat', type: 'AI_CHAT', isPrivate: true });
+    await factories.createChatMessage(closed, { userId: w.owner, content: 'a zebra' });
+    await factories.createChatMessage(open, { userId: w.member, content: 'a zebra' });
+
+    const { results } = await searchTools.regex_search.execute!(
+      { driveId: w.drive, pattern: 'z.bra', searchIn: 'content', maxResults: 1, contentTypes: ['conversations'] }, toolCall()) as { results: unknown[] };
+
+    expect(results).toEqual([expect.objectContaining({ pageId: open, totalMatches: 1 })]);
+  });
+
   it('the owner still finds every page, up to the limit', async () => {
     if (!dbAvailable) return;
     caller.auth = session(w.owner);
