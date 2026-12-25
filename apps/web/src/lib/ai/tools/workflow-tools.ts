@@ -9,6 +9,8 @@ import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket/so
 import type { ToolExecutionContext } from '../core/types';
 import { canActorManageDrive, canActorViewPage } from './actor-permissions';
 import { agentTriggerBaseSchema, validateAgentTrigger } from '@/lib/workflows/agent-trigger-shared';
+import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definition';
+import { DEFAULT_TRIGGER_PROMPT, RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
 import { AUTOMATION_OWNER_LEFT_ERROR } from '@pagespace/lib/permissions/automation-ownership';
 import {
   validateCronExpression,
@@ -18,8 +20,6 @@ import {
 } from '@/lib/workflows/cron-utils';
 
 const logger = loggers.api.child({ module: 'workflow-tools' });
-
-const DEFAULT_TRIGGER_PROMPT = 'Execute instructions from linked page.';
 
 async function broadcastWorkflowChange(driveId: string): Promise<void> {
   try {
@@ -165,7 +165,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
   }),
 
   update_workflow: tool({
-    description: `Update a standalone cron workflow: rename, reschedule (new cronExpression / timezone), pause or resume (isEnabled), or change which agent runs and with what context. Only standalone workflows can be edited here — task- and calendar-bound triggers are managed via their own tools.`,
+    description: `Update a standalone cron workflow: rename, reschedule (new cronExpression / timezone), pause or resume (isEnabled), or change which agent runs and with what context. Changing what it runs makes it run as the user from then on. Only standalone workflows can be edited here — task- and calendar-bound triggers are managed via their own tools.`,
     inputSchema: z.object({
       workflowId: z.string().describe('ID of the workflow to update'),
       name: z.string().min(1).max(200).optional().describe('New name'),
@@ -214,7 +214,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
           contextPageIds:
             agentTrigger.contextPageIds !== undefined ? agentTrigger.contextPageIds : (workflow.contextPageIds ?? []),
         };
-        await validateAgentTrigger(db, { driveId: workflow.driveId, agentTrigger: merged, canViewPage: (id) => canActorViewPage(ctx, id), entityLabel: 'workflow' });
+        await validateAgentTrigger(db, { driveId: workflow.driveId, agentTrigger: merged, canViewPage: (id) => canActorViewPage(ctx, id), kept: workflow, entityLabel: 'workflow' });
         updates.agentPageId = merged.agentPageId;
         updates.prompt = merged.prompt?.trim() || DEFAULT_TRIGGER_PROMPT;
         updates.instructionPageId = merged.instructionPageId ?? null;
@@ -255,7 +255,13 @@ The cron expression must not fire more often than every 5 minutes (the polling c
         };
       }
 
-      await db.update(workflows).set(updates).where(eq(workflows.id, workflowId));
+      // Whoever changes what the run does becomes the person it runs as (run-definition.ts).
+      const nowRunsAsSaver = await db.transaction(async (tx) => {
+        const current = await lockWorkflowForEdit(tx, workflowId);
+        const takesOver = current !== null && editTakesOver(current, updates);
+        await tx.update(workflows).set({ ...updates, ...(takesOver ? { createdBy: ctx.userId } : {}) }).where(eq(workflows.id, workflowId));
+        return takesOver && current.createdBy !== ctx.userId;
+      });
 
       logger.info('Updated cron workflow', { workflowId, fields: Object.keys(updates) });
       void broadcastWorkflowChange(workflow.driveId);
@@ -267,7 +273,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
         timezone: effectiveTz,
         isEnabled: updates.isEnabled ?? workflow.isEnabled,
         nextRunAt: updates.nextRunAt ? updates.nextRunAt.toISOString() : (workflow.nextRunAt?.toISOString() ?? null),
-        summary: `Updated workflow ${workflowId}.`,
+        summary: `Updated workflow ${workflowId}.${nowRunsAsSaver ? ` ${RUNS_AS_SAVER_NOTE}` : ''}`,
       };
     },
   }),

@@ -132,8 +132,10 @@ const updateWhere = vi.fn().mockResolvedValue(undefined);
 const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
 const deleteWhere = vi.fn().mockResolvedValue(undefined);
 
-vi.mock('@pagespace/db/db', () => ({
-  db: {
+vi.mock('@pagespace/db/db', () => {
+  const db = {
+    transaction: async (run: (tx: unknown) => unknown) =>
+      run({ select: () => ({ from: () => ({ where: () => ({ for: async () => [{ isTrashed: false }] }) }) }), insert: db.insert }),
     query: {
       pages: { findFirst: (...a: unknown[]) => findFirstPage(...a) },
       drives: { findFirst: (...a: unknown[]) => findFirstDrive(...a) },
@@ -144,8 +146,9 @@ vi.mock('@pagespace/db/db', () => ({
       values: vi.fn(() => ({ onConflictDoUpdate: (...a: unknown[]) => onConflictDoUpdate(...a) })),
     })),
     delete: vi.fn(() => ({ where: (...a: unknown[]) => deleteWhere(...a) })),
-  },
-}));
+  };
+  return { db };
+});
 
 const makeReq = (body?: unknown): Request =>
   ({ json: async () => (body === undefined ? Promise.reject(new Error('no body')) : body) } as unknown as Request);

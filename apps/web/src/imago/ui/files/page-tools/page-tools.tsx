@@ -132,7 +132,7 @@ export function usePageTools(pageId: string): PageTools {
   };
 
   const menu: PageToolsMenu = {
-    publish: page === null ? null : publishMenuStateOf(page.type, publishable, status),
+    publish: page === null ? null : publishMenuStateOf(page.type, publishable, status, page.isPrivate),
     publishing: isBusy,
     contentMode,
     converting,

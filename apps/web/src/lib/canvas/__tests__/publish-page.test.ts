@@ -4,8 +4,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Taking turns is covered on real Postgres (site-address-change.integration.test.ts).
 vi.mock('../site-lock', () => ({ withSiteLock: (_driveId: string, fn: (signal: AbortSignal) => unknown) => fn(new AbortController().signal) }));
 
-vi.mock('@pagespace/db/db', () => ({
-  db: {
+vi.mock('@pagespace/db/db', () => {
+  const db = {
+    // The page is read once more, and is not in the trash (covered on real Postgres in still-published.integration.test.ts).
+    transaction: async (run: (tx: unknown) => unknown) =>
+      run({ select: () => ({ from: () => ({ where: () => ({ for: async () => [{ isTrashed: false }] }) }) }), insert: db.insert }),
     query: {
       pages: { findFirst: vi.fn() },
       drives: { findFirst: vi.fn() },
@@ -14,8 +17,9 @@ vi.mock('@pagespace/db/db', () => ({
     insert: vi.fn(() => ({ values: vi.fn(() => ({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) })) })),
     update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })) })),
     delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
-  },
-}));
+  };
+  return { db };
+});
 
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn(),

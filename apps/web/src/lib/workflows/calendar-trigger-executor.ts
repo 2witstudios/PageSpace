@@ -9,7 +9,7 @@ import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { AUTOMATION_OWNER_LEFT_ERROR, automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 import { decryptUserRows } from '@pagespace/lib/auth/user-repository';
 import type { CalendarEvent } from '@pagespace/db/schema/calendar'
-import type { CalendarTrigger } from '@pagespace/db/schema/calendar-triggers';
+import { calendarTriggers, type CalendarTrigger } from '@pagespace/db/schema/calendar-triggers';
 import { executeWorkflow, type WorkflowExecutionResult, type WorkflowExecutionInput } from './workflow-executor';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
@@ -42,23 +42,27 @@ export async function executeCalendarTrigger(
   const startTime = Date.now();
 
   try {
-    // 1. Load the linked workflows row (the trigger holds only "when"; payload lives on workflows)
-    const [workflow] = await db
-      .select()
+    // 1. Load the linked workflows row (the trigger holds only "when"; payload lives on workflows) and the person
+    //    it is scheduled as, in one read: an edit since the poller's read may have changed both.
+    const [linked] = await db
+      .select({ workflow: workflows, scheduledById: calendarTriggers.scheduledById })
       .from(workflows)
-      .where(eq(workflows.id, trigger.workflowId));
+      .innerJoin(calendarTriggers, eq(calendarTriggers.workflowId, workflows.id))
+      .where(eq(calendarTriggers.id, trigger.id));
 
-    if (!workflow) {
+    if (!linked) {
       const error = `Linked workflow ${trigger.workflowId} not found`;
       return { success: false, durationMs: Date.now() - startTime, error };
     }
+
+    const { workflow, scheduledById } = linked;
 
     // 2. [D-OW-36] Nothing runs under a missing person: a workflow whose creator left the org (flagged
     //    owner-left), or a trigger whose scheduler's account is gone, is skipped before the access check,
     //    the credit gate or any hold. A cancelled run records why and consumes this occurrence, so the
     //    poller does not re-discover it every tick.
     const owner = automationRunOwner(workflow);
-    if (!owner.runs || trigger.scheduledById === null) {
+    if (!owner.runs || scheduledById === null) {
       const error = owner.runs ? AUTOMATION_OWNER_LEFT_ERROR : owner.error;
       await db.insert(workflowRuns).values({
         workflowId: trigger.workflowId,
@@ -72,7 +76,6 @@ export async function executeCalendarTrigger(
       logger.info('Calendar trigger: skipped (owner left)', { triggerId: trigger.id, workflowId: workflow.id });
       return { success: false, skipped: true, durationMs: Date.now() - startTime, error };
     }
-    const scheduledById = trigger.scheduledById;
 
     // Verify the scheduling user still has drive access (may have been removed since scheduling)
     // An automation runs as its scheduler (D-OW-34): membership applies, sign-in policy does not.

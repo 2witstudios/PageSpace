@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -66,15 +66,21 @@ export async function PATCH(
       return scopeError;
     }
 
-    // Check permissions (need edit to modify conversations)
+    // Changing a conversation needs page edit; its owner may rename it while they can view the page
+    const conversation = await conversationRepository.getConversation(conversationId);
     const canEdit = await canPrincipalEditPage(auth, agentId);
-    if (!canEdit) {
+    const ownerMayRename = !canEdit
+      && conversation?.userId === auth.userId
+      && conversation.contextId === agentId
+      && await canPrincipalViewPage(auth, agentId);
+    const refuseEdit = () => {
       auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'page_agent_conversation', resourceId: conversationId, details: { reason: 'no_edit_permission', agentId, method: 'PATCH' }, riskScore: 0.5 });
       return deniedResponse(actorFromAuth(auth), agentId, NextResponse.json(
         { error: 'Insufficient permissions to modify this conversation' },
         { status: 403 }
       ));
-    }
+    };
+    if (!canEdit && !ownerMayRename) return refuseEdit();
 
     // Parse request body
     const body = await request.json();
@@ -82,6 +88,8 @@ export async function PATCH(
 
     const hasTitle = typeof title === 'string';
     const hasIsShared = typeof isShared === 'boolean';
+
+    if (!canEdit && hasIsShared) return refuseEdit();
 
     if (!hasTitle && !hasIsShared) {
       return NextResponse.json(
@@ -114,7 +122,6 @@ export async function PATCH(
       );
     }
 
-    const conversation = await conversationRepository.getConversation(conversationId);
     const refusal = await conversationAccessRefusal(
       auth,
       conversation,
@@ -137,7 +144,7 @@ export async function PATCH(
       await conversationRepository.setConversationShared(conversationId, isShared);
     }
 
-    let persisted: { id: string; title: string | null } = { id: conversationId, title: null };
+    let persisted: { id: string; title: string | null; isShared?: boolean } = { id: conversationId, title: null };
     if (hasTitle) {
       persisted = await conversationRepository.upsertConversationTitle(
         conversationId,
@@ -158,7 +165,7 @@ export async function PATCH(
         if (hasTitle) {
           await broadcastAiConversationRenamed(
             { agentId, conversationId, title, triggeredBy },
-            roomFor(agentId, { ...conversation, isShared: hasIsShared ? isShared : conversation.isShared }),
+            roomFor(agentId, { ...conversation, isShared: persisted.isShared ?? false }),
           );
         }
         if (hasIsShared && isShared) {

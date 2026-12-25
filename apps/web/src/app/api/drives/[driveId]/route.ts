@@ -240,6 +240,8 @@ export async function PATCH(
       color: validatedBody.color,
     });
 
+    const publisher = actorFromAuth(auth);
+
     // A changed 404 page or favicon must be reflected in the site files
     // immediately, not wait on an unrelated publish/unpublish. Fire-and-forget,
     // mirroring the syncPublishedHomeRoot call below for homePageId.
@@ -247,7 +249,7 @@ export async function PATCH(
       // Choosing the 404 page publishes it, as the person who chose it.
       void regeneratePublishedSiteFiles(
         driveId,
-        validatedBody.notFoundPageId ? { pageId: validatedBody.notFoundPageId, actor: actorFromAuth(auth) } : undefined,
+        validatedBody.notFoundPageId ? { pageId: validatedBody.notFoundPageId, actor: publisher } : undefined,
       );
     }
 

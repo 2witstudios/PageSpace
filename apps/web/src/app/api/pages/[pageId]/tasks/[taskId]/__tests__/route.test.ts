@@ -1374,6 +1374,7 @@ describe('PATCH /api/pages/[pageId]/tasks/[taskId]', () => {
       triggerType: 'due_date',
       nextRunAt: new Date('2025-06-01'),
       isEnabled: true,
+      nowRunsAsSaver: false,
     });
 
     const response = await PATCH(createPatchRequest({

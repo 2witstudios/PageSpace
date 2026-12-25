@@ -78,3 +78,16 @@ export function decideDriveLeadAuthority({ userId, drive, orgRole }: DriveLeadAu
   if (!holdsOrgRole(orgRole, 'ADMIN')) return { allowed: false };
   return { allowed: true, via: holdsOrgRole(orgRole, 'OWNER') ? 'org-owner' : 'org-admin', orgId: drive.orgId };
 }
+
+/**
+ * A personal drive may only go to an accepted admin of it. A pending invitation does not count: that person never
+ * agreed to anything on the drive.
+ */
+export const mayReceivePersonalDrive = (relationship: DriveRelationship | undefined): boolean => relationship?.membership?.role === 'ADMIN';
+
+/**
+ * Undoing or redoing a hand-over may also give the drive back to a former owner who is still on it: opening the drive
+ * as its owner left them a member row with the role OWNER.
+ */
+export const mayGetPersonalDriveBack = (relationship: DriveRelationship | undefined): boolean =>
+  mayReceivePersonalDrive(relationship) || relationship?.membership?.role === 'OWNER';

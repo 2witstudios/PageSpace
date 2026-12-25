@@ -214,6 +214,7 @@ import {
 
 /** A gate that withholds nothing (the sign-in gate itself is proven in export-sign-in-gate.integration.test.ts). */
 const ADMIT_ALL: ExportSignInGate = {
+  subjectOpensContent: true,
   derivedContent: async () => ({ allowed: true }),
   refusedDrives: async () => new Map(),
   refusedDerivedPages: async () => new Map(),

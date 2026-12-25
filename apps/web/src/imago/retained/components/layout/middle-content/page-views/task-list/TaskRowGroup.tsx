@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { post, del } from '@/lib/auth/auth-fetch';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useTaskWriter } from '@/lib/tasks/task-write-machinery';
 import { taskWriteErrorMessage } from '@/lib/tasks/task-write-errors';
 import {
@@ -397,10 +398,11 @@ function TaskSubTaskRows({
       const child = subTasks.find((t) => t.id === loc.taskId);
       const wasDone = child ? isCompletedStatus(child.status, nodeStatusConfigs) : false;
       try {
-        await del(`/api/pages/${loc.listPageId}/tasks/${loc.taskId}`);
+        const answer = await del(`/api/pages/${loc.listPageId}/tasks/${loc.taskId}`);
         void mutatePages((c) => removeTaskFromPages(c, loc.taskId), { revalidate: false });
         onParentCountDelta?.({ total: -1, completed: wasDone ? -1 : 0 });
         toast.success('Task deleted');
+        noticeStillPublished(answer, 'trash');
       } catch (e) {
         toast.error(taskWriteErrorMessage(e, 'Failed to delete task'));
         retry();

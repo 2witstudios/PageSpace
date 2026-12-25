@@ -5,7 +5,7 @@ import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { z } from 'zod';
 import { generateText, UIMessage, type ToolSet } from 'ai';
 import { db } from '@pagespace/db/db'
-import { eq, and, ne, sql } from '@pagespace/db/operators'
+import { eq, and, inArray, ne, sql } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core';
 // Aliased: `messages` is used as a local variable name inside the tools below.
 import { conversations as conversationsTable, messages as unifiedMessages } from '@pagespace/db/schema/conversations';
@@ -15,6 +15,7 @@ import { PERSONAL_SPEND, spendDriveId, spendFallbackFromWalletId, type SpendTarg
 import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/model-entitlement';
 import { runCompaction } from '@/lib/ai/core/compaction/compaction-service';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope, isMcpScoped, resolveActingAgentId, toolActor } from './actor-permissions';
 import { listAgentDrives, getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { listAccessibleDrives } from '@pagespace/lib/services/drive-service';
@@ -201,6 +202,28 @@ async function logAgentInteraction(params: {
   }
 }
 
+/** The page an agent sits under, when the actor can view it. */
+async function viewableParent(context: ToolExecutionContext, parentId: string | null) {
+  if (!parentId || !(await canActorViewPage(context, parentId))) return undefined;
+  const [parent] = await db.select({ id: pages.id, title: pages.title }).from(pages).where(eq(pages.id, parentId));
+  return parent;
+}
+
+/** Set `hasConversationHistory` on the agents that have messages in a conversation the actor can open. */
+async function markConversationHistory(context: ToolExecutionContext, agents: { id: string; hasConversationHistory: boolean }[]) {
+  if (agents.length === 0) return;
+  const rows = await db
+    .selectDistinct({ agentId: conversationsTable.contextId })
+    .from(conversationsTable)
+    .innerJoin(unifiedMessages, eq(unifiedMessages.conversationId, conversationsTable.id))
+    .where(await accessibleConversations(toolActor(context), and(
+      eq(conversationsTable.type, 'page'),
+      inArray(conversationsTable.contextId, agents.map((agent) => agent.id)),
+    )!));
+  const withHistory = new Set(rows.map((row) => row.agentId));
+  for (const agent of agents) agent.hasConversationHistory = withHistory.has(agent.id);
+}
+
 export const agentCommunicationTools = {
   /**
    * List all AI agents in a specific drive
@@ -261,30 +284,7 @@ export const agentCommunicationTools = {
         for (const agent of agents) {
           const canView = await canActorViewPage(executionContext, agent.id);
           if (canView) {
-            // Check if agent has conversation history. Unified `messages`
-            // table since the merge (Phase 4 / D6); the agent page comes from
-            // `conversations.contextId` (the end-state authority, indexed)
-            // rather than the transitional `messages.pageId`.
-            const messageCount = await db
-              .select({ count: sql<number>`count(*)` })
-              .from(unifiedMessages)
-              .innerJoin(conversationsTable, eq(conversationsTable.id, unifiedMessages.conversationId))
-              .where(and(
-                eq(conversationsTable.type, 'page'),
-                eq(conversationsTable.contextId, agent.id)
-              ));
-
-            const hasConversationHistory = messageCount[0]?.count > 0;
-            
-            // Get parent title if exists
-            let parentTitle = undefined;
-            if (agent.parentId) {
-              const [parent] = await db
-                .select({ title: pages.title })
-                .from(pages)
-                .where(eq(pages.id, agent.parentId));
-              parentTitle = parent?.title;
-            }
+            const parent = await viewableParent(executionContext, agent.parentId);
             
             accessibleAgents.push({
               id: agent.id,
@@ -294,12 +294,13 @@ export const agentCommunicationTools = {
               enabledTools: includeTools ? (agent.enabledTools as string[] | null) : undefined,
               aiProvider: agent.aiProvider,
               aiModel: agent.aiModel,
-              hasConversationHistory,
-              parentId: agent.parentId,
-              parentTitle,
+              hasConversationHistory: false,
+              parentId: parent?.id,
+              parentTitle: parent?.title,
             });
           }
         }
+        await markConversationHistory(executionContext, accessibleAgents);
         
         return {
           success: true,
@@ -401,28 +402,7 @@ export const agentCommunicationTools = {
           for (const agent of agents) {
             const canView = await canActorViewPage(executionContext, agent.id);
             if (canView) {
-              // Check for conversation history (unified `messages` table; see
-              // the same query in `list_agents` above).
-              const messageCount = await db
-                .select({ count: sql<number>`count(*)` })
-                .from(unifiedMessages)
-                .innerJoin(conversationsTable, eq(conversationsTable.id, unifiedMessages.conversationId))
-                .where(and(
-                  eq(conversationsTable.type, 'page'),
-                  eq(conversationsTable.contextId, agent.id)
-                ));
-
-              const hasConversationHistory = messageCount[0]?.count > 0;
-              
-              // Get parent title if exists
-              let parentTitle = undefined;
-              if (agent.parentId) {
-                const [parent] = await db
-                  .select({ title: pages.title })
-                  .from(pages)
-                  .where(eq(pages.id, agent.parentId));
-                parentTitle = parent?.title;
-              }
+              const parent = await viewableParent(executionContext, agent.parentId);
               
               const agentData = {
                 id: agent.id,
@@ -434,9 +414,9 @@ export const agentCommunicationTools = {
                 enabledTools: includeTools ? (agent.enabledTools as string[] | null) : undefined,
                 aiProvider: agent.aiProvider,
                 aiModel: agent.aiModel,
-                hasConversationHistory,
-                parentId: agent.parentId,
-                parentTitle,
+                hasConversationHistory: false,
+                parentId: parent?.id,
+                parentTitle: parent?.title,
               };
               
               driveAgents.push(agentData);
@@ -456,6 +436,8 @@ export const agentCommunicationTools = {
           }
         }
         
+        await markConversationHistory(executionContext, allAgents);
+
         if (groupByDrive) {
           return {
             success: true,
@@ -568,10 +550,10 @@ export async function executeAskAgent(
         }
         
         // 2. Check actor permissions — the shared consult rule (view the agent
-        // page, OR the agent is a member of the drive the actor is operating in
+        // page, OR it is a guest agent of the drive the actor is operating in
         // and the actor can access that drive), so a guest agent @-mentioned
         // in a channel of a drive it belongs to is not refused here after the
-        // responder already admitted it.
+        // responder already admitted it. A refusal answers as an unknown agent.
         const canConsult = await canActorConsultAgent(executionContext, agentId);
         if (!canConsult) {
           await logAgentInteraction({
@@ -582,7 +564,7 @@ export async function executeAskAgent(
             success: false,
             error: 'Permission denied'
           });
-          throw new Error(`Insufficient permissions to consult agent "${agentId}"`);
+          throw new Error(`AI agent with ID "${agentId}" not found or is not an AI chat agent`);
         }
 
         // 3. Create or use existing conversation

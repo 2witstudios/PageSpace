@@ -23,6 +23,7 @@ import {
   publishedArtifactExists,
   isPublishConfigured,
 } from './published-storage';
+import { withSiteLock } from './site-lock';
 
 /**
  * Renders a custom domain's `publishNotFoundPageId` override and writes it to
@@ -378,7 +379,11 @@ export async function mirrorDriveToCustomHost(
   renderOverride404?: RenderDomainNotFoundOverride,
 ): Promise<void> {
   if (!isPublishConfigured()) return;
+  // In turn with publishing, unpublishing and a move to the trash, so what they take down is not copied back.
+  await withSiteLock(driveId, () => mirrorDriveInTurn(driveId, host, renderOverride404));
+}
 
+async function mirrorDriveInTurn(driveId: string, host: string, renderOverride404?: RenderDomainNotFoundOverride): Promise<void> {
   // Independent of each other — parallelized to save a round-trip.
   const [drive, domainRow] = await Promise.all([
     db.query.drives.findFirst({

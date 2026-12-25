@@ -85,6 +85,7 @@ function HistoryRowDetail({
   }, [activityId]);
 
   const pointCount = pointPreview ? rollbackToPointCount(pointPreview.activitiesAffected, force) : 0;
+  const refusedCount = pointPreview?.refusedCount ?? 0;
   const undoable = canUndoNow(undoPreview, force);
 
   const runAction = async (action: () => Promise<ActivityActionResult>) => {
@@ -160,12 +161,17 @@ function HistoryRowDetail({
         <Button
           variant="outline"
           size="sm"
-          disabled={busy || rolledBack || pointCount === 0}
+          disabled={busy || rolledBack || refusedCount > 0 || pointCount === 0}
           onClick={rollbackToPoint}
         >
           Rollback to this point
         </Button>
       </div>
+      {refusedCount > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {refusedCount === 1 ? 'There is 1 change' : `There are ${refusedCount} changes`} you cannot undo, so you cannot roll back to this point.
+        </p>
+      ) : null}
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
     </div>
   );

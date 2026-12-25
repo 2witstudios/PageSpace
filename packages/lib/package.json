@@ -34,6 +34,7 @@
     "./onboarding/switch-notice": "./dist/onboarding/switch-notice.js",
     "./db/bounded-query": "./dist/db/bounded-query.js",
     "./db/like-pattern": "./dist/db/like-pattern.js",
+    "./db/in-ids": "./dist/db/in-ids.js",
     "./ai/model-context-windows": "./dist/ai/model-context-windows.js",
     "./ai/normalize-parts": "./dist/ai/normalize-parts.js",
     "./ai/context-window": "./dist/ai/context-window.js",
@@ -408,6 +409,7 @@
     "./services/upload-validation": "./dist/services/upload-validation.js",
     "./services/memory-monitor": "./dist/services/memory-monitor.js",
     "./services/drive-service": "./dist/services/drive-service.js",
+    "./services/personal-drive-transfer": "./dist/services/personal-drive-transfer.js",
     "./services/subdomain-allocation": "./dist/services/subdomain-allocation.js",
     "./services/org-drive-service": "./dist/services/org-drive-service.js",
     "./services/drive-wallet-service": "./dist/services/drive-wallet-service.js",
@@ -483,6 +485,8 @@
     "./services/page-version-service": "./dist/services/page-version-service.js",
     "./services/drive-role-service": "./dist/services/drive-role-service.js",
     "./services/drive-search-service": "./dist/services/drive-search-service.js",
+    "./services/glob-match": "./dist/services/glob-match.js",
+    "./services/page-pattern-search": "./dist/services/page-pattern-search.js",
     "./services/invites": "./dist/services/invites/index.js",
     "./services/reorder": "./dist/services/reorder/index.js",
     "./validators/id-validators": "./dist/validators/id-validators.js",
@@ -620,6 +624,7 @@
     "./permissions/open-drive-floor": "./dist/permissions/open-drive-floor.js",
     "./permissions/app-unpark-authority": "./dist/permissions/app-unpark-authority.js",
     "./permissions/local-environment-access": "./dist/permissions/local-environment-access.js",
+    "./permissions/drive-audience": "./dist/permissions/drive-audience.js",
     "./permissions/drive-relationship": "./dist/permissions/drive-relationship.js",
     "./permissions/drive-relationship-loader": "./dist/permissions/drive-relationship-loader.js",
     "./permissions/org-drive-directory": "./dist/permissions/org-drive-directory.js",
@@ -790,6 +795,7 @@
     "./permissions/guest-holds": "./dist/permissions/guest-holds.js",
     "./permissions/guest-admission": "./dist/permissions/guest-admission.js",
     "./permissions/org-lapse-guard": "./dist/permissions/org-lapse-guard.js",
+    "./permissions/lock-actor-access": "./dist/permissions/lock-actor-access.js",
     "./permissions/page-grant-admission": "./dist/permissions/page-grant-admission.js",
     "./organizations/open-role-floor": "./dist/organizations/open-role-floor.js",
     "./feature-flags/flags": "./dist/feature-flags/flags.js",
@@ -1185,6 +1191,9 @@
       "services/drive-service": [
         "./dist/services/drive-service.d.ts"
       ],
+      "services/personal-drive-transfer": [
+        "./dist/services/personal-drive-transfer.d.ts"
+      ],
       "services/subdomain-allocation": [
         "./dist/services/subdomain-allocation.d.ts"
       ],
@@ -1343,6 +1352,12 @@
       ],
       "services/drive-search-service": [
         "./dist/services/drive-search-service.d.ts"
+      ],
+      "services/glob-match": [
+        "./dist/services/glob-match.d.ts"
+      ],
+      "services/page-pattern-search": [
+        "./dist/services/page-pattern-search.d.ts"
       ],
       "services/invites": [
         "./dist/services/invites/index.d.ts"
@@ -1655,6 +1670,9 @@
       ],
       "permissions/file-access": [
         "./dist/permissions/file-access.d.ts"
+      ],
+      "permissions/drive-audience": [
+        "./dist/permissions/drive-audience.d.ts"
       ],
       "permissions/drive-relationship": [
         "./dist/permissions/drive-relationship.d.ts"

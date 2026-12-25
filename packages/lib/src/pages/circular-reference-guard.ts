@@ -2,13 +2,17 @@ import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 
+/** The pool, or a transaction whose own page moves the walk up the tree must see. */
+type TreeReader = Pick<typeof db, 'query'>;
+
 /**
  * Check if setting newParentId as parent of pageId would create a circular reference
  * Returns true if it WOULD create a circle (invalid operation)
  */
 export async function wouldCreateCircularReference(
   pageId: string,
-  newParentId: string | null
+  newParentId: string | null,
+  executor: TreeReader = db
 ): Promise<boolean> {
   // Null parent is always safe (moving to root)
   if (!newParentId) return false;
@@ -17,7 +21,7 @@ export async function wouldCreateCircularReference(
   if (pageId === newParentId) return true;
 
   // Check if newParentId is a descendant of pageId
-  return await isDescendant(newParentId, pageId);
+  return await isDescendant(newParentId, pageId, executor);
 }
 
 /**
@@ -26,7 +30,8 @@ export async function wouldCreateCircularReference(
  */
 export async function isDescendant(
   potentialDescendantId: string,
-  ancestorId: string
+  ancestorId: string,
+  executor: TreeReader = db
 ): Promise<boolean> {
   const visited = new Set<string>();
   let currentId: string | null = potentialDescendantId;
@@ -56,7 +61,7 @@ export async function isDescendant(
     }
 
     // Traverse up the tree
-    const page: { parentId: string | null } | undefined = await db.query.pages.findFirst({
+    const page: { parentId: string | null } | undefined = await executor.query.pages.findFirst({
       where: eq(pages.id, currentId),
       columns: { parentId: true },
     });
@@ -73,10 +78,11 @@ export async function isDescendant(
  */
 export async function validatePageMove(
   pageId: string,
-  newParentId: string | null
+  newParentId: string | null,
+  executor: TreeReader = db
 ): Promise<{ valid: true } | { valid: false; error: string }> {
   try {
-    const wouldCreateCircle = await wouldCreateCircularReference(pageId, newParentId);
+    const wouldCreateCircle = await wouldCreateCircularReference(pageId, newParentId, executor);
 
     if (wouldCreateCircle) {
       return {

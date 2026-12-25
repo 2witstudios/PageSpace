@@ -48,6 +48,7 @@ vi.mock('@pagespace/lib/audit/audit-log', async (importOriginal) => ({
 
 import { DELETE } from '../[pageId]/route';
 import { pageReorderService } from '@/services/api/page-reorder-service';
+import { MEMORY_PAGE_DELETE_ERROR } from '@pagespace/lib/memory/memory-pages';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { approvePermanentDelete, erasePageTree, listExpiredTrashedPageIds, purgeExpiredTrashedPages } from '@/services/api/page-permanent-delete';
 import { ensureTaskItemForPage } from '@/services/api/task-sync-service';
@@ -223,6 +224,14 @@ describe('deleting a page for good', () => {
   });
 });
 
+it('refuses to delete a memory page for good, and keeps it', async () => {
+  if (!dbAvailable) return;
+  const memory = await trash('About You', null);
+  await db.insert(userPersonalization).values({ userId: w.owner, bioPageId: memory });
+  expect(await deleteForever(memory)).toEqual({ status: 403, body: { error: MEMORY_PAGE_DELETE_ERROR } });
+  expect(await existing(memory)).toEqual([true]);
+});
+
 describe('the scheduled purge', () => {
   const day = 24 * 60 * 60 * 1000;
   const cutoff = new Date(Date.now() - 30 * day);
@@ -261,9 +270,24 @@ describe('the scheduled purge', () => {
     await db.transaction((tx) => ensureTaskItemForPage(tx, { pageId: sub, pageType: 'TASK_LIST', parentId: old, userId: w.owner }));
 
     await purgeOwn();
+    // The next day's run finds it without its old parent.
+    await purgeOwn();
     expect(await existing(old, memory, sub)).toEqual([false, true, true]);
     expect((await stored(memory)).parentId).toBeNull();
     expect(await db.select({ id: taskItems.id }).from(taskItems).where(eq(taskItems.pageId, sub))).toHaveLength(0);
+  });
+
+  it('keeps an expired memory page and its folder wherever they are', async () => {
+    if (!dbAvailable) return;
+    const top = await page('Top', null, { type: 'FOLDER' });
+    const folder = await expired('Memory', top, { type: 'FOLDER' });
+    const memory = await expired('About You', folder);
+    const old = await expired('Old', folder);
+    await db.insert(userPersonalization).values({ userId: w.owner, memoryFolderId: folder, bioPageId: memory });
+
+    await purgeOwn();
+    expect(await existing(folder, memory, old)).toEqual([true, true, false]);
+    expect((await stored(memory)).parentId).toBe(folder);
   });
 
   it('leaves a page restored while the purge waits for it', async () => {

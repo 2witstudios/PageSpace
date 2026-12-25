@@ -11,7 +11,8 @@ import { pages } from '@pagespace/db/schema/core'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
-import { CONTEXT_PAGES_REFUSED, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
+import { CONTEXT_PAGES_REFUSED, MAX_CONTEXT_PAGES, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
+import { DEFAULT_TRIGGER_PROMPT } from '@/lib/workflows/core/run-definition';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { runErrorText } from '@/lib/workflows/run-error-text';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
@@ -21,10 +22,6 @@ const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: fal
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 const MANAGEABLE_TRIGGER_TYPE = 'cron' as const;
 
-// Matches agentTriggerBaseSchema's fallback (create_workflow / update_workflow
-// internal tools) so instructionPageId-only workflows still satisfy the
-// NOT NULL prompt column identically whether created via REST or the AI tool.
-const DEFAULT_TRIGGER_PROMPT = 'Execute instructions from linked page.';
 
 const createWorkflowSchema = z.object({
   driveId: z.string().min(1),
@@ -35,7 +32,7 @@ const createWorkflowSchema = z.object({
   prompt: z.string().min(1).optional(),
   steps: workflowStepsSchema.optional(),
   instructionPageId: z.string().nullable().optional(),
-  contextPageIds: z.array(z.string()).default([]),
+  contextPageIds: z.array(z.string()).max(MAX_CONTEXT_PAGES).default([]),
   cronExpression: z.string().min(1),
   // Optional, NOT `.default('UTC')`: the route resolves an absent timezone
   // against the caller's profile, and a default here would erase the difference
@@ -171,7 +168,7 @@ export async function POST(request: Request) {
       .from(pages)
       .where(and(eq(pages.id, data.agentPageId), eq(pages.driveId, data.driveId), eq(pages.isTrashed, false)));
 
-    if (!agent) {
+    if (!agent || !(await canPrincipalViewPage(auth, agent.id))) {
       return NextResponse.json({ error: 'Agent page not found in this drive' }, { status: 400 });
     }
     if (agent.type !== 'AI_CHAT') {
@@ -186,6 +183,7 @@ export async function POST(request: Request) {
     const stepsResult = await validateStepsForApi(data.steps, {
       driveId: data.driveId,
       workflowAgentPageId: data.agentPageId ?? null,
+      canViewPage: (id) => canPrincipalViewPage(auth, id),
     });
     if (!stepsResult.ok) {
       return NextResponse.json({ error: stepsResult.error }, { status: 400 });

@@ -1,0 +1,1 @@
+- **Searches fill up with your pages.** Search, page pickers, the quick switcher and the AI's search tools fill their results from the pages you can open, however many others a drive holds.

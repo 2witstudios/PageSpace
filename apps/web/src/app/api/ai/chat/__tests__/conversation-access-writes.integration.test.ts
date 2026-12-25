@@ -19,10 +19,11 @@ vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
 }));
 
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { and, eq, inArray } from '@pagespace/db/operators';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
-import { mcpTokenDrives } from '@pagespace/db/schema/members';
+import { pages } from '@pagespace/db/schema/core';
+import { mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
 import { factories } from '@pagespace/db/test/factories';
 import { userSessionsRoom } from '@pagespace/lib/realtime/rooms';
 import { authenticateRequestWithOptions, type AuthResult } from '@/lib/auth';
@@ -219,6 +220,41 @@ describe.each(WRITES)('chat events after: %s', (_name, act) => {
     await act(t);
 
     expect(await chatRooms(t)).toEqual([agentId]);
+  });
+});
+
+describe('an owner who can view the page but not edit it', () => {
+  const change = (t: Thread, body: object) => conversationRoute.PATCH(request('PATCH', body), params({ agentId, ...t }));
+  const viewOnly = async () => {
+    await db.update(pagePermissions).set({ canEdit: false }).where(and(eq(pagePermissions.pageId, agentId), eq(pagePermissions.userId, owner.id)));
+    as(session(owner));
+  };
+
+  it.each([[false], [true]])('renames their own conversation (shared: %s), and the event goes to its readers', async (isShared) => {
+    await viewOnly();
+    const t = await thread(isShared);
+    expect((await change(t, { title: 'Second title' })).status).toBe(200);
+    expect((await stateOf(t)).title).toBe('Second title');
+    expect(await chatRooms(t)).toEqual([isShared ? agentId : userSessionsRoom(owner.id)]);
+  });
+
+  it('does not change sharing, and changes nothing when asked for both', async () => {
+    await viewOnly();
+    const t = await thread(false);
+    const before = await stateOf(t);
+    for (const body of [{ isShared: true }, { isShared: true, title: 'Second title' }]) {
+      expect((await change(t, body)).status).toBe(403);
+    }
+    expect(await stateOf(t)).toEqual(before);
+  });
+
+  it('no longer renames it once they cannot view the page', async () => {
+    const t = await thread(false);
+    await db.delete(pagePermissions).where(and(eq(pagePermissions.pageId, agentId), eq(pagePermissions.userId, owner.id)));
+    await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, agentId));
+    as(session(owner));
+    expect((await change(t, { title: 'Second title' })).status).toBe(403);
+    expect((await stateOf(t)).title).toBe('First title');
   });
 });
 

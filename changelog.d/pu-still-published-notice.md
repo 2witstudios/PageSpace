@@ -1,0 +1,1 @@
+- Moving a published page to the trash unpublishes it. Making one private tells you it's still published and lets you unpublish it.

@@ -32,10 +32,10 @@ import {
   chargeStorageForStore,
   checkStorageQuotaForDrive,
   getOrgStorageQuota,
-  reattributeDriveOwnerStorageInTx,
   resolveUploadQuotaTarget,
   STORAGE_TIERS,
 } from '../storage-limits';
+import { transferPersonalDriveInTx } from '../personal-drive-transfer';
 import { storageRepository } from '../storage-repository';
 
 // Northwind Labs fixture names (Sequence Spec Part 2), with per-run ids.
@@ -80,6 +80,11 @@ async function seedFile(driveId: string | null, createdBy: string, sizeBytes: nu
   await db.insert(files).values({ id, driveId, createdBy, sizeBytes, storagePath: id, createdAt: settled() });
   return id;
 }
+
+const seedMember = (driveId: string, userId: string, role: 'ADMIN' | 'MEMBER', acceptedAt: Date | null = new Date()) =>
+  factories.createDriveMember(driveId, userId, { role, acceptedAt });
+
+const ownerOf = async (driveId: string) => (await db.select({ ownerId: drives.ownerId }).from(drives).where(eq(drives.id, driveId)))[0].ownerId;
 
 async function setCounter(userId: string, bytes: number) {
   await db.update(users).set({ storageUsedBytes: bytes }).where(eq(users.id, userId));
@@ -332,15 +337,46 @@ describe('handing a personal drive to a new owner re-attributes its bytes', () =
     await setCounter(marcus, 1000);
     await setCounter(lena, 5);
 
-    await db.transaction(async (tx) => {
-      await tx.update(drives).set({ ownerId: lena }).where(eq(drives.id, notes));
-      await reattributeDriveOwnerStorageInTx(tx, { driveId: notes, fromUserId: marcus, toUserId: lena });
-    });
+    await seedMember(notes, lena, 'ADMIN');
+
+    expect(await db.transaction((tx) => transferPersonalDriveInTx(tx, { driveId: notes, fromUserId: marcus, toUserId: lena }))).toEqual({ ok: true });
+    expect(await ownerOf(notes)).toBe(lena);
 
     expect(await counter(marcus)).toBe(0);
     expect(await counter(lena)).toBe(1005);
     expect(await calculateActualStorageUsage(lena)).toBe(1000);
     expect(await calculateActualStorageUsage(marcus)).toBe(0);
+  });
+});
+
+describe('transferPersonalDriveInTx refusals', () => {
+  it.each<[string, string, () => Promise<string>]>([
+    ['a drive that is in an org by now', 'DRIVE_CHANGED', async () => {
+      const id = await seedDrive(marcus, northwind);
+      await seedMember(id, lena, 'ADMIN');
+      return id;
+    }],
+    ['a drive someone else leads by now', 'DRIVE_CHANGED', () => seedDrive(jono)],
+    ['a new owner who is not on the drive', 'NOT_A_DRIVE_ADMIN', () => seedDrive(marcus)],
+    ['a new owner who is a plain member', 'NOT_A_DRIVE_ADMIN', async () => {
+      const id = await seedDrive(marcus);
+      await seedMember(id, lena, 'MEMBER');
+      return id;
+    }],
+    ['a new owner whose admin invitation is pending', 'NOT_A_DRIVE_ADMIN', async () => {
+      const id = await seedDrive(marcus);
+      await seedMember(id, lena, 'ADMIN', null);
+      return id;
+    }],
+  ])('WAL-9 (partial) given %s, should answer %s and move neither the drive nor its bytes (D-OW-64)', async (_what, code, seed) => {
+    const id = await seed();
+    const owner = await ownerOf(id);
+    await seedFile(id, marcus, 600);
+    await setCounter(marcus, 600);
+    await setCounter(lena, 5);
+    expect(await db.transaction((tx) => transferPersonalDriveInTx(tx, { driveId: id, fromUserId: marcus, toUserId: lena }))).toEqual({ ok: false, code });
+    expect(await ownerOf(id)).toBe(owner);
+    expect([await counter(marcus), await counter(lena)]).toEqual([600, 5]);
   });
 });
 

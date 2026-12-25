@@ -59,7 +59,8 @@ vi.mock('@/lib/canvas/custom-domain-mirror', () => ({ deletePageFromCustomHosts 
 
 const clearPublishedHomeRoot = vi.hoisted(() => vi.fn(async (_driveId: string) => undefined));
 const regeneratePublishedSiteFiles = vi.hoisted(() => vi.fn(async (_driveId: string) => undefined));
-vi.mock('@/lib/canvas/publish-page', () => ({ clearPublishedHomeRoot, regeneratePublishedSiteFiles }));
+// The first takes the site lock, the second is for a caller that holds it.
+vi.mock('@/lib/canvas/publish-page', () => ({ clearPublishedHomeRoot, regeneratePublishedSiteFiles, regenerateSiteFilesInTurn: regeneratePublishedSiteFiles }));
 
 import { unpublishPage, unpublishStrandedPage } from '../unpublish-page';
 

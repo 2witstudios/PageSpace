@@ -4,6 +4,9 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { canAccessConversation } from './conversation-access';
 import type { AccessActor } from './access-actor';
 
+/** How many groups are asked about at once. A drive can hold hundreds of agents. */
+const CHECKS_AT_ONCE = 10;
+
 /**
  * The conversations in `scope` that `actor` may open, as a WHERE condition on `conversations`, so a listing or a
  * search filters before it counts or limits.
@@ -28,7 +31,7 @@ export async function accessibleConversations(actor: AccessActor, scope: SQL): P
     .where(scope)
     .groupBy(isOwn, conversations.isShared, conversations.type, conversations.contextId);
 
-  const allowed = await Promise.all(groups.map(async ({ userId, ...group }) => {
+  const conditionFor = async ({ userId, ...group }: (typeof groups)[number]) => {
     if (userId === null || !(await canAccessConversation(actor, { userId, ...group }))) return null;
     return and(
       userId === actor.userId ? isOwn : ne(conversations.userId, actor.userId),
@@ -36,7 +39,11 @@ export async function accessibleConversations(actor: AccessActor, scope: SQL): P
       eq(conversations.type, group.type),
       group.contextId === null ? isNull(conversations.contextId) : eq(conversations.contextId, group.contextId),
     );
-  }));
-  const conditions = allowed.filter((condition): condition is SQL => Boolean(condition));
+  };
+  const conditions: SQL[] = [];
+  for (let start = 0; start < groups.length; start += CHECKS_AT_ONCE) {
+    const allowed = await Promise.all(groups.slice(start, start + CHECKS_AT_ONCE).map(conditionFor));
+    conditions.push(...allowed.filter((condition): condition is SQL => Boolean(condition)));
+  }
   return conditions.length > 0 ? and(scope, or(...conditions))! : sql`false`;
 }

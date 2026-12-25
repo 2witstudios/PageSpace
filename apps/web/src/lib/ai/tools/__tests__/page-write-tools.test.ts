@@ -98,6 +98,7 @@ vi.mock('@/services/api/sheet-activity', () => ({
 }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
     loggers: {
+    api: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     ai: {
       child: vi.fn(() => ({
         info: vi.fn(),
@@ -121,7 +122,6 @@ vi.mock('@pagespace/lib/repositories/page-repository', () => ({
     trashMany: vi.fn(),
     restore: vi.fn(),
     getChildIds: vi.fn(),
-    getDirectChildren: vi.fn(),
   },
 }));
 vi.mock('@pagespace/lib/repositories/drive-repository', () => ({
@@ -162,6 +162,15 @@ vi.mock('@/services/api/task-sync-service', () => ({
   syncTaskItemOnMove: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('@/services/api/page-trash-tree', () => ({
+  approveTrashTree: vi.fn(async () => ({ deletable: new Set(), protectedIds: new Set() })),
+  trashTree: vi.fn(async () => ({ triggers: [], trashedBelow: 2 })),
+  trashPageOnly: vi.fn(async () => []),
+}));
+vi.mock('@/services/api/page-restore-tree', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/api/page-restore-tree')>()),
+  restorePageTree: vi.fn(async () => ({ leftInTrash: 2 })),
+}));
 vi.mock('@pagespace/lib/pages/circular-reference-guard', () => ({
   validatePageMove: vi.fn().mockResolvedValue({ valid: true }),
 }));
@@ -223,7 +232,9 @@ import {
   findProtectedMemoryPages,
   MEMORY_PAGE_MOVE_ERROR,
 } from '@pagespace/lib/memory/memory-pages';
-import { broadcastPageEvent } from '@/lib/websocket';
+import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
+import { restorePageTree } from '@/services/api/page-restore-tree';
+import { trashPageOnly, trashTree } from '@/services/api/page-trash-tree';
 import { takeTrashedDriveSitesOffline, bringRestoredDriveSitesBack } from '@/lib/drives/drive-trash-sites';
 import type { ToolExecutionContext } from '../../core/types';
 
@@ -274,8 +285,6 @@ const crossDriveContext = (userId: string) => ({
 describe('page-write-tools', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Default: pages have no direct children unless a test says otherwise.
-    mockPageRepo.getDirectChildren.mockResolvedValue([]);
     // Default: nothing is a memory page unless a test says otherwise.
     mockIsProtectedMemoryPage.mockResolvedValue(false);
     mockFindProtectedMemoryPages.mockResolvedValue(new Set<string>());
@@ -1223,7 +1232,7 @@ describe('page-write-tools', () => {
         revision: 1,
         stateHash: null,
       });
-      mockCanUserEditPage.mockResolvedValue(true);
+      mockCanUserDeletePage.mockResolvedValue(true);
 
       const context = {
         toolCallId: '1', messages: [],
@@ -1241,9 +1250,7 @@ describe('page-write-tools', () => {
       expect(result.type).toBe('page');
       expect(result.id).toBe('page-1');
       expect(result.message).toContain('to trash');
-      expect(mockApplyPageMutation).toHaveBeenCalledWith(
-        expect.objectContaining({ pageId: 'page-1', operation: 'trash' })
-      );
+      expect(trashPageOnly).toHaveBeenCalledWith(expect.objectContaining({ id: 'page-1', revision: 1 }), expect.anything(), expect.objectContaining({ isAiGenerated: true }));
     });
 
     it('defaults withChildren to true in the input schema (cascade by default)', () => {
@@ -1269,7 +1276,6 @@ describe('page-write-tools', () => {
         stateHash: null,
       });
       mockCanUserDeletePage.mockResolvedValue(true);
-      mockPageRepo.getChildIds.mockResolvedValue([]);
 
       const context = {
         toolCallId: '1', messages: [],
@@ -1282,61 +1288,10 @@ describe('page-write-tools', () => {
       ) as { success: boolean; childrenCount?: number };
 
       expect(result.success).toBe(true);
-      // Cascade branch was taken: delete permission checked and descendants enumerated.
       expect(mockCanUserDeletePage).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-123' }), 'page-1');
-      expect(mockPageRepo.getChildIds).toHaveBeenCalledWith('drive-1', 'page-1');
-      expect(mockApplyPageMutation).toHaveBeenCalledWith(
-        expect.objectContaining({ pageId: 'page-1', operation: 'trash' })
-      );
-    });
-
-    // This branch walks descendants itself rather than going through
-    // pageService.recursivelyTrash, so it needs its own guard. The check at the
-    // top of the helper only sees the page the agent named — an agent told to
-    // "clean up this folder" would otherwise take a memory page down with it.
-    it('skips a protected memory page inside the cascade but still trashes its siblings', async () => {
-      mockPageRepo.findById.mockImplementation(async (id: string) => ({
-        id,
-        title: id,
-        type: 'DOCUMENT' as const,
-        content: '',
-        contentMode: 'html' as const,
-        driveId: 'drive-1',
-        parentId: null,
-        position: 1,
-        isTrashed: false,
-        trashedAt: null,
-        revision: 1,
-        stateHash: null,
-      }));
-      mockCanUserDeletePage.mockResolvedValue(true);
-      mockPageRepo.getChildIds.mockResolvedValue(['child-1', 'memory-bio', 'child-2']);
-      mockFindProtectedMemoryPages.mockResolvedValue(new Set(['memory-bio']));
-
-      const context = {
-        toolCallId: '1', messages: [],
-        experimental_context: { userId: 'user-123' , accessActor: credentialActor('user-123', null)} as ToolExecutionContext,
-      };
-
-      const result = await pageWriteTools.trash_page.execute!(
-        { id: 'page-1', withChildren: true },
-        context
-      ) as { success: boolean; childrenCount?: number };
-
-      expect(result.success).toBe(true);
-
-      const trashedIds = mockApplyPageMutation.mock.calls
-        .map(([arg]) => arg as { pageId: string; operation: string })
-        .filter((arg) => arg.operation === 'trash')
-        .map((arg) => arg.pageId);
-
-      // The unrelated children still go; the memory page does not.
-      expect(trashedIds).toContain('child-1');
-      expect(trashedIds).toContain('child-2');
-      expect(trashedIds).not.toContain('memory-bio');
-
-      // The count reported back to the model must describe what was actually
-      // trashed, or the agent tells the user it deleted something it did not.
+      expect(trashTree).toHaveBeenCalledWith('page-1', expect.anything(), expect.anything(), expect.objectContaining({ isAiGenerated: true }));
+      // What the agent is told is how many pages really went. Which ones go is tested on Postgres, for every surface at
+      // once, in app/api/pages/__tests__/page-tree-access.integration.test.ts.
       expect(result.childrenCount).toBe(2);
     });
 
@@ -1349,7 +1304,7 @@ describe('page-write-tools', () => {
         driveId: 'drive-1', parentId: null, position: 1,
         isTrashed: false, trashedAt: null, revision: 1, stateHash: null,
       });
-      mockCanUserEditPage.mockResolvedValue(false);
+      mockCanUserDeletePage.mockResolvedValue(false);
       mockIsProtectedMemoryPage.mockResolvedValue(true);
 
       const context = {
@@ -1362,59 +1317,6 @@ describe('page-write-tools', () => {
       ).rejects.toThrow('Insufficient permissions to trash this page');
 
       expect(mockIsProtectedMemoryPage).not.toHaveBeenCalled();
-    });
-
-    it('re-homes live children to the grandparent when withChildren is false', async () => {
-      mockPageRepo.findById.mockResolvedValue({
-        id: 'page-1',
-        title: 'Parent Page',
-        type: 'TASK_LIST',
-        content: '',
-        contentMode: 'html' as const,
-        driveId: 'drive-1',
-        parentId: 'grandparent-1',
-        position: 1,
-        isTrashed: false,
-        trashedAt: null,
-        revision: 7,
-        stateHash: null,
-      });
-      mockCanUserEditPage.mockResolvedValue(true);
-      mockPageRepo.getDirectChildren.mockResolvedValue([
-        { id: 'child-1', revision: 2 },
-        { id: 'child-2', revision: 3 },
-      ]);
-
-      const context = {
-        toolCallId: '1', messages: [],
-        experimental_context: { userId: 'user-123' , accessActor: credentialActor('user-123', null)} as ToolExecutionContext,
-      };
-
-      const result = await pageWriteTools.trash_page.execute!(
-        { id: 'page-1', withChildren: false },
-        context
-      ) as { success: boolean };
-
-      expect(result.success).toBe(true);
-      // Each live child is moved up to the grandparent (originalParentId recorded for restore)...
-      expect(mockApplyPageMutation).toHaveBeenCalledWith(
-        expect.objectContaining({
-          pageId: 'child-1',
-          operation: 'move',
-          updates: { parentId: 'grandparent-1', originalParentId: 'page-1' },
-        })
-      );
-      expect(mockApplyPageMutation).toHaveBeenCalledWith(
-        expect.objectContaining({
-          pageId: 'child-2',
-          operation: 'move',
-          updates: { parentId: 'grandparent-1', originalParentId: 'page-1' },
-        })
-      );
-      // ...and only then is the parent trashed (children are never stranded under it).
-      expect(mockApplyPageMutation).toHaveBeenCalledWith(
-        expect.objectContaining({ pageId: 'page-1', operation: 'trash' })
-      );
     });
 
     it('trashes a page given only an id (title is optional, fetched by id)', async () => {
@@ -1432,7 +1334,7 @@ describe('page-write-tools', () => {
         revision: 1,
         stateHash: null,
       });
-      mockCanUserEditPage.mockResolvedValue(true);
+      mockCanUserDeletePage.mockResolvedValue(true);
 
       const context = {
         toolCallId: '1', messages: [],
@@ -1656,7 +1558,7 @@ describe('page-write-tools', () => {
         revision: 1,
         stateHash: null,
       });
-      mockCanUserEditPage.mockResolvedValue(true);
+      mockCanUserDeletePage.mockResolvedValue(true);
 
       const context = {
         toolCallId: '1', messages: [],
@@ -1671,10 +1573,11 @@ describe('page-write-tools', () => {
       expect(result.success).toBe(true);
       expect(result.type).toBe('page');
       expect(result.id).toBe('page-1');
-      expect(result.message).toContain('restored');
-      expect(mockApplyPageMutation).toHaveBeenCalledWith(
-        expect.objectContaining({ pageId: 'page-1', operation: 'restore' })
-      );
+      expect(result).toMatchObject({
+        leftInTrash: 2,
+        message: 'Successfully restored "Trashed Page" from trash. 2 pages below it stayed in the trash. A drive admin can restore them.',
+      });
+      expect(restorePageTree).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'page-1' }));
     });
 
     it('rejects when the trashed page is not found', async () => {
@@ -2025,6 +1928,24 @@ describe('page-write-tools', () => {
           clearedHomePageDriveIds: [],
         };
       }) as never);
+    });
+
+    it('tells the destination which page arrived, and everyone in the source drive to reload its tree', async () => {
+      vi.mocked(createPageEventPayload).mockImplementation((driveId, pageId, operation, extra) => ({ driveId, pageId, operation, ...extra }));
+      mockBroadcastPageEvent.mockClear();
+      mockCheckDriveAccess.mockResolvedValue(adminAccess);
+      mockCanUserEditPage.mockResolvedValue(true);
+
+      await pageWriteTools.move_page.execute!(
+        { title: 'Test Page', pageId: 'page-1', targetDriveId: TARGET_DRIVE, position: 1 },
+        crossDriveContext('user-1')
+      );
+
+      expect(mockBroadcastPageEvent.mock.calls.map(([event]) => event)).toEqual([
+        { driveId: TARGET_DRIVE, pageId: 'page-1', operation: 'moved', parentId: null, title: 'Test Page' },
+        { driveId: SOURCE_DRIVE, pageId: '', operation: 'moved' },
+      ]);
+      vi.mocked(createPageEventPayload).mockReset();
     });
 
     it('does not take the cross-drive path when targetDriveId is omitted', async () => {

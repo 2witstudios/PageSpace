@@ -132,6 +132,10 @@ const EXEMPT = new Map<string, Exemption>([
     ormReads: 2,
     reason: 'Both ungated reads find an outsider\'s rows (pending included, on purpose) to TAKE THEM OUT of the live tables: memberOutsiders lists the outsiders of an org\'s drives, and takeOutsider reads one person\'s row to snapshot it into org_guest_holds (parked, or queued for approval) before deleting it. Writers that REMOVE access, inside the transaction that changed the policy or brought the access in; they grant nothing. The admission read (admitReentry) and the page-move exemption in grantOutsiders are gated: only an accepted, non-GUEST row counts as an admitted guest.',
   }],
+  ['packages/lib/src/permissions/lock-actor-access.ts', {
+    ormReads: 1,
+    reason: 'lockActorAccess holds the person\'s own row, pending or not, until a rollback\'s transaction ends. It returns nothing and grants nothing: the gated permission check right after it decides.',
+  }],
   ['packages/lib/src/permissions/org-lapse-guard.ts', {
     ormReads: 1,
     reason: '[D-OW-33] snapshotDriveAccess reads every row, pending included, on purpose: it compares who reaches a drive before and after a write, and a pending row turning accepted is a loosening it must see. It decides nothing from a row by itself (driveAccessWidens treats a pending row as no access) and grants nothing.',

@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR, { useSWRConfig, type KeyedMutator } from 'swr';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { ApiError } from '@/imago/api/errors';
 import type { ApiClient } from '@/imago/api/client';
@@ -302,7 +303,7 @@ const createActions = (
       run(assignees(taskId, (current) => toggledAssignees(current, assignee))),
     remove: (taskId) =>
       run(onTask(taskId, (tree, at, { task }) => task.homeList === undefined
-        ? { list: removeTask(tree, taskId), send: () => deleteTask(client, at) }
+        ? { list: removeTask(tree, taskId), send: async () => noticeStillPublished(await deleteTask(client, at), 'trash') }
         : { refusal: 'Use the link button to remove this placement.' })),
     move: (taskId, toIndex) => run(reorder(taskId, toIndex)),
     moveTo: (taskId, move) => {

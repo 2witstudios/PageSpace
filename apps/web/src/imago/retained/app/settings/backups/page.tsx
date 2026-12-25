@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { toast } from 'sonner';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { Loader2, Plus } from 'lucide-react';
 import useSWR from 'swr';
 import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
@@ -150,8 +151,9 @@ export default function BackupsPage() {
     if (!restoreBackup || isRestoring) return;
     setIsRestoring(true);
     try {
-      await post(`/api/drives/${restoreBackup.driveId}/backups/${backupId}/restore`, {});
+      const answer = await post(`/api/drives/${restoreBackup.driveId}/backups/${backupId}/restore`, {});
       toast.success('Drive restored successfully');
+      noticeStillPublished(answer, 'trash');
       router.replace('/settings/backups');
       setAccumulatedBackups([]);
       setOffset(0);

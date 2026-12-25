@@ -44,6 +44,9 @@ import { PermissionsList } from './PermissionsList';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { post, put, fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
+import { PrivateSiteNote } from './PrivateSiteNote';
+import { stillPublishedOf } from '@/lib/canvas/still-published';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { PageShareLinkSection } from './PageShareLinkSection';
 import { PageLinkSection } from './PageLinkSection';
 import type { DriveRole } from '@pagespace/lib/services/drive-role-service';
@@ -146,8 +149,10 @@ export function ShareDialog({
     setIsPrivate(newValue);
     setIsTogglingPrivacy(true);
     try {
-      await patch(`/api/pages/${page.id}`, { isPrivate: newValue });
+      const answer = await patch(`/api/pages/${page.id}`, { isPrivate: newValue });
       toast.success(newValue ? 'Page is now private' : 'Page is now visible to all drive members');
+      // Someone who may unpublish it is told under the switch; the page may have closed to anyone else.
+      if (stillPublishedOf(answer).some(({ canUnpublish }) => !canUnpublish)) noticeStillPublished(answer, 'private');
     } catch {
       setIsPrivate(!newValue);
       toast.error('Failed to update page visibility');
@@ -336,6 +341,7 @@ export function ShareDialog({
                 aria-label="Toggle page privacy"
               />
             </div>
+            {isPrivate && !isTogglingPrivacy && <PrivateSiteNote pageId={page.id} />}
             <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'share' | 'permissions')} className="mt-4">
               <TabsList>
                 <TabsTrigger value="share">

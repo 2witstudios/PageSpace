@@ -34,21 +34,15 @@ vi.mock('@pagespace/db/db', () => ({
 }));
 // A collaborator with its own live-DB coverage — see
 // `apps/web/src/lib/repositories/__tests__/chat-mutation-matrix.integration.test.ts`.
-const { mockReattributeOwnerStorage, mockLockedDrive } = vi.hoisted(() => ({ mockReattributeOwnerStorage: vi.fn(), mockLockedDrive: vi.fn() }));
-vi.mock('@pagespace/lib/services/storage-limits', () => ({ reattributeDriveOwnerStorageInTx: mockReattributeOwnerStorage }));
 vi.mock('@pagespace/lib/repositories/conversation-cleanup', () => ({
   deleteConversationsForDrive: vi.fn().mockResolvedValue({ conversations: 0, messages: 0 }),
 }));
-// The transfer write (owner change + the previous owner's Imago grant revocation)
-// has its own live-DB coverage in
-// `packages/lib/src/agents/__tests__/grant-imago-agents.integration.test.ts`.
-// Covered in lib/canvas/__tests__/remove-published-files.integration.test.ts.
 // Covered on real Postgres in lib/canvas/__tests__/remove-published-files.integration.test.ts.
 vi.mock('@pagespace/lib/repositories/still-published', () => ({ lockUnpublishedDrives: vi.fn(), DriveStillPublishedError: class extends Error {} }));
 vi.mock('@/lib/drives/drive-trash-sites', () => ({ purgeDriveSites: vi.fn() }));
-vi.mock('@pagespace/lib/services/drive-service', () => ({
-  transferDriveOwnership: vi.fn(),
-}));
+// The transfer write (locked re-check, owner change, stored bytes) has its own live-DB coverage in
+// `packages/lib/src/services/__tests__/storage-attribution.integration.test.ts`.
+vi.mock('@pagespace/lib/services/personal-drive-transfer', () => ({ transferPersonalDriveInTx: vi.fn() }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'eq' })),
   and: vi.fn((...args: unknown[]) => ({ args, type: 'and' })),
@@ -107,7 +101,7 @@ import { db } from '@pagespace/db/db';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { getActorInfo, logDriveActivity } from '@pagespace/lib/monitoring/activity-logger';
-import { transferDriveOwnership } from '@pagespace/lib/services/drive-service';
+import { transferPersonalDriveInTx } from '@pagespace/lib/services/personal-drive-transfer';
 
 // Helper to create mock SessionAuthResult
 const mockWebAuth = (userId: string, tokenVersion = 0): SessionAuthResult => ({
@@ -154,8 +148,8 @@ describe('POST /api/account/handle-drive', () => {
 
   // Helper to setup the ownership transfer mock
   const setupTransferMock = () => {
-    vi.mocked(transferDriveOwnership).mockResolvedValue(undefined);
-    return vi.mocked(transferDriveOwnership);
+    vi.mocked(transferPersonalDriveInTx).mockResolvedValue({ ok: true });
+    return vi.mocked(transferPersonalDriveInTx);
   };
 
   // Helper to setup update mock. The route updates inside a transaction, so
@@ -181,13 +175,9 @@ describe('POST /api/account/handle-drive', () => {
     vi.clearAllMocks();
     mockMintDriveAvatarToken.mockResolvedValue(null);
 
-    // The transfer re-reads the drive row under FOR UPDATE inside its transaction (D-OW-64).
-    const lockedSelect = { from: () => ({ where: () => ({ for: () => mockLockedDrive() }) }) };
     vi.mocked(db.transaction).mockImplementation(async (fn) =>
-      fn({ delete: db.delete, update: db.update, select: () => lockedSelect } as unknown as Parameters<typeof fn>[0]),
+      fn({ delete: db.delete, update: db.update } as unknown as Parameters<typeof fn>[0]),
     );
-    mockReattributeOwnerStorage.mockResolvedValue([]);
-    mockLockedDrive.mockResolvedValue([{ ownerId: 'user_123', orgId: null }]);
 
     // Setup default auth success
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(
@@ -341,15 +331,14 @@ describe('POST /api/account/handle-drive', () => {
       expect(body.action).toBe('transfer');
       expect(body.message).toContain('transferred successfully');
       expect(transferMock).toHaveBeenCalledTimes(1);
-      expect(transferMock).toHaveBeenCalledWith(mockDriveId, mockUserId, mockNewOwnerId, expect.anything());
+      expect(transferMock).toHaveBeenCalledWith(expect.anything(), { driveId: mockDriveId, fromUserId: mockUserId, toUserId: mockNewOwnerId });
       expect(loggers.auth.info).toHaveBeenCalledWith(
         `Drive ownership transferred: drive_abc from user_123 to admin_456`
       );
     });
 
-    it('WAL-9 (partial) a drive moved into an org (or handed elsewhere) between the check and the write is refused 409 under the row lock — no owner change, no bytes moved (D-OW-64)', async () => {
-      const updateMock = setupUpdateMock();
-      mockLockedDrive.mockResolvedValue([{ ownerId: 'user_123', orgId: 'org-northwind' }]);
+    it.each(['DRIVE_CHANGED', 'NOT_A_DRIVE_ADMIN'] as const)('WAL-9 (partial) answers 409 and logs nothing when the write refuses with %s (D-OW-64)', async (code) => {
+      setupTransferMock().mockResolvedValue({ ok: false, code });
 
       const response = await POST(new Request('https://example.com/api/account/handle-drive', {
         method: 'POST',
@@ -357,21 +346,7 @@ describe('POST /api/account/handle-drive', () => {
       }));
 
       expect(response.status).toBe(409);
-      expect(updateMock).not.toHaveBeenCalled();
-      expect(mockReattributeOwnerStorage).not.toHaveBeenCalled();
-    });
-
-    it('WAL-9 (partial) moves the personal drive\'s stored bytes to the new owner\'s quota in the same transaction as the owner change', async () => {
-      setupUpdateMock();
-
-      const response = await POST(new Request('https://example.com/api/account/handle-drive', {
-        method: 'POST',
-        body: JSON.stringify({ driveId: mockDriveId, action: 'transfer', newOwnerId: mockNewOwnerId }),
-      }));
-
-      expect(response.status).toBe(200);
-      expect(db.transaction).toHaveBeenCalledTimes(1);
-      expect(mockReattributeOwnerStorage).toHaveBeenCalledWith(expect.anything(), { driveId: mockDriveId, fromUserId: mockUserId, toUserId: mockNewOwnerId });
+      expect(logDriveActivity).not.toHaveBeenCalled();
     });
 
     it('rejects transfer of a Home drive with 403 (Home stays bound to its owner)', async () => {
@@ -653,7 +628,7 @@ describe('POST /api/account/handle-drive', () => {
     });
 
     it('should handle transfer database errors', async () => {
-      vi.mocked(transferDriveOwnership).mockRejectedValueOnce(new Error('Update failed'));
+      vi.mocked(transferPersonalDriveInTx).mockRejectedValueOnce(new Error('Update failed'));
 
       const request = new Request('https://example.com/api/account/handle-drive', {
         method: 'POST',

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from "zod/v4";
-import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
+import { broadcastPageEvent, broadcastPageTreeChanged, createPageEventPayload } from '@/lib/websocket';
 import { kickForPagePermissionRevocation } from '@pagespace/lib/permissions/revocation-kick';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -16,6 +16,8 @@ import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-s
 import { isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { findStillPublished, unpublishTrashed } from '@/lib/canvas/find-still-published';
+import { stillPublishedField, trashedSiteFields } from '@/lib/canvas/still-published';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -181,6 +183,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ pageId
           kickForPagePermissionRevocation({ userId: memberId, pageId, reason: 'page_private' })
         )
       );
+      await broadcastPageTreeChanged(result.driveId, membersLosingAccess);
     }
 
     // Broadcast privacy change so connected clients revalidate their tree
@@ -202,7 +205,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ pageId
 
     auditRequest(req, { eventType: 'data.write', userId, resourceType: 'page', resourceId: pageId, details: { operation: 'update' } });
 
-    return jsonResponse(result.page);
+    // A page made private stays published until someone unpublishes it: say so in the answer.
+    const stillPublished = isPrivateUpdate === true && previousIsPrivate === false
+      ? await findStillPublished([pageId], {
+          // This answer carries the page itself; the caller is told even when making it private closed it to them.
+          canView: async () => true,
+          canEdit: (id) => canPrincipalEditPage(auth, id),
+        })
+      : [];
+
+    return jsonResponse({ ...result.page, ...stillPublishedField(stillPublished) });
   } catch (error) {
     // [D-OW-33] the page was private and its drive's org is lapsed: making it readable by the drive is refused.
     if (isOrgLapsedError(error)) return orgLapsedResponse();
@@ -249,6 +261,10 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
       metadata: isMCP ? { source: 'mcp' } : undefined,
       // Scoped MCP tokens authorize with their OWN drive-membership role.
       authorizeDelete: (id) => canPrincipalDeletePage(auth, id),
+      deletablePages: async (ids) => {
+        const permissions = await getPrincipalBatchPagePermissions(auth, ids);
+        return new Set(ids.filter((id) => permissions.get(id)?.canDelete));
+      },
     });
 
     if (!result.success) {
@@ -271,9 +287,15 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
       pageType: result.pageType
     });
 
-    auditRequest(req, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: pageId, details: { operation: 'trash' } });
+    const site = await unpublishTrashed([pageId], {
+      below: trashChildren,
+      canView: (id) => canPrincipalViewPage(auth, id),
+      canEdit: (id) => canPrincipalEditPage(auth, id),
+    });
 
-    return NextResponse.json({ message: 'Page moved to trash successfully.' });
+    auditRequest(req, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: pageId, details: { operation: 'trash', unpublished: site.unpublished } });
+
+    return NextResponse.json({ message: 'Page moved to trash successfully.', ...trashedSiteFields(site) });
   } catch (error) {
     loggers.api.error('Error deleting page:', error as Error);
     if (error instanceof z.ZodError) {

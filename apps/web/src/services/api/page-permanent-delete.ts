@@ -196,24 +196,18 @@ export async function erasePageTree(
 
 const expiredBefore = (olderThan: Date) => and(eq(pages.isTrashed, true), isNotNull(pages.trashedAt), lt(pages.trashedAt, olderThan));
 
-/** What the scheduled purge erases of the pages past the cutoff: all but a memory page below another one of them. */
-async function purgeable<T extends Pick<PageRow, 'id' | 'parentId'>>(rows: T[]): Promise<T[]> {
-  const ids = new Set(rows.map((row) => row.id));
-  const memory = await findProtectedMemoryPages([...ids]);
-  return rows.filter((row) => !(memory.has(row.id) && row.parentId !== null && ids.has(row.parentId)));
-}
-
-/** The pages `purgeExpiredTrashedPages` would erase for this cutoff, to remove their public files first. */
+/** The pages the scheduled purge erases for this cutoff, to remove their public files first. Memory pages always stay. */
 export async function listExpiredTrashedPageIds(olderThan: Date): Promise<string[]> {
-  const rows = await db.select({ id: pages.id, parentId: pages.parentId }).from(pages).where(expiredBefore(olderThan));
-  return (await purgeable(rows)).map((row) => row.id);
+  const ids = (await db.select({ id: pages.id }).from(pages).where(expiredBefore(olderThan))).map((row) => row.id);
+  const memory = await findProtectedMemoryPages(ids);
+  return ids.filter((id) => !memory.has(id));
 }
 
 /**
  * The scheduled purge: erase the listed pages (`listExpiredTrashedPageIds`) that are still past the cutoff.
  * No person asks for it, so there is no access to check. A page below that isn't being purged stays and moves to the
- * nearest live page above; a memory page below a purged page stays too. So does a page that is still published: its
- * row says where the public file is, and the next run tries it again. Returns how many pages were erased.
+ * nearest live page above. So does a page that is still published: its row says where the public file is, and the next
+ * run tries it again. Returns how many pages were erased.
  */
 export async function purgeExpiredTrashedPages(olderThan: Date, listed: readonly string[]): Promise<number> {
   if (listed.length === 0) return 0;

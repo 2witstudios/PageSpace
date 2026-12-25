@@ -1,0 +1,1 @@
+- **Moving a channel to another drive needs delete access to it,** also when it is below the page you move. Drive owners and admins have it.

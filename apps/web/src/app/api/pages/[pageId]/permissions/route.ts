@@ -14,7 +14,7 @@ import { permissionManagementService, rolePermissionService } from '@/services/a
 import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core';
-import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
+import { broadcastPageEvent, broadcastPageTreeChanged, createPageEventPayload } from '@/lib/websocket';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
@@ -150,6 +150,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       ).catch((err: Error) => {
         loggers.api.error('Failed to broadcast page permission event:', err);
       });
+      if (!canView) void broadcastPageTreeChanged(page.driveId, [targetUserId]);
     }
 
     return NextResponse.json({

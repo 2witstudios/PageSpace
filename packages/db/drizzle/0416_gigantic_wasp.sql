@@ -1,0 +1,1 @@
+ALTER TABLE "drive_backup_pages" ADD COLUMN "isPrivate" boolean;

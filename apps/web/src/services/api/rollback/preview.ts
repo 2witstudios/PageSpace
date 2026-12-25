@@ -16,6 +16,7 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import type { ActivityAction, ActivityActionPreview } from '@/types/activity-actions';
 import type { ActivityResourceType } from '@pagespace/lib/monitoring/activity-logger';
 import type { RollbackContext } from '@pagespace/lib/permissions/rollback-permissions';
+import { findBlockedWrite } from './direct-rules';
 import { getConflictFields, classifyUndoGroupConflict, isNoOpChange } from './conflict';
 import {
   buildActionTargetValues,
@@ -107,6 +108,7 @@ export async function previewFromActivity(
   action: ActivityAction,
   activity: ActivityLogForRollback,
   resolvedContentSnapshot: string | null,
+  actorId: string,
   options?: { force?: boolean; undoGroupActivityIds?: string[] }
 ): Promise<ActivityActionPreview> {
   const force = options?.force ?? false;
@@ -159,6 +161,9 @@ export async function previewFromActivity(
   if (eligibility.kind === 'reject') {
     return basePreview({ reason: eligibility.reason });
   }
+
+  const blocked = await findBlockedWrite(deps, actorId, activity, { beforeGroup: undoGroupActivityIds.length > 1 });
+  if (blocked) return basePreview({ reason: blocked });
 
   // Get current state and check for conflicts
   const warnings: string[] = [];
@@ -223,6 +228,7 @@ export async function previewFromActivity(
       parentId: currentPage[0].parentId,
       position: currentPage[0].position,
       isTrashed: currentPage[0].isTrashed,
+      isPrivate: currentPage[0].isPrivate,
     };
 
     // Check if create operation is a no-op (page already in desired state)
@@ -291,6 +297,7 @@ export async function previewFromActivity(
       isTrashed: currentDrive[0].isTrashed,
       drivePrompt: currentDrive[0].drivePrompt,
       ownerId: currentDrive[0].ownerId,
+      homePageId: currentDrive[0].homePageId,
     };
 
     if (effectiveOperation === 'create') {
@@ -833,5 +840,5 @@ export async function previewActivityAction(
   }
 
   const resolvedContentSnapshot = await resolveActivityContentSnapshot(deps, activity);
-  return previewFromActivity(deps, action, activity, resolvedContentSnapshot, options);
+  return previewFromActivity(deps, action, activity, resolvedContentSnapshot, userId, options);
 }
