@@ -46,7 +46,7 @@ vi.mock('../task-helpers', () => ({
 }));
 
 vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
-  logDriveActivity: vi.fn(),
+  logRoleActivity: vi.fn(),
 }));
 
 // Its behaviour is covered by app/api/drives/[driveId]/__tests__/role-change-live-access.integration.test.ts
@@ -70,7 +70,7 @@ import {
 } from '@pagespace/lib/services/drive-role-service';
 import { driveDeniedByAppToken } from '../actor-permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
-import { logDriveActivity } from '@pagespace/lib/monitoring/activity-logger';
+import { logRoleActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { broadcastDriveEvent } from '@/lib/websocket';
 import { db } from '@pagespace/db/db';
 import type { ToolExecutionContext } from '../../core/types';
@@ -301,7 +301,7 @@ describe('role-management-tools', () => {
       ) as { success: boolean };
 
       expect(result.success).toBe(true);
-      expect(vi.mocked(logDriveActivity)).toHaveBeenCalled();
+      expect(vi.mocked(logRoleActivity)).toHaveBeenCalled();
     });
 
     it('still succeeds when broadcastDriveEvent itself rejects', async () => {
@@ -315,7 +315,7 @@ describe('role-management-tools', () => {
       ) as { success: boolean };
 
       expect(result.success).toBe(true);
-      expect(vi.mocked(logDriveActivity)).toHaveBeenCalled();
+      expect(vi.mocked(logRoleActivity)).toHaveBeenCalled();
     });
 
     it('defaults driveWidePermissions to null when omitted', async () => {
@@ -392,7 +392,6 @@ describe('role-management-tools', () => {
 
     it('deletes a role for an admin', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
-      mockGetRole.mockResolvedValueOnce(makeRole());
       mockDeleteRole.mockResolvedValueOnce(makeRole());
 
       const result = await roleManagementTools.delete_drive_role.execute!(
@@ -405,7 +404,6 @@ describe('role-management-tools', () => {
 
     it('succeeds when the role has members assigned (service cascades)', async () => {
       mockCheckAccess.mockResolvedValueOnce(adminAccess);
-      mockGetRole.mockResolvedValueOnce(makeRole());
       mockDeleteRole.mockResolvedValueOnce(makeRole());
 
       const result = await roleManagementTools.delete_drive_role.execute!(

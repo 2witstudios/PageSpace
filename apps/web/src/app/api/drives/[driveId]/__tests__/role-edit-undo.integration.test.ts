@@ -21,6 +21,7 @@ import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
 import { ROLE_NAME_TAKEN_MESSAGE, ROLE_NOT_RECORDED_MESSAGE } from '@/services/api/rollback/direct-rules';
+import { DELETE as clearRoleOnPage, PUT as setRoleOnPage } from '@/app/api/pages/[pageId]/role-permissions/route';
 import { POST as createRole } from '../roles/route';
 import { DELETE as deleteRole, PATCH as changeRole } from '../roles/[roleId]/route';
 
@@ -99,6 +100,20 @@ describe('undoing a change that the role route logged', () => {
     expect((await roleNow(roleId)).permissions).toEqual({ [pageId]: VIEW });
     expect((await undo(await logged(roleId, 'rollback'))).status).toBe(200);
     expect((await roleNow(roleId)).permissions).toEqual({ [pageId]: EDIT });
+  });
+
+  it.each<[string, (roleId: string) => Promise<Response>]>([
+    ['sets', (roleId) => setRoleOnPage(request('PUT', { roleId, ...EDIT }), { params: Promise.resolve({ pageId }) })],
+    ['removes', (roleId) => clearRoleOnPage(request('DELETE', { roleId }), { params: Promise.resolve({ pageId }) })],
+  ])('should do the same for what the share dialog %s', async (_does, share) => {
+    const roleId = await role();
+    expect((await share(roleId)).status).toBe(200);
+    const changed = (await roleNow(roleId)).permissions;
+    expect(changed).not.toEqual({ [pageId]: VIEW });
+    expect((await undo(await logged(roleId, 'update'))).status).toBe(200);
+    expect((await roleNow(roleId)).permissions).toEqual({ [pageId]: VIEW });
+    expect((await undo(await logged(roleId, 'rollback'))).status).toBe(200);
+    expect((await roleNow(roleId)).permissions).toEqual(changed);
   });
 
   it('should restore the permissions for the whole drive, and leave the pages alone', async () => {
@@ -312,6 +327,26 @@ describe("the default role of an organization's open drive", () => {
     expect([status, body.code, body.error]).toEqual([402, ORG_LAPSED_CODE, ORG_LAPSED_MESSAGE]);
     expect(await roles()).toEqual(before);
     expect(await undos(entry)).toEqual([]);
+  });
+
+  const warnings = async (entry: string) => (await undo(entry, { dryRun: true })).body.preview.warnings;
+  const NO_DEFAULT = 'The drive will have no default role. Everyone in the organization without a role here can then view every page that is not private.';
+
+  it('should say before an undo that the drive will have none, when the former one is gone', async () => {
+    const former = await role({ isDefault: true, driveWidePermissions: VIEW });
+    const entry = await makeDefault(await role({ driveWidePermissions: VIEW }));
+    expect(await warnings(entry)).toEqual([]);
+    await db.delete(driveRoles).where(eq(driveRoles.id, former));
+    expect(await warnings(entry)).toEqual([NO_DEFAULT]);
+    await db.update(drives).set({ orgVisibility: 'RESTRICTED' }).where(eq(drives.id, driveId));
+    expect(await warnings(entry)).toEqual([]);
+  });
+
+  it('should say before an undo which one it takes the place of', async () => {
+    const entry = await remove(await role({ isDefault: true, driveWidePermissions: VIEW }));
+    expect(await warnings(entry)).toEqual([]);
+    await role({ name: 'Readers', isDefault: true, driveWidePermissions: VIEW });
+    expect(await warnings(entry)).toEqual(['The default role is now “Readers”. It will no longer be the default.']);
   });
 
   it('should be the former one again after an undo when the subscription has ended and that one gives less', async () => {

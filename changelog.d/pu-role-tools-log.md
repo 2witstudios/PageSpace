@@ -1,0 +1,2 @@
+- Role changes made by an AI or in the share dialog now appear in the drive's activity as role changes and can be undone.
+- Before you undo a role change, you are told when another role stops being the default, or when the drive is left without a default role.

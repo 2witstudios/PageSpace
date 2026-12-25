@@ -28,6 +28,10 @@ vi.mock('@/services/api/close-role-access', () => ({
   closingLostPages: (_driveId: string, write: () => Promise<unknown>) => write(),
 }));
 
+// What is logged is covered by app/api/drives/[driveId]/__tests__/role-edit-undo.integration.test.ts
+vi.mock('../log-role-change', () => ({ logRoleUpdated: vi.fn() }));
+vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({ getActorInfo: vi.fn(async () => ({})) }));
+
 vi.mock('@pagespace/lib/services/drive-role-service', () => ({
   listDriveRoles: vi.fn(),
   getRoleById: vi.fn(),

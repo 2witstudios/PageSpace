@@ -1031,6 +1031,11 @@ export function logRoleActivity(
   options?: {
     actorEmail?: string;
     actorDisplayName?: string;
+    isAiGenerated?: boolean;
+    aiProvider?: string;
+    aiModel?: string;
+    aiConversationId?: string;
+    metadata?: Record<string, unknown>;
   }
 ): void {
   // Build previousValues and newValues based on operation type
@@ -1052,6 +1057,12 @@ export function logRoleActivity(
     previousValues = Object.keys(prevValuesObj).length > 0 ? prevValuesObj : undefined;
   }
 
+  const metadata: Record<string, unknown> = {
+    ...options?.metadata,
+    ...(operation === 'role_reorder' && { driveName: data.driveName }),
+    ...(data.replacedDefaultRoleId && { replacedDefaultRoleId: data.replacedDefaultRoleId }),
+  };
+
   logActivity({
     userId,
     actorEmail: options?.actorEmail ?? 'unknown@system',
@@ -1063,9 +1074,11 @@ export function logRoleActivity(
     driveId: data.driveId,
     previousValues,
     newValues,
-    metadata: operation === 'role_reorder'
-      ? { driveName: data.driveName }
-      : data.replacedDefaultRoleId ? { replacedDefaultRoleId: data.replacedDefaultRoleId } : undefined,
+    isAiGenerated: options?.isAiGenerated,
+    aiProvider: options?.aiProvider,
+    aiModel: options?.aiModel,
+    aiConversationId: options?.aiConversationId,
+    metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
   }).catch(() => {
     // Silent fail - already logged in logActivity
   });
