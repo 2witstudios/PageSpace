@@ -8,7 +8,7 @@ import { db } from '@pagespace/db/db'
 import { eq, and, inArray, ne, sql } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core';
 // Aliased: `messages` is used as a local variable name inside the tools below.
-import { conversations as conversationsTable, messages as unifiedMessages } from '@pagespace/db/schema/conversations';
+import { MESSAGE_SOURCE_AGENT, conversations as conversationsTable, messages as unifiedMessages } from '@pagespace/db/schema/conversations';
 import { users } from '@pagespace/db/schema/auth';
 import { prepareHistoryForModel, finishModelRequest } from '@/lib/ai/core/context-assembly';
 import { PERSONAL_SPEND, spendDriveId, spendFallbackFromWalletId, type SpendTarget } from '@pagespace/lib/billing/spend-target';
@@ -17,7 +17,7 @@ import { runCompaction } from '@/lib/ai/core/compaction/compaction-service';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { closedImagoPagesAmong } from '@/lib/ai/core/imago-chat-access';
-import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope, isChatPageClosed, isMcpScoped, resolveActingAgentId, toolActor } from './actor-permissions';
+import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope, isChatPageClosed, isMcpScoped, isRunLimitedToDrives, resolveActingAgentId, toolActor } from './actor-permissions';
 import { listAgentDrives, getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { listAccessibleDrives } from '@pagespace/lib/services/drive-service';
 import { filterToolsForMcpScope, filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
@@ -214,7 +214,7 @@ async function viewableParent(context: ToolExecutionContext, parentId: string | 
 
 /** Set `hasConversationHistory` on the agents that have messages in a conversation the actor, and its credential, can open. */
 async function markConversationHistory(context: ToolExecutionContext, agents: { id: string; hasConversationHistory: boolean }[]) {
-  const closed = await closedImagoPagesAmong(isMcpScoped(context), agents.map((agent) => agent.id));
+  const closed = await closedImagoPagesAmong(isRunLimitedToDrives(context), agents.map((agent) => agent.id));
   const open = agents.filter((agent) => !closed.has(agent.id));
   if (open.length === 0) return;
   const rows = await db
@@ -499,6 +499,19 @@ export interface AskAgentInput {
    * only the channel-mention responder) enforces both by construction.
    */
   imageAttachments?: Array<{ url: string; mediaType: string; filename?: string }>;
+  /**
+   * The question is a person's own message (a channel mention). Set by the caller, never read off the page in view.
+   * Left out, the question is stored as written by an agent, so it never counts as the person's words.
+   */
+  askedByPerson?: boolean;
+}
+
+/** The agent a run belongs to: the one that is consulting, or the page whose chat this is. Null when that is no agent. */
+async function callingAgentId(context: ToolExecutionContext): Promise<string | null> {
+  const pageId = (context as ToolExecutionContext & { currentAgentId?: string }).currentAgentId ?? context.chatSource?.agentPageId;
+  if (!pageId) return null;
+  const [agent] = await db.select({ id: pages.id }).from(pages).where(and(eq(pages.id, pageId), eq(pages.type, 'AI_CHAT')));
+  return agent?.id ?? null;
 }
 
 /**
@@ -512,7 +525,7 @@ export interface AskAgentInput {
  * generate — a mention reply is not a worker session.
  */
 export async function executeAskAgent(
-  { agentPath, agentId, question, context, conversationId, imageAttachments }: AskAgentInput,
+  { agentPath, agentId, question, context, conversationId, imageAttachments, askedByPerson = false }: AskAgentInput,
   // Callers historically passed the AI-SDK tool-options shape; only the
   // execution context matters here, the rest is tolerated for compatibility.
   { experimental_context }: { experimental_context?: unknown; toolCallId?: string; messages?: unknown[] },
@@ -680,9 +693,7 @@ export async function executeAskAgent(
         };
         const modelUserMessage: UIMessage = { ...userMessage, parts: [...userMessage.parts, ...imageFileParts] };
 
-        // Determine sourceAgentId - only set if the calling context is an AI_CHAT page
-        const callingPage = executionContext?.locationContext?.currentPage;
-        const sourceAgentId = callingPage?.type === 'AI_CHAT' ? callingPage.id : null;
+        const sourceAgentId = askedByPerson ? null : await callingAgentId(executionContext);
 
         // Add user message to conversation
         messages.push(modelUserMessage);
@@ -768,6 +779,7 @@ export async function executeAskAgent(
           role: 'user',
           content: userMessageContent,
           sourceAgentId, // Track which AI agent sent this message (for agent-to-agent communication)
+          ...(askedByPerson ? {} : { source: MESSAGE_SOURCE_AGENT }),
           uiMessage: userMessage, // Durable parts only — transient presigned image parts are deliberately excluded
         });
         // BYOK: the factory's decision drives the gate and billing below — no hold, no charge on the person's key.

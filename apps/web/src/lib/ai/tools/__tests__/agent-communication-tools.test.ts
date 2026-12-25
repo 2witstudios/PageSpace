@@ -41,6 +41,7 @@ vi.mock('../actor-permissions', () => ({
   getActorAccessiblePagesInDrive: vi.fn(),
   resolveActingAgentId: vi.fn().mockResolvedValue(undefined),
   isMcpScoped: vi.fn(() => false),
+  isRunLimitedToDrives: vi.fn(() => false),
   filterDriveIdsByAppTokenScope: vi.fn(async (_ctx: unknown, ids: string[]) => ids),
   filterDriveIdsByMcpScope: vi.fn((_ctx, ids) => ids),
 }));
@@ -921,15 +922,17 @@ describe('agent-communication-tools', () => {
         mockDb.query.pages.findFirst = vi.fn().mockResolvedValue(mockAgent);
       });
 
-      it('should pass sourceAgentId when called from an AI_CHAT page', async () => {
-        const sourceAgentPageId = 'global-assistant-page-id';
+      it('should name the calling agent, not the page in view, and mark the question as an agent\'s', async () => {
+        const sourceAgentPageId = 'calling-agent';
+        vi.mocked(mockDb.select).mockReturnValue({ from: () => ({ where: async () => [{ id: sourceAgentPageId }] }) } as never);
         const context = {
           toolCallId: '1',
           messages: [],
           experimental_context: {
             userId: 'user-123', accessActor: credentialActor('user-123', null),
+            chatSource: { type: 'page', agentPageId: sourceAgentPageId },
             locationContext: {
-              currentPage: { id: sourceAgentPageId, title: 'Global Assistant', type: 'AI_CHAT' },
+              currentPage: { id: 'page-in-view', title: 'Another agent', type: 'AI_CHAT' },
               currentDrive: { id: 'drive-1', name: 'Test Drive', slug: 'test' },
             },
           } as ToolExecutionContext,
@@ -951,6 +954,7 @@ describe('agent-communication-tools', () => {
         expect(userMessageCall).toBeDefined();
         expect(userMessageCall![0]).toMatchObject({
           sourceAgentId: sourceAgentPageId,
+          source: 'agent',
           role: 'user',
         });
       });
@@ -987,14 +991,14 @@ describe('agent-communication-tools', () => {
         expect(assistantCall?.[0].toolResults?.map((r) => [r.state, r.errorText])).toEqual([['output-error', 'driveId is required']]);
       });
 
-      it('should pass null sourceAgentId when called from non-AI_CHAT context', async () => {
+      it('should name no agent for a person\'s own question, and leave it unmarked', async () => {
         const context = {
           toolCallId: '1',
           messages: [],
           experimental_context: {
             userId: 'user-123', accessActor: credentialActor('user-123', null),
             locationContext: {
-              currentPage: { id: 'doc-page-id', title: 'Some Document', type: 'DOCUMENT' },
+              currentPage: { id: 'page-in-view', title: 'Another agent', type: 'AI_CHAT' },
               currentDrive: { id: 'drive-1', name: 'Test Drive', slug: 'test' },
             },
           } as ToolExecutionContext,
@@ -1005,6 +1009,7 @@ describe('agent-communication-tools', () => {
             agentPath: '/test/agent',
             agentId: 'target-agent-1',
             question: 'Test question',
+            askedByPerson: true,
           },
           context
         );
@@ -1018,9 +1023,10 @@ describe('agent-communication-tools', () => {
           sourceAgentId: null,
           role: 'user',
         });
+        expect(userMessageCall![0]).not.toHaveProperty('source');
       });
 
-      it('should pass null sourceAgentId when no location context', async () => {
+      it('should pass null sourceAgentId when no agent is calling', async () => {
         const context = {
           toolCallId: '1',
           messages: [],

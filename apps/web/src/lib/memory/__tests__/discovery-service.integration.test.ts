@@ -13,6 +13,7 @@ import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives } from '@pagespace/db/schema/core';
+import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
@@ -26,9 +27,20 @@ vi.mock('ai', async (original) => ({ ...(await original<typeof import('ai')>()),
 vi.mock('@/lib/ai/core/provider-factory', () => ({ createAIProvider: stand.createAIProvider, isProviderError: () => false }));
 vi.mock('../memory-credit', () => ({ reserveMemoryCall: async () => ({ allowed: true, holdId: 'h', walletId: 'w', release: () => {} }) }));
 
+vi.mock('@/lib/channels/mention-credit-gate', () => ({
+  acquireMentionCreditHold: vi.fn(async () => ({ allowed: true, creditSpend: { spend: { kind: 'personal' } }, release: () => {} })),
+}));
+
+// The tool registry and the workflow executor import each other; load the registry first, as the app's agent routes do.
+import '@/lib/ai/core/ai-tools';
+import { executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
+import type { ToolExecutionContext } from '@/lib/ai/core/types';
+import { triggerMentionedAgentResponses } from '@/lib/channels/agent-mention-responder';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { runDiscoveryPasses } from '../discovery-service';
 
 let userId: string;
+let homeId: string;
 let orgId: string;
 let imagoPageId: string;
 let plainPageId: string;
@@ -59,8 +71,10 @@ const allowOnly = (models: string[] | null) =>
 
 beforeAll(async () => {
   await ensureTestDb();
-  userId = (await factories.createUser()).id;
+  // On a paid plan, so the agents asked below may run whatever model the stand-in names.
+  userId = (await factories.createUser({ subscriptionTier: 'pro' })).id;
   const home = await factories.createDrive(userId, { kind: 'HOME', name: 'Home', slug: 'home' });
+  homeId = home.id;
   imagoPageId = (await provisionImagoAgents(userId)).agents.imago;
   plainPageId = (await factories.createPage(home.id, { title: 'Plain', type: 'AI_CHAT' })).id;
   const [org] = await db.insert(organizations).values({ name: 'Org', slug: `org-${createId()}`, ownerId: userId, policies: {} }).returning();
@@ -112,6 +126,50 @@ describe('runDiscoveryPasses (integration)', () => {
 
     for (const own of ['typed-words', 'spoken-words', 'more-typed-words']) expect(read.split(own).length - 1).toBeGreaterThanOrEqual(2);
     expect(read).not.toContain('other-');
+  });
+
+  it('should not count a question an agent asks another one, whatever page is in view', async () => {
+    await allowOnly(null);
+    await chat(plainPageId, 'plain');
+    const asking = (await factories.createPage(homeId, { title: 'Asking', type: 'AI_CHAT' })).id;
+    // A member of the drive, so it may consult the other agent there.
+    await db.insert(driveAgentMembers).values({ driveId: homeId, agentPageId: asking, role: 'MEMBER', addedBy: userId });
+    const inView = (id: string, type: string) => ({ currentPage: { id, title: 'x', type, path: '/x' } });
+    const context = (over: Partial<ToolExecutionContext>) =>
+      ({ userId, accessActor: credentialActor(userId, null), conversationId: createId(), ...over }) as ToolExecutionContext;
+    const from = [
+      context({ chatSource: { type: 'page', agentPageId: asking }, locationContext: inView(homeId, 'FOLDER') }),
+      context({ locationContext: inView(plainPageId, 'AI_CHAT') }),
+      context({}),
+    ];
+    // The model is a stand-in, so there is no answer; the question is stored before it is asked.
+    for (const experimental_context of from) await executeAskAgent({ agentId: plainPageId, agentPath: '/Plain', question: 'other-question' }, { experimental_context });
+
+    const stored = await db.select({ source: messages.source, sourceAgentId: messages.sourceAgentId, content: messages.content })
+      .from(messages).innerJoin(conversations, eq(conversations.id, messages.conversationId)).where(eq(conversations.userId, userId));
+    const questions = stored.filter((row) => row.content.includes('other-question'));
+    expect(questions.map((row) => row.source)).toEqual(['agent', 'agent', 'agent']);
+    expect(questions.map((row) => row.sourceAgentId).filter(Boolean)).toEqual([asking]);
+
+    const { read } = await discover();
+    expect(read).toContain('asked-plain');
+    expect(read).not.toContain('other-question');
+  });
+
+  it('should count what the person writes to an agent they mention in a channel', async () => {
+    await allowOnly(null);
+    const channel = await factories.createPage(homeId, { title: 'General', type: 'CHANNEL', content: '' });
+    const agent = await factories.createPage(homeId, { title: 'Helper', type: 'AI_CHAT', content: '', enabledTools: ['send_channel_message'] });
+    await db.insert(driveAgentMembers).values({ driveId: homeId, agentPageId: agent.id, role: 'MEMBER', addedBy: userId });
+    for (let i = 0; i < 3; i++) {
+      await triggerMentionedAgentResponses({
+        sender: credentialActor(userId, null), channelId: channel.id, channelTitle: 'General', channelType: 'CHANNEL', sourceMessageId: createId(),
+        content: `@[Helper](${agent.id}:page) mentioned-words`, driveId: homeId, driveName: 'Home', driveSlug: 'home',
+      });
+    }
+
+    const { read } = await discover();
+    expect(read).toContain('mentioned-words');
   });
 
   it('should leave Imago chats out, like global ones, when one of the person\'s orgs does not allow the model', async () => {

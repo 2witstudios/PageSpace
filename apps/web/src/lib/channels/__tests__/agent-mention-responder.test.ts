@@ -491,6 +491,8 @@ describe('agent-mention-responder', () => {
     // own canActorConsultAgent check reaches the same answer.
     const askContext = mockAskAgentExecute.mock.calls[0][1].experimental_context;
     expect(askContext.locationContext?.currentDrive?.id).toBe('drive-1');
+    // It is the person's own message, so it is not stored as an agent's.
+    expect(mockAskAgentExecute.mock.calls[0][0].askedByPerson).toBe(true);
     expect(mockSendChannelExecute).toHaveBeenCalledTimes(1);
   });
 
