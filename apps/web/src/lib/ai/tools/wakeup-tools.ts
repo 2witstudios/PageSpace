@@ -41,9 +41,18 @@ function agentOf(ctx: ToolExecutionContext): string | null {
 const SCOPED_REFUSAL =
   'Wakeups and watches cannot be scheduled from a drive-scoped token: they run later with your full account, beyond this token\'s drives. Schedule them from the app or an unscoped token.';
 
+/**
+ * The same for an unattended run confined to some drives (a workflow's or a trigger's): what it schedules is delivered
+ * without that confinement, so it may not schedule at all.
+ */
+const CONFINED_RUN_REFUSAL =
+  'Wakeups and watches cannot be scheduled from a scheduled or triggered run: they run later with the person\'s full account, beyond this run\'s drives. Schedule them from a chat, or give this agent its own workflow or trigger.';
+
 /** Bind to the turn's own conversation, as its owner (see `decideBinding`). */
 async function bindToTurn(ctx: ToolExecutionContext): Promise<Decision<Binding>> {
   if (ctx.mcpAllowedDriveIds && ctx.mcpAllowedDriveIds.length > 0) return { ok: false, refusal: SCOPED_REFUSAL };
+  const actor = toolActor(ctx);
+  if (actor.via === 'automation' && actor.scope.kind === 'drives') return { ok: false, refusal: CONFINED_RUN_REFUSAL };
   const conversation = ctx.conversationId ? await loadBoundConversation(ctx.conversationId) : null;
   return decideBinding({
     userId: ctx.userId,
