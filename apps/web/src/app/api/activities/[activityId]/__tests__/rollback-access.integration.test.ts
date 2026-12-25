@@ -765,4 +765,28 @@ describe('undo and redo keep the rules of the direct routes', () => {
     await expectApplied(admin, id, 'drive');
     expect((await driveNow()).homePageId).toBe(home.id);
   });
+
+  it('given a move to another drive among several changes, should stop with the reason and keep every change', async () => {
+    const before = await factories.createDrive(owner.id);
+    const conversationId = createId();
+    const messageId = createId();
+    await db.insert(conversations).values({ id: conversationId, userId: owner.id, type: 'global' });
+    await db.insert(messages).values({ id: messageId, conversationId, userId: owner.id, role: 'user', content: 'Move it', createdAt: new Date(Date.now() - 9000) });
+    const ai: Row = { isAiGenerated: true, aiConversationId: conversationId };
+    const move = await change({ ...ai, operation: 'move', updatedFields: ['driveId'], previousValues: { driveId: before.id }, newValues: { driveId }, timestamp: new Date(Date.now() - 5000) });
+    // Newer than the move, so its turn comes first
+    await change({ ...ai, timestamp: new Date(Date.now() - 2000) });
+    const reason = 'A move to another drive cannot be undone. Move the page back instead.';
+
+    for (const force of [false, true]) {
+      const point = await runToPoint(owner, move, 'page', force);
+      expect(point.status).toBe(400);
+      expect(point.body.error).toContain(reason);
+      const undo = await executeAiUndo(messageId, credentialActor(owner.id, null), 'messages_and_changes', undefined, { force });
+      expect(undo).toMatchObject({ success: false, errors: [expect.stringContaining(reason)] });
+    }
+    expect(await pageNow(pageId)).toMatchObject({ title: 'marker-title', driveId });
+    expect((await db.select({ isActive: messages.isActive }).from(messages).where(eq(messages.id, messageId)))[0].isActive).toBe(true);
+    expect(await db.select({ id: activityLogs.id }).from(activityLogs).where(and(eq(activityLogs.pageId, pageId), eq(activityLogs.operation, 'rollback')))).toEqual([]);
+  });
 });
