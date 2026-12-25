@@ -2,7 +2,7 @@
  * Undoing what the role routes did, through the log entries they write. Real Postgres, sessions, routes and permission
  * checks.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { and, desc, eq, inArray, sql } from '@pagespace/db/operators';
@@ -10,9 +10,11 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveRoles } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { organizations, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
+import { ORG_LAPSED_CODE, ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { getUserAccessLevel, getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
@@ -47,6 +49,9 @@ beforeEach(async () => {
 afterAll(async () => {
   await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
   await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  const orgs = db.select({ id: organizations.id }).from(organizations).where(inArray(organizations.ownerId, seeded));
+  await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, orgs));
+  await db.delete(organizations).where(inArray(organizations.ownerId, seeded));
   await db.delete(users).where(inArray(users.id, seeded));
 });
 
@@ -247,6 +252,58 @@ describe('undoing that a role became the default', () => {
     await db.delete(driveRoles).where(eq(driveRoles.id, former));
     expect((await undo(await logged(roleId, 'update'))).status).toBe(200);
     expect(await defaults()).toEqual([]);
+  });
+});
+
+describe("the default role of an open drive whose organization's subscription has ended", () => {
+  /** The drive's roles by id, and whether each is the default. */
+  const roles = async () => Object.fromEntries((await db.select({ id: driveRoles.id, isDefault: driveRoles.isDefault }).from(driveRoles)
+    .where(eq(driveRoles.driveId, driveId))).map(({ id, isDefault }) => [id, isDefault]));
+  const undos = (entry: string) => db.select({ id: activityLogs.id }).from(activityLogs).where(eq(activityLogs.rollbackFromActivityId, entry));
+  let orgId: string;
+
+  beforeEach(async () => {
+    vi.stubEnv('DEPLOYMENT_MODE', 'cloud');
+    orgId = createId();
+    await db.insert(organizations).values({ id: orgId, name: 'Northwind', slug: `nw-${orgId}`, ownerId });
+    await factories.createOrgSubscription(orgId, { status: 'active' });
+    await db.update(drives).set({ orgId, orgVisibility: 'OPEN' }).where(eq(drives.id, driveId));
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  const makeDefault = async (roleId: string) => {
+    expect((await changeRole(request('PATCH', { isDefault: true }), onRole(roleId))).status).toBe(200);
+    return logged(roleId, 'update');
+  };
+  const remove = async (roleId: string) => {
+    expect((await deleteRole(request('DELETE'), onRole(roleId))).status).toBe(200);
+    return logged(roleId, 'delete');
+  };
+  const endSubscription = () => db.update(orgSubscriptions).set({ status: 'canceled' }).where(eq(orgSubscriptions.orgId, orgId));
+
+  it.each<[string, () => Promise<string>]>([
+    ['the former default', async () => {
+      await role({ isDefault: true, driveWidePermissions: EDIT });
+      return makeDefault(await role({ driveWidePermissions: VIEW }));
+    }],
+    ['a deleted default', async () => remove(await role({ isDefault: true, driveWidePermissions: EDIT }))],
+  ])('should not change when an undo would bring back %s and that one gives more', async (_which, change) => {
+    const entry = await change();
+    await endSubscription();
+    const before = await roles();
+    const { status, body } = await undo(entry);
+    expect([status, body.code, body.error]).toEqual([402, ORG_LAPSED_CODE, ORG_LAPSED_MESSAGE]);
+    expect(await roles()).toEqual(before);
+    expect(await undos(entry)).toEqual([]);
+  });
+
+  it('should be the former one again after an undo when that one gives less', async () => {
+    const narrow = await role({ isDefault: true, driveWidePermissions: VIEW });
+    const wide = await role({ driveWidePermissions: EDIT });
+    const entry = await makeDefault(wide);
+    await endSubscription();
+    expect((await undo(entry)).status).toBe(200);
+    expect(await roles()).toEqual({ [narrow]: true, [wide]: false });
   });
 });
 
