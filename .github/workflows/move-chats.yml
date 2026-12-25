@@ -1,6 +1,6 @@
 name: Move chats
 
-# Started by a person, never by a push or a schedule, and approved in the environment of its target.
+# Started by a person, never by a push or a schedule, and approved in the fly-production environment.
 # Runs scripts/move-global-conversations.ts of the release web runs now. The log is public:
 # it shows the id of the run and how it ended. Counts, and the ids of what failed, are in Fly's log of
 # the machine this run names.
@@ -12,11 +12,6 @@ on:
         type: choice
         options: [dry-run, move, verify, revert]
         default: dry-run
-      target:
-        description: 'Which database. Staging has to be set up first'
-        type: choice
-        options: [production, staging]
-        default: production
       confirm:
         description: 'For move and revert: type that word again'
         type: string
@@ -44,10 +39,8 @@ jobs:
     name: ${{ inputs.action }}
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'staging' && 'fly-staging' || 'fly-production' }}
+    environment: fly-production
     timeout-minutes: 150
-    env:
-      MOVE_APP: ${{ inputs.target == 'staging' && 'pagespace-web-staging' || 'pagespace-web' }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:

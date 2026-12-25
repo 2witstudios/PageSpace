@@ -97,15 +97,21 @@ docker compose run --rm migrate          # tenant: with its usual -p, -f and --e
 - `ENCRYPTION_KEY`: it does not reach the `migrate` service, or is too short.
 - `would have changed`, or `fewer chats or messages than before`: don't run it again yet. Report it, and compare with your backup.
 
-**To go back to the version from before** while it is stopped, start its containers, which are still there:
+**To go back to the version from before** while it is stopped, start its containers, which are still there. First check both:
+
+- If an earlier run already recreated a service, don't go back this way: run the upgrade again.
+- **Once chats were moved, never start a version from before "Deleted chats stay out of lists":** it would show deleted chats
+  again, and going back to it needs the backup. The version is new enough if its image tag `sha-<commit>` is commit
+  `60e69b501` or a later one. Without such a tag, go by the day it was built: 26 December 2026 or later. Both are in
+
+  ```bash
+  docker inspect -f '{{.Config.Image}}' <web container>
+  docker image inspect -f '{{.Created}}' $(docker inspect -f '{{.Image}}' <web container>)
+  ```
 
 ```bash
 docker start $(docker compose ps -aq cron web realtime processor admin)   # tenant: without admin, with its usual -p, -f and --env-file
 ```
-
-Only if that version already has "Deleted chats stay out of lists" (December 2026) in its `CHANGELOG.md` or `changelog.d/`.
-**Once chats were moved, never start an older one:** it would show deleted chats again. Going back to such a version needs
-the backup.
 
 Chats that were moved already open there on the Imago page. Once the new version runs, going back needs the backup.
 

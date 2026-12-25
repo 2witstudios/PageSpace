@@ -189,6 +189,13 @@ exit 0
         expect(stderr).toContain('what was running still is');
       });
 
+      it('and a Compose file that cannot be read, should say that and leave the app running', () => {
+        const { code, actions, stderr } = upgrade(`${YES}; [[ "$action" == 'config migrate' ]] && exit 15`);
+        expect({ code, actions }).toEqual({ code: 1, actions: [...READY, COMPOSE_FILE_MOVES] });
+        expect(stderr).toContain('Compose could not read');
+        expect(stderr).not.toContain('from before it');
+      });
+
       it('and a second run with no chat left and the app still stopped, should not say that it runs', () => {
         const { code, actions, stderr } = upgrade(`[[ "$action" == *chats-to-move.ts* ]] && { echo CHATS_TO_MOVE=no; exit 0; }; [[ "$action" == '${MIGRATE}' ]] && exit 1`, '');
         expect({ code, actions }).toEqual({ code: 1, actions: [...READY, MIGRATE] });
@@ -200,9 +207,12 @@ exit 0
         const { code, actions, stderr } = upgrade(`${YES}; [[ "$action" == '${MIGRATE}' ]] && exit 1`, '');
         expect({ code, actions }).toEqual({ code: 1, actions: [...READY, COMPOSE_FILE_MOVES, STOP, MIGRATE] });
         expect(stderr).toContain('NOT RUNNING now: cron web realtime processor.');
-        expect(stderr).toContain('run the same command again');
+        expect(stderr).toContain('run the same command again.');
         expect(stderr).toContain('--env-file /x/.env ps -aq cron web realtime processor)');
-        expect(stderr).toContain('do NOT start a version from before the release "Deleted chats stay out of lists"');
+        const [warnings, command] = stderr.split('To go back:');
+        expect(warnings).toContain('from before the release "Deleted chats stay out of lists"');
+        expect(warnings).toContain('an earlier run already recreated a service: run the upgrade again');
+        expect(command).toContain('docker start');
         expect(stderr).not.toContain('what was running still is');
       });
 

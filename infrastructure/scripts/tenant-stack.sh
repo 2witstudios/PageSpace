@@ -140,12 +140,15 @@ APP_SERVICES=(cron web realtime processor)
 
 # Nobody may write in a chat while it is moved, so the app is stopped first, and only for that.
 stop_app_to_move_chats() {
-  local answer
+  local answer migrate_config
   answer="$(chats_to_move)" || return 1
   grep -q '^CHATS_TO_MOVE=yes' <<<"$answer" || return 0
-  # An older Compose file does not let migrate move them, so it would only stop the app. Not `grep -q`: that ends
-  # before Compose has written everything, which pipefail counts as a failure.
-  if ! compose config migrate | grep MOVE_CHATS_DURING_MIGRATE > /dev/null; then
+  # An older Compose file does not let migrate move them, so it would only stop the app.
+  if ! migrate_config="$(compose config migrate)"; then
+    echo "Compose could not read ${COMPOSE_FILE} with ${ENV_FILE}, see above." >&2
+    return 1
+  fi
+  if [[ "$migrate_config" != *MOVE_CHATS_DURING_MIGRATE* ]]; then
     echo "This release moves chats, and ${COMPOSE_FILE} is from before it. Update that file first." >&2
     return 1
   fi
@@ -172,10 +175,12 @@ explain_failure() {
   else
     cat >&2 <<EOF
 No service was recreated. NOT RUNNING now:${down}.
-Either remove the cause named above and run the same command again, or start the version from before:
+Remove the cause named above and run the same command again. Or go back to the version from before, but NOT if
+- an earlier run already recreated a service: run the upgrade again instead, or
+- chats were moved and that version is from before the release "Deleted chats stay out of lists" (25 December 2026): it
+  would show deleted chats again. Going back to one of those needs the backup.
+To go back:
   docker start \$(docker compose -p ${PROJECT} -f ${COMPOSE_FILE} --env-file ${ENV_FILE} ps -aq${down})
-Once chats were moved, do NOT start a version from before the release "Deleted chats stay out of lists": it would show
-deleted chats again. Going back to one of those needs the backup.
 See infrastructure/UPGRADE.md, "Chats move onto the Imago page".
 EOF
   fi

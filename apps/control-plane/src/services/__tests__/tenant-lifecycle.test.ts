@@ -288,6 +288,7 @@ describe('TenantLifecycle', () => {
         const action = cmd.split('--env-file /data/tenants/acme/.env ')[1]
         if (action.startsWith('ps --services')) return running
         let result = answer(action, seen)
+        if (result === OK && action === 'config migrate') result = { ...OK, stdout: 'command: MOVE_CHATS_DURING_MIGRATE=1 bun run db:migrate\n' }
         if (result === OK && action.startsWith('exec -T postgres')) result = { ...OK, stdout: 'f\n' }
         seen.push(action)
         return result
@@ -426,7 +427,7 @@ describe('TenantLifecycle', () => {
     describe('given a release that moves chats', () => {
       const YES = { ...OK, stdout: 'CHATS_TO_MOVE=yes\n' }
       const STOP = 'stop cron web realtime processor'
-      const COMPOSE_FILE = 'config migrate | grep -c MOVE_CHATS_DURING_MIGRATE'
+      const COMPOSE_FILE = 'config migrate'
 
       test('should stop the app before migrating, and start the new one after', async () => {
         const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : OK))
@@ -435,10 +436,19 @@ describe('TenantLifecycle', () => {
       })
 
       test('and a Compose file from before it, should leave the app running', async () => {
-        const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : action === COMPOSE_FILE ? { ...OK, stdout: '0\n', exitCode: 1 } : OK))
+        const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : action === COMPOSE_FILE ? { ...OK, stdout: 'POSTGRES_PASSWORD: hidden\n' } : OK))
         const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
         expect(error.message).toContain('Update that file first')
+        expect(error.message).not.toContain('hidden')
         expect(error.publicMessage).toContain('what was running still is')
+        expect(seen).toEqual([...READY, COMPOSE_FILE])
+      })
+
+      test('and a Compose file that cannot be read, should say that without its output', async () => {
+        const { deps, seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : action === COMPOSE_FILE ? { stdout: 'PASSWORD: hidden', stderr: 'invalid value hidden', exitCode: 15 } : OK))
+        const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
+        expect(error.message).toBe('docker compose config failed (exit 15): run it by hand to see why')
+        expect(JSON.stringify((deps.repo.recordEvent as ReturnType<typeof vi.fn>).mock.calls)).not.toContain('hidden')
         expect(seen).toEqual([...READY, COMPOSE_FILE])
       })
 
@@ -460,7 +470,7 @@ describe('TenantLifecycle', () => {
       test('and a move that fails, should say that the app is stopped and how to go on', async () => {
         const { seen, upgrade } = runUpgrade((action) => (action === ASK ? YES : action === MIGRATE ? { stdout: 'Moving chats stopped: 1 chat(s) are left', stderr: '', exitCode: 1 } : OK), OK)
         const error = (await upgrade.catch((e: unknown) => e)) as UpgradeError
-        expect(error.publicMessage).toMatch(/Not running now: web.*Run the upgrade again, or start the version from before.*"Deleted chats stay out of lists" must not be started/)
+        expect(error.publicMessage).toMatch(/Not running now: web.*Run the upgrade again\. Or go back.*already recreated a service.*"Deleted chats stay out of lists" \(25 December 2026\) must not be started/)
         expect(error.message).toContain('1 chat(s) are left')
         expect(seen).toEqual([...READY, COMPOSE_FILE, STOP, MIGRATE])
       })

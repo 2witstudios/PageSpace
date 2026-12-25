@@ -45,7 +45,8 @@ const ASK_CHATS_TO_MOVE = `${RUN_MIGRATE} sh -c '[ ! -f scripts/chats-to-move.ts
 // Nobody may write in a chat while it is moved, so the app is stopped first, and only for that.
 const STOP_APP = 'stop cron web realtime processor'
 // An older Compose file does not let migrate move them, so stopping the app would be for nothing.
-const COMPOSE_FILE_MOVES_CHATS = 'config migrate | grep -c MOVE_CHATS_DURING_MIGRATE'
+// Its output holds the tenant's secrets: it is looked at here and never reported.
+const SHOW_MIGRATE_CONFIG = 'config migrate'
 const LIST_RUNNING = 'ps --services --status running --status restarting'
 
 // The only parts of a migrate container's output that are kept. A Postgres error's detail can hold a
@@ -90,7 +91,7 @@ export class UpgradeError extends Error {
       : recreating
       ? 'The tenant may be running a mix of old and new services.'
       : down.length > 0
-      ? `No service was recreated. Not running now: ${down.join(', ')}. Run the upgrade again, or start the version from before: infrastructure/UPGRADE.md, "Chats move onto the Imago page". Once chats were moved, one from before the release "Deleted chats stay out of lists" must not be started: that needs the backup.`
+      ? `No service was recreated. Not running now: ${down.join(', ')}. Run the upgrade again. Or go back to the version from before (infrastructure/UPGRADE.md, "Chats move onto the Imago page"), but not if an earlier run already recreated a service: run the upgrade again. And once chats were moved, a version from before the release "Deleted chats stay out of lists" (25 December 2026) must not be started: that needs the backup.`
       : 'No service was recreated, so what was running still is.'
     )
   }
@@ -242,8 +243,9 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
         if (chats.exitCode !== 0) throw new Error(`upgrade-check-chats failed (exit ${chats.exitCode}): ${describeMigrateOutput(chats.output)}`)
         if (/^CHATS_TO_MOVE=yes/m.test(chats.output)) {
           step = 'check-compose-file'
-          const file = await executor.exec(composeCmd(slug, COMPOSE_FILE_MOVES_CHATS), options)
-          if (file.exitCode !== 0) throw new Error(`This release moves chats, and ${composePath} is from before it. Update that file first`)
+          const file = await executor.exec(composeCmd(slug, SHOW_MIGRATE_CONFIG), options)
+          if (file.exitCode !== 0) throw new Error(`docker compose config failed (exit ${file.exitCode}): run it by hand to see why`)
+          if (!file.stdout.includes('MOVE_CHATS_DURING_MIGRATE')) throw new Error(`This release moves chats, and ${composePath} is from before it. Update that file first`)
           step = 'stop-app'
           await execOrFail(composeCmd(slug, STOP_APP), 'upgrade-stop-app', options)
         }
