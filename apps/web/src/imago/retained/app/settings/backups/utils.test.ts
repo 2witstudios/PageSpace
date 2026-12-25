@@ -1,20 +1,18 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { closedByRestore, sourceLabel, statusVariant } from './utils';
+import { removedByRestore, sourceLabel, statusVariant } from './utils';
 
 describe('what a restore took out of the drive', () => {
-  test('closedByRestore names each kind with its count', () => {
-    const answer = (closedWithRemovedRoles: object) => ({ counts: { closedWithRemovedRoles } });
+  test('removedByRestore names each role with who held it', () => {
     assert({
-      given: 'a restore that closed several things, one thing, nothing, and an answer without counts',
-      should: 'list only what was closed, or answer null',
+      given: 'a restore that removed two roles in use, one that removed none, and an answer without counts',
+      should: 'list the roles with their holders, or answer null',
       actual: [
-        answer({ agents: 2, apiKeys: 1, invites: 0, shareLinks: 1 }),
-        answer({ agents: 0, apiKeys: 0, invites: 3, shareLinks: 0 }),
-        answer({ agents: 0, apiKeys: 0, invites: 0, shareLinks: 0 }),
+        { counts: { removedRoles: [{ name: 'Readers', holders: { people: 2, agents: 1 } }, { name: 'Guests', holders: { shareLinks: 1 } }] } },
+        { counts: { removedRoles: [] } },
         {},
-      ].map(closedByRestore),
-      expected: ['2 agents, 1 API key, and 1 share link', '3 invites', null, null],
+      ].map(removedByRestore),
+      expected: ['Readers (2 people and 1 agent); Guests (1 share link)', null, null],
     });
   });
 });

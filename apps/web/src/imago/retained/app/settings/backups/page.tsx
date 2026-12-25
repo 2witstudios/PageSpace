@@ -18,12 +18,13 @@ import {
 import { toast } from 'sonner';
 import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { Loader2, Plus } from 'lucide-react';
-import useSWR from 'swr';
-import { fetchWithAuth, post } from '@/lib/auth/auth-fetch';
+import useSWR, { useSWRConfig } from 'swr';
+import { ROLE_IN_USE_CODE } from '@pagespace/lib/permissions/role-holders-core';
+import { ApiRequestError, fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 import { SettingsGroup, SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { BackupRow } from './BackupRow';
-import { BackupRestorePreview } from './BackupRestorePreview';
-import { closedByRestore, getExportFilename, type SerializedBackup } from './utils';
+import { BackupRestorePreview, restorePreviewUrl } from './BackupRestorePreview';
+import { removedByRestore, getExportFilename, type SerializedBackup } from './utils';
 
 const PAGE_SIZE = 50;
 
@@ -70,6 +71,7 @@ export default function BackupsPage() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
+  const { mutate: refresh } = useSWRConfig();
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -147,17 +149,17 @@ export default function BackupsPage() {
     ? accumulatedBackups.find((b) => b.id === restoreTargetId) ?? null
     : null;
 
-  const handleRestore = useCallback(async (backupId: string) => {
+  const handleRestore = useCallback(async (backupId: string, rolesConfirmed: boolean) => {
     if (!restoreBackup || isRestoring) return;
     setIsRestoring(true);
     try {
-      const answer = await post(`/api/drives/${restoreBackup.driveId}/backups/${backupId}/restore`, {});
+      const answer = await post(`/api/drives/${restoreBackup.driveId}/backups/${backupId}/restore${rolesConfirmed ? '?confirmed=true' : ''}`, {});
       toast.success('Drive restored successfully');
       noticeStillPublished(answer, 'trash');
-      const closed = closedByRestore(answer);
-      if (closed) {
-        toast.warning(`No longer in this drive: ${closed}.`, {
-          description: 'Their role is not in this backup. Add them again if they still need access.',
+      const removed = removedByRestore(answer);
+      if (removed) {
+        toast.warning(`Roles removed: ${removed}.`, {
+          description: 'Give whoever still needs access another role, or add them again.',
           duration: Infinity,
           closeButton: true,
         });
@@ -167,11 +169,15 @@ export default function BackupsPage() {
       setOffset(0);
       mutate();
     } catch (err) {
+      // Someone was given a role that is not in the backup since the preview: show who.
+      if (err instanceof ApiRequestError && (err.body as { code?: string } | undefined)?.code === ROLE_IN_USE_CODE) {
+        void refresh(restorePreviewUrl(restoreBackup.driveId, backupId));
+      }
       toast.error(err instanceof Error ? err.message : 'Restore failed');
     } finally {
       setIsRestoring(false);
     }
-  }, [restoreBackup, isRestoring, router, mutate]);
+  }, [restoreBackup, isRestoring, router, mutate, refresh]);
 
   const handleCreateBackup = async () => {
     if (!createDriveId || isCreating) return;

@@ -16,7 +16,8 @@ export function describeRoleHolders(holders: Partial<RoleHolders>): string | nul
     const count = holders[kind] ?? 0;
     return count > 0 ? [`${count} ${count === 1 ? one : many}`] : [];
   });
-  return parts.length > 0 ? new Intl.ListFormat('en', { type: 'conjunction' }).format(parts) : null;
+  if (parts.length < 2) return parts[0] ?? null;
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 export const ROLE_IN_USE_CODE = 'role_in_use';
@@ -25,6 +26,22 @@ export const ROLE_IN_USE_CODE = 'role_in_use';
 export function roleInUseMessage(holders: RoleHolders): string | null {
   const who = describeRoleHolders(holders);
   return who && `This role is in use by ${who}. Give them another role first, or delete it in the drive settings.`;
+}
+
+export interface HeldRole {
+  name: string;
+  holders: Partial<RoleHolders>;
+}
+
+/** Like "Readers (2 people and 1 agent)", or null without any role. */
+export function describeHeldRoles(roles: readonly HeldRole[]): string | null {
+  const parts = roles.map(({ name, holders }) => `${name} (${describeRoleHolders(holders) ?? 'nobody'})`);
+  return parts.length > 0 ? parts.join('; ') : null;
+}
+
+/** Why a restore was not done yet. */
+export function removedRolesMessage(roles: readonly HeldRole[]): string {
+  return `This restore removes roles that are in use and not in the backup: ${describeHeldRoles(roles)}. Look at the restore preview again to confirm.`;
 }
 
 /** The holders in a refused deletion's answer, or null when it was refused for another reason. */

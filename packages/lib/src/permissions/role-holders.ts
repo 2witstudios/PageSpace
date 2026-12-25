@@ -3,12 +3,13 @@
  * role in use is not deleted unless someone confirmed that.
  */
 import type { db } from '@pagespace/db/db';
-import { and, count, eq, gt, isNull, or } from '@pagespace/db/operators';
+import { and, count, eq, gt, inArray, isNull, ne, or } from '@pagespace/db/operators';
 import { mcpTokens } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives } from '@pagespace/db/schema/members';
 import { pendingInvites } from '@pagespace/db/schema/pending-invites';
 import { driveShareLinks } from '@pagespace/db/schema/share-links';
+import type { RoleGrant } from '../organizations/loosening-core';
 import { listDriveAudience } from './drive-audience';
 import { roleInUseMessage, type RoleHolders } from './role-holders-core';
 
@@ -54,6 +55,17 @@ export async function countRoleHolders(executor: Executor, roleId: string): Prom
       eq(driveShareLinks.isActive, true), or(isNull(driveShareLinks.expiresAt), gt(driveShareLinks.expiresAt, now)),
     ));
   return { people: people.size, agents: agents.n, apiKeys: apiKeys.n, invites: invites.n, shareLinks: shareLinks.n };
+}
+
+/** The people who hold one of these roles, with what it gives them. Not the drive's owner, whom no role narrows. */
+export async function listPeopleWithRoles(executor: Executor, driveId: string, roleIds: string[]): Promise<Array<{ userId: string; grant: RoleGrant }>> {
+  if (roleIds.length === 0) return [];
+  const rows = await executor.select({ userId: driveMembers.userId, permissions: driveRoles.permissions, driveWidePermissions: driveRoles.driveWidePermissions })
+    .from(driveMembers)
+    .innerJoin(driveRoles, eq(driveRoles.id, driveMembers.customRoleId))
+    .innerJoin(drives, eq(drives.id, driveMembers.driveId))
+    .where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.role, 'MEMBER'), inArray(driveMembers.customRoleId, roleIds), ne(driveMembers.userId, drives.ownerId)));
+  return rows.map(({ userId, permissions, driveWidePermissions }) => ({ userId, grant: { permissions, driveWidePermissions: driveWidePermissions ?? null } }));
 }
 
 /** Refuse (RoleInUseError) when someone holds the role. Locks it, so nobody can be given it until the transaction ends. */

@@ -38,6 +38,8 @@ vi.mock('@pagespace/lib/monitoring/change-group', () => ({
   inferChangeGroupType: vi.fn().mockReturnValue('user'),
 }));
 
+vi.mock('@/services/api/restore-removed-roles', () => ({ findRemovedRolesInUse: vi.fn(async () => []), RemovedRolesInUseError: class extends Error {} }));
+
 import { POST } from '../route';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { isDriveOwnerOrAdmin } from '@pagespace/lib/permissions/permissions';

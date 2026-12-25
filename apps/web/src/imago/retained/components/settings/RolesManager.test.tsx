@@ -209,7 +209,7 @@ describe('RolesManager', () => {
       given: 'a role that two people, an agent and a share link hold',
       should: 'name them and what they can open afterwards, and delete it only after a second yes',
       actual: {
-        holders: second?.includes('2 people, 1 agent, and 1 share link'),
+        holders: second?.includes('2 people, 1 agent and 1 share link'),
         effect: second?.includes('normal members, who can open every page that isn’t private'),
         unconfirmed,
         confirmed: vi.mocked(del).mock.calls[1]?.[0],
