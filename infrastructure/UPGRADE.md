@@ -79,7 +79,7 @@ $TENANT run --rm migrate bun scripts/backfill-memory-pages.ts
 ```
 
 The last line of the output must say `0 failed`. It is safe to repeat. A page that already has content is not changed:
-it is counted as `skipped`, and the old text stays in the database.
+it is counted as `kept`, and the old text stays in the database.
 
 ## 2026-12 — Web Google/Apple sign-in: keep sign-in and redirect on one host
 

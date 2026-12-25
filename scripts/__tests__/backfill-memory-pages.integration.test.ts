@@ -181,8 +181,8 @@ describe('backfill-memory-pages (Postgres)', () => {
     // explicitly tells people to perform ("clear the page" is the documented
     // way to erase what memory says about you).
     //
-    // `revision` separates them: provisioning inserts at 0, and every mutation
-    // increments, so a written-then-cleared page is above 0.
+    // `contentRevision` separates them: provisioning inserts at 0, and writing
+    // and then clearing the text are two moves.
     await seedLegacyProfile();
 
     const { rows } = await db.execute(
@@ -196,12 +196,12 @@ describe('backfill-memory-pages (Postgres)', () => {
       ['rulesPageId', 'Rules'],
     ]) {
       const pageId = `cleared_${field}`;
-      // `bio` is the one the user wrote in and then emptied again (revision 2);
+      // `bio` is the one the user wrote in and then emptied again (two moves);
       // the rest are untouched provisioned pages.
       const revision = field === 'bioPageId' ? 2 : 0;
       await db.execute(
-        sql`INSERT INTO pages (id, title, type, position, "driveId", content, revision, "updatedAt")
-            VALUES (${pageId}, ${title}, 'DOCUMENT', 0, ${driveId}, '', ${revision}, now())`,
+        sql`INSERT INTO pages (id, title, type, position, "driveId", content, revision, "contentRevision", "updatedAt")
+            VALUES (${pageId}, ${title}, 'DOCUMENT', 0, ${driveId}, '', ${revision}, ${revision}, now())`,
       );
       await db.execute(
         sql`UPDATE user_personalization SET ${sql.raw(`"${field}"`)} = ${pageId} WHERE "userId" = ${USER_ID}`,
@@ -252,7 +252,7 @@ describe('backfill-memory-pages (Postgres)', () => {
     const summary = await runBackfill();
 
     const profile = await readProfile();
-    expect(summary).toMatchObject({ fieldsCopied: 0, fieldsSkippedNonEmpty: 1, failed: 0 });
+    expect(summary).toMatchObject({ fieldsCopied: 0, fieldsKept: 1, failed: 0 });
     expect(await readPage(profile.bioPageId)).toMatchObject({
       content: 'Written before the backfill',
     });

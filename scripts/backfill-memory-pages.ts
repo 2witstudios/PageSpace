@@ -19,7 +19,7 @@ import {
  * nowhere to write.
  *
  * Safe to re-run: text goes only into a page nobody has written to, and its column is cleared with it. A field whose
- * page already has content keeps both, so such a person is scanned, and reported as skipped, on every run.
+ * page already has content keeps both, so such a person is scanned, and reported as kept, on every run.
  *
  * Usage:
  *   bun scripts/backfill-memory-pages.ts --dry-run
@@ -41,8 +41,8 @@ export interface BackfillSummary {
   migrated: number;
   /** Individual field pages that received content. */
   fieldsCopied: number;
-  /** Fields skipped because the target page already had content. */
-  fieldsSkippedNonEmpty: number;
+  /** Fields whose text stays in its column (`MovedProfile.kept`). */
+  fieldsKept: number;
   /** Users whose columns were all empty — pages provisioned, nothing to copy. */
   emptyProfiles: number;
   failed: number;
@@ -56,7 +56,7 @@ export async function runBackfill({
     scanned: 0,
     migrated: 0,
     fieldsCopied: 0,
-    fieldsSkippedNonEmpty: 0,
+    fieldsKept: 0,
     emptyProfiles: 0,
     failed: 0,
   };
@@ -104,8 +104,8 @@ export async function runBackfill({
           //
           // A migrated row is excluded by both arms: its pointers are set AND
           // its columns were cleared in the same transaction that filled the
-          // pages. Only a row whose text was kept, because its page has content
-          // of its own, stays on the list.
+          // pages. Only a row whose text was kept (`MovedProfile.kept`) stays
+          // on the list.
           or(
             isNull(userPersonalization.memoryFolderId),
             isNull(userPersonalization.bioPageId),
@@ -143,7 +143,7 @@ export async function runBackfill({
         // One transaction per user: a failure isolates to that user rather than
         // rolling back a whole batch of unrelated migrations.
         const { copied, kept } = await db.transaction((tx) => moveProfileToMemoryPages(row.userId, row.driveId, tx));
-        summary.fieldsSkippedNonEmpty += kept.length;
+        summary.fieldsKept += kept.length;
 
         if (populated.length === 0) {
           summary.emptyProfiles++;
@@ -165,7 +165,7 @@ export async function runBackfill({
     `\nDone${dryRun ? ' (dry run — nothing written)' : ''}. ` +
       `${summary.scanned} profile(s) scanned, ${summary.migrated} migrated, ` +
       `${summary.fieldsCopied} field(s) copied, ` +
-      `${summary.fieldsSkippedNonEmpty} skipped (page already had content), ` +
+      `${summary.fieldsKept} kept in the old column (page not changed), ` +
       `${summary.emptyProfiles} empty, ${summary.failed} failed.`,
   );
   return summary;
