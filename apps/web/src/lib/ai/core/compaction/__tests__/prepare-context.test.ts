@@ -13,7 +13,7 @@ vi.mock('next/server', () => ({
 import { after } from 'next/server';
 import { getState } from '../compaction-repository';
 import { runCompaction } from '../compaction-service';
-import { prepareConversationContext } from '../prepare-context';
+import { prepareConversationContext, readSummaryBeforeHistory } from '../prepare-context';
 import { isSyntheticSummaryMessage, type CompactionMessage } from '@pagespace/lib/ai/context-window';
 
 const mockGetState = vi.mocked(getState);
@@ -49,6 +49,7 @@ const baseParams = {
   conversationId: 'conv-1',
   source: 'page' as const,
   pageId: 'page-1',
+  summaryState: null,
   model: 'some-unknown-model',
   provider: 'openrouter',
   spend: { kind: 'drive' as const, driveId: 'drive-1', chosen: 'drive_wallet' as const, conversationId: 'conv-1' },
@@ -71,12 +72,11 @@ describe('prepareConversationContext — authenticated gate', () => {
 
     expect(result.messages).toEqual(messages); // same content; gate is open so a new array is returned
     expect(result.pendingCompaction).toBeNull();
-    expect(mockGetState).toHaveBeenCalled(); // DB is read (gate is open for all authenticated users)
     result.scheduleCompaction();
     expect(mockAfter).not.toHaveBeenCalled(); // no compaction needed (under threshold)
   });
 
-  it('null user is treated as unauthenticated (fail closed — exact passthrough, no DB reads)', async () => {
+  it('null user is treated as unauthenticated (fail closed — exact passthrough)', async () => {
     const messages = smallHistory();
 
     const result = await prepareConversationContext({
@@ -86,7 +86,14 @@ describe('prepareConversationContext — authenticated gate', () => {
     });
 
     expect(result.messages).toBe(messages); // exact same reference — true passthrough
+  });
+
+  it('readSummaryBeforeHistory reads the chat\'s own summary, and nothing for an unauthenticated caller', async () => {
+    const scope = { source: 'page' as const, pageId: 'page-1' };
+    expect(await readSummaryBeforeHistory('conv-1', scope, null)).toBeNull();
     expect(mockGetState).not.toHaveBeenCalled();
+    await readSummaryBeforeHistory('conv-1', scope, { id: 'u1' });
+    expect(mockGetState).toHaveBeenCalledWith('conv-1', scope);
   });
 });
 
@@ -108,9 +115,9 @@ describe('prepareConversationContext — admin path', () => {
 
   it('with stored state: synthetic summary message is prepended and pre-pointer messages are cut', async () => {
     const messages = smallHistory();
-    mockGetState.mockResolvedValueOnce({
+    const summaryState = {
       conversationId: 'conv-1',
-      source: 'page',
+      source: 'page' as const,
       pageId: 'page-1',
       summary: 'Earlier the user asked about X.',
       summaryTokens: 10,
@@ -121,10 +128,11 @@ describe('prepareConversationContext — admin path', () => {
       lastCompactedAt: new Date('2024-01-01T01:00:00Z'),
       createdAt: new Date('2024-01-01T01:00:00Z'),
       updatedAt: new Date('2024-01-01T01:00:00Z'),
-    });
+    };
 
     const result = await prepareConversationContext({
       ...baseParams,
+      summaryState,
       messages,
       user: { id: 'u1', role: 'admin' },
     });

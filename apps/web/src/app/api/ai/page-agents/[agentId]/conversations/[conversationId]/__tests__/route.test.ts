@@ -122,7 +122,7 @@ const mockAgent = () => ({
   type: 'AI_CHAT',
   driveId: mockDriveId,
   defaultEnvId: null,
-  sandboxEnabled: false,
+  sandboxEnabled: false, isPrivate: false,
 });
 
 const mockConversationRow = (

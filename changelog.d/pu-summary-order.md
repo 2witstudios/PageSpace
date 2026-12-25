@@ -1,0 +1,2 @@
+- **A new session for a private agent in a shared drive is called "Agent".** You can still give it a name of its own, and names already given stay.
+- **Retry starts from the messages now in the chat, in long chats too.**

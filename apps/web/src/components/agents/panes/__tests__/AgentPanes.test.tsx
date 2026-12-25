@@ -1322,6 +1322,26 @@ describe('AgentPanes — the pane bar', () => {
     mockImagoPageId.mockReturnValue(null);
   });
 
+  it('picking Imago does not count a chat whose agent is not named to the viewer', async () => {
+    mockDel.mockResolvedValue({});
+    const theirs = { kind: 'chat' as const, title: 'Their chat', lastMessageAt: null, agentPageId: null, agentUnnamed: true as const };
+    seat(
+      [rootNode, chatNode('n1', WS, 0, 'conv-1'), chatNode('n2', WS, 1, 'conv-2'), chatNode('n3', WS, 2, 'conv-3')],
+      [CONV_1_TARGET, { id: 'conv-2', kind: 'chat', title: 'Own', lastMessageAt: null, agentPageId: null }, { id: 'conv-3', ...theirs }],
+    );
+    const user = userEvent.setup();
+    renderPanes({ initialConversation: null });
+    (await findEnabledSelector(/Researcher/)).focus();
+    await user.keyboard('{Enter}');
+    const reads = () => mockFetchWithAuth.mock.calls.filter(([url]) => String(url).endsWith('/nodes')).length;
+    const before = reads();
+    await user.click(await screen.findByRole('menuitem', { name: /Imago/ }));
+    await waitFor(() => expect(conversationDeletes()).toContain('/api/agent-workspaces/ses-1/conversations/conv-1'));
+    // One chat to choose from: nothing to re-read, and nothing to make.
+    expect(reads()).toBe(before);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
   it('switching to an agent with no thread here mints one', async () => {
     mockSessionConversations([{ conversationId: 'conv-1', agentPageId: 'agent-1' }]);
     mockPost.mockResolvedValue({});

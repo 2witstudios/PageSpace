@@ -22,6 +22,7 @@ import {
   type PrepareConversationContextParams,
   type PreparedContext,
 } from '@/lib/ai/core/compaction/prepare-context';
+export { readSummaryBeforeHistory } from '@/lib/ai/core/compaction/prepare-context';
 import {
   isSyntheticSummaryMessage,
   type CompactionMessage,

@@ -10,7 +10,7 @@ import { pages, drives } from '@pagespace/db/schema/core';
 // Aliased: `messages` is used as a local variable name inside the tools below.
 import { MESSAGE_SOURCE_AGENT, conversations as conversationsTable, messages as unifiedMessages } from '@pagespace/db/schema/conversations';
 import { users } from '@pagespace/db/schema/auth';
-import { prepareHistoryForModel, finishModelRequest } from '@/lib/ai/core/context-assembly';
+import { readSummaryBeforeHistory, prepareHistoryForModel, finishModelRequest } from '@/lib/ai/core/context-assembly';
 import { PERSONAL_SPEND, spendDriveId, spendFallbackFromWalletId, type SpendTarget } from '@pagespace/lib/billing/spend-target';
 import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/model-entitlement';
 import { runCompaction } from '@/lib/ai/core/compaction/compaction-service';
@@ -605,6 +605,7 @@ export async function executeAskAgent(
         }
 
         // 4. Load conversation history if continuing an existing conversation
+        const summaryState = await readSummaryBeforeHistory(activeConversationId, { source: 'page', pageId: agentId }, { id: userId });
         let messages: UIMessage[] = [];
         if (conversationId) {
           // Load existing conversation history. Excludes 'streaming' placeholders — this
@@ -911,6 +912,7 @@ export async function executeAskAgent(
           conversationId: activeConversationId,
           source: 'page',
           pageId: agentId,
+          summaryState,
           model: resolvedModelName,
           provider: resolvedProvider,
           systemPrompt,

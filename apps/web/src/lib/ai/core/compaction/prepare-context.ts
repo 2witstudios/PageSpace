@@ -8,7 +8,7 @@ import {
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
 import type { SpendTarget } from '@pagespace/lib/billing/spend-target';
 import { canUseCompaction } from './compaction-gating';
-import { getState } from './compaction-repository';
+import { getState, type CompactionScope, type CompactionStateRow } from './compaction-repository';
 import { runCompaction } from './compaction-service';
 import type { RunCompactionParams } from './compaction-service';
 
@@ -16,6 +16,8 @@ export interface PrepareConversationContextParams {
   conversationId: string;
   source: 'page' | 'global';
   pageId?: string | null;
+  /** The chat's summary as {@link readSummaryBeforeHistory} found it, before `messages` were loaded. */
+  summaryState: CompactionStateRow | null;
   messages: CompactionMessage[];
   model: string;
   provider: string;
@@ -61,6 +63,23 @@ export interface PreparedContext {
   scheduleOverflowCompaction: (info?: { reportedLimitTokens?: number }) => boolean;
 }
 
+/**
+ * Read a chat's summary for a turn. Call it BEFORE loading the chat's messages.
+ *
+ * Every change to a message raises the summary's version, and a compaction only stores its result over the version read
+ * here. Read first, a message changed at any later moment makes that write lose. Read after the messages, the version
+ * would already count a change the messages don't have.
+ *
+ * Scoped: a reused or colliding conversation id never attaches another source's (or page's) summary.
+ */
+export async function readSummaryBeforeHistory(
+  conversationId: string,
+  scope: CompactionScope,
+  user: PrepareConversationContextParams['user'],
+): Promise<CompactionStateRow | null> {
+  return canUseCompaction(user) ? getState(conversationId, scope) : null;
+}
+
 export async function prepareConversationContext(
   params: PrepareConversationContextParams
 ): Promise<PreparedContext> {
@@ -68,6 +87,7 @@ export async function prepareConversationContext(
     conversationId,
     source,
     pageId,
+    summaryState,
     messages,
     model,
     provider,
@@ -86,19 +106,15 @@ export async function prepareConversationContext(
     return { messages, scheduleCompaction: noop, pendingCompaction: null, scheduleOverflowCompaction: () => false };
   }
 
-  // Scoped read: a reused/colliding conversationId must never attach another
-  // source's (or another page's) summary to this conversation.
-  const compactionRow = await getState(conversationId, { source, pageId });
-
-  const compaction: CompactionState | null = compactionRow
+  const compaction: CompactionState | null = summaryState
     ? {
-        summaryVersion: compactionRow.summaryVersion,
-        compactedUpToMessageId: compactionRow.compactedUpToMessageId,
-        compactedUpToCreatedAt: compactionRow.compactedUpToCreatedAt,
-        summary: compactionRow.summary,
-        summaryTokens: compactionRow.summaryTokens,
-        lastCompactedAt: compactionRow.lastCompactedAt,
-        summarizerModel: compactionRow.summarizerModel,
+        summaryVersion: summaryState.summaryVersion,
+        compactedUpToMessageId: summaryState.compactedUpToMessageId,
+        compactedUpToCreatedAt: summaryState.compactedUpToCreatedAt,
+        summary: summaryState.summary,
+        summaryTokens: summaryState.summaryTokens,
+        lastCompactedAt: summaryState.lastCompactedAt,
+        summarizerModel: summaryState.summarizerModel,
       }
     : null;
 

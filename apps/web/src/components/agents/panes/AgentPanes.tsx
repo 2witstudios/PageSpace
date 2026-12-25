@@ -1405,7 +1405,7 @@ export default function AgentPanes({
       // more it is the whole decision, so re-read first.
       const isPicked = (agentPageId: string | null) =>
         agentPageId === nextAgentPageId || (nextAgentPageId === null && agentPageId === imagoPageId);
-      if (candidates.filter((candidate) => isPicked(candidate.agentPageId)).length > 1) {
+      if (candidates.filter((candidate) => !candidate.agentUnnamed && isPicked(candidate.agentPageId)).length > 1) {
         await useAgentWorkspaceStore.getState().refreshWorkspaceSnapshot(sessionId);
         const refreshed = conversationDirectoryOf(useAgentWorkspaceStore.getState().workspaces[sessionId]);
         // A failed re-read is not a reason to refuse the switch: the stale

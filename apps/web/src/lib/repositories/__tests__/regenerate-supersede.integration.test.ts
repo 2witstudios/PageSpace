@@ -44,6 +44,7 @@ import { eq, and, sql } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
+import { getState, upsertState } from '@/lib/ai/core/compaction/compaction-repository';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
 import { broadcastAiMessageDeleted } from '@/lib/websocket/socket-utils';
@@ -190,6 +191,25 @@ describe('messageRepository.supersedeRepliesForRegenerate (CHAT-3)', () => {
     expect(result).toMatchObject({ outcome: 'superseded', supersededIds: [] });
     expect(await revOf(thread.conversationId)).toBe(revBefore);
     expect(conversationEvents.messageDeleted).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['clears a summary that reaches a superseded reply', 3, ''],
+    ['keeps a summary that ends before the first of them', 2, 'stored'],
+  ])('%s, and refuses one still being written', async (_label, upTo, left) => {
+    if (!dbAvailable) throw new Error('DATABASE_URL must point at a migrated Postgres');
+    const thread = await seedThread();
+    const summary = {
+      conversationId: thread.conversationId, source: 'page' as const, pageId: thread.pageId, summary: 'stored', summaryTokens: 5,
+      compactedUpToMessageId: thread.ids[upTo], compactedUpToCreatedAt: new Date(thread.base + upTo * 1000),
+      summarizerModel: 'test-model', lastCompactedAt: new Date(),
+    };
+    expect(await upsertState({ ...summary, expectedVersion: null })).toBe(true);
+
+    await supersede(thread, thread.ids[2]);
+
+    expect(await upsertState({ ...summary, summary: 'late', expectedVersion: 1 })).toBe(false);
+    expect((await getState(thread.conversationId, summary))?.summary).toBe(left);
   });
 
   it('given a live streaming reply, should leave it to the takeover rather than tombstone a generation mid-write', async () => {

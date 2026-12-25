@@ -127,6 +127,7 @@ vi.mock('@pagespace/db/schema/auth', () => ({
   users: { role: 'role' },
 }));
 vi.mock('../../core/context-assembly', () => ({
+  readSummaryBeforeHistory: vi.fn().mockResolvedValue(null),
   prepareHistoryForModel: vi.fn().mockImplementation(({ history }: { history: unknown[] }) =>
     Promise.resolve({
       messages: history,

@@ -60,7 +60,7 @@ import { MAX_CHAT_INFLIGHT } from '@pagespace/lib/billing/credit-pricing';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
-import { prepareHistoryForModel, finishModelRequest } from '@/lib/ai/core/context-assembly';
+import { readSummaryBeforeHistory, prepareHistoryForModel, finishModelRequest } from '@/lib/ai/core/context-assembly';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
@@ -543,12 +543,14 @@ export async function POST(request: Request): Promise<Response> {
     const userMessage = messages[messages.length - 1];
 
     let inferenceMessages = messages;
+    let summaryState: Awaited<ReturnType<typeof readSummaryBeforeHistory>> = null;
     if (isThreadMode && !clientManagesHistory) {
       // Reads the UNIFIED `messages` table (epic "Agent-Session Single Source
       // of Truth", Phase 4 / D6). `pageId` stays a real scope: it is what
       // stops a caller pairing another page's conversationId with a page they
       // can reach. For a `type='client'` thread that scope resolves through
       // `conversations.agentPageId`, stamped in 5c — see `unifiedPageScope`.
+      summaryState = await readSummaryBeforeHistory(conversationId, { source: 'page', pageId }, { id: authResult.userId });
       const dbMessages = await messageRepository.getMessagesForPage(actorFromAuth(authResult), pageId, conversationId);
       inferenceMessages = [...await Promise.all(dbMessages.map(convertDbMessageToUIMessage)), userMessage];
     }
@@ -636,6 +638,7 @@ export async function POST(request: Request): Promise<Response> {
         conversationId,
         source: 'page',
         pageId,
+        summaryState,
         model: providerResult.modelName,
         provider: providerResult.provider,
         systemPrompt: systemPrompt + (callerSystemPrompt ? `\n\n${callerSystemPrompt}` : '') + toolDiscoveryPrompt,

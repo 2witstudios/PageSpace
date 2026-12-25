@@ -145,7 +145,7 @@ import {
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
-import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
+import { readSummaryBeforeHistory, prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 
 import { db } from '@pagespace/db/db'
@@ -1920,6 +1920,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // poison this job's own turn (it hasn't finished writing yet) and risk being silently
     // summarized into a durable compaction. 'interrupted' rows stay included — they are
     // terminal, real partial output. See Server Stream Durability epic PR 2.
+    const summaryState = await readSummaryBeforeHistory(conversationId, { source: 'page', pageId }, user);
     const dbMessages = await messageRepository.getPageConversationMessages(pageId, conversationId);
     turnTimer.mark('history_loaded');
 
@@ -1969,6 +1970,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       conversationId: conversationId!,
       source: 'page',
       pageId,
+      summaryState,
       model: resolvedModelName ?? currentModel,
       provider: resolvedProvider ?? currentProvider,
       systemPrompt: systemPrompt,

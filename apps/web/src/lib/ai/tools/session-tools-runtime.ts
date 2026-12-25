@@ -90,6 +90,7 @@ import {
   isOwnHomeDrive,
   type AutoSessionEnv,
 } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { IMAGO_WORKSPACE_LABEL, workspaceLabelOf } from '@/lib/agent-workspaces/workspace-label';
 import { countOpenConversations } from '@/lib/agent-workspaces/conversation-cap';
 import { applyLayoutCommandForWorkspace, layoutCommand } from '@/lib/agent-workspaces/workspace-node-placement';
 import { readWorkspaceNodes } from '@/lib/agent-workspaces/workspace-node-runtime';
@@ -845,7 +846,7 @@ export async function resolveCallerSessionForWorker(
         callerConversationId,
         owner,
         agent.driveId,
-        agent.title,
+        workspaceLabelOf(agent, { isOwnImago: false, inOwnHome: await isOwnHomeDrive(ownerId, agent.driveId) }),
         await autoSessionEnvForAgent(ownerId, agent),
       ),
     );
@@ -960,17 +961,17 @@ async function resolveWorkerPlacement(input: {
     let driveId: string | null = null;
     let env: AutoSessionEnv = 'home';
     let isAssistantTarget = agentPageId === null;
-    // The agent's own title is the workspace's default label, read here where
-    // the agent row is already in hand rather than fetched a second time below.
-    let agentTitleForLabel: string | null = null;
+    // The workspace's default label, decided here where the agent row is
+    // already in hand rather than fetched a second time below.
+    let baseLabel = IMAGO_WORKSPACE_LABEL;
     if (agentPageId !== null) {
       const agent = await conversationRepository.getAiAgent(agentPageId);
       if (!agent) {
         return { ok: false, reason: 'conversation_unavailable', detail: 'That agent is not available.' };
       }
       driveId = agent.driveId;
-      agentTitleForLabel = agent.title;
       isAssistantTarget = Boolean(await findOwnImagoHomeDriveId(ownerId, agent.id));
+      baseLabel = workspaceLabelOf(agent, { isOwnImago: isAssistantTarget, inOwnHome: await isOwnHomeDrive(ownerId, agent.driveId) });
       env = isAssistantTarget ? 'home' : await autoSessionEnvForAgent(ownerId, agent);
     }
     if (!isDriveWithinCredentialScope(allowedDriveIds, driveId)) return OUTSIDE_RUN_DRIVES;
@@ -1004,7 +1005,6 @@ async function resolveWorkerPlacement(input: {
     if (name) {
       name = name.slice(0, MAX_SESSION_NAME_LENGTH);
     } else {
-      const baseLabel = agentPageId !== null ? (agentTitleForLabel || 'Agent') : 'Imago';
       const existingNames = await listSessions({ ownerId })
         .then((sessions) => sessions.map((session) => session.name))
         .catch((error) => {
