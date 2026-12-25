@@ -34,6 +34,7 @@ import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { readSheetDocument } from '@pagespace/lib/sheets/store';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { taskItems, taskLists, taskAssignees, taskStatusConfigs } from '@pagespace/db/schema/tasks'
+import { MESSAGE_SOURCE_WORKFLOW } from '@pagespace/db/schema/conversations'
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs'
 import { workflowRunSteps } from '@pagespace/db/schema/workflow-run-steps'
 import type { WorkflowStep, WorkflowToolStep } from '@pagespace/db/schema/workflows'
@@ -1058,6 +1059,7 @@ async function runExecution(
       userId: input.createdBy,
       role: 'user',
       content: userMessage,
+      source: MESSAGE_SOURCE_WORKFLOW,
     });
 
     // 8. Call generateText

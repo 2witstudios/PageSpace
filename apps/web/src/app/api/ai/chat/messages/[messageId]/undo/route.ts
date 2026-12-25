@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage, type AuthResult } from '@/lib/auth';
+import { accountLevelRefusal, isLimitedToDrives } from '@/lib/auth/account-level-read';
 import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -124,6 +125,11 @@ async function checkUndoPermissions(
       });
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'conversation_not_owned', operationType, conversationId: preview.conversationId }, riskScore: 0.5 });
       return undoNotFound();
+    }
+    // An account-wide chat needs an account-level credential, as on the global routes.
+    if (isLimitedToDrives(auth)) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'credential_limited_to_drives', operationType, conversationId: preview.conversationId }, riskScore: 0.5 });
+      return accountLevelRefusal();
     }
   }
   return null;

@@ -838,6 +838,7 @@ export async function triggerMentionedAgentResponses(
                   ...(commandContext ? ['', commandContext] : []),
                 ].join('\n'),
                 conversationId: mentionConversationId,
+                askedByPerson: true,
                 ...(imageAttachments.length > 0 ? { imageAttachments } : {}),
               },
               {

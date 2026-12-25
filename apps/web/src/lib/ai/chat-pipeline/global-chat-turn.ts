@@ -95,7 +95,7 @@ import { resolveGenerationAdmission } from '@/lib/ai/core/generation-admission';
 import { makeOnStepFinishHandler } from '@/lib/ai/core/step-finish-handler';
 import { resolveAssistantLocation } from '@/lib/ai/core/assistant-location';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
-import { userMessageSaveRefusal, userMessageSource } from './user-message-save-refusal';
+import { userMessageSaveRefusal, userMessageSource, type DeliveredMessageSource } from './user-message-save-refusal';
 import { newUserMessageOf, type TurnIntent } from './turn-request';
 import { readRegenerateTarget, supersedeForRegenerate, visionRefusalFor } from './regenerate-turn';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
@@ -159,10 +159,10 @@ export interface GlobalChatTurnContext {
   callerKeySource?: 'managed' | 'user_key';
   /**
    * The trusted authoring source of this turn's user message (`messages.source`). Set ONLY by a server-side caller
-   * that authenticated by other means — the signed agent-dispatch hop for a scheduled wakeup — and never read from a
-   * request body, so a browser cannot make its own message look scheduled.
+   * that authenticated by other means — the signed agent-dispatch hop, for an agent's message or wakeup — and never read from a
+   * request body, so a browser cannot label its own message.
    */
-  messageSource?: 'wakeup';
+  messageSource?: DeliveredMessageSource;
 }
 
 

@@ -24,7 +24,7 @@ import {
 } from '@pagespace/lib/content/diff-generator';
 import { readPageContent } from '@pagespace/lib/services/page-content-store';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorAdministerDrive, filterDriveIdsByAppTokenScope, canActorViewPage, isMcpScoped, toolActor } from './actor-permissions';
+import { canActorAdministerDrive, filterDriveIdsByAppTokenScope, canActorViewPage, isRunLimitedToDrives, ownRunConversationId, toolActor } from './actor-permissions';
 
 /**
  * Activity tools for AI agents
@@ -561,7 +561,7 @@ When summarizing multiple changes, group them thematically and describe the over
         const pageStillKnown = await purgedPageCondition(userId, targetDriveIds, (driveId) =>
           canActorAdministerDrive(context as ToolExecutionContext, driveId));
         if (pageStillKnown) conditions.push(pageStillKnown);
-        conditions.push(chatActivityCondition(userId, isMcpScoped(context as ToolExecutionContext), and(...conditions)));
+        conditions.push(chatActivityCondition(userId, isRunLimitedToDrives(context as ToolExecutionContext), and(...conditions), ownRunConversationId(context as ToolExecutionContext)));
 
         // Fetch a batch of activity rows starting strictly after `cursor` in
         // (timestamp desc, id desc) order. Keyset pagination (vs OFFSET) is

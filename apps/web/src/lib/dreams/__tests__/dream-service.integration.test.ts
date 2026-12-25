@@ -831,7 +831,7 @@ describe('gatherDreamInputs', () => {
     expect(inputs.activityText).not.toContain('Secret acquisition plan');
   });
 
-  it('reads Imago chats only when every org the owner is in allows the model, and counts all of them for the key', async () => {
+  it('reads the chats of an agent with its owner\'s reach only when every org the owner is in allows the model, and counts all of them for the key', async () => {
     const user = await owner();
     const home = await factories.createDrive(user.id, { kind: 'HOME', name: 'Home', slug: 'home' });
     const { agents } = await db.transaction((tx) => provisionImagoAgentsInTransaction(tx as never, user.id, home.id));
@@ -842,8 +842,8 @@ describe('gatherDreamInputs', () => {
     const plain = await agentIn(home.id);
     await talk(agents.imago, user.id);
     await talk(plain.id, user.id);
-    const gather = (id: string, builtinOwnerId: string | null) => gatherDreamInputs({
-      agent: { id, title: 'x', driveId: home.id, userScopedAccess: builtinOwnerId !== null, builtinOwnerId },
+    const gather = (id: string, builtinOwnerId: string | null, userScopedAccess = builtinOwnerId !== null) => gatherDreamInputs({
+      agent: { id, title: 'x', driveId: home.id, userScopedAccess, builtinOwnerId },
       ownerId: user.id,
       since: new Date(Date.now() - 24 * HOUR),
       model: { provider: 'anthropic', modelId: 'anthropic/claude-sonnet-5' },
@@ -851,10 +851,34 @@ describe('gatherDreamInputs', () => {
 
     expect(await gather(agents.imago, user.id)).toMatchObject({ conversationCount: 1, orgIds: [], keyContentOrgIds: [org.id] });
     expect(await gather(plain.id, null)).toMatchObject({ conversationCount: 1, orgIds: [], keyContentOrgIds: [] });
+    expect(await gather(plain.id, null, true)).toMatchObject({ conversationCount: 1, orgIds: [], keyContentOrgIds: [org.id] });
 
     await db.update(organizations).set({ policies: { modelAllowlist: ['some/other-model'] } }).where(eq(organizations.id, org.id));
     expect(await gather(agents.imago, user.id)).toMatchObject({ conversationCount: 0, conversationsText: '', keyContentOrgIds: [] });
     expect(await gather(plain.id, null)).toMatchObject({ conversationCount: 1 });
+    expect(await gather(plain.id, null, true)).toMatchObject({ conversationCount: 0, conversationsText: '', keyContentOrgIds: [] });
+  });
+
+  it('names a message the owner did not write as automated', async () => {
+    const user = await owner();
+    const drive = await factories.createDrive(user.id);
+    const agent = await agentIn(drive.id);
+    const conversationId = createId();
+    await db.insert(conversations).values({ id: conversationId, userId: user.id, type: 'page', contextId: agent.id });
+    await db.insert(messages).values([
+      { id: createId(), conversationId, userId: user.id, role: 'user', content: 'typed-by-owner' },
+      { id: createId(), conversationId, userId: user.id, role: 'user', content: 'sent-by-agent', source: 'agent' },
+    ]);
+
+    const { conversationsText } = await gatherDreamInputs({
+      agent: { id: agent.id, title: 'x', driveId: drive.id, userScopedAccess: false, builtinOwnerId: null },
+      ownerId: user.id,
+      since: new Date(Date.now() - 24 * HOUR),
+      model: { provider: 'anthropic', modelId: 'anthropic/claude-sonnet-5' },
+    });
+
+    expect(conversationsText).toMatch(/ user\]: typed-by-owner/);
+    expect(conversationsText).toMatch(/ automated message\]: sent-by-agent/);
   });
 
   it('leaves out a drive whose org does not allow the dream\'s model (POL-8)', async () => {

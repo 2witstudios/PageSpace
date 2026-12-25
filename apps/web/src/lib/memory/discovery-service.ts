@@ -21,6 +21,7 @@ import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 import { notOnImagoPage, onImagoPage } from '@/lib/ai/core/imago-chat-access';
+import { writtenByPerson } from '@/lib/ai/core/person-written';
 import { memberDrivesReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { reserveMemoryCall, type MemoryGateRefusal } from './memory-credit';
 import { z } from 'zod';
@@ -203,7 +204,8 @@ Examples of good rules claims:
 /**
  * Gather the person's own recent messages from all conversation sources.
  *
- * Only `role = 'user'` rows: a reply is saved under the person's id as well, and it is the model's text, not theirs.
+ * Only what they wrote themselves (`person-written.ts`): replies, and messages an agent or automation wrote, are saved
+ * under the person's id as well.
  *
  * Wider window than before: 60 messages × 1500 chars each (vs 100 × 500).
  */
@@ -233,7 +235,7 @@ async function gatherRecentConversations(
       and(
         eq(conversations.type, 'global'),
         eq(conversations.userId, userId),
-        eq(messages.role, 'user'),
+        writtenByPerson(),
         eq(messages.isActive, true),
         // Skip streaming placeholder rows
         ne(messages.status, 'streaming'),
@@ -272,7 +274,7 @@ async function gatherRecentConversations(
           eq(conversations.type, 'page'),
           allReadable ? undefined : notOnImagoPage(conversations.contextId),
           eq(messages.userId, userId),
-          eq(messages.role, 'user'),
+          writtenByPerson(),
           eq(messages.isActive, true),
           inArray(pages.driveId, driveIds),
           gte(messages.createdAt, lookbackDate)

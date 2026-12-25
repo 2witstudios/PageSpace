@@ -41,6 +41,7 @@ vi.mock('@pagespace/lib/services/page-pattern-search', async (original) => ({
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((field, value) => ({ op: 'eq', field, value })),
   and: vi.fn((...conds) => ({ op: 'and', conds })),
+  or: vi.fn((...conds) => ({ op: 'or', conds })),
   ne: vi.fn((field, value) => ({ op: 'ne', field, value })),
   inArray: vi.fn((field, values) => ({ op: 'inArray', field, values })),
   sql: Object.assign(vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
@@ -53,7 +54,8 @@ vi.mock('@pagespace/lib/permissions/accessible-conversations', () => ({ accessib
 vi.mock('../actor-permissions', () => ({
   toolActor: (ctx: { userId: string; accessActor?: unknown }) => ctx.accessActor ?? { via: 'credential', userId: ctx.userId, authentication: null },
   canActorAccessDrive: mockCanActorAccessDrive,
-  isMcpScoped: () => false,
+  isRunLimitedToDrives: () => false,
+  ownRunConversationOn: () => null,
   getActorAccessiblePagesInDrive: mockGetActorAccessiblePagesInDrive,
 }));
 

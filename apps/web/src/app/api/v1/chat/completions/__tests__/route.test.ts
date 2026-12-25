@@ -381,15 +381,17 @@ describe('POST /api/v1/chat/completions', () => {
     vi.mocked(isPrincipalDriveMember).mockImplementation(async (_auth, driveId: string) => driveId === 'drive-a');
   });
 
-  test('SPEND-7 (partial) a client thread opened in a drive the caller cannot use is refused 403 at use — its drive is never taken on trust (D-OW-64)', async () => {
+  test.each([false, true])('SPEND-7 (partial) a client thread opened in a drive the caller cannot use is refused 403 at use and left unclaimed — its drive is never taken on trust (D-OW-64), client_manages_history: %s', async (clientManagesHistory) => {
     const { conversationRepository } = await import('@/lib/repositories/conversation-repository');
     vi.mocked(conversationRepository.getConversation).mockResolvedValueOnce({
       id: 'conv-abc', userId: 'user-1', isActive: true, type: 'client', agentPageId: null, contextId: 'drive-not-mine', title: null, createdAt: new Date(), updatedAt: new Date(),
     } as never);
     vi.mocked(canConsumeAI).mockClear();
-    const response = await POST(makeRequest({ ...validBody, conversation_id: 'conv-abc' }));
+    vi.mocked(conversationRepository.stampClientConversationPage).mockClear();
+    const response = await POST(makeRequest({ ...validBody, conversation_id: 'conv-abc', client_manages_history: clientManagesHistory }));
     expect(response.status).toBe(403);
     expect(canConsumeAI).not.toHaveBeenCalled();
+    expect(conversationRepository.stampClientConversationPage).not.toHaveBeenCalled();
   });
 
   test('POL-8 (partial) a completion run from a session in another drive is judged by the agent drive\'s org policy too (D-OW-64)', async () => {

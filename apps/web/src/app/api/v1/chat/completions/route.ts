@@ -214,8 +214,20 @@ export async function POST(request: Request): Promise<Response> {
   let isConversationShared = false;
   // SPEND-7: an API client thread (`type='client'`) is a session opened in its drive.
   let clientThreadDriveId: string | null = null;
+  // A client thread's drive is a claim made when the thread was minted; it is re-checked on use
+  // exactly as drive_context is (D-OW-64), so membership lost since then names nothing.
+  const threadDriveRefusal = async (threadDriveId: string | null): Promise<Response | null> => {
+    if (threadDriveId === null || (await isPrincipalDriveMember(authResult, threadDriveId))) return null;
+    auditRequest(request, { eventType: 'authz.access.denied', userId: authResult.userId, resourceType: 'drive', resourceId: threadDriveId, details: { reason: 'thread_drive_denied', method: 'POST' }, riskScore: 0.5 });
+    return NextResponse.json({ error: 'conversation_id belongs to a drive you cannot use' }, { status: 403 });
+  };
   if (incomingConversationId) {
     const conv = await conversationRepository.getConversation(incomingConversationId);
+    if (conv?.type === 'client' && conv.agentPageId === null && conv.isActive && conv.userId === authResult.userId) {
+      // Before the claim, in both modes: a refused call must not leave the thread claimed.
+      const refused = await threadDriveRefusal(conv.contextId);
+      if (refused) return refused;
+    }
     if (clientManagesHistory) {
       if (conv) {
         // Row exists — apply the same isActive + ownership checks as the normal path.
@@ -253,12 +265,8 @@ export async function POST(request: Request): Promise<Response> {
     auditRequest(request, { eventType: 'authz.access.denied', userId: authResult.userId, resourceType: 'drive', resourceId: driveContext, details: { reason: 'session_drive_denied', method: 'POST' }, riskScore: 0.5 });
     return NextResponse.json({ error: 'drive_context names a drive you cannot use' }, { status: 403 });
   }
-  // A client thread's drive is a claim made when the thread was minted; it is re-checked on every
-  // use exactly as drive_context is (D-OW-64), so membership lost since then names nothing.
-  if (clientThreadDriveId !== null && !(await isPrincipalDriveMember(authResult, clientThreadDriveId))) {
-    auditRequest(request, { eventType: 'authz.access.denied', userId: authResult.userId, resourceType: 'drive', resourceId: clientThreadDriveId, details: { reason: 'thread_drive_denied', method: 'POST' }, riskScore: 0.5 });
-    return NextResponse.json({ error: 'conversation_id belongs to a drive you cannot use' }, { status: 403 });
-  }
+  const threadRefused = await threadDriveRefusal(clientThreadDriveId);
+  if (threadRefused) return threadRefused;
   let spend = agentCallSpend({
     agentDriveId: page.driveId,
     conversationId: incomingConversationId ?? null,

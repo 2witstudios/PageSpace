@@ -22,7 +22,7 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
-import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { automationActor, credentialActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { sessionRepository } from '@/lib/repositories/session-repository';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
@@ -42,10 +42,12 @@ import * as v1One from '@/app/api/v1/conversations/[id]/route';
 import * as activityFeed from '@/app/api/activities/route';
 // After the routes: a tool module imported first would enter the tool registry's import cycle half way.
 import { activityTools } from '@/lib/ai/tools/activity-tools';
-import { executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
+import { agentCommunicationTools, executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
 import { pageReadTools } from '@/lib/ai/tools/page-read-tools';
 import { searchTools } from '@/lib/ai/tools/search-tools';
 import { createSessionTools, type SessionToolsDeps } from '@/lib/ai/tools/session-tools';
+import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
+import { createConversationInSession, spawnSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 
 interface Chats { pageId: string; conversationId: string; messageId: string; clientThreadId: string; activityId: string; text: string }
 
@@ -58,6 +60,7 @@ let imago: Chats;
 let plain: Chats;
 /** A page that was made as an Imago agent and has no `user_builtin_agents` row any more. */
 let former: Chats;
+let accountWide: { conversationId: string; messageId: string };
 
 async function mintKey(scope: string[]): Promise<string> {
   const token = `mcp_${randomBytes(24).toString('hex')}`;
@@ -103,6 +106,9 @@ beforeAll(async () => {
     resourceId: old.id, resourceTitle: 'Imago Planner', driveId: homeId, pageId: old.id, changeGroupId: createId(), changeGroupType: 'system',
   });
   former = await seedChats(old.id, 'marker-former');
+  accountWide = { conversationId: createId(), messageId: createId() };
+  await db.insert(conversations).values({ id: accountWide.conversationId, userId, type: 'global' });
+  await db.insert(messages).values({ id: accountWide.messageId, conversationId: accountWide.conversationId, userId, role: 'user', content: 'x' });
   driveKey = await mintKey([homeId]);
   accountKey = await mintKey([]);
   const session = await sessionService.createSession({ userId, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
@@ -167,6 +173,22 @@ describe('routes, with a key limited to the drive the page sits in', () => {
   it.each(Object.entries({ ...READS, 'read a client thread': V1_READ, ...WRITES }))('%s: should refuse on a former Imago page', async (_name, door) => {
     const response = await door(former, bearer(driveKey));
     expect(response.status, await response.clone().text()).toBe(403);
+  });
+
+  it('undo: should refuse on an account-wide chat, to preview and to run', async () => {
+    const target = params({ messageId: accountWide.messageId });
+    for (const response of [
+      await undo.GET(request('/x', bearer(driveKey)), target),
+      await undo.POST(request('/x', bearer(driveKey), 'POST', { mode: 'messages_only' }), target),
+    ]) {
+      expect(response.status).toBe(403);
+      expect((await response.json()).code).toBe('token_scope_refused');
+    }
+    const [message] = await db.select().from(messages).where(eq(messages.id, accountWide.messageId));
+    expect(message.isActive).toBe(true);
+    for (const headers of [bearer(accountKey), { cookie }]) {
+      expect((await undo.GET(request('/x', headers), target)).status).toBe(200);
+    }
   });
 
   it('should have changed nothing', async () => {
@@ -274,6 +296,20 @@ describe('a completion that names a conversation of another page', () => {
       expect(await stored()).toHaveLength(before.length);
       await db.delete(conversations).where(eq(conversations.id, id));
     });
+
+    it('should refuse a client thread no agent has yet when it was opened in a drive the key cannot use', async () => {
+      const other = await factories.createDrive(userId);
+      const unclaimed = createId();
+      await db.insert(conversations).values({ id: unclaimed, userId, type: 'client', contextId: other.id });
+      const before = await stored();
+
+      expect((await ask(unclaimed, history)).status).toBe(403);
+      expect((await db.select().from(conversations).where(eq(conversations.id, unclaimed)))[0].agentPageId).toBeNull();
+      expect(await stored()).toHaveLength(before.length);
+      expect((await ask(unclaimed, history, accountKey)).status).not.toBe(403);
+
+      await db.delete(conversations).where(eq(conversations.id, unclaimed));
+    });
   });
 });
 
@@ -342,6 +378,15 @@ describe('tools', () => {
     expect(await activity(false)).toContain(imago.activityId);
   });
 
+  it('list_agents: should say nothing about Imago\'s chats to the limited run only', async () => {
+    const withHistory = async (limited: boolean) => {
+      const { agents } = await run(agentCommunicationTools.list_agents, { driveId: homeId, includeSystemPrompt: false, includeTools: false }, limited);
+      return (agents as { id: string; hasConversationHistory: boolean }[]).filter((agent) => agent.hasConversationHistory).map((agent) => agent.id).sort();
+    };
+    expect(await withHistory(true)).toEqual([plain.pageId]);
+    expect(await withHistory(false)).toEqual([plain.pageId, imago.pageId, former.pageId].sort());
+  });
+
   it('ask_agent: should answer the limited run as if there were no such agent', async () => {
     const ask = (agentId: string) => executeAskAgent({ agentId, agentPath: '/x', question: 'x' }, { experimental_context: context(true) });
     const refusal = (agentId: string) => ({ success: false, error: expect.stringContaining(`"${agentId}" not found`) });
@@ -354,7 +399,11 @@ describe('tools', () => {
     const worker = (chats: Chats) => ({ sessionId: chats.conversationId, name: 'w', agent: { agentId: chats.pageId, title: 'x' } });
     const readTranscript = vi.fn(async () => []);
     const createWorkerSession = vi.fn(async () => ({ ok: true as const, workspaceId: 'ws' }));
+    const dispatch = vi.fn<SessionToolsDeps['dispatch']>(async () => ({ ok: true as const, waited: false as const }));
     const tools = createSessionTools({
+      newId: createId,
+      describeWorkerComputeShortfall: async () => null,
+      dispatch,
       findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
       checkWorkspaceAccess: async () => ({ allowed: true }),
       listWorkspaceWorkers: async () => ({ sandbox: 'none', workers: [imago, plain].map((c) => ({ ...worker(c), isCaller: false })), shells: [] }),
@@ -382,7 +431,227 @@ describe('tools', () => {
 
     expect(await run(tools.spawn_session, { name: 'w', prompt: 'x', agent: imago.pageId }, true))
       .toMatchObject({ success: false, reason: 'agent_not_found' });
+    // No agent at all means the Global Assistant: refused before anything is created.
+    expect(await run(tools.spawn_session, { name: 'w', prompt: 'x' }, true)).toMatchObject({ success: false, reason: 'agent_not_found' });
     expect(createWorkerSession).not.toHaveBeenCalled();
+    expect(await run(tools.spawn_session, { name: 'w', prompt: 'x' }, false)).toMatchObject({ success: true });
+  });
+
+  it('session tools: should hold a worker to the drives of the confined run that starts it', async () => {
+    const dispatch = vi.fn<SessionToolsDeps['dispatch']>(async () => ({ ok: true as const, waited: false as const }));
+    const createWorkerSession = vi.fn(async () => ({ ok: true as const, workspaceId: 'ws' }));
+    const pageOf: Record<string, string | null> = { [plain.conversationId]: plain.pageId, [imago.conversationId]: imago.pageId, whole: null };
+    const tools = createSessionTools({
+      newId: createId,
+      findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
+      checkWorkspaceAccess: async () => ({ allowed: true }),
+      findWorker: async (conversationId) => ({
+        conversationId, ownerId: userId, agentPageId: pageOf[conversationId], name: 'w',
+        workspaceId: 'ws', isClosed: false, isShared: false, workspaceOwnerId: userId, workspaceDriveId: homeId,
+      }),
+      countOpenConversations: async () => 0,
+      canUseAgent: async () => true,
+      describeAgentToolSurface: async () => ({ configured: null, granted: [], blocked: [], conditional: [], deferred: [], notes: [] }),
+      describeWorkerComputeShortfall: async () => null,
+      createWorkerSession,
+      dispatch,
+    } as Partial<SessionToolsDeps> as SessionToolsDeps);
+    const as = (tool: unknown, input: unknown, over: Partial<ToolExecutionContext>) =>
+      (tool as { execute: (input: unknown, options: unknown) => Promise<Record<string, unknown>> })
+        .execute(input, { toolCallId: '1', messages: [], experimental_context: { ...context(false), ...over } });
+    const confined = (...driveIds: string[]) => ({ accessActor: automationActor(userId, 'workflow:cron', inDrives(...driveIds)) });
+    const spawn = { name: 'w', prompt: 'x', agent: plain.pageId };
+
+    expect(await as(tools.spawn_session, spawn, confined(homeId))).toMatchObject({ success: true });
+    expect(await as(tools.send_session, { sessionId: plain.conversationId, input: 'x' }, confined(homeId))).toMatchObject({ success: true });
+    expect(dispatch.mock.calls.map(([input]) => input.scope)).toEqual([{ allowedDriveIds: [homeId] }, { allowedDriveIds: [homeId] }]);
+
+    dispatch.mockClear();
+    createWorkerSession.mockClear();
+    const denied = { success: false, reason: 'confined_run' };
+    expect(await as(tools.spawn_session, { ...spawn, agent: imago.pageId }, confined(homeId))).toMatchObject(denied);
+    expect(await as(tools.spawn_session, { name: 'w', prompt: 'x' }, confined(homeId))).toMatchObject(denied);
+    expect(await as(tools.spawn_session, spawn, confined())).toMatchObject(denied);
+    for (const sessionId of [imago.conversationId, 'whole']) {
+      expect(await as(tools.send_session, { sessionId, input: 'x' }, confined(homeId)))
+        .toMatchObject({ success: false, error: expect.stringContaining('no session') });
+    }
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(createWorkerSession).not.toHaveBeenCalled();
+
+    expect(await as(tools.spawn_session, { ...spawn, agent: imago.pageId }, {})).toMatchObject({ success: true });
+    expect(dispatch.mock.calls[0][0].scope).toEqual({ allowedDriveIds: [] });
+  });
+
+  describe('a scheduled or triggered run, with no key at all', () => {
+    let otherImago: string;
+    beforeAll(async () => {
+      otherImago = createId();
+      await db.insert(conversations).values({ id: otherImago, userId, type: 'page', contextId: imago.pageId });
+      await db.insert(messages).values({ id: createId(), conversationId: otherImago, userId, role: 'user', content: 'marker-other' });
+    });
+
+    const confined = (over: Partial<ToolExecutionContext> = {}, ...driveIds: string[]): ToolExecutionContext => ({
+      ...context(false), accessActor: automationActor(userId, 'workflow:cron', inDrives(...(driveIds.length ? driveIds : [homeId]))), ...over,
+    });
+    /** The workflow that runs Imago itself, in its own conversation. */
+    const runningImago = () => confined({ conversationId: imago.conversationId, chatSource: { type: 'page', agentPageId: imago.pageId } });
+    const as = (tool: unknown, input: unknown, ctx: ToolExecutionContext) =>
+      (tool as { execute: (input: unknown, options: unknown) => Promise<Record<string, unknown>> })
+        .execute(input, { toolCallId: '1', messages: [], experimental_context: ctx });
+
+    const readTools: Record<string, (ctx: ToolExecutionContext) => Promise<unknown>> = {
+      list_conversations: async (ctx) => [
+        await as(pageReadTools.list_conversations, { pageId: imago.pageId, title: 'x' }, ctx),
+        await as(pageReadTools.list_conversations, { pageId: plain.pageId, title: 'x' }, ctx),
+      ],
+      read_conversation: async (ctx) => [
+        ...await Promise.all([imago.conversationId, otherImago].map(async (conversationId) =>
+          ({ conversationId, ...await as(pageReadTools.read_conversation, { pageId: imago.pageId, conversationId, title: 'x' }, ctx) }))),
+        { conversationId: plain.conversationId, ...await as(pageReadTools.read_conversation, { pageId: plain.pageId, conversationId: plain.conversationId, title: 'x' }, ctx) },
+      ].filter((result) => (result as { success?: boolean }).success),
+      regex_search: (ctx) => as(searchTools.regex_search, { driveId: homeId, pattern: 'marker-', searchIn: 'content', contentTypes: ['conversations'] }, ctx),
+    };
+
+    it.each(Object.keys(readTools))('%s: should leave Imago\'s chats out, but for the one the run works in', async (name) => {
+      const outside = JSON.stringify(await readTools[name](confined()));
+      expect(outside).toContain(plain.conversationId);
+      expect(outside).not.toContain(imago.conversationId);
+      expect(outside).not.toContain(otherImago);
+
+      const own = JSON.stringify(await readTools[name](runningImago()));
+      expect(own).toContain(plain.conversationId);
+      expect(own).toContain(imago.conversationId);
+      expect(own).not.toContain(otherImago);
+      expect(own).not.toContain(former.conversationId);
+    });
+
+    it('get_activity: should leave out Imago\'s chat rows, but for the chat the run works in', async () => {
+      const activity = async (ctx: ToolExecutionContext) => JSON.stringify(await as(activityTools.get_activity, {
+        since: '24h', excludeOwnActivity: false, includeAiChanges: true, limit: 50, maxOutputChars: 20000, includeDiffs: true, includeContentDiffs: false,
+      }, ctx));
+      const outside = await activity(confined());
+      expect(outside).toContain(plain.activityId);
+      expect(outside).not.toContain(imago.activityId);
+      const own = await activity(runningImago());
+      expect(own).toContain(imago.activityId);
+      expect(own).not.toContain(former.activityId);
+    });
+
+    it('list_agents: should say nothing about Imago\'s chats', async () => {
+      const { agents } = await as(agentCommunicationTools.list_agents, { driveId: homeId, includeSystemPrompt: false, includeTools: false }, confined());
+      expect((agents as { id: string; hasConversationHistory: boolean }[]).filter((agent) => agent.hasConversationHistory).map((agent) => agent.id)).toEqual([plain.pageId]);
+    });
+
+    it('ask_agent: should answer as if there were no Imago, in a new chat or an existing one', async () => {
+      const count = async () => (await db.select({ id: messages.id }).from(messages).where(eq(messages.userId, userId))).length;
+      const before = await count();
+      for (const conversationId of [undefined, imago.conversationId]) {
+        expect(await executeAskAgent({ agentId: imago.pageId, agentPath: '/x', question: 'x', conversationId }, { experimental_context: confined() }))
+          .toMatchObject({ success: false, error: expect.stringContaining(`"${imago.pageId}" not found`) });
+      }
+      expect(await count()).toBe(before);
+    });
+
+    it('session tools: should list, read, stop and message only workers it can hold to its drives', async () => {
+      const rows: Record<string, { agentPageId: string | null; workspaceDriveId: string | null }> = {
+        [plain.conversationId]: { agentPageId: plain.pageId, workspaceDriveId: homeId },
+        [imago.conversationId]: { agentPageId: imago.pageId, workspaceDriveId: homeId },
+        [otherImago]: { agentPageId: imago.pageId, workspaceDriveId: homeId },
+        'global-worker': { agentPageId: null, workspaceDriveId: homeId },
+        'driveless-worker': { agentPageId: plain.pageId, workspaceDriveId: null },
+        'other-drive-worker': { agentPageId: plain.pageId, workspaceDriveId: 'other-drive' },
+      };
+      const entry = (sessionId: string) => ({ sessionId, name: 'w', agent: rows[sessionId].agentPageId ? { agentId: rows[sessionId].agentPageId as string, title: 'x' } : null });
+      const at = (driveId: string | null) => Object.keys(rows).filter((id) => rows[id].workspaceDriveId === driveId).map(entry);
+      const readTranscript = vi.fn(async () => []);
+      const killWorker = vi.fn(async () => ({ ok: true as const, spriteTornDown: false }));
+      const dispatch = vi.fn<SessionToolsDeps['dispatch']>(async () => ({ ok: true as const, waited: false as const }));
+      const tools = createSessionTools({
+        findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
+        checkWorkspaceAccess: async () => ({ allowed: true }),
+        listWorkspaceWorkers: async () => ({ sandbox: 'none', workers: at(homeId).map((worker) => ({ ...worker, isCaller: false })), shells: [] }),
+        listOwnWorkspaces: async () => [null, 'other-drive'].map((driveId) => ({ workspaceId: `ws-${driveId}`, name: 'Far', driveId, sandbox: 'none' as const, workers: at(driveId) })),
+        listSharedWorkspaces: async () => [],
+        listEnvironmentShells: async () => [],
+        findWorker: async (conversationId) => ({
+          conversationId, ownerId: userId, name: 'w', workspaceId: 'ws', isClosed: false, isShared: false, workspaceOwnerId: userId, ...rows[conversationId],
+        }),
+        readTranscript,
+        killWorker,
+        dispatch,
+      } as Partial<SessionToolsDeps> as SessionToolsDeps);
+      const named = async (ctx: ToolExecutionContext) => {
+        const listing = JSON.stringify(await as(tools.list_sessions, {}, ctx));
+        return Object.keys(rows).filter((id) => listing.includes(id));
+      };
+      const accepted = async (tool: unknown, ctx: ToolExecutionContext) => {
+        const results = await Promise.all(Object.keys(rows).map(async (sessionId) => ({ sessionId, ...await as(tool, { sessionId, input: 'x' }, ctx) })));
+        return results.filter((result) => (result as { success?: boolean }).success).map((result) => result.sessionId);
+      };
+
+      expect(await named(confined())).toEqual([plain.conversationId]);
+      for (const tool of [tools.read_session, tools.kill_session, tools.send_session]) {
+        expect(await accepted(tool, confined())).toEqual([plain.conversationId]);
+      }
+      expect(readTranscript).toHaveBeenCalledTimes(1);
+      expect(killWorker).toHaveBeenCalledTimes(1);
+      expect(dispatch).toHaveBeenCalledTimes(1);
+
+      expect(await named(runningImago())).toEqual([plain.conversationId, imago.conversationId]);
+      expect(await accepted(tools.read_session, runningImago())).toEqual([plain.conversationId, imago.conversationId]);
+
+      // A key limited to the drive gets the same answers, and no chat by standing in it.
+      expect(await named(context(true))).toEqual([plain.conversationId]);
+      expect(await named({ ...context(true), conversationId: 'global-worker' })).toEqual([plain.conversationId]);
+      for (const tool of [tools.read_session, tools.kill_session, tools.send_session]) {
+        expect(await accepted(tool, context(true))).toEqual([plain.conversationId]);
+      }
+
+      // The person's own chat, and a key for all drives, keep all of them.
+      for (const whole of [context(false), { ...context(false), mcpAllowedDriveIds: [], mcpTokenId: 'key' }]) {
+        expect(await named(whole)).toEqual(Object.keys(rows));
+        expect(await accepted(tools.read_session, whole)).toEqual(Object.keys(rows));
+      }
+    });
+
+    it('session tools: should place no worker in a workspace outside its drives, nor message one there', async () => {
+      const person = credentialActor(userId, null);
+      const farDrive = await factories.createDrive(userId);
+      const farAgent = await factories.createPage(farDrive.id, { title: 'Far', type: 'AI_CHAT' });
+      const ownChat = createId();
+      await db.insert(conversations).values({ id: ownChat, userId, type: 'page', contextId: farAgent.id });
+      // Work that belongs to no drive is filed under the person's Home drive, here with a chat of the far agent in it.
+      const accountWork = await spawnSession({ actor: person, driveId: null, name: 'Account-wide' });
+      if (!accountWork.ok) throw new Error(accountWork.reason);
+      expect(accountWork.session.driveId).toBe(homeId);
+      const inside = createId();
+      await createConversationInSession({ conversationId: inside, actor: person, agentPageId: farAgent.id, workspaceId: accountWork.session.id, title: 'inside' });
+
+      const dispatch = vi.fn<SessionToolsDeps['dispatch']>(async () => ({ ok: true as const, waited: false as const }));
+      const deps = { ...buildSessionToolsDeps(), dispatch };
+      const tools = createSessionTools(deps);
+      const chats = async () => (await db.select({ id: conversations.id }).from(conversations).where(eq(conversations.userId, userId))).length;
+      const before = await chats();
+      const spawn = { name: 'w', prompt: 'x', agent: farAgent.id };
+      const farRun = (conversationId: string) => confined({ conversationId }, farDrive.id);
+
+      expect(await as(tools.spawn_session, spawn, farRun(inside))).toMatchObject({ success: false, reason: 'not_permitted' });
+      expect(await as(tools.spawn_session, { ...spawn, workspace: accountWork.session.id }, farRun(ownChat)))
+        .toMatchObject({ success: false, reason: 'workspace_not_found' });
+      expect(await as(tools.send_session, { sessionId: inside, input: 'x' }, farRun(ownChat))).toMatchObject({ success: false });
+      // The placement itself refuses too, whatever the tool above it checked.
+      expect(await deps.createWorkerSession({
+        conversationId: createId(), callerConversationId: ownChat, actor: person, agentPageId: plain.pageId, name: 'w', workspace: 'new', allowedDriveIds: [farDrive.id],
+      })).toMatchObject({ ok: false, reason: 'not_permitted' });
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(await chats()).toBe(before);
+
+      // The person still messages it, and the run still starts a worker in its own drive.
+      expect(await as(tools.send_session, { sessionId: inside, input: 'x' }, context(false))).toMatchObject({ success: true });
+      expect(await as(tools.spawn_session, { ...spawn, workspace: 'new' }, farRun(ownChat))).toMatchObject({ success: true });
+      expect(dispatch.mock.lastCall?.[0].scope).toEqual({ allowedDriveIds: [farDrive.id] });
+    });
   });
 
   it('pane tools: should neither name nor close an Imago chat for the limited run', async () => {
@@ -393,7 +662,7 @@ describe('tools', () => {
     const tools = createSessionTools({
       findOwnWorkspace: async () => ({ workspaceId: 'ws', driveId: homeId, name: 'Here' }),
       checkWorkspaceAccess: async () => ({ allowed: true }),
-      readPaneGrid: async () => ({ nodes: [pane(imago, 'pane-imago'), pane(plain, 'pane-plain')] }),
+      readPaneGrid: async () => ({ nodes: [pane(imago, 'pane-imago'), pane(plain, 'pane-plain'), pane({ ...imago, conversationId: accountWide.conversationId, text: 'Global chat' }, 'pane-global')] }),
       applyLayoutCommand,
     } as Partial<SessionToolsDeps> as SessionToolsDeps);
     const inGrid = (tool: unknown, input: unknown, limited: boolean) =>
@@ -403,10 +672,21 @@ describe('tools', () => {
       });
 
     const listing = await inGrid(tools.list_panes, {}, true);
-    expect(listing).toMatchObject({ success: true, nodes: [{ nodeId: 'pane-imago', targetId: null, name: '' }, { targetId: plain.conversationId, name: plain.text }] });
-    expect(JSON.stringify(await inGrid(tools.list_panes, {}, false))).toContain(imago.conversationId);
+    expect(listing).toMatchObject({ success: true, nodes: [{ nodeId: 'pane-imago', targetId: null, name: '' }, { targetId: plain.conversationId, name: plain.text }, { nodeId: 'pane-global', targetId: null, name: '' }] });
+    const whole = JSON.stringify(await inGrid(tools.list_panes, {}, false));
+    expect(whole).toContain(imago.conversationId);
+    expect(whole).toContain(accountWide.conversationId);
 
-    expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, true)).toMatchObject({ success: false, reason: 'unknown_node' });
+    const pages = { presentationHost: { grid: { workspaceId: 'ws', nodeId: 'pane-plain' } } };
+    const confined = JSON.stringify(await (tools.list_panes as unknown as { execute: (input: unknown, options: unknown) => Promise<unknown> }).execute({}, {
+      toolCallId: '1', messages: [], experimental_context: { ...context(false), ...pages, accessActor: automationActor(userId, 'workflow:cron', inDrives(homeId)) },
+    }));
+    expect(confined).toContain(plain.conversationId);
+    expect(confined).not.toContain(imago.conversationId);
+
+    for (const nodeId of ['pane-imago', 'pane-global']) {
+      expect(await inGrid(tools.close_pane, { nodeId }, true)).toMatchObject({ success: false, reason: 'unknown_node' });
+    }
     expect(applyLayoutCommand).not.toHaveBeenCalled();
     expect(await inGrid(tools.close_pane, { nodeId: 'pane-plain' }, true)).toMatchObject({ success: true });
     expect(await inGrid(tools.close_pane, { nodeId: 'pane-imago' }, false)).toMatchObject({ success: true });

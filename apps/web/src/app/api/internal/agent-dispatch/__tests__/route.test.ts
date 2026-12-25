@@ -143,6 +143,12 @@ describe('POST /api/internal/agent-dispatch', () => {
     expect([dispatchChatTurnMock.mock.calls[0][0].callerKeySource, dispatchChatTurnMock.mock.calls[1][0].callerKeySource]).toEqual(['managed', undefined]);
   });
 
+  it('labels a worker verb\'s message as an agent\'s and a scheduled wakeup as a wakeup', async () => {
+    await POST(signed());
+    await POST(signed({ ...PAYLOAD, wakeup: { dataParts: [] } }));
+    expect(dispatchChatTurnMock.mock.calls.map(([turn]) => turn.messageSource)).toEqual(['agent', 'wakeup']);
+  });
+
   it('runs the turn as the user named in the signed payload', async () => {
     await POST(signed());
 

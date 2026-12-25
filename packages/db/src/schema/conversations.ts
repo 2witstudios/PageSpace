@@ -220,6 +220,20 @@ export const MESSAGE_SOURCE_VOICE_UNHEARD = 'voice_unheard';
  */
 export const MESSAGE_SOURCE_WAKEUP = 'wakeup';
 
+/**
+ * The value `messages.source` carries for a turn an agent wrote to another agent
+ * (`spawn_session` / `send_session`). The row carries the person's id, because
+ * the worker runs as them, but the words are the agent's. Set by the same signed
+ * hop as `MESSAGE_SOURCE_WAKEUP`, never from a request body.
+ */
+export const MESSAGE_SOURCE_AGENT = 'agent';
+
+/**
+ * The value `messages.source` carries for the prompt a workflow run sends its
+ * agent: assembled by the app from the workflow, its pages and its trigger.
+ */
+export const MESSAGE_SOURCE_WORKFLOW = 'workflow';
+
 export const messages = pgTable('messages', {
   id: text('id').primaryKey().$defaultFn(() => createId()),
   conversationId: text('conversationId').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
