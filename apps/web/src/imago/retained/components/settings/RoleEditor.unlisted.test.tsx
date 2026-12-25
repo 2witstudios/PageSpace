@@ -5,7 +5,7 @@ import { RoleEditor } from './RoleEditor';
 
 const NONE = { canView: false, canEdit: false, canShare: false };
 const VIEW = { ...NONE, canView: true };
-const pages = ['Closed', 'Open', 'Unlisted'].map((title) => ({ id: title, title, type: 'DOCUMENT', children: [] }));
+const pages = ['Closed', 'Open', 'Unlisted', 'Secluded'].map((title) => ({ id: title, title, type: 'DOCUMENT', isPrivate: title === 'Secluded', children: [] }));
 
 vi.mock('@/hooks/useOrgLapsed', () => ({ useOrgLapsed: () => false, LAPSED_LOOSEN_NOTE: '' }));
 vi.mock('@/hooks/useDrive', () => ({ useDriveStore: () => null }));
@@ -40,4 +40,11 @@ it('should say that it is as in the whole drive when the role has permissions fo
   toggle('Unlisted');
   toggle('Unlisted');
   expect(noted('As in the whole drive')).toEqual([]);
+});
+
+it.each([['with', VIEW], ['without', null]])('should call a private page the role does not list private, %s permissions for the whole drive', async (_with, driveWidePermissions) => {
+  await show(driveWidePermissions);
+  expect(noted('Private')).toEqual(['Secluded']);
+  toggle('Secluded');
+  expect(noted('Private')).toEqual([]);
 });

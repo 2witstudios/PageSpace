@@ -21,6 +21,7 @@ import { isSignInOperation } from '@pagespace/lib/permissions/rollback-permissio
 import type { ActivityActionPreview } from '@/types/activity-actions';
 import { ACTIVITY_NOT_FOUND } from './rollback/activity-not-found';
 import { checkRollbackAccess } from './rollback/rollback-access';
+import { withoutShortLivedRoles } from './rollback/short-lived-roles';
 import { lockOrgsOfDrivesForShare } from '@pagespace/lib/organizations/policy-reader';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -143,7 +144,7 @@ export async function previewRollbackToPoint(
       .orderBy(desc(activityLogs.timestamp));
 
     // Signing in or out leaves nothing to undo. Every other row stays: one that is refused stops the whole rollback.
-    const activities = logged.filter((activity) => !isSignInOperation(activity.operation));
+    const activities = await withoutShortLivedRoles(logged.filter((activity) => !isSignInOperation(activity.operation)));
 
     loggers.api.debug('[RollbackToPoint:Preview] Found activities', {
       activitiesCount: activities.length,

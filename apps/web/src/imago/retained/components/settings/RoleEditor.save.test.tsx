@@ -38,3 +38,10 @@ it('should also save the pages a role hides when the same role was loaded again 
   fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
   await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/drives/d/roles/r', expect.objectContaining({ permissions: { hidden: NONE } })));
 });
+
+it('should also save a page the role listed when it was opened when the role no longer lists it by now', async () => {
+  const editor = (permissions: Record<string, typeof NONE>) => <RoleEditor driveId="d" role={{ id: 'r', name: 'Reader', isDefault: false, position: 0, permissions, driveWidePermissions: null }} onSave={vi.fn()} onCancel={vi.fn()} />;
+  render(editor({ hidden: NONE })).rerender(editor({}));
+  fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/drives/d/roles/r', expect.objectContaining({ permissions: { hidden: NONE } })));
+});

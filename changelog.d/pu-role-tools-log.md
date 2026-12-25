@@ -1,3 +1,5 @@
 - Role changes made by an AI or in the share dialog now appear in the drive's activity as role changes and can be undone.
 - Before you undo a role change, you are told when another role stops being the default, or when the drive is left without a default role.
-- The role editor now says when a page follows what every member may do, or what the role may do in the whole drive.
+- The role editor now says when a page is private, or follows what every member may do, or what the role may do in the whole drive.
+- Undoing several changes at once no longer leaves a role behind that was both created and deleted among them, and undoes nothing when a role it needs is gone.
+- Before you undo the deletion of a role, you are told that whoever had it does not get it back.

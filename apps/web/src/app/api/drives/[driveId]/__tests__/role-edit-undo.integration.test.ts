@@ -378,9 +378,10 @@ describe("the default role of an organization's open drive", () => {
 
   it('should say before an undo which one it takes the place of', async () => {
     const entry = await remove(await role({ isDefault: true, driveWidePermissions: VIEW }));
-    expect(await warnings(entry)).toEqual([]);
+    const holders = 'Whoever had this role when it was deleted does not get it back.';
+    expect(await warnings(entry)).toEqual([holders]);
     await role({ name: 'Readers', isDefault: true, driveWidePermissions: VIEW });
-    expect(await warnings(entry)).toEqual(['The default role is now “Readers”. It will no longer be the default.']);
+    expect(await warnings(entry)).toEqual([holders, 'The default role is now “Readers”. It will no longer be the default.']);
   });
 
   it('should be the former one again after an undo when the subscription has ended and that one gives less', async () => {

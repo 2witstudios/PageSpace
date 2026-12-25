@@ -18,6 +18,8 @@ function replacedDefaultRoleId(activity: ActivityLogForRollback): string | null 
   return null;
 }
 
+export const ROLE_GONE_MESSAGE = 'This role no longer exists.';
+
 type Role = { id: string; name: string; isDefault: boolean };
 
 /** What a plan does to the drive's default role: give the flag to this role, or take it from it. */

@@ -698,6 +698,7 @@ export async function previewFromActivity(
       }
     }
     const plan = rolePlanOf(activity, targetValues, rollingBackRollback ? effectiveOperation : null, deps.clock());
+    if (plan?.op === 'insert-role' && !rollingBackRollback) warnings.push('Whoever had this role when it was deleted does not get it back.');
     if (plan) warnings.push(...await defaultRoleWarnings(deps, activity, plan, undoGroupActivityIds));
   } else if (activity.resourceType === 'agent' && activity.pageId) {
     const currentAgent = await deps.db

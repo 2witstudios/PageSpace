@@ -20,6 +20,7 @@ import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { roleManagementTools } from '@/lib/ai/tools/role-management-tools';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { POST as rollbackToPoint } from '@/app/api/activities/[activityId]/rollback-to-point/route';
 import { POST as undo } from '../route';
 
 // Page writes snapshot content to object storage (no credentials here): only the storage calls are stubbed.
@@ -68,7 +69,7 @@ afterAll(async () => {
 
 type Tools = typeof roleManagementTools;
 /** Have the AI use a tool, and wait until that is in the log. */
-async function use<Name extends keyof Tools>(name: Name, input: object): Promise<void> {
+async function aiUses<Name extends keyof Tools>(name: Name, input: object): Promise<void> {
   const before = (await logged()).length;
   const context = { userId: ownerId, accessActor: credentialActor(ownerId, null), conversationId } as unknown as ToolExecutionContext;
   const execute = roleManagementTools[name].execute as unknown as (input: object, options: object) => Promise<{ success: boolean; error?: string }>;
@@ -93,7 +94,7 @@ async function role() {
 
 describe('undoing what the AI did to roles', () => {
   it('should remove a role it created and leave the drive alone', async () => {
-    await use('create_drive_role', { name: 'Readers' });
+    await aiUses('create_drive_role', { name: 'Readers' });
     expect(await undoAll()).toMatchObject({ status: 200, body: { success: true } });
     expect(await inTrash()).toEqual({ drive: false, page: false });
     expect(await rolesNow()).toEqual([]);
@@ -108,10 +109,51 @@ describe('undoing what the AI did to roles', () => {
   ])('should put the role back as it was before %s', async (name, input) => {
     const roleId = await role();
     const before = await rolesNow();
-    await use(name, { roleId, ...input(roleId) });
+    await aiUses(name, { roleId, ...input(roleId) });
     expect(await rolesNow()).not.toEqual(before);
     expect(await undoAll()).toMatchObject({ status: 200, body: { success: true } });
     expect(await rolesNow()).toEqual(before);
     expect(await inTrash()).toEqual({ drive: false, page: false });
+  });
+
+  const madeAndGone = async () => {
+    await aiUses('create_drive_role', { name: 'Readers' });
+    const [{ id }] = await db.select({ id: driveRoles.id }).from(driveRoles).where(eq(driveRoles.driveId, driveId));
+    await aiUses('set_role_page_permissions', { roleId: id, pageId, ...VIEW });
+    await aiUses('delete_drive_role', { roleId: id });
+  };
+
+  it('should leave no role behind that it created, changed and deleted', async () => {
+    await madeAndGone();
+    expect(await undoAll()).toMatchObject({ status: 200, body: { success: true } });
+    expect(await rolesNow()).toEqual([]);
+  });
+
+  it('should leave none behind after a rollback to the point it was created either', async () => {
+    await madeAndGone();
+    const [first] = (await logged()).filter((entry) => entry.operation === 'create');
+    const response = await rollbackToPoint(new Request('http://localhost/api/x', { method: 'POST', headers, body: JSON.stringify({ context: 'drive' }) }), { params: Promise.resolve({ activityId: first.id }) });
+    expect(response.status).toBe(200);
+    expect(await rolesNow()).toEqual([]);
+  });
+
+  it('should bring back a role that was there before when it changed and deleted that', async () => {
+    const roleId = await role();
+    const before = await rolesNow();
+    await aiUses('set_role_page_permissions', { roleId, pageId, ...VIEW, canEdit: true });
+    await aiUses('delete_drive_role', { roleId });
+    expect(await undoAll()).toMatchObject({ status: 200, body: { success: true } });
+    expect(await rolesNow()).toEqual(before);
+  });
+
+  it('should undo nothing at all when a role it changed is gone', async () => {
+    const gone = await role();
+    await aiUses('update_drive_role', { roleId: gone, description: 'They write' });
+    await db.delete(driveRoles).where(eq(driveRoles.id, gone));
+    const kept = await role();
+    await aiUses('update_drive_role', { roleId: kept, name: 'Editors' });
+    const { body } = await undoAll();
+    expect(JSON.stringify(body)).toContain('This role no longer exists.');
+    expect(await rolesNow()).toMatchObject([{ name: 'Editors' }]);
   });
 });
