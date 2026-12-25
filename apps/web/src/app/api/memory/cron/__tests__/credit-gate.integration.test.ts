@@ -117,8 +117,9 @@ async function activeProUser(balance: { monthlyRemainingCents: number; debtCents
     .insert(conversations)
     .values({ userId: user.id, type: 'global' })
     .returning();
+  // Three of the person's own messages, the least discovery starts on; the replies don't count.
   await db.insert(messages).values(
-    [0, 1, 2, 3].map((i) => ({
+    [0, 1, 2, 3, 4, 5].map((i) => ({
       conversationId: conversation.id,
       userId: user.id,
       role: i % 2 === 0 ? 'user' : 'assistant',
