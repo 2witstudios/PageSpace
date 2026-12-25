@@ -46,6 +46,7 @@ export interface ElectronAPI {
      * @returns The opaque state value, or null if not on desktop / untrusted.
      */
     beginExchange?: () => Promise<string | null>;
+    beginBoundExchange?: () => Promise<string | null>;
     /**
      * Persists the current authentication session in the native secure storage.
      */

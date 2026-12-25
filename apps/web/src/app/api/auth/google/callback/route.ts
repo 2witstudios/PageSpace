@@ -451,6 +451,11 @@ export async function GET(req: Request) {
       const deepLinkUrl = new URL(desktopDeepLink(verifiedState.shell, 'auth-exchange'));
       deepLinkUrl.searchParams.set('code', exchangeCode);
       deepLinkUrl.searchParams.set('provider', 'google');
+      // Echo the app's single-use exchange state so the app completes only the
+      // return for the sign-in it started. Absent for older desktop builds.
+      if (verifiedState.exchangeState) {
+        deepLinkUrl.searchParams.set('state', verifiedState.exchangeState);
+      }
       if (isNewlyProvisioned) {
         deepLinkUrl.searchParams.set('isNewUser', 'true');
       }

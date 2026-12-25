@@ -5,6 +5,9 @@ import {
   verifyAuthExchangeState,
   evaluateAuthExchangeBinding,
   beginAuthExchangeFlow,
+  beginBoundExchangeFlow,
+  consumeAwaitingOpen,
+  peekAuthExchange,
   peekAuthExchangeState,
   clearAuthExchangeState,
 } from '../auth-exchange-state';
@@ -70,6 +73,22 @@ describe('evaluateAuthExchangeBinding (pure)', () => {
       accepted: true,
       reason: 'state-match',
     });
+    expect(evaluateAuthExchangeBinding('s1', 's1', { requireState: true })).toEqual({
+      accepted: true,
+      reason: 'state-match',
+    });
+    expect(evaluateAuthExchangeBinding(null, 's1', { requireState: true })).toEqual({
+      accepted: false,
+      reason: 'state-required-missing',
+    });
+    expect(evaluateAuthExchangeBinding('', 's1', { requireState: true })).toEqual({
+      accepted: false,
+      reason: 'state-required-missing',
+    });
+    expect(evaluateAuthExchangeBinding('attacker', 's1', { requireState: true })).toEqual({
+      accepted: false,
+      reason: 'state-mismatch',
+    });
     expect(evaluateAuthExchangeBinding('attacker', 's1')).toEqual({
       accepted: false,
       reason: 'state-mismatch',
@@ -119,5 +138,46 @@ describe('auth-exchange flow store', () => {
     const second = beginAuthExchangeFlow(now);
     expect(second).not.toBe(first);
     expect(peekAuthExchangeState(now)).toBe(second);
+  });
+});
+
+describe('bound exchange flow (OAuth, state required)', () => {
+  beforeEach(() => clearAuthExchangeState());
+
+  it('an unbound flow does not require a state', () => {
+    const now = 1_000_000;
+    const state = beginAuthExchangeFlow(now);
+    expect(peekAuthExchange(now)).toEqual({ state, required: false });
+  });
+
+  it('a bound flow requires a state and awaits its open', () => {
+    const now = 1_000_000;
+    const state = beginBoundExchangeFlow(now);
+    expect(peekAuthExchange(now)).toEqual({ state, required: true });
+  });
+
+  it('consumeAwaitingOpen keeps a bound flow but clears the mark (so only the first open preserves it)', () => {
+    const now = 1_000_000;
+    const state = beginBoundExchangeFlow(now);
+    expect(consumeAwaitingOpen(now)).toBe(true);
+    // Flow is still present and still required after the OAuth open.
+    expect(peekAuthExchange(now)).toEqual({ state, required: true });
+    // A second open no longer finds a mark to consume.
+    expect(consumeAwaitingOpen(now)).toBe(false);
+  });
+
+  it('consumeAwaitingOpen returns false for an unbound flow or none', () => {
+    const now = 1_000_000;
+    expect(consumeAwaitingOpen(now)).toBe(false);
+    beginAuthExchangeFlow(now);
+    expect(consumeAwaitingOpen(now)).toBe(false);
+  });
+
+  it('an expired bound flow is not awaiting open and is cleared', () => {
+    const now = 1_000_000;
+    beginBoundExchangeFlow(now);
+    const later = now + AUTH_EXCHANGE_STATE_TTL_MS + 1;
+    expect(consumeAwaitingOpen(later)).toBe(false);
+    expect(peekAuthExchange(later)).toBeNull();
   });
 });

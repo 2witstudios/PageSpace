@@ -1,0 +1,1 @@
+- **Imago opens as itself on a phone.** The iOS app and phone browsers used to show the desktop layout first, side rail and all, and swap to the phone one a few seconds later. The phone layout is now what arrives. A new `imago-tier` cookie remembers only whether this browser last showed the phone or the desktop layout.

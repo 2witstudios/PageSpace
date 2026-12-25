@@ -21,6 +21,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // The URL is the shell's only input besides the store. Next's router is the
 // seam: a navigation is a new pathname with the same layout still mounted.
 const navigation = vi.hoisted(() => ({ pathname: '/drive-1' as string | null, search: '', pushed: [] as string[] }));
+/** Its own suite proves the report; here it only has to be there. */
+vi.mock('@/imago/ui/frame/timezone-sync/timezone-sync', () => ({ TimezoneSync: () => <p data-timezone-sync="" /> }));
 vi.mock('@/imago/retained-adapters/retained-provider', () => ({ RetainedSurface: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('@/imago/retained/components/auth/OrgReauthenticationPrompt', () => ({ OrgReauthenticationPrompt: () => null }));
 vi.mock('@/imago/retained/components/orgs/OrgSurfaceBanner', () => ({ OrgSurfaceBanner: () => null }));
@@ -625,6 +627,16 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
   beforeEach(() => {
     setWidth(390);
     navigation.pushed = [];
+  });
+
+  test('a phone from its first render still reports its timezone', () => {
+    render('/drive-1/files');
+    assert({
+      given: 'a window that was never any wider than a phone',
+      should: 'mount what tells the server the timezone, as every other tier does',
+      actual: [container.firstElementChild?.getAttribute('data-tier'), container.querySelectorAll('[data-timezone-sync]').length],
+      expected: ['phone', 1],
+    });
   });
 
   const opener = () => Array.from(container.querySelectorAll<HTMLElement>('[data-phone-drawer-opener]')).find(node => !node.closest('[inert]')) ?? null;

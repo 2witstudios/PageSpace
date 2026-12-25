@@ -479,7 +479,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   });
   return <>
     <SidebarControlsProvider><PhoneCountsProvider>{frame}</PhoneCountsProvider></SidebarControlsProvider>
-    {phone ? null : <TimezoneSync />}
+    <TimezoneSync />
     <AgentOrbColorSync />
     <Tour driveId={phoneDrive} homeDriveId={homeDriveId} />
   </>;

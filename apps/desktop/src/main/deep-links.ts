@@ -11,7 +11,7 @@ import { pairLocalBridge } from './local-bridge';
 import { readLocalPairingLink } from '../shared/local-pairing-link';
 import {
   evaluateAuthExchangeBinding,
-  peekAuthExchangeState,
+  peekAuthExchange,
   clearAuthExchangeState,
 } from './auth-exchange-state';
 
@@ -50,16 +50,26 @@ async function handleAuthExchange(url: string): Promise<boolean> {
     // exchange that this app instance actually started. An unsolicited deep
     // link (no auth flow in progress) — or one whose state does not match the
     // in-progress flow — is rejected before any token-bearing request is made.
-    const expectedState = peekAuthExchangeState();
-    const decision = evaluateAuthExchangeBinding(receivedState, expectedState);
+    const pendingExchange = peekAuthExchange();
+    const decision = evaluateAuthExchangeBinding(receivedState, pendingExchange?.state ?? null, {
+      requireState: pendingExchange?.required ?? false,
+    });
     if (!decision.accepted) {
       logger.warn('[Auth Exchange] Rejected unbound exchange deep link', {
         provider,
         reason: decision.reason,
       });
-      mainWindow?.webContents.send('auth-error', {
-        error: 'Unexpected sign-in request was blocked',
-      });
+      // A state-required flow whose return carries no state is most often the
+      // person's own earlier sign-in, superseded by a newer one started in this
+      // app (there is a single in-progress slot, last-started-wins). Tell them to
+      // start again rather than imply the request was hostile. Every other
+      // refusal (no flow in progress, or a non-matching state) is treated as an
+      // unexpected request.
+      const error =
+        decision.reason === 'state-required-missing'
+          ? 'That sign-in could not be completed. Please start sign-in again.'
+          : 'Unexpected sign-in request was blocked';
+      mainWindow?.webContents.send('auth-error', { error });
       return true;
     }
     // Single-use: consume the in-progress flow now that it is accepted.
@@ -191,6 +201,9 @@ function handleAuthError(url: string): boolean {
     const urlObj = new URL(url);
     if (urlObj.host !== 'auth-error') return false;
 
+    // Reports the error and leaves any in-progress exchange flow unchanged. The
+    // flow is consumed only on a matching return; a return with a wrong or
+    // missing state is refused and the flow simply expires with its TTL.
     const error = urlObj.searchParams.get('error') || 'Authentication failed';
     logger.warn('[Auth Error] OAuth error received via deep link', { error });
     mainWindow?.webContents.send('auth-error', { error });

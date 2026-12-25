@@ -32,6 +32,12 @@ const oauthStateDataSchema = z.object({
   deviceId: z.string().min(1).max(128).optional(),
   deviceName: z.string().max(255).optional(),
   inviteToken: z.string().min(1).max(INVITE_TOKEN_MAX_LENGTH).optional(),
+  // The desktop app's single-use auth-exchange state. The app records it before
+  // the sign-in starts and the callback echoes it back in the
+  // `<scheme>://auth-exchange` deep link, so the app completes only the return
+  // for the sign-in it started. Absent for web, iOS and older desktop builds.
+  // 64 hex chars today (32 random bytes); 128 leaves headroom.
+  exchangeState: z.string().min(1).max(128).optional(),
   // Browser-binding nonce for browser sign-ins (base64url, 32 bytes -> ~43
   // chars); the callback matches it against a browser-bound cookie before
   // setting a web session. Optional so desktop/iOS states (which set no web
