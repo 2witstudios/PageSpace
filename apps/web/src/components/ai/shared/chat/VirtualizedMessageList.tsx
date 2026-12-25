@@ -76,11 +76,13 @@ const VirtualizedMessageListInner = forwardRef<VirtualizedMessageListRef, Virtua
     // The virtualizer looks for its scroll element in a layout effect, and only when this renders.
     // On a mount that brings the scroller too (messages already loaded, as on a slow connection),
     // this child's layout effects run before that ancestor's ref is attached: it finds none, draws
-    // no rows, and this memo'd list may never render again, which left the chat blank. Setting
-    // state here renders once more, before paint, with the ref attached.
-    const [, setAttached] = useState(false);
+    // no rows, and this memo'd list may never render again, which left the chat blank. Counting
+    // here renders once more, before paint, with the ref attached; the scroll anchor below runs
+    // again on the same count. A count, not a flag: a Suspense boundary that hides the list and
+    // shows it again replays this effect.
+    const [attached, setAttached] = useState(0);
     useLayoutEffect(() => {
-      if (!scrollRef.current) setAttached(true);
+      if (!scrollRef.current) setAttached((count) => count + 1);
     }, [scrollRef]);
 
     useImperativeHandle(ref, () => ({
@@ -132,7 +134,7 @@ const VirtualizedMessageListInner = forwardRef<VirtualizedMessageListRef, Virtua
         prevMessageIdsRef.current = nextMessageIds;
         prevScrollHeightRef.current = scrollElement.scrollHeight;
       }
-    }, [messages, scrollRef]);
+    }, [messages, scrollRef, attached]);
 
     // NOTE: nothing in this component may call `virtualizer.measure()` — not on a
     // `messages` change, and not on a pane resize either.
