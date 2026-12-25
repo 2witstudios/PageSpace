@@ -9,7 +9,9 @@ import { extractStructuredContentFromParts, screenFilePartsAgainstBlocklist } fr
 import { notifyMentionedUsers } from '@/lib/channels/notify-mentioned-users';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { chatEventRoom } from '@/lib/websocket/chat-event-room';
 import { conversationEvents } from '@/lib/websocket/conversation-events';
+import { scopeFromRow } from '@/lib/repositories/conversation-rev';
 import { readFrames } from '@/lib/ai/core/frame-log';
 import { releaseFramesForMessage } from '@/lib/ai/core/frame-log-writer';
 import { claimDeadStream, reapClaimFence, type ReapClaim } from '@/lib/ai/core/stream-reap-claim';
@@ -127,6 +129,20 @@ const notifyMentionsBestEffort = async (row: ReapClaim, content: string): Promis
       error: error instanceof Error ? error.message : 'unknown',
     });
   }
+};
+
+/**
+ * Where this stream's `chat:stream_complete` goes. A conversation with no row counts as not
+ * shared, so its event goes to whoever started the stream.
+ */
+const streamEventRoomFor = async (row: ReapClaim): Promise<string> => {
+  if (parseGlobalChannelId(row.channelId) !== null) return row.channelId;
+  const conversation = await conversationRepository.getConversation(row.conversationId);
+  return chatEventRoom(row.channelId, {
+    ownerId: conversation?.userId ?? row.userId,
+    isShared: conversation?.isShared === true,
+    scope: conversation ? scopeFromRow(conversation) : { kind: 'page', pageId: row.channelId },
+  });
 };
 
 /**
@@ -341,12 +357,14 @@ export const materializeInterruptedStream = async ({
       conversationId: row.conversationId,
       aborted: true,
     };
-    broadcastAiStreamComplete(streamCompletePayload).catch((error) => {
-      loggers.ai.warn('materializeInterruptedStream: broadcast failed', {
-        messageId: row.messageId,
-        error: error instanceof Error ? error.message : 'unknown',
+    streamEventRoomFor(row)
+      .then((room) => broadcastAiStreamComplete(streamCompletePayload, room))
+      .catch((error) => {
+        loggers.ai.warn('materializeInterruptedStream: broadcast failed', {
+          messageId: row.messageId,
+          error: error instanceof Error ? error.message : 'unknown',
+        });
       });
-    });
     // Transitional conv-room mirror — same as stream-lifecycle.ts's finish().
     conversationEvents
       .streamLifecycleMirror(row.conversationId, 'chat:stream_complete', streamCompletePayload)
