@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { accountRepository } from '@pagespace/lib/repositories/account-repository';
 import { dataSubjectRequestRepository } from '@pagespace/lib/repositories/data-subject-request-repository';
-import { endSubjectSessions, lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
+import { closeOutsideAccounts, endSubjectSessions, lodgeAndEnqueueErasure } from '@/lib/erasure/request-erasure';
 import { clearSitesOfQueuedErasure } from '@/lib/erasure/clear-sites';
 import { enqueueAccountErasure } from '@/lib/erasure/enqueue';
 import { actorFromVerifiedUser } from '@/lib/auth/request-actor';
@@ -29,17 +29,27 @@ const bodySchema = z.object({
 });
 
 type VerifiedAdmin = Parameters<typeof actorFromVerifiedUser>[0];
+type Subject = NonNullable<Awaited<ReturnType<typeof accountRepository.findById>>>;
 
-/** Queue an existing request again, as lodging does: end the subject's sessions, then clear the sites it will delete. */
-async function queueAgain({ request, admin, userId, requestId, forceDelete, was }: {
+/**
+ * Queue an existing request again, with the steps of lodging: close the subject's Stripe and Apple accounts, queue it,
+ * end the subject's sessions, then clear the sites it will delete.
+ */
+async function queueAgain({ request, admin, subject, requestId, forceDelete, was }: {
   request: Request;
   admin: VerifiedAdmin;
-  userId: string;
+  subject: Subject;
   requestId: string;
   forceDelete: boolean;
   was: 'blocked' | 'failed';
 }): Promise<Response> {
+  const userId = subject.id;
   try {
+    await closeOutsideAccounts(requestId, {
+      subjectUserId: userId,
+      stripeCustomerId: subject.stripeCustomerId,
+      subjectAppleLinked: subject.appleId !== null,
+    });
     const jobId = await enqueueAccountErasure({ requestId, userId, caller: actorFromVerifiedUser(admin) });
     await endSubjectSessions(userId);
     await dataSubjectRequestRepository.markQueued(requestId, jobId);
@@ -105,12 +115,12 @@ export const POST = withAdminAuth(async (admin, request) => {
     // retries have run out is started by nothing else. The others are genuinely in flight, so report them unchanged.
     if (existing.status === 'blocked') {
       await dataSubjectRequestRepository.setForceDelete(existing.id);
-      return queueAgain({ request, admin, userId, requestId: existing.id, forceDelete: true, was: 'blocked' });
+      return queueAgain({ request, admin, subject, requestId: existing.id, forceDelete: true, was: 'blocked' });
     }
     if (existing.status === 'failed') {
       const force = forceDelete || existing.forceDelete;
       if (await dataSubjectRequestRepository.reopenGivenUpErasure(existing.id, { forceDelete: force })) {
-        return queueAgain({ request, admin, userId, requestId: existing.id, forceDelete: force, was: 'failed' });
+        return queueAgain({ request, admin, subject, requestId: existing.id, forceDelete: force, was: 'failed' });
       }
     }
 

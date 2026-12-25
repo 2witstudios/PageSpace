@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * An admin queues an erasure again whose retries have run out — REAL Postgres, the real route. Faked: the admin's
- * session, the processor's queue and the publish bucket.
+ * session, the processor's queue, the publish bucket, Stripe and Apple.
  *
  * Requires DATABASE_URL → a running Postgres with migrations applied. FAILS LOUDLY when no DB is reachable.
  */
@@ -15,7 +15,9 @@ import { users } from '@pagespace/db/schema/auth';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { dataSubjectRequests } from '@pagespace/db/schema/data-subject-requests';
 
-const calls = vi.hoisted(() => ({ order: [] as string[], audited: [] as unknown[], queueDown: false }));
+const calls = vi.hoisted(() => ({
+  order: [] as string[], audited: [] as unknown[], queueDown: false, cloud: true, stripeError: null as Error | null,
+}));
 
 vi.mock('@/lib/auth', () => ({
   withAdminAuth: (handler: (admin: { id: string }, request: Request) => Promise<Response>) => (request: Request) => handler({ id: 'admin' }, request),
@@ -24,11 +26,28 @@ vi.mock('@/lib/erasure/enqueue', () => ({
   enqueueAccountErasure: async ({ requestId }: { requestId: string }) => {
     if (calls.queueDown) throw new Error('processor down');
     calls.order.push(`queue ${requestId}`);
-    return `job-${calls.order.length}`;
+    return `job-${calls.order.filter((call) => call.startsWith('queue')).length}`;
   },
 }));
 vi.mock('@/lib/erasure/clear-sites', () => ({
   clearSitesOfQueuedErasure: async (requestId: string) => { calls.order.push(`clear ${requestId}`); },
+}));
+vi.mock('@pagespace/lib/deployment-mode', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/deployment-mode')>()),
+  isCloud: () => calls.cloud,
+}));
+vi.mock('@/lib/stripe/client', () => ({
+  stripe: { customers: { del: async (customer: string) => {
+    calls.order.push(`stripe ${customer}`);
+    if (calls.stripeError) throw calls.stripeError;
+  } } },
+}));
+vi.mock('@pagespace/lib/auth/apple/revoke-apple-tokens', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/auth/apple/revoke-apple-tokens')>()),
+  revokeAndDiscardAppleTokens: async (subject: string) => {
+    calls.order.push(`apple ${subject}`);
+    return { hadTokens: true, revoked: 1, failed: 0, unconfigured: false };
+  },
 }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: (_request: Request, event: unknown) => { calls.audited.push(event); } }));
 vi.mock('@/lib/erasure/request-erasure', async (importOriginal) => ({
@@ -55,6 +74,8 @@ beforeEach(async () => {
   calls.order = [];
   calls.audited = [];
   calls.queueDown = false;
+  calls.cloud = true;
+  calls.stripeError = null;
   userId = (await factories.createUser()).id;
 });
 
@@ -85,7 +106,7 @@ describe('an erasure whose retries have run out', () => {
 
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({ requestId: id, jobId: 'job-1' });
-    expect(calls.order).toEqual([`queue ${id}`, `clear ${id}`]);
+    expect(calls.order).toEqual([`apple ${userId}`, `queue ${id}`, `clear ${id}`]);
     expect(await request(id)).toMatchObject({ status: 'queued', jobId: 'job-1', forceDelete: true });
     expect(calls.audited).toEqual([expect.objectContaining({
       userId: 'admin', resourceId: id, details: { operation: 'requeue-erasure', subjectUserId: userId, was: 'failed', forceDelete: true },
@@ -130,7 +151,7 @@ describe('an erasure whose retries have run out', () => {
     calls.queueDown = true;
     expect((await post()).status).toBe(500);
     expect(await request(id)).toMatchObject({ status: 'failed', lastError: expect.stringContaining('processor down') });
-    expect(calls.order).toEqual([]);
+    expect(calls.order).toEqual([`apple ${userId}`]);
     expect(calls.audited).toEqual([]);
 
     calls.queueDown = false;
@@ -143,6 +164,53 @@ describe('an erasure whose retries have run out', () => {
     expect((await post()).status).toBe(400);
     expect((await request(id)).status).toBe('failed');
     expect(calls.order).toEqual([]);
+  });
+});
+
+describe('the accounts elsewhere of a request queued again', () => {
+  const steps = async (id: string) =>
+    Object.fromEntries((await request(id)).stepResults.map(({ step, status, detail }) => [step, { status, detail }]));
+  const customer = async () => {
+    const stripeCustomerId = `cus_${createId()}`;
+    await db.update(users).set({ stripeCustomerId }).where(eq(users.id, userId));
+    return stripeCustomerId;
+  };
+
+  it.each(['failed', 'blocked'] as const)('are closed before it is queued: %s', async (status) => {
+    const current = await customer();
+    const id = await failedHoursAgo(25, { status });
+    expect((await post()).status).toBe(202);
+
+    expect(calls.order).toEqual([`stripe ${current}`, `apple ${userId}`, `queue ${id}`, `clear ${id}`]);
+    expect(await steps(id)).toMatchObject({
+      'stripe-customer': { status: 'ok', detail: `deleted ${current}` },
+      'revoke-apple-tokens': { status: 'ok' },
+    });
+  });
+
+  it('count as closed when the first attempt has deleted the customer', async () => {
+    const current = await customer();
+    calls.stripeError = Object.assign(new Error('No such customer'), { code: 'resource_missing' });
+    const id = await failedHoursAgo(25);
+    expect((await post()).status).toBe(202);
+    expect((await steps(id))['stripe-customer']).toEqual({ status: 'ok', detail: `already deleted ${current}` });
+  });
+
+  it('do not hold up the erasure when Stripe is down', async () => {
+    await customer();
+    calls.stripeError = new Error('stripe is down');
+    const id = await failedHoursAgo(25);
+    expect((await post()).status).toBe(202);
+    expect((await request(id)).status).toBe('queued');
+    expect((await steps(id))['stripe-customer']).toEqual({ status: 'failed', detail: 'stripe is down' });
+  });
+
+  it('include no Stripe customer outside the cloud', async () => {
+    await customer();
+    calls.cloud = false;
+    const id = await failedHoursAgo(25);
+    await post();
+    expect(calls.order).toEqual([`apple ${userId}`, `queue ${id}`, `clear ${id}`]);
   });
 });
 

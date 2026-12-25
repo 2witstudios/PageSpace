@@ -63,36 +63,7 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
     receivedAt: now,
   });
 
-  // Stripe customer deletion (cloud-only; SDK is web-side). Best-effort —
-  // erasure cannot be gated on Stripe availability.
-  if (isCloud() && input.stripeCustomerId) {
-    try {
-      await stripe.customers.del(input.stripeCustomerId);
-      await dataSubjectRequestRepository.appendStepResult(request.id, {
-        step: 'stripe-customer',
-        status: 'ok',
-        detail: `deleted ${input.stripeCustomerId}`,
-        at: new Date().toISOString(),
-      });
-    } catch (error) {
-      await dataSubjectRequestRepository.appendStepResult(request.id, {
-        step: 'stripe-customer',
-        status: 'failed',
-        detail: error instanceof Error ? error.message : String(error),
-        at: new Date().toISOString(),
-      });
-      loggers.auth.error('Could not delete Stripe customer during erasure:', error as Error);
-    }
-  } else {
-    await dataSubjectRequestRepository.appendStepResult(request.id, {
-      step: 'stripe-customer',
-      status: 'skipped',
-      detail: 'no Stripe customer / non-cloud deployment',
-      at: new Date().toISOString(),
-    });
-  }
-
-  const appleSignIn = await revokeAppleSignIn(request.id, input);
+  const appleSignIn = await closeOutsideAccounts(request.id, input);
 
   let jobId: string;
   try {
@@ -129,6 +100,38 @@ export async function lodgeAndEnqueueErasure(input: LodgeErasureInput): Promise<
   return { requestId: request.id, jobId, slaDeadline: request.slaDeadline, appleSignIn };
 }
 
+type OutsideAccounts = Pick<LodgeErasureInput, 'subjectUserId' | 'stripeCustomerId' | 'subjectAppleLinked'>;
+
+/**
+ * Delete the subject's Stripe customer and revoke their Sign in with Apple, recording both on the request. For a new
+ * request and for one queued again: the subject can have got a new customer or signed in with Apple again since.
+ */
+export async function closeOutsideAccounts(requestId: string, subject: OutsideAccounts): Promise<AppleSignInDeletionOutcome> {
+  await deleteStripeCustomer(requestId, subject.stripeCustomerId);
+  return revokeAppleSignIn(requestId, subject);
+}
+
+/** Cloud-only; the SDK is web-side. Best-effort: erasure cannot be gated on Stripe availability. */
+async function deleteStripeCustomer(requestId: string, stripeCustomerId: string | null): Promise<void> {
+  let stepResult: Pick<DataSubjectRequestStepResult, 'status' | 'detail'>;
+  if (!isCloud() || !stripeCustomerId) {
+    stepResult = { status: 'skipped', detail: 'no Stripe customer / non-cloud deployment' };
+  } else {
+    try {
+      await stripe.customers.del(stripeCustomerId);
+      stepResult = { status: 'ok', detail: `deleted ${stripeCustomerId}` };
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'resource_missing') {
+        stepResult = { status: 'ok', detail: `already deleted ${stripeCustomerId}` };
+      } else {
+        stepResult = { status: 'failed', detail: error instanceof Error ? error.message : String(error) };
+        loggers.auth.error('Could not delete Stripe customer during erasure:', error as Error);
+      }
+    }
+  }
+  await dataSubjectRequestRepository.appendStepResult(requestId, { step: 'stripe-customer', ...stepResult, at: new Date().toISOString() });
+}
+
 /** Sign the subject out everywhere, now that their erasure is queued. Never throws: the erasure is queued either way. */
 export async function endSubjectSessions(userId: string): Promise<void> {
   try {
@@ -151,7 +154,7 @@ export async function endSubjectSessions(userId: string): Promise<void> {
  * deletion, and anything short of a full revocation tells the user to finish
  * in their Apple Account settings.
  */
-async function revokeAppleSignIn(requestId: string, input: LodgeErasureInput): Promise<AppleSignInDeletionOutcome> {
+async function revokeAppleSignIn(requestId: string, input: OutsideAccounts): Promise<AppleSignInDeletionOutcome> {
   let summary: AppleRevocationSummary | null = null;
   let stepResult: Pick<DataSubjectRequestStepResult, 'status' | 'detail'>;
   try {
