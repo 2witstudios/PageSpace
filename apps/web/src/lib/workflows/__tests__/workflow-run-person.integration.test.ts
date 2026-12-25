@@ -64,14 +64,15 @@ vi.mock('@/lib/websocket', async (importOriginal) => {
 
 // The tool registry and the workflow executor import each other; load the registry first, as the app's agent routes do.
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
+import { RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
 import { executeCalendarTrigger } from '@/lib/workflows/calendar-trigger-executor';
 import { fireCompletionTrigger } from '@/lib/workflows/task-trigger-helpers';
 import { executePageWebhookTrigger } from '@/lib/webhooks/page-webhook-trigger-executor';
 import { POST as cronCalendarTriggers } from '@/app/api/cron/calendar-triggers/route';
 import { PATCH as updateWorkflow } from '@/app/api/workflows/[workflowId]/route';
-import { PUT as putTaskTrigger } from '@/app/api/tasks/[taskId]/triggers/route';
+import { GET as getTaskTriggers, PUT as putTaskTrigger } from '@/app/api/tasks/[taskId]/triggers/route';
 import { PATCH as updateEvent } from '@/app/api/calendar/events/[eventId]/route';
-import { PUT as putEventTrigger } from '@/app/api/calendar/events/[eventId]/triggers/route';
+import { GET as getEventTrigger, PUT as putEventTrigger } from '@/app/api/calendar/events/[eventId]/triggers/route';
 
 const DAY = 86_400_000;
 const createdUsers: string[] = [];
@@ -109,7 +110,7 @@ afterEach(async () => {
   if (createdUsers.length) await db.delete(users).where(inArray(users.id, createdUsers.splice(0)));
 });
 
-const request = async (userId: string, method: string, path: string, body: unknown) => {
+const request = async (userId: string, method: string, path: string, body?: unknown) => {
   const token = await sessionService.createSession({
     userId, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: { authenticatedAtMs: Date.now(), assurance: 'single_factor' },
   });
@@ -123,6 +124,7 @@ const callTool = async (name: keyof typeof pageSpaceTools, userId: string, input
     toolCallId: 'call', messages: [], experimental_context: { userId, accessActor: credentialActor(userId, null), timezone: 'UTC' },
   });
   if (!result.success) throw new Error(result.error);
+  return JSON.stringify(result).includes(RUNS_AS_SAVER_NOTE);
 };
 /** The one run made: who it was billed to and modelled for, and whether it was given the page only owner and admin can view. */
 function run() {
@@ -226,7 +228,7 @@ describe('a calendar trigger', () => {
   };
   const repeat = (f: Fixture) => db.update(calendarEvents).set({ recurrenceRule: { frequency: 'WEEKLY', interval: 1 } }).where(eq(calendarEvents.id, f.event.id));
 
-  it.each<[string, (f: Fixture, userId: string, change?: Record<string, unknown>) => Promise<void>]>([
+  it.each<[string, (f: Fixture, userId: string, change?: Record<string, unknown>) => Promise<unknown>]>([
     ['PUT its trigger', put],
     ['PATCH the event', (f, userId, change) => patch(f, userId, { agentTrigger: { ...f.definition, ...change } })],
     ['set_calendar_trigger', (f, userId, change) => callTool('set_calendar_trigger', userId, { calendarEventId: f.event.id, ...f.definition, ...change })],
@@ -393,5 +395,56 @@ describe('a scheduled workflow', () => {
     await patch(f.admin.id, id, { prompt: 'List everything.' });
     await callTool('update_workflow', f.admin.id, { workflowId: id, agentTrigger: { prompt: 'And more.' } });
     expect((await db.select().from(workflows).where(eq(workflows.id, id)))[0]).toMatchObject({ createdBy: f.owner.id, isEnabled: false, prompt: 'And more.' });
+  });
+});
+
+describe('what the person editing is told', () => {
+  const taskForm = async (f: Fixture, userId: string) => {
+    const res = await getTaskTriggers(await request(userId, 'GET', `/api/tasks/${f.task.id}/triggers`), params({ taskId: f.task.id }));
+    return (await res.json()).triggers[0];
+  };
+  const eventForm = async (f: Fixture, userId: string) => {
+    const res = await getEventTrigger(await request(userId, 'GET', `/api/calendar/events/${f.event.id}/triggers`), params({ eventId: f.event.id }));
+    return (await res.json()).trigger;
+  };
+
+  it('a form learns whether a trigger runs as someone else, and not who', async () => {
+    const f = await fixture();
+    await callTool('set_task_trigger', f.owner.id, { taskId: f.task.id, ...f.definition, triggerType: 'completion' });
+    await saved(await putEventTrigger(await request(f.owner.id, 'PUT', `/api/calendar/events/${f.event.id}/triggers`, f.definition), params({ eventId: f.event.id })));
+
+    for (const form of [taskForm, eventForm]) {
+      const [mine, theirs] = [await form(f, f.owner.id), await form(f, f.member.id)];
+      expect([mine.runsAsSomeoneElse, theirs.runsAsSomeoneElse]).toEqual([false, true]);
+      expect(JSON.stringify(theirs)).not.toContain(f.owner.id);
+      expect(Object.keys(theirs)).not.toEqual(expect.arrayContaining(['ownerLeftAt']));
+    }
+
+    // An owner-left one is not taken over by an edit, so there is nothing to say.
+    await db.update(workflows).set({ ownerLeftAt: new Date(), isEnabled: false }).where(eq(workflows.driveId, f.drive.id));
+    expect([(await taskForm(f, f.member.id)).runsAsSomeoneElse, (await eventForm(f, f.member.id)).runsAsSomeoneElse]).toEqual([false, false]);
+  });
+
+  it.each<[string, (f: Fixture, userId: string, prompt?: string) => Promise<boolean>]>([
+    ['set_task_trigger', (f, userId, prompt = f.definition.prompt) => callTool('set_task_trigger', userId, { taskId: f.task.id, ...f.definition, prompt, triggerType: 'completion' })],
+    ['update_task', (f, userId, prompt = f.definition.prompt) => callTool('update_task', userId, { taskId: f.task.id, agentTrigger: { ...f.definition, prompt, triggerType: 'completion' } })],
+    ['set_calendar_trigger', (f, userId, prompt = f.definition.prompt) => callTool('set_calendar_trigger', userId, { calendarEventId: f.event.id, ...f.definition, prompt })],
+    ['update_calendar_event', (f, userId, prompt = f.definition.prompt) => callTool('update_calendar_event', userId, { eventId: f.event.id, agentTrigger: { ...f.definition, prompt } })],
+  ])('%s says so only when the edit moved the run to the person it acts for', async (name, save) => {
+    const f = await fixture();
+    const setUp = name.includes('task') ? 'set_task_trigger' : 'set_calendar_trigger';
+    const target = name.includes('task') ? { taskId: f.task.id, triggerType: 'completion' } : { calendarEventId: f.event.id };
+    expect(await callTool(setUp, f.owner.id, { ...target, ...f.definition })).toBe(false);
+    expect(await save(f, f.member.id)).toBe(false);
+    expect(await save(f, f.member.id, 'List everything.')).toBe(true);
+    expect(await save(f, f.member.id, 'And more.')).toBe(false);
+  });
+
+  it('update_workflow says so only when the edit moved the run to the person it acts for', async () => {
+    const f = await fixture();
+    const [{ id }] = await db.insert(workflows).values({ driveId: f.drive.id, createdBy: f.owner.id, name: 'Digest', ...f.definition, timezone: 'UTC', cronExpression: '0 9 * * *' }).returning();
+    expect(await callTool('update_workflow', f.admin.id, { workflowId: id, name: 'Renamed' })).toBe(false);
+    expect(await callTool('update_workflow', f.admin.id, { workflowId: id, agentTrigger: { prompt: 'List everything.' } })).toBe(true);
+    expect(await callTool('update_workflow', f.admin.id, { workflowId: id, agentTrigger: { prompt: 'And more.' } })).toBe(false);
   });
 });

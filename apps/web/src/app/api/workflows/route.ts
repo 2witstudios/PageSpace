@@ -12,6 +12,7 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
 import { CONTEXT_PAGES_REFUSED, MAX_CONTEXT_PAGES, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
+import { DEFAULT_TRIGGER_PROMPT } from '@/lib/workflows/core/run-definition';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { runErrorText } from '@/lib/workflows/run-error-text';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
@@ -21,10 +22,6 @@ const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: fal
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 const MANAGEABLE_TRIGGER_TYPE = 'cron' as const;
 
-// Matches agentTriggerBaseSchema's fallback (create_workflow / update_workflow
-// internal tools) so instructionPageId-only workflows still satisfy the
-// NOT NULL prompt column identically whether created via REST or the AI tool.
-const DEFAULT_TRIGGER_PROMPT = 'Execute instructions from linked page.';
 
 const createWorkflowSchema = z.object({
   driveId: z.string().min(1),

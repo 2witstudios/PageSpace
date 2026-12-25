@@ -1,0 +1,1 @@
+- **See when an automation will run as you**: Changing what an automation, task trigger or event trigger does now tells you before you save if it will run as you from then on, with your access and sign-ins. AI assistants say the same when they make the change.

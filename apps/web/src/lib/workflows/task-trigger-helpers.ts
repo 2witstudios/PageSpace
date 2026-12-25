@@ -9,6 +9,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload, type CanViewPage } from './agent-trigger-shared';
 import { editTakesOver, lockWorkflowForEdit } from './run-definition';
+import { DEFAULT_TRIGGER_PROMPT } from './core/run-definition';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 
 export interface AgentTriggerInput extends AgentTriggerPayload {
@@ -33,6 +34,8 @@ export interface TaskTriggerWorkflowResult {
   triggerType: 'due_date' | 'completion';
   nextRunAt: Date | null;
   isEnabled: boolean;
+  /** Whether this edit moved the trigger from someone else to the person saving. */
+  nowRunsAsSaver: boolean;
 }
 
 const logger = loggers.api.child({ module: 'task-trigger-helpers' });
@@ -112,7 +115,7 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
   });
 
   const contextPageIds = agentTrigger.contextPageIds ?? [];
-  const triggerPrompt = agentTrigger.prompt || 'Execute instructions from linked page.';
+  const triggerPrompt = agentTrigger.prompt || DEFAULT_TRIGGER_PROMPT;
   const nextRunAt = triggerType === 'due_date' && dueDate ? dueDate : null;
 
   const result = await database.transaction(async (tx) => {
@@ -136,10 +139,11 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
         instructionPageId: agentTrigger.instructionPageId ?? null,
         contextPageIds,
       };
+      const takesOver = current !== null && editTakesOver(current, definition);
       await tx.update(workflows).set({
         ...definition,
         timezone,
-        ...(current && editTakesOver(current, definition) ? { createdBy: userId } : {}),
+        ...(takesOver ? { createdBy: userId } : {}),
         ...(ownerLeft ? {} : { isEnabled: true }),
       }).where(eq(workflows.id, workflowId));
 
@@ -153,7 +157,7 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
         eq(taskTriggers.triggerType, triggerType),
       ));
 
-      return { workflowId, triggerId: existing[0].id, ownerLeft };
+      return { workflowId, triggerId: existing[0].id, ownerLeft, nowRunsAsSaver: takesOver && current.createdBy !== userId };
     } else {
       const [createdWorkflow] = await tx.insert(workflows).values({
         driveId,
@@ -176,7 +180,7 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
         isEnabled: true,
       }).returning({ id: taskTriggers.id });
 
-      return { workflowId: createdWorkflow.id, triggerId: createdTrigger.id, ownerLeft: false };
+      return { workflowId: createdWorkflow.id, triggerId: createdTrigger.id, ownerLeft: false, nowRunsAsSaver: false };
     }
   });
 

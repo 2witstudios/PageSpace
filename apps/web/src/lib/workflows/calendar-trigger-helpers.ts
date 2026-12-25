@@ -5,6 +5,7 @@ import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { expandOccurrences, type RecurrenceRule } from './recurrence-utils';
 import { editTakesOver, lockWorkflowForEdit } from './run-definition';
+import { DEFAULT_TRIGGER_PROMPT } from './core/run-definition';
 import { validateAgentTrigger, type AgentTriggerPayload, type CanViewPage } from './agent-trigger-shared';
 
 const TRIGGER_HORIZON_DAYS = 180;
@@ -39,7 +40,7 @@ export async function createCalendarTriggerWorkflow(
   params: CreateCalendarTriggerWorkflowParams,
 ): Promise<{ workflowId: string; triggerId: string }> {
   const { tx, driveId, scheduledById, calendarEventId, triggerAt, occurrenceDate, timezone, agentTrigger } = params;
-  const triggerPrompt = agentTrigger.prompt || 'Execute instructions from linked page.';
+  const triggerPrompt = agentTrigger.prompt || DEFAULT_TRIGGER_PROMPT;
 
   const [createdWorkflow] = await tx.insert(workflows).values({
     driveId,
@@ -184,6 +185,13 @@ export interface UpsertCalendarTriggerWorkflowParams {
   recurrenceExceptions?: string[];
 }
 
+export interface CalendarTriggerWorkflowResult {
+  workflowId: string;
+  triggerId: string;
+  /** Whether this edit moved the trigger from someone else to the person saving. */
+  nowRunsAsSaver: boolean;
+}
+
 /**
  * In-tx upsert. Caller must pre-validate via validateCalendarAgentTrigger.
  *
@@ -204,8 +212,8 @@ export interface UpsertCalendarTriggerWorkflowParams {
 export async function upsertCalendarTriggerWorkflowInTx(
   tx: Parameters<Parameters<typeof DbType.transaction>[0]>[0],
   params: UpsertCalendarTriggerWorkflowParams,
-): Promise<{ workflowId: string; triggerId: string }> {
-  const triggerPrompt = params.agentTrigger.prompt?.trim() || 'Execute instructions from linked page.';
+): Promise<CalendarTriggerWorkflowResult> {
+  const triggerPrompt = params.agentTrigger.prompt?.trim() || DEFAULT_TRIGGER_PROMPT;
   const contextPageIds = params.agentTrigger.contextPageIds ?? [];
 
   const existing = await tx
@@ -216,6 +224,7 @@ export async function upsertCalendarTriggerWorkflowInTx(
 
   let workflowId: string;
   let runsAs: string | null = params.scheduledById;
+  let nowRunsAsSaver = false;
 
   if (existing.length > 0) {
     workflowId = existing[0].workflowId;
@@ -232,6 +241,7 @@ export async function upsertCalendarTriggerWorkflowInTx(
     // A scheduler whose account is gone is a missing person too, as the executor treats it.
     const takesOver = current !== null && existing[0].scheduledById !== null && editTakesOver(current, definition);
     if (!takesOver) runsAs = existing[0].scheduledById;
+    nowRunsAsSaver = takesOver && existing[0].scheduledById !== params.scheduledById;
     await tx.update(workflows).set({
       ...definition,
       timezone: params.timezone,
@@ -291,7 +301,7 @@ export async function upsertCalendarTriggerWorkflowInTx(
       occurrences,
     });
 
-    return { workflowId, triggerId: '' };
+    return { workflowId, triggerId: '', nowRunsAsSaver };
   }
 
   // One-shot path: clean up any leftover occurrence rows (from a previous
@@ -330,11 +340,11 @@ export async function upsertCalendarTriggerWorkflowInTx(
       await tx.update(calendarTriggers).set({
         triggerAt: params.triggerAt,
       }).where(eq(calendarTriggers.id, pendingTrigger.id));
-      return { workflowId, triggerId: pendingTrigger.id };
+      return { workflowId, triggerId: pendingTrigger.id, nowRunsAsSaver };
     }
     // Every row is done. A start that is over saves the setup and runs nothing again; a new one
     // gets its own row, under its own date: the event's undated row is already taken.
-    if (params.triggerAt.getTime() <= Date.now()) return { workflowId, triggerId: existing[0].id };
+    if (params.triggerAt.getTime() <= Date.now()) return { workflowId, triggerId: existing[0].id, nowRunsAsSaver };
     const [again] = await tx.insert(calendarTriggers).values({
       workflowId,
       calendarEventId: params.calendarEventId,
@@ -343,7 +353,7 @@ export async function upsertCalendarTriggerWorkflowInTx(
       triggerAt: params.triggerAt,
       occurrenceDate: params.triggerAt,
     }).onConflictDoNothing().returning({ id: calendarTriggers.id });
-    return { workflowId, triggerId: again?.id ?? existing[0].id };
+    return { workflowId, triggerId: again?.id ?? existing[0].id, nowRunsAsSaver };
   }
 
   const [created] = await tx.insert(calendarTriggers).values({
@@ -354,7 +364,7 @@ export async function upsertCalendarTriggerWorkflowInTx(
     triggerAt: params.triggerAt,
   }).returning({ id: calendarTriggers.id });
 
-  return { workflowId, triggerId: created.id };
+  return { workflowId, triggerId: created.id, nowRunsAsSaver };
 }
 
 /**
@@ -368,7 +378,7 @@ export async function upsertCalendarTriggerWorkflowInTx(
 export async function upsertCalendarTriggerWorkflow(
   database: typeof DbType,
   params: UpsertCalendarTriggerWorkflowParams & { canViewPage: CanViewPage },
-): Promise<{ workflowId: string; triggerId: string }> {
+): Promise<CalendarTriggerWorkflowResult> {
   await validateCalendarAgentTrigger(database, {
     driveId: params.driveId,
     agentTrigger: params.agentTrigger,

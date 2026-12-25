@@ -27,7 +27,8 @@ import {
   stepViews,
   type StepView,
 } from './workflow-view-model';
-import type { Workflow, WorkflowLastRun } from './types';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { workflowRunsAsSomeoneElse, type Workflow, type WorkflowLastRun } from './types';
 
 const cardClass = 'rounded-lg border border-border p-4';
 const cardLabelClass = 'mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground';
@@ -217,6 +218,7 @@ const withQuery = (params: Readonly<Record<string, string>>): string => {
 export function WorkflowDetail({ driveId }: { readonly driveId: string }) {
   const router = useRouter();
   const search = useSearchParams();
+  const currentUserId = useAuthStore((s) => s.user?.id);
   const selectedId = search.get('id');
   const creating = search.get('new') === '1';
   const [editing, setEditing] = useState(false);
@@ -346,6 +348,7 @@ export function WorkflowDetail({ driveId }: { readonly driveId: string }) {
             isEnabled: workflow.isEnabled,
           }}
           onSubmit={creating ? handleCreate : handleUpdate}
+          runsAsSomeoneElse={!creating && workflow ? workflowRunsAsSomeoneElse(workflow, currentUserId) : false}
         />
       ) : null}
     </div>
