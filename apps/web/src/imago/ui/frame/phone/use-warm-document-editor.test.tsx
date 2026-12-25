@@ -24,7 +24,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   Reflect.deleteProperty(navigator, 'connection');
-  Reflect.deleteProperty(navigator, 'userAgent');
   useConversationMessagesStore.setState({ byConversationId: {} });
 });
 
@@ -78,31 +77,33 @@ describe('useWarmDocumentEditor()', () => {
     });
   });
 
-  test('an iPhone', () => {
-    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) Mobile/15E148' });
+  test('a chat that is still loading', () => {
     const goIdle = idle();
-    const settle = () => {
-      vi.advanceTimersByTime(2500);
-      goIdle();
-      return load.mock.calls.length;
-    };
-    const chat = (state: 'start' | 'load') => {
-      const store = useConversationMessagesStore.getState();
-      const generation = store.startLoad('chat-1');
-      if (state === 'load') store.applyLoad('chat-1', generation, []);
-    };
+    const generation = useConversationMessagesStore.getState().startLoad('chat-1');
     mount(h(Probe, { enabled: true }));
-    const noChat = settle();
-    chat('start');
-    const loading = settle();
-    chat('load');
-    const readable = settle();
+    vi.advanceTimersByTime(2500);
+    goIdle();
+    const loading = load.mock.calls.length;
+    useConversationMessagesStore.getState().applyLoad('chat-1', generation, []);
+    const loaded = load.mock.calls.length;
+    goIdle();
     assert({
-      given: 'no chat, a chat still loading, and one that has loaded',
-      should: 'load only after the last, and say it is iOS',
-      actual: [noChat, loading, readable, load.mock.calls],
-      expected: [0, 0, 1, [[true]]],
+      given: 'a settled, idle phone whose chat is still loading, and then has loaded',
+      should: 'let the chat go first, then load when idle again',
+      actual: [loading, loaded, load.mock.calls.length],
+      expected: [0, 0, 1],
     });
+  });
+
+  test('a screen closed while its chat loads', () => {
+    const goIdle = idle();
+    const generation = useConversationMessagesStore.getState().startLoad('chat-1');
+    mount(h(Probe, { enabled: true }));
+    vi.advanceTimersByTime(2500);
+    unmountAll();
+    useConversationMessagesStore.getState().applyLoad('chat-1', generation, []);
+    goIdle();
+    assert({ given: 'a chat that loads after its screen is gone', should: 'load nothing', actual: load.mock.calls.length, expected: 0 });
   });
 
   test('no head start', () => {
