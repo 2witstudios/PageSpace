@@ -134,13 +134,19 @@ async function blockedPermissionWrite(deps: RollbackDeps, actorId: string, activ
   return drive ? homeDriveActionError(drive, 'share') : null;
 }
 
-/** Older entries only say whether a role had any access to a page: writing that back would leave the role without it. */
+/**
+ * Older entries only say whether a role had any access to a page: writing that back would leave the role without it. And
+ * they don't say what a deleted role allowed on the whole drive.
+ */
 function blockedRoleWrite(deps: RollbackDeps, activity: ActivityLogForRollback): string | null {
   const now = deps.clock();
   const plan = planOf(activity, () => planRoleRollback(activity, now), (target, operation) => planRoleRedo(activity, target, operation, now));
   if (!plan) return ROLE_NOT_RECORDED_MESSAGE;
   if (plan.op === 'reorder' || plan.op === 'delete-role') return null;
-  if (plan.op === 'insert-role') return validateRolePermissions(plan.values.permissions) ? null : ROLE_NOT_RECORDED_MESSAGE;
+  if (plan.op === 'insert-role') {
+    const recorded = 'driveWidePermissions' in (activity.previousValues ?? {}) && validateRolePermissions(plan.values.permissions);
+    return recorded ? null : ROLE_NOT_RECORDED_MESSAGE;
+  }
   if (!('permissions' in plan.set)) return null;
   const recorded = isRollingBackRollback(activity) ? [plan.set.permissions] : [plan.set.permissions, activity.newValues?.permissions];
   return recorded.every(validateRolePermissions) ? null : ROLE_NOT_RECORDED_MESSAGE;

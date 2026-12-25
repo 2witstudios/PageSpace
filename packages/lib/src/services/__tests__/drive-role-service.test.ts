@@ -551,14 +551,17 @@ describe('drive-role-service', () => {
       await expect(deleteDriveRole('drive-1', 'r-x')).rejects.toThrow('Role not found');
     });
 
-    it('should delete existing role without throwing', async () => {
-      mockDb.query.driveRoles.findFirst.mockResolvedValueOnce({ id: 'r1' });
-      mockDb.delete.mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+    it.each([
+      ['return the role as it was when it was deleted', [{ id: 'r1', name: 'Latest' }]],
+      ['throw when another request deleted it first', []],
+    ])('should %s', async (_what, deleted) => {
+      mockDb.query.driveRoles.findFirst.mockResolvedValueOnce({ id: 'r1', name: 'Earlier' });
+      mockDb.delete.mockReturnValue({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue(deleted) })) });
       // The delete runs in a transaction (the POL-6 floor guard judges the drive after it).
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(mockDb));
-
-      // void function — verifying it resolves without error is the contract
-      await expect(deleteDriveRole('drive-1', 'r1')).resolves.toBeUndefined();
+      const result = deleteDriveRole('drive-1', 'r1');
+      if (deleted.length > 0) await expect(result).resolves.toEqual(deleted[0]);
+      else await expect(result).rejects.toThrow('Role not found');
     });
   });
 
