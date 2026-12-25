@@ -12,6 +12,7 @@ import type { DriveSummary } from '../drives/drives';
 import { useDriveSwitcher } from '../drives/use-drive-switcher';
 import { useNotificationCount } from '../rail/notification-count';
 import type { Stage } from '../stage/stage';
+import { useBackCloses } from './use-back-closes';
 import { followedPath } from '../shell/followed-path';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
 import { scopeDriveOf } from '../drives/section-scope';
@@ -107,6 +108,9 @@ function DrawerPanel({ stage, driveId, drive, list, onFollow, onChatPick, open, 
   const switcher = useDriveSwitcher();
   const settingsMenu = useDisclosure();
   const panel = useRef<HTMLDivElement>(null);
+  // Mounted while open and while it slides away: a Back in either only closes it, so it cannot
+  // cancel the place a row was just tapped for.
+  useBackCloses(close);
 
   // Recent is picked once per opening, so nothing moves under a finger. The server is asked again
   // meanwhile: an item it no longer lists goes, and a new order waits for the next opening.
@@ -167,15 +171,13 @@ function DrawerPanel({ stage, driveId, drive, list, onFollow, onChatPick, open, 
     settingsMenu: { open: settingsMenu.open, onToggle: settingsMenu.setOpen, ref: settingsMenu.ref },
     onDismiss: close,
     // Any link followed in the drawer closes it, the open page or screen included: tapping the
-    // item already in view changes no URL, so the route effect alone would leave it up.
-    onClickCapture: (event) => {
-      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) {
-        close();
-      }
-    },
-    // After the row has had its say, so a press it swallowed goes nowhere.
+    // item already in view changes no URL, so the route effect alone would leave it up. On the way
+    // back up, after the row has had its say: a press it swallowed (the end of a long press, which
+    // opened the row's menu) goes nowhere and leaves the drawer open under that menu.
     onClick: (event) => {
-      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) onFollow?.(followedPath(event));
+      if (!(event.target instanceof Element) || panel.current?.contains(event.target) !== true || event.target.closest('a[href]') === null) return;
+      close();
+      onFollow?.(followedPath(event));
     },
     onKeyDown: (event) => {
       const element = panel.current;
