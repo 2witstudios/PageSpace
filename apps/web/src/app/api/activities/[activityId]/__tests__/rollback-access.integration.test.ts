@@ -490,11 +490,11 @@ describe('a rollback needs the access its change needs', () => {
 });
 
 describe('a rollback of a message', () => {
-  async function chatMessage(options: { isShared?: boolean; global?: boolean } = {}) {
+  async function chatMessage(options: { isShared?: boolean; isActive?: boolean; global?: boolean } = {}) {
     const conversationId = createId();
     const messageId = createId();
     await db.insert(conversations).values({
-      id: conversationId, userId: owner.id, type: options.global ? 'global' : 'page', contextId: options.global ? null : pageId, isShared: options.isShared ?? false,
+      id: conversationId, userId: owner.id, type: options.global ? 'global' : 'page', contextId: options.global ? null : pageId, isShared: options.isShared ?? false, isActive: options.isActive ?? true,
     });
     await db.insert(messages).values({ id: messageId, conversationId, userId: owner.id, role: 'user', content: 'marker-now' });
     return messageId;
@@ -524,6 +524,38 @@ describe('a rollback of a message', () => {
     await expectRefused(viewer, id, 'page');
     await expectApplied(editor, id, 'page');
     expect(await contentNow(messageId)).toBe('marker-before');
+  });
+
+  it('should be open only to the owner of a shared conversation that was deleted', async () => {
+    const messageId = await chatMessage({ isShared: true, isActive: false });
+    for (const [, row] of edits(messageId, 'ai_chat')) {
+      const id = await change(row);
+      await expectRefused(editor, id, 'page');
+      await expectRefused(admin, id, 'drive');
+      const own = await change({ ...row, userId: editor.id });
+      await expectRefused(editor, own, 'user_dashboard');
+      expect(await contentNow(messageId)).toBe('marker-now');
+      expect((await dryRun(owner, id, 'page')).body.preview).toMatchObject({ canExecute: true });
+      await expectApplied(owner, id, 'page');
+      expect(await contentNow(messageId)).toBe('marker-before');
+      await db.update(messages).set({ content: 'marker-now' }).where(eq(messages.id, messageId));
+    }
+  });
+
+  it('should stop a rollback to a point for an editor when its shared conversation was deleted, and not for the owner', async () => {
+    const messageId = await chatMessage({ isShared: true, isActive: false });
+    const first = await change({ timestamp: new Date(Date.now() - 2000) });
+    const edit = await change(edits(messageId, 'ai_chat')[0][1]);
+    const { body } = await preview(editor, first, 'page');
+    expect(body.activitiesAffected.map((row: { id: string }) => row.id)).toEqual([first]);
+    expect(body).toMatchObject({ refusedCount: 1, warnings: ['There is 1 change you cannot undo'] });
+    for (const text of [edit, messageId, 'marker-before', 'marker-now']) expect(JSON.stringify(body)).not.toContain(text);
+    expect(await runToPoint(editor, first, 'page', true)).toMatchObject({ status: 400, body: { error: 'There is 1 change you cannot undo' } });
+    expect([await titleNow(), await contentNow(messageId)]).toEqual(['marker-title', 'marker-now']);
+
+    expect((await preview(owner, first, 'page')).body.activitiesAffected.map((row: { id: string }) => row.id)).toEqual([edit, first]);
+    expect((await runToPoint(owner, first, 'page')).body).toMatchObject({ success: true, activitiesRolledBack: 2 });
+    expect([await titleNow(), await contentNow(messageId)]).toEqual(['marker-previous', 'marker-before']);
   });
 
   it('should be refused once the message is gone', async () => {

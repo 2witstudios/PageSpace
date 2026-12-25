@@ -7,8 +7,8 @@
  *     lookup answers no for every trashed page and the feed is where a trashed page is restored from;
  *   - a row whose page has been deleted for good stays with the drive's admins and the person who made the change;
  *   - a row about an AI chat message or conversation also needs access to that conversation, by the rule of
- *     canAccessConversation: its owner, or anyone who can view its page once it is shared. On a built-in Imago page it
- *     also needs a credential for the whole account (imago-chat-access.ts);
+ *     canAccessConversation: its owner, or anyone who can view its page once it is shared, until it is deleted; then
+ *     only its owner. On a built-in Imago page it also needs a credential for the whole account (imago-chat-access.ts);
  *   - and the credential must pass the sign-in policy (activitySignInCondition).
  *
  * The caller still decides the scope itself (drive membership, page access, own rows).
@@ -61,9 +61,9 @@ const rowsPassing = (scope: SQL | undefined, rule: SQL | undefined): SQL =>
 
 /**
  * Rows about AI chats, by the rule of canAccessConversation: the conversation's owner, or anyone who can view its page
- * once it is shared, until it is deleted: its owner alone keeps those rows. View access to the row's own page is the caller's to check, so a shared conversation only has to
- * live on that page. Channel messages belong to their page and need nothing more. A message or conversation that no
- * longer exists has no owner to ask, so its rows are left out.
+ * once it is shared, until it is deleted: its owner alone keeps those rows. View access to the row's own page is the
+ * caller's to check, so a shared conversation only has to live on that page. Channel messages belong to their page and
+ * need nothing more. A message or conversation that no longer exists has no owner to ask, so its rows are left out.
  */
 function chatRule(userId: string, driveLimited: boolean, ownConversationId: string | null = null): SQL | undefined {
   const mayAccessConversation = and(

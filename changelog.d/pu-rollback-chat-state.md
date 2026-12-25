@@ -1,0 +1,1 @@
+- **Undoing changes in deleted chats.** When someone deletes a chat they shared, only they can still undo changes to its messages.

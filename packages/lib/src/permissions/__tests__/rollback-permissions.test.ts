@@ -40,7 +40,7 @@ vi.mock('../../services/drive-member-service', () => ({ checkDriveAccess: vi.fn(
 const { row } = vi.hoisted(() => ({
   row: {
     driveId: 'drive_123', parentId: null, isPrivate: false, isTrashed: false, userScopedAccess: false, ownerId: 'user_456',
-    userId: 'user_123', pageId: 'page_123', aiMeta: null, isShared: false, type: 'page', contextId: 'page_123', agentPageId: null,
+    userId: 'user_123', pageId: 'page_123', aiMeta: null, isShared: false, isActive: true, type: 'page', contextId: 'page_123', agentPageId: null,
   },
 }));
 vi.mock('@pagespace/db/db', () => {
@@ -138,6 +138,23 @@ describe('rollback-permissions', () => {
         }
       },
     );
+
+    it.each([
+      ["someone else's shared chat", mockOtherUserId, true, true],
+      ["someone else's shared chat that was deleted", mockOtherUserId, false, false],
+      ['their own chat that was deleted', mockUserId, false, true],
+    ])('given a message in %s, should answer from the chat as it is now', async (_what, chatOwnerId, isActive, expected) => {
+      const before = { ...row };
+      Object.assign(row, { userId: chatOwnerId, isActive, isShared: true });
+      try {
+        (canUserEditPage as Mock).mockResolvedValue(true);
+        (canAccessConversation as Mock).mockResolvedValue(true);
+        const result = await canUserRollback(credentialActor(mockUserId, null), createActivity(message), 'page');
+        expect(result.canRollback).toBe(expected);
+      } finally {
+        Object.assign(row, before);
+      }
+    });
   });
 
   // ============================================

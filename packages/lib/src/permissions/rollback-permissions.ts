@@ -174,7 +174,8 @@ async function mayWriteDrive(actor: AccessActor, writes: RollbackWrites, driveId
 
 /**
  * The rules of the message routes. A channel message: edit on the channel, and only the person's own; one sent by an AI
- * keeps its text. An AI chat message: access to its conversation, and edit on the page the conversation belongs to.
+ * keeps its text. An AI chat message: access to its conversation, and edit on the page the conversation belongs to. In a
+ * deleted conversation only its owner has access.
  */
 async function mayWriteMessage(actor: AccessActor, activity: ActivityForPermissionCheck): Promise<boolean> {
   const { resourceId, metadata, writes } = activity;
@@ -193,6 +194,7 @@ async function mayWriteMessage(actor: AccessActor, activity: ActivityForPermissi
     .select({
       userId: conversations.userId,
       isShared: conversations.isShared,
+      isActive: conversations.isActive,
       type: conversations.type,
       contextId: conversations.contextId,
       agentPageId: conversations.agentPageId,
@@ -201,7 +203,8 @@ async function mayWriteMessage(actor: AccessActor, activity: ActivityForPermissi
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))
     .where(eq(messages.id, resourceId))
     .limit(1);
-  if (!conversation || !(await canAccessConversation(actor, conversation))) return false;
+  if (!conversation || (!conversation.isActive && conversation.userId !== actor.userId)) return false;
+  if (!(await canAccessConversation(actor, conversation))) return false;
   const pageId = conversationPageId(conversation);
   return pageId === null || canUserEditPage(actor, pageId);
 }
