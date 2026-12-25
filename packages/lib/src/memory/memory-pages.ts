@@ -377,7 +377,7 @@ export async function provisionMemoryPages(
 }
 
 /** Whether the person has no page for some part of their profile, and no profile text the backfill has yet to copy. */
-async function wantsMemoryPages(client: DbClient, userId: string): Promise<boolean> {
+async function wantsMemoryPages(client: Pick<DbClient, 'select'>, userId: string): Promise<boolean> {
   const [profile] = await client
     .select({
       memoryFolderId: userPersonalization.memoryFolderId,
