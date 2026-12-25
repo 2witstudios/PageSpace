@@ -1,0 +1,1 @@
+- **Older profile text moves into your memory pages.** If you filled in your personalization before memory pages existed, that text moves into them when you sign in or open the personalization settings. If a memory page is already in use, it stays as it is, and the older text goes into a page called Earlier profile text beside it, which you can delete.

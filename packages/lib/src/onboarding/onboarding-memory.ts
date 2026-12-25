@@ -2,7 +2,7 @@ import { db } from '@pagespace/db/db'
 import { eq, sql } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { getHomeDrive } from '../services/drive-service'
-import { provisionMemoryPages } from '../memory/memory-pages'
+import { moveProfileToMemoryPages } from '../memory/memory-pages'
 
 /**
  * Write what the user told us during first-run onboarding into their About You
@@ -65,11 +65,11 @@ export async function recordOnboardingContext(
   const homeDrive = await getHomeDrive(userId);
   if (!homeDrive) return { written: false };
 
-  // Resolve (self-healing) the About You pointer. provisionMemoryPages is
+  // Resolve (self-healing) the About You pointer. moveProfileToMemoryPages is
   // idempotent and row-locks the user, so this is safe to call on every run and
   // covers the case where the pointer was never provisioned.
   const { bioPageId } = await db.transaction(async (tx) =>
-    provisionMemoryPages(userId, homeDrive.id, tx),
+    moveProfileToMemoryPages(userId, homeDrive.id, tx),
   );
   if (!bioPageId) return { written: false };
 

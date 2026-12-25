@@ -1,11 +1,11 @@
 import 'dotenv/config';
 import { getMigrationDb } from '@pagespace/db/db';
 import { users } from '@pagespace/db/schema/auth';
-import { drives, pages } from '@pagespace/db/schema/core';
+import { drives } from '@pagespace/db/schema/core';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { and, asc, eq, gt, isNotNull, isNull, or } from '@pagespace/db/operators';
 import {
-  provisionMemoryPages,
+  moveProfileToMemoryPages,
   MEMORY_FIELDS,
   type MemoryField,
 } from '@pagespace/lib/memory/memory-pages';
@@ -14,20 +14,12 @@ import {
  * One-shot backfill: move every existing user's personalization profile out of
  * the `user_personalization` text columns and into pages in their Home drive.
  *
- * New signups get their Memory pages during `provisionHomeDriveIfNeeded`, but
- * that path only runs when a Home drive is CREATED, so existing users never
- * pass through it. This script covers them — deliberately as a script rather
- * than a per-login hook, so the hot auth path stays untouched.
+ * One person's move is `moveProfileToMemoryPages`, which also runs when they sign in or open the personalization
+ * settings. This script is for everyone who does neither: until then their pages do not exist, and nightly memory has
+ * nowhere to write.
  *
- * Safe to re-run. Idempotence comes from the page pointers plus a content
- * check, not a stamp:
- *   - `provisionMemoryPages` reuses pages that already exist.
- *   - Column content is copied ONLY into a page that is currently empty, so a
- *     second run never re-appends, and never overwrites edits the user (or the
- *     memory cron) has made to the page since the first run.
- *
- * The legacy columns are left in place. They are the fallback read path in
- * `personalization-utils` until the follow-up PR drops them.
+ * Safe to re-run: text goes only into a page nobody has written to, or into one page "Earlier profile text" beside it,
+ * and its column is cleared with it. A person who has been moved is not scanned again.
  *
  * Usage:
  *   bun scripts/backfill-memory-pages.ts --dry-run
@@ -45,12 +37,12 @@ const LEGACY_COLUMN = {
 
 export interface BackfillSummary {
   scanned: number;
-  /** Users that had at least one field copied into a page. */
+  /** Users whose text was moved out of the columns. */
   migrated: number;
   /** Individual field pages that received content. */
   fieldsCopied: number;
-  /** Fields skipped because the target page already had content. */
-  fieldsSkippedNonEmpty: number;
+  /** Fields whose text went into the page "Earlier profile text", because their own page is in use. */
+  fieldsSetAside: number;
   /** Users whose columns were all empty — pages provisioned, nothing to copy. */
   emptyProfiles: number;
   failed: number;
@@ -64,7 +56,7 @@ export async function runBackfill({
     scanned: 0,
     migrated: 0,
     fieldsCopied: 0,
-    fieldsSkippedNonEmpty: 0,
+    fieldsSetAside: 0,
     emptyProfiles: 0,
     failed: 0,
   };
@@ -101,9 +93,9 @@ export async function runBackfill({
           //   1. pointers missing  → pages have never been provisioned
           //   2. legacy column still holds content → content has not been moved
           //
-          // (2) is not implied by (1). The settings screen self-heals a
-          // pointerless profile by provisioning EMPTY pages, so a user who
-          // opened Settings before this ran has all four pointers set and all
+          // (2) is not implied by (1). The settings screen used to give a
+          // pointerless profile EMPTY pages, so a user who opened Settings
+          // before this ran may have all four pointers set and all
           // three columns still full. Selecting on pointers alone skipped
           // exactly those users — permanently, since the pointers never go back
           // to null — while the read path had already switched to the (empty)
@@ -112,7 +104,7 @@ export async function runBackfill({
           //
           // A migrated row is excluded by both arms: its pointers are set AND
           // its columns were cleared in the same transaction that filled the
-          // pages, so this stays a shrinking work list rather than a re-scan.
+          // pages, so the list shrinks to nobody.
           or(
             isNull(userPersonalization.memoryFolderId),
             isNull(userPersonalization.bioPageId),
@@ -141,7 +133,7 @@ export async function runBackfill({
         } else {
           summary.migrated++;
           summary.fieldsCopied += populated.length;
-          console.log(`  user ${row.userId}: would copy ${populated.join(', ')}`);
+          console.log(`  user ${row.userId}: would move ${populated.join(', ')}`);
         }
         continue;
       }
@@ -149,86 +141,15 @@ export async function runBackfill({
       try {
         // One transaction per user: a failure isolates to that user rather than
         // rolling back a whole batch of unrelated migrations.
-        const copied = await db.transaction(async (tx) => {
-          const pointers = await provisionMemoryPages(row.userId, row.driveId, tx);
-
-          const pageIdFor: Record<MemoryField, string> = {
-            bio: pointers.bioPageId,
-            writingStyle: pointers.writingStylePageId,
-            rules: pointers.rulesPageId,
-          };
-
-          const written: MemoryField[] = [];
-          for (const field of populated) {
-            const content = (row[LEGACY_COLUMN[field]] ?? '').trim();
-
-            // Copy into the page only while it is still empty AND has never
-            // been touched. Both halves are load-bearing:
-            //
-            //   content = ''   → a re-run never overwrites what is there now
-            //   revision = 0   → and never overwrites what someone DELETED
-            //
-            // `revision` is the only thing that separates a page provisioned
-            // empty by the settings screen from one a user deliberately
-            // emptied: both are `content = ''`. Provisioning inserts at the
-            // schema default of 0 and `applyPageMutation` increments on every
-            // mutation, so a page that was written to and then cleared is at 2.
-            //
-            // Without this, widening the work list above to include populated
-            // legacy columns would resurrect text a user had just erased —
-            // while MEMORY_PAGE_DELETE_ERROR is telling them that clearing the
-            // page is how you erase it. The column is still retired below, so
-            // their erasure sticks rather than lying in wait for a later run.
-            const updated = await tx
-              .update(pages)
-              .set({ content, contentMode: 'markdown', contentRevision: 1, updatedAt: new Date() })
-              .where(
-                and(
-                  eq(pages.id, pageIdFor[field]),
-                  eq(pages.content, ''),
-                  eq(pages.revision, 0),
-                ),
-              )
-              .returning({ id: pages.id });
-
-            if (updated.length > 0) {
-              written.push(field);
-            } else {
-              summary.fieldsSkippedNonEmpty++;
-            }
-          }
-
-          // Retire ALL THREE columns in the SAME transaction — not just the ones
-          // this run copied.
-          //
-          // The read path in `personalization-utils` stops consulting a column
-          // the moment its POINTER is set, regardless of what the column holds.
-          // Provisioning above sets all three pointers, so every column is now
-          // unreachable. Clearing only the copied ones would leave a populated,
-          // invisible column behind for any field whose page already had content
-          // (a hand edit made before this ran, say) — and that is a latent
-          // privacy leak, not dead weight: if the user later deletes the page,
-          // `purgeExpiredTrashedPages` hard-deletes it, `ON DELETE SET NULL`
-          // clears the pointer, the pointer-absent fallback switches back on and
-          // resurrects content the user never saw and cannot reach.
-          //
-          // Nothing observable is lost. A column the reader can no longer reach
-          // is not a second copy to keep in step; the page is the source of
-          // truth from here on, which is exactly what the settings screen shows.
-          await tx
-            .update(userPersonalization)
-            .set({ bio: null, writingStyle: null, rules: null, updatedAt: new Date() })
-            .where(eq(userPersonalization.userId, row.userId));
-
-          return written;
-        });
+        const { copied, setAside } = await db.transaction((tx) => moveProfileToMemoryPages(row.userId, row.driveId, tx));
+        summary.fieldsSetAside += setAside.length;
 
         if (populated.length === 0) {
           summary.emptyProfiles++;
-        } else if (copied.length > 0) {
+        } else {
           summary.migrated++;
           summary.fieldsCopied += copied.length;
-          console.log(`  user ${row.userId}: copied ${copied.join(', ')}`);
+          console.log(`  user ${row.userId}: copied ${copied.join(', ') || 'nothing'}, set aside ${setAside.join(', ') || 'nothing'}`);
         }
       } catch (error) {
         summary.failed++;
@@ -243,7 +164,7 @@ export async function runBackfill({
     `\nDone${dryRun ? ' (dry run — nothing written)' : ''}. ` +
       `${summary.scanned} profile(s) scanned, ${summary.migrated} migrated, ` +
       `${summary.fieldsCopied} field(s) copied, ` +
-      `${summary.fieldsSkippedNonEmpty} skipped (page already had content), ` +
+      `${summary.fieldsSetAside} set aside in "Earlier profile text", ` +
       `${summary.emptyProfiles} empty, ${summary.failed} failed.`,
   );
   return summary;

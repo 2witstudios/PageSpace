@@ -29,7 +29,9 @@ vi.mock('@pagespace/db/schema/personalization', () => ({
   },
   personalizationCandidates: { id: 'id' },
 }));
+vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive: vi.fn(async () => null) }));
 vi.mock('@pagespace/lib/memory/memory-pages', () => ({
+  ensureMemoryPages: vi.fn(async () => undefined),
   readMemoryPages: vi.fn(async () => ({})),
 }));
 vi.mock('@/lib/ai/core/provider-factory', () => ({

@@ -50,7 +50,7 @@ vi.mock('../../commands/starter-skill-installer', () => ({
 vi.mock('../../memory/memory-pages', () => ({
   // Real behaviour: home-drive-memory.integration.test.ts.
   ensureMemoryPages: vi.fn().mockResolvedValue(undefined),
-  provisionMemoryPages: vi.fn().mockResolvedValue({
+  moveProfileToMemoryPages: vi.fn().mockResolvedValue({
     folderId: 'memory-folder',
     bioPageId: 'bio-page',
     writingStylePageId: 'style-page',
@@ -81,7 +81,7 @@ import { isFeatureEnabled } from '../../feature-flags/feature-flag-repository';
 import { populateUserDrive } from '../drive-setup';
 import { ensureHowToBuildPage } from '../how-to-build-page';
 import { installStarterSkills } from '../../commands/starter-skill-installer';
-import { ensureMemoryPages, provisionMemoryPages } from '../../memory/memory-pages';
+import { ensureMemoryPages, moveProfileToMemoryPages } from '../../memory/memory-pages';
 import {
   provisionHomeDriveIfNeeded,
   type ProvisionHomeDriveResult,
@@ -350,7 +350,7 @@ describe('provisionHomeDriveIfNeeded', () => {
     // Same tx as the drive insert, for the same reason as starter skills: a Home
     // drive that exists without its memory pages leaves the personalization cron
     // with nowhere to write, and the settings screen with nothing to link to.
-    expect(provisionMemoryPages).toHaveBeenCalledWith('user-new', 'drive-new', tx);
+    expect(moveProfileToMemoryPages).toHaveBeenCalledWith('user-new', 'drive-new', tx);
   });
 
   test('given an existing user reached lazily, memory pages are still provisioned', async () => {
@@ -368,7 +368,7 @@ describe('provisionHomeDriveIfNeeded', () => {
 
     // Both branches, like starter skills. An account that predates the feature
     // reaches Home through the lazy path and must not be left without pages.
-    expect(provisionMemoryPages).toHaveBeenCalledWith('user-existing', 'drive-new', tx);
+    expect(moveProfileToMemoryPages).toHaveBeenCalledWith('user-existing', 'drive-new', tx);
   });
 
   test('given slug "home" taken, resolveUniqueSlug result is used as the drive slug', async () => {

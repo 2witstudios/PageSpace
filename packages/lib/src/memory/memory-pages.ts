@@ -8,13 +8,15 @@
  * Pattern follows `packages/lib/src/commands/starter-skill-installer.ts`.
  */
 
-import { and, eq, inArray, isNull, or, sql } from '@pagespace/db/operators';
+import { and, eq, gt, inArray, isNull, ne, or, sql } from '@pagespace/db/operators';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { users } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
+import { pageVersions } from '@pagespace/db/schema/versioning';
 import { getHomeDrive } from '../services/drive-service';
+import { EARLIER_PROFILE_TEXT_TITLE, earlierProfileText } from './earlier-profile-text';
 
 export const MEMORY_FOLDER_TITLE = 'Memory';
 
@@ -376,43 +378,131 @@ export async function provisionMemoryPages(
   return { folderId, bioPageId, writingStylePageId, rulesPageId };
 }
 
-/** Whether the person has no page for some part of their profile, and no profile text the backfill has yet to copy. */
-async function wantsMemoryPages(client: Pick<DbClient, 'select'>, userId: string): Promise<boolean> {
-  const [profile] = await client
-    .select({
-      memoryFolderId: userPersonalization.memoryFolderId,
-      bioPageId: userPersonalization.bioPageId,
-      writingStylePageId: userPersonalization.writingStylePageId,
-      rulesPageId: userPersonalization.rulesPageId,
-      bio: userPersonalization.bio,
-      writingStyle: userPersonalization.writingStyle,
-      rules: userPersonalization.rules,
-    })
+export interface MovedProfile {
+  folderId: string;
+  bioPageId: string;
+  writingStylePageId: string;
+  rulesPageId: string;
+  /** Fields whose text is now in their page. */
+  copied: MemoryField[];
+  /** Fields whose text is now in the page "Earlier profile text". */
+  setAside: MemoryField[];
+}
+
+/** In a query: nobody has written to the page since it was provisioned. */
+const neverWritten = () => and(eq(pages.content, ''), eq(pages.revision, 0));
+
+/**
+ * In a query: the page held text, and it is blank now. `revision` cannot tell, since a rename moves it too.
+ *
+ * `contentRevision` moves with the content, and with the format: one move that left another format is only that. A page
+ * from before that column started at 0 whatever it held. So where there are saved versions, they decide.
+ */
+const wasEmptied = () => sql<boolean>`${and(
+  sql`${pages.content} !~ '\\S'`,
+  or(
+    ne(pages.content, ''),
+    sql`EXISTS (SELECT 1 FROM ${pageVersions} v WHERE v."pageId" = "pages"."id" AND v."contentSize" > 0)`,
+    and(
+      or(gt(pages.contentRevision, 1), and(eq(pages.contentRevision, 1), eq(pages.contentMode, 'markdown'))),
+      sql`NOT EXISTS (SELECT 1 FROM ${pageVersions} v WHERE v."pageId" = "pages"."id")`,
+    ),
+  ),
+)}`;
+
+/**
+ * Give a person their memory pages, and take profile text out of the legacy columns of `user_personalization`. Every
+ * path that provisions for someone who may have such text goes through here: a pointer makes the page the source of
+ * truth (`getUserPersonalization`), so text left in a column is seen by nobody, the data export included.
+ *
+ * All in the caller's transaction and under the user lock `provisionMemoryPages` takes, with the columns read after
+ * it: two at once move the text once, and a failure leaves columns and pages as they were.
+ *
+ * Every column is cleared. Where its text goes depends on the field's page:
+ *  - never written to: into it.
+ *  - emptied by the person: nowhere. Clearing the page is how one erases what it says (`MEMORY_PAGE_DELETE_ERROR`).
+ *  - it says the same already: nowhere.
+ *  - anything else (other content, or blank for a reason the row does not tell): the page stays as it is, and the
+ *    text goes into one ordinary page beside it (`EARLIER_PROFILE_TEXT_TITLE`), which the person can delete.
+ */
+export async function moveProfileToMemoryPages(userId: string, homeDriveId: string, client: DbClient): Promise<MovedProfile> {
+  const pointers = await provisionMemoryPages(userId, homeDriveId, client);
+  const [columns] = await client
+    .select({ bio: userPersonalization.bio, writingStyle: userPersonalization.writingStyle, rules: userPersonalization.rules })
     .from(userPersonalization)
     .where(eq(userPersonalization.userId, userId))
     .limit(1);
+  if (!columns || !hasLegacyText(columns)) return { ...pointers, copied: [], setAside: [] };
+
+  const copied: MemoryField[] = [];
+  const aside: { field: MemoryField; text: string }[] = [];
+  for (const field of MEMORY_FIELDS) {
+    const text = columns[field]?.trim();
+    if (!text) continue;
+    const pageId = pointers[POINTER_COLUMN[field]];
+    const filled = await client
+      .update(pages)
+      .set({ content: text, contentMode: 'markdown', contentRevision: 1, updatedAt: new Date() })
+      .where(and(eq(pages.id, pageId), neverWritten()))
+      .returning({ id: pages.id });
+    if (filled.length > 0) {
+      copied.push(field);
+      continue;
+    }
+    const [page] = await client
+      .select({ content: pages.content, emptied: wasEmptied() })
+      .from(pages)
+      .where(eq(pages.id, pageId))
+      .limit(1);
+    if (!page?.emptied && page?.content.trim() !== text) aside.push({ field, text });
+  }
+
+  if (aside.length > 0) {
+    await client.insert(pages).values({
+      title: EARLIER_PROFILE_TEXT_TITLE,
+      type: 'DOCUMENT',
+      driveId: homeDriveId,
+      parentId: pointers.folderId,
+      content: earlierProfileText(aside, MEMORY_PAGE_TITLES),
+      contentMode: 'markdown',
+      position: MEMORY_FIELDS.length,
+      updatedAt: new Date(),
+    });
+  }
+
+  await client
+    .update(userPersonalization)
+    .set({ bio: null, writingStyle: null, rules: null, updatedAt: new Date() })
+    .where(eq(userPersonalization.userId, userId));
+
+  return { ...pointers, copied, setAside: aside.map(({ field }) => field) };
+}
+
+const hasLegacyText = (columns: Record<MemoryField, string | null>) => MEMORY_FIELDS.some((field) => columns[field] !== null);
+
+/** Whether `moveProfileToMemoryPages` has something to do: a missing pointer, or anything in a legacy column. */
+async function needsMemoryPages(userId: string): Promise<boolean> {
+  const profile = await db.query.userPersonalization.findFirst({
+    where: eq(userPersonalization.userId, userId),
+    columns: {
+      memoryFolderId: true, bioPageId: true, writingStylePageId: true, rulesPageId: true,
+      bio: true, writingStyle: true, rules: true,
+    },
+  });
   if (!profile) return true;
-  if ([profile.bio, profile.writingStyle, profile.rules].some((text) => text?.trim())) return false;
-  return [profile.memoryFolderId, profile.bioPageId, profile.writingStylePageId, profile.rulesPageId].includes(null);
+  return hasLegacyText(profile)
+    || [profile.memoryFolderId, profile.bioPageId, profile.writingStylePageId, profile.rulesPageId].includes(null);
 }
 
 /**
- * Give a person whose Home already exists the memory pages they have no pointer to: a Home that came with an import
- * brings none. Someone who has all pointers costs one read and no transaction.
- *
- * Does nothing for someone whose profile is still text in the legacy columns, even in one of them. A pointer makes the
- * page the source of truth, so an empty page would hide that text. They stay with `scripts/backfill-memory-pages.ts`,
- * which copies the text and sets the pointers together; nothing is copied here.
- *
- * The first read only spares the transaction. The one that decides is made after the lock `provisionMemoryPages`
- * takes too, in the transaction that provisions.
+ * Make sure a person who has a Home has their memory pages, and no profile text left in the legacy columns: at sign-in
+ * (a Home that came with an import brings no pages), when they open the personalization settings, and before nightly
+ * memory writes. Someone who has it all costs one read and no transaction. That read only spares the transaction; what
+ * is done is decided inside it.
  */
 export async function ensureMemoryPages(userId: string, homeDriveId: string): Promise<void> {
-  if (!(await wantsMemoryPages(db, userId))) return;
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT 1 FROM ${users} WHERE ${users.id} = ${userId} FOR UPDATE`);
-    if (await wantsMemoryPages(tx, userId)) await provisionMemoryPages(userId, homeDriveId, tx);
-  });
+  if (!(await needsMemoryPages(userId))) return;
+  await db.transaction((tx) => moveProfileToMemoryPages(userId, homeDriveId, tx));
 }
 
 /** Return the stored folder id when it still points at a live folder, else find-or-create. */

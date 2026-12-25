@@ -9,7 +9,7 @@ import { isFeatureEnabled } from '../feature-flags/feature-flag-repository'
 import { populateUserDrive } from './drive-setup'
 import { ensureHowToBuildPage } from './how-to-build-page'
 import { installStarterSkills } from '../commands/starter-skill-installer'
-import { ensureMemoryPages, provisionMemoryPages } from '../memory/memory-pages'
+import { ensureMemoryPages, moveProfileToMemoryPages } from '../memory/memory-pages'
 import { provisionImagoAgents } from '../agents/provision-imago-agents'
 import { loggers } from '../logging/logger-config'
 
@@ -46,8 +46,8 @@ export interface ProvisionHomeDriveResult {
  *
  * Memory pages: an existing Home without them (one that came with an import) gets
  * them here too, after its transaction and under the same rule: a failure is
- * logged, and the next sign-in tries again. Someone whose profile is still text in
- * the legacy columns is left to the backfill (`ensureMemoryPages`).
+ * logged, and the next sign-in tries again. Profile text still in the legacy columns
+ * moves into the pages on both branches (`moveProfileToMemoryPages`).
  *
  * Contention: concurrent first sign-ins of different users share the publish
  * subdomain — a rival writing the same candidate waits on this transaction's
@@ -96,7 +96,8 @@ export async function provisionHomeDriveIfNeeded(
 
     // Memory pages install on BOTH branches. They hold the user's personalization
     // profile as editable markdown documents — About You, Communication, Rules.
-    await provisionMemoryPages(userId, newDrive.id, tx);
+    // An existing person may still have that profile as text in the legacy columns; it moves into the pages.
+    await moveProfileToMemoryPages(userId, newDrive.id, tx);
 
     if (!isExistingUser && firstConversation) {
       await ensureHowToBuildPage(newDrive.id, tx);

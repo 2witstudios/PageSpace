@@ -4,7 +4,7 @@ const findFirst = vi.fn();
 const setSpy = vi.fn();
 const execute = vi.fn();
 const getHomeDrive = vi.fn();
-const provisionMemoryPages = vi.fn();
+const moveProfileToMemoryPages = vi.fn();
 
 const tx = {
   execute: (...args: unknown[]) => execute(...args),
@@ -29,7 +29,7 @@ vi.mock('../../services/drive-service', () => ({
   getHomeDrive: (...args: unknown[]) => getHomeDrive(...args),
 }));
 vi.mock('../../memory/memory-pages', () => ({
-  provisionMemoryPages: (...args: unknown[]) => provisionMemoryPages(...args),
+  moveProfileToMemoryPages: (...args: unknown[]) => moveProfileToMemoryPages(...args),
 }));
 
 import { recordOnboardingContext } from '../onboarding-memory';
@@ -43,7 +43,7 @@ const written = () => setSpy.mock.calls[0][0].content as string;
 beforeEach(() => {
   vi.clearAllMocks();
   getHomeDrive.mockResolvedValue({ id: 'drive1' });
-  provisionMemoryPages.mockResolvedValue({ bioPageId: 'bio1' });
+  moveProfileToMemoryPages.mockResolvedValue({ bioPageId: 'bio1' });
   findFirst.mockResolvedValue({ content: '' });
 });
 

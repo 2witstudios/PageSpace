@@ -71,7 +71,7 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
-import { personalizationCandidates } from '@pagespace/db/schema/personalization';
+import { personalizationCandidates, userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { pages } from '@pagespace/db/schema/core';
@@ -317,6 +317,26 @@ describe('memory cron credit gate (Postgres)', () => {
 
     expect(await usageRowsOf(exhausted)).toEqual([]);
     expect((await balanceOf(exhausted)).debtCents).toBe(500);
+  }, TEST_TIMEOUT_MS);
+
+  it('profile text still in the legacy columns: the nightly pass keeps it in a page beside the one it rewrites', async () => {
+    if (!dbAvailable) return;
+    const userId = await activeProUser({ monthlyRemainingCents: 10_000, debtCents: 0 });
+    const home = await factories.createDrive(userId, { kind: 'HOME' });
+    const { rulesPageId } = await db.transaction((tx) => provisionMemoryPages(userId, home.id, tx));
+    await db.update(pages).set({ content: 'Answer briefly.', revision: 1, contentRevision: 1 }).where(eq(pages.id, rulesPageId));
+    await db.update(userPersonalization).set({ rules: 'Old rules.' }).where(eq(userPersonalization.userId, userId));
+    generateTextMock.mockResolvedValue({ text: JSON.stringify({ rules: 'Answer briefly.\nPrefer TypeScript.', usedInsights: [0] }), usage: USAGE });
+
+    const res = await POST(new Request('http://web:3000/api/memory/cron', { method: 'POST' }));
+    await settled([userId]);
+    expect(res.status).toBe(200);
+
+    expect(await pageContent(rulesPageId)).toBe('Answer briefly.\nPrefer TypeScript.');
+    const [profile] = await db.select().from(userPersonalization).where(eq(userPersonalization.userId, userId));
+    expect(profile.rules).toBeNull();
+    const earlier = await db.select({ content: pages.content }).from(pages).where(and(eq(pages.driveId, home.id), eq(pages.title, 'Earlier profile text')));
+    expect(earlier).toEqual([{ content: expect.stringContaining('## Rules\n\nOld rules.') }]);
   }, TEST_TIMEOUT_MS);
 
   it('a settle that starts after the cron returns: its hold stays live until it runs, then is removed, and the audit waits for it', async () => {
