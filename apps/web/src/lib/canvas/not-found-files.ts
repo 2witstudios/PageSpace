@@ -1,9 +1,10 @@
 import 'server-only';
 
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
-import { drives } from '@pagespace/db/schema/core';
+import { and, eq, inArray, or } from '@pagespace/db/operators';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
+import { publishedNotFoundFiles } from '@pagespace/db/schema/published-pages';
 
 export interface NotFoundFile {
   pageId: string;
@@ -12,7 +13,49 @@ export interface NotFoundFile {
   prefix: string;
 }
 
-/** Every address whose 404.html is made from one of these pages: a drive's subdomain and hosts, or a host's own choice. */
+/**
+ * What the 404.html at an address was made from: a page of the drive's, nothing of the drive's (null: the generic page,
+ * or a file another drive left there), or not known (undefined).
+ */
+export async function notFoundFileSource(driveId: string, prefix: string): Promise<string | null | undefined> {
+  const [file] = await db
+    .select({ pageId: publishedNotFoundFiles.pageId, driveId: publishedNotFoundFiles.driveId })
+    .from(publishedNotFoundFiles)
+    .where(eq(publishedNotFoundFiles.prefix, prefix));
+  return file && file.driveId !== driveId ? null : file?.pageId;
+}
+
+/**
+ * Record what the 404.html at an address was made from (null: the generic page). In the drive's turn, right AFTER the
+ * file: when writing the file fails, the record still says what is there.
+ */
+export async function recordNotFoundFile(driveId: string, prefix: string, pageId: string | null): Promise<void> {
+  const file = { driveId, pageId, updatedAt: new Date() };
+  await db.insert(publishedNotFoundFiles).values({ prefix, ...file }).onConflictDoUpdate({ target: publishedNotFoundFiles.prefix, set: file });
+}
+
+/** The same for a 404.html copied from another address of the drive. */
+export async function recordNotFoundCopy(driveId: string, from: string, to: string): Promise<void> {
+  const source = await notFoundFileSource(driveId, from);
+  if (source !== undefined) await recordNotFoundFile(driveId, to, source);
+  else await db.delete(publishedNotFoundFiles).where(eq(publishedNotFoundFiles.prefix, to));
+}
+
+/** Which of these pages are chosen as a 404 page, by their drive or by one of its domains. */
+export async function chosenNotFoundPages(pageIds: string[]): Promise<{ pageId: string; driveId: string }[]> {
+  if (pageIds.length === 0) return [];
+  return db
+    .selectDistinct({ pageId: pages.id, driveId: pages.driveId })
+    .from(pages)
+    .innerJoin(drives, eq(drives.id, pages.driveId))
+    .leftJoin(customDomains, eq(customDomains.driveId, drives.id))
+    .where(and(inArray(pages.id, pageIds), or(eq(drives.notFoundPageId, pages.id), eq(customDomains.publishNotFoundPageId, pages.id))));
+}
+
+/**
+ * Every address whose 404.html may be made from one of these pages: where the page is chosen (a drive's subdomain and
+ * hosts, or a host's own choice), and where the file is recorded as made from it, whatever is chosen now.
+ */
 export async function notFoundFilesFrom(pageIds: string[]): Promise<NotFoundFile[]> {
   if (pageIds.length === 0) return [];
   const files: NotFoundFile[] = [];
@@ -35,6 +78,20 @@ export async function notFoundFilesFrom(pageIds: string[]): Promise<NotFoundFile
       .from(customDomains)
       .where(eq(customDomains.driveId, driveId));
     for (const { hostname, own } of hosts) if (!own) files.push({ pageId, driveId, prefix: hostname });
+  }
+
+  // Only at an address the drive still has: another drive's file may be there by now.
+  const made = await db
+    .selectDistinct({ pageId: publishedNotFoundFiles.pageId, driveId: publishedNotFoundFiles.driveId, prefix: publishedNotFoundFiles.prefix })
+    .from(publishedNotFoundFiles)
+    .innerJoin(drives, eq(drives.id, publishedNotFoundFiles.driveId))
+    .leftJoin(customDomains, eq(customDomains.driveId, drives.id))
+    .where(and(
+      inArray(publishedNotFoundFiles.pageId, pageIds),
+      or(eq(publishedNotFoundFiles.prefix, drives.publishSubdomain), eq(publishedNotFoundFiles.prefix, customDomains.hostname)),
+    ));
+  for (const { pageId, driveId, prefix } of made) {
+    if (pageId && !files.some((file) => file.pageId === pageId && file.prefix === prefix)) files.push({ pageId, driveId, prefix });
   }
   return files;
 }

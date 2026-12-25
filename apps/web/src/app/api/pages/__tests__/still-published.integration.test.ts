@@ -362,6 +362,43 @@ describe('moving a 404 page to the trash', () => {
     expect(bucket.rebuilt).toContain(`${prefix}/404.html`);
   });
 
+  describe('and back', () => {
+    const lost = async () => {
+      const { prefix } = await site();
+      await db.update(pages).set({ type: 'DOCUMENT', content: '<p>Lost and found</p>' }).where(eq(pages.id, w.root));
+      await db.update(drives).set({ notFoundPageId: w.root }).where(eq(drives.id, w.drive));
+      await trashOne(w.root, true);
+      expect(bucket.notFound.get(prefix)).toContain('Page not found');
+      return () => bucket.notFound.get(prefix);
+    };
+    const restoreRoot = async () => read(await restore(request('POST', {}), params({ pageId: w.root })));
+
+    it('serves it again when the person restoring it may publish it', async () => {
+      if (!dbAvailable) return;
+      const served = await lost();
+      await restoreRoot();
+      expect(served()).toContain('Lost and found');
+    });
+
+    it('serves the generic page when that person may delete it but not publish it', async () => {
+      if (!dbAvailable) return;
+      const served = await lost();
+      await grant(w.root, { canDelete: true });
+      caller.auth = session(w.member);
+      await restoreRoot();
+      expect((await db.select().from(pages).where(eq(pages.id, w.root)))[0].isTrashed).toBe(false);
+      expect(served()).toContain('Page not found');
+    });
+
+    it('works the same for the assistant', async () => {
+      if (!dbAvailable) return;
+      const served = await lost();
+      const context = { userId: w.owner, accessActor: actorFromAuth(caller.auth as AuthResult) } as ToolExecutionContext;
+      await pageWriteTools.restore_page.execute!({ id: w.root }, { toolCallId: 't', messages: [], experimental_context: context });
+      expect(served()).toContain('Lost and found');
+    });
+  });
+
   it.each(['the site', 'a custom domain'])('is not put back by a rendering that was under way, for %s', async (chosenBy) => {
     if (!dbAvailable) return;
     const { prefix, host } = await site();

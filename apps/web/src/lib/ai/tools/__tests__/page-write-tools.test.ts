@@ -169,7 +169,7 @@ vi.mock('@/services/api/page-trash-tree', () => ({
 }));
 vi.mock('@/services/api/page-restore-tree', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/api/page-restore-tree')>()),
-  restorePageTree: vi.fn(async () => ({ leftInTrash: 2 })),
+  restorePageTree: vi.fn(async () => ({ restored: [], leftInTrash: 2 })),
 }));
 vi.mock('@pagespace/lib/pages/circular-reference-guard', () => ({
   validatePageMove: vi.fn().mockResolvedValue({ valid: true }),

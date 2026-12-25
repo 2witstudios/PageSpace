@@ -34,6 +34,7 @@ import {
 } from './published-storage';
 import { PublishError } from './publish-error';
 import { readdressArtifact } from './readdress-artifact';
+import { notFoundFileSource, recordNotFoundCopy, recordNotFoundFile } from './not-found-files';
 import { withSiteLock } from './site-lock';
 import { rewriteCanvasAssets, rewriteInterPageLinksForDrive, extractAndStripOgMeta, type OgMeta } from './asset-pipeline';
 import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags } from '@pagespace/lib/canvas/site-files';
@@ -944,7 +945,7 @@ async function changeSubdomainInTurn(
     }
     if (site && oldSubdomain && drive.notFoundPageId) {
       written.push(buildSiteFileKey(normalized, '404.html'));
-      await carryNotFoundPage(oldSubdomain, normalized, oldSubdomain, normalized);
+      await carryNotFoundPage(driveId, oldSubdomain, normalized, oldSubdomain, normalized);
     }
     throwIfLockLost(signal, 'moving a published site');
     // Again, right before the switch: a hold placed since then keeps the site at its old address.
@@ -1023,7 +1024,7 @@ async function pauseSite(driveId: string, subdomain: string): Promise<void> {
 }
 
 /** Write a published custom 404 page under another prefix (or the same one), its links to the site updated. */
-async function carryNotFoundPage(fromPrefix: string, toPrefix: string, from: string, to: string): Promise<void> {
+async function carryNotFoundPage(driveId: string, fromPrefix: string, toPrefix: string, from: string, to: string): Promise<void> {
   const stored = await readPublishedArtifact(buildSiteFileKey(fromPrefix, '404.html'));
   if (stored === null) {
     // A subdomain another drive used before may still hold that drive's file.
@@ -1032,6 +1033,7 @@ async function carryNotFoundPage(fromPrefix: string, toPrefix: string, from: str
   }
   const body = readdressArtifact(stored, { from: `https://${from}.${PUBLISH_HOST}`, to: `https://${to}.${PUBLISH_HOST}` });
   await putPublishedSiteFile({ prefix: toPrefix, file: '404.html', body });
+  if (fromPrefix !== toPrefix) await recordNotFoundCopy(driveId, fromPrefix, toPrefix);
 }
 
 /** Point the links of the domains' own 404 pages at the new subdomain. Best-effort, once the site has moved. */
@@ -1041,7 +1043,7 @@ async function updateDomainNotFoundPages(driveId: string, from: string, to: stri
       .select({ hostname: customDomains.hostname })
       .from(customDomains)
       .where(and(eq(customDomains.driveId, driveId), isNotNull(customDomains.publishNotFoundPageId)));
-    for (const { hostname } of domains) await carryNotFoundPage(hostname, hostname, from, to);
+    for (const { hostname } of domains) await carryNotFoundPage(driveId, hostname, hostname, from, to);
   } catch (err) {
     loggers.api.warn('Failed to update the links of a domain 404 page', {
       driveId,
@@ -1072,26 +1074,24 @@ async function isNotFoundPageAvailable(driveId: string, pageId: string): Promise
 
 /**
  * What a prefix (subdomain or custom host) should serve as its custom 404 page: a new rendering when `publication`
- * publishes that page, or when none has been published there yet; otherwise the published one stays as it is. An edit
- * to the page is not on the web until someone publishes it.
- *
- * The first rendering is the exception: with nothing stored there is no copy to keep, and without one the chosen page
- * would give way to the generic one until somebody published it again. So the publish at hand renders it, with the files
- * its publisher can open, and what it writes is the copy kept from then on. It renders the page as it is at that moment,
- * so edits made since it was chosen go online with that publish. That is accepted: an owner or admin chose the page to be public.
+ * publishes that page, and otherwise the stored one, if it was made from that page. An edit to the page is not on the
+ * web until someone publishes it, and the page is only ever rendered with the file access of someone who publishes
+ * that very page: chooses it, publishes it, or brings it back from the trash. Until then the generic page is served.
  */
 async function resolveNotFoundPage(
   prefix: string,
   params: Omit<Parameters<typeof renderNotFoundPageHtml>[0], 'actor'>,
   publication: PagePublication | undefined,
 ): Promise<{ kind: 'render'; html: string } | { kind: 'keep' } | { kind: 'unavailable' }> {
-  const published = publication?.pageId === params.pageId
-    ? false
-    : await publishedArtifactExists(buildSiteFileKey(prefix, '404.html'));
-  if (published) return { kind: (await isNotFoundPageAvailable(params.driveId, params.pageId)) ? 'keep' : 'unavailable' };
-  if (!publication) return { kind: 'unavailable' };
-  const html = await renderNotFoundPageHtml({ ...params, actor: publication.actor });
-  return html ? { kind: 'render', html } : { kind: 'unavailable' };
+  if (publication?.pageId === params.pageId) {
+    const html = await renderNotFoundPageHtml({ ...params, actor: publication.actor });
+    return html ? { kind: 'render', html } : { kind: 'unavailable' };
+  }
+  if (!(await publishedArtifactExists(buildSiteFileKey(prefix, '404.html')))) return { kind: 'unavailable' };
+  // A file without a record is taken to be the chosen page's.
+  const source = await notFoundFileSource(params.driveId, prefix);
+  const isStored = source === undefined || source === params.pageId;
+  return { kind: isStored && (await isNotFoundPageAvailable(params.driveId, params.pageId)) ? 'keep' : 'unavailable' };
 }
 
 /**
@@ -1211,7 +1211,10 @@ export async function renderDomainNotFoundOverride(params: {
     });
     return false;
   }
-  if (notFound.kind === 'render') await putPublishedSiteFile({ prefix: host, file: '404.html', body: notFound.html });
+  if (notFound.kind === 'render') {
+    await putPublishedSiteFile({ prefix: host, file: '404.html', body: notFound.html });
+    await recordNotFoundFile(params.driveId, host, params.pageId);
+  }
   return true;
 }
 
@@ -1321,7 +1324,10 @@ export async function regenerateSiteFilesInTurn(driveId: string, publication?: P
     await Promise.all([
       putPublishedSiteFile({ prefix: subdomain, file: 'robots.txt', body: robotsTxt }),
       putPublishedSiteFile({ prefix: subdomain, file: 'sitemap.xml', body: sitemapXml }),
-      ...(notFound?.kind === 'keep' ? [] : [putPublishedSiteFile({ prefix: subdomain, file: '404.html', body: notFoundHtml })]),
+      ...(notFound?.kind === 'keep' ? [] : [
+        putPublishedSiteFile({ prefix: subdomain, file: '404.html', body: notFoundHtml })
+          .then(() => recordNotFoundFile(driveId, subdomain, notFound?.kind === 'render' ? drive.notFoundPageId : null)),
+      ]),
     ]);
 
     // Mirror the 404.html to every active custom-domain host so unknown paths

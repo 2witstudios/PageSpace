@@ -1,0 +1,1 @@
+- A page chosen as a site's 404 page goes online when someone chooses or publishes it, and comes back when someone who may publish it restores it from the trash. Until then the site shows the standard 404 page.

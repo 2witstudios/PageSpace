@@ -26,8 +26,9 @@ async function restoreTree(
   tx: typeof db,
   deletable: ReadonlySet<string>,
   context: PageMutationContext,
-): Promise<{ triggers: DeferredWorkflowTrigger[]; leftInTrash: number }> {
+): Promise<{ triggers: DeferredWorkflowTrigger[]; restored: string[]; leftInTrash: number }> {
   const triggers: DeferredWorkflowTrigger[] = [];
+  const restored: string[] = [];
   let leftInTrash = 0;
 
   const [pageRecord] = await tx
@@ -36,7 +37,7 @@ async function restoreTree(
     .where(eq(pages.id, pageId))
     .limit(1);
 
-  if (!pageRecord) return { triggers, leftInTrash };
+  if (!pageRecord) return { triggers, restored, leftInTrash };
 
   const restoreResult = await applyPageMutation({
     pageId,
@@ -48,6 +49,7 @@ async function restoreTree(
     tx,
   });
   if (restoreResult.deferredTrigger) triggers.push(restoreResult.deferredTrigger);
+  restored.push(pageId);
 
   const children = await tx
     .select({ id: pages.id })
@@ -61,6 +63,7 @@ async function restoreTree(
     }
     const below = await restoreTree(child.id, tx, deletable, context);
     triggers.push(...below.triggers);
+    restored.push(...below.restored);
     leftInTrash += below.leftInTrash;
   }
 
@@ -95,7 +98,7 @@ async function restoreTree(
     });
   }
 
-  return { triggers, leftInTrash };
+  return { triggers, restored, leftInTrash };
 }
 
 /**
@@ -108,15 +111,15 @@ export async function restorePageTree(params: {
   /** Asked page by page: the batch permission read answers no for every page in the trash. */
   mayDelete: (pageId: string) => Promise<boolean>;
   context: PageMutationContext;
-}): Promise<{ leftInTrash: number }> {
+}): Promise<{ restored: string[]; leftInTrash: number }> {
   const deletable = new Set<string>();
   for (const id of await trashedPagesBelow(db, params.pageId)) {
     if (await params.mayDelete(id)) deletable.add(id);
   }
-  const { triggers, leftInTrash } = await db.transaction((tx) =>
+  const { triggers, restored, leftInTrash } = await db.transaction((tx) =>
     restoreTree(params.pageId, tx as unknown as typeof db, deletable, params.context));
   for (const trigger of triggers) trigger();
-  return { leftInTrash };
+  return { restored, leftInTrash };
 }
 
 /** Said after a restore that left pages behind: how many, never which. */

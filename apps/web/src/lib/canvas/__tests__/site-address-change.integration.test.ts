@@ -14,7 +14,7 @@ import { requireDb } from '@pagespace/db/test/require-db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
-import { publishedPages } from '@pagespace/db/schema/published-pages';
+import { publishedNotFoundFiles, publishedPages } from '@pagespace/db/schema/published-pages';
 import { PublishHeldError, parkDriveSites, releaseDriveHold } from '@pagespace/lib/organizations/published-visibility';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -91,6 +91,8 @@ vi.mock('@/lib/content-safety/publish-gate-service', () => ({ gateAssetForPublis
 
 import { changePublishSubdomain, publishCanvasPage, regeneratePublishedSiteFiles, renderDomainNotFoundOverride, republishDriveCanonical, syncPublishedHomeRoot } from '../publish-page';
 import { mirrorDriveToCustomHost } from '../custom-domain-mirror';
+import { unpublishTrashed } from '../find-still-published';
+import { serveRestoredNotFoundPages } from '../restored-not-found-page';
 import { unpublishPage } from '../unpublish-page';
 
 let dbAvailable = false;
@@ -721,5 +723,125 @@ describe('a custom 404 page', () => {
     await regeneratePublishedSiteFiles(w.drive);
     await changePublishSubdomain(w.drive, w.to);
     expect(served(hostname)).toContain('Domain 404');
+  });
+
+  describe('is what somebody published', () => {
+    const publishAbout = () => publishCanvasPage({ pageId: w.about, driveId: w.drive, actor: credentialActor(w.owner, null), path: 'about' });
+    const source = async (prefix = w.from) =>
+      (await db.select().from(publishedNotFoundFiles).where(eq(publishedNotFoundFiles.prefix, prefix)))[0]?.pageId;
+    const choose = (pageId: string | null) => db.update(drives).set({ notFoundPageId: pageId }).where(eq(drives.id, w.drive));
+    const setTrashed = (isTrashed: boolean) => db.update(pages).set({ isTrashed }).where(eq(pages.id, notFound));
+    const unpublishIt = () => unpublishTrashed([notFound], { below: false, canView: async () => true, canEdit: async () => true });
+    const domain = async () => {
+      const hostname = `${createId()}.example.com`;
+      await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active' });
+      await mirrorDriveToCustomHost(w.drive, hostname, renderDomainNotFoundOverride);
+      return hostname;
+    };
+
+    it('so back from the trash it is not served by publishing another page, but by publishing it', async () => {
+      await setTrashed(true);
+      await unpublishIt();
+      await setTrashed(false);
+      await publishAbout();
+      expect(served()).toContain('Page not found');
+      expect(await source()).toBeNull();
+
+      await publishCanvasPage({ pageId: notFound, driveId: w.drive, actor: credentialActor(w.owner, null) });
+      expect(served()).toContain('Chosen 404');
+      expect(await source()).toBe(notFound);
+    });
+
+    it('so one that was chosen without reaching the site is not served by publishing another page', async () => {
+      const second = (await factories.createPage(w.drive, { title: 'Second', type: 'CANVAS', content: '<p>Second 404</p>' })).id;
+      await choose(second);
+      await publishAbout();
+      expect(served()).toContain('Page not found');
+
+      bucket.objects.delete(`published/${w.from}/404.html`);
+      await publishAbout();
+      expect(served()).toContain('Page not found');
+    });
+
+    it('and with a domain that chose its own', async () => {
+      const second = (await factories.createPage(w.drive, { title: 'Second', type: 'CANVAS', content: '<p>Second 404</p>' })).id;
+      const hostname = await domain();
+      await db.update(customDomains).set({ publishNotFoundPageId: second }).where(eq(customDomains.hostname, hostname));
+      await publishAbout();
+      expect(served(hostname)).toContain('Chosen 404');
+
+      await regeneratePublishedSiteFiles(w.drive, { pageId: second, actor: credentialActor(w.owner, null) });
+      expect(served(hostname)).toContain('Second 404');
+      expect([await source(), await source(hostname)]).toEqual([notFound, second]);
+    });
+
+    it('and goes with that page to the trash, on every address, also when another one is chosen by then', async () => {
+      const hostname = await domain();
+      expect([served(hostname), await source(hostname)]).toEqual([served(), notFound]);
+      await choose(null);
+      await setTrashed(true);
+      expect(await unpublishIt()).toEqual({ unpublished: 1, stillPublished: [], siteUnchecked: false });
+      for (const prefix of [w.from, hostname]) {
+        expect(served(prefix)).toContain('Page not found');
+        expect(await source(prefix)).toBeNull();
+      }
+    });
+
+    it('and is known at a new subdomain', async () => {
+      await changePublishSubdomain(w.drive, w.to);
+      expect(await source(w.to)).toBe(notFound);
+    });
+
+    it('and is taken to be the chosen page where that was not recorded, until that page goes to the trash', async () => {
+      const hostname = await domain();
+      await db.delete(publishedNotFoundFiles).where(eq(publishedNotFoundFiles.driveId, w.drive));
+      await publishAbout();
+      expect([served(), served(hostname)]).toEqual([expect.stringContaining('Chosen 404'), expect.stringContaining('Chosen 404')]);
+
+      await setTrashed(true);
+      await unpublishIt();
+      expect([served(), served(hostname)]).toEqual([expect.stringContaining('Page not found'), expect.stringContaining('Page not found')]);
+    });
+
+    it('and still names the page once that is deleted', async () => {
+      await db.delete(pages).where(eq(pages.id, notFound));
+      expect(await source()).toBe(notFound);
+      await publishAbout();
+      expect(served()).toContain('Page not found');
+    });
+
+    it('and not a file another drive left at the address', async () => {
+      const other = (await factories.createDrive(w.owner)).id;
+      created.driveIds.push(other);
+      await db.update(publishedNotFoundFiles).set({ driveId: other }).where(eq(publishedNotFoundFiles.prefix, w.from));
+      await publishAbout();
+      expect(served()).toContain('Page not found');
+    });
+
+    it('and is left alone when a page goes to the trash that was in a file at an address its drive has left', async () => {
+      const other = (await factories.createDrive(w.owner)).id;
+      created.driveIds.push(other);
+      await db.insert(publishedNotFoundFiles).values({ prefix: w.to, driveId: other, pageId: w.about });
+      bucket.objects.set(`published/${w.to}/404.html`, 'Another site');
+      await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, w.about));
+      await unpublishTrashed([w.about], { below: false, canView: async () => true, canEdit: async () => true });
+      expect(served(w.to)).toBe('Another site');
+    });
+
+    it('and comes back from the trash with the files the person restoring it can open', async () => {
+      const member = (await factories.createUser()).id;
+      created.userIds.push(member);
+      await factories.createDriveMember(w.drive, member, { role: 'MEMBER', acceptedAt: new Date() });
+      const [closedHash, openHash] = ['c'.repeat(64), 'd'.repeat(64)];
+      const file = { type: 'FILE' as const, mimeType: 'image/png' };
+      const closed = (await factories.createPage(w.drive, { ...file, title: 'Closed', isPrivate: true, contentHash: closedHash })).id;
+      const open = (await factories.createPage(w.drive, { ...file, title: 'Open', contentHash: openHash })).id;
+      await write(`<p>Restored 404</p><img src="/api/files/${closed}/view"><img src="/api/files/${open}/view">`);
+
+      await serveRestoredNotFoundPages([w.about, notFound], { actor: credentialActor(member, null), canEdit: async () => true });
+      expect(served()).toContain('Restored 404');
+      expect(served()).toContain(`assets/${openHash}`);
+      expect(served()).not.toContain(closedHash);
+    });
   });
 });
