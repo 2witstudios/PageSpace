@@ -3,7 +3,9 @@ import '@/imago/retained/test/setup';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '@/lib/auth/auth-fetch';
+import { useDriveStore, type Drive } from '@/hooks/useDrive';
 import type { TreePage } from '@/hooks/usePageTree';
+import { useMultiSelectStore } from '@/stores/useMultiSelectStore';
 import { PageTreeItem, type PageTreeItemProps } from '@/imago/retained/components/layout/left-sidebar/page-tree/PageTreeItem';
 
 vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
@@ -16,7 +18,7 @@ vi.mock('@/imago/retained/hooks/useFavorites', () => ({
 }));
 vi.mock('@/imago/retained/components/common/PageViewers', () => ({ PageViewersInline: () => null }));
 vi.mock('@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog', () => ({
-  ShareDialog: ({ open }: { open: boolean }) => <p>{open ? 'Permissions open' : 'Permissions mounted'}</p>,
+  ShareDialog: ({ open, driveId }: { open: boolean; driveId?: string }) => <p data-drive={driveId}>{open ? 'Permissions open' : 'Permissions mounted'}</p>,
 }));
 vi.mock('@/imago/retained/components/dialogs/MovePageDialog', () => ({ MovePageDialog: () => null }));
 vi.mock('@/imago/retained/components/dialogs/CopyPageDialog', () => ({ CopyPageDialog: () => null }));
@@ -26,11 +28,12 @@ vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({
 vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', () => ({
   DeletePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Trash dialog</p> : null),
 }));
-const { postMock, delMock, toastSuccess, toastError } = vi.hoisted(() => ({
-  postMock: vi.fn(), delMock: vi.fn(), toastSuccess: vi.fn(), toastError: vi.fn(),
+const { patchMock, postMock, delMock, toastSuccess, toastError } = vi.hoisted(() => ({
+  patchMock: vi.fn(async () => ({})), postMock: vi.fn(), delMock: vi.fn(), toastSuccess: vi.fn(), toastError: vi.fn(),
 }));
 vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth/auth-fetch')>()),
+  patch: patchMock,
   post: postMock,
   del: delMock,
 }));
@@ -43,6 +46,7 @@ const page = (id: string, title: string, children: TreePage[] = []) =>
 
 const propsOf = (overrides: Partial<PageTreeItemProps>): PageTreeItemProps => ({
   item: page('page-1', 'Roadmap'),
+  driveId: 'drive-1',
   depth: 0,
   isActive: false,
   isOver: false,
@@ -90,6 +94,48 @@ describe('PageTreeItem permissions', () => {
     });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Permissions' }));
     expect(screen.getByText('Permissions open')).toBeTruthy();
+  });
+});
+
+describe('PageTreeItem in the tree of a drive the address does not name (All drives)', () => {
+  const choose = (name: string) => {
+    act(() => {
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Roadmap' }), { key: 'Enter' });
+    });
+    fireEvent.click(screen.getByRole('menuitem', { name }));
+  };
+  const drive = (id: string, isOwned: boolean) => ({ id, name: id, isOwned, role: isOwned ? 'OWNER' : 'MEMBER', kind: 'STANDARD', homePageId: null }) as unknown as Drive;
+
+  afterEach(() => {
+    useDriveStore.setState({ drives: [] });
+    useMultiSelectStore.getState().exitMultiSelectMode();
+  });
+
+  it('links to the page in its own drive', () => {
+    show({ driveId: 'drive-2' });
+    expect(link('Roadmap').getAttribute('href')).toMatch(/\/drive-2\/files\/page-1$/);
+  });
+
+  it('sets the front page of its own drive', async () => {
+    useDriveStore.setState({ drives: [drive('drive-1', false), drive('drive-2', true)] });
+    show({ driveId: 'drive-2' });
+    choose('Set as site front page');
+    await waitFor(() => expect(patchMock).toHaveBeenCalledWith('/api/drives/drive-2', { homePageId: 'page-1' }));
+    await waitFor(() => expect(useDriveStore.getState().drives.map((d) => d.homePageId)).toEqual([null, 'page-1']));
+  });
+
+  it('selects pages in its own drive', () => {
+    show({ driveId: 'drive-2' });
+    choose('Select multiple');
+    const { activeDriveId, selectedPages } = useMultiSelectStore.getState();
+    expect([activeDriveId, selectedPages.get('page-1')?.driveId]).toEqual(['drive-2', 'drive-2']);
+    expect(screen.getByRole('checkbox', { name: 'Select Roadmap' })).toBeTruthy();
+  });
+
+  it('asks for permissions in its own drive', () => {
+    show({ driveId: 'drive-2' });
+    choose('Permissions');
+    expect(screen.getByText('Permissions open').getAttribute('data-drive')).toBe('drive-2');
   });
 });
 
