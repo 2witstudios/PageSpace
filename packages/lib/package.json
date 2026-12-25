@@ -564,6 +564,7 @@
     "./integrations/oauth/oauth-handler": "./dist/integrations/oauth/oauth-handler.js",
     "./integrations/providers/builtin-providers": "./dist/integrations/providers/builtin-providers.js",
     "./integrations/converter/openapi": "./dist/integrations/converter/openapi.js",
+    "./security/secret-formats": "./dist/security/secret-formats.js",
     "./security/auth-anomaly": "./dist/security/auth-anomaly.js",
     "./security/auth-anomaly-reporter": "./dist/security/auth-anomaly-reporter.js",
     "./security/jti-revocation": "./dist/security/jti-revocation.js",
