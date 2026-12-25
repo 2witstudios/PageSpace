@@ -5,7 +5,8 @@ import { pendingInvites } from '@pagespace/db/schema/pending-invites';
 import { driveShareLinks } from '@pagespace/db/schema/share-links';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
-import { memberAccessWidens, type DriveMemberRoleName, type RoleGrant } from '@pagespace/lib/organizations/loosening-core';
+import { personAccessWidens, type DriveMemberRoleName, type RoleGrant } from '@pagespace/lib/organizations/loosening-core';
+import { pagesOpenToMembers } from '@pagespace/lib/permissions/org-lapse-guard';
 import { listPeopleWithRoles } from '@pagespace/lib/permissions/role-holders';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
 import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
@@ -123,13 +124,16 @@ async function closeHoldersOf(tx: Tx, driveId: string, roleIds: string[]): Promi
 /** The people who hold a role that is being removed, and whom their membership in the backup would give more than it. */
 async function gainingWithoutTheirRole(tx: Tx, driveId: string, memberOps: MemberOps, roleOps: RoleOps): Promise<Set<string>> {
   const holders = await listPeopleWithRoles(tx, driveId, roleOps.toDelete);
+  // The pages are restored by now, so this is what every member can view after the restore
+  const open = await pagesOpenToMembers(tx, driveId, holders.map(({ grant }) => grant));
   const restoredRoles = new Map([...roleOps.toUpdate, ...roleOps.toInsert].map((role) => [role.roleId, role as unknown as RoleGrant]));
   const restoredMembers = new Map(memberOps.toInsert.map((member) => [member.userId, member]));
   return new Set(holders.filter(({ userId, grant }) => {
     const member = restoredMembers.get(userId);
-    return member !== undefined && memberAccessWidens(
+    return member !== undefined && personAccessWidens(
       { role: 'MEMBER', customRole: grant },
       { role: member.role as DriveMemberRoleName, customRole: restoredRoles.get(member.customRoleId as string) ?? null },
+      (pageId) => open.has(pageId),
     );
   }).map(({ userId }) => userId));
 }

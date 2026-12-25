@@ -105,7 +105,7 @@ export function closedPages(role: RoleGrant): string[] {
 }
 
 /** memberAccessWidens for a person, for whom closedPageOpens counts too. */
-function personAccessWidens(from: MemberAccess | null, to: MemberAccess, opensToMembers: (pageId: string) => boolean): boolean {
+export function personAccessWidens(from: MemberAccess | null, to: MemberAccess, opensToMembers: (pageId: string) => boolean): boolean {
   if (memberAccessWidens(from, to)) return true;
   return from?.role === 'MEMBER' && to.role === 'MEMBER' && from.customRole !== null && to.customRole !== null &&
     closedPageOpens(from.customRole, to.customRole, opensToMembers);

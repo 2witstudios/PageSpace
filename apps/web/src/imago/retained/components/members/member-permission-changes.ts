@@ -48,3 +48,11 @@ export function pageTitlesOf(
   visit(nodes);
   return titles;
 }
+
+interface TreeNode { readonly id: string; readonly isPrivate?: boolean; readonly children?: readonly TreeNode[] }
+
+/** The ids of the private pages in a page tree. */
+export function privatePageIdsOf(nodes: readonly TreeNode[]): ReadonlySet<string> {
+  const idsIn = (list: readonly TreeNode[]): string[] => list.flatMap((node) => [...(node.isPrivate ? [node.id] : []), ...idsIn(node.children ?? [])]);
+  return new Set(idsIn(nodes));
+}
