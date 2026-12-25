@@ -47,7 +47,7 @@ let imagoPageId: string;
 let headers: Record<string, string>;
 
 async function sessionHeaders(of: string): Promise<Record<string, string>> {
-  const token = await sessionService.createSession({ userId: of, type: 'user', scopes: ['*'], expiresInMs: 3_600_000 });
+  const token = await sessionService.createSession({ userId: of, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
   const claims = await sessionService.validateSession(token);
   return { cookie: `session=${token}`, origin: 'http://localhost:3000', 'x-csrf-token': generateCSRFToken(claims!.sessionId), 'content-type': 'application/json' };
 }
