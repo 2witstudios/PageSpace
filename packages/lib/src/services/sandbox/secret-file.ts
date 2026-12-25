@@ -8,7 +8,7 @@
  *
  * Pure: the server decides what to store with it, the chat card what to draw.
  */
-import { findLiteralSecrets } from '../../callable-tools/callable-tool-core';
+import { holdsKnownSecret } from '../../security/secret-formats';
 
 /** Folders that hold credentials, wherever they are. */
 const SECRET_FOLDERS = new Set(['.ssh', '.gnupg', '.aws', '.kube', '.docker', '.azure', 'gcloud', 'secrets', '.secrets']);
@@ -42,5 +42,5 @@ export function isSecretFilePath(path: string): boolean {
 
 /** Whether what a file held, or holds, must not be stored or drawn as a diff. */
 export function holdsSecrets(path: string, ...texts: readonly string[]): boolean {
-  return isSecretFilePath(path) || texts.some((text) => findLiteralSecrets(text).length > 0);
+  return isSecretFilePath(path) || texts.some(holdsKnownSecret);
 }
