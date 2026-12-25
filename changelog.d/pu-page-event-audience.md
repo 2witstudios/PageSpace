@@ -1,0 +1,2 @@
+- **API: a conversation that isn't yours answers 404.** `/api/v1/conversations/{id}` and `/api/v1/chat/completions` now return `404` "Conversation not found" for a conversation that isn't yours, instead of `403`.
+- **Rename your own conversations on any page you can view.** You can now rename a conversation you started with an agent even if you can view the agent's page but not edit it.
