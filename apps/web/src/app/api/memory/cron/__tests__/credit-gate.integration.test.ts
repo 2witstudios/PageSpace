@@ -339,6 +339,35 @@ describe('memory cron credit gate (Postgres)', () => {
     expect(earlier).toEqual([{ content: expect.stringContaining('## Rules\n\nOld rules.') }]);
   }, TEST_TIMEOUT_MS);
 
+  it.each([
+    ['evaluator', 'deciding how to update'],
+    ['compaction', 'compacting'],
+  ])('a page edited during the %s call keeps the edit', async (_step, prompt) => {
+    if (!dbAvailable) return;
+    const userId = await activeProUser({ monthlyRemainingCents: 10_000, debtCents: 0 });
+    const bioPageId = await withOverBudgetBio(userId);
+    let edited = false;
+    generateTextMock.mockImplementation(async ({ system }: { system: string }) => {
+      if (system.includes(prompt)) {
+        await db.update(pages).set({ content: 'My own words.', revision: 1, contentRevision: 1 }).where(eq(pages.id, bioPageId));
+        edited = true;
+      }
+      if (system.includes('compacting')) return { text: 'A short bio.', usage: USAGE };
+      // Before the compaction call, the evaluator leaves the bio alone.
+      const bio = prompt === 'compacting' ? null : 'y'.repeat(2900);
+      return { text: JSON.stringify({ bio, rules: 'Prefer TypeScript.', usedInsights: [0] }), usage: USAGE };
+    });
+
+    const res = await POST(new Request('http://web:3000/api/memory/cron', { method: 'POST' }));
+    await settled([userId]);
+
+    expect(res.status).toBe(200);
+    expect(edited).toBe(true);
+    expect(await pageContent(bioPageId)).toBe('My own words.');
+    const [profile] = await db.select().from(userPersonalization).where(eq(userPersonalization.userId, userId));
+    expect(await pageContent(profile.rulesPageId as string)).toBe('Prefer TypeScript.');
+  }, TEST_TIMEOUT_MS);
+
   it('a settle that starts after the cron returns: its hold stays live until it runs, then is removed, and the audit waits for it', async () => {
     if (!dbAvailable) return;
     const exhausted = await activeProUser({ monthlyRemainingCents: 0, debtCents: 500 });

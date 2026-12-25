@@ -3,6 +3,7 @@ import { eq, and } from '@pagespace/db/operators';
 import { driveBackups, driveBackupPages, pageVersions } from '@pagespace/db/schema/versioning';
 import { pages } from '@pagespace/db/schema/core';
 import { findBuiltinImagoPages } from '@pagespace/lib/agents/imago-page-care';
+import { findProtectedMemoryPages } from '@pagespace/lib/memory/memory-pages';
 import { readSnapshotWithheld } from './backup-sign-in-gate';
 
 export type RestoreDiff = {
@@ -139,18 +140,21 @@ export async function fetchAndComputeRestoreDiff(
   // because it was deleted since: the restore leaves it exactly as it is — not trashed, its permissions untouched.
   const withheldAtSnapshot = new Set(readSnapshotWithheld(backup.metadata).pageIds);
 
-  // A restore doesn't trash the live Imago page: not when the backup is older than the page, nor when the page was in
-  // the trash at the time.
+  // A restore doesn't trash the live Imago page, the Memory folder or the memory pages: not when the backup is older
+  // than the page, nor when the page was in the trash at the time.
   const livePageIds = currentPages.filter(p => !p.isTrashed).map(p => p.id);
-  const liveImago = await findBuiltinImagoPages(livePageIds, dbInstance);
+  const keptLive = new Set([
+    ...await findBuiltinImagoPages(livePageIds, dbInstance),
+    ...await findProtectedMemoryPages(livePageIds, dbInstance),
+  ]);
   const backupPageMap = new Map<string, BackupPageRow>(
     backupPageRows.map(row => [
       row.pageId,
-      (liveImago.has(row.pageId) ? { ...row, isTrashed: false, trashedAt: null } : row) as BackupPageRow,
+      (keptLive.has(row.pageId) ? { ...row, isTrashed: false, trashedAt: null } : row) as BackupPageRow,
     ]),
   );
   const restorablePages = currentPages.filter(
-    p => !withheldAtSnapshot.has(p.id) && !(liveImago.has(p.id) && !backupPageMap.has(p.id)),
+    p => !withheldAtSnapshot.has(p.id) && !(keptLive.has(p.id) && !backupPageMap.has(p.id)),
   );
 
   const diff = computeRestoreDiff(

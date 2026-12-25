@@ -1,0 +1,1 @@
+- **Your memory pages are safer.** Restoring a backup of your Home no longer puts them in the trash, and the nightly memory update no longer overwrites an edit you make while it runs.

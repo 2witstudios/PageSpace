@@ -216,4 +216,27 @@ describe('drive backups and org-derived memory pages', () => {
     const touched = [...result.diff.toOrphan, ...result.diff.toOverwrite, ...result.diff.toCreate].map((p) => p.pageId);
     expect(touched.filter((id) => memoryIds.includes(id))).toEqual([]);
   });
+
+  it('a restore keeps the live Memory folder and memory pages, from a backup made before them or while they were in the trash', async () => {
+    const user = await factories.createUser();
+    created.users.push(user.id);
+    const home = await factories.createDrive(user.id);
+    const olderBackup = await backupOf(home.id, strong(user.id));
+    const { folderId, bioPageId, writingStylePageId, rulesPageId } = await db.transaction((tx) => provisionMemoryPages(user.id, home.id, tx));
+    const kept = [folderId, bioPageId, writingStylePageId, rulesPageId];
+    const notes = await factories.createPage(home.id, { title: 'Notes' });
+
+    const older = await fetchAndComputeRestoreDiff(olderBackup, home.id, db);
+    if (!older.ok) throw new Error('diff not computed');
+    expect(older.diff.toOrphan.map((page) => page.pageId)).toEqual([notes.id]);
+
+    const inTrash = [...kept, notes.id];
+    await db.update(pages).set({ isTrashed: true, trashedAt: new Date() }).where(inArray(pages.id, inTrash));
+    const trashedBackup = await backupOf(home.id, strong(user.id));
+    await db.update(pages).set({ isTrashed: false, trashedAt: null }).where(inArray(pages.id, inTrash));
+    const trashed = await fetchAndComputeRestoreDiff(trashedBackup, home.id, db);
+    if (!trashed.ok) throw new Error('diff not computed');
+    expect(kept.map((id) => trashed.backupPageMap.get(id))).toEqual(kept.map(() => expect.objectContaining({ isTrashed: false, trashedAt: null })));
+    expect(trashed.backupPageMap.get(notes.id)).toMatchObject({ isTrashed: true });
+  });
 });

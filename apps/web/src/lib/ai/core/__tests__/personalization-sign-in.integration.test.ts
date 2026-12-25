@@ -182,6 +182,23 @@ describe('old profile text beside pages that exist (Postgres)', () => {
     expect(await earlierIn(homeId)).toEqual([]);
   });
 
+  it('should set the text aside, and not fill the new page, when its page was in the trash', async () => {
+    const { userId, bioPageId, homeId } = await withPages();
+    await db.update(pages).set({ isTrashed: true, trashedAt: new Date() }).where(eq(pages.id, bioPageId));
+
+    await provisionHomeDriveIfNeeded(userId);
+
+    const profile = await profileOf(userId);
+    expect(profile).toMatchObject(EMPTY_COLUMNS);
+    expect(profile.bioPageId).not.toBe(bioPageId);
+    expect((await pageOf(profile.bioPageId as string)).content).toBe('');
+    expect((await pageOf(profile.rulesPageId as string)).content).toBe(ALL.rules);
+    const [earlier, ...more] = await earlierIn(homeId);
+    expect(more).toEqual([]);
+    expect(earlier.content.match(/^## .*$/gm)).toEqual(['## About You']);
+    expect(earlier.content).toContain(ALL.bio);
+  });
+
   async function withEarlierText() {
     const { userId, bioPageId, homeId } = await withPages({ bio: ALL.bio });
     await db.update(pages).set({ content: 'My own words.', revision: 1, contentRevision: 1 }).where(eq(pages.id, bioPageId));

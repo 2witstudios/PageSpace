@@ -102,10 +102,10 @@ export async function isProtectedMemoryPage(pageId: string): Promise<boolean> {
  * One query for the bulk-delete path, which would otherwise fan out to one
  * round trip per page.
  */
-export async function findProtectedMemoryPages(pageIds: string[]): Promise<Set<string>> {
+export async function findProtectedMemoryPages(pageIds: string[], executor: Pick<typeof db, 'select'> = db): Promise<Set<string>> {
   if (pageIds.length === 0) return new Set();
 
-  const rows = await db
+  const rows = await executor
     .select({
       memoryFolderId: userPersonalization.memoryFolderId,
       bioPageId: userPersonalization.bioPageId,
@@ -247,6 +247,20 @@ export async function resolveMemoryPage(
   return id;
 }
 
+/** A memory page as it was read. Whoever writes to it later passes this along, so that an edit since then wins. */
+export interface MemoryPageRead {
+  pageId: string;
+  content: string;
+  revision: number;
+  contentRevision: number;
+}
+
+/** The text of the live memory pages for a user, keyed by field: `readMemoryPageRows` without the rest. */
+export async function readMemoryPages(userId: string): Promise<Partial<Record<MemoryField, string>>> {
+  const rows = await readMemoryPageRows(userId);
+  return Object.fromEntries(Object.entries(rows).map(([field, page]) => [field, page.content]));
+}
+
 /**
  * Read the live memory pages for a user, keyed by field.
  *
@@ -254,9 +268,9 @@ export async function resolveMemoryPage(
  * points at has been trashed or deleted — which reads downstream as "this field
  * is empty", never as a reason to resurrect the page.
  */
-export async function readMemoryPages(
+export async function readMemoryPageRows(
   userId: string,
-): Promise<Partial<Record<MemoryField, string>>> {
+): Promise<Partial<Record<MemoryField, MemoryPageRead>>> {
   const [personalization, homeDrive] = await Promise.all([
     db.query.userPersonalization.findFirst({
       where: eq(userPersonalization.userId, userId),
@@ -277,7 +291,7 @@ export async function readMemoryPages(
   if (idToField.size === 0) return {};
 
   const foundPages = await db
-    .select({ id: pages.id, content: pages.content })
+    .select({ id: pages.id, content: pages.content, revision: pages.revision, contentRevision: pages.contentRevision })
     .from(pages)
     .where(
       and(
@@ -287,10 +301,10 @@ export async function readMemoryPages(
       ),
     );
 
-  const result: Partial<Record<MemoryField, string>> = {};
-  for (const page of foundPages) {
-    const field = idToField.get(page.id);
-    if (field) result[field] = page.content ?? '';
+  const result: Partial<Record<MemoryField, MemoryPageRead>> = {};
+  for (const { id, content, revision, contentRevision } of foundPages) {
+    const field = idToField.get(id);
+    if (field) result[field] = { pageId: id, content: content ?? '', revision, contentRevision };
   }
 
   return result;
@@ -318,6 +332,8 @@ export async function provisionMemoryPages(
   bioPageId: string;
   writingStylePageId: string;
   rulesPageId: string;
+  /** Fields whose stored page was in the trash, so that they point at another page now. */
+  replaced: MemoryField[];
 }> {
   await client.execute(sql`SELECT 1 FROM ${users} WHERE ${users.id} = ${userId} FOR UPDATE`);
 
@@ -375,7 +391,11 @@ export async function provisionMemoryPages(
       set: pointers,
     });
 
-  return { folderId, bioPageId, writingStylePageId, rulesPageId };
+  const replaced = MEMORY_FIELDS.filter((field) => {
+    const before = stored[POINTER_COLUMN[field]];
+    return before !== null && before !== pointers[POINTER_COLUMN[field]];
+  });
+  return { folderId, bioPageId, writingStylePageId, rulesPageId, replaced };
 }
 
 export interface MovedProfile {
@@ -419,14 +439,14 @@ const wasEmptied = () => sql<boolean>`${and(
  * it: two at once move the text once, and a failure leaves columns and pages as they were.
  *
  * Every column is cleared. Where its text goes depends on the field's page:
- *  - never written to: into it.
+ *  - never written to: into it, unless it took the place of a page in the trash.
  *  - emptied by the person: nowhere. Clearing the page is how one erases what it says (`MEMORY_PAGE_DELETE_ERROR`).
  *  - it says the same already: nowhere.
  *  - anything else (other content, or blank for a reason the row does not tell): the page stays as it is, and the
  *    text goes into one ordinary page beside it (`EARLIER_PROFILE_TEXT_TITLE`), which the person can delete.
  */
 export async function moveProfileToMemoryPages(userId: string, homeDriveId: string, client: DbClient): Promise<MovedProfile> {
-  const pointers = await provisionMemoryPages(userId, homeDriveId, client);
+  const { replaced, ...pointers } = await provisionMemoryPages(userId, homeDriveId, client);
   const [columns] = await client
     .select({ bio: userPersonalization.bio, writingStyle: userPersonalization.writingStyle, rules: userPersonalization.rules })
     .from(userPersonalization)
@@ -440,7 +460,7 @@ export async function moveProfileToMemoryPages(userId: string, homeDriveId: stri
     const text = columns[field]?.trim();
     if (!text) continue;
     const pageId = pointers[POINTER_COLUMN[field]];
-    const filled = await client
+    const filled = replaced.includes(field) ? [] : await client
       .update(pages)
       .set({ content: text, contentMode: 'markdown', contentRevision: 1, updatedAt: new Date() })
       .where(and(eq(pages.id, pageId), neverWritten()))

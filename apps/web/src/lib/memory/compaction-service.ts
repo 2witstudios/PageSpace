@@ -15,6 +15,7 @@ import { readMemoryOrgIds } from './candidate-service';
 import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core/ai-providers-config';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
+import type { MemoryPageRead } from '@pagespace/lib/memory/memory-pages';
 import { reserveMemoryCall, type MemoryGateRefusal } from './memory-credit';
 import { getCurrentPersonalizationPages, updatePersonalizationPage } from './integration-service';
 
@@ -223,7 +224,7 @@ export async function checkAndCompactIfNeeded(
 
   const fieldsToCompact: MemoryField[] = [];
 
-  for (const [field, content] of Object.entries(current) as [MemoryField, string][]) {
+  for (const [field, { content }] of Object.entries(current) as [MemoryField, MemoryPageRead][]) {
     if (content && needsCompaction(content, field)) {
       fieldsToCompact.push(field);
     }
@@ -241,7 +242,7 @@ export async function checkAndCompactIfNeeded(
   const compactedFields: MemoryField[] = [];
 
   for (const field of fieldsToCompact) {
-    const originalContent = current[field] ?? '';
+    const originalContent = current[field]?.content ?? '';
     // Each field's model call reserves its own credits first (reserveMemoryCall). A
     // refusal compacts and writes nothing for that field, and stops the remaining
     // fields: their pages stay exactly as the user and the evaluator left them, and
@@ -259,7 +260,7 @@ export async function checkAndCompactIfNeeded(
     // when the pointer is stale — claiming those as compacted would report a
     // page as shrunk while it is still over budget, and the next run would
     // silently do the same thing again.
-    const result = await updatePersonalizationPage(userId, field, compactedContent);
+    const result = await updatePersonalizationPage(userId, field, compactedContent, current[field]);
 
     if (result.written) {
       compactedFields.push(field);
