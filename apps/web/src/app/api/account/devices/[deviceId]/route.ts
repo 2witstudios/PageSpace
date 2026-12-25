@@ -1,12 +1,14 @@
 import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
 import { deviceTokens } from '@pagespace/db/schema/auth';
+import { sessions } from '@pagespace/db/schema/sessions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
-import { revokeDeviceToken, signOutDevice } from '@pagespace/lib/auth/device-auth-utils';
+import { signOutDevice } from '@pagespace/lib/auth/device-auth-utils';
+import { isSharedDeviceId } from '@pagespace/lib/auth/token-lifecycle-policy';
 import { getActorInfo, logTokenActivity } from '@pagespace/lib/monitoring/activity-logger';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
@@ -19,6 +21,8 @@ export async function DELETE(
   if (isAuthError(auth)) {
     return auth.error;
   }
+  // Only sessions are allowed above; this tells the type system.
+  if (auth.tokenType !== 'session') return Response.json({ error: 'Unauthorized' }, { status: 401 });
   const userId = auth.userId;
   const { deviceId } = await context.params;
 
@@ -41,20 +45,20 @@ export async function DELETE(
     // SECURITY: Hash the incoming token to compare with stored hash (tokens are stored hashed)
     const currentDeviceToken = req.headers.get('x-device-token');
     const currentDeviceTokenHash = currentDeviceToken ? hashToken(currentDeviceToken) : null;
-    const isCurrentDevice = currentDeviceTokenHash && device.tokenHash
+    const holdsDeviceToken = currentDeviceTokenHash && device.tokenHash
       ? secureCompare(device.tokenHash, currentDeviceTokenHash)
       : false;
+    // Desktop and iOS send no device token along: their session says which device they are.
+    const askingSession = await db.query.sessions.findFirst({
+      where: eq(sessions.id, auth.sessionId),
+      columns: { deviceId: true },
+    });
+    const isCurrentDevice = holdsDeviceToken
+      || (!isSharedDeviceId(device.deviceId) && askingSession?.deviceId === device.deviceId);
 
-    // Revoke the device token
-    await revokeDeviceToken(deviceId, 'user_action');
-    // And end what the device is signed in with. This device then signs itself out (`requiresLogout`), which closes
-    // its connections. A row revoked earlier says nothing about who uses the device since.
-    if (!device.revokedAt) {
-      await signOutDevice(
-        { userId, deviceId: device.deviceId, platform: device.platform },
-        { keepConnections: isCurrentDevice },
-      );
-    }
+    // Revoke the device's token and end what it is signed in with, both or neither. This device then signs itself out
+    // (`requiresLogout`), which closes its connections.
+    await signOutDevice({ deviceTokenId: device.id }, { keepConnections: isCurrentDevice });
 
     loggers.auth.info(`User ${userId} revoked device ${deviceId}`, {
       platform: device.platform,

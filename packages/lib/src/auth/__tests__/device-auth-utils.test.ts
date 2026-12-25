@@ -92,7 +92,6 @@ import {
   TOKEN_LIFETIMES,
   generateDeviceToken,
   createDeviceTokenRecord,
-  revokeExpiredDeviceTokens,
   validateDeviceToken,
   updateDeviceTokenActivity,
   revokeDeviceToken,
@@ -170,41 +169,6 @@ describe('device-auth-utils', () => {
 
       const result = await createDeviceTokenRecord('user-1', 'device-1', 'desktop', 1, { authentication: null });
       expect(result.id).toBe('record-id-2');
-    });
-  });
-
-  describe('revokeExpiredDeviceTokens', () => {
-    it('should return count of revoked tokens', async () => {
-      mockDb.update.mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue({ rowCount: 3 }),
-        }),
-      });
-
-      const count = await revokeExpiredDeviceTokens('user-1', 'device-1', 'web');
-      expect(count).toBe(3);
-    });
-
-    it('should return 0 when no tokens revoked', async () => {
-      mockDb.update.mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue({ rowCount: 0 }),
-        }),
-      });
-
-      const count = await revokeExpiredDeviceTokens('user-1', 'device-1', 'ios');
-      expect(count).toBe(0);
-    });
-
-    it('should return 0 when rowCount is undefined', async () => {
-      mockDb.update.mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue({}),
-        }),
-      });
-
-      const count = await revokeExpiredDeviceTokens('user-1', 'device-1', 'android');
-      expect(count).toBe(0);
     });
   });
 

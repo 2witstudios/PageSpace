@@ -12,6 +12,7 @@ vi.mock('@pagespace/db/db', () => ({
   db: {
     query: {
       deviceTokens: { findFirst: vi.fn() },
+      sessions: { findFirst: vi.fn() },
     },
   },
 }));
@@ -24,6 +25,8 @@ vi.mock('@pagespace/db/schema/auth', () => ({
     tokenHash: 'tokenHash',
   },
 }));
+
+vi.mock('@pagespace/db/schema/sessions', () => ({ sessions: { id: 'id' } }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {
@@ -50,7 +53,6 @@ vi.mock('@pagespace/lib/auth/token-utils', () => ({
 }));
 
 vi.mock('@pagespace/lib/auth/device-auth-utils', () => ({
-  revokeDeviceToken: vi.fn(),
   signOutDevice: vi.fn(),
 }));
 
@@ -64,7 +66,7 @@ import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { db } from '@pagespace/db/db';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
-import { revokeDeviceToken, signOutDevice } from '@pagespace/lib/auth/device-auth-utils';
+import { signOutDevice } from '@pagespace/lib/auth/device-auth-utils';
 import { getActorInfo, logTokenActivity } from '@pagespace/lib/monitoring/activity-logger';
 
 // Test helpers
@@ -139,7 +141,6 @@ describe('DELETE /api/account/devices/[deviceId]', () => {
     it('uses session-only auth with CSRF', async () => {
       vi.mocked(db.query.deviceTokens.findFirst).mockResolvedValue(mockDevice() as never);
       vi.mocked(secureCompare).mockReturnValue(false);
-      vi.mocked(revokeDeviceToken).mockResolvedValue(undefined);
 
       const request = createRequest();
       await DELETE(request, createContext('device-1'));
@@ -155,11 +156,10 @@ describe('DELETE /api/account/devices/[deviceId]', () => {
     it('awaits params Promise to get deviceId', async () => {
       vi.mocked(db.query.deviceTokens.findFirst).mockResolvedValue(mockDevice({ id: 'custom-device-id' }) as never);
       vi.mocked(secureCompare).mockReturnValue(false);
-      vi.mocked(revokeDeviceToken).mockResolvedValue(undefined);
 
       await DELETE(createRequest(), createContext('custom-device-id'));
 
-      expect(revokeDeviceToken).toHaveBeenCalledWith('custom-device-id', 'user_action');
+      expect(signOutDevice).toHaveBeenCalledWith({ deviceTokenId: 'custom-device-id' }, { keepConnections: false });
     });
   });
 
@@ -197,7 +197,6 @@ describe('DELETE /api/account/devices/[deviceId]', () => {
         mockDevice({ tokenHash: 'hashed_my-current-token' })
       );
       vi.mocked(secureCompare).mockReturnValue(true);
-      vi.mocked(revokeDeviceToken).mockResolvedValue(undefined);
 
       const response = await DELETE(
         createRequest({ 'x-device-token': 'my-current-token' }),
@@ -216,7 +215,6 @@ describe('DELETE /api/account/devices/[deviceId]', () => {
         mockDevice({ tokenHash: 'hashed_other-device-token' })
       );
       vi.mocked(secureCompare).mockReturnValue(false);
-      vi.mocked(revokeDeviceToken).mockResolvedValue(undefined);
 
       const response = await DELETE(
         createRequest({ 'x-device-token': 'my-current-token' }),
@@ -230,7 +228,6 @@ describe('DELETE /api/account/devices/[deviceId]', () => {
 
     it('returns requiresLogout=false when no x-device-token header', async () => {
       vi.mocked(db.query.deviceTokens.findFirst).mockResolvedValue(mockDevice() as never);
-      vi.mocked(revokeDeviceToken).mockResolvedValue(undefined);
 
       const response = await DELETE(createRequest(), createContext('device-1'));
       const body = await response.json();
@@ -239,12 +236,26 @@ describe('DELETE /api/account/devices/[deviceId]', () => {
       expect(body.requiresLogout).toBe(false);
     });
 
+    it.each([
+      ['its session names that device', 'dev-abc', 'dev-abc', true],
+      ['its session names another one', 'dev-xyz', 'dev-abc', false],
+      ['its session names none', null, 'dev-abc', false],
+      ['the id is one that devices share', 'unknown', 'unknown', false],
+    ])('without the header, when %s', async (_, sessionDevice, deviceId, isCurrent) => {
+      vi.mocked(db.query.deviceTokens.findFirst).mockResolvedValue(mockDevice({ deviceId }) as never);
+      vi.mocked(db.query.sessions.findFirst).mockResolvedValueOnce({ deviceId: sessionDevice } as never);
+
+      const response = await DELETE(createRequest(), createContext('device-1'));
+
+      expect((await response.json()).requiresLogout).toBe(isCurrent);
+      expect(signOutDevice).toHaveBeenCalledWith({ deviceTokenId: 'device-1' }, { keepConnections: isCurrent });
+    });
+
     it('returns requiresLogout=false when device has no tokenHash', async () => {
       vi.mocked(db.query.deviceTokens.findFirst).mockResolvedValue(
         // @ts-expect-error - partial mock data
         mockDevice({ tokenHash: null })
       );
-      vi.mocked(revokeDeviceToken).mockResolvedValue(undefined);
 
       const response = await DELETE(
         createRequest({ 'x-device-token': 'some-token' }),
@@ -261,13 +272,6 @@ describe('DELETE /api/account/devices/[deviceId]', () => {
     beforeEach(() => {
       vi.mocked(db.query.deviceTokens.findFirst).mockResolvedValue(mockDevice() as never);
       vi.mocked(secureCompare).mockReturnValue(false);
-      vi.mocked(revokeDeviceToken).mockResolvedValue(undefined);
-    });
-
-    it('calls revokeDeviceToken with correct args', async () => {
-      await DELETE(createRequest(), createContext('device-1'));
-
-      expect(revokeDeviceToken).toHaveBeenCalledWith('device-1', 'user_action');
     });
 
     it.each([
@@ -278,15 +282,8 @@ describe('DELETE /api/account/devices/[deviceId]', () => {
       await DELETE(createRequest({ 'x-device-token': 'my-current-token' }), createContext('device-1'));
 
       expect(vi.mocked(signOutDevice).mock.calls).toEqual([
-        [{ userId: 'user-1', deviceId: 'dev-abc', platform: 'desktop' }, { keepConnections: isCurrentDevice }],
+        [{ deviceTokenId: 'device-1' }, { keepConnections: isCurrentDevice }],
       ]);
-    });
-
-    it('ends no session for a row revoked earlier: the device may have signed in again since', async () => {
-      vi.mocked(db.query.deviceTokens.findFirst).mockResolvedValue(mockDevice({ revokedAt: new Date() }) as never);
-      await DELETE(createRequest(), createContext('device-1'));
-
-      expect(signOutDevice).not.toHaveBeenCalled();
     });
 
     it('returns success message', async () => {
@@ -367,10 +364,10 @@ describe('DELETE /api/account/devices/[deviceId]', () => {
       expect(body.error).toBe('Failed to revoke device');
     });
 
-    it('returns 500 when revokeDeviceToken throws', async () => {
+    it('returns 500 when signing the device out fails', async () => {
       vi.mocked(db.query.deviceTokens.findFirst).mockResolvedValue(mockDevice() as never);
       vi.mocked(secureCompare).mockReturnValue(false);
-      vi.mocked(revokeDeviceToken).mockRejectedValueOnce(new Error('Revocation failed'));
+      vi.mocked(signOutDevice).mockRejectedValueOnce(new Error('Revocation failed'));
 
       const response = await DELETE(createRequest(), createContext('device-1'));
       const body = await response.json();

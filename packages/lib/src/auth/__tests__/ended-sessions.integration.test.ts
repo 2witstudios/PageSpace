@@ -97,6 +97,15 @@ describe('findEndedSessions', () => {
     expect(await isEnded(old.held)).toBe(true);
   });
 
+  it('looks at every one of more sessions than one query names', async () => {
+    const { token, held } = await signIn(createId());
+    const last = await signIn(createId());
+    await sessionService.revokeSession(token, 'logout');
+    const gone = Array.from({ length: 1000 }, () => ({ sessionId: createId(), userId, deviceId: createId() }));
+    const ended = await findEndedSessions([last.held, ...gone, held]);
+    expect(ended).toEqual(new Set([...gone.map(({ sessionId }) => sessionId), held.sessionId]));
+  });
+
   it('names one that ran out with nothing newer on its own device', async () => {
     const deviceId = createId();
     const old = await signIn(deviceId);

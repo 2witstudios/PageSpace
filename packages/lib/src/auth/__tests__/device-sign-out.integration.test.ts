@@ -133,6 +133,18 @@ describe('a device signed out while its session is refreshed', () => {
     expect((await live(deviceId)).tokens).toBe(1);
   });
 
+  it('signs out by the row of its token, also one a refresh has just replaced, and not by one signed out before', async () => {
+    const { deviceId, id, token } = await device();
+    const rotation = await rotate(token);
+    await refresh(deviceId, rotation.deviceTokenId!);
+    expect(await signOutDevice({ deviceTokenId: id })).toEqual({ tokens: 1, sessions: 1 });
+    expect(await live(deviceId)).toEqual(NOTHING);
+
+    await createDeviceTokenRecord(userId, deviceId, 'ios', 0, { authentication: null });
+    expect(await signOutDevice({ deviceTokenId: rotation.deviceTokenId! })).toEqual(NOTHING);
+    expect((await live(deviceId)).tokens).toBe(1);
+  });
+
   it('touches no other device, and only the platform named', async () => {
     const phone = await device('ios');
     const browser = await device('web');
@@ -259,6 +271,25 @@ describe('a device registered from a session', () => {
     const fresh = createId();
     await expect(register(fresh, sessionId)).rejects.toBeInstanceOf(CallingSessionEndedError);
     expect(await live(fresh)).toEqual(NOTHING);
+  });
+
+  it('gives a session that named no device, and its socket tokens, that device: signing it out ends them', async () => {
+    const deviceId = createId();
+    const sessionId = await signIn();
+    const [socket, other] = [await socketToken(sessionId), await signIn()];
+    await register(deviceId, sessionId);
+    expect(await live(deviceId)).toEqual({ tokens: 1, sessions: 2 });
+    await signOutDevice({ userId, deviceId });
+    expect(await live(deviceId)).toEqual(NOTHING);
+    expect(await isUsable(socket)).toBe(false);
+    expect(await db.select().from(sessions).where(eq(sessions.id, other))).toMatchObject([{ deviceId: null, revokedAt: null }]);
+  });
+
+  it('leaves the device a session already names', async () => {
+    const [named, registered] = [createId(), createId()];
+    await register(registered, await signIn(named));
+    expect(await live(named)).toEqual({ tokens: 0, sessions: 1 });
+    expect(await live(registered)).toEqual({ tokens: 1, sessions: 0 });
   });
 
   it('loses its token again when registering came first', async () => {

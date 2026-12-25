@@ -28,10 +28,20 @@ export function heldSessionOf(claims: SessionClaims): HeldSession {
 
 const deviceKey = (userId: string, deviceId: string) => JSON.stringify([userId, deviceId]);
 
+/** How many sessions one query names. */
+const BATCH_SIZE = 500;
+
 /** Answers the ids of the ended ones. */
 export async function findEndedSessions(held: readonly HeldSession[]): Promise<Set<string>> {
   const ended = new Set<string>();
-  if (held.length === 0) return ended;
+  for (let start = 0; start < held.length; start += BATCH_SIZE) {
+    for (const sessionId of await findEndedInBatch(held.slice(start, start + BATCH_SIZE))) ended.add(sessionId);
+  }
+  return ended;
+}
+
+async function findEndedInBatch(held: readonly HeldSession[]): Promise<Set<string>> {
+  const ended = new Set<string>();
   const now = new Date();
 
   const rows = await db
@@ -56,12 +66,15 @@ export async function findEndedSessions(held: readonly HeldSession[]): Promise<S
   }
   if (ranOut.length === 0) return ended;
 
-  const deviceIds = [...new Set(ranOut.flatMap(({ deviceId }) => (deviceId && !isSharedDeviceId(deviceId) ? [deviceId] : [])))];
+  const onOwnDevice = ranOut.filter(({ deviceId }) => !isSharedDeviceId(deviceId));
+  const deviceIds = [...new Set(onOwnDevice.flatMap(({ deviceId }) => deviceId ?? []))];
   const live = deviceIds.length === 0 ? [] : await db
     .select({ userId: sessions.userId, deviceId: sessions.deviceId })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(
+      // The person too: the index on devices starts with them.
+      inArray(sessions.userId, [...new Set(onOwnDevice.map(({ userId }) => userId))]),
       inArray(sessions.deviceId, deviceIds),
       eq(sessions.type, 'user'),
       isNull(sessions.revokedAt),

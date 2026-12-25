@@ -712,8 +712,16 @@ describe('atomicValidateOrCreateDeviceToken for a calling session', () => {
 
   it('issues the token while that session is live', async () => {
     for (let i = 0; i < 4; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
-    mockExecute.mockResolvedValueOnce({ rows: [{}] });
+    mockExecute.mockResolvedValueOnce({ rows: [{ device_id: 'dev-2' }] });
     expect((await issue()).isNew).toBe(true);
+    expect(mockExecute).toHaveBeenCalledTimes(5);
+  });
+
+  it('writes the device to a session that names none', async () => {
+    for (let i = 0; i < 4; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
+    mockExecute.mockResolvedValueOnce({ rows: [{ device_id: null }] });
+    await issue();
+    expect(mockExecute).toHaveBeenCalledTimes(6);
   });
 });
 

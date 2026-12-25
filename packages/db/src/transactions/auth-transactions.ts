@@ -312,7 +312,10 @@ export async function atomicValidateOrCreateDeviceToken(params: {
   deviceName?: string;
   userAgent?: string;
   ipAddress?: string;
-  /** When given, the token is issued only if this session is still live as the transaction commits. */
+  /**
+   * When given, the token is issued only if this session is still live as the transaction commits. A session that
+   * names no device yet gets this one, so signing the device out ends it.
+   */
   callingSessionId?: string;
 }, utilities: {
   hashToken: (token: string) => string;
@@ -494,14 +497,23 @@ export async function atomicValidateOrCreateDeviceToken(params: {
     if (params.callingSessionId) {
       // After the token's row, the order signing out takes them in. Throwing undoes the token.
       const { rows } = await tx.execute(sql`
-        SELECT 1 FROM sessions
+        SELECT device_id FROM sessions
         WHERE id = ${params.callingSessionId}
           AND user_id = ${userId}
           AND revoked_at IS NULL
           AND expires_at > ${new Date().toISOString()}
-        FOR SHARE
+        FOR UPDATE
       `);
       if (rows.length === 0) throw new CallingSessionEndedError();
+      if (rows[0].device_id === null) {
+        // With the socket tokens already made from it (`insertSessionFrom`), which carry its device too.
+        await tx.execute(sql`
+          UPDATE sessions SET device_id = ${deviceId}
+          WHERE user_id = ${userId}
+            AND device_id IS NULL
+            AND (id = ${params.callingSessionId} OR (resource_type = 'session' AND resource_id = ${params.callingSessionId}))
+        `);
+      }
     }
     return issued;
   });
