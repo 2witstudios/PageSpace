@@ -325,7 +325,8 @@ export function planRoleRollback(activity: ActivityLogForRollback, now: Date): R
         name: (previousValues.name as string) || 'Restored Role',
         description: previousValues.description as string | null,
         color: previousValues.color as string | null,
-        isDefault: (previousValues.isDefault as boolean) ?? false,
+        // Never by an undo: another role may be the default by now
+        isDefault: false,
         permissions: (previousValues.permissions as RoleInsertValues['permissions']) || {},
         driveWidePermissions: (previousValues.driveWidePermissions as RoleInsertValues['driveWidePermissions']) ?? null,
         position: (previousValues.position as number) ?? 0,
@@ -336,7 +337,7 @@ export function planRoleRollback(activity: ActivityLogForRollback, now: Date): R
 
   // Older entries carry the permissions of the time also when the change was about something else
   const changed = ['permissions', 'driveWidePermissions'].filter((field) => field in (activity.newValues ?? {}));
-  const set = restoreFields(['name', 'description', 'color', 'isDefault', 'position', ...changed], previousValues);
+  const set = restoreFields(['name', 'description', 'color', 'position', ...changed], previousValues);
   if (Object.keys(set).length === 0) {
     throw new Error('No role values to restore');
   }

@@ -84,8 +84,7 @@ export async function closingLostPages<T>(driveId: string, roleId: string | null
 
 /**
  * Call once the undo of a custom role's change has committed. Who held a role that the undo deleted is no longer known, so
- * everyone left without a role is asked about. Nor is the default role that the undo may have replaced: when this one is the
- * default now, the pages that any role of the drive names are asked about.
+ * everyone left without a role is asked about.
  */
 export const closeAfterRoleUndo = (driveId: string, roleId: string, pageIds: readonly string[]): Promise<void> =>
   neverThrow(async () => {
@@ -93,11 +92,8 @@ export const closeAfterRoleUndo = (driveId: string, roleId: string, pageIds: rea
     const withoutRole = after.exists ? [] : (await listDriveAudience(driveId))
       .filter(({ role, customRoleId, isOwner }) => !isOwner && role === 'MEMBER' && customRoleId === null)
       .map(({ userId }) => userId);
-    const roles = await db.select({ id: driveRoles.id, isDefault: driveRoles.isDefault, permissions: driveRoles.permissions }).from(driveRoles).where(eq(driveRoles.driveId, driveId));
-    const isDefault = roles.some((role) => role.id === roleId && role.isDefault);
-    const replaced = isDefault ? roles.flatMap(({ permissions }) => Object.keys(permissions ?? {})) : [];
     const hidden = [...after.holders].filter(([, hides]) => hides).map(([userId]) => userId);
-    await closeFor(driveId, [...after.holders.keys(), ...withoutRole], hidden, [...pageIds, ...after.pageIds, ...replaced]);
+    await closeFor(driveId, [...after.holders.keys(), ...withoutRole], hidden, [...pageIds, ...after.pageIds]);
   }, undefined);
 
 /**

@@ -258,7 +258,7 @@ describe('planRoleRollback', () => {
       given: 'a role delete with fields but no name',
       should: 'default the name and keep the provided fields',
       actual: planRoleRollback(act({ operation: 'delete', resourceId: 'r9', previousValues: { description: 'd', color: 'c', isDefault: true, permissions: { x: { canView: true, canEdit: false, canShare: false } }, position: 5 } }), NOW),
-      expected: { op: 'insert-role', values: { id: 'r9', driveId: 'drive', name: 'Restored Role', description: 'd', color: 'c', isDefault: true, permissions: { x: { canView: true, canEdit: false, canShare: false } }, driveWidePermissions: null, position: 5, updatedAt: NOW } },
+      expected: { op: 'insert-role', values: { id: 'r9', driveId: 'drive', name: 'Restored Role', description: 'd', color: 'c', isDefault: false, permissions: { x: { canView: true, canEdit: false, canShare: false } }, driveWidePermissions: null, position: 5, updatedAt: NOW } },
     });
   });
 });

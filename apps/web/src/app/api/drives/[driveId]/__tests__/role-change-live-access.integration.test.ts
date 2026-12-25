@@ -260,7 +260,6 @@ describe("another default role on an organization's open drive", () => {
   it.each<[string, () => Promise<Response>]>([
     ['is created', () => createRole(request('POST', { name: 'New default', isDefault: true, permissions: {} }), { params: Promise.resolve({ driveId }) })],
     ['is chosen', async () => patchRole(await role({}), { isDefault: true })],
-    ['comes back by an undo', async () => undo({ resourceId: await role({}), previousValues: { isDefault: true }, newValues: { isDefault: false } })],
   ])('should close what the former one named for people without a role of their own, when it %s', async (_name, change) => {
     const orgId = createId();
     await db.insert(organizations).values({ id: orgId, name: 'An org', slug: `o-${createId()}`, ownerId });

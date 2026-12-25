@@ -220,7 +220,7 @@ describe('planRoleRedo', () => {
       given: 'a create redo with fields but no name',
       should: 'default the name and keep the provided fields',
       actual: planRoleRedo(act({ resourceId: 'r1' }), { description: 'd', color: 'c', isDefault: true, permissions: { x: { canView: true, canEdit: false, canShare: false } }, position: 5 }, 'create', NOW),
-      expected: { op: 'insert-role', values: { id: 'r1', driveId: 'drive', name: 'Restored Role', description: 'd', color: 'c', isDefault: true, permissions: { x: { canView: true, canEdit: false, canShare: false } }, driveWidePermissions: null, position: 5, updatedAt: NOW } },
+      expected: { op: 'insert-role', values: { id: 'r1', driveId: 'drive', name: 'Restored Role', description: 'd', color: 'c', isDefault: false, permissions: { x: { canView: true, canEdit: false, canShare: false } }, driveWidePermissions: null, position: 5, updatedAt: NOW } },
     });
   });
 });
