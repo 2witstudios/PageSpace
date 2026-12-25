@@ -11,6 +11,7 @@ import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
 import { isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { rollbackBusyResponse } from '@/services/api/rollback-slots';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 
@@ -78,6 +79,8 @@ export async function PATCH(
     console.error('Error reordering roles:', error);
     // [D-OW-33] a reorder that changes which default role members follow, to a wider one, while lapsed.
     if (isOrgLapsedError(error)) return orgLapsedResponse();
+    const busy = rollbackBusyResponse(error);
+    if (busy) return busy;
     if (error instanceof Error && error.message === 'Invalid role IDs') {
       return NextResponse.json({ error: 'Invalid role IDs' }, { status: 400 });
     }

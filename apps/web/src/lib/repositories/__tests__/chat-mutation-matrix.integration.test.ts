@@ -89,6 +89,9 @@ let dbAvailable = false;
 
 const triggeredBy = { userId: 'test', displayName: 'Test', browserSessionId: 'test-session' };
 
+/** When a seeded thread starts: before any row that gets the database's own time, so the order never depends on the clock. */
+const aMinuteAgo = () => Date.now() - 60_000;
+
 /**
  * One page conversation and its messages. Seeded directly rather than through
  * a writer: these rows are HISTORY, and what each case exercises is a MUTATION
@@ -99,7 +102,7 @@ async function seedPageThread(opts: { contents: Array<{ role: string; content: s
   const drive = await factories.createDrive(owner.id);
   const page = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Agent' });
   const conversationId = createId();
-  const base = Date.now();
+  const base = aMinuteAgo();
 
   await db.insert(conversations).values({
     id: conversationId,
@@ -142,7 +145,7 @@ async function seedClientThread(opts?: { stamp?: boolean }) {
   const drive = await factories.createDrive(owner.id);
   const page = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'API agent' });
   const conversationId = createId();
-  const base = Date.now();
+  const base = aMinuteAgo();
 
   await db.insert(conversations).values({
     id: conversationId,

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Trash2, Shield, Users } from 'lucide-react';
 import { toast } from 'sonner';
-import { post, del, put, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { ApiRequestError, post, del, put, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { RoleGrant } from '@/imago/retained-adapters/ui-contracts';
 import { AgentBadge } from '@/components/shared/AgentBadge';
 
@@ -38,6 +38,10 @@ type PermissionsData = {
   permissions: Permission[];
   roles: RoleGrant[];
 };
+
+/** What to say when a change failed. 503: another change ended it, and the answer says to try again. */
+const failureText = (error: unknown, otherwise: string): string =>
+  error instanceof ApiRequestError && error.status === 503 ? error.message : otherwise;
 
 export function PermissionsList({ pageId: propPageId, lapsed = false }: { pageId?: string | null; lapsed?: boolean } = {}) {
   const storePageId = usePageStore((state) => state.pageId);
@@ -185,7 +189,7 @@ export function PermissionsList({ pageId: propPageId, lapsed = false }: { pageId
       });
     } catch (error) {
       console.error(error);
-      toast.error('Failed to update role permission.');
+      toast.error(failureText(error, 'Failed to update role permission.'));
       setData(prev => prev ? { ...prev, roles: prev.roles.map(r => r.roleId === roleId ? currentRole : r) } : prev);
     } finally {
       setUpdatingRoles(prev => {
@@ -208,7 +212,7 @@ export function PermissionsList({ pageId: propPageId, lapsed = false }: { pageId
       toast.success('Role access removed.');
     } catch (error) {
       console.error(error);
-      toast.error('Failed to remove role access.');
+      toast.error(failureText(error, 'Failed to remove role access.'));
       setData(originalData);
     }
   };

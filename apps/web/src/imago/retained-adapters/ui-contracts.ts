@@ -415,6 +415,8 @@ export interface RollbackToPointPreview {
   /** Changes from this point on that the person may not undo. Only their number is told, and any stops the rollback. */
   refusedCount: number;
   warnings: string[];
+  /** What this rollback leaves as it is, though the person might expect otherwise. */
+  notes?: string[];
 }
 // services/api/drive-backup-service.ts#DriveBackupSource
 export type DriveBackupSource = 'manual' | 'scheduled' | 'pre_restore' | 'system';

@@ -115,11 +115,14 @@ export async function GET(
     );
 
     // A 404 page the domain chose that is not up, for the settings to say so.
-    const waiting = domains.some((domain) => domain.publishNotFoundPageId) ? await hostsWaitingForNotFoundPage(driveId) : new Set<string>();
+    const waiting = domains.some((domain) => domain.publishNotFoundPageId) ? await hostsWaitingForNotFoundPage(driveId) : new Map<string, { inTrash: boolean }>();
 
     return NextResponse.json({
-      domains: reconciled.map((domain) =>
-        waiting.has(domain.hostname) && isServingStatus(domain.status) ? { ...domain, notFoundPageWaiting: true } : domain),
+      domains: reconciled.map((domain) => {
+        const notFoundPage = waiting.get(domain.hostname);
+        if (!notFoundPage || !isServingStatus(domain.status)) return domain;
+        return { ...domain, notFoundPageWaiting: true, ...(notFoundPage.inTrash && { notFoundPageInTrash: true }) };
+      }),
       limit,
     });
   } catch (error) {

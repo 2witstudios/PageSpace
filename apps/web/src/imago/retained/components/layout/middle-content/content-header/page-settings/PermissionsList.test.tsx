@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { render, screen, waitFor, cleanup } from "@testing-library/react"
-import { fetchWithAuth } from "@/lib/auth/auth-fetch"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { ApiRequestError, del, fetchWithAuth } from "@/lib/auth/auth-fetch"
+import { toast } from "sonner"
 import { PermissionsList } from "./PermissionsList"
 
 vi.mock("@/hooks/usePage", () => ({
   usePageStore: (selector: (state: { pageId: string }) => unknown) => selector({ pageId: "plan" }),
 }))
 
-vi.mock("@/lib/auth/auth-fetch", () => ({
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+vi.mock("@/lib/auth/auth-fetch", async (importOriginal) => ({
+  ApiRequestError: (await importOriginal<typeof import("@/lib/auth/auth-fetch")>()).ApiRequestError,
   fetchWithAuth: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
@@ -83,6 +87,17 @@ describe("PermissionsList (share dialog, Permissions tab)", () => {
 
     const marked = screen.getAllByLabelText("AI agent account").map((badge) => badge.parentElement?.textContent)
     expect(marked).toEqual(["JonoAgent", "Dana WhitfieldAgent"])
+  })
+
+  it.each([
+    [503, "Something else changed at the same time. Try again.", "Something else changed at the same time. Try again."],
+    [500, "Failed to remove role permission", "Failed to remove role access."],
+  ])("says to try again only when another change ended this one: %s", async (status, answer, shown) => {
+    vi.mocked(del).mockRejectedValueOnce(new ApiRequestError(answer, status))
+    render(<PermissionsList pageId="plan" />)
+    const role = (await screen.findByText("Reviewer")).closest("div:has(button)") as HTMLElement
+    fireEvent.click(within(role).getByRole("button", { name: "Remove access" }))
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(shown))
   })
 
   it("does not show a Guest badge or an outside-Studio line before the drive-membership API exists", async () => {

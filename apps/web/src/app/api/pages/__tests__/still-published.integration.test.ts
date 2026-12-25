@@ -444,7 +444,7 @@ describe('a 404 page a domain chose before it was active', () => {
   const verify = async (domainId: string) =>
     expect((await verifyDomain(request('POST', {}), params({ driveId: w.drive, domainId }))).status).toBe(200);
   const listed = async () =>
-    ((await (await listDomains(new Request('http://localhost/api/domains'), params({ driveId: w.drive }))).json()) as { domains: Array<{ notFoundPageWaiting?: true }> }).domains[0];
+    ((await (await listDomains(new Request('http://localhost/api/domains'), params({ driveId: w.drive }))).json()) as { domains: Array<{ notFoundPageWaiting?: true; notFoundPageInTrash?: true }> }).domains[0];
 
   it('is served once someone who may publish it verifies the domain', async () => {
     if (!dbAvailable) return;
@@ -474,6 +474,11 @@ describe('a 404 page a domain chose before it was active', () => {
     await mirrorDriveToCustomHost(w.drive, host, renderDomainNotFoundOverride);
     expect(bucket.notFound.has(host)).toBe(false);
     expect(await listed()).toMatchObject({ notFoundPageWaiting: true });
+    expect(await listed()).not.toHaveProperty('notFoundPageInTrash');
+    for (const isTrashed of [true, false]) {
+      await db.update(pages).set({ isTrashed }).where(eq(pages.id, w.root));
+      expect((await listed()).notFoundPageInTrash).toBe(isTrashed || undefined);
+    }
 
     await regeneratePublishedSiteFiles(w.drive, { pageId: w.root, actor: actorFromAuth(caller.auth as AuthResult) });
     expect(bucket.notFound.get(host)).toContain('Domain 404');

@@ -5,6 +5,7 @@ import { assert } from 'riteway/vitest';
 import { click, mount, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { ApiRequestError, del, fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { RolesManager } from './RolesManager';
+import { toast } from 'sonner';
 
 vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({
   ApiRequestError: (await importOriginal<typeof import('@/lib/auth/auth-fetch')>()).ApiRequestError,
@@ -195,6 +196,17 @@ describe('RolesManager', () => {
       should: 'delete it after one question',
       actual: { asked: first?.includes('Are you sure you want to delete this role?'), open: dialog() !== null, calls: vi.mocked(del).mock.calls.map(([url]) => url) },
       expected: { asked: true, open: false, calls: ['/api/drives/d1/roles/r2'] },
+    });
+  });
+
+  test('deleting a role while something else changes says to try again', async () => {
+    vi.mocked(del).mockRejectedValueOnce(new ApiRequestError('Something else changed at the same time. Try again.', 503));
+    await deleteReviewer(mount(<RolesManager driveId="d1" />));
+    assert({
+      given: 'an answer that another change came first',
+      should: 'show it',
+      actual: vi.mocked(toast.error).mock.lastCall,
+      expected: ['Something else changed at the same time. Try again.'],
     });
   });
 

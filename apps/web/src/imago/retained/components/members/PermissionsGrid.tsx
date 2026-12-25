@@ -242,6 +242,30 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
     </div>
   );
 
+  /** Beside a row's name: what applies without settings of its own, or the control that removes them. */
+  const settingsOrigin = (page: PageNode) => {
+    const note = unlistedNote?.(page);
+    const unlist = unlistLabel?.(page);
+    return (
+      <>
+        {note && <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
+        {unlist && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 shrink-0 gap-1 px-2 text-xs text-muted-foreground"
+            aria-label={`${unlist}: ${page.title}`}
+            onClick={() => onUnlist?.(page.id)}
+          >
+            <RotateCcw className="size-3" aria-hidden="true" />
+            {unlist}
+          </Button>
+        )}
+      </>
+    );
+  };
+
   const renderDriveRootRow = (page: PageNode) => {
     const perms = permissions.get(page.id) ?? NO_PERMISSIONS;
     return (
@@ -252,6 +276,7 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
           <span className="truncate text-xs text-muted-foreground">
             {readOnlyDriveRoot ? '(access derived from membership role)' : '(controls root-level page creation)'}
           </span>
+          {settingsOrigin(page)}
         </div>
         {checkboxCell(page, 'canView', 'View', readOnlyDriveRoot)}
         <div role="gridcell" className="flex justify-center">
@@ -274,8 +299,6 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
     const perms = permissions.get(page.id) ?? NO_PERMISSIONS;
     const hasChildren = page.children && page.children.length > 0;
     const isExpanded = expandedNodes.has(page.id);
-    const note = unlistedNote?.(page);
-    const unlist = unlistLabel?.(page);
 
     const row = (
       <div key={page.id} role="row" aria-level={depth + 1} className={permissionRowClass}>
@@ -295,20 +318,7 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
           )}
           <PageTypeIcon type={page.type as PageType} pageId={page.id} className="size-4 shrink-0" />
           <span className="truncate">{page.title}</span>
-          {note && <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
-          {unlist && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-6 shrink-0 gap-1 px-2 text-xs text-muted-foreground"
-              aria-label={`${unlist}: ${page.title}`}
-              onClick={() => onUnlist?.(page.id)}
-            >
-              <RotateCcw className="size-3" aria-hidden="true" />
-              {unlist}
-            </Button>
-          )}
+          {settingsOrigin(page)}
         </div>
         {checkboxCell(page, 'canView', 'View', false)}
         <div role="gridcell" className="flex justify-center">

@@ -273,6 +273,14 @@ describe('role-management-tools', () => {
       expect(result.error).toContain('already exists');
     });
 
+    it('says to try again when Postgres ended the write to break a deadlock', async () => {
+      mockCheckAccess.mockResolvedValueOnce(adminAccess);
+      mockCreateRole.mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }));
+
+      expect(await roleManagementTools.create_drive_role.execute!({ driveId: 'drive1', name: 'Editors' }, makeContext('admin1')))
+        .toEqual({ success: false, error: 'Something else changed at the same time. Try again.' });
+    });
+
     it('passes provided driveWidePermissions through to the created role', async () => {
       const dwp = { canView: true, canEdit: true, canShare: false };
       mockCheckAccess.mockResolvedValueOnce(adminAccess);

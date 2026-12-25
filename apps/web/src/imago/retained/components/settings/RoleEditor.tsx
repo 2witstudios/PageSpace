@@ -98,10 +98,11 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
     if (perms.canView || perms.canEdit || perms.canShare) setListed(prev => new Set(prev).add(pageId));
   };
 
-  /** The pages below a page the role lists are listed too, also when nothing is ticked: closed like their parent. */
+  /** The pages below become like their parent: listed too, also when nothing is ticked, or not listed either. */
   const handleApply = (pageId: string, perms: { canView: boolean; canEdit: boolean; canShare: boolean }, parentId: string) => {
+    if (!isListed(parentId)) return handleUnlist(pageId);
     handlePermissionChange(pageId, perms);
-    if (isListed(parentId)) setListed(prev => new Set(prev).add(pageId));
+    setListed(prev => new Set(prev).add(pageId));
   };
 
   const handleUnlist = (pageId: string) => {

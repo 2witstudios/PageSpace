@@ -65,12 +65,18 @@ export const withRollbackSlot = createSlots(Math.max(1, Math.floor(poolSize / 3)
 
 const DEADLOCK_DETECTED = '40P01';
 
+/** Postgres ended this change because it and another one waited on each other. Nothing was written. */
+const isDeadlock = (error: unknown): boolean => pgErrorCode(error) === DEADLOCK_DETECTED;
+
+/** What a person is told when their change was the one that ended, or null for any other error. */
+export const deadlockMessage = (error: unknown): string | null => (isDeadlock(error) ? 'Something else changed at the same time. Try again.' : null);
+
 /** Nothing was written and trying again helps: no turn came in time, or Postgres ended the rollback to break a deadlock. */
-export const isRollbackBusy = (error: unknown): boolean => error instanceof RollbackBusyError || pgErrorCode(error) === DEADLOCK_DETECTED;
+export const isRollbackBusy = (error: unknown): boolean => error instanceof RollbackBusyError || isDeadlock(error);
 
 /** The answer when isRollbackBusy, or null for any other error. */
 export function rollbackBusyResponse(error: unknown): NextResponse | null {
   if (!isRollbackBusy(error)) return null;
-  const { message } = new RollbackBusyError();
+  const message = deadlockMessage(error) ?? new RollbackBusyError().message;
   return NextResponse.json({ error: message, message }, { status: 503, headers: { 'Retry-After': '5' } });
 }

@@ -85,3 +85,22 @@ it.each<[string, string[], object]>([
   fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
   await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/drives/d/roles/r', expect.objectContaining({ permissionsPatch: saved })));
 });
+
+it.each([['no permissions', null], ['permissions', VIEW]])('should take the pages below a folder the role does not list out of the role too when it is applied, with %s for the whole drive', async (_with, driveWidePermissions) => {
+  vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json({ pages: [...pages.slice(2), { id: 'Folder', title: 'Folder', type: 'FOLDER', isPrivate: false, children: pages.slice(0, 2) }] }));
+  await show(driveWidePermissions);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply to children' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/drives/d/roles/r', expect.objectContaining({ permissionsPatch: { Closed: null, Open: null } })));
+});
+
+it('should take the row of the drive itself out of the role with the same control', async () => {
+  vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json({ pages: [{ id: 'd', title: 'My drive', type: 'DRIVE', children: [] }, ...pages] }));
+  await show(null);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'View My drive' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'View My drive' }));
+  unlist('As every member', 'My drive');
+  expect(screen.queryByRole('button', { name: 'As every member: My drive' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/drives/d/roles/r', expect.objectContaining({ permissionsPatch: { Closed: NONE, Open: VIEW } })));
+});

@@ -1,0 +1,4 @@
+- **Clearer when two changes meet.** When an undo and a change to a role happen at the same moment and one of them has to stop, it now says "Something else changed at the same time. Try again."
+- **Role permissions.** **Apply to children** on a page the role doesn't list takes the pages below it out of the role too. The drive's own row has the same control as the pages to take it out of the role.
+- **Rollback to a point** in a drive now tells you when it doesn't set the earlier default role again.
+- **A domain's 404 page.** When the page you chose is in the trash, the domain settings now say so.

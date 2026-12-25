@@ -7,6 +7,7 @@ import { permissionManagementService, rolePermissionService } from '@/services/a
 import { isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { rollbackBusyResponse } from '@/services/api/rollback-slots';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
@@ -78,6 +79,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ pageId: 
   } catch (error) {
     // [D-OW-33] widening a role its holders use, while the drive's org is lapsed.
     if (isOrgLapsedError(error)) return orgLapsedResponse();
+    const busy = rollbackBusyResponse(error);
+    if (busy) return busy;
     loggers.api.error('Error setting role permission:', error as Error);
     return NextResponse.json({ error: 'Failed to set role permission' }, { status: 500 });
   }
@@ -122,6 +125,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
   } catch (error) {
     // [D-OW-33] without its entry the page would open to the role's holders, while the drive's org is lapsed.
     if (isOrgLapsedError(error)) return orgLapsedResponse();
+    const busy = rollbackBusyResponse(error);
+    if (busy) return busy;
     loggers.api.error('Error removing role permission:', error as Error);
     return NextResponse.json({ error: 'Failed to remove role permission' }, { status: 500 });
   }
