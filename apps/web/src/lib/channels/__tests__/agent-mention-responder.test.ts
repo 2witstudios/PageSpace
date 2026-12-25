@@ -57,6 +57,9 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
   },
 }));
 
+vi.mock('@/lib/repositories/conversation-repository', () => ({
+  conversationRepository: { getConversations: vi.fn(async () => []) },
+}));
 vi.mock('@/lib/ai/tools/agent-communication-tools', () => ({
   executeAskAgent: vi.fn(),
 }));
@@ -138,7 +141,7 @@ const createAskAgentSuccess = (response: string) => ({
   question: 'What do you think?',
   response,
   context: undefined,
-  conversationId: 'channel:channel-1:agent:agent-1',
+  conversationId: 'channel:channel-1:agent:agent-1:user:user-1',
   metadata: {
     agentId: 'agent-1',
     processingTime: 42,
@@ -228,7 +231,7 @@ describe('agent-mention-responder', () => {
     await triggerMentionedAgentResponses({ ...baseParams, content: 'Thoughts? @[Budget Agent](agent-1:page)' });
 
     // BYOK (ADR 0009): the gate is told the provider the reply runs and the agent's drive, so it decides whose key pays.
-    expect(mockAcquireMentionCreditHold).toHaveBeenCalledWith({ userId: 'user-1', driveId: 'drive-1', keyScope: { provider: expect.any(String), agentId: 'agent-1', agentDriveId: null, conversationId: 'channel:channel-1:agent:agent-1' } });
+    expect(mockAcquireMentionCreditHold).toHaveBeenCalledWith({ userId: 'user-1', driveId: 'drive-1', keyScope: { provider: expect.any(String), agentId: 'agent-1', agentDriveId: null, conversationId: 'channel:channel-1:agent:agent-1:user:user-1' } });
     expect(mockAcquireMentionCreditHold.mock.invocationCallOrder[0]).toBeLessThan(mockAskAgentExecute.mock.invocationCallOrder[0]);
     const askContext = mockAskAgentExecute.mock.calls[0][1].experimental_context;
     expect(askContext.creditSpend).toEqual({ spend: { kind: 'automation', driveId: 'drive-1' }, walletId: 'w-drive-1' });
@@ -291,11 +294,11 @@ describe('agent-mention-responder', () => {
     expect(mockAskAgentExecute).toHaveBeenCalledTimes(1);
     const askArgs = mockAskAgentExecute.mock.calls[0];
     expect(askArgs[0].agentId).toBe('agent-1');
-    expect(askArgs[0].conversationId).toBe('channel:channel-1:agent:agent-1');
+    expect(askArgs[0].conversationId).toBe('channel:channel-1:agent:agent-1:user:user-1');
     expect(askArgs[0].agentPath).toBe('/Budget Agent');
     const askContext = askArgs[1].experimental_context;
     expect(askContext.userId).toBe('user-1');
-    expect(askContext.conversationId).toBe('channel:channel-1:agent:agent-1');
+    expect(askContext.conversationId).toBe('channel:channel-1:agent:agent-1:user:user-1');
     expect(askContext.locationContext.currentPage.id).toBe('channel-1');
     expect(askContext.requestOrigin).toBe('user');
 

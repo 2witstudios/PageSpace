@@ -50,6 +50,22 @@ describe('verifyOAuthState', () => {
     expect(result.status === 'valid' && result.data.shell).toBeUndefined();
   });
 
+  // The desktop app records a single-use exchange state before the sign-in
+  // starts; the callback echoes it on the return deep link so the app completes
+  // only the return for the sign-in it started.
+  it('round-trips the desktop exchange state', () => {
+    const exchangeState = 'a'.repeat(64);
+    const state = createState({ platform: 'desktop', exchangeState, timestamp: Date.now() });
+    const result = verifyOAuthState(state);
+    expect(result.status).toBe('valid');
+    expect(result.status === 'valid' && result.data.exchangeState).toBe(exchangeState);
+  });
+
+  it('rejects state with an over-long exchange state as malformed', () => {
+    const state = createState({ platform: 'desktop', exchangeState: 'x'.repeat(129), timestamp: Date.now() });
+    expect(verifyOAuthState(state).status).toBe('malformed');
+  });
+
   // Phase B of the Android parity epic. Before this, 'android' was not a value
   // the platform enum could take, so a signed state naming it was rejected as
   // malformed at the callback — which is why no server path could ever emit the
@@ -74,6 +90,19 @@ describe('verifyOAuthState', () => {
     })).toString('base64');
     const result = verifyOAuthState(state);
     expect(result.status).toBe('invalid_signature');
+  });
+
+  // The HMAC covers all of `data`, including platform, so a state re-labelled
+  // after signing no longer verifies.
+  it('returns invalid_signature when the platform is flipped on an otherwise-valid state', () => {
+    const now = Date.now();
+    const data = { returnUrl: '/dashboard', platform: 'web', timestamp: now };
+    const sig = crypto.createHmac('sha256', SECRET).update(JSON.stringify(data)).digest('hex');
+    // Keep the original signature but swap the platform the server will read.
+    const tampered = Buffer.from(
+      JSON.stringify({ data: { ...data, platform: 'desktop' }, sig }),
+    ).toString('base64');
+    expect(verifyOAuthState(tampered).status).toBe('invalid_signature');
   });
 
   it('returns unsigned for state without sig field', () => {

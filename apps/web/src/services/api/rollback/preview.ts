@@ -26,7 +26,8 @@ import {
 import { REDO_ALLOW_MISSING_TARGET, ROLLBACK_ALLOW_MISSING_TARGET } from './operations';
 import { buildPreview, evaluateEligibility, evaluateCreateNoOp } from './preview-eligibility';
 import { pickConversationTable } from './page-mutation-plan';
-import { ACTIVITY_NOT_FOUND, getPermittedActivity } from './permitted-activity';
+import { ACTIVITY_NOT_FOUND } from './activity-not-found';
+import { getPermittedActivity } from './permitted-activity';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import type { RollbackDeps } from './deps';
 import type { ActivityLogForRollback } from './types';

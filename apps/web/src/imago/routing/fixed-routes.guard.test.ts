@@ -29,7 +29,7 @@ describe('the one list of Imago’s top-level routes', () => {
   });
 
   test('shares no name with classic’s pages, API routes or files at the root', () => {
-    const taken = [...segments(path.join(app, '(classic)')), ...folders(app), ...readdirSync(path.resolve(app, '../../public'))];
+    const taken = [...segments(path.join(app, '(standalone)')), ...folders(app), ...readdirSync(path.resolve(app, '../../public'))];
     expect(areas.filter((name) => taken.includes(name))).toEqual([]);
   });
 

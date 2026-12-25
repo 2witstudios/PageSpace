@@ -188,7 +188,6 @@ const eslintConfig = [
       "src/imago/retained/hooks/useAgentChannelMultiplayer.ts",
       "src/hooks/useAppStateRecovery.ts",
       "src/imago/retained/contexts/GlobalChatContext.tsx",
-      "src/imago/retained/components/layout/right-sidebar/ai-assistant/SidebarChatTab.tsx",
       "src/imago/retained/components/agents/chat/useAgentSessionChat.ts",
       "src/imago/retained/components/agents/chat/useAssistantSessionChat.ts",
       "src/imago/retained/lib/ai/shared/hooks/useChatSession.ts",

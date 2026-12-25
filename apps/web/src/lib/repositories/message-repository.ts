@@ -53,6 +53,8 @@ import { users } from '@pagespace/db/schema/auth';
 import { userProfiles } from '@pagespace/db/schema/members';
 import { authorDisplayName, messageAuthorsById } from './message-authors';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { decryptFieldValuesOnce } from '@pagespace/lib/encryption/field-crypto';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
@@ -1558,8 +1560,12 @@ export const messageRepository = {
    * pairs a caller-supplied conversationId with a page the caller has already
    * been authorized for, and it is that pairing which stops a supplied id from
    * another page's thread reading through.
+   *
+   * Only conversations `actor` may open are read (`accessibleConversations`);
+   * any other id reads like one that does not exist.
    */
   async getMessagesForPage(
+    actor: AccessActor,
     pageId: string,
     conversationId?: string,
     includeStreaming = false,
@@ -1578,9 +1584,10 @@ export const messageRepository = {
       .leftJoin(users, eq(messages.userId, users.id))
       .leftJoin(userProfiles, eq(userProfiles.userId, messages.userId))
       .where(and(
-        unifiedPageScope(pageId),
+        await accessibleConversations(actor, conversationId
+          ? and(unifiedPageScope(pageId), eq(conversations.id, conversationId))!
+          : unifiedPageScope(pageId)),
         eq(messages.isActive, true),
-        ...(conversationId ? [eq(messages.conversationId, conversationId)] : []),
         ...(includeStreaming ? [] : [ne(messages.status, 'streaming')]),
       ))
       .orderBy(asc(messages.createdAt), asc(messages.id));

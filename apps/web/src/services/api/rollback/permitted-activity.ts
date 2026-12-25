@@ -10,8 +10,6 @@ import { getActivityById } from './activity-repo';
 import type { RollbackDeps } from './deps';
 import type { ActivityLogForRollback } from './types';
 
-export const ACTIVITY_NOT_FOUND = 'Activity not found';
-
 export async function getPermittedActivity(
   deps: RollbackDeps,
   activityId: string,

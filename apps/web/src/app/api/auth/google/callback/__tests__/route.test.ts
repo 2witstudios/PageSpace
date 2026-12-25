@@ -1068,6 +1068,35 @@ describe('GET /api/auth/google/callback', () => {
       expect(body).toContain('http-equiv="refresh"');
     });
 
+    it('echoes the exchange state on the deep link when the signed state carries one', async () => {
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+        exchangeState: 'desktop-exchange-state-1',
+      });
+
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state }));
+      const body = await response.text();
+
+      expect(body).toContain('pagespace://auth-exchange');
+      expect(body).toContain('state=desktop-exchange-state-1');
+    });
+
+    it('omits the deep-link state when the signed state carries no exchange state', async () => {
+      const state = createSignedState({
+        returnUrl: '/d',
+        platform: 'desktop',
+        deviceId: 'desktop-dev-123',
+      });
+
+      const response = await GET(createCallbackRequest({ code: 'valid-code', state }));
+      const body = await response.text();
+
+      expect(body).toContain('pagespace://auth-exchange');
+      expect(body).not.toContain('state=');
+    });
+
     it('emits hardened security headers on the handoff bridge response', async () => {
       const state = createSignedState({
         returnUrl: '/d',

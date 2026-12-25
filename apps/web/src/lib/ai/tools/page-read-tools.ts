@@ -11,7 +11,8 @@ import { conversations as conversationsTable, messages, MESSAGE_SOURCE_VOICE_UNH
 import { taskItems, taskLists, taskStatusConfigs, DEFAULT_TASK_STATUSES } from '@pagespace/db/schema/tasks'
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { buildTree } from '@pagespace/lib/content/tree-utils';
-import { getActorAccessiblePagesInDrive, canActorViewPage, canActorAccessDrive, canActorManageDrive, viewableByActor } from './actor-permissions';
+import { getActorAccessiblePagesInDrive, canActorViewPage, canActorAccessDrive, canActorManageDrive, toolActor, viewableByActor } from './actor-permissions';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
 import { getPageTypeEmoji, isFolderPage } from '@pagespace/lib/content/page-types.config';
 import { PageType } from '@pagespace/lib/utils/enums';
@@ -1573,10 +1574,10 @@ export const pageReadTools = {
   }),
 
   /**
-   * List all conversations for an AI_CHAT page
+   * List the conversations the actor may open on an AI_CHAT page
    */
   list_conversations: tool({
-    description: 'List all conversations for an AI agent (AI_CHAT page). Returns conversation metadata including message counts and last activity. Use to locate a conversation ID before calling read_conversation to recover condensed or elided history.',
+    description: 'List the conversations you can open for an AI agent (AI_CHAT page): your own and shared ones. Returns conversation metadata including message counts and last activity. Use to locate a conversation ID before calling read_conversation to recover condensed or elided history.',
     inputSchema: z.object({
       pageId: z.string().describe('The unique ID of the AI_CHAT page'),
       title: z.string().describe('The agent title for display context'),
@@ -1633,8 +1634,10 @@ export const pageReadTools = {
           .from(messages)
           .innerJoin(conversationsTable, eq(conversationsTable.id, messages.conversationId))
           .where(and(
-            eq(conversationsTable.type, 'page'),
-            eq(conversationsTable.contextId, pageId),
+            await accessibleConversations(toolActor(context as ToolExecutionContext), and(
+              eq(conversationsTable.type, 'page'),
+              eq(conversationsTable.contextId, pageId),
+            )!),
             eq(messages.isActive, true)
           ))
           .groupBy(messages.conversationId);
@@ -1801,9 +1804,12 @@ export const pageReadTools = {
           .from(messages)
           .innerJoin(conversationsTable, eq(conversationsTable.id, messages.conversationId))
           .where(and(
-            eq(messages.conversationId, conversationId),
-            eq(conversationsTable.type, 'page'),
-            eq(conversationsTable.contextId, pageId),
+            // A conversation the actor may not open reads as not found, below.
+            await accessibleConversations(toolActor(context as ToolExecutionContext), and(
+              eq(conversationsTable.id, conversationId),
+              eq(conversationsTable.type, 'page'),
+              eq(conversationsTable.contextId, pageId),
+            )!),
             eq(messages.isActive, true),
             ne(messages.status, 'streaming'),
             // A line for the reader that holds nobody's words.

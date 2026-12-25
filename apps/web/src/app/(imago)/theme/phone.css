@@ -49,15 +49,18 @@
 
 /* Until React hydrates, the frame is the one the server guessed (servedTier). Where that guess is on
    the wrong side of the phone boundary (PHONE_MAX in viewport-tier.ts), show the plain ground
-   instead: never the desktop's rail on a phone, nor a phone's one column on a desktop. */
+   instead: never the desktop's rail on a phone, nor a phone's one column on a desktop. Everything inside is
+   named too: a child that sets its own `visible`, as the rail's drive and avatar do, would show. */
 @media (max-width: 599.98px) {
-  [data-tier]:not([data-tier='phone'], [data-hydrated]) {
-    visibility: hidden;
+  [data-tier]:not([data-tier='phone'], [data-hydrated]),
+  [data-tier]:not([data-tier='phone'], [data-hydrated]) * {
+    visibility: hidden !important;
   }
 }
 @media (min-width: 600px) {
-  [data-tier='phone']:not([data-hydrated]) {
-    visibility: hidden;
+  [data-tier='phone']:not([data-hydrated]),
+  [data-tier='phone']:not([data-hydrated]) * {
+    visibility: hidden !important;
   }
 }
 
