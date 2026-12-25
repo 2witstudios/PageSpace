@@ -13,7 +13,7 @@ import { imagoPathAt, movedAddress } from '@pagespace/lib/imago/imago-routes';
  * The URL is external input, and a universal link can name any path on the
  * host.
  *
- * The one resolver for both handlers: classic's (components/DeepLinkHandler) and
+ * The one resolver for both handlers: the standalone pages' (components/DeepLinkHandler) and
  * Imago's (imago/lib/native/deep-links). deep-links.test.ts holds the AASA to it.
  */
 
@@ -25,20 +25,20 @@ const CLAIMED_HOST = 'pagespace.ai';
 
 /**
  * Invite tokens are a single opaque path segment — see
- * `apps/web/src/app/(classic)/invite/[token]/page.tsx`, whose params are `{ token }`.
+ * `apps/web/src/app/(standalone)/invite/[token]/page.tsx`, whose params are `{ token }`.
  * A token with a slash in it is not a token we issued.
  */
 const INVITE_PATH = /^\/invite\/([^/]+)\/?$/;
 
 /**
  * A magic link requested from the app — see
- * `apps/web/src/app/(classic)/auth/magic-link/[token]/page.tsx`. Same shape as an
+ * `apps/web/src/app/(standalone)/auth/magic-link/[token]/page.tsx`. Same shape as an
  * invite: one opaque segment. The page also reads `?next=`, so that one query
  * param is carried through (the server re-validates it against its allowlist).
  */
 const MAGIC_LINK_PATH = /^\/auth\/magic-link\/([^/]+)\/?$/;
 
-/** A share link: `apps/web/src/app/(classic)/s/[token]/page.tsx`. One opaque segment, as above. */
+/** A share link: `apps/web/src/app/(standalone)/s/[token]/page.tsx`. One opaque segment, as above. */
 const SHARE_PATH = /^\/s\/([^/]+)\/?$/;
 
 export type DeepLinkTarget =

@@ -16,7 +16,7 @@ Run `bun run dev` and open `http://localhost:3000/d`.
 
 ## Two UIs, one app
 
-- `src/app/(imago)` and `src/app/(classic)` are separate root layouts, so moving between them is a
+- `src/app/(imago)` and `src/app/(standalone)` are separate root layouts, so moving between them is a
   full page load and their stylesheets never meet. There is no `src/app/layout.tsx`; the
   catch-all 404 page is Imago's.
 - **Paths are Imago's own:** `/` is home and `/<drive>/files` a drive's files, with no `/d`. Import

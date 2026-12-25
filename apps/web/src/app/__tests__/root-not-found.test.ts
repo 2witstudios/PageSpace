@@ -10,7 +10,7 @@ describe('addresses no route claims, with two root layouts and none above them',
     // No page serves `/` (production's edge gives it to the marketing site). A required
     // catch-all does not match it, and Next then answers with its own bare 404.
     expect(existsSync(resolve(app, 'layout.tsx'))).toBe(false);
-    expect(existsSync(resolve(app, '(classic)/page.tsx'))).toBe(false);
+    expect(existsSync(resolve(app, '(standalone)/page.tsx'))).toBe(false);
     expect(existsSync(resolve(app, '(imago)/page.tsx'))).toBe(false);
     expect(existsSync(resolve(app, '(imago)/[[...missing]]/page.tsx'))).toBe(true);
     expect(existsSync(resolve(app, '(imago)/[...missing]/page.tsx'))).toBe(false);

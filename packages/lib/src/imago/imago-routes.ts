@@ -133,6 +133,14 @@ const isComputerLink = (segments: readonly string[], params: URLSearchParams): b
   segments.length === 3 && segments[1] === 'settings' && segments[2] === 'environments' &&
   isPlainSegment(segments[0]) && Boolean(params.get(COMPUTER_PARAM));
 
+/**
+ * `/dashboard/tasks?driveId=<id>` and `/dashboard/channels?driveId=<id>`: how classic named one
+ * drive's tasks and channels before they had an address of their own.
+ */
+const DRIVE_PARAM = 'driveId';
+const isOldDriveSection = (segments: readonly string[], params: URLSearchParams): boolean =>
+  segments.length === 1 && (segments[0] === 'tasks' || segments[0] === 'channels') && isPlainId(params.get(DRIVE_PARAM));
+
 const isPlainSegment = (segment: string): boolean =>
   segment.length > 0 && segment !== '.' && segment !== '..';
 
@@ -283,6 +291,11 @@ export function movedAddress(pathname: string, search = ''): string | null {
     return withQuery(opensOrganizations ? '/account/organizations' : nearestRoute(area, segments));
   }
   if (isComputerLink(segments, params)) return withQuery(COMPUTER_ROUTE);
+  if (isOldDriveSection(segments, params)) {
+    const drive = params.get(DRIVE_PARAM);
+    params.delete(DRIVE_PARAM);
+    return movedAddress(`${CLASSIC_HOME_PATH}/${drive}/${segments[0]}`, params.toString());
+  }
   const conversation = isChatHome(segments) ? imagoConversationPath(params.get(CONVERSATION_PARAM)) : null;
   if (conversation !== null) {
     // `auth=success` marks a sign-in's return, which iOS leaves in the browser at every redirect.
