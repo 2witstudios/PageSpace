@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import postcss from 'postcss';
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
+import { fieldClassesIn } from '../../../scripts/field-classes.mjs';
 
 const sheet = postcss.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'retained.generated.css'), 'utf8'));
 
@@ -211,23 +212,85 @@ describe('classic’s iOS-app document rules inside the retained scope', () => {
   });
 });
 
-describe('the composer where WebKit ignores @scope', () => {
-  test('its classes are repeated outside the scope', () => {
-    // iOS 26.3 and older apply no @scope rule to an <input> or <textarea>.
-    const inScope = new Map<string, string>();
-    const outside = new Map<string, string>();
-    sheet.walkRules((rule) => {
-      const body = rule.nodes.map(String).join(';').replace(/\s+/g, ' ');
-      const twin = /^:where\(\.retained-ui textarea\)(\..+)$/.exec(rule.selector);
-      if (twin) outside.set(twin[1], body);
-      else inScope.set(rule.selector, body);
-    });
-    const needed = ['.px-2\\.5', '.px-3', '.py-2', '.field-sizing-content', '.max-h-48', '.min-h-\\[36px\\]', '.resize-none', '.leading-relaxed'];
+describe('text fields where WebKit ignores @scope', () => {
+  // iOS 26.3 and older apply no @scope rule to an <input> or <textarea>.
+  const own = ':where(.retained-ui :is(input, textarea))';
+  const parents = ':where(.retained-ui, .retained-ui *)';
+  const inScope = new Map<string, string>();
+  const outside = new Map<string, string>();
+  sheet.walkRules((rule) => {
+    const body = rule.nodes.map(String).join(';').replace(/\s+/g, ' ');
+    if (rule.selector.startsWith(':where(.retained-ui')) outside.set(rule.selector, body);
+    else inScope.set(rule.selector, body);
+  });
+  const both = (prefix: string, names: readonly string[]) => ({
+    actual: names.map((name) => outside.get(`${prefix}${name}`)),
+    expected: names.map((name) => inScope.get(name) ?? `${name} is not in the scoped sheet`),
+  });
+
+  test('the classes a field names are repeated outside the scope', () => {
     assert({
-      given: 'the classes the chat composer’s textarea is laid out by',
-      should: 'give the textarea each one outside @scope too, with the scoped values',
-      actual: needed.map((name) => outside.get(name)),
-      expected: needed.map((name) => inScope.get(name) ?? `${name} is not in the scoped sheet`),
+      given: 'the classes of the chat composer, the shared Input and Textarea, and a checkbox',
+      should: 'give a field each one outside @scope too, with the scoped values',
+      ...both(own, [
+        '.px-2\\.5', '.px-3', '.py-2', '.field-sizing-content', '.max-h-48', '.min-h-\\[36px\\]', '.resize-none', '.leading-relaxed',
+        '.h-9', '.border-input', '.min-h-16', '.md\\:text-sm', '.placeholder\\:text-muted-foreground', '.focus-visible\\:ring-\\[3px\\]', '.dark\\:bg-input\\/30',
+        '.h-4', '.accent-primary',
+      ]),
+    });
+  });
+
+  test('what the box around a field sets on it is repeated too', () => {
+    assert({
+      given: 'a stack that spaces its children, and a search dialog that sizes its field',
+      should: 'give both outside @scope too, with the scoped values',
+      ...both(parents, ['.space-y-2', '.\\[\\&_\\[cmdk-input\\]\\]\\:h-12']),
+    });
+  });
+
+  test('the touch-screen floor is repeated too', () => {
+    const floors = [...outside].filter(([selector]) => selector.endsWith('.retained-ui) :is(input, textarea)')).map(([, body]) => body);
+    const stamped: string[] = [];
+    sheet.walkRules((rule) => {
+      if (rule.selector === ":where([data-pointer='coarse'] .retained-ui) :is(input, textarea)") rule.walkDecls((decl) => void stamped.push(`${decl.prop}: ${decl.value}`));
+    });
+    assert({
+      given: 'a field on a touch screen, by media query or by the stamp',
+      should: 'floor every size with the retained scale outside @scope too',
+      actual: [floors.length, stamped],
+      expected: [1, [...retainedFieldFloor('stamp')].map(([prop, value]) => `${prop}: ${value}`)],
+    });
+  });
+});
+
+describe('fieldClassesIn()', () => {
+  test('the classes a source gives its fields', () => {
+    const code = `
+      import { cn } from '@/lib/utils';
+      const base = 'h-9 px-3';
+      const tone = (bad: boolean) => (bad ? 'border-destructive' : 'border-input');
+      export const Form = ({ className, bad }) => (
+        <div className="space-y-2">
+          <Search.Input className={cn(base, tone(bad), className)} />
+          <textarea className={\`resize-none \${bad ? 'bg-muted' : ''}\`} />
+          <Button className="gap-1" />
+        </div>
+      );`;
+    assert({
+      given: 'fields that name classes directly, through a constant, a function and a template',
+      should: 'answer all of them and nothing of the elements around',
+      actual: [...fieldClassesIn(code)].sort(),
+      expected: ['bg-muted', 'border-destructive', 'border-input', 'h-9', 'px-3', 'resize-none'],
+    });
+  });
+
+  test('a field that takes its classes from another file', () => {
+    const code = `import { fieldClass } from 'some-package'; export const F = () => <input className={fieldClass} />;`;
+    assert({
+      given: 'an imported class name',
+      should: 'refuse, so the field is not left out unnoticed',
+      actual: (() => { try { fieldClassesIn(code, 'f.tsx'); return 'read'; } catch (error) { return String(error).includes('f.tsx') && String(error).includes('fieldClass'); } })(),
+      expected: true,
     });
   });
 });

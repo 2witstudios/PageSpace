@@ -125,8 +125,6 @@ export const filesPlugin = {
       state: UiState,
       { pageId, draft }: { readonly pageId: string; readonly draft: DocumentDraft },
     ): UiState => withFiles(state, { documentDrafts: { ...state.resources.documentDrafts, [pageId]: draft } }),
-    /** Someone else signed in: unsaved edits are not theirs to save. */
-    dropDocumentDrafts: (state: UiState): UiState => withFiles(state, { documentDrafts: {} }),
     /** The reopened document holds its draft again. */
     dropDocumentDraft: (state: UiState, pageId: string): UiState => {
       if (documentDraftOf(state, pageId) === undefined) return state;

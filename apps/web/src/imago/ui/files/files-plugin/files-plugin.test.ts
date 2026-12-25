@@ -203,7 +203,6 @@ describe('filesPlugin slice', () => {
           'beginDocumentEdit',
           'endDocumentEdit',
           'keepDocumentDraft',
-          'dropDocumentDrafts',
           'dropDocumentDraft',
         ],
       ],

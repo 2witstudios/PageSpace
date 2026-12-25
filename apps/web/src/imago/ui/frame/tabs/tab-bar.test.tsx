@@ -7,7 +7,6 @@ import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import { runPersonChange } from '@/lib/auth/session-end';
 import { createInitialState } from '../../store/state';
 import { getUiState, setUiState } from '../../store/store';
-import { dispatch, transactions } from '../../store/transactions';
 import { mount, unmountAll } from '../../test-support/dom';
 import { stageFor } from '../stage/stage';
 import { TabBar } from './tab-bar';
@@ -65,24 +64,6 @@ describe('TabBar (IMC-1.5)', () => {
       should: 'leave one tab, for that address, and make it the active one',
       actual: getUiState().resources.openTabs.map((tab) => ({ path: tab.path, active: tab.id === getUiState().resources.activeTab })),
       expected: [{ path: '/d1/files/plan', active: true }],
-    });
-  });
-
-  test('the first run of whoever was here before', () => {
-    render();
-    act(() => {
-      dispatch(transactions.startTour, {});
-      dispatch(transactions.endTour, true);
-      dispatch(transactions.startTour, {});
-      dispatch(transactions.passHello, true);
-    });
-    act(runPersonChange);
-    const { helloPassed, chatNew, toured, tour, tourRuns } = getUiState().resources;
-    assert({
-      given: 'a different person signing in after somebody passed Hello and began a second tour',
-      should: 'give them a first run of their own, and never count a tour of theirs as one already begun',
-      actual: { helloPassed, chatNew, toured, tour, tourRuns },
-      expected: { helloPassed: false, chatNew: false, toured: false, tour: null, tourRuns: 2 },
     });
   });
 

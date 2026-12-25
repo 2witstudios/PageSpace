@@ -1,0 +1,3 @@
+- **Every text field looks right on iOS 26.3 and earlier.** Search boxes, forms and settings fields had lost their padding, borders and sizes there; before, only the message box was fixed.
+- **Signing in with a different account loads a fresh page.** Nothing from the page that was open before stays on screen while it loads.
+- **Old `/settings` and `/imago` links open faster.** Your browser now remembers where they moved to.

@@ -460,8 +460,7 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
     const isDesktop = isElectronShell(req.headers.get('user-agent'));
 
     // An address that has moved goes to its new one before anything else, so sign-in returns
-    // straight there. Asked of the browser again every time (no-store) while the root addresses
-    // are new: a browser keeps a cached 308 for good.
+    // straight there.
     const redirect = pageRedirect({
       pathname,
       search: req.nextUrl.search,
@@ -471,7 +470,7 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
     if (redirect !== null) {
       return NextResponse.redirect(new URL(redirect.location, req.url), {
         status: redirect.permanent ? 308 : 307,
-        headers: { 'Cache-Control': 'no-store' },
+        headers: redirect.cacheable ? undefined : { 'Cache-Control': 'no-store' },
       });
     }
 

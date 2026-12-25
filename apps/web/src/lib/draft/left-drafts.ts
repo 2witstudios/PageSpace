@@ -1,6 +1,6 @@
 import { useAuthStore } from '@/stores/useAuthStore';
 import { currentPersonId } from '@/lib/auth/current-person';
-import { namedPersonId, onPagePersonChange } from '@/lib/auth/session-end';
+import { namedPersonId } from '@/lib/auth/session-end';
 import { shouldPersist } from './draft';
 import { deleteDraft, fetchDraft, markSent, saveDraft, storeUnsent } from './draft.io';
 
@@ -18,9 +18,6 @@ export type LeftDraft = {
 
 const left = new Map<string, LeftDraft>();
 const idOf = (owner: string, key: string) => `${owner}\n${key}`;
-
-/** The other person's now: what is still waiting was not theirs. */
-onPagePersonChange(() => left.clear());
 
 const send = async ({ owner, key, text, before }: LeftDraft): Promise<void> => {
   storeUnsent(owner, key, text);

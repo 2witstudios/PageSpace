@@ -184,12 +184,4 @@ describe('what one person had not sent yet', () => {
     expect(conversationState.getActiveAgentId()).toBeNull();
     expect(conversationState.getActiveConversationId()).toBeNull();
   });
-
-  it("should not stay in Imago's chat or its unsaved documents", () => {
-    change(transactions.setChatDraft, 'from Ada');
-    change(transactions.openConversation, 'c1');
-    change(transactions.keepDocumentDraft, { pageId: 'p1', draft: { patch: {}, contentRevision: 1 } });
-    signIn('ben');
-    expect(getUiState().resources).toMatchObject({ chatDraft: '', chatConversationId: null, documentDrafts: {} });
-  });
 });

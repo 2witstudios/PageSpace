@@ -28,9 +28,6 @@ export const tourPlugin = {
       state.resources.helloPassed
         ? state
         : { ...state, resources: { ...state.resources, helloPassed: true, chatNew: empty || state.resources.chatNew } },
-    /** Someone else signed in: the first run and the tour are theirs. The count of runs goes on, so their first tour is not taken for the last one. */
-    resetTour: (state: UiState): UiState =>
-      ({ ...state, resources: { ...state.resources, ...tourPlugin.resources(), tourRuns: state.resources.tourRuns } }),
     startTour: (state: UiState, request: TourRequest): UiState => {
       const run = state.resources.tourRuns + 1;
       return { ...state, resources: { ...state.resources, tour: { ...request, run }, tourRuns: run } };
