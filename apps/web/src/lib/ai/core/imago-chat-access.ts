@@ -13,7 +13,7 @@
  * `notOnImagoPage`. Each passes whether ITS credential is limited to drives.
  */
 import { db } from '@pagespace/db/db';
-import { inArray, sql, type SQL } from '@pagespace/db/operators';
+import { inArray, sql, type SQL, type SQLWrapper } from '@pagespace/db/operators';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { findBuiltinAgentOwner } from './imago-agent-context';
 
@@ -33,7 +33,12 @@ export async function closedImagoPagesAmong(driveLimited: boolean, pageIds: stri
   return new Set(rows.map((row) => row.pageId));
 }
 
-/** The same rule in a query: `pageId` (a column or expression, NULL allowed) is no built-in Imago page. */
-export function notOnImagoPage(pageId: SQL<string | null>): SQL {
-  return sql`NOT EXISTS (SELECT 1 FROM ${userBuiltinAgents} WHERE ${userBuiltinAgents.pageId} = ${pageId})`;
+/** In a query: `pageId` (a column or expression, NULL allowed) is a built-in Imago page. */
+export function onImagoPage(pageId: SQLWrapper): SQL<boolean> {
+  return sql<boolean>`EXISTS (SELECT 1 FROM ${userBuiltinAgents} WHERE ${userBuiltinAgents.pageId} = ${pageId})`;
+}
+
+/** In a query: `pageId` is no built-in Imago page. */
+export function notOnImagoPage(pageId: SQLWrapper): SQL {
+  return sql`NOT ${onImagoPage(pageId)}`;
 }

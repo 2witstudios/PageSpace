@@ -1,0 +1,114 @@
+// @vitest-environment node
+/**
+ * What memory discovery reads, against a real Postgres: whose words, and which
+ * chats an organization's model rule keeps out. Only the model, its key and the
+ * credit gate are stand-ins.
+ *
+ * Requires DATABASE_URL → a migrated Postgres. Fails loudly without one.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createId } from '@paralleldrive/cuid2';
+import { db } from '@pagespace/db/db';
+import { eq, inArray } from '@pagespace/db/operators';
+import { users } from '@pagespace/db/schema/auth';
+import { conversations, messages } from '@pagespace/db/schema/conversations';
+import { drives } from '@pagespace/db/schema/core';
+import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
+import { factories } from '@pagespace/db/test/factories';
+import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
+import { ensureTestDb } from '@/test/ensure-test-db';
+
+const stand = vi.hoisted(() => ({
+  generateObject: vi.fn(async (_call: { messages: Array<{ content: string }> }) => ({ object: { claims: [] }, usage: {} })),
+  createAIProvider: vi.fn(async (_userId: string, _choice: unknown, _options: { keyOnlyContent: { orgIds: string[] } }) => ({ model: {}, provider: 'p', modelName: 'm' })),
+}));
+vi.mock('ai', async (original) => ({ ...(await original<typeof import('ai')>()), generateObject: stand.generateObject }));
+vi.mock('@/lib/ai/core/provider-factory', () => ({ createAIProvider: stand.createAIProvider, isProviderError: () => false }));
+vi.mock('../memory-credit', () => ({ reserveMemoryCall: async () => ({ allowed: true, holdId: 'h', walletId: 'w', release: () => {} }) }));
+
+import { runDiscoveryPasses } from '../discovery-service';
+
+let userId: string;
+let orgId: string;
+let imagoPageId: string;
+let plainPageId: string;
+
+/** A chat of three questions and three replies: discovery needs at least three messages to run. */
+async function chat(pageId: string | null, name: string): Promise<void> {
+  const conversationId = createId();
+  await db.insert(conversations).values({ id: conversationId, userId, type: pageId ? 'page' : 'global', contextId: pageId });
+  for (let i = 0; i < 3; i++) {
+    // A reply is stored under the person's id too.
+    await db.insert(messages).values([
+      { id: createId(), conversationId, userId, role: 'user', content: `asked-${name}` },
+      { id: createId(), conversationId, userId, role: 'assistant', content: `replied-${name}` },
+    ]);
+  }
+}
+
+async function discover(): Promise<{ read: string; keyOrgIds: string[]; orgIds: string[] }> {
+  const { orgIds } = await runDiscoveryPasses(userId);
+  return {
+    read: stand.generateObject.mock.calls[0]?.[0].messages[0].content ?? '',
+    keyOrgIds: stand.createAIProvider.mock.calls[0]?.[2].keyOnlyContent.orgIds ?? [],
+    orgIds,
+  };
+}
+const allowOnly = (models: string[] | null) =>
+  db.update(organizations).set({ policies: models ? { modelAllowlist: models } : {} }).where(eq(organizations.id, orgId));
+
+beforeAll(async () => {
+  await ensureTestDb();
+  userId = (await factories.createUser()).id;
+  const home = await factories.createDrive(userId, { kind: 'HOME', name: 'Home', slug: 'home' });
+  imagoPageId = (await provisionImagoAgents(userId)).agents.imago;
+  plainPageId = (await factories.createPage(home.id, { title: 'Plain', type: 'AI_CHAT' })).id;
+  const [org] = await db.insert(organizations).values({ name: 'Org', slug: `org-${createId()}`, ownerId: userId, policies: {} }).returning();
+  orgId = org.id;
+  await db.insert(orgMembers).values({ orgId, userId, role: 'OWNER' });
+  await factories.createDrive(userId, { orgId, orgVisibility: 'OPEN' });
+});
+beforeEach(async () => {
+  stand.generateObject.mockClear();
+  stand.createAIProvider.mockClear();
+  await db.delete(conversations).where(eq(conversations.userId, userId));
+});
+afterAll(async () => {
+  if (!userId) return;
+  await db.delete(drives).where(eq(drives.ownerId, userId));
+  if (orgId) await db.delete(organizations).where(eq(organizations.id, orgId));
+  await db.delete(users).where(inArray(users.id, [userId]));
+});
+
+describe('runDiscoveryPasses (integration)', () => {
+  it('should read the person\'s own messages and no reply, in every kind of chat', async () => {
+    await allowOnly(null);
+    for (const [pageId, name] of [[null, 'global'], [imagoPageId, 'imago'], [plainPageId, 'plain']] as const) await chat(pageId, name);
+
+    const { read } = await discover();
+
+    for (const name of ['global', 'imago', 'plain']) expect(read).toContain(`asked-${name}`);
+    expect(read).not.toContain('replied-');
+  });
+
+  it('should leave Imago chats out, like global ones, when one of the person\'s orgs does not allow the model', async () => {
+    await allowOnly(['some/other-model']);
+    for (const [pageId, name] of [[null, 'global'], [imagoPageId, 'imago'], [plainPageId, 'plain']] as const) await chat(pageId, name);
+
+    const { read } = await discover();
+
+    expect(read).toContain('asked-plain');
+    expect(read).not.toContain('asked-global');
+    expect(read).not.toContain('asked-imago');
+  });
+
+  it('should count every org of the person for the key when an Imago chat is read, and none for another agent\'s', async () => {
+    await allowOnly(null);
+    await chat(plainPageId, 'plain');
+    expect(await discover()).toMatchObject({ keyOrgIds: [], orgIds: [] });
+
+    stand.createAIProvider.mockClear();
+    await chat(imagoPageId, 'imago');
+    expect(await discover()).toMatchObject({ keyOrgIds: [orgId], orgIds: [] });
+  });
+});

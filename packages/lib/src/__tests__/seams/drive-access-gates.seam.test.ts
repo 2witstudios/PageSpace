@@ -59,6 +59,7 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   'apps/web/src/lib/dreams/dream-gather.ts': {
     dreamReachableDriveIds: { ownerCompares: 3, reason: NOT_A_DRIVE('builtinOwnerId is the user whose Imago this is (user_builtin_agents); someone else\u2019s Imago reaches nothing') },
     gatherActivity: { ownerCompares: 1, reason: NOT_A_DRIVE('display: an activity line by the dream owner reads "you"') },
+    gatherDreamInputs: { ownerCompares: 1, reason: NOT_A_DRIVE('builtinOwnerId only tells an Imago page from another agent; its chats are then judged by memberDrivesReadableByModel') },
   },
   'apps/web/src/app/api/drives/[driveId]/envs/[envId]/activity/route.ts': {
     GET: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('the activity read is owner-only; drive membership was already checked through isPrincipalDriveMember') },
