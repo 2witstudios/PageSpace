@@ -50,10 +50,26 @@ Chats in use are skipped: run it again until none is left, then --verify, and --
 const DEFAULT_BATCH_SIZE = 100;
 /** The shortest key the encryption code accepts (`encryption-utils.ts`). */
 const MIN_ENCRYPTION_KEY_LENGTH = 32;
-/** A chat somebody wrote in or changed this recently counts as in use: a turn saves its message before its stream has a row. */
-const QUIET_MINUTES = 15;
-/** A running reply has a row until it ends. After twice the longest a stream may live, the row was left by a crash. */
+/** The longest a stream sends a heartbeat (`STREAM_MAX_LIFETIME_MS` in the web app), less a margin. Its reply may go on after that. */
+const HEARTBEAT_CAP_MINUTES = 58;
+/** Twice the longest a stream may live: after that, its row was left by a crash. */
 const STREAM_GONE_MINUTES = 120;
+
+/** What counts as in use, in minutes. */
+interface InUseRules {
+  /** Since somebody wrote in the chat or changed it: a turn saves its message before its stream has a row. */
+  quiet: number;
+  /** Since a running reply's last heartbeat. */
+  silent: number;
+  /** Since a wakeup began to fire; null = for as long as it says so. */
+  firing: number | null;
+}
+const BY_HAND: InUseRules = { quiet: 15, silent: STREAM_GONE_MINUTES, firing: null };
+/**
+ * An upgrade must not wait for what an app that was stopped left behind, so there the last sign of life decides. Two
+ * minutes without a heartbeat is what the web app itself takes for a dead stream (`STREAM_HEARTBEAT_STALE_MS`).
+ */
+const UPGRADING: InUseRules = { quiet: 1, silent: 2, firing: 2 };
 /** How long a run waits for a person's row. It holds nothing then, so nobody can be waiting for it. */
 const PERSON_TIMEOUT = '5s';
 /**
@@ -86,6 +102,8 @@ export interface MoveOptions {
   userIds?: readonly string[];
   batchSize?: number;
   limit?: number;
+  /** The run is a step of an upgrade (move-chats-on-upgrade.ts). Not on the command line. */
+  upgrading?: boolean;
   /** Seam for tests: runs inside a chat's transaction, after its writes and before they are checked. */
   beforeCheck?: (tx: Tx, conversationId: string) => Promise<void>;
 }
@@ -136,13 +154,15 @@ async function liveImagoPage(reader: Reader | MigrationDb, userId: string): Prom
 }
 
 /** Why a chat must be left for the next run, or null. */
-async function whyInUse(reader: Reader | MigrationDb, conversationId: string): Promise<SkipReason | null> {
+async function whyInUse(reader: Reader | MigrationDb, conversationId: string, rules = BY_HAND): Promise<SkipReason | null> {
+  const minutesAgo = (minutes: number) => sql`${utcNow} - make_interval(mins => ${minutes}::int)`;
   const { rows } = await reader.execute<{ replying: boolean; recent: boolean; firing: boolean }>(sql`
     SELECT
-      EXISTS (SELECT 1 FROM ai_stream_sessions s WHERE s.conversation_id = ${conversationId} AND s.status = 'streaming'
-        AND GREATEST(s.started_at, s.last_heartbeat_at) > ${utcNow} - make_interval(mins => ${STREAM_GONE_MINUTES}::int))
+      EXISTS (SELECT 1 FROM ai_stream_sessions s WHERE s.conversation_id = ${conversationId} AND s.status = 'streaming' AND (
+        GREATEST(s.started_at, s.last_heartbeat_at) > ${minutesAgo(rules.silent)}
+        OR (s.last_heartbeat_at >= s.started_at + make_interval(mins => ${HEARTBEAT_CAP_MINUTES}::int) AND s.started_at > ${minutesAgo(STREAM_GONE_MINUTES)})))
       OR EXISTS (SELECT 1 FROM messages m WHERE m."conversationId" = ${conversationId} AND m.status = 'streaming'
-        AND m."createdAt" > ${utcNow} - make_interval(mins => ${STREAM_GONE_MINUTES}::int)) AS replying,
+        AND m."createdAt" > ${minutesAgo(rules.silent)}) AS replying,
       EXISTS (
         SELECT 1 FROM (
           SELECT c."updatedAt" AS at FROM conversations c WHERE c.id = ${conversationId}
@@ -150,9 +170,10 @@ async function whyInUse(reader: Reader | MigrationDb, conversationId: string): P
           UNION ALL SELECT max(m."createdAt") FROM messages m WHERE m."conversationId" = ${conversationId}
         ) changes
         -- A date far ahead is a wrong clock, and must not hold a chat back for ever.
-        WHERE changes.at BETWEEN ${utcNow} - make_interval(mins => ${QUIET_MINUTES}::int) AND ${utcNow} + make_interval(mins => ${QUIET_MINUTES}::int)
+        WHERE changes.at BETWEEN ${minutesAgo(rules.quiet)} AND ${utcNow} + make_interval(mins => ${rules.quiet}::int)
       ) AS recent,
-      EXISTS (SELECT 1 FROM agent_wakeups w WHERE w."conversationId" = ${conversationId} AND w.status = 'firing') AS firing`);
+      EXISTS (SELECT 1 FROM agent_wakeups w WHERE w."conversationId" = ${conversationId} AND w.status = 'firing'
+        ${rules.firing === null ? sql`` : sql`AND w."claimedAt" > ${minutesAgo(rules.firing)}`}) AS firing`);
   const [state] = rows;
   if (state.replying) return 'replying';
   if (state.recent) return 'recent';
@@ -268,15 +289,15 @@ type Outcome =
   | { kind: 'nothing' }
   | { kind: 'elsewhere' };
 
-async function moveChat(tx: Tx, userId: string, conversationId: string, runId: string, beforeCheck: MoveOptions['beforeCheck']): Promise<Outcome> {
+async function moveChat(tx: Tx, userId: string, conversationId: string, runId: string, rules: InUseRules, beforeCheck: MoveOptions['beforeCheck']): Promise<Outcome> {
   // Asked first without a lock, so that a chat in use is not touched at all; asked again once it is locked.
-  const busy = await whyInUse(tx, conversationId);
+  const busy = await whyInUse(tx, conversationId, rules);
   if (busy) return { kind: 'skip', reason: busy };
   const chat = await lockChat(tx, userId, conversationId);
   if (chat === 'locked') return { kind: 'skip', reason: 'locked' };
   if (chat?.type !== 'global') return { kind: 'nothing' };
   const wakeups = await lockPendingWakeups(tx, conversationId, isNull(agentWakeups.agentPageId));
-  const reason = await whyInUse(tx, conversationId);
+  const reason = await whyInUse(tx, conversationId, rules);
   if (reason) return { kind: 'skip', reason };
   const page = await liveImagoPage(tx, userId);
   if (!page) throw new Error('the Imago page went away');
@@ -429,22 +450,22 @@ async function finish(summary: RunSummary, userIds: readonly string[] | undefine
  * Why no new Imago page may be made for the person now, or null: their chats on the page it replaces come along, and
  * that write waits for a chat while it holds the person's row, as at every sign-in.
  */
-async function whyKeepPage(db: MigrationDb, userId: string): Promise<SkipReason | null> {
+async function whyKeepPage(db: MigrationDb, userId: string, rules: InUseRules): Promise<SkipReason | null> {
   const chats = await db.select({ id: conversations.id }).from(conversations)
     .innerJoin(userBuiltinAgents, and(eq(userBuiltinAgents.userId, userId), eq(userBuiltinAgents.key, 'imago'), eq(userBuiltinAgents.pageId, conversations.contextId)))
     .where(and(eq(conversations.userId, userId), eq(conversations.type, 'page')));
   for (const { id } of chats) {
-    const reason = await whyInUse(db, id);
+    const reason = await whyInUse(db, id, rules);
     if (reason) return reason;
   }
   return null;
 }
 
 /** A missing Home drive or Imago page, made by the functions sign-in uses. Returns whether there was anything to make, or why it must wait. */
-async function provisionIfNeeded(db: MigrationDb, userId: string, dryRun: boolean): Promise<boolean | SkipReason> {
+async function provisionIfNeeded(db: MigrationDb, userId: string, dryRun: boolean, rules: InUseRules): Promise<boolean | SkipReason> {
   const page = await liveImagoPage(db, userId);
   if (page?.hasReach) return false;
-  const reason = page ? null : await whyKeepPage(db, userId);
+  const reason = page ? null : await whyKeepPage(db, userId, rules);
   if (reason) return reason;
   if (dryRun) return true;
   await provisionHomeDriveIfNeeded(userId);
@@ -501,7 +522,15 @@ async function settleLateWrites(db: MigrationDb, summary: RunSummary, userIds: r
   }
 }
 
-export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BATCH_SIZE, limit, beforeCheck }: MoveOptions): Promise<RunSummary> {
+/** Whether a run would find a chat to move, or something to put right for one that was moved. */
+export async function hasWork(): Promise<boolean> {
+  const { rows: [row] } = await getMigrationDb().execute<{ work: boolean }>(sql`
+    SELECT EXISTS (SELECT 1 FROM conversations WHERE type = 'global') OR EXISTS (${lateWrites}) AS work`);
+  return row.work;
+}
+
+export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BATCH_SIZE, limit, upgrading = false, beforeCheck }: MoveOptions): Promise<RunSummary> {
+  const rules = upgrading ? UPGRADING : BY_HAND;
   // Provisioning without it records people as unknown in the activity log, which cannot be corrected.
   if (!dryRun && (process.env.ENCRYPTION_KEY ?? '').length < MIN_ENCRYPTION_KEY_LENGTH) throw new UsageError('ENCRYPTION_KEY is missing or too short. Nothing was changed.');
   const db = getMigrationDb();
@@ -523,7 +552,7 @@ export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BAT
       continue;
     }
     try {
-      const provisioned = await provisionIfNeeded(db, userId, dryRun);
+      const provisioned = await provisionIfNeeded(db, userId, dryRun, rules);
       if (typeof provisioned === 'string') {
         summary.skipped[provisioned] += chats.length;
         console.log(`  user ${userId}: needs a new Imago page, and a chat on the old one is in use (${provisioned}); ${chats.length} chat(s) skipped`);
@@ -540,8 +569,8 @@ export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BAT
     for (const { id } of chats) {
       if (isFull()) break;
       const goOn = await runChat(summary, id, () => dryRun
-        ? withReadOnly((tx) => inspectChat(tx, id, 'global'))
-        : db.transaction((tx) => moveChat(tx, userId, id, summary.runId, beforeCheck)));
+        ? withReadOnly((tx) => inspectChat(tx, id, 'global', rules))
+        : db.transaction((tx) => moveChat(tx, userId, id, summary.runId, rules, beforeCheck)));
       if (!goOn) break;
     }
     console.log(`  user ${userId}: ${summary.done - doneBefore} of ${chats.length} chat(s)`);
@@ -551,10 +580,10 @@ export async function runMove({ dryRun = false, userIds, batchSize = DEFAULT_BAT
 }
 
 /** The dry run's look at one chat: the same reasons to skip it, without a lock. */
-async function inspectChat(tx: ReadOnlyTx, conversationId: string, type: 'global' | 'page'): Promise<Outcome> {
+async function inspectChat(tx: ReadOnlyTx, conversationId: string, type: 'global' | 'page', rules = BY_HAND): Promise<Outcome> {
   const [chat] = await tx.select({ type: conversations.type }).from(conversations).where(eq(conversations.id, conversationId));
   if (chat?.type !== type) return { kind: type === 'page' && chat ? 'elsewhere' : 'nothing' };
-  const reason = await whyInUse(tx, conversationId);
+  const reason = await whyInUse(tx, conversationId, rules);
   if (reason) return { kind: 'skip', reason };
   return { kind: 'done', messages: (await fingerprintOf(tx, conversationId)).messages };
 }

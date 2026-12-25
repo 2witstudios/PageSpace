@@ -401,6 +401,19 @@ describe('TenantLifecycle', () => {
       expect(seen).toEqual([...READY, MIGRATE])
     })
 
+    test('given chats that could not be moved, should say how many and why, and recreate nothing', async () => {
+      const reason = 'Moving chats stopped: 2 chat(s) are left (failed 0, replying 2, recent 0, wakeup_firing 0, locked 0). Each is as it was.'
+      const { seen, upgrade } = runUpgrade((action) =>
+        // Bun puts the package's name before every line of a script it runs with --filter.
+        action === MIGRATE ? { stdout: `@pagespace/db db:migrate: ${reason}\n@pagespace/db db:migrate:   user u1: x@example.com`, stderr: '', exitCode: 1 } : OK
+      )
+
+      const error = await upgrade.catch((e: unknown) => e as Error)
+      expect((error as Error).message).toContain(reason)
+      expect((error as Error).message).not.toContain('x@example.com')
+      expect(seen).toEqual([...READY, MIGRATE])
+    })
+
     test('given 0411 still stops after the backfill, should stop instead of looping', async () => {
       const { seen, upgrade } = runUpgrade((action) => (action === MIGRATE ? STOPPED_ON_0411 : OK))
 

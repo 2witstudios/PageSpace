@@ -143,6 +143,12 @@ describe('Tenant docker-compose configuration', () => {
       expect(command).toMatch(/db:provision:admin-users &&[^&]*&&\s+IMAGO_BACKFILL_DURING_MIGRATE=1 bun scripts\/backfill-imago-agents\.ts &&\s+echo/);
     });
 
+    it('given an upgrade, should let the main migrations move the chats, and nothing else', () => {
+      const command = String(compose.services.migrate.command);
+      expect(command).toMatch(/&&\s+MOVE_CHATS_DURING_MIGRATE=1 bun run db:migrate &&/);
+      expect(command.match(/MOVE_CHATS_DURING_MIGRATE/g)).toHaveLength(1);
+    });
+
     it('given the migrate service, should run db:migrate:admin after db:migrate', () => {
       const command = String(compose.services.migrate.command);
       expect(command).toContain('db:migrate:admin');

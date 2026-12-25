@@ -94,7 +94,7 @@ services:
     command: >
       sh -c "
         echo 'Starting database migrations...' &&
-        bun run db:migrate &&
+        MOVE_CHATS_DURING_MIGRATE=1 bun run db:migrate &&
         echo 'Starting admin database migrations...' &&
         bun run db:migrate:admin &&
         echo 'Provisioning admin login users...' &&
