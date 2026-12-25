@@ -77,7 +77,7 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
             </p>
             <p className="mb-4">
               The same choice would cover session replay, a recording of how pages are used. Session
-              replay is switched off for everyone: nothing is recorded, and nothing is stored in your
+              replay is currently switched off: nothing is recorded, and nothing is stored in your
               browser for it.
             </p>
             <p className="mb-4">
