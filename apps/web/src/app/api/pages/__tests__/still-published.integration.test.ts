@@ -84,7 +84,16 @@ vi.mock('@pagespace/lib/services/page-version-service', async (importOriginal) =
   createPageVersion: vi.fn(async () => ({ id: 'test-version', contentRef: 'test', contentSize: 0 })),
 }));
 
+// The domain's DNS always checks out.
+vi.mock('@/lib/publish/dns-resolver', () => ({ resolveHostname: async () => ({ a: [], aaaa: [], cname: [] }), resolveTxtRecords: async () => [] }));
+vi.mock('@pagespace/lib/validators/custom-domain', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/validators/custom-domain')>()),
+  verifyDnsRecords: () => ({ verified: true }),
+}));
+
 import '@/lib/auth';
+import { GET as listDomains } from '@/app/api/drives/[driveId]/domains/route';
+import { POST as verifyDomain } from '@/app/api/drives/[driveId]/domains/[domainId]/verify/route';
 import { DELETE as trash, PATCH as update } from '../[pageId]/route';
 import { DELETE as bulkTrash } from '../bulk-delete/route';
 import { POST as checkTrash } from '../trash-check/route';
@@ -92,7 +101,8 @@ import { POST as restore } from '../[pageId]/restore/route';
 import { DELETE as unpublish, POST as publishPage } from '../[pageId]/publish/route';
 import { DELETE as deleteTask } from '../[pageId]/tasks/[taskId]/route';
 import { mirrorDriveToCustomHost } from '@/lib/canvas/custom-domain-mirror';
-import { regeneratePublishedSiteFiles, renderDomainNotFoundOverride, republishDriveCanonical } from '@/lib/canvas/publish-page';
+import { notFoundFileSource, recordNotFoundFile } from '@/lib/canvas/not-found-files';
+import { regeneratePublishedSiteFiles, renderDomainNotFoundBy, renderDomainNotFoundOverride, republishDriveCanonical } from '@/lib/canvas/publish-page';
 import { withSiteLock } from '@/lib/canvas/site-lock';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { pageWriteTools } from '@/lib/ai/tools/page-write-tools';
@@ -417,6 +427,63 @@ describe('moving a 404 page to the trash', () => {
     expect(rendered).toBe(1);
     expect([...bucket.notFound.keys()]).toEqual([prefix]);
     expect(bucket.notFound.get(prefix)).not.toContain('Lost and found');
+  });
+});
+
+describe('a 404 page a domain chose before it was active', () => {
+  const PAGE = '<p>Domain 404</p>';
+  const chosen = async (status: 'pending' | 'verified') => {
+    const prefix = `site-${createId().slice(0, 10)}`;
+    const host = `${prefix}.example.com`;
+    await db.update(drives).set({ publishSubdomain: prefix }).where(eq(drives.id, w.drive));
+    await db.update(pages).set({ type: 'CANVAS', content: PAGE }).where(eq(pages.id, w.root));
+    const [{ id }] = await db.insert(customDomains)
+      .values({ driveId: w.drive, hostname: host, status, publishNotFoundPageId: w.root }).returning({ id: customDomains.id });
+    return { host, id };
+  };
+  const verify = async (domainId: string) =>
+    expect((await verifyDomain(request('POST', {}), params({ driveId: w.drive, domainId }))).status).toBe(200);
+  const listed = async () =>
+    ((await (await listDomains(new Request('http://localhost/api/domains'), params({ driveId: w.drive }))).json()) as { domains: Array<{ notFoundPageWaiting?: true }> }).domains[0];
+
+  it('is served once someone who may publish it verifies the domain', async () => {
+    if (!dbAvailable) return;
+    const { host, id } = await chosen('pending');
+    await verify(id);
+    await vi.waitFor(() => expect(bucket.notFound.get(host)).toContain('Domain 404'));
+    await vi.waitFor(async () => expect(await notFoundFileSource(w.drive, host)).toBe(w.root));
+    expect(await listed()).not.toHaveProperty('notFoundPageWaiting');
+  });
+
+  it('changes nothing when a domain that is serving is verified again', async () => {
+    if (!dbAvailable) return;
+    const { host, id } = await chosen('verified');
+    await recordNotFoundFile(w.drive, host, null);
+    await verify(id);
+    await withSiteLock(w.drive, async () => undefined);
+    expect(bucket.notFound.has(host)).toBe(false);
+    expect(await listed()).toMatchObject({ notFoundPageWaiting: true });
+  });
+
+  it('is said to wait where a job made the domain active, until it is chosen again', async () => {
+    if (!dbAvailable) return;
+    const { host } = await chosen('verified');
+    await regeneratePublishedSiteFiles(w.drive);
+    await mirrorDriveToCustomHost(w.drive, host, renderDomainNotFoundOverride);
+    expect(bucket.notFound.has(host)).toBe(false);
+    expect(await listed()).toMatchObject({ notFoundPageWaiting: true });
+
+    await regeneratePublishedSiteFiles(w.drive, { pageId: w.root, actor: actorFromAuth(caller.auth as AuthResult) });
+    expect(bucket.notFound.get(host)).toContain('Domain 404');
+    expect(await listed()).not.toHaveProperty('notFoundPageWaiting');
+  });
+
+  it.each([true, false])('needs the right to publish it: %s', async (may) => {
+    if (!dbAvailable) return;
+    const { host } = await chosen('verified');
+    const by = { actor: actorFromAuth(caller.auth as AuthResult), canEdit: async () => may };
+    await mirrorDriveToCustomHost(w.drive, host, renderDomainNotFoundBy(by));
+    expect(bucket.notFound.has(host)).toBe(may);
   });
 });
 

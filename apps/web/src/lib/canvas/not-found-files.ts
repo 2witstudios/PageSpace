@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray, or } from '@pagespace/db/operators';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { publishedNotFoundFiles } from '@pagespace/db/schema/published-pages';
@@ -51,6 +51,19 @@ export async function chosenNotFoundPages(among: { pageIds: readonly string[] } 
     .innerJoin(drives, eq(drives.id, pages.driveId))
     .leftJoin(customDomains, eq(customDomains.driveId, drives.id))
     .where(and(asked, or(eq(drives.notFoundPageId, pages.id), eq(customDomains.publishNotFoundPageId, pages.id))));
+}
+
+/** The hosts of the drive that chose a 404 page of their own and serve another one: it waits to be chosen again or published. */
+export async function hostsWaitingForNotFoundPage(driveId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ hostname: customDomains.hostname })
+    .from(customDomains)
+    .innerJoin(publishedNotFoundFiles, eq(publishedNotFoundFiles.prefix, customDomains.hostname))
+    .where(and(
+      eq(customDomains.driveId, driveId),
+      or(ne(publishedNotFoundFiles.pageId, customDomains.publishNotFoundPageId), and(isNull(publishedNotFoundFiles.pageId), isNotNull(customDomains.publishNotFoundPageId))),
+    ));
+  return new Set(rows.map(({ hostname }) => hostname));
 }
 
 /**

@@ -1,1 +1,1 @@
-- A page chosen as a site's 404 page goes online when someone chooses or publishes it, when someone who may publish it sets the site's first address, and when they restore it from the trash. Until then the site shows the standard 404 page.
+- A page chosen as a site's 404 page goes online when someone chooses or publishes it, when someone who may publish it sets the site's first address or verifies the domain that chose it, and when they restore it from the trash. Until then the site shows the standard 404 page, and the domain settings say so for a domain's own 404 page.

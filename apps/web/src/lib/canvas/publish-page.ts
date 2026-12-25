@@ -40,7 +40,7 @@ import { withSiteLock } from './site-lock';
 import { rewriteCanvasAssets, rewriteInterPageLinksForDrive, extractAndStripOgMeta, type OgMeta } from './asset-pipeline';
 import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags } from '@pagespace/lib/canvas/site-files';
 import { PUBLISH_HOST, resolvePrimaryPublishedHost } from '@pagespace/lib/canvas/primary-host';
-import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords, deletePageFromCustomHosts, setHomeRootOnCustomHosts } from './custom-domain-mirror';
+import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords, deletePageFromCustomHosts, setHomeRootOnCustomHosts, type RenderDomainNotFoundOverride } from './custom-domain-mirror';
 import { checkOrgActive } from '@pagespace/lib/organizations/status';
 import { PUBLISH_CLOSING, isDriveClosing } from '@pagespace/lib/organizations/published-visibility';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
@@ -1097,8 +1097,8 @@ async function isNotFoundPageAvailable(driveId: string, pageId: string): Promise
  * What a prefix (subdomain or custom host) should serve as its custom 404 page: a new rendering when `publication`
  * publishes that page, and otherwise the stored one, if it was made from that page. An edit to the page is not on the
  * web until someone publishes it, and the page is only ever rendered with the file access of someone who publishes
- * that very page: chooses it, publishes it, sets the site's first address, or brings it back from the trash. Until then
- * the generic page is served.
+ * that very page: chooses it, publishes it, sets the site's first address, makes the domain that chose it active, or
+ * brings it back from the trash. Until then the generic page is served.
  */
 async function resolveNotFoundPage(
   prefix: string,
@@ -1238,6 +1238,16 @@ export async function renderDomainNotFoundOverride(params: {
     await recordNotFoundFile(params.driveId, host, params.pageId);
   }
   return true;
+}
+
+/**
+ * `renderDomainNotFoundOverride` for a domain that someone makes active: that publishes the 404 page the domain chose
+ * before, unless it is there already. Only if they may publish it, with their file access.
+ */
+export function renderDomainNotFoundBy(publisher: Publisher): RenderDomainNotFoundOverride {
+  return async (params) =>
+    (await renderDomainNotFoundOverride(params)) ||
+    ((await mayPublishPage(params, publisher)) && renderDomainNotFoundOverride(params, { pageId: params.pageId, actor: publisher.actor }));
 }
 
 /**

@@ -71,6 +71,7 @@ const renderDomainNotFoundOverride = vi.fn().mockResolvedValue(undefined);
 vi.mock('@/lib/canvas/publish-page', () => ({
   regeneratePublishedSiteFiles: (...args: unknown[]) => regeneratePublishedSiteFiles(...args),
   renderDomainNotFoundOverride: (...args: unknown[]) => renderDomainNotFoundOverride(...args),
+  renderDomainNotFoundBy: () => renderDomainNotFoundOverride,
 }));
 
 const DRIVE_ID = 'drive-1';

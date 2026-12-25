@@ -50,6 +50,8 @@ interface CustomDomain {
   publishLandingPageId: string | null;
   /** Canvas page overriding this domain's 404.html; null = use the drive-wide 404 page. */
   publishNotFoundPageId: string | null;
+  /** The domain serves another 404 page than `publishNotFoundPageId`, until that one is chosen again or published. */
+  notFoundPageWaiting?: true;
   /** What this domain routes to. null = the drive's static published site; a published_apps id = that app. */
   publishedAppId: string | null;
   /**
@@ -1255,6 +1257,11 @@ function DomainRow({
               placeholder="Using drive default"
               disabled={anyBusy}
             />
+            {domain.notFoundPageWaiting && (
+              <p className="text-xs text-muted-foreground">
+                This page isn&apos;t online yet. Choose it again or publish it to show it on this domain.
+              </p>
+            )}
             {domain.publishNotFoundPageId && (
               <Button
                 variant="outline"
