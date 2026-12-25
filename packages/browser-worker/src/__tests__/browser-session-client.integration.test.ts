@@ -6,12 +6,13 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { generateKeyPairSync, sign as nodeSign } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assert } from './riteway.js';
 import { createBrowserSessionClient, type BrowserMeter } from '../browser-session-client.js';
 import { createLocalChromiumSubstrate } from '../local-chromium-substrate-adapter.js';
+import { removeProfile } from '../browser-driver-client.js';
 import { startBrowserControlWorker } from '../browser-control-worker.js';
 import type { BrowserSessionSpec } from '../browser-substrate.js';
 
@@ -21,13 +22,16 @@ const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const controlPublicKey = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
 const sign = (message: Uint8Array): Uint8Array => new Uint8Array(nodeSign(null, message, privateKey));
 
-const roots: string[] = [];
-afterAll(async () => Promise.all(roots.map((root) => rm(root, { recursive: true, force: true }))));
+const started: { readonly worker: { close: () => Promise<void> }; readonly profileRoot: string }[] = [];
+// Some tests leave browsers running; `close` waits for them to exit, and may be called twice.
+afterAll(async () => {
+  await Promise.all(started.map(({ worker }) => worker.close()));
+  await Promise.all(started.map(({ profileRoot }) => removeProfile(profileRoot)));
+});
 
 const setup = async (options: { readonly refuse?: boolean; readonly refuseAfter?: number; readonly bootMs?: number } = {}) => {
   let opens = 0;
   const profileRoot = await mkdtemp(join(tmpdir(), 'bw-client-'));
-  roots.push(profileRoot);
   const launched: string[] = [];
   const meterCalls: unknown[] = [];
   const workers: { close: () => Promise<void> }[] = [];
@@ -40,6 +44,7 @@ const setup = async (options: { readonly refuse?: boolean; readonly refuseAfter?
       launched.push(spec.sessionId);
       const worker = await startBrowserControlWorker({ ...spec, listen: { host: '127.0.0.1', port: 0 }, profileRoot, clock: () => now });
       workers.push(worker);
+      started.push({ worker, profileRoot });
       now += options.bootMs ?? 0;
       return { url: worker.url, stop: worker.close };
     },

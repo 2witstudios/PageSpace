@@ -155,6 +155,13 @@ const refused = (
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message.split('\n')[0] : String(error));
 
+/**
+ * Delete a closed browser's profile. Playwright's close waits for Chromium's main process, not for
+ * its helpers, and one can still be writing here (a cache, `Shared Dictionary`) for a moment after:
+ * a single pass then fails with ENOTEMPTY. Retries for about 5 s, inside the worker's close deadline.
+ */
+export const removeProfile = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+
 export const createBrowserDriver = async ({
   profileDir,
   proxyUrl,
@@ -559,7 +566,7 @@ export const createBrowserDriver = async ({
 
   const close = async (): Promise<void> => {
     await context.close().catch(() => undefined);
-    await rm(profileDir, { recursive: true, force: true });
+    await removeProfile(profileDir);
   };
 
   return { run, login, restoreSession, captureSiteState, frame, humanInput, close };
