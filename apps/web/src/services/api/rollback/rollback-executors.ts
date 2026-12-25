@@ -12,6 +12,7 @@ import { applyPageUpdateWithRevision } from './page-mutation';
 import { findMovedUpChildren, moveBackUnder } from './moved-up-children';
 import { applyDriveOwnerChange } from './drive-owner';
 import { pickConversationTable } from './page-mutation-plan';
+import { isRoleChangeRecordedAsDrive, ROLE_CHANGE_AS_DRIVE_MESSAGE } from './preview-eligibility';
 import {
   planPageRollback,
   planDriveRollback,
@@ -124,6 +125,10 @@ export async function rollbackDriveChange(
   if (!activity.driveId) {
     throw new Error('Drive ID not found in activity');
   }
+
+  // The preview asks this too; asked again here, where the write happens
+  const [drive] = await deps.db.select({ createdAt: drives.createdAt }).from(drives).where(eq(drives.id, activity.driveId)).limit(1);
+  if (drive && isRoleChangeRecordedAsDrive(activity, drive)) throw new Error(ROLE_CHANGE_AS_DRIVE_MESSAGE);
 
   const plan = planDriveRollback(activity);
 
