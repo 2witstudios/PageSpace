@@ -131,7 +131,7 @@ export async function PATCH(
       ...(permissionsPatch !== undefined && { permissionsPatch }),
       ...(driveWidePermissions !== undefined && { driveWidePermissions }),
     });
-    const { role: updatedRole, previousRole } = await (accessMayChange ? closingLostPages(driveId, roleId, update) : update());
+    const { role: updatedRole, previousRole, replacedDefaultRoleId } = await (accessMayChange ? closingLostPages(driveId, roleId, update) : update());
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -153,6 +153,7 @@ export async function PATCH(
       roleId,
       roleName: updatedRole.name,
       driveId,
+      replacedDefaultRoleId,
       // Only what this change set: undoing it writes these back
       fields: pickSet(updatedRole),
       previousFields: pickSet(previousRole),

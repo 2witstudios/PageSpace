@@ -26,6 +26,7 @@ import type { ReentryDecision } from '@pagespace/lib/permissions/guest-holds';
 import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
 import { lockDriveRolesInOrder } from '@pagespace/lib/services/drive-role-service';
+import { findDefaultRoleToRestore } from './default-role';
 
 /** POL-2: the result of a rollback or redo write the org's guests policy did not let through (nothing was written). */
 function guestPolicySkip(decision: ReentryDecision, ids: Record<string, string>): Record<string, unknown> {
@@ -250,6 +251,9 @@ export async function rollbackRoleChange(
     await lockDriveRolesInOrder(deps.db, activity.driveId);
     await deps.db.update(driveRoles).set({ isDefault: false }).where(and(eq(driveRoles.driveId, activity.driveId), eq(driveRoles.isDefault, true)));
   }
+  const endsDefault = plan.op === 'delete-role' || (plan.op === 'update-role' && plan.set.isDefault === false);
+  const formerDefault = endsDefault ? await findDefaultRoleToRestore(deps, activity, plan.roleId) : null;
+  if (formerDefault) await deps.db.update(driveRoles).set({ isDefault: true }).where(eq(driveRoles.id, formerDefault));
 
   switch (plan.op) {
     case 'reorder': {

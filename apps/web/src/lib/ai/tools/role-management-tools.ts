@@ -182,7 +182,7 @@ export const roleManagementTools = {
       if (!gate.ok) return gate.error;
 
       try {
-        const role = await createDriveRole(driveId, {
+        const { role } = await createDriveRole(driveId, {
           name,
           description: description ?? null,
           color: color ?? null,
