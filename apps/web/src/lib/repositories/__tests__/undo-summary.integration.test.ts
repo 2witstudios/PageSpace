@@ -6,14 +6,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
+import { eq, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { factories } from '@pagespace/db/test/factories';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
-import { upsertState } from '@/lib/ai/core/compaction/compaction-repository';
+import { dropUndoneFromSummary, invalidate, upsertState } from '@/lib/ai/core/compaction/compaction-repository';
 import { executeAiUndo } from '@/services/api/ai-undo-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
@@ -77,6 +77,29 @@ describe.each(['page', 'global'] as const)('undo and the summary of a %s chat', 
     expect(await state()).toMatchObject({ summary: 'covers m0 to m1', compactedUpToMessageId: messageIds[1] });
     expect(await summarise(5, summaryVersion)).toBe(false);
     expect((await state()).summary).toBe('covers m0 to m1');
+  });
+
+  it.each([
+    ['a first summary', () => summarise(3, null)],
+    ['an edited message', () => invalidate(conversationId, { source, pageId })],
+  ])('%s that starts while an undo holds the chat waits for it, and neither fails', async (_name, write) => {
+    let other: Promise<unknown> = Promise.resolve();
+    await db.transaction(async (tx) => {
+      // What the undo does, in its order: the chat's row first, the summary after.
+      const { rows: [{ pid }] } = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+      await tx.select({ id: conversations.id }).from(conversations).where(eq(conversations.id, conversationId)).for('update');
+      other = write();
+      other.catch(() => {});
+      // The other connection is really stopped by this one before the undo goes on.
+      await vi.waitFor(async () => {
+        const { rows } = await db.execute(sql`SELECT 1 FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))`);
+        expect(rows).toHaveLength(1);
+      }, { timeout: 5_000 });
+      await dropUndoneFromSummary(tx, conversationId, { source, pageId }, at(2));
+    });
+
+    await expect(other).resolves.not.toBe(true);
+    expect(await state()).toMatchObject({ summary: '', compactedUpToMessageId: null });
   });
 
   it('refuses a first summary that was still being written', async () => {

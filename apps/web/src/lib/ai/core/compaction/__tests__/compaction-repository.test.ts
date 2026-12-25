@@ -12,15 +12,19 @@ const updateChain = {
 const selectChain = {
   from: vi.fn(),
   where: vi.fn(),
+  for: vi.fn(),
 };
 
-vi.mock('@pagespace/db/db', () => ({
-  db: {
+vi.mock('@pagespace/db/db', () => {
+  const db = {
     select: vi.fn(() => selectChain),
     insert: vi.fn(() => insertChain),
     update: vi.fn(() => updateChain),
-  },
-}));
+    transaction: vi.fn(async (run: (tx: unknown) => unknown) => run(db)),
+  };
+  return { db };
+});
+vi.mock('@pagespace/db/schema/conversations', () => ({ conversations: { id: 'id' } }));
 
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((col: unknown, val: unknown) => ({ col, val })),
@@ -59,7 +63,9 @@ const baseParams = {
 beforeEach(() => {
   vi.clearAllMocks();
   selectChain.from.mockReturnValue(selectChain);
-  selectChain.where.mockResolvedValue([]);
+  // `getState` awaits the where itself; a first insert goes on to lock the chat's row.
+  selectChain.where.mockReturnValue(Object.assign(Promise.resolve([]), { for: selectChain.for }));
+  selectChain.for.mockResolvedValue([{ id: 'conv-1' }]);
   insertChain.values.mockReturnValue(insertChain);
   insertChain.onConflictDoNothing.mockResolvedValue({ rowCount: 1 });
   insertChain.onConflictDoUpdate.mockResolvedValue(undefined);
@@ -137,21 +143,18 @@ describe('upsertState — first insert (expectedVersion null)', () => {
   });
 });
 
-/** What Drizzle throws when the conversation's row is gone: the driver error on `cause`. */
-const chatGone = () =>
-  Object.assign(new Error('Failed query'), { cause: Object.assign(new Error('fk'), { code: '23503' }) });
-
 describe('a chat that is removed meanwhile', () => {
   it('stores no summary and reports the write as lost', async () => {
-    insertChain.onConflictDoNothing.mockRejectedValueOnce(chatGone());
+    selectChain.for.mockResolvedValue([]);
 
     await expect(upsertState({ ...baseParams, expectedVersion: null })).resolves.toBe(false);
   });
 
   it('has nothing to invalidate', async () => {
-    insertChain.onConflictDoNothing.mockRejectedValueOnce(chatGone());
+    selectChain.for.mockResolvedValue([]);
 
     await expect(invalidate('conv-1', PAGE_SCOPE)).resolves.toBeUndefined();
+    expect(db.insert).not.toHaveBeenCalled();
   });
 
   it('still reports any other database error', async () => {
@@ -233,6 +236,7 @@ describe('invalidate — tombstone semantics', () => {
   it('page and global tombstones for the same conversationId are independent — each scopes only its own key slot', async () => {
     await invalidate('conv-shared', PAGE_SCOPE);
     vi.clearAllMocks();
+    selectChain.for.mockResolvedValue([{ id: 'conv-shared' }]);
     insertChain.values.mockReturnValue(insertChain);
     insertChain.onConflictDoNothing.mockResolvedValue({ rowCount: 0 });
     updateChain.set.mockReturnValue(updateChain);
