@@ -11,7 +11,7 @@ import { conversations as conversationsTable, messages, MESSAGE_SOURCE_VOICE_UNH
 import { taskItems, taskLists, taskStatusConfigs, DEFAULT_TASK_STATUSES } from '@pagespace/db/schema/tasks'
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { buildTree } from '@pagespace/lib/content/tree-utils';
-import { getActorAccessiblePagesInDrive, canActorViewPage, canActorAccessDrive, canActorManageDrive, isChatPageClosed, toolActor, viewableByActor } from './actor-permissions';
+import { getActorAccessiblePagesInDrive, canActorViewPage, canActorAccessDrive, canActorManageDrive, isChatPageClosed, ownRunConversationOn, toolActor, viewableByActor } from './actor-permissions';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { getSubTaskCountsByPageId } from '@/lib/tasks/subtask-counts';
 import { getPageTypeEmoji, isFolderPage } from '@pagespace/lib/content/page-types.config';
@@ -1612,8 +1612,10 @@ export const pageReadTools = {
           };
         }
 
-        if (!await canActorViewPage(context as ToolExecutionContext, page.id)
-          || await isChatPageClosed(context as ToolExecutionContext, page.id)) {
+        const closed = await isChatPageClosed(context as ToolExecutionContext, page.id);
+        // A workflow that runs Imago still sees the one chat it works in.
+        const ownOnly = closed ? ownRunConversationOn(context as ToolExecutionContext, page.id) : null;
+        if (!await canActorViewPage(context as ToolExecutionContext, page.id) || (closed && !ownOnly)) {
           return { success: false, error: 'Insufficient permissions to access this agent' };
         }
 
@@ -1638,6 +1640,7 @@ export const pageReadTools = {
             await accessibleConversations(toolActor(context as ToolExecutionContext), and(
               eq(conversationsTable.type, 'page'),
               eq(conversationsTable.contextId, pageId),
+              ownOnly ? eq(conversationsTable.id, ownOnly) : undefined,
             )!),
             eq(messages.isActive, true)
           ))
@@ -1784,7 +1787,7 @@ export const pageReadTools = {
         }
 
         if (!await canActorViewPage(context as ToolExecutionContext, page.id)
-          || await isChatPageClosed(context as ToolExecutionContext, page.id)) {
+          || await isChatPageClosed(context as ToolExecutionContext, page.id, conversationId)) {
           return { success: false, error: 'Insufficient permissions to access this conversation' };
         }
 

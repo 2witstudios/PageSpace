@@ -7,7 +7,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket/socket-utils';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorManageDrive, canActorViewPage, isChatPageClosed, isMcpScoped } from './actor-permissions';
+import { canActorManageDrive, canActorViewPage, isChatPageClosed, isRunLimitedToDrives } from './actor-permissions';
 import { AGENT_NEEDS_WHOLE_ACCOUNT, agentTriggerBaseSchema, validateAgentTrigger } from '@/lib/workflows/agent-trigger-shared';
 import { editTakesOver, lockWorkflowForEdit } from '@/lib/workflows/run-definition';
 import { onlySwitchesOff, runsAgentClosedTo } from '@/lib/workflows/workflow-agents';
@@ -191,7 +191,7 @@ The cron expression must not fire more often than every 5 minutes (the polling c
         throw new Error('This workflow is managed by a task or calendar event; edit it there.');
       }
       const edit = { name, cronExpression, timezone, isEnabled, agentTrigger };
-      if (!onlySwitchesOff(edit) && (await runsAgentClosedTo(isMcpScoped(ctx), [workflow]))) {
+      if (!onlySwitchesOff(edit) && (await runsAgentClosedTo(isRunLimitedToDrives(ctx), [workflow]))) {
         throw new Error(AGENT_NEEDS_WHOLE_ACCOUNT);
       }
       // [D-OW-36] An owner-left workflow stays off until an Owner or Admin reassigns it (as PATCH answers 409).

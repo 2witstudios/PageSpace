@@ -65,13 +65,15 @@ const rowsPassing = (scope: SQL | undefined, rule: SQL | undefined): SQL =>
  * live on that page. Channel messages belong to their page and need nothing more. A message or conversation that no
  * longer exists has no owner to ask, so its rows are left out.
  */
-function chatRule(userId: string, driveLimited: boolean): SQL | undefined {
+function chatRule(userId: string, driveLimited: boolean, ownConversationId: string | null = null): SQL | undefined {
   const mayAccessConversation = and(
     or(
       eq(conversations.userId, userId),
       and(eq(conversations.isShared, true), eq(conversations.type, 'page'), eq(conversations.contextId, activityLogs.pageId)),
     ),
-    driveLimited ? notOnImagoPage(derivedPageId()) : undefined,
+    driveLimited
+      ? or(notOnImagoPage(derivedPageId()), ownConversationId ? eq(conversations.id, ownConversationId) : undefined)
+      : undefined,
   );
   const inChannel = and(
     isNotNull(activityLogs.pageId),
@@ -95,9 +97,16 @@ function chatRule(userId: string, driveLimited: boolean): SQL | undefined {
   );
 }
 
-/** The condition that leaves out, of the rows `scope` selects, those about an AI chat this person may not open. */
-export const chatActivityCondition = (userId: string, driveLimited: boolean, scope: SQL | undefined): SQL =>
-  rowsPassing(scope, chatRule(userId, driveLimited));
+/**
+ * The condition that leaves out, of the rows `scope` selects, those about an AI chat this person may not open.
+ * `ownConversationId` is the chat a scheduled or triggered run works in, which stays open to that run.
+ */
+export const chatActivityCondition = (
+  userId: string,
+  driveLimited: boolean,
+  scope: SQL | undefined,
+  ownConversationId: string | null = null,
+): SQL => rowsPassing(scope, chatRule(userId, driveLimited, ownConversationId));
 
 /**
  * Rows whose page has been deleted for good: with the page link gone, only the person who made the change and the admins

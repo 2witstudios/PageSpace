@@ -273,13 +273,63 @@ export function isMcpScoped(context: ToolExecutionContext): boolean {
   return (context.mcpAllowedDriveIds?.length ?? 0) > 0;
 }
 
+/** The drives a scheduled or triggered run is confined to, or null for a run that is not confined. */
+function confinedRunDrives(context: ToolExecutionContext | undefined): readonly string[] | null {
+  const actor = context?.accessActor;
+  return actor?.via === 'automation' && actor.scope.kind === 'drives' ? actor.scope.driveIds : null;
+}
+
 /**
- * Whether the chats on this page are closed to the run's credential: a built-in
- * Imago page's chats need one for the whole account (`imago-chat-access.ts`).
- * Tools answer it exactly as they answer a page or chat that is not there.
+ * The drives a run is limited to, or null for one with the whole account. The limit comes from a drive-scoped token or
+ * from a scheduled or triggered run's own drives, and from both when a run has both. An empty list means no drive at
+ * all, never "no limit".
+ *
+ * This is about REACH. `isMcpScoped` stays the question about a token and its role.
  */
-export async function isChatPageClosed(context: ToolExecutionContext | undefined, pageId: string | null): Promise<boolean> {
-  return imagoChatsClosedTo(context !== undefined && isMcpScoped(context), pageId);
+export function runDriveLimit(context: ToolExecutionContext | undefined): readonly string[] | null {
+  const token = context !== undefined && isMcpScoped(context) ? context.mcpAllowedDriveIds ?? [] : null;
+  const run = confinedRunDrives(context);
+  if (run === null) return token;
+  return token === null ? run : run.filter((driveId) => token.includes(driveId));
+}
+
+/** Whether the run is limited to some drives, by its token or by being a scheduled or triggered run (`runDriveLimit`). */
+export function isRunLimitedToDrives(context: ToolExecutionContext | undefined): boolean {
+  return runDriveLimit(context) !== null;
+}
+
+/** Whether this is a scheduled or triggered run confined to its drives. */
+export function isConfinedRun(context: ToolExecutionContext | undefined): boolean {
+  return confinedRunDrives(context) !== null;
+}
+
+/**
+ * The conversation a confined run is working in. A workflow that runs Imago keeps that one chat, though every other
+ * chat of Imago's is closed to it. Null for every other run: a token never opens a chat by standing in it.
+ */
+export function ownRunConversationId(context: ToolExecutionContext | undefined): string | null {
+  return isConfinedRun(context) ? context?.conversationId ?? null : null;
+}
+
+/** `ownRunConversationId`, when that conversation is on this agent's page. */
+export function ownRunConversationOn(context: ToolExecutionContext | undefined, pageId: string): string | null {
+  return context?.chatSource?.agentPageId === pageId ? ownRunConversationId(context) : null;
+}
+
+/**
+ * Whether the chats of this agent are closed to the run: a built-in Imago page's chats need the whole account
+ * (`imago-chat-access.ts`), and so do the Global Assistant's (`null`) for a confined run. With a `conversationId` the
+ * question is about that one chat, and the run's own is open. Tools answer a closed chat exactly as they answer a page
+ * or chat that is not there.
+ */
+export async function isChatPageClosed(
+  context: ToolExecutionContext | undefined,
+  pageId: string | null,
+  conversationId?: string,
+): Promise<boolean> {
+  if (conversationId !== undefined && conversationId === ownRunConversationId(context)) return false;
+  if (pageId === null) return isConfinedRun(context);
+  return imagoChatsClosedTo(isRunLimitedToDrives(context), pageId);
 }
 
 function hasMcpScope(context: ToolExecutionContext): boolean {

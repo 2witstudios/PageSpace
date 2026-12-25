@@ -87,7 +87,7 @@ import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-re
 import { environmentIdSchema } from '@pagespace/lib/services/sandbox/environment-directory';
 import { nameEnvironmentOnResult, type SandboxEnvironmentTarget, type SandboxResultEnvironment } from '@pagespace/lib/services/sandbox/tool-runners';
 import type { ToolExecutionContext } from '../core/types';
-import { isChatPageClosed, isMcpScoped, nullableDriveDeniedForActor } from './actor-permissions';
+import { isChatPageClosed, isConfinedRun, isRunLimitedToDrives, nullableDriveDeniedForActor, ownRunConversationId, runDriveLimit } from './actor-permissions';
 import { closedImagoChatsAmong, closedImagoPagesAmong, imagoChatsClosedTo } from '../core/imago-chat-access';
 import type { AgentToolSurface } from '../core/agent-tool-surface';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
@@ -987,7 +987,8 @@ function readDepth(context: ToolExecutionContext | undefined): number {
 }
 
 /**
- * Whether a workspace's drive is inside the calling credential's ceiling.
+ * Whether a workspace's drive is inside the run's drive limit (`runDriveLimit`): a token's drives, or those of a
+ * scheduled or triggered run. A limit of no drives at all admits nothing.
  *
  * A thin read of the context — the rule itself lives in
  * `@pagespace/lib/agent-workspaces/credential-scope`, single-sourced because
@@ -997,26 +998,29 @@ async function withinCredentialScope(
   context: ToolExecutionContext | undefined,
   workspaceDriveId: string | null,
 ): Promise<boolean> {
-  if (!isDriveWithinCredentialScope(context?.mcpAllowedDriveIds, workspaceDriveId)) return false;
+  const limit = runDriveLimit(context);
+  if (limit !== null && (limit.length === 0 || !isDriveWithinCredentialScope(limit, workspaceDriveId))) return false;
   // And the actor's: a drive the user keeps their Imago agent out of holds no
   // session it can see or address (IMG-10.10). A no-op for every other actor.
   return !(context && await nullableDriveDeniedForActor(context, workspaceDriveId));
 }
 
 /**
- * The same listings without the workers whose chats are closed to this credential
- * (`imago-chat-access.ts`), so a listing never names one the verbs refuse.
+ * The same listings without the workers whose chats are closed to this run
+ * (`isChatPageClosed`), so a listing never names one the verbs refuse.
  */
-async function withoutClosedWorkers<L extends { workers: Array<{ agent: { agentId: string } | null }> }>(
+async function withoutClosedWorkers<L extends { workers: Array<{ sessionId: string; agent: { agentId: string } | null }> }>(
   context: ToolExecutionContext | undefined,
   listings: L[],
 ): Promise<L[]> {
   const agentIds = listings.flatMap((listing) => listing.workers.flatMap((worker) => (worker.agent ? [worker.agent.agentId] : [])));
-  const closed = await closedImagoPagesAmong(context !== undefined && isMcpScoped(context), agentIds);
-  if (closed.size === 0) return listings;
+  const closed = await closedImagoPagesAmong(isRunLimitedToDrives(context), agentIds);
+  const confined = isConfinedRun(context);
+  if (closed.size === 0 && !confined) return listings;
+  const own = ownRunConversationId(context);
   return listings.map((listing) => ({
     ...listing,
-    workers: listing.workers.filter((worker) => !worker.agent || !closed.has(worker.agent.agentId)),
+    workers: listing.workers.filter((worker) => worker.sessionId === own || (worker.agent ? !closed.has(worker.agent.agentId) : !confined)),
   }));
 }
 
@@ -1028,11 +1032,12 @@ function layoutRefusal(reason: string): Record<string, unknown> {
   };
 }
 
-/** The panes that show a chat closed to this credential: `list_panes` names what they show no more than `list_sessions` does. */
+/** The panes that show a chat closed to this run: `list_panes` names what they show no more than `list_sessions` does. */
 async function closedPanes(context: ToolExecutionContext | undefined, nodes: PaneGridNodeEntry[]): Promise<ReadonlySet<string>> {
   const chats = nodes.filter((node) => node.kind === 'chat' && node.targetId !== null);
-  const closed = await closedImagoChatsAmong(context !== undefined && isMcpScoped(context), chats.map((node) => node.targetId as string));
-  return new Set(chats.filter((node) => closed.has(node.targetId as string)).map((node) => node.nodeId));
+  const closed = await closedImagoChatsAmong(isRunLimitedToDrives(context), chats.map((node) => node.targetId as string), { accountWide: isConfinedRun(context) });
+  const own = ownRunConversationId(context);
+  return new Set(chats.filter((node) => node.targetId !== own && closed.has(node.targetId as string)).map((node) => node.nodeId));
 }
 
 /**
@@ -1053,16 +1058,9 @@ function readDispatchScope(
   context: ToolExecutionContext | undefined,
 ): { allowedDriveIds: string[]; mcpTokenId?: string } {
   return {
-    allowedDriveIds: confinedRunDrives(context) ?? context?.mcpAllowedDriveIds ?? [],
+    allowedDriveIds: [...(runDriveLimit(context) ?? [])],
     ...(context?.mcpTokenId ? { mcpTokenId: context.mcpTokenId } : {}),
   };
-}
-
-/** The drives a scheduled or triggered run is confined to, or null for a run that is not confined. */
-function confinedRunDrives(context: ToolExecutionContext | undefined): string[] | null {
-  const actor = context?.accessActor;
-  if (actor?.via !== 'automation' || actor.scope.kind !== 'drives') return null;
-  return actor.scope.driveIds.filter((driveId) => isDriveWithinCredentialScope(context?.mcpAllowedDriveIds, driveId));
 }
 
 /**
@@ -1071,9 +1069,8 @@ function confinedRunDrives(context: ToolExecutionContext | undefined): string[] 
  * ceiling reads as none.
  */
 async function confinedRunCannotReach(context: ToolExecutionContext | undefined, agentPageId: string | null): Promise<boolean> {
-  const drives = confinedRunDrives(context);
-  if (drives === null) return false;
-  return drives.length === 0 || agentPageId === null || imagoChatsClosedTo(true, agentPageId);
+  if (!isConfinedRun(context)) return false;
+  return runDriveLimit(context)?.length === 0 || agentPageId === null || imagoChatsClosedTo(true, agentPageId);
 }
 
 const CONFINED_RUN_DENIAL = {
@@ -1363,7 +1360,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     if (!(await withinCredentialScope(context, row.workspaceDriveId))) {
       return { ok: false, error: notYourSession(conversationId) };
     }
-    if (await isChatPageClosed(context, row.agentPageId)) {
+    if (await isChatPageClosed(context, row.agentPageId, conversationId)) {
       return { ok: false, error: notYourSession(conversationId) };
     }
     if (context?.conversationId && row.workspaceId &&
@@ -1473,7 +1470,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
     const opened = await openOwnGrid(context);
     if (!opened.ok) return opened.error;
     if (!deps.applyLayoutCommand) return NO_GRID;
-    if (command.type === 'close' && context && isMcpScoped(context)) {
+    if (command.type === 'close' && isRunLimitedToDrives(context)) {
       const layout = await deps.readPaneGrid?.(opened.workspaceId, opened.viewer, opened.source);
       if (!layout) return NO_GRID;
       if ((await closedPanes(context, layout.nodes)).has(command.nodeId)) return layoutRefusal('unknown_node');
@@ -1785,14 +1782,15 @@ export function createSessionTools(deps: SessionToolsDeps): {
         // An explicit agent must be one the caller can actually consult;
         // the caller's own agent (or the global assistant) needs no check.
         const agentPageId = plan.agentId ?? callerAgentPageId(context);
-        if (plan.agentId !== null && (!(await deps.canUseAgent(actor, plan.agentId)) || await isChatPageClosed(context, plan.agentId))) {
-          return {
-            success: false,
-            error: `There is no agent "${plan.agentId}" you can use. Call list_agents to see the available agents.`,
-            reason: 'agent_not_found',
-          };
-        }
+        const noSuchAgent = {
+          success: false as const,
+          error: `There is no agent "${plan.agentId}" you can use. Call list_agents to see the available agents.`,
+          reason: 'agent_not_found',
+        };
+        if (plan.agentId !== null && !(await deps.canUseAgent(actor, plan.agentId))) return noSuchAgent;
+        // Before the closed check, which also refuses Imago to such a run but could not say why.
         if (await confinedRunCannotReach(context, agentPageId)) return CONFINED_RUN_DENIAL;
+        if (plan.agentId !== null && await isChatPageClosed(context, plan.agentId)) return noSuchAgent;
 
         // WHAT THE WORKER WILL ACTUALLY HAVE (issue #2460).
         //
@@ -1902,7 +1900,7 @@ export function createSessionTools(deps: SessionToolsDeps): {
           agentPageId,
           name: plan.name,
           workspace: targetWorkspace,
-          allowedDriveIds: context?.mcpAllowedDriveIds ?? [],
+          allowedDriveIds: readDispatchScope(context).allowedDriveIds,
           workspaceName,
           freshSandbox: sandbox === 'new',
         });
@@ -2138,14 +2136,17 @@ export function createSessionTools(deps: SessionToolsDeps): {
           !(await deps.authorizeAssistantWorkspace?.(actor, context.conversationId, targetId) ?? true)) {
           return noWorkspaceToRename(targetId);
         }
+        // An empty list reads as "no limit" below, so a run that has no drives stops here.
+        const limit = runDriveLimit(context);
+        if (limit?.length === 0) return noWorkspaceToRename(targetId);
         const renamed = await deps.renameWorkspace({
           actor,
           workspaceId: targetId,
           name: trimmed,
           // The ceiling travels with the call; the runtime compares it to the
-          // workspace's own drive. Absent means no ceiling (a session
+          // workspace's own drive. Empty means no ceiling (a session
           // credential), never "allow nothing".
-          allowedDriveIds: context?.mcpAllowedDriveIds ?? [],
+          allowedDriveIds: [...(limit ?? [])],
         });
         // `targetId`, NOT the original `workspaceId` (review). When the caller
         // omitted the id, the binding DID resolve — the refusal came from the

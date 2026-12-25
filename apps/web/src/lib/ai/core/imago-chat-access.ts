@@ -13,10 +13,11 @@
  * This module is the one place that rule is decided. Routes ask through
  * `checkChatPageScope` (`@/lib/auth/chat-page-scope`), tools through
  * `isChatPageClosed` (`@/lib/ai/tools/actor-permissions`), and queries add
- * `notOnImagoPage`. Each passes whether ITS credential is limited to drives.
+ * `notOnImagoPage`. Each passes whether ITS credential is limited to drives; for a
+ * tool that is `isRunLimitedToDrives`, which counts scheduled and triggered runs too.
  */
 import { db } from '@pagespace/db/db';
-import { and, inArray, sql, type SQL, type SQLWrapper } from '@pagespace/db/operators';
+import { and, eq, inArray, or, sql, type SQL, type SQLWrapper } from '@pagespace/db/operators';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { findPagesMadeAsImago, isOrWasImagoPage } from '@pagespace/lib/agents/imago-page-origin';
 import { derivedPageId } from '@/lib/repositories/unified-message-scope';
@@ -41,12 +42,22 @@ export function notOnImagoPage(pageId: SQLWrapper): SQL {
   return sql`NOT ${isOrWasImagoPage(pageId)}`;
 }
 
-/** The chats among `conversationIds` that are closed to the credential: those on a built-in Imago page. */
-export async function closedImagoChatsAmong(driveLimited: boolean, conversationIds: string[]): Promise<ReadonlySet<string>> {
+/**
+ * The chats among `conversationIds` that are closed to the credential: those on a built-in Imago page, and with
+ * `accountWide` also those on no page at all, the Global Assistant's.
+ */
+export async function closedImagoChatsAmong(
+  driveLimited: boolean,
+  conversationIds: string[],
+  { accountWide = false }: { accountWide?: boolean } = {},
+): Promise<ReadonlySet<string>> {
   if (!driveLimited || conversationIds.length === 0) return new Set();
   const rows = await db
     .select({ id: conversations.id })
     .from(conversations)
-    .where(and(inArray(conversations.id, [...new Set(conversationIds)]), onImagoPage(derivedPageId())));
+    .where(and(inArray(conversations.id, [...new Set(conversationIds)]), or(
+      onImagoPage(derivedPageId()),
+      accountWide ? eq(conversations.type, 'global') : undefined,
+    )));
   return new Set(rows.map((row) => row.id));
 }

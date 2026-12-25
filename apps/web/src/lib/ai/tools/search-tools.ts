@@ -1,7 +1,7 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db'
-import { eq, and, ne, sql, inArray, asc } from '@pagespace/db/operators'
+import { eq, and, ne, or, sql, inArray, asc } from '@pagespace/db/operators'
 import { ancestorTitles, displayPath, searchablePath } from '@pagespace/lib/content/ancestor-path';
 import { inIds } from '@pagespace/lib/db/in-ids';
 import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
@@ -12,7 +12,7 @@ import { PatternSearchError, PatternTimeoutError, pageLinesMatchingPattern, page
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from '@pagespace/lib/services/glob-match';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
-import { getActorAccessiblePagesInDrive, canActorAccessDrive, isMcpScoped, toolActor } from './actor-permissions';
+import { getActorAccessiblePagesInDrive, canActorAccessDrive, isRunLimitedToDrives, ownRunConversationOn, toolActor } from './actor-permissions';
 import { closedImagoPagesAmong } from '../core/imago-chat-access';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import type { ToolExecutionContext } from '../core/types';
@@ -187,10 +187,12 @@ export const searchTools = {
         if (contentTypes.includes('conversations') && searchIn !== 'title') {
           // Get all AI_CHAT pages in the drive that user has access to
           const agentPages = accessiblePages.filter(p => p.type === 'AI_CHAT');
-          const closed = await closedImagoPagesAmong(isMcpScoped(context as ToolExecutionContext), agentPages.map(p => p.id));
+          const closed = await closedImagoPagesAmong(isRunLimitedToDrives(context as ToolExecutionContext), agentPages.map(p => p.id));
+          // A workflow that runs Imago still searches the one chat it works in.
+          const ownChat = agentPages.filter(p => closed.has(p.id)).map(p => ownRunConversationOn(context as ToolExecutionContext, p.id)).find(Boolean);
           const aiChatPages = agentPages.filter(p => !closed.has(p.id));
 
-          if (aiChatPages.length > 0) {
+          if (aiChatPages.length > 0 || ownChat) {
             const aiChatPageIds = aiChatPages.map(p => p.id);
 
             // Search conversation messages.
@@ -204,7 +206,7 @@ export const searchTools = {
             // is transitional and dropped at the contract PR.
             const inTheseChats = and(
               eq(conversations.type, 'page'),
-              inArray(conversations.contextId, aiChatPageIds),
+              or(inArray(conversations.contextId, aiChatPageIds), ownChat ? eq(conversations.id, ownChat) : undefined),
             )!;
             const accessible = await accessibleConversations(toolActor(context as ToolExecutionContext), inTheseChats);
             const conversationMatches = await withPatternTimeout(async (tx) => tx

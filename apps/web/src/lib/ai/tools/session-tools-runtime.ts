@@ -743,7 +743,7 @@ async function whereElse(actor: AccessActor, conversationId: string): Promise<{ 
 
 type CallerSessionResolution =
   | { ok: true; session: NonNullable<Awaited<ReturnType<typeof findSessionForConversation>>> }
-  | { ok: false; reason: 'no_session' | 'session_limit_reached' | 'not_permitted' | 'assistant_default_unavailable' };
+  | { ok: false; reason: 'no_session' | 'session_limit_reached' | 'not_permitted' | 'assistant_default_unavailable' | 'outside_drives' };
 
 /**
  * Resolve the SESSION a worker would join for a caller conversation — a
@@ -768,10 +768,14 @@ type CallerSessionResolution =
 export async function resolveCallerSessionForWorker(
   callerConversationId: string,
   owner: AccessActor,
+  /** The run's drive limit, `[]` for none: neither a bound workspace nor a new one may lie outside it. */
+  allowedDriveIds: string[] = [],
 ): Promise<CallerSessionResolution> {
   const ownerId = owner.userId;
+  const outside = (driveId: string | null) => !isDriveWithinCredentialScope(allowedDriveIds, driveId);
   const existing = await findSessionForConversation(callerConversationId);
   if (existing) {
+    if (outside(existing.driveId ?? null)) return { ok: false, reason: 'outside_drives' };
     // A bound session is used AS IS — but "bound" is not "still allowed". The
     // binding is PERMANENT and drive membership is not, so without this the
     // early return hands a revoked member a worker (and therefore code
@@ -797,15 +801,18 @@ export async function resolveCallerSessionForWorker(
 
   const assistant = await resolveUserAssistantIdentity(owner, callerConversationId);
   if (assistant?.kind === 'classic') {
+    if (outside(null)) return { ok: false, reason: 'outside_drives' };
     return mapEnsured(await ensureGlobalSandboxSession(callerConversationId, owner));
   }
   if (assistant?.kind === 'imago') {
+    if (outside(assistant.homeDriveId)) return { ok: false, reason: 'outside_drives' };
     return mapEnsured(await ensureDriveSessionForConversation(callerConversationId, owner, assistant.homeDriveId, 'Imago', 'home', { requireHome: true }));
   }
 
   if (conversation.type === 'page' && conversation.contextId !== null) {
     const agent = await conversationRepository.getAiAgent(conversation.contextId);
     if (!agent) return { ok: false, reason: 'no_session' };
+    if (outside(agent.driveId)) return { ok: false, reason: 'outside_drives' };
     if (!(await canUserViewPage(owner, agent.id))) return { ok: false, reason: 'not_permitted' };
     const access = await checkAccessForSubject(owner, {
       ownerId,
@@ -859,6 +866,12 @@ type CreateWorkerSessionFailure = Extract<
   { ok: false }
 >;
 
+const OUTSIDE_RUN_DRIVES = {
+  ok: false as const,
+  reason: 'not_permitted' as const,
+  detail: 'that workspace is outside the drives this run is limited to',
+};
+
 /**
  * Resolve WHERE a spawned worker lands — permission-gated, never binding-
  * state-gated (issue #2335). The three `workspace` shapes `createWorkerSession`
@@ -886,8 +899,9 @@ async function resolveWorkerPlacement(input: {
 
   if (workspace === undefined) {
     // The caller's own workspace — minted if it has none.
-    const resolved = await resolveCallerSessionForWorker(callerConversationId, actor);
+    const resolved = await resolveCallerSessionForWorker(callerConversationId, actor, allowedDriveIds);
     if (!resolved.ok) {
+      if (resolved.reason === 'outside_drives') return OUTSIDE_RUN_DRIVES;
       if (resolved.reason === 'assistant_default_unavailable') {
         const { hint, ...reachable } = await whereElse(actor, callerConversationId);
         return {
@@ -938,6 +952,7 @@ async function resolveWorkerPlacement(input: {
       isAssistantTarget = Boolean(await findOwnImagoHomeDriveId(ownerId, agent.id));
       env = isAssistantTarget ? 'home' : await autoSessionEnvForAgent(ownerId, agent);
     }
+    if (!isDriveWithinCredentialScope(allowedDriveIds, driveId)) return OUTSIDE_RUN_DRIVES;
     // The explicit isolated-machine choice (`sandbox: "new"`): ephemeral, its
     // own Sprite — what "New sandbox" is in the palette.
     if (freshSandbox) env = null;

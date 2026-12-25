@@ -54,7 +54,7 @@ vi.mock('@pagespace/db/schema/workflows', () => ({
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { api: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) } },
 }));
-vi.mock('../actor-permissions', () => ({ canActorManageDrive: mockCanActorManageDrive, isMcpScoped: () => false }));
+vi.mock('../actor-permissions', () => ({ canActorManageDrive: mockCanActorManageDrive, isRunLimitedToDrives: () => false }));
 vi.mock('@/lib/workflows/agent-trigger-shared', () => ({
   validateAgentTrigger: mockValidateAgentTrigger,
   agentTriggerBaseSchema: z.object({
