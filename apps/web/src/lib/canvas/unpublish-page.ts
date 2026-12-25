@@ -7,6 +7,7 @@ import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { resolvePrefixOwner } from '@pagespace/lib/organizations/published-visibility';
 import { deletePageFromCustomHosts } from '@/lib/canvas/custom-domain-mirror';
 import { clearPublishedHomeRoot, regeneratePublishedSiteFiles } from '@/lib/canvas/publish-page';
+import { withSiteLock } from '@/lib/canvas/site-lock';
 
 export type UnpublishPageResult =
   | { unpublished: false }
@@ -36,6 +37,16 @@ export interface UnpublishPageOptions {
  * caller never reports success while the page is still publicly reachable.
  */
 export async function unpublishPage(pageId: string, options: UnpublishPageOptions = {}): Promise<UnpublishPageResult> {
+  const published = await db.query.publishedPages.findFirst({
+    where: eq(publishedPages.pageId, pageId),
+    columns: { driveId: true },
+  });
+  if (!published) return { unpublished: false };
+  // In turn with a publish or an address change, which may be moving the page's file.
+  return withSiteLock(published.driveId, () => unpublishInTurn(pageId, options));
+}
+
+async function unpublishInTurn(pageId: string, options: UnpublishPageOptions): Promise<UnpublishPageResult> {
   const row = await db.query.publishedPages.findFirst({
     where: eq(publishedPages.pageId, pageId),
     columns: { id: true, artifactKey: true, driveId: true, path: true },

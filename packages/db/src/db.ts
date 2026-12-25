@@ -111,6 +111,23 @@ export function getDreamLockPool(): Pool {
 }
 
 /**
+ * Dedicated pool for published-site locks. A publish or a site's address change holds a session-level advisory lock on
+ * its drive while it uploads, for every page of the site when the address changes, so these locks get their own small
+ * pool: chat sends, storage and billing take theirs from `getAdvisoryLockPool()` and must not wait for a connection
+ * because sites are being published. Lazily constructed, like the advisory-lock pool.
+ */
+let siteLockPool: Pool | null = null;
+
+export function getSiteLockPool(): Pool {
+  if (!siteLockPool) {
+    siteLockPool = new Pool({ ...basePoolConfig(), max: 6 });
+    siteLockPool.on('error', (_err, _client) => {});
+    registerPool(siteLockPool, 'site-lock');
+  }
+  return siteLockPool;
+}
+
+/**
  * Dedicated pool for the main-DB migration entrypoint (migrate.ts) and other
  * one-shot maintenance/backfill scripts (e.g. migrate-pending-invites.ts) —
  * deliberately built from basePoolConfig() with NO `options`, so it never

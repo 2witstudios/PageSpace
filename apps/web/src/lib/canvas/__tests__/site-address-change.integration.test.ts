@@ -1,0 +1,467 @@
+// @vitest-environment node
+/**
+ * A site serves what was published: a new address carries it over with its addresses updated, and a 404 page changes
+ * when someone publishes it, with its files checked as that person — REAL Postgres, the real renderer. Only the publish bucket is faked, as a map of keys to bytes.
+ *
+ * Requires DATABASE_URL → a running Postgres with migrations applied. FAILS LOUDLY when no DB is reachable.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createId } from '@paralleldrive/cuid2';
+import { db } from '@pagespace/db/db';
+import { eq, inArray } from '@pagespace/db/operators';
+import { factories } from '@pagespace/db/test/factories';
+import { requireDb } from '@pagespace/db/test/require-db';
+import { users } from '@pagespace/db/schema/auth';
+import { drives, pages } from '@pagespace/db/schema/core';
+import { customDomains } from '@pagespace/db/schema/custom-domains';
+import { publishedPages } from '@pagespace/db/schema/published-pages';
+import { PublishHeldError, parkDriveSites, releaseDriveHold } from '@pagespace/lib/organizations/published-visibility';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+
+const bucket = vi.hoisted(() => {
+  const objects = new Map<string, string>();
+  return {
+    objects,
+    afterRead: null as null | (() => Promise<void>),
+    failPut: null as null | ((key: string) => boolean),
+    /** The same bucket, as holds move sites within it. */
+    store: {
+      listKeys: async (prefix: string) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
+      listPrefixes: async () => [] as string[],
+      exists: async (key: string) => objects.has(key),
+      copy: async (from: string, to: string) => { objects.set(to, objects.get(from) ?? ''); },
+      remove: async (key: string) => { objects.delete(key); },
+    },
+  };
+});
+
+vi.mock('../published-storage', async () => {
+  const { assertPrefixWritable } = await import('@pagespace/lib/organizations/published-visibility');
+  const writable = (key: string) => assertPrefixWritable(key.split('/')[1]);
+  const keyOf = (prefix: string, path: string) => (path ? `published/${prefix}/${path}/index.html` : `published/${prefix}/index.html`);
+  const copy = async (from: string, to: string) => {
+    const body = bucket.objects.get(from);
+    if (body === undefined) throw new Error(`no object ${from}`);
+    await writable(to);
+    bucket.objects.set(to, body);
+  };
+  return {
+    isPublishConfigured: () => true,
+    getPublishAssetBaseUrl: () => 'https://cdn.example.com',
+    getPublicAssetHost: () => 'cdn.example.com',
+    buildPublishedKey: keyOf,
+    buildSiteFileKey: (prefix: string, file: string) => `published/${prefix}/${file}`,
+    putPublishedArtifact: async (p: { subdomain: string; path: string; html: string }) => {
+      if (bucket.failPut?.(keyOf(p.subdomain, p.path))) throw new Error('storage is down');
+      await writable(keyOf(p.subdomain, p.path));
+      bucket.objects.set(keyOf(p.subdomain, p.path), p.html);
+    },
+    putPublishedSiteFile: async (p: { prefix: string; file: string; body: string }) => {
+      await writable(`published/${p.prefix}/${p.file}`);
+      bucket.objects.set(`published/${p.prefix}/${p.file}`, p.body);
+    },
+    readPublishedArtifact: async (key: string) => {
+      const body = bucket.objects.get(key);
+      if (body === undefined) return null;
+      await bucket.afterRead?.();
+      return body;
+    },
+    publishedArtifactExists: async (key: string) => bucket.objects.has(key),
+    deletePublishedArtifact: async (key: string) => {
+      bucket.objects.delete(key);
+      bucket.objects.delete(key.replace('published/', 'suspended/'));
+    },
+    createPublishedObjectStoreOrEmpty: () => bucket.store,
+    buildAssetKey: (hash: string) => `assets/${hash}`,
+    buildAssetUrlFromKey: (key: string) => `https://cdn.example.com/${key}`,
+    copyObjectToPublishBucket: async (asset: { assetKey: string }) => { bucket.objects.set(asset.assetKey, 'bytes'); },
+    copyPublishedArtifact: copy,
+    copyPublishedSiteFileArtifact: copy,
+  };
+});
+
+// The content scan is not under test: it passes every file.
+vi.mock('@/lib/content-safety/publish-gate-service', () => ({ gateAssetForPublish: async () => ({ promote: true }) }));
+
+import { changePublishSubdomain, publishCanvasPage, regeneratePublishedSiteFiles, renderDomainNotFoundOverride, republishDriveCanonical } from '../publish-page';
+import { mirrorDriveToCustomHost } from '../custom-domain-mirror';
+import { unpublishPage } from '../unpublish-page';
+
+let dbAvailable = false;
+const created = { userIds: [] as string[], driveIds: [] as string[] };
+let w: { owner: string; drive: string; from: string; to: string; home: string; about: string };
+
+beforeAll(async () => {
+  try {
+    await db.select({ id: pages.id }).from(pages).limit(1);
+    dbAvailable = true;
+  } catch (error) {
+    requireDb('site-address-change.integration.test.ts', error);
+  }
+});
+
+beforeEach(async () => {
+  if (!dbAvailable) return;
+  bucket.objects.clear();
+  bucket.afterRead = null;
+  bucket.failPut = null;
+  const owner = (await factories.createUser()).id;
+  created.userIds.push(owner);
+  const tag = createId().slice(0, 10);
+  const [from, to] = [`from-${tag}`, `to-${tag}`];
+  const drive = (await factories.createDrive(owner, { publishSubdomain: from })).id;
+  created.driveIds.push(drive);
+  const about = (await factories.createPage(drive, { title: 'About', type: 'CANVAS', content: '<p>Published about</p>' })).id;
+  const home = (await factories.createPage(drive, {
+    title: 'Home', type: 'CANVAS', content: `<p>Published home</p><a href="/dashboard/${drive}/${about}">About</a>`,
+  })).id;
+  await db.update(drives).set({ homePageId: home }).where(eq(drives.id, drive));
+  const actor = credentialActor(owner, null);
+  await publishCanvasPage({ pageId: about, driveId: drive, actor });
+  await publishCanvasPage({ pageId: home, driveId: drive, actor });
+  await db.update(pages).set({ content: '<p>Draft</p>', title: 'Draft title' }).where(inArray(pages.id, [home, about]));
+  w = { owner, drive, from, to, home, about };
+});
+
+afterEach(async () => {
+  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
+  if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds.splice(0)));
+});
+
+const at = (prefix: string, path = '') => bucket.objects.get(path ? `published/${prefix}/${path}/index.html` : `published/${prefix}/index.html`);
+const row = async (pageId: string) => (await db.select().from(publishedPages).where(eq(publishedPages.pageId, pageId)))[0];
+
+describe('a new subdomain', () => {
+  it('serves what was published, at the new address', async () => {
+    const before = await row(w.about);
+    await changePublishSubdomain(w.drive, w.to);
+
+    for (const html of [at(w.to), at(w.to, 'home')]) {
+      expect(html).toContain('Published home');
+      expect(html).toContain(`<link rel="canonical" href="https://${w.to}.pagespace.site/">`);
+      expect(html).toContain(`<meta property="og:url" content="https://${w.to}.pagespace.site/">`);
+      expect(html).toContain(`href="https://${w.to}.pagespace.site/about"`);
+    }
+    expect(at(w.to, 'about')).toContain('Published about');
+    expect(at(w.to, 'about')).toContain(`"url":"https://${w.to}.pagespace.site/about"`);
+    expect(at(w.to, 'about')).toContain(`"url":"https://${w.to}.pagespace.site"`);
+    for (const [key, body] of bucket.objects) {
+      if (!key.startsWith(`published/${w.to}/`)) continue;
+      expect(body).not.toContain('Draft');
+      expect(body).not.toContain(w.from);
+    }
+    expect([...bucket.objects.keys()].filter((key) => key.includes(`/${w.from}/`))).toEqual([]);
+
+    const after = await row(w.about);
+    expect(after.artifactKey).toBe(`published/${w.to}/about/index.html`);
+    // Still the publish it was, so an edit made since still shows as not yet published.
+    expect(after.updatedAt).toEqual(before.updatedAt);
+    expect(after.publishedBy).toBe(before.publishedBy);
+  });
+
+  it('does not put back a page that is unpublished meanwhile', async () => {
+    bucket.afterRead = async () => {
+      bucket.afterRead = null;
+      await db.delete(publishedPages).where(inArray(publishedPages.pageId, [w.home, w.about]));
+    };
+    await changePublishSubdomain(w.drive, w.to);
+
+    expect([...bucket.objects].filter(([key, body]) => key.startsWith(`published/${w.to}/`) && /Published (home|about)/.test(body))).toEqual([]);
+  });
+});
+
+describe('a change that cannot be completed', () => {
+  it('moves the other pages when one has no stored file', async () => {
+    bucket.objects.delete(`published/${w.from}/about/index.html`);
+    // Left by a drive that used the subdomain before.
+    bucket.objects.set(`published/${w.to}/about/index.html`, 'Another site');
+    await changePublishSubdomain(w.drive, w.to);
+
+    expect(at(w.to, 'home')).toContain('Published home');
+    expect(at(w.to, 'about')).toBeUndefined();
+    await publishCanvasPage({ pageId: w.about, driveId: w.drive, actor: credentialActor(w.owner, null), path: 'about' });
+    expect(at(w.to, 'about')).toContain('Draft');
+  });
+
+  it('leaves the site as it was when the storage fails part-way, its domain 404 page included', async () => {
+    const hostname = `${createId()}.example.com`;
+    const lost = (await factories.createPage(w.drive, { title: 'Lost', type: 'CANVAS', content: `<a href="/dashboard/${w.drive}/${w.about}">About</a>` })).id;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishNotFoundPageId: lost });
+    await mirrorDriveToCustomHost(w.drive, hostname, (params) =>
+      renderDomainNotFoundOverride(params, { pageId: lost, actor: credentialActor(w.owner, null) }));
+    const before = new Map(bucket.objects);
+    const rows = [await row(w.home), await row(w.about)];
+    let puts = 0;
+    bucket.failPut = (key) => key.startsWith(`published/${w.to}/`) && (puts += 1) > 2;
+
+    await expect(changePublishSubdomain(w.drive, w.to)).rejects.toThrow('Failed to migrate');
+
+    expect(puts).toBeGreaterThan(2);
+    expect(bucket.objects).toEqual(before);
+    expect([await row(w.home), await row(w.about)]).toEqual(rows);
+    expect((await db.select().from(drives).where(eq(drives.id, w.drive)))[0].publishSubdomain).toBe(w.from);
+
+    bucket.failPut = null;
+    await changePublishSubdomain(w.drive, w.to);
+    expect(at(w.to)).toContain('Published home');
+    expect(at(w.to, 'about')).toContain('Published about');
+    expect(bucket.objects.get(`published/${hostname}/404.html`)).toContain(`https://${w.to}.pagespace.site/about`);
+    expect(at(w.from, 'about')).toBeUndefined();
+  });
+});
+
+describe('an address the drive has left', () => {
+  it('keeps what another drive that took it since has there', async () => {
+    const other = (await factories.createDrive(w.owner)).id;
+    created.driveIds.push(other);
+    const page = (await factories.createPage(other, { title: 'About', type: 'CANVAS', content: '<p>Another site</p>' })).id;
+    let puts = 0;
+    bucket.afterRead = async () => {
+      bucket.afterRead = null;
+      await db.update(drives).set({ publishSubdomain: w.from }).where(eq(drives.id, other));
+      await publishCanvasPage({ pageId: page, driveId: other, actor: credentialActor(w.owner, null), path: 'about' });
+      puts += 1;
+    };
+    // The first page is read once the old address is free, so the other drive publishes there before the cleanup.
+    await changePublishSubdomain(w.drive, w.to);
+
+    expect(puts).toBe(1);
+    expect(at(w.from, 'about')).toContain('Another site');
+    expect(bucket.objects.has(`published/${w.from}/robots.txt`)).toBe(true);
+    expect(at(w.to, 'home')).toContain('Published home');
+  });
+});
+
+describe('a site on hold', () => {
+  const hold = () => parkDriveSites({ driveId: w.drive, holder: { driveTrash: true } }, bucket.store);
+  const release = () => releaseDriveHold({ driveId: w.drive, holder: { driveTrash: true } }, bucket.store);
+  const address = async () => (await db.select().from(drives).where(eq(drives.id, w.drive)))[0].publishSubdomain;
+
+  it('keeps its address and files', async () => {
+    await hold();
+    const before = new Map(bucket.objects);
+    const rows = [await row(w.home), await row(w.about)];
+    await expect(changePublishSubdomain(w.drive, w.to)).rejects.toBeInstanceOf(PublishHeldError);
+
+    expect(bucket.objects).toEqual(before);
+    expect([await row(w.home), await row(w.about)]).toEqual(rows);
+    expect(await address()).toBe(w.from);
+
+    await release();
+    await changePublishSubdomain(w.drive, w.to);
+    expect(at(w.to, 'about')).toContain('Published about');
+  });
+
+  it('stays as it is when the main domain changes', async () => {
+    await hold();
+    // One page still has a file outside the paused site, so there is something to read.
+    const elsewhere = `published/earlier-${w.from}/about/index.html`;
+    await db.update(publishedPages).set({ artifactKey: elsewhere }).where(eq(publishedPages.pageId, w.about));
+    bucket.objects.set(elsewhere, 'Published about');
+    const before = new Map(bucket.objects);
+    const rows = [await row(w.home), await row(w.about)];
+    const read = vi.fn(async () => undefined);
+    bucket.afterRead = read;
+
+    expect(await republishDriveCanonical(w.drive)).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(bucket.objects).toEqual(before);
+    expect([await row(w.home), await row(w.about)]).toEqual(rows);
+  });
+
+  it('is back at its old address, on hold, when the hold comes during a change', async () => {
+    bucket.afterRead = async () => { bucket.afterRead = null; await hold(); };
+    await expect(changePublishSubdomain(w.drive, w.to)).rejects.toBeInstanceOf(PublishHeldError);
+
+    expect(await address()).toBe(w.from);
+    expect([...bucket.objects.keys()].filter((key) => key.startsWith('published/') || key.includes(`/${w.to}/`))).toEqual([]);
+    expect(bucket.objects.get(`suspended/${w.from}/about/index.html`)).toContain('Published about');
+
+    await release();
+    expect(at(w.from, 'about')).toContain('Published about');
+    expect((await row(w.about)).artifactKey).toBe(`published/${w.from}/about/index.html`);
+  });
+});
+
+describe('publishing while the address changes', () => {
+  it('keeps the newer publish, at the new address', async () => {
+    let publish: Promise<unknown> = Promise.resolve();
+    bucket.afterRead = async () => {
+      bucket.afterRead = null;
+      publish = publishCanvasPage({ pageId: w.about, driveId: w.drive, actor: credentialActor(w.owner, null), path: 'about' });
+      // Long enough for the publish to finish, if nothing made it wait.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    };
+    await changePublishSubdomain(w.drive, w.to);
+    await publish;
+
+    expect(at(w.to, 'about')).toContain('Draft');
+    expect(at(w.to, 'about')).toContain(`<link rel="canonical" href="https://${w.to}.pagespace.site/about">`);
+    expect(at(w.from, 'about')).toBeUndefined();
+    expect((await row(w.about)).artifactKey).toBe(`published/${w.to}/about/index.html`);
+  });
+
+  it('keeps the newer publish when the main domain changes', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', isPrimary: true });
+    const publishes: Promise<unknown>[] = [];
+    bucket.afterRead = async () => {
+      bucket.afterRead = null;
+      // Whichever page is read first, its own publish is the one that must not be written over.
+      publishes.push(...[[w.about, 'about'], [w.home, 'home']].map(([pageId, path]) =>
+        publishCanvasPage({ pageId, driveId: w.drive, actor: credentialActor(w.owner, null), path })));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    };
+    expect(await republishDriveCanonical(w.drive)).toBe(2);
+    expect(publishes).toHaveLength(2);
+    await Promise.all(publishes);
+
+    for (const prefix of [w.from, hostname]) {
+      expect(at(prefix, 'about')).toContain('Draft');
+      expect(at(prefix, 'about')).toContain(`<link rel="canonical" href="https://${hostname}/about">`);
+      expect(at(prefix)).toContain('Draft');
+    }
+  });
+
+  it('unpublishes a page that is moving', async () => {
+    let unpublish: Promise<unknown> = Promise.resolve();
+    bucket.afterRead = async () => {
+      bucket.afterRead = null;
+      unpublish = unpublishPage(w.about);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    };
+    await changePublishSubdomain(w.drive, w.to);
+    await unpublish;
+
+    expect(await row(w.about)).toBeUndefined();
+    expect([...bucket.objects.values()].some((body) => body.includes('Published about'))).toBe(false);
+  });
+});
+
+describe('publishing one page twice at once', () => {
+  it('leaves one file, where the page is published', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishLandingPageId: w.about });
+    await mirrorDriveToCustomHost(w.drive, hostname);
+    const actor = credentialActor(w.owner, null);
+    await Promise.all(['one', 'two'].map((path) => publishCanvasPage({ pageId: w.about, driveId: w.drive, actor, path })));
+
+    const { path } = await row(w.about);
+    const files = (prefix: string) => ['about', 'one', 'two'].filter((candidate) => at(prefix, candidate) !== undefined);
+    expect(files(w.from)).toEqual([path]);
+    expect(files(hostname)).toEqual([path]);
+    expect(at(hostname)).toBe(at(hostname, path));
+  });
+});
+
+describe('publishing a page that is now in another drive', () => {
+  it('serves it there only, at the same path', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishLandingPageId: w.about });
+    await mirrorDriveToCustomHost(w.drive, hostname);
+    expect(at(hostname, 'about')).toBeDefined();
+    const other = (await factories.createDrive(w.owner, { publishSubdomain: w.to })).id;
+    created.driveIds.push(other);
+    await db.update(pages).set({ driveId: other }).where(eq(pages.id, w.about));
+
+    await publishCanvasPage({ pageId: w.about, driveId: other, actor: credentialActor(w.owner, null), path: 'about' });
+    expect(at(w.to, 'about')).toBeDefined();
+    expect([at(w.from, 'about'), at(hostname, 'about'), at(hostname)]).toEqual([undefined, undefined, undefined]);
+    expect(at(hostname, 'home')).toContain('Published home');
+  });
+});
+
+describe('a new main domain', () => {
+  it('counts only the pages it could update', async () => {
+    bucket.objects.delete(`published/${w.from}/about/index.html`);
+    expect(await republishDriveCanonical(w.drive)).toBe(1);
+  });
+
+  it('keeps the published text and points the page at the new domain', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', isPrimary: true });
+    expect(await republishDriveCanonical(w.drive)).toBe(2);
+
+    for (const prefix of [w.from, hostname]) {
+      expect(at(prefix, 'about')).toContain('Published about');
+      expect(at(prefix, 'about')).toContain(`<link rel="canonical" href="https://${hostname}/about">`);
+      expect(at(prefix)).toContain(`<link rel="canonical" href="https://${hostname}/">`);
+      expect(at(prefix)).not.toContain('Draft');
+    }
+  });
+});
+
+describe('a custom 404 page', () => {
+  let notFound: string;
+  const served = (prefix = w.from) => bucket.objects.get(`published/${prefix}/404.html`);
+  const write = (content: string) => db.update(pages).set({ content }).where(eq(pages.id, notFound));
+
+  beforeEach(async () => {
+    if (!dbAvailable) return;
+    notFound = (await factories.createPage(w.drive, {
+      title: 'Lost', type: 'CANVAS', content: `<p>Chosen 404</p><a href="/dashboard/${w.drive}/${w.about}">About</a>`,
+    })).id;
+    await db.update(drives).set({ notFoundPageId: notFound }).where(eq(drives.id, w.drive));
+    await regeneratePublishedSiteFiles(w.drive, { pageId: notFound, actor: credentialActor(w.owner, null) });
+  });
+
+  it('keeps what was chosen when another page is published, and changes when it is published itself', async () => {
+    expect(served()).toContain('Chosen 404');
+    await write('<p>Edited 404</p>');
+    const actor = credentialActor(w.owner, null);
+
+    await publishCanvasPage({ pageId: w.about, driveId: w.drive, actor, path: 'about' });
+    await regeneratePublishedSiteFiles(w.drive);
+    expect(served()).toContain('Chosen 404');
+
+    await publishCanvasPage({ pageId: notFound, driveId: w.drive, actor });
+    expect(served()).toContain('Edited 404');
+  });
+
+  it('moves to a new subdomain as it was, links included', async () => {
+    await write('<p>Edited 404</p>');
+    await changePublishSubdomain(w.drive, w.to);
+
+    expect(served(w.to)).toContain('Chosen 404');
+    expect(served(w.to)).toContain(`href="https://${w.to}.pagespace.site/about"`);
+  });
+
+  it('gives way to the generic page while it is in the trash', async () => {
+    await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, notFound));
+    await regeneratePublishedSiteFiles(w.drive);
+
+    expect(served()).not.toContain('Chosen 404');
+    expect(served()).toContain('Page not found');
+  });
+
+  it('includes the files the person publishing it can open', async () => {
+    const member = (await factories.createUser()).id;
+    created.userIds.push(member);
+    await factories.createDriveMember(w.drive, member, { role: 'MEMBER', acceptedAt: new Date() });
+    const [closedHash, openHash] = ['a'.repeat(64), 'b'.repeat(64)];
+    const file = { type: 'FILE' as const, mimeType: 'image/png' };
+    const closed = (await factories.createPage(w.drive, { ...file, title: 'Closed', isPrivate: true, contentHash: closedHash })).id;
+    const open = (await factories.createPage(w.drive, { ...file, title: 'Open', contentHash: openHash })).id;
+    await write(`<img src="/api/files/${closed}/view"><img src="/api/files/${open}/view">`);
+
+    await publishCanvasPage({ pageId: notFound, driveId: w.drive, actor: credentialActor(member, null) });
+    expect(served()).toContain(`assets/${openHash}`);
+    expect(served()).not.toContain(closedHash);
+    expect(bucket.objects.has(`assets/${closedHash}`)).toBe(false);
+  });
+
+  it('works the same for a domain with its own', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishNotFoundPageId: notFound });
+    await write('<p>Domain 404</p>');
+    await mirrorDriveToCustomHost(w.drive, hostname, (params) =>
+      renderDomainNotFoundOverride(params, { pageId: notFound, actor: credentialActor(w.owner, null) }));
+    expect(served(hostname)).toContain('Domain 404');
+
+    await write('<p>Edited 404</p>');
+    await mirrorDriveToCustomHost(w.drive, hostname, renderDomainNotFoundOverride);
+    await regeneratePublishedSiteFiles(w.drive);
+    await changePublishSubdomain(w.drive, w.to);
+    expect(served(hostname)).toContain('Domain 404');
+  });
+});

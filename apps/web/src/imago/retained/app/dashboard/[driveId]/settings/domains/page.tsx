@@ -526,7 +526,7 @@ export default function DomainsSettingsPage() {
 
       <SettingsSection
         title="Custom 404 page"
-        description="The Canvas page shown when a visitor requests a URL that doesn’t exist on this site. Falls back to a generic not-found page when unset."
+        description="The Canvas page shown when a visitor requests a URL that doesn’t exist on this site. Edits to it go live when you update it here or publish it. Falls back to a generic not-found page when unset."
       >
         <PagePickerPopover
           driveId={driveId}
@@ -536,6 +536,17 @@ export default function DomainsSettingsPage() {
           placeholder="Select a Canvas page…"
           disabled={isSavingNotFoundPage}
         />
+        {notFoundPageId && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-2"
+            onClick={() => void handleSetNotFoundPage(notFoundPageId)}
+            disabled={isSavingNotFoundPage}
+          >
+            Update 404 page
+          </Button>
+        )}
       </SettingsSection>
     </SettingsScreen>
   );
@@ -1244,6 +1255,18 @@ function DomainRow({
               placeholder="Using drive default"
               disabled={anyBusy}
             />
+            {domain.publishNotFoundPageId && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => onSetNotFoundPage(domain.id, domain.publishNotFoundPageId)}
+                disabled={anyBusy}
+                aria-label={`Update 404 page for ${domain.hostname}`}
+              >
+                Update 404 page
+              </Button>
+            )}
           </div>
         </div>
       )}
