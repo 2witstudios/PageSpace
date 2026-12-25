@@ -5,7 +5,7 @@ import { kickForPagePermissionRevocation } from '@pagespace/lib/permissions/revo
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { trackPageOperation } from '@pagespace/lib/monitoring/activity-tracker';
-import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, isMCPAuthResult, canPrincipalSharePage, canPrincipalViewPage, canPrincipalEditPage, canPrincipalDeletePage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, isMCPAuthResult, canPrincipalSharePage, canPrincipalViewPage, canPrincipalEditPage, canPrincipalDeletePage, getPrincipalBatchPagePermissions } from '@/lib/auth';
 import { jsonResponse } from '@pagespace/lib/utils/api-utils';
 import { pageService } from '@/services/api';
 import { db } from '@pagespace/db/db';
@@ -247,6 +247,10 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
       metadata: isMCP ? { source: 'mcp' } : undefined,
       // Scoped MCP tokens authorize with their OWN drive-membership role.
       authorizeDelete: (id) => canPrincipalDeletePage(auth, id),
+      deletablePages: async (ids) => {
+        const permissions = await getPrincipalBatchPagePermissions(auth, ids);
+        return new Set(ids.filter((id) => permissions.get(id)?.canDelete));
+      },
     });
 
     if (!result.success) {

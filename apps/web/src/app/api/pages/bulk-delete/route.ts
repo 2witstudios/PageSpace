@@ -10,10 +10,11 @@ import {
 import { db } from '@pagespace/db/db'
 import { and, eq, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core';
-import { authenticateRequestWithOptions, isAuthError, getAllowedDriveIds, isMCPAuthResult, canPrincipalDeletePage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, getAllowedDriveIds, isMCPAuthResult, canPrincipalDeletePage, getPrincipalBatchPagePermissions } from '@/lib/auth';
 import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
 import { syncTaskItemOnMove } from '@/services/api/task-sync-service';
+import { DescendantDeleteForbiddenError, approveTrashTree, approvedTrashTree } from '@/services/api/page-trash-tree';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -86,12 +87,27 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: MEMORY_PAGE_DELETE_ERROR }, { status: 403 });
     }
 
+    const rootIds = sourcePages.map((page) => page.id);
+    const approval = trashChildren
+      ? await approveTrashTree(rootIds, async (ids) => {
+          const permissions = await getPrincipalBatchPagePermissions(auth, ids);
+          return new Set(ids.filter((id) => permissions.get(id)?.canDelete));
+        })
+      : null;
+
     // Track affected drives for broadcast events
     const affectedDriveIds = new Set<string>();
 
     // Trash pages in transaction
     await db.transaction(async (tx) => {
       const now = new Date();
+
+      if (approval) {
+        const below = await approvedTrashTree(tx, rootIds, approval);
+        if (below.length > 0) {
+          await tx.update(pages).set({ isTrashed: true, trashedAt: now, updatedAt: now }).where(inArray(pages.id, below));
+        }
+      }
 
       for (const page of sourcePages) {
         affectedDriveIds.add(page.driveId);
@@ -105,10 +121,7 @@ export async function DELETE(request: Request) {
           })
           .where(eq(pages.id, page.id));
 
-        // Recursively trash children if requested
-        if (trashChildren) {
-          await trashChildrenRecursively(tx, page.id, now);
-        } else {
+        if (!trashChildren) {
           // Move children up to the deleted page's parent. Sync task_items per child so
           // a TASK_LIST leaving a deleted TASK_LIST loses its row (or gains one if the
           // new grandparent is also a TASK_LIST).
@@ -176,33 +189,13 @@ export async function DELETE(request: Request) {
       trashedCount: pageIds.length,
     });
   } catch (error) {
+    if (error instanceof DescendantDeleteForbiddenError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
     loggers.api.error('Error bulk deleting pages:', error as Error);
     return NextResponse.json(
       { error: 'Failed to delete pages' },
       { status: 500 }
     );
-  }
-}
-
-async function trashChildrenRecursively(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  parentId: string,
-  trashedAt: Date
-): Promise<void> {
-  // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-  const children = await tx.query.pages.findMany({
-    where: eq(pages.parentId, parentId),
-  });
-
-  for (const child of children) {
-    await tx.update(pages)
-      .set({
-        isTrashed: true,
-        trashedAt: trashedAt,
-        updatedAt: trashedAt,
-      })
-      .where(eq(pages.id, child.id));
-
-    await trashChildrenRecursively(tx, child.id, trashedAt);
   }
 }
