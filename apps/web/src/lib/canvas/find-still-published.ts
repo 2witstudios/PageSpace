@@ -2,7 +2,11 @@ import 'server-only';
 
 import { db } from '@pagespace/db/db';
 import { sql } from '@pagespace/db/operators';
+import { drives } from '@pagespace/db/schema/core';
+import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { notFoundFilesFrom } from './not-found-files';
+import { buildSiteFileKey, deletePublishedArtifact } from './published-storage';
 import { regeneratePublishedSiteFiles } from './publish-page';
 import type { PublishedAfterAction, StillPublishedPage } from './still-published';
 import { unpublishPage } from './unpublish-page';
@@ -16,16 +20,22 @@ export interface CallerAccess {
   readonly canEdit: (pageId: string) => Promise<boolean>;
 }
 
-interface PublishedRow {
+interface SitePage {
   readonly id: string;
   readonly title: string;
+  readonly isPublished: boolean;
+  /** Chosen as the 404 page of a site or a custom domain, which shows it without publishing it. */
+  readonly isNotFoundPage: boolean;
 }
 
-/** The published pages among these and, with `below`, the pages under them; only trashed ones with `trashed`. */
-async function publishedAmong(
+/**
+ * The pages a public site shows, published or as its 404 page, among these and, with `below`, the pages under them;
+ * only trashed ones with `trashed`.
+ */
+async function onSiteAmong(
   pageIds: readonly string[],
   { below = false, trashed = false }: { readonly below?: boolean; readonly trashed?: boolean },
-): Promise<PublishedRow[]> {
+): Promise<SitePage[]> {
   if (pageIds.length === 0) return [];
   const roots = sql.join(pageIds.map((id) => sql`${id}`), sql`, `);
   const only = trashed ? sql`AND p."isTrashed" = true` : sql``;
@@ -35,18 +45,21 @@ async function publishedAmong(
     WITH RECURSIVE acted AS (
       SELECT p.id FROM pages p WHERE p.id IN (${roots}) ${only}
       ${descend}
+    ), shown AS (
+      SELECT p.id, p.title,
+        EXISTS (SELECT 1 FROM published_pages pp WHERE pp.page_id = p.id) AS "isPublished",
+        (EXISTS (SELECT 1 FROM ${drives} WHERE ${drives.notFoundPageId} = p.id AND ${drives.publishSubdomain} IS NOT NULL)
+          OR EXISTS (SELECT 1 FROM ${customDomains} WHERE ${customDomains.publishNotFoundPageId} = p.id)) AS "isNotFoundPage"
+      FROM acted a
+      JOIN pages p ON p.id = a.id
     )
-    SELECT p.id, p.title
-    FROM acted a
-    JOIN published_pages pp ON pp.page_id = a.id
-    JOIN pages p ON p.id = a.id
-    ORDER BY p.title, p.id
+    SELECT * FROM shown WHERE "isPublished" OR "isNotFoundPage" ORDER BY title, id
   `);
-  return result.rows as unknown as PublishedRow[];
+  return result.rows as unknown as SitePage[];
 }
 
 /** What the caller is told about these pages. One the caller cannot open is left out without a word. */
-async function namedFor(rows: readonly PublishedRow[], { canView, canEdit }: CallerAccess): Promise<StillPublishedPage[]> {
+async function namedFor(rows: readonly SitePage[], { canView, canEdit }: CallerAccess): Promise<StillPublishedPage[]> {
   const named: StillPublishedPage[] = [];
   for (const { id, title } of rows) {
     if (!(await canView(id))) continue;
@@ -63,7 +76,7 @@ async function namedFor(rows: readonly PublishedRow[], { canView, canEdit }: Cal
  */
 export async function findStillPublished(pageIds: readonly string[], access: CallerAccess): Promise<StillPublishedPage[]> {
   try {
-    return await namedFor(await publishedAmong(pageIds, {}), access);
+    return await namedFor((await onSiteAmong(pageIds, {})).filter((page) => page.isPublished), access);
   } catch (error) {
     loggers.api.error('Could not look up which pages are still published', error as Error);
     return [];
@@ -72,42 +85,64 @@ export async function findStillPublished(pageIds: readonly string[], access: Cal
 
 /** Whether moving these pages to the trash takes something off the public site: the pages themselves, or pages below them. */
 export async function publishedBeforeTrash(pageIds: readonly string[]): Promise<{ pages: boolean; below: boolean }> {
-  const own = await publishedAmong(pageIds, {});
-  const all = await publishedAmong(pageIds, { below: true });
+  const own = await onSiteAmong(pageIds, {});
+  const all = await onSiteAmong(pageIds, { below: true });
   return { pages: own.length > 0, below: all.length > own.length };
 }
 
 /**
- * Take pages just moved to the trash off the public site. With `below`, every published page under
- * them that is in the trash comes off too, whether this action trashed it or it was there already.
+ * Take pages just moved to the trash off the public site, and rebuild a 404 page made from one of them. With `below`,
+ * the same goes for every page under them that is in the trash, whether this action trashed it or it was there already.
  * Restoring a page does not publish it again.
  *
- * Call it once the trash has committed. A page whose files could not be removed keeps its
- * published row, so it can be tried again, and is named in the answer.
+ * Call it once the trash has committed. A page whose files could not be removed keeps its published row, so it can be
+ * tried again, and is named in the answer. Never throws: `siteUnchecked` says when the site could not be looked at,
+ * when a 404 page could not be cleared, or when the pages left could not be named.
  */
 export async function unpublishTrashed(
   pageIds: readonly string[],
   { below, ...access }: CallerAccess & { readonly below: boolean },
 ): Promise<PublishedAfterAction> {
+  const takenOff = new Set<string>();
+  const failed: SitePage[] = [];
+  const sites = new Set<string>();
+  let siteUnchecked = false;
   try {
-    const failed: PublishedRow[] = [];
-    const sites = new Set<string>();
-    let unpublished = 0;
-    for (const row of await publishedAmong(pageIds, { below, trashed: true })) {
+    const shown = await onSiteAmong(pageIds, { below, trashed: true });
+    for (const page of shown.filter(({ isPublished }) => isPublished)) {
       try {
-        const result = await unpublishPage(row.id, { regenerateSiteFiles: false });
+        const result = await unpublishPage(page.id, { regenerateSiteFiles: false });
         if (!result.unpublished) continue;
-        unpublished += 1;
+        takenOff.add(page.id);
         sites.add(result.driveId);
       } catch (error) {
-        loggers.api.error('Could not unpublish a page in the trash', error as Error, { pageId: row.id });
-        failed.push(row);
+        loggers.api.error('Could not unpublish a page in the trash', error as Error, { pageId: page.id });
+        failed.push(page);
       }
     }
-    for (const driveId of sites) await regeneratePublishedSiteFiles(driveId);
-    return { unpublished, stillPublished: await namedFor(failed, access) };
+    for (const { pageId, driveId, prefix } of await notFoundFilesFrom(shown.filter(({ isNotFoundPage }) => isNotFoundPage).map(({ id }) => id))) {
+      sites.add(driveId);
+      try {
+        await deletePublishedArtifact(buildSiteFileKey(prefix, '404.html'));
+        takenOff.add(pageId);
+      } catch (error) {
+        loggers.api.error('Could not clear a 404 page made from a page in the trash', error as Error, { pageId, driveId });
+        siteUnchecked = true;
+      }
+    }
   } catch (error) {
-    loggers.api.error('Could not unpublish the pages in the trash', error as Error);
-    return { unpublished: 0, stillPublished: [] };
+    loggers.api.error('Could not look up what the public site shows of the trash', error as Error);
+    siteUnchecked = true;
   }
+  // The sitemap, and the generic 404 page in place of a cleared one. Never throws.
+  for (const driveId of sites) await regeneratePublishedSiteFiles(driveId);
+
+  let stillPublished: StillPublishedPage[] = [];
+  try {
+    stillPublished = await namedFor(failed, access);
+  } catch (error) {
+    loggers.api.error('Could not name the pages still published', error as Error);
+    siteUnchecked = true;
+  }
+  return { unpublished: takenOff.size, stillPublished, siteUnchecked };
 }

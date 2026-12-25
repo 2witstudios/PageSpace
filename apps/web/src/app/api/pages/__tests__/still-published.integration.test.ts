@@ -14,13 +14,14 @@ import { requireDb } from '@pagespace/db/test/require-db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
+import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import type { AuthResult } from '@/lib/auth';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 
 const caller = vi.hoisted(() => ({ auth: null as unknown }));
-const bucket = vi.hoisted(() => ({ keys: new Set<string>(), failDelete: null as null | ((key: string) => boolean), onPut: null as null | (() => Promise<void>) }));
+const bucket = vi.hoisted(() => ({ keys: new Set<string>(), beforePut: null as null | (() => Promise<void>), failDelete: null as null | ((key: string) => boolean), onPut: null as null | (() => Promise<void>), rebuilt: [] as string[], deleted: [] as string[] }));
 vi.mock('@/lib/canvas/published-storage', () => {
   const keyOf = (prefix: string, path: string) => (path ? `published/${prefix}/${path}/index.html` : `published/${prefix}/index.html`);
   return {
@@ -29,12 +30,13 @@ vi.mock('@/lib/canvas/published-storage', () => {
     getPublicAssetHost: () => 'cdn.example.com',
     buildPublishedKey: keyOf,
     buildSiteFileKey: (prefix: string, file: string) => `published/${prefix}/${file}`,
-    putPublishedArtifact: async (p: { subdomain: string; path: string }) => { bucket.keys.add(keyOf(p.subdomain, p.path)); await bucket.onPut?.(); },
-    putPublishedSiteFile: async () => undefined,
+    putPublishedArtifact: async (p: { subdomain: string; path: string }) => { await bucket.beforePut?.(); bucket.keys.add(keyOf(p.subdomain, p.path)); await bucket.onPut?.(); },
+    putPublishedSiteFile: async (p: { prefix: string; file: string }) => { bucket.keys.add(`published/${p.prefix}/${p.file}`); bucket.rebuilt.push(`${p.prefix}/${p.file}`); },
     publishedArtifactExists: async (key: string) => bucket.keys.has(key),
     deletePublishedArtifact: async (key: string) => {
       if (bucket.failDelete?.(key)) throw new Error('storage is down');
       bucket.keys.delete(key);
+      bucket.deleted.push(key);
     },
     copyPublishedArtifact: async () => undefined,
     copyPublishedSiteFileArtifact: async () => undefined,
@@ -80,6 +82,7 @@ import { POST as checkTrash } from '../trash-check/route';
 import { POST as restore } from '../[pageId]/restore/route';
 import { DELETE as unpublish, POST as publishPage } from '../[pageId]/publish/route';
 import { DELETE as deleteTask } from '../[pageId]/tasks/[taskId]/route';
+import { republishDriveCanonical } from '@/lib/canvas/publish-page';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { pageWriteTools } from '@/lib/ai/tools/page-write-tools';
 
@@ -132,6 +135,9 @@ beforeEach(async () => {
   bucket.keys.clear();
   bucket.failDelete = null;
   bucket.onPut = null;
+  bucket.beforePut = null;
+  bucket.rebuilt = [];
+  bucket.deleted = [];
   const owner = (await factories.createUser()).id;
   const member = (await factories.createUser()).id;
   created.userIds.push(owner, member);
@@ -271,6 +277,39 @@ describe('moving a page to the trash', () => {
   });
 });
 
+describe('moving a 404 page to the trash', () => {
+  const notFound = (prefix: string) => `published/${prefix}/404.html`;
+  const site = async () => {
+    const prefix = `site-${createId().slice(0, 10)}`;
+    const host = `${prefix}.example.com`;
+    await db.update(drives).set({ publishSubdomain: prefix }).where(eq(drives.id, w.drive));
+    await db.insert(customDomains).values({ driveId: w.drive, hostname: host, status: 'active' });
+    for (const at of [prefix, host]) bucket.keys.add(notFound(at));
+    return { prefix, host };
+  };
+
+  it('clears it on the site, and says so before and after', async () => {
+    if (!dbAvailable) return;
+    const { prefix, host } = await site();
+    await db.update(drives).set({ notFoundPageId: w.root }).where(eq(drives.id, w.drive));
+    expect(await read(await checkTrash(request('POST', { pageIds: [w.root] })))).toEqual({ pages: true, below: false });
+    expect(await trashOne(w.root, true)).toMatchObject({ unpublished: true });
+    expect(bucket.deleted).toEqual(expect.arrayContaining([notFound(prefix), notFound(host)]));
+    expect(bucket.rebuilt).toContain(`${prefix}/404.html`);
+  });
+
+  it('clears the one a custom domain chose, and says when it cannot', async () => {
+    if (!dbAvailable) return;
+    const { prefix, host } = await site();
+    const child = await page('Lost', w.root);
+    await db.update(customDomains).set({ publishNotFoundPageId: child }).where(eq(customDomains.hostname, host));
+    bucket.failDelete = (key) => key === notFound(host);
+    expect(await trashOne(w.root, true)).toEqual({ message: 'Page moved to trash successfully.', siteUnchecked: true });
+    expect(bucket.deleted).not.toContain(notFound(prefix));
+    expect(bucket.rebuilt).toContain(`${prefix}/404.html`);
+  });
+});
+
 describe('before a move to the trash', () => {
   const check = async (...pageIds: string[]) => checkTrash(request('POST', { pageIds }));
 
@@ -304,12 +343,62 @@ describe('publishing', () => {
     expect(await read(await publishRoot())).toMatchObject({ isPrivate: true });
   });
 
-  it('is not for a page in the trash, nor for one moved there meanwhile', async () => {
+  const stored = () => [...bucket.keys].filter((key) => key.endsWith('/index.html'));
+
+  it.each(['beforePut', 'onPut'] as const)('is not for a page in the trash, nor for one moved there meanwhile (%s)', async (moment) => {
     if (!dbAvailable) return;
-    bucket.onPut = async () => { bucket.onPut = null; await trashOne(w.root, true); };
+    await db.update(drives).set({ homePageId: w.root }).where(eq(drives.id, w.drive));
+    bucket[moment] = async () => { bucket[moment] = null; await trashOne(w.root, true); };
     expect((await publishRoot()).status).toBe(404);
     expect(await publishedCount()).toBe(0);
-    expect([...bucket.keys].filter((key) => key.endsWith('.html'))).toEqual([]);
+    expect(stored()).toEqual([]);
     expect((await publishRoot()).status).toBe(404);
+  });
+
+  it('leaves no file when the page goes to the trash and the publish then fails', async () => {
+    if (!dbAvailable) return;
+    await db.update(drives).set({ homePageId: w.root }).where(eq(drives.id, w.drive));
+    let puts = 0;
+    bucket.beforePut = async () => {
+      puts += 1;
+      if (puts === 1) await trashOne(w.root, true);
+      if (puts === 2) throw new Error('storage is down');
+    };
+    expect((await publishRoot()).status).toBe(500);
+    expect(puts).toBe(2);
+    expect(stored()).toEqual([]);
+    expect(await publishedCount()).toBe(0);
+  });
+
+  it('keeps the row when a file of a page that went to the trash meanwhile cannot be removed', async () => {
+    if (!dbAvailable) return;
+    bucket.beforePut = async () => {
+      bucket.beforePut = null;
+      await trashOne(w.root, true);
+      bucket.failDelete = (key) => key.endsWith('/index.html');
+    };
+    expect((await publishRoot()).status).toBe(404);
+    expect(stored()).toHaveLength(1);
+    expect(await publishedCount()).toBe(1);
+
+    bucket.failDelete = null;
+    await read(await unpublish(request('DELETE', {}), params({ pageId: w.root })));
+    expect(stored()).toEqual([]);
+  });
+
+  it('does not bring back a page that goes to the trash while the site is published again', async () => {
+    if (!dbAvailable) return;
+    const second = await page('Second', null, { type: 'DOCUMENT', content: '<p>Text</p>' });
+    await read(await publishRoot());
+    await read(await publishPage(request('POST', {}), params({ pageId: second })));
+    let puts = 0;
+    bucket.onPut = async () => {
+      puts += 1;
+      if (puts === 1) await trashOne(second, false);
+    };
+    await republishDriveCanonical(w.drive, actorFromAuth(caller.auth as AuthResult));
+    expect(puts).toBeGreaterThan(0);
+    expect((await db.select().from(publishedPages).where(eq(publishedPages.driveId, w.drive))).map((row) => row.pageId)).toEqual([w.root]);
+    expect(stored()).toHaveLength(1);
   });
 });

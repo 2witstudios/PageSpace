@@ -1,7 +1,7 @@
 import { toast } from 'sonner';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { usePublishStatusStore } from '@/stores/usePublishStatusStore';
-import { namesOf, stillPublishedOf, unpublishedOf, type StillPublishedAction, type StillPublishedPage } from './still-published';
+import { namesOf, siteUncheckedIn, stillPublishedOf, unpublishedOf, type StillPublishedAction, type StillPublishedPage } from './still-published';
 
 /** True once the page is off the web; a page that was no longer published counts. */
 const unpublish = async (pageId: string): Promise<boolean> => {
@@ -61,6 +61,13 @@ const detail = (pages: readonly StillPublishedPage[], mine: number): string => {
 export function noticeStillPublished(body: unknown, action: StillPublishedAction): void {
   if (action === 'trash' && unpublishedOf(body)) {
     toast.info('Taken off the public site.', { description: 'Restoring from the trash does not publish it again.' });
+  }
+  if (action === 'trash' && siteUncheckedIn(body)) {
+    toast.warning('Could not check the public site.', {
+      description: 'Something you moved to the trash may still be on it.',
+      duration: Infinity,
+      closeButton: true,
+    });
   }
   const pages = stillPublishedOf(body);
   if (pages.length === 0) return;

@@ -30,7 +30,7 @@ import {
 import { rewriteCanvasAssets, rewriteInterPageLinksForDrive, extractAndStripOgMeta, type OgMeta } from './asset-pipeline';
 import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags } from '@pagespace/lib/canvas/site-files';
 import { PUBLISH_HOST, resolvePrimaryPublishedHost } from '@pagespace/lib/canvas/primary-host';
-import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords } from './custom-domain-mirror';
+import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords, deletePageFromCustomHosts } from './custom-domain-mirror';
 import { checkOrgActive } from '@pagespace/lib/organizations/status';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { publishingDecision } from '@pagespace/lib/organizations/sharing-decisions';
@@ -261,6 +261,68 @@ async function preparePublishContent(params: {
  * Auth and permission checks are the caller's responsibility.
  */
 export async function publishCanvasPage(input: PublishCanvasPageInput): Promise<PublishCanvasPageResult> {
+  const placed: { at: Placement | null } = { at: null };
+  let result: PublishCanvasPageResult;
+  try {
+    result = await writePublishedPage(input, placed);
+  } catch (err) {
+    // Files written before the failure must not outlive the page either. The failure itself is what the caller hears.
+    if (placed.at) await takeDownIfGone(input, placed.at);
+    throw err;
+  }
+  if (placed.at && (await takeDownIfGone(input, placed.at))) throw new PublishError('Page not found', 404);
+  return result;
+}
+
+/** Where a publish has reserved its place, from the moment its row is written. */
+interface Placement {
+  subdomain: string;
+  path: string;
+  isHomePage: boolean;
+  homePageId: string | null;
+}
+
+/**
+ * A page moved to the trash, deleted or unpublished while it was being published comes off again: by its keys, since
+ * its row may be gone. True when it was. Never throws; when a file could not be removed, the row is there for another try.
+ */
+async function takeDownIfGone({ pageId, driveId, actor }: PublishCanvasPageInput, at: Placement): Promise<boolean> {
+  const { subdomain, path, isHomePage, homePageId } = at;
+  const key = buildPublishedKey(subdomain, path);
+  try {
+    const page = await db.query.pages.findFirst({ where: eq(pages.id, pageId), columns: { isTrashed: true } });
+    const row = await db.query.publishedPages.findFirst({ where: eq(publishedPages.pageId, pageId), columns: { id: true } });
+    if (page && !page.isTrashed && row) return false;
+
+    try {
+      // The path may be another page's by now.
+      const other = await db.query.publishedPages.findFirst({
+        where: and(eq(publishedPages.artifactKey, key), ne(publishedPages.pageId, pageId)),
+        columns: { pageId: true },
+      });
+      if (!other) await deletePublishedArtifact(key);
+      if (isHomePage) await deletePublishedArtifact(buildPublishedKey(subdomain, ''));
+      await deletePageFromCustomHosts({ driveId, pageId, path, isHomePage });
+      if (other) await mirrorPublishedPageToHosts({ driveId, subdomain, path, pageId: other.pageId, homePageId });
+      await db.delete(publishedPages).where(eq(publishedPages.pageId, pageId));
+    } catch (err) {
+      loggers.api.error('Could not take down a page that went away while it was being published', err as Error, { pageId, driveId });
+      if (page && !row) {
+        await db
+          .insert(publishedPages)
+          .values({ driveId, pageId, path, artifactKey: key, publishedBy: actor.userId, updatedAt: new Date() })
+          .onConflictDoNothing();
+      }
+    }
+    await regeneratePublishedSiteFiles(driveId);
+    return true;
+  } catch (err) {
+    loggers.api.error('Could not check a page after publishing it', err as Error, { pageId, driveId });
+    return false;
+  }
+}
+
+async function writePublishedPage(input: PublishCanvasPageInput, placed: { at: Placement | null }): Promise<PublishCanvasPageResult> {
   const { pageId, driveId, actor } = input;
   const userId = actor.userId;
 
@@ -269,10 +331,10 @@ export async function publishCanvasPage(input: PublishCanvasPageInput): Promise<
   // ------------------------------------------------------------------
   const page = await db.query.pages.findFirst({
     where: eq(pages.id, pageId),
-    columns: { id: true, type: true, title: true, content: true, contentMode: true, driveId: true, siteMode: true },
+    columns: { id: true, type: true, title: true, content: true, contentMode: true, driveId: true, siteMode: true, isTrashed: true },
   });
 
-  if (!page) {
+  if (!page || page.isTrashed) {
     throw new PublishError('Page not found', 404);
   }
 
@@ -477,6 +539,7 @@ export async function publishCanvasPage(input: PublishCanvasPageInput): Promise<
     }
     throw err;
   }
+  placed.at = { subdomain, path, isHomePage, homePageId: drive.homePageId };
 
   // ------------------------------------------------------------------
   // 7. Upload artifact (slug path)

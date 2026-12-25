@@ -240,12 +240,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
       themeBridgeEnabled: parsedBody?.themeBridgeEnabled,
     });
 
-    // Moving a page to the trash takes it off the public site; one trashed while it was being published goes too.
-    const now = await db.query.pages.findFirst({ where: eq(pages.id, pageId), columns: { isTrashed: true, isPrivate: true } });
-    if (now?.isTrashed) {
-      await unpublishPage(pageId);
-      return NextResponse.json({ error: 'Page not found' }, { status: 404 });
-    }
+    const now = await db.query.pages.findFirst({ where: eq(pages.id, pageId), columns: { isPrivate: true } });
 
     auditRequest(req, {
       eventType: 'data.write',

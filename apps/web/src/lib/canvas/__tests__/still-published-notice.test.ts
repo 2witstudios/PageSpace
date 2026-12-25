@@ -35,6 +35,13 @@ describe('noticeStillPublished', () => {
     expect(toast.warning).not.toHaveBeenCalled();
   });
 
+  it('given a site that could not be checked, says so until it is closed', () => {
+    noticeStillPublished({ siteUnchecked: true }, 'trash');
+    expect(shown()[0]).toBe('Could not check the public site.');
+    expect(shown()[1]).toMatchObject({ duration: Infinity });
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
   it('given a page made private, says it is still published until it is closed, and unpublishes nothing by itself', () => {
     noticeStillPublished(answer(pricing), 'private');
     const [title, options] = shown();
