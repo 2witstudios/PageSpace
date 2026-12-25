@@ -42,6 +42,7 @@ vi.mock('@/lib/repositories/global-conversation-repository', () => ({
 
 // Mock auth (boundary)
 vi.mock('@/lib/auth', () => ({
+  canPrincipalViewPage: vi.fn(async () => true),
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
 }));

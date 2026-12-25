@@ -30,6 +30,7 @@ import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
+import { pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
@@ -52,10 +53,10 @@ async function sessionHeaders(of: string): Promise<Record<string, string>> {
   return { cookie: `session=${token}`, origin: 'http://localhost:3000', 'x-csrf-token': generateCSRFToken(claims!.sessionId), 'content-type': 'application/json' };
 }
 
-async function chat(kind: Kind) {
+async function chat(kind: Kind, onPage = imagoPageId) {
   const id = createId();
   const messageIds = [createId(), createId()];
-  await db.insert(conversations).values({ id, userId, type: kind, contextId: kind === 'page' ? imagoPageId : null });
+  await db.insert(conversations).values({ id, userId, type: kind, contextId: kind === 'page' ? onPage : null });
   await db.insert(messages).values(messageIds.map((messageId, i) => ({
     id: messageId, conversationId: id, userId, role: i === 0 ? 'user' : 'assistant', content: `text ${i}`, createdAt: new Date(Date.now() - 60_000 + i),
   })));
@@ -151,5 +152,36 @@ describe('editing and deleting a message', () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ ...place, operation, aiConversationId: id });
     });
+  });
+
+  it.each(['edit', 'delete'] as const)("%s in a chat on a shared page is filed there only while its owner can view the page", async (action) => {
+    const { run, method, body, operation } = act[action];
+    const other = await factories.createUser();
+    try {
+      const drive = await factories.createDrive(other.id);
+      const page = await factories.createPage(drive.id, { type: 'AI_CHAT' });
+      const { id: grantId } = await factories.createPagePermission(page.id, userId, { canView: true });
+      const { id } = await chat('page', page.id);
+      const [first, second] = await db.select().from(messages).where(eq(messages.conversationId, id)).orderBy(messages.createdAt);
+
+      const filed = async (messageId: string) => {
+        expect((await run(request(method, body), params({ id, messageId }))).status).toBe(200);
+        return vi.waitFor(async () => {
+          const rows = await db.select().from(activityLogs).where(eq(activityLogs.resourceId, messageId));
+          expect(rows).toHaveLength(1);
+          return rows[0];
+        });
+      };
+
+      expect(await filed(first.id)).toMatchObject({ operation, pageId: page.id, driveId: drive.id });
+      await db.delete(pagePermissions).where(eq(pagePermissions.id, grantId));
+      expect(await filed(second.id)).toMatchObject({
+        operation, pageId: null, driveId: null, aiConversationId: id, metadata: { conversationType: 'ai_chat' },
+      });
+    } finally {
+      await db.delete(activityLogs).where(eq(activityLogs.userId, userId));
+      await db.delete(drives).where(eq(drives.ownerId, other.id));
+      await db.delete(users).where(eq(users.id, other.id));
+    }
   });
 });
