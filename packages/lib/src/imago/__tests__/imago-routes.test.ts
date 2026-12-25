@@ -245,6 +245,11 @@ describe('movedAddress never answers with an address that moves again, or anothe
     expect(path).not.toContain('//');
     expect(movedAddress(path, query)).toBeNull();
   });
+
+  it('given an old section with its drive in the query, should land once', () => {
+    expect(movedAddress('/dashboard/tasks', '?driveId=drive1&next=//evil.example')).toBe('/d/drive1/tasks?next=%2F%2Fevil.example');
+    expect(movedAddress('/d/drive1/tasks', '?next=%2F%2Fevil.example')).toBeNull();
+  });
 });
 
 describe('imagoAddress and imagoPathAt', () => {
