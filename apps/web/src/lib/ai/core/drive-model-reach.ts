@@ -61,17 +61,17 @@ export async function closedDriveInView(
   }
 }
 
-/** In place of what a call returned. It says that the call ran, so the model neither reports a failure nor assumes a result. */
-export const RESULT_NOT_SHOWN = "This call ran earlier. Its input and result aren't shown with the model this conversation runs on now.";
+/** In place of what a call was given and returned. As for a trimmed call (context-window.ts), a change it made stands. */
+export const RESULT_NOT_SHOWN = "This call already ran: do not repeat a change it made; read the current state again if you need it. Its input and result aren't shown with the model this conversation runs on now.";
 
 /** Page and drive ids are cuid2: 24 characters, a letter first. */
 const ID = /(?<![a-z0-9])[a-z][a-z0-9]{23}(?![a-z0-9])/g;
-/** An escaped character of JSON kept as text, whose letter would otherwise read as the first of an id behind it. */
-const ESCAPED = /\\(?:[bfnrt]|u[0-9a-f]{4})/gi;
+/** What can stand right before an id and end in a letter or digit: a terminal colour code, a percent code, a JSON escape. */
+const CODE = /(?:\x1b|\\(?:u001b|x1b|033|e))\[[0-9;:?]*[a-z]|%[0-9a-f]{2}|\\(?:[bfnrt]|u[0-9a-f]{4})/gi;
 
 /** Every id in the strings of `value`, keys included. */
 function idsIn(value: unknown): string[] {
-  if (typeof value === 'string') return [value, value.replace(ESCAPED, ' ')].flatMap((text) => text.match(ID) ?? []);
+  if (typeof value === 'string') return [value, value.replace(CODE, ' ')].flatMap((text) => text.match(ID) ?? []);
   if (Array.isArray(value)) return value.flatMap(idsIn);
   return typeof value === 'object' && value !== null ? Object.entries(value).flatMap(idsIn) : [];
 }

@@ -107,7 +107,7 @@ import {
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
-import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
+import { readSummaryBeforeHistory, prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
 import {
   resolveOrCreateConversation,
   ConversationOwnershipError,
@@ -840,6 +840,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       const refusal = await supersedeRegenerated(intent.userMessageId);
       if (refusal) return refusal;
     }
+    const summaryState = await readSummaryBeforeHistory(conversationId, { source: 'global' }, { id: userId });
     const dbMessages = await messageRepository.getMessagesByConversationId(conversationId);
     turnTimer.mark('history_loaded');
 
@@ -1146,6 +1147,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
           history: conversationHistory,
           conversationId,
           source: 'global',
+          summaryState,
           model: currentModel,
           provider: currentProvider,
           systemPrompt: finalSystemPrompt,

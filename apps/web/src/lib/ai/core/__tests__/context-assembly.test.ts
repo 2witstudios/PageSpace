@@ -85,6 +85,7 @@ const baseParams = {
   conversationId: 'conv-1',
   source: 'page' as const,
   pageId: 'page-1',
+  summaryState: null,
   model: 'm',
   provider: 'openrouter',
   user: { id: 'u1', role: 'admin' as string | null },

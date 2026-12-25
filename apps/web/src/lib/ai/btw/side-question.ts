@@ -38,28 +38,47 @@ function parsedResults(results: unknown): unknown {
 }
 
 type StoredCall = { toolCallId?: unknown; toolName?: unknown };
-const storedCalls = (stored: unknown): StoredCall[] => {
-  const calls = parsedResults(stored);
-  return Array.isArray(calls) ? calls.filter((call): call is StoredCall => typeof call === 'object' && call !== null) : [];
-};
+const asCall = (value: unknown): StoredCall => (typeof value === 'object' && value !== null ? value : {});
+/** A column that holds text which is not JSON: a part may be missing, so what it names cannot be judged. */
+const isUnreadable = (stored: unknown): boolean => typeof stored === 'string' && stored !== '' && parsedResults(stored) === stored;
+
+/** Each result of a message with what its call was given: all the message's calls when it names none of them. */
+function resultsWithCalls(message: SnapshotMessage): Array<{ result: unknown; call: unknown }> {
+  const results = parsedResults(message.toolResults);
+  if (results === undefined || results === null || results === '') return [];
+  const calls = parsedResults(message.toolCalls);
+  const given = new Map(Array.isArray(calls) ? calls.map((call) => [asCall(call).toolCallId, call]) : []);
+  return (Array.isArray(results) ? results : [results]).map((result) => ({ result, call: given.get(asCall(result).toolCallId) ?? calls }));
+}
 
 /**
  * The messages as the side question's model may be shown them. Its model is the person's, not the one the chat ran on, so
  * every stored result is judged for it, whole and with what the call was given, before the snapshot cuts it short.
  */
 export async function messagesForSideQuestion<M extends SnapshotMessage>(messages: M[], run: ModelRunFields): Promise<M[]> {
-  const results = messages.flatMap((message) => {
-    const given = new Map(storedCalls(message.toolCalls).map((call) => [call.toolCallId, call]));
-    return storedCalls(message.toolResults).map((result) => ({ message, result, call: given.get(result.toolCallId) }));
-  });
-  const closed = await closedCalls(results.map(({ result, call }) => ({ toolName: String(result.toolName ?? call?.toolName ?? ''), content: [result, call] })), run);
-  if (!closed.includes(true)) return messages;
-  return messages.map((message) => {
-    const own = results.flatMap((entry, index) => (entry.message === message ? [{ ...entry, closed: closed[index] }] : []));
-    if (!own.some((entry) => entry.closed)) return message;
+  const byMessage = messages.map((message) => ({
+    message,
+    unreadable: isUnreadable(message.toolResults) || isUnreadable(message.toolCalls),
+    results: resultsWithCalls(message),
+  }));
+  const closed = await closedCalls(
+    byMessage.flatMap(({ results }) => results.map(({ result, call }) => ({
+      toolName: String(asCall(result).toolName ?? ''),
+      content: [result, call],
+    }))),
+    run,
+  );
+  let next = 0;
+  return byMessage.map(({ message, unreadable, results }) => {
+    const left = results.map(() => closed[next++] || unreadable);
+    if (!left.includes(true)) return message;
     return {
       ...message,
-      toolResults: own.map(({ result, closed: left }) => (left ? { toolCallId: result.toolCallId, toolName: result.toolName, output: { note: RESULT_NOT_SHOWN } } : result)),
+      toolResults: results.map(({ result }, index) => {
+        if (!left[index]) return result;
+        const { toolCallId, toolName } = asCall(result);
+        return { toolCallId, toolName, output: { note: RESULT_NOT_SHOWN } };
+      }),
     };
   });
 }

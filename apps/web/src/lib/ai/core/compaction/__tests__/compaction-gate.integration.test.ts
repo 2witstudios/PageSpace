@@ -177,6 +177,7 @@ describe('context compaction is gated and settles once (real Postgres)', () => {
       conversationId: world.conversationId,
       source: 'page',
       pageId: world.pageId,
+      summaryState: null,
       messages: after,
       model: MODEL,
       provider: 'anthropic',

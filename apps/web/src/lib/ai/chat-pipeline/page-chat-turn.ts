@@ -145,7 +145,7 @@ import {
   withCacheBreakpoints,
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
-import { prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
+import { readSummaryBeforeHistory, prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 
 import { db } from '@pagespace/db/db'
@@ -1920,6 +1920,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // poison this job's own turn (it hasn't finished writing yet) and risk being silently
     // summarized into a durable compaction. 'interrupted' rows stay included — they are
     // terminal, real partial output. See Server Stream Durability epic PR 2.
+    const summaryState = await readSummaryBeforeHistory(conversationId, { source: 'page', pageId }, user);
     const dbMessages = await messageRepository.getPageConversationMessages(pageId, conversationId);
     turnTimer.mark('history_loaded');
 
@@ -1971,7 +1972,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       conversationId: conversationId!,
       source: 'page',
       pageId,
-      ...(imagoContext && { maySeeSummary: () => allMemberDrivesReadable(turnActor, toolModelContext(providerResult)) }),
+      summaryState,
+      // A summary names nothing it was made from. The whole stored history was judged above, the part it condenses too: a
+      // result left out there speaks for the summary, also for a page shared from a drive the person is no member of.
+      ...(imagoContext && {
+        maySeeSummary: async () => !resultsWithheld && (await allMemberDrivesReadable(turnActor, toolModelContext(providerResult))),
+      }),
       model: resolvedModelName ?? currentModel,
       provider: resolvedProvider ?? currentProvider,
       systemPrompt: systemPrompt,
@@ -1983,9 +1989,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       contentDriveIds: memberContextDriveIds,
     });
     turnTimer.mark('history_compacted');
-    // A summary written from a history with parts left out would keep them out for every later model. Only a history that
-    // no longer fits is still compacted (onOverflow below).
-    const scheduleCompaction = resultsWithheld || prepared.summaryWithheld ? () => undefined : prepared.scheduleCompaction;
+    // A summary written from a history with parts left out would keep them out for every later model, so none is stored.
+    // A turn that no longer fits is still cut and tried again (startOverflowRecovery).
+    const partsWithheld = resultsWithheld || prepared.summaryWithheld;
+    const scheduleCompaction = partsWithheld ? () => undefined : prepared.scheduleCompaction;
     const { modelMessages, stableBoundaryIndex } = await finishModelRequest({
       prepared,
       tools: filteredTools,
@@ -2208,7 +2215,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
             contextOverflow: {
               contextWindowTokens: getContextWindowSize(resolvedModelName ?? currentModel, resolvedProvider ?? currentProvider),
               overheadTokens: promptOverheadTokens(),
-              onOverflow: prepared.scheduleOverflowCompaction,
+              onOverflow: partsWithheld ? () => false : prepared.scheduleOverflowCompaction,
             },
             buildStreamText: (messages, opts) => {
               turnTimer.modelRequest();

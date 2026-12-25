@@ -8,7 +8,7 @@ import {
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
 import type { SpendTarget } from '@pagespace/lib/billing/spend-target';
 import { canUseCompaction } from './compaction-gating';
-import { getState } from './compaction-repository';
+import { getState, type CompactionScope, type CompactionStateRow } from './compaction-repository';
 import { runCompaction } from './compaction-service';
 import type { RunCompactionParams } from './compaction-service';
 
@@ -16,6 +16,8 @@ export interface PrepareConversationContextParams {
   conversationId: string;
   source: 'page' | 'global';
   pageId?: string | null;
+  /** The chat's summary as {@link readSummaryBeforeHistory} found it, before `messages` were loaded. */
+  summaryState: CompactionStateRow | null;
   messages: CompactionMessage[];
   /** Whether the turn's model may be shown the chat's summary. Asked only when there is one; absent, it may. */
   maySeeSummary?: () => Promise<boolean>;
@@ -65,8 +67,25 @@ export interface PreparedContext {
   scheduleOverflowCompaction: (info?: { reportedLimitTokens?: number }) => boolean;
 }
 
-/** In place of a summary the turn's model may not be shown. */
-export const SUMMARY_NOT_SHOWN = "The summary of the earlier part of this conversation isn't shown with the model this conversation runs on now.";
+/** In place of a summary the turn's model may not be shown. It stands where the condensed history would. */
+export const SUMMARY_NOT_SHOWN = "Earlier messages of this conversation are missing here: their summary isn't shown with the model this conversation runs on now.";
+
+/**
+ * Read a chat's summary for a turn. Call it BEFORE loading the chat's messages.
+ *
+ * Every change to a message raises the summary's version, and a compaction only stores its result over the version read
+ * here. Read first, a message changed at any later moment makes that write lose. Read after the messages, the version
+ * would already count a change the messages don't have.
+ *
+ * Scoped: a reused or colliding conversation id never attaches another source's (or page's) summary.
+ */
+export async function readSummaryBeforeHistory(
+  conversationId: string,
+  scope: CompactionScope,
+  user: PrepareConversationContextParams['user'],
+): Promise<CompactionStateRow | null> {
+  return canUseCompaction(user) ? getState(conversationId, scope) : null;
+}
 
 export async function prepareConversationContext(
   params: PrepareConversationContextParams
@@ -75,6 +94,7 @@ export async function prepareConversationContext(
     conversationId,
     source,
     pageId,
+    summaryState,
     messages,
     maySeeSummary,
     model,
@@ -94,20 +114,16 @@ export async function prepareConversationContext(
     return { messages, scheduleCompaction: noop, pendingCompaction: null, scheduleOverflowCompaction: () => false };
   }
 
-  // Scoped read: a reused/colliding conversationId must never attach another
-  // source's (or another page's) summary to this conversation.
-  const compactionRow = await getState(conversationId, { source, pageId });
-
-  const summaryWithheld = Boolean(compactionRow?.summary && maySeeSummary && !(await maySeeSummary()));
-  const compaction: CompactionState | null = compactionRow
+  const summaryWithheld = Boolean(summaryState?.summary && maySeeSummary && !(await maySeeSummary()));
+  const compaction: CompactionState | null = summaryState
     ? {
-        summaryVersion: compactionRow.summaryVersion,
-        compactedUpToMessageId: compactionRow.compactedUpToMessageId,
-        compactedUpToCreatedAt: compactionRow.compactedUpToCreatedAt,
-        summary: summaryWithheld ? SUMMARY_NOT_SHOWN : compactionRow.summary,
-        summaryTokens: summaryWithheld ? estimateTokens(SUMMARY_NOT_SHOWN) : compactionRow.summaryTokens,
-        lastCompactedAt: compactionRow.lastCompactedAt,
-        summarizerModel: compactionRow.summarizerModel,
+        summaryVersion: summaryState.summaryVersion,
+        compactedUpToMessageId: summaryState.compactedUpToMessageId,
+        compactedUpToCreatedAt: summaryState.compactedUpToCreatedAt,
+        summary: summaryWithheld ? SUMMARY_NOT_SHOWN : summaryState.summary,
+        summaryTokens: summaryWithheld ? estimateTokens(SUMMARY_NOT_SHOWN) : summaryState.summaryTokens,
+        lastCompactedAt: summaryState.lastCompactedAt,
+        summarizerModel: summaryState.summarizerModel,
       }
     : null;
 

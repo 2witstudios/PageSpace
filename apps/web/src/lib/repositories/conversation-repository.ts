@@ -56,6 +56,7 @@ export interface AiAgent {
   driveId: string;
   defaultEnvId: string | null;
   sandboxEnabled: boolean;
+  isPrivate: boolean;
 }
 
 export interface ConversationStats {
@@ -452,6 +453,7 @@ export const conversationRepository = {
         driveId: true,
         defaultEnvId: true,
         sandboxEnabled: true,
+        isPrivate: true,
       },
     });
 

@@ -237,6 +237,20 @@ describe('resolveCallerSessionForWorker', () => {
     expect(mockEnsureDriveSessionForConversation).toHaveBeenCalledWith('conv-p', expect.anything(), 'drive-1', 'Agent', 'env-dev');
   });
 
+  test("an unbound PAGE conversation of a private agent mints its session under a neutral label", async () => {
+    mockFindSessionForConversation.mockResolvedValue(null);
+    mockGetConversation.mockResolvedValue(pageConversation);
+    mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'drive-1', title: 'Release Bot', type: 'AI_CHAT', defaultEnvId: null, sandboxEnabled: true, isPrivate: true });
+    mockIsOwnHomeDrive.mockResolvedValue(false);
+    mockCanUserViewPage.mockResolvedValue(true);
+    mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: true, session: sessionRow });
+
+    await resolveCallerSessionForWorker('conv-p', USER_1);
+
+    expect(mockEnsureDriveSessionForConversation).toHaveBeenCalledWith('conv-p', expect.anything(), 'drive-1', 'Agent', null);
+  });
+
   test("an unbound PAGE conversation whose agent's defaultEnvId is set but Sandbox is OFF ignores it — the stored default is inert", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
     mockGetConversation.mockResolvedValue(pageConversation);
@@ -452,6 +466,21 @@ describe('createWorkerSession — placement', () => {
       await deps.createWorkerSession({ ...baseInput, agentPageId: 'agent-1', workspace: 'new' });
 
       expect(mockSpawnAutoSession).toHaveBeenCalledWith(expect.objectContaining({ name: 'Release Bot' }));
+    });
+
+    test('labels the workspace of a private agent neutrally, and by its title in the own Home', async () => {
+      mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'drive-1', title: 'Release Bot', isPrivate: true });
+      mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+      mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: 'agent-1' });
+
+      const deps = buildSessionToolsDeps();
+      for (const inHome of [false, true]) {
+        mockIsOwnHomeDrive.mockResolvedValue(inHome);
+        await deps.createWorkerSession({ ...baseInput, agentPageId: 'agent-1', workspace: 'new' });
+      }
+
+      expect(mockSpawnAutoSession.mock.calls.map(([input]) => input.name)).toEqual(['Agent', 'Release Bot']);
     });
 
     test('scans past an existing label rather than colliding with it', async () => {
