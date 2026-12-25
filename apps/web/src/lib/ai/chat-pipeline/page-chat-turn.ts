@@ -1075,17 +1075,15 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
         // Fire-and-forget: title derivation must never fail or delay the chat
         // response, matching how createConversation above is treated as
-        // non-fatal. existingConversation is always populated for a session's
-        // conversation (its row is created before the first message ever
-        // reaches this route) — the null check guards the non-session path.
+        // non-fatal. The row was there before this message, or this message made it.
         // A file/image-only first message derives an empty title; skip the
         // write so a later textual message still finds title IS NULL and can
         // title the conversation (autoTitleConversation only fills nulls).
-        if (existingConversation) {
+        if (existingConversation || createOutcome === 'created') {
           const derivedTitle = deriveConversationTitle(messageContent);
           if (derivedTitle.length > 0) {
             conversationRepository
-              .autoTitleConversation(existingConversation.id, derivedTitle)
+              .autoTitleConversation(conversationId, derivedTitle)
               .catch(() => {});
           }
         }

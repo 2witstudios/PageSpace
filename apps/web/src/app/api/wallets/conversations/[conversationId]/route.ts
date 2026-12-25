@@ -6,7 +6,7 @@ import { getConversationSpend, getDriveSpend, setConversationSpend } from '@page
 import { credentialRefusalFor } from '@pagespace/lib/permissions/wallet-access';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
-import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
+import { driveForNewAssistantChat, pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { ownImagoPageOf } from '@/lib/ai/chat-pipeline/imago-page-turn';
 import { isNewConversationId, resolveOrCreateConversation, ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
@@ -19,7 +19,8 @@ import { WALLET_READ_AUTH, WALLET_WRITE_AUTH, refuseScopedTokenForAccountRead, w
  * A conversation's spend source (Spec SPEND-2, SPEND-3, SPEND-4).
  *
  * GET  the stored choice, the wallets the caller may pick here, and what the next call would
- *      spend as the gate decides it now (the chip, before the first message).
+ *      spend as the gate decides it now (the chip, before the first message). The 404 of a chat not
+ *      saved yet names `newChatDriveId` when a new assistant chat spends in a drive of its own.
  * PUT  choose a wallet (`walletId`) or clear the choice (`null`). The only writer of the choice:
  *      a turn never changes it. The wallet must be one the caller may spend in this
  *      conversation's drive now (400 otherwise); the gate re-checks it on every call and refuses
@@ -63,7 +64,12 @@ export async function GET(request: Request, context: RouteContext) {
   if (scopeError) return scopeError;
   try {
     const result = await getConversationSpend(actorFromAuth(auth), conversationId, globalDriveIdOf(request));
-    if (!result.ok) return walletErrorResponse(result);
+    if (!result.ok) {
+      // A new chat is not saved yet. Where it will spend is the server's to say; without an answer, it is the drive in view.
+      const newChatDriveId = result.status === 404 && isNewConversationId(conversationId) ? await driveForNewAssistantChat(auth.userId) : null;
+      if (newChatDriveId === null) return walletErrorResponse(result);
+      return NextResponse.json({ error: result.message, code: result.code, newChatDriveId }, { status: 404 });
+    }
     auditRequest(request, {
       eventType: 'data.read',
       userId: auth.userId,
@@ -96,10 +102,11 @@ export async function PUT(request: Request, context: RouteContext) {
       // atomically so the new row is never published with an intermediate default source.
       const refusal = credentialRefusalFor(credential, 'set_conversation_source');
       if (refusal) return walletErrorResponse({ ok: false, status: 403, ...refusal });
-      if (!driveId) return walletErrorResponse({ ok: false, status: 400, code: 'invalid_request', message: 'A draft source choice requires a drive context' });
       // A chat on a page spends in that page's drive, so its source is chosen from that drive's wallets.
       const page = await pageOfNewDraft(auth.userId, conversationId);
-      const preview = await getDriveSpend(actorFromAuth(auth), page?.driveId ?? driveId);
+      const spendDriveId = page?.driveId ?? driveId;
+      if (!spendDriveId) return walletErrorResponse({ ok: false, status: 400, code: 'invalid_request', message: 'A draft source choice requires a drive context' });
+      const preview = await getDriveSpend(actorFromAuth(auth), spendDriveId);
       if (!preview.ok) return walletErrorResponse(preview);
       if (parsed.data.walletId !== null && !preview.options.some((option) => option.walletId === parsed.data.walletId)) {
         return walletErrorResponse({ ok: false, status: 400, code: 'wallet_not_available', message: 'That wallet is not one you can spend from in this conversation' });

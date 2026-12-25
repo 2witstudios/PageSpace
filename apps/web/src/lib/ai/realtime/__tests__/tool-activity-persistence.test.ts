@@ -52,7 +52,7 @@ function deps(over: Partial<TranscriptPersistenceDeps> = {}) {
   const page: SavedRow[] = [];
   const base: TranscriptPersistenceDeps = {
     loadConversation: vi.fn(async () => conversation()),
-    createConversation: vi.fn(async () => conversation()),
+    createConversation: vi.fn(async () => ({ conversation: conversation(), made: true })),
     canAccess: vi.fn(async () => true),
     saveGlobalMessage: async (args) => {
       global.push(await asStored(args as Record<string, unknown>));

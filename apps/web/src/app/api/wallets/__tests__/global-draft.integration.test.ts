@@ -80,7 +80,8 @@ describe('SPEND-2 (partial) SPEND-3 (partial) fresh global draft through the rea
     const id = createId();
     const url = `http://app.test/api/wallets/conversations/${id}?driveId=${drive.id}`;
     const context = { params: Promise.resolve({ conversationId: id }) };
-    expect((await GET(new Request(url), context)).status).toBe(404);
+    const unread = await GET(new Request(url), context);
+    expect([unread.status, await unread.json()]).toEqual([404, { error: 'Conversation not found', code: 'not_found' }]);
     expect(await db.select().from(conversations).where(eq(conversations.id, id))).toEqual([]);
     const response = await PUT(new Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ walletId: root.id, createGlobalDraft: true }) }), context);
     expect(response.status).toBe(200);
@@ -115,6 +116,10 @@ describe('SPEND-2 (partial) SPEND-3 (partial) fresh global draft through the rea
     const id = createId();
     const choose = (walletId: string) => PUT(new Request(`http://app.test/api/wallets/conversations/${id}?driveId=${viewed.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ walletId, createGlobalDraft: true }) }), { params: Promise.resolve({ conversationId: id }) });
     const row = async () => (await db.select().from(conversations).where(eq(conversations.id, id)))[0];
+
+    // Before there is a chat, reading names the drive it will spend in, and makes nothing.
+    const unread = await GET(new Request(`http://app.test/api/wallets/conversations/${id}?driveId=${viewed.id}`), { params: Promise.resolve({ conversationId: id }) });
+    expect([unread.status, await unread.json(), await row()]).toEqual([404, expect.objectContaining({ code: 'not_found', newChatDriveId: home.id }), undefined]);
 
     const refused = await choose(viewedWallet.id);
     expect([refused.status, (await refused.json()).code, await row()]).toEqual([400, 'wallet_not_available', undefined]);

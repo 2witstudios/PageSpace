@@ -1,0 +1,1 @@
+- **A chat with an agent that starts with your first message gets its title from that message.** It used to stay untitled when the chat was not saved before the message was sent.

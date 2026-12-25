@@ -36,6 +36,18 @@ describe('a fresh global draft source before sending', () => {
     expect(result.current.isPending).toBe(false);
   });
 
+  it.each(['product', null])('Given the server says a new chat spends in another drive, should preview that one and not the one in view (%s)', async (driveId) => {
+    const homePreview = { ...preview, driveId: 'home', options: choices.slice(-1), resolved: chosen.resolved };
+    fetchWithAuth.mockImplementation(async (url: string) => url === '/api/wallets/drives/home'
+      ? new Response(JSON.stringify(homePreview))
+      : new Response(JSON.stringify({ error: 'Not found', newChatDriveId: 'home' }), { status: 404 }));
+    const { result } = renderHook(() => useConversationSpend('draft', { driveId, isGlobal: true }), { wrapper });
+    await waitFor(() => expect(result.current.spend).toMatchObject({ driveId: 'home', resolved: { source: 'own_credits' } }));
+    expect(result.current.previewDriveId).toBe('home');
+    expect(fetchWithAuth).not.toHaveBeenCalledWith('/api/wallets/drives/product');
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('Given an own-credits-only Global draft in the sidebar, should hide the resolved preview without creating a conversation', async () => {
     const ownCreditsPreview = { ...preview, options: choices.slice(-1), resolved: chosen.resolved };
     let resolveDrivePreview!: (response: Response) => void;

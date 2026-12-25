@@ -38,7 +38,7 @@ function deps(over: Partial<TranscriptPersistenceDeps> = {}) {
   const savePageMessage = vi.fn(async (_args: PageSaveArgs) => ({ saved: true, rev: 9 }));
   const base: TranscriptPersistenceDeps = {
     loadConversation: vi.fn(async () => conversation()),
-    createConversation: vi.fn(async () => conversation()),
+    createConversation: vi.fn(async () => ({ conversation: conversation(), made: true })),
     canAccess: vi.fn(async () => true),
     saveGlobalMessage,
     savePageMessage,
@@ -229,7 +229,7 @@ describe('persistVoiceTranscript — refusals', () => {
 
 describe('persistVoiceTranscript — lazy conversation creation', () => {
   it('given no conversation row yet, should create it the way the typed path does and write', async () => {
-    const createConversation = vi.fn(async () => conversation());
+    const createConversation = vi.fn(async () => ({ conversation: conversation(), made: true }));
     const { deps: d, saveGlobalMessage } = deps({
       loadConversation: vi.fn(async () => undefined),
       createConversation,
@@ -245,7 +245,7 @@ describe('persistVoiceTranscript — lazy conversation creation', () => {
   it('given the new conversation is on a page, should write to that page', async () => {
     const { deps: d, saveGlobalMessage, savePageMessage } = deps({
       loadConversation: vi.fn(async () => undefined),
-      createConversation: vi.fn(async () => conversation({ type: 'page', contextId: 'imago_page' })),
+      createConversation: vi.fn(async () => ({ conversation: conversation({ type: 'page', contextId: 'imago_page' }), made: true })),
     });
 
     expect((await persistVoiceTranscript(d, request())).saved).toBe(true);
@@ -279,5 +279,18 @@ describe('persistVoiceTranscript — lazy conversation creation', () => {
 
     expect(canAccess).not.toHaveBeenCalled();
     expect(saveGlobalMessage).toHaveBeenCalled();
+  });
+
+  it('given another request made the conversation first, should check access to it like any other', async () => {
+    const canAccess = vi.fn(async () => false);
+    const { deps: d, savePageMessage } = deps({
+      loadConversation: vi.fn(async () => undefined),
+      createConversation: vi.fn(async () => ({ conversation: conversation({ type: 'page', contextId: 'imago_page' }), made: false })),
+      canAccess,
+    });
+
+    expect((await persistVoiceTranscript(d, request())).skipped).toBe('no_access');
+    expect(canAccess).toHaveBeenCalledTimes(1);
+    expect(savePageMessage).not.toHaveBeenCalled();
   });
 });
