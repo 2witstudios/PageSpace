@@ -78,6 +78,7 @@ export const ORG_DOMAIN_ERROR_CODES = [
   'link_gone',
   'not_a_page_grant',
   'page_gone',
+  'role_gone',
   // owner-left automations ([D-OW-36]): reassign/delete refusals, and the 409 on re-enabling one
   'owner_present',
   'new_owner_not_member',

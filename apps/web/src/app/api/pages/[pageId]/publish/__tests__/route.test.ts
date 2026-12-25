@@ -535,7 +535,7 @@ describe('POST /api/pages/[pageId]/publish', () => {
     findFirstPage.mockResolvedValue({ id: 'page-1', type: 'CANVAS', title: 'Welcome', content: 'x', driveId: 'drive-1' });
     findFirstDrive.mockResolvedValue({ id: 'drive-1', slug: 'acme', publishSubdomain: 'existing' });
     // Page previously published under a different path/key.
-    findFirstPublished.mockResolvedValue({ artifactKey: 'published/existing/old-title/index.html' });
+    findFirstPublished.mockResolvedValue({ artifactKey: 'published/existing/old-title/index.html', driveId: 'drive-1', path: 'old-title' });
 
     const res = await POST(makeReq({}), { params });
     expect(res.status).toBe(200);

@@ -5,27 +5,30 @@ import {
   getUserDriveAccess,
   canUserEditPage,
   canUserDeletePage,
+  getBatchPagePermissions,
   getUserAccessiblePagesInDriveWithDetails,
   type PageWithPermissions,
 } from '@pagespace/lib/permissions/permissions';
 import {
   getAgentAccessLevel,
+  getAgentBatchPagePermissions,
   getAgentAccessiblePagesInDrive,
   hasAgentDriveMembership,
   hasAgentDriveAdminRole,
 } from '@pagespace/lib/permissions/agent-permissions';
 import {
   getAppAccessLevel,
+  getAppBatchPagePermissions,
   getAppDriveMembership,
   getAppDriveAccessLevel,
   getAppAccessiblePagesInDrive,
   hasAppDriveMembership,
 } from '@pagespace/lib/permissions/app-permissions';
 import { checkDriveAccess } from '@pagespace/lib/services/drive-member-service';
-import { checkActorDriveAuthentication, checkActorResourceAuthentication, dropWithheldDerivedPages } from '@pagespace/lib/permissions/actor-authentication';
+import { checkActorDriveAuthentication, checkActorResourceAuthentication, dropWithheldDerivedPages, filterResourcesForActor } from '@pagespace/lib/permissions/actor-authentication';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { eq, inArray, sql } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { resolveUserAssistantIdentity } from '../core/user-assistant-identity';
@@ -401,6 +404,69 @@ async function isAgentOwnedPage(agentPageId: string, pageId: string): Promise<bo
     currentId = row?.parentId ?? null;
   }
   return false;
+}
+
+/** isAgentOwnedPage for many pages, in one query: those the walk down from the agent's page finds in as many steps. */
+async function agentOwnedAmong(agentPageId: string, pageIds: string[]): Promise<ReadonlySet<string>> {
+  const result = await db.execute(sql`
+    WITH RECURSIVE owned (id, hops) AS (
+      SELECT ${agentPageId}::text, 0
+      UNION
+      SELECT p.id, owned.hops + 1 FROM pages p JOIN owned ON p."parentId" = owned.id
+      WHERE owned.hops + 1 < ${AGENT_SUBTREE_WALK_LIMIT}
+    )
+    SELECT DISTINCT id FROM owned
+  `);
+  const owned = new Set((result.rows as Array<{ id: string }>).map((row) => row.id));
+  return new Set(pageIds.filter((id) => owned.has(id)));
+}
+
+export interface TreePermission { canEdit: boolean; canDelete: boolean }
+
+/**
+ * What the actor may do on each page of a tree, the trash included: for every page the answers of canActorEditPage and
+ * canActorDeletePage, gate by gate as they ask them, in a number of queries that depends on the drives, not on the
+ * pages. A page it leaves out gets neither.
+ */
+export async function getActorTreePermissions(
+  context: ToolExecutionContext,
+  pageIds: string[],
+): Promise<ReadonlyMap<string, TreePermission>> {
+  if (pageIds.length === 0) return new Map();
+  const user = toolActor(context);
+  const driveOf = new Map(
+    (await db.select({ id: pages.id, driveId: pages.driveId }).from(pages).where(inArray(pages.id, pageIds))).map((row) => [row.id, row.driveId]),
+  );
+  const signedIn = await filterResourcesForActor(user, [...driveOf.keys()]);
+  const actor = await resolveActor(context);
+  const ids = [...driveOf].flatMap(([id, driveId]) => signedIn.has(id) && !driveOutsideMcpScope(context, driveId) && !deniedDrive(actor, driveId) ? [id] : []);
+  const driveIds = [...new Set(ids.map((id) => driveOf.get(id)!))];
+  if (ids.length === 0) return new Map();
+
+  const drivesWhere = async (holds: (driveId: string) => Promise<boolean>) =>
+    new Set((await Promise.all(driveIds.map(async (id) => ((await holds(id)) ? [id] : [])))).flat());
+  const notForModel = await drivesWhere((id) => driveDeniedByModelPolicy(context, id));
+  const cappedDrives = hasAppTokenCeiling(context) ? await drivesWhere((id) => hasExplicitAppRole(context, id)) : new Set<string>();
+  const caps = cappedDrives.size > 0
+    ? await getAppBatchPagePermissions(user, context.mcpTokenId!, [...cappedDrives], ids, { trashedToo: true })
+    : new Map<string, TreePermission>();
+
+  const agentPageId = actor.kind === 'agent' ? actor.agentPageId : null;
+  const held = agentPageId
+    ? await getAgentBatchPagePermissions(agentPageId, ids)
+    : await getBatchPagePermissions(user, ids, undefined, { trashedToo: true });
+  const owned = agentPageId ? await agentOwnedAmong(agentPageId, ids) : new Set<string>();
+
+  return new Map(ids.map((id) => {
+    const driveId = driveOf.get(id)!;
+    const capped = cappedDrives.has(driveId);
+    const cap = caps.get(id);
+    const level = held.get(id);
+    return [id, {
+      canEdit: !notForModel.has(driveId) && (!capped || cap?.canEdit === true) && (owned.has(id) || level?.canEdit === true),
+      canDelete: (!capped || cap?.canDelete === true) && level?.canDelete === true,
+    }];
+  }));
 }
 
 export async function canActorEditPage(

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log'
-import { checkDriveAccessForRoles, getRoleById, roleNotFoundMessage, updateDriveRole, deleteDriveRole, validateRolePermissions, validateRolePermissionsPatch, OpenRoleFloorError, type UpdateRoleInput } from '@pagespace/lib/services/drive-role-service';
+import { checkDriveAccessForRoles, getRoleById, roleNotFoundMessage, updateDriveRole, deleteDriveRole, validateRolePermissions, validateRolePermissionsPatch, OpenRoleFloorError, RoleInUseError, type UpdateRoleInput } from '@pagespace/lib/services/drive-role-service';
+import { ROLE_IN_USE_CODE } from '@pagespace/lib/permissions/role-holders-core';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { logRoleDeleted, logRoleUpdated } from '@/services/api/log-role-change';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
@@ -165,7 +166,8 @@ export async function PATCH(
   }
 }
 
-// DELETE /api/drives/[driveId]/roles/[roleId] - Delete a role
+// DELETE /api/drives/[driveId]/roles/[roleId] - Delete a role. One in use is refused (409, with who holds it) unless
+// ?confirmed=true: its holders become normal members.
 export async function DELETE(
   request: Request,
   context: { params: Promise<{ driveId: string; roleId: string }> }
@@ -198,7 +200,8 @@ export async function DELETE(
       return NextResponse.json({ error: roleNotFoundMessage(roleId) }, { status: 404 });
     }
 
-    const deletedRole = await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId));
+    const confirmed = new URL(request.url).searchParams.get('confirmed') === 'true';
+    const deletedRole = await closingLostPages(driveId, () => deleteDriveRole(driveId, roleId, { confirmed }));
 
     // Broadcast role change so other admins see it live (best-effort — don't fail the request if it errors)
     try {
@@ -216,6 +219,9 @@ export async function DELETE(
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof RoleInUseError) {
+      return NextResponse.json({ error: error.message, code: ROLE_IN_USE_CODE, holders: error.holders }, { status: 409 });
+    }
     // Someone else deleted it first
     if (error instanceof Error && error.message === 'Role not found') {
       return NextResponse.json({ error: 'Role not found' }, { status: 404 });

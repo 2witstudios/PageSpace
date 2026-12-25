@@ -1,0 +1,3 @@
+- An admin can start an account deletion again when it failed and is no longer retried.
+- A page whose first publish fails no longer shows as published.
+- The list of custom domains no longer waits for the site to be rebuilt when a certificate becomes active.

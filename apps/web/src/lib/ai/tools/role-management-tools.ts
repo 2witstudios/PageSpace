@@ -268,7 +268,7 @@ export const roleManagementTools = {
   }),
 
   delete_drive_role: tool({
-    description: 'Delete a custom role from a drive. Members holding this role revert to plain members. Requires drive admin or owner.',
+    description: 'Delete a custom role that nobody holds from a drive. A role in use is refused, with who holds it: give them another role first, or ask the user to delete it in the drive settings. Requires drive admin or owner.',
     inputSchema: z.object({
       driveId: driveIdSchema.describe('The ID of the drive the role belongs to'),
       roleId: z.string().describe('The ID of the role to delete'),
@@ -286,7 +286,7 @@ export const roleManagementTools = {
 
         return {
           success: true,
-          summary: `Deleted role "${role.name}" from "${gate.access.drive.name}" — members with this role revert to plain members`,
+          summary: `Deleted role "${role.name}" from "${gate.access.drive.name}"`,
           stats: { driveName: gate.access.drive.name },
           nextSteps: ['Use list_drive_roles to see remaining roles'],
         };

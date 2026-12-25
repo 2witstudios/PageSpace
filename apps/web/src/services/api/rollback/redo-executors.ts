@@ -24,6 +24,7 @@ import type { RollbackDeps, PageUpdateContext, PageChangeResult } from './deps';
 import type { ReentryDecision } from '@pagespace/lib/permissions/guest-holds';
 import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
+import { assertRoleUnused } from '@pagespace/lib/permissions/role-holders';
 import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
 import { defaultChangeOf, findDefaultRoleToRestore } from './default-role';
 
@@ -228,6 +229,8 @@ export async function redoRoleChange(
   const now = deps.clock();
   const plan = planRoleRedo(activity, targetValues, sourceOperation, now);
 
+  // Before the former default is set again: who holds the default role must not depend on that.
+  if (plan.op === 'delete-role') await assertRoleUnused(deps.db, plan.roleId);
   const { becomes, ends } = defaultChangeOf(plan);
   if (becomes && activity.driveId) await clearDefaultRole(deps.db, activity.driveId);
   const formerDefault = ends ? await findDefaultRoleToRestore(deps, activity, ends) : null;

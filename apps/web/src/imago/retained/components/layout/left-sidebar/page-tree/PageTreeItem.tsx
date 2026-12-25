@@ -101,6 +101,8 @@ interface WrapperProps {
 
 export interface PageTreeItemProps {
   item: TreePage;
+  /** The drive of the tree the row is in. The address can name another one: All drives shows every drive's tree. */
+  driveId: string;
   depth: number;
   isActive: boolean;
   isOver: boolean;
@@ -129,6 +131,7 @@ export interface PageTreeItemProps {
 
 export const PageTreeItem = React.memo(function PageTreeItem({
   item,
+  driveId,
   depth,
   isActive,
   isOver,
@@ -170,7 +173,6 @@ export const PageTreeItem = React.memo(function PageTreeItem({
   const isTablet = useIsTablet();
   const hideTabActions = isNative && !isTablet;
   const hasChildren = item.children && item.children.length > 0;
-  const driveId = params.driveId as string;
 
   // Front page of the drive's published site (owner/admin, where the drive can publish).
   // Primitive selectors: a tree row only re-renders when these booleans flip,
@@ -216,7 +218,7 @@ export const PageTreeItem = React.memo(function PageTreeItem({
     togglePageSelection(pageInfo);
   }, [togglePageSelection, pageInfo]);
 
-  const linkHref = `/dashboard/${params.driveId}/${item.id}`;
+  const linkHref = `/dashboard/${driveId}/${item.id}`;
 
   // Handle Cmd/Ctrl+click or middle-click to open in new tab
   const handleLinkClick = useCallback((e: MouseEvent<HTMLAnchorElement>) => {
@@ -703,6 +705,7 @@ export const PageTreeItem = React.memo(function PageTreeItem({
 
       {isPermissionsOpen !== null && (
         <ShareDialog
+          driveId={driveId}
           pageId={item.id}
           defaultTab="permissions"
           open={isPermissionsOpen}

@@ -95,8 +95,8 @@ describe('PageHeadDialogs (IMC-9.4, 9.5)', () => {
   });
 
   it('Add child page opens the create palette under the page', () => {
-    openAddChild('plan');
-    expect(state.openQuickCreate).toHaveBeenCalledWith('plan', null);
+    openAddChild('plan', 'd2');
+    expect(state.openQuickCreate).toHaveBeenCalledWith('plan', null, 'd2');
   });
 });
 

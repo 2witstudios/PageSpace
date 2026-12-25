@@ -111,6 +111,7 @@ export async function PATCH(request: Request, context: Context) {
       changed: result.changes.map((c) => c.key),
       suspended: countByKind(result.suspended),
       restored: countByKind(result.restored),
+      restoredWithoutRole: result.restored.filter((item) => item.roleGone).length,
       // POL-1: what it forbids but does not suspend (apps, envs, cross-drive agents, autonomy, models), by count.
       blocked: result.blocked.counts,
       // POL-1 for the sign-in keys (D-OW-45): members and credentials a tightened sign-in policy now refuses, by count.

@@ -76,6 +76,7 @@ export const ORG_ERROR_COPY: Record<OrgApiErrorCode, string> = {
   link_gone: 'The share link for this request no longer exists.',
   not_a_page_grant: 'This request can no longer be approved here.',
   page_gone: 'The page for this request no longer exists.',
+  role_gone: 'The role this person had was deleted, so nobody was let in. Invite them with another role.',
 
   // automations whose owner is gone (left the org, deleted their account, or was a drive guest, never an org member)
   owner_present: 'This automation still has its owner, so it cannot be reassigned or deleted here.',

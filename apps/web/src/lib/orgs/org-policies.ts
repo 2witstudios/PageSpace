@@ -48,11 +48,14 @@ export function policyChangeSummary(result: {
   suspended: Record<string, number | undefined>;
   restored: Record<string, number | undefined>;
   blocked: Record<string, number | undefined>;
+  /** Guests who came back with less, because a custom role they had was deleted. */
+  restoredWithoutRole?: number;
 }): string {
   const changed = [...countPhrases(result.suspended, 'suspended'), ...countPhrases(result.restored, 'restored')];
   const blocked = countPhrases(result.blocked, 'now blocked');
   const parts = ['Saved.'];
   if (changed.length > 0) parts.push(`${changed.join(', ')}.`);
+  if (result.restoredWithoutRole) parts.push(`${countPhrases({ guests: result.restoredWithoutRole }, 'got less back')[0]}, because their role was deleted.`);
   if (blocked.length > 0) parts.push(`${blocked.join(', ')}.`);
   return parts.join(' ');
 }

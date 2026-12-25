@@ -55,6 +55,9 @@ vi.mock('../../organizations/open-role-floor', () => ({
   guardOpenRoleFloor: vi.fn((_tx: unknown, _driveId: string, write: () => Promise<unknown>) => write()),
   OpenRoleFloorError: class extends Error {},
 }));
+// Who holds a role is counted on real Postgres in the web app's role-in-use.integration.test.ts.
+const mockAssertRoleUnused = vi.hoisted(() => vi.fn());
+vi.mock('../../permissions/role-holders', () => ({ assertRoleUnused: mockAssertRoleUnused, RoleInUseError: class extends Error {} }));
 vi.mock('../../permissions/org-drive-membership', () => ({
   loadEffectiveDriveMembership: mockLoadMembership,
 }));
@@ -563,6 +566,21 @@ describe('drive-role-service', () => {
       const result = deleteDriveRole('drive-1', 'r1');
       if (deleted.length > 0) await expect(result).resolves.toEqual(deleted[0]);
       else await expect(result).rejects.toThrow('Role not found');
+    });
+
+    it('should keep a role in use unless that was confirmed', async () => {
+      mockDb.query.driveRoles.findFirst.mockResolvedValue({ id: 'r1' });
+      const where = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'r1' }]) }));
+      mockDb.delete.mockReturnValue({ where });
+      mockDb.transaction.mockImplementation(async (fn: Function) => fn(mockDb));
+      mockAssertRoleUnused.mockRejectedValueOnce(new Error('in use'));
+
+      await expect(deleteDriveRole('drive-1', 'r1')).rejects.toThrow('in use');
+      expect(where).not.toHaveBeenCalled();
+
+      mockAssertRoleUnused.mockClear();
+      await deleteDriveRole('drive-1', 'r1', { confirmed: true });
+      expect([mockAssertRoleUnused.mock.calls.length, where.mock.calls.length]).toEqual([0, 1]);
     });
   });
 

@@ -1,0 +1,1 @@
+- Changing or clearing a drive's home page now also updates the front page of its custom domains.

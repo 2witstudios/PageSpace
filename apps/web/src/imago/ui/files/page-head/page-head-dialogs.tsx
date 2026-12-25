@@ -91,6 +91,7 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
       <MovePageDialog isOpen={dialog === 'move'} onClose={onClose} pages={selected} onSuccess={() => void refresh()} />
       <CopyPageDialog isOpen={dialog === 'copy'} onClose={onClose} pages={selected} onSuccess={() => void refresh()} />
       <ShareDialog
+        driveId={driveId}
         pageId={pageId}
         defaultTab={dialog === 'share' ? 'share' : 'permissions'}
         open={dialog === 'permissions' || dialog === 'share'}
@@ -103,4 +104,4 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
 }
 
 /** Void action: the menu's Add child page opens the create palette under this page. */
-export const openAddChild = (pageId: string): void => useUIStore.getState().openQuickCreate(pageId, null);
+export const openAddChild = (pageId: string, driveId?: string): void => useUIStore.getState().openQuickCreate(pageId, null, driveId);

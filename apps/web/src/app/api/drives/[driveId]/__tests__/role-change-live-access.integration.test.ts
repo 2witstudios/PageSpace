@@ -100,7 +100,7 @@ const withPagesOpen = <A extends unknown[]>(change: (...args: A) => Promise<Resp
 };
 const patchMember = withPagesOpen((body: object) => changeMember(request('PATCH', { permissions: [], ...body }), { params: Promise.resolve({ driveId, userId: personId }) }));
 const patchRole = withPagesOpen((roleId: string, body: object) => changeRole(request('PATCH', body), { params: Promise.resolve({ driveId, roleId }) }));
-const removeRole = withPagesOpen((roleId: string) => deleteRole(request('DELETE'), { params: Promise.resolve({ driveId, roleId }) }));
+const removeRole = withPagesOpen((roleId: string) => deleteRole(new Request('http://localhost/api/x?confirmed=true', { method: 'DELETE', headers }), { params: Promise.resolve({ driveId, roleId }) }));
 const onPage = () => ({ params: Promise.resolve({ pageId: privatePageId }) });
 /** Run one of the AI role tools as the owner. */
 const tool = async (name: 'set_role_page_permissions' | 'remove_role_page_permissions' | 'set_role_drive_wide_permissions' | 'update_drive_role' | 'delete_drive_role', input: object): Promise<Response> => {
@@ -198,13 +198,18 @@ describe('a custom role', () => {
     ['that the share dialog takes off a page', withPagesOpen(() => removePageRole(request('DELETE', { roleId }), onPage()))],
     ['that an AI tool hides a page from', () => tool('set_role_page_permissions', { roleId, pageId: privatePageId, ...HIDDEN })],
     ['that an AI tool takes off a page', () => tool('remove_role_page_permissions', { roleId, pageId: privatePageId })],
-    ['that an AI tool deletes', () => tool('delete_drive_role', { roleId })],
   ])('%s should close the page only for those who had it through the role', async (_name, change) => {
     expect((await change()).status).toBe(200);
     expect(kickedFrom(privatePageId)).toEqual([personId]);
     expect(kickedFrom(conversationRoom(conversationId))).toEqual([personId]);
     // One request, however many pages closed
     expect(realtime.rechecks).toEqual([driveId]);
+  });
+
+  it('that is in use should close nothing when an AI tool or an undo would delete it', async () => {
+    expect((await tool('delete_drive_role', { roleId })).status).toBe(500);
+    expect((await undo({ resourceId: roleId, operation: 'create', previousValues: null, newValues: { permissions: { [privatePageId]: VIEW } } })).status).toBe(400);
+    expect(kicks()).toEqual([]);
   });
 
   it('that gets another name should close nothing', async () => {
@@ -214,7 +219,6 @@ describe('a custom role', () => {
 
   it.each<[string, () => Row]>([
     ['a change that named a page', () => ({ previousValues: { permissions: {} }, newValues: { permissions: { [privatePageId]: VIEW } } })],
-    ['its creation', () => ({ operation: 'create', previousValues: null, newValues: { permissions: { [privatePageId]: VIEW } } })],
   ])('should close the page when %s is undone', async (_name, row) => {
     expect((await undo({ resourceId: roleId, ...row() })).status).toBe(200);
     expect(kickedFrom(privatePageId)).toContain(personId);

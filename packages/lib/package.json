@@ -627,6 +627,8 @@
     "./permissions/app-unpark-authority": "./dist/permissions/app-unpark-authority.js",
     "./permissions/local-environment-access": "./dist/permissions/local-environment-access.js",
     "./permissions/drive-audience": "./dist/permissions/drive-audience.js",
+    "./permissions/role-holders": "./dist/permissions/role-holders.js",
+    "./permissions/role-holders-core": "./dist/permissions/role-holders-core.js",
     "./permissions/drive-relationship": "./dist/permissions/drive-relationship.js",
     "./permissions/drive-relationship-loader": "./dist/permissions/drive-relationship-loader.js",
     "./permissions/org-drive-directory": "./dist/permissions/org-drive-directory.js",
@@ -701,6 +703,7 @@
     "./auth/suspend-user": "./dist/auth/suspend-user.js",
     "./email-templates/ContentSafetyAlertEmail": "./dist/email-templates/ContentSafetyAlertEmail.js",
     "./compliance/erasure/erasure-plan": "./dist/compliance/erasure/erasure-plan.js",
+    "./compliance/erasure/cleared-sites": "./dist/compliance/erasure/cleared-sites.js",
     "./compliance/erasure/run-erasure": "./dist/compliance/erasure/run-erasure.js",
     "./compliance/erasure/email-suppression": "./dist/compliance/erasure/email-suppression.js",
     "./compliance/erasure/resend-suppression-client": "./dist/compliance/erasure/resend-suppression-client.js",
@@ -1680,6 +1683,12 @@
       ],
       "permissions/drive-audience": [
         "./dist/permissions/drive-audience.d.ts"
+      ],
+      "permissions/role-holders": [
+        "./dist/permissions/role-holders.d.ts"
+      ],
+      "permissions/role-holders-core": [
+        "./dist/permissions/role-holders-core.d.ts"
       ],
       "permissions/drive-relationship": [
         "./dist/permissions/drive-relationship.d.ts"

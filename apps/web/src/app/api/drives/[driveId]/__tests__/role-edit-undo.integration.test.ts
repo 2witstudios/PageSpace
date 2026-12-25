@@ -18,6 +18,10 @@ import { ORG_LAPSED_CODE, ORG_LAPSED_MESSAGE } from '@pagespace/lib/organization
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { getUserAccessLevel, getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import { defaultRollbackDeps } from '@/services/api/rollback/deps';
+import { redoRoleChange } from '@/services/api/rollback/redo-executors';
+import { rollbackRoleChange } from '@/services/api/rollback/rollback-executors';
+import type { ActivityLogForRollback } from '@/services/api/rollback/types';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
 import { ROLE_NAME_TAKEN_MESSAGE, ROLE_NOT_RECORDED_MESSAGE } from '@/services/api/rollback/direct-rules';
@@ -291,7 +295,7 @@ describe("the default role of an organization's open drive", () => {
     return logged(roleId, 'update');
   };
   const remove = async (roleId: string) => {
-    expect((await deleteRole(request('DELETE'), onRole(roleId))).status).toBe(200);
+    expect((await deleteRole(new Request('http://localhost/api/x?confirmed=true', { method: 'DELETE', headers }), onRole(roleId))).status).toBe(200);
     return logged(roleId, 'delete');
   };
   const endSubscription = () => db.update(orgSubscriptions).set({ status: 'canceled' }).where(eq(orgSubscriptions.orgId, orgId));
@@ -311,6 +315,36 @@ describe("the default role of an organization's open drive", () => {
     expect((await undo(entry)).status).toBe(200);
     expect(await access()).toEqual(before);
     expect(await db.select({ id: driveMembers.id }).from(driveMembers).where(eq(driveMembers.userId, memberId))).toEqual([]);
+  });
+
+  it.each<[string, (roleId: string) => Promise<string>]>([
+    ['its creation', (roleId) => logged(roleId, 'create')],
+    ['its return', async (roleId) => {
+      expect((await undo(await remove(roleId))).status).toBe(200);
+      return logged(roleId, 'rollback');
+    }],
+  ])('should be refused as in use, in the preview and in the run, when an undo of %s would delete it', async (_what, change) => {
+    const former = await role({ isDefault: true });
+    const roleId = await create({ isDefault: true });
+    const entry = await change(roleId);
+    await db.update(activityLogs).set({ metadata: sql`coalesce(${activityLogs.metadata}, '{}'::jsonb) || ${JSON.stringify({ replacedDefaultRoleId: former })}::jsonb` }).where(eq(activityLogs.id, entry));
+    const memberId = (await factories.createUser()).id;
+    seeded.push(memberId);
+    await db.insert(orgMembers).values({ orgId, userId: memberId, role: 'MEMBER' });
+    const refusal = expect.stringContaining('in use by 1 person.');
+    for (const force of [false, true]) {
+      expect((await undo(entry, { force, dryRun: true })).body).toMatchObject({ preview: { canExecute: false, reason: refusal } });
+      const { status, body } = await undo(entry, { force });
+      expect([status, body.error]).toEqual([400, refusal]);
+    }
+    // The last check, inside the write: for a moment there would be two defaults if the former one came first.
+    const [row] = await db.select().from(activityLogs).where(eq(activityLogs.id, entry));
+    const activity = row as unknown as ActivityLogForRollback;
+    await expect(db.transaction((tx) => {
+      const deps = { ...defaultRollbackDeps(), db: tx as unknown as typeof db };
+      return activity.operation === 'create' ? rollbackRoleChange(deps, activity) : redoRoleChange(deps, activity, null, 'delete');
+    })).rejects.toThrow('in use by 1 person.');
+    expect(await roles()).toEqual({ [former]: false, [roleId]: true });
   });
 
   it.each<[string, () => Promise<string>]>([

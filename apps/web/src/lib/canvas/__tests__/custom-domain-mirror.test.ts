@@ -34,7 +34,7 @@ vi.mock('@pagespace/db/schema/published-pages', () => ({
   publishedPages: { driveId: 'publishedPages.driveId' },
 }));
 
-vi.mock('../site-lock', () => ({ withSiteLock: (_driveId: string, fn: (signal: AbortSignal) => unknown) => fn(new AbortController().signal) }));
+vi.mock('../site-lock', () => ({ withSiteLock: vi.fn((_driveId: string, fn: (signal: AbortSignal) => unknown) => fn(new AbortController().signal)) }));
 vi.mock('../published-storage', () => ({
   buildPublishedKey: vi.fn((prefix: string, path: string) =>
     path ? `published/${prefix}/${path}/index.html` : `published/${prefix}/index.html`,
@@ -52,6 +52,8 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 
 import { db } from '@pagespace/db/db';
+import { PublishError } from '../publish-error';
+import { withSiteLock } from '../site-lock';
 import {
   copyPublishedArtifact,
   copyPublishedSiteFileArtifact,
@@ -493,7 +495,49 @@ describe('mirrorDriveToCustomHost', () => {
     // mockResolvedValue — reset this to the "no domain-level override" default
     // every test so one test's override configuration can never leak into the
     // next (mockResolvedValue, unlike mockClear, persists across clearAllMocks).
-    vi.mocked(db.query.customDomains.findFirst).mockResolvedValue(undefined);
+    vi.mocked(db.query.customDomains.findFirst).mockResolvedValue({ status: 'verified', publishLandingPageId: null, publishNotFoundPageId: null } as never);
+  });
+
+  it.each([
+    ['removed', undefined],
+    ['back to waiting for its DNS', { status: 'dns_failed', publishLandingPageId: null, publishNotFoundPageId: null }],
+  ])('writes nothing for a domain that is %s by the time it has the lock', async (_name, row) => {
+    vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({ publishSubdomain: 'acme', homePageId: null }));
+    vi.mocked(db.query.publishedPages.findMany).mockResolvedValue(publishedRows([{ pageId: 'p1', path: 'about' }]));
+    vi.mocked(db.query.customDomains.findFirst).mockResolvedValue(row as never);
+
+    await mirrorDriveToCustomHost('drive-1', 'www.example.com');
+    expect(copyPublishedArtifact).not.toHaveBeenCalled();
+    expect(copyPublishedSiteFileArtifact).not.toHaveBeenCalled();
+    expect(deletePublishedArtifact).not.toHaveBeenCalled();
+  });
+
+  describe('when the site is busy', () => {
+    const busy = () => Promise.reject(new PublishError('This site is being updated. Try again in a moment.', 409));
+    beforeEach(() => {
+      vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({ publishSubdomain: 'acme', homePageId: null }));
+      vi.mocked(db.query.publishedPages.findMany).mockResolvedValue(publishedRows([{ pageId: 'p1', path: 'about' }]));
+    });
+
+    it('tries once more for a host that nobody else fills', async () => {
+      vi.mocked(withSiteLock).mockImplementationOnce(busy);
+      await mirrorDriveToCustomHost('drive-1', 'www.example.com', undefined, { retryWhenBusy: true });
+      expect(copyPublishedArtifact).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives up after that', async () => {
+      vi.mocked(withSiteLock).mockImplementationOnce(busy).mockImplementationOnce(busy);
+      await expect(mirrorDriveToCustomHost('drive-1', 'www.example.com', undefined, { retryWhenBusy: true })).rejects.toMatchObject({ statusCode: 409 });
+      expect(withSiteLock).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not try again for another error, or unless asked to', async () => {
+      vi.mocked(withSiteLock).mockRejectedValueOnce(new Error('no connection'));
+      await expect(mirrorDriveToCustomHost('drive-1', 'www.example.com', undefined, { retryWhenBusy: true })).rejects.toThrow('no connection');
+      vi.mocked(withSiteLock).mockImplementationOnce(busy);
+      await expect(mirrorDriveToCustomHost('drive-1', 'www.example.com')).rejects.toMatchObject({ statusCode: 409 });
+      expect(withSiteLock).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('copies every published page + 404.html + robots.txt + sitemap.xml to the host', async () => {
@@ -609,7 +653,7 @@ describe('mirrorDriveToCustomHost', () => {
       homePageId: null,
     }));
     vi.mocked(db.query.customDomains.findFirst).mockResolvedValue({
-      publishLandingPageId: 'p-not-published-yet',
+      status: 'verified', publishLandingPageId: 'p-not-published-yet',
       publishNotFoundPageId: null,
     } as never);
     vi.mocked(db.query.publishedPages.findMany).mockResolvedValue(publishedRows([
@@ -707,7 +751,7 @@ describe('mirrorDriveToCustomHost', () => {
     }));
     vi.mocked(db.query.publishedPages.findMany).mockResolvedValue(publishedRows([]));
     vi.mocked(db.query.customDomains.findFirst).mockResolvedValue({
-      publishLandingPageId: null,
+      status: 'verified', publishLandingPageId: null,
       publishNotFoundPageId: 'p-404',
     } as never);
     const renderOverride404 = vi.fn().mockResolvedValue(true);
@@ -727,7 +771,7 @@ describe('mirrorDriveToCustomHost', () => {
     }));
     vi.mocked(db.query.publishedPages.findMany).mockResolvedValue(publishedRows([]));
     vi.mocked(db.query.customDomains.findFirst).mockResolvedValue({
-      publishLandingPageId: null,
+      status: 'verified', publishLandingPageId: null,
       publishNotFoundPageId: 'p-404',
     } as never);
     const renderOverride404 = vi.fn().mockResolvedValue(false);
