@@ -564,6 +564,29 @@ test.describe('signed in', () => {
     }
   });
 
+  test('a frame served for the wrong width shows nothing until the page runs', async ({ browser, page: signedIn }) => {
+    const { cookies, origins } = await signedIn.context().storageState();
+    // No remembered tier, and no scripts: what is on the screen is the server's guess and the stylesheet alone.
+    const storageState = { cookies: cookies.filter(({ name }) => name !== 'imago-tier'), origins };
+    const iphone = devices['iPhone 13'].userAgent;
+    const desktop = devices['Desktop Chrome'].userAgent;
+    const seen = async (userAgent: string, width: number) => {
+      const context = await browser.newContext({ storageState, userAgent, viewport: { width, height: 800 }, javaScriptEnabled: false });
+      try {
+        const page = await context.newPage();
+        await page.goto(imagoPath(homeDriveId, 'files'));
+        return { tier: await shell(page).getAttribute('data-tier'), visible: await shell(page).locator('*:visible').count() };
+      } finally {
+        await context.close();
+      }
+    };
+    expect(await seen(desktop, 390)).toEqual({ tier: 'desktop', visible: 0 });
+    expect(await seen(iphone, 1280)).toEqual({ tier: 'phone', visible: 0 });
+    // The right guess is on the screen, so the two above are not empty for some other reason.
+    expect((await seen(iphone, 390)).visible).toBeGreaterThan(0);
+    expect((await seen(desktop, 1280)).visible).toBeGreaterThan(0);
+  });
+
   test('on a phone a sidebar tap moves the middle to that list, at its place, and Back undoes it', async ({ page }, testInfo) => {
     // Names of its own: a retry finds the first try's pages still there.
     const trip = `trip-${Date.now().toString(36)}`;
