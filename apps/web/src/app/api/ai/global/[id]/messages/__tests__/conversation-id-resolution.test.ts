@@ -154,8 +154,6 @@ vi.mock('@/lib/repositories/resolve-or-create-conversation', () => ({
     conversation: { id: 'conv-1', userId: 'user-1', title: 'Test Conversation', type: 'global', contextId: null, isActive: true, createdAt: new Date('2024-01-01') },
     isNew: false,
   }),
-  ConversationOwnershipError: class ConversationOwnershipError extends Error {},
-  ConversationHistoryDeletedError: class ConversationHistoryDeletedError extends Error {},
 }));
 vi.mock('@pagespace/db/schema/core', () => ({ drives: { id: 'id', drivePrompt: 'drivePrompt' } }));
 vi.mock('@pagespace/db/schema/auth', () => ({ users: { __label: 'users', id: 'id', name: 'name', subscriptionTier: 'subscriptionTier' } }));
@@ -323,7 +321,8 @@ vi.mock('@/lib/ai/core/compaction/prepare-context', () => ({
 import { POST } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
 import type { SessionAuthResult } from '@/lib/auth';
-import { resolveOrCreateConversation, ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
+import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 
 const mockAuth = (): SessionAuthResult => ({
   userId: 'user-1',

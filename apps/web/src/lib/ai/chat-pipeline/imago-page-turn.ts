@@ -10,7 +10,7 @@
  */
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
-import { isNewConversationId } from '@/lib/repositories/resolve-or-create-conversation';
+import { isNewConversationId } from '@/lib/repositories/conversation-id';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 
 /** The conversation a request to the global URL is for: the body's, and the URL's for a caller that sends none. */

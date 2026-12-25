@@ -19,11 +19,8 @@ vi.mock('@pagespace/db/schema/conversations', () => ({
 const { emitConversationLifecycle } = vi.hoisted(() => ({ emitConversationLifecycle: vi.fn() }));
 vi.mock('../conversation-rev', () => ({ emitConversationLifecycle }));
 
-import {
-  resolveOrCreateConversation,
-  ConversationOwnershipError,
-  ConversationHistoryDeletedError,
-} from '../resolve-or-create-conversation';
+import { ConversationOwnershipError, ConversationHistoryDeletedError } from '../conversation-id';
+import { resolveOrCreateConversation } from '../resolve-or-create-conversation';
 
 // The real query chain is `.select().from().where().for('update').limit()` —
 // row-locked so a caller wrapping this in an explicit transaction can

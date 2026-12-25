@@ -20,7 +20,7 @@
  */
 
 import { db } from '@pagespace/db/db'
-import { eq, and, sql, lt, exists, isNull } from '@pagespace/db/operators'
+import { eq, and, sql, exists, isNull } from '@pagespace/db/operators'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { createId } from '@paralleldrive/cuid2';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -398,23 +398,5 @@ export const globalConversationRepository = {
     }
 
     return deletedConversation || null;
-  },
-
-  /**
-   * Purge soft-deleted conversations older than the cutoff date.
-   * Returns the number of rows removed.
-   */
-  async purgeInactiveConversations(olderThan: Date): Promise<number> {
-    const result = await db
-      .delete(conversations)
-      .where(
-        and(
-          eq(conversations.isActive, false),
-          lt(conversations.updatedAt, olderThan)
-        )
-      )
-      .returning({ id: conversations.id });
-
-    return result.length;
   },
 };

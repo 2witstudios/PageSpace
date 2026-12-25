@@ -79,7 +79,7 @@ import { actorFromAuth } from '../../auth/request-actor';
  * between the two chat strategies and a caller catching one would miss the
  * other.
  */
-import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
 import { userMessageSaveRefusal, userMessageSource, type DeliveredMessageSource } from './user-message-save-refusal';
 // Mention-notification RECIPIENTS are an audience (third parties), so they resolve through getUsersWhoCanViewPage.
 import { getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';

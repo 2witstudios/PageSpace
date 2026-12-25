@@ -31,9 +31,9 @@ vi.mock('@/lib/auth', () => ({
 }));
 
 // Mock repository
-vi.mock('@/lib/repositories/global-conversation-repository', () => ({
-  globalConversationRepository: {
-    getConversationById: vi.fn(),
+vi.mock('@/lib/repositories/conversation-repository', () => ({
+  conversationRepository: {
+    getOwnActiveConversation: vi.fn(),
   },
 }));
 
@@ -85,7 +85,7 @@ vi.mock('@/lib/logging/mask', () => ({
 
 import { previewAiUndo, executeAiUndo, type AiUndoPreview } from '@/services/api';
 import { authenticateRequestWithOptions, checkMCPPageScope } from '@/lib/auth';
-import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { canUserEditPage } from '@pagespace/lib/permissions/permissions';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -96,7 +96,7 @@ const mockPreviewAiUndo = vi.mocked(previewAiUndo);
 const mockExecuteAiUndo = vi.mocked(executeAiUndo);
 const mockCanUserEditPage = vi.mocked(canUserEditPage);
 const mockCanAccessConversation = vi.mocked(canAccessConversation);
-const mockGlobalConvRepo = vi.mocked(globalConversationRepository);
+const mockConversationRepo = vi.mocked(conversationRepository);
 
 // Test helpers
 const mockUserId = 'user_123';
@@ -189,7 +189,7 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
     mockPreviewAiUndo.mockResolvedValue(createAiUndoPreview());
     mockCanUserEditPage.mockResolvedValue(true);
     mockCanAccessConversation.mockResolvedValue(true);
-    mockGlobalConvRepo.getConversationById.mockResolvedValue({ id: 'conv_123' } as never);
+    mockConversationRepo.getOwnActiveConversation.mockResolvedValue({ id: 'conv_123' } as never);
   });
 
   // ============================================
@@ -245,7 +245,7 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
         pageId: null,
         driveId: null,
       }));
-      mockGlobalConvRepo.getConversationById.mockResolvedValue(null);
+      mockConversationRepo.getOwnActiveConversation.mockResolvedValue(null);
 
       const response = await GET(createGetRequest(), { params: mockParams });
       const body = await response.json();
@@ -358,7 +358,7 @@ describe('POST /api/ai/chat/messages/[messageId]/undo', () => {
     mockPreviewAiUndo.mockResolvedValue(createAiUndoPreview());
     mockCanUserEditPage.mockResolvedValue(true);
     mockCanAccessConversation.mockResolvedValue(true);
-    mockGlobalConvRepo.getConversationById.mockResolvedValue({ id: 'conv_123' } as never);
+    mockConversationRepo.getOwnActiveConversation.mockResolvedValue({ id: 'conv_123' } as never);
   });
 
   // ============================================

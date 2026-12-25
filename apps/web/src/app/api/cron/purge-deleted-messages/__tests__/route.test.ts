@@ -7,10 +7,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 // Since the message-table merge (epic "Agent-Session Single Source of Truth",
 // Phase 4 / D6) `purgeInactiveMessages` sweeps the ONE `messages` table, page
 // rows included. The separate legacy sweep went with `chat_messages` at PR 15.
-// `globalConversationRepository` keeps only the CONVERSATION purge.
-const { mockMessageRepo, mockGlobalRepo, mockDmRepo, mockAudit } = vi.hoisted(() => ({
+// `conversationRepository` keeps only the CONVERSATION purge.
+const { mockMessageRepo, mockConversationRepo, mockDmRepo, mockAudit } = vi.hoisted(() => ({
   mockMessageRepo: { purgeInactiveMessages: vi.fn() },
-  mockGlobalRepo: { purgeInactiveConversations: vi.fn() },
+  mockConversationRepo: { purgeInactiveConversations: vi.fn() },
   mockDmRepo: { purgeInactiveMessages: vi.fn() },
   mockAudit: vi.fn(),
 }));
@@ -23,8 +23,8 @@ vi.mock('@/lib/repositories/message-repository', () => ({
   messageRepository: mockMessageRepo,
 }));
 
-vi.mock('@/lib/repositories/global-conversation-repository', () => ({
-  globalConversationRepository: mockGlobalRepo,
+vi.mock('@/lib/repositories/conversation-repository', () => ({
+  conversationRepository: mockConversationRepo,
 }));
 
 vi.mock('@pagespace/lib/services/dm-message-repository', () => ({
@@ -57,7 +57,7 @@ describe('/api/cron/purge-deleted-messages', () => {
     vi.clearAllMocks();
     vi.mocked(validateSignedCronRequest).mockReturnValue(null);
     mockMessageRepo.purgeInactiveMessages.mockResolvedValue(3);
-    mockGlobalRepo.purgeInactiveConversations.mockResolvedValue(2);
+    mockConversationRepo.purgeInactiveConversations.mockResolvedValue(2);
     mockDmRepo.purgeInactiveMessages.mockResolvedValue(4);
   });
 

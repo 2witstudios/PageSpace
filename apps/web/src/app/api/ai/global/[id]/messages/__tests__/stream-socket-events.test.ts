@@ -291,8 +291,6 @@ vi.mock('@/lib/repositories/resolve-or-create-conversation', () => ({
     conversation: { id: 'conv-1', userId: 'user-1', title: 'Test Conversation', type: 'global', contextId: null, isActive: true, createdAt: new Date('2024-01-01') },
     isNew: false,
   }),
-  ConversationOwnershipError: class ConversationOwnershipError extends Error {},
-  ConversationHistoryDeletedError: class ConversationHistoryDeletedError extends Error {},
 }));
 
 vi.mock('@pagespace/db/schema/core', () => ({

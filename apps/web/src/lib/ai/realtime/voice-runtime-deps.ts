@@ -21,12 +21,8 @@ import {
   messageRepository,
   type BeforeSaveHook,
 } from '@/lib/repositories/message-repository';
-import {
-  isNewConversationId,
-  resolveOrCreateConversation,
-  ConversationHistoryDeletedError,
-  ConversationOwnershipError,
-} from '@/lib/repositories/resolve-or-create-conversation';
+import { isNewConversationId, ConversationHistoryDeletedError, ConversationOwnershipError } from '@/lib/repositories/conversation-id';
+import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
