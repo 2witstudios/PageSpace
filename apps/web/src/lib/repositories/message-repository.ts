@@ -711,16 +711,16 @@ async function emitMessageDeleted(args: {
   conversationId: string;
   row: BumpedConversationRow | null;
   scope: ConversationEmitContext['scope'];
-  legacyChannelId: string;
+  legacyChannelIds: string[];
   triggeredBy: TriggeredBy;
 }): Promise<void> {
   const ctx = contextForMutation(args.row, args.conversationId, args.scope, args.triggeredBy);
-  await broadcastAiMessageDeleted({
+  await Promise.all(args.legacyChannelIds.map((channelId) => broadcastAiMessageDeleted({
     messageId: args.messageId,
-    pageId: args.legacyChannelId,
+    pageId: channelId,
     conversationId: args.conversationId,
     triggeredBy: args.triggeredBy,
-  }, chatEventRoom(args.legacyChannelId, ctx));
+  }, chatEventRoom(channelId, ctx))));
   await conversationEvents.messageDeleted(ctx, args.messageId, args.row?.lastMessageAt ?? null, {
     skipDirectory: args.row === null,
   });
@@ -1121,6 +1121,8 @@ export const messageRepository = {
     conversationId: string;
     updatedContent: string;
     legacyTriggeredBy: TriggeredBy;
+    /** Send the legacy event to this person's global channel too: a tab that opened the chat there still follows it. */
+    alsoGlobalChannelOf?: string;
   }): Promise<void> {
     const { outcome, row } = await db.transaction(async (tx): Promise<WriteResult> => {
       const editedAt = new Date();
@@ -1138,14 +1140,15 @@ export const messageRepository = {
       if (!updated) return;
       const uiMessage = await convertDbMessageToUIMessage(updated);
       const ctx = contextForMutation(row, args.conversationId, { kind: 'page', pageId: args.pageId }, args.legacyTriggeredBy);
-      await broadcastAiMessageEdited({
+      const channelIds = [args.pageId, ...(args.alsoGlobalChannelOf ? [globalChannelId(args.alsoGlobalChannelOf)] : [])];
+      await Promise.all(channelIds.map((channelId) => broadcastAiMessageEdited({
         messageId: args.messageId,
-        pageId: args.pageId,
+        pageId: channelId,
         conversationId: args.conversationId,
         parts: uiMessage.parts,
         editedAt: (updated.editedAt ?? new Date()).toISOString(),
         triggeredBy: args.legacyTriggeredBy,
-      }, chatEventRoom(args.pageId, ctx));
+      }, chatEventRoom(channelId, ctx))));
       await conversationEvents.messageUpdated(
         ctx,
         { ...uiMessage, id: args.messageId } as UIMessage,
@@ -1165,6 +1168,8 @@ export const messageRepository = {
     pageId: string;
     conversationId: string;
     legacyTriggeredBy: TriggeredBy;
+    /** Send the legacy event to this person's global channel too: a tab that opened the chat there still follows it. */
+    alsoGlobalChannelOf?: string;
   }): Promise<void> {
     const { outcome, row } = await db.transaction(async (tx) =>
       tombstoneAndRebump(tx, args.conversationId, (t) =>
@@ -1178,7 +1183,7 @@ export const messageRepository = {
       conversationId: args.conversationId,
       row,
       scope: { kind: 'page', pageId: args.pageId },
-      legacyChannelId: args.pageId,
+      legacyChannelIds: [args.pageId, ...(args.alsoGlobalChannelOf ? [globalChannelId(args.alsoGlobalChannelOf)] : [])],
       triggeredBy: args.legacyTriggeredBy,
     }).catch((error) => {
       loggers.api.error('messageRepository: delete broadcast failed', error as Error, {
@@ -1272,7 +1277,7 @@ export const messageRepository = {
       conversationId: args.conversationId,
       row,
       scope: { kind: 'global', ownerId: args.ownerUserId },
-      legacyChannelId: globalChannelId(args.ownerUserId),
+      legacyChannelIds: [globalChannelId(args.ownerUserId)],
       triggeredBy: args.legacyTriggeredBy,
     }).catch((error) => {
       loggers.api.error('messageRepository: global delete broadcast failed', error as Error, {
@@ -1406,7 +1411,7 @@ export const messageRepository = {
             conversationId: args.conversationId,
             row,
             scope: args.scope,
-            legacyChannelId: args.legacyChannelId,
+            legacyChannelIds: [args.legacyChannelId],
             triggeredBy: args.triggeredBy,
           });
         }

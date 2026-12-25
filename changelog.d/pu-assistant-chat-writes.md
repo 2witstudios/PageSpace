@@ -1,0 +1,1 @@
+- **`drive_id` in the chat API is always a drive.** For a chat on an agent page, `GET /api/v1/conversations` and `GET /api/v1/conversations/{id}` now return the page's drive instead of the page's id, or `null` when you can no longer open the page.

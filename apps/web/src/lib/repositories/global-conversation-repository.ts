@@ -28,6 +28,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { invalidate as invalidateCompaction } from '@/lib/ai/core/compaction/compaction-repository';
 import { compactionScopeOf } from '@/lib/ai/core/compaction/compaction-scope';
 import { emitConversationLifecycle } from '@/lib/repositories/conversation-rev';
+import { deactivateUnifiedMessagesForConversation } from '@/lib/repositories/unified-message-leg';
 // Recency, the sort key and the cursor codecs are declared ONCE, in the module
 // the Agents-surface listing imports too — see that file's header for the
 // drift between the two that this listing was on the wrong side of.
@@ -464,21 +465,26 @@ export const globalConversationRepository = {
   },
 
   /**
-   * Soft delete a conversation
+   * Soft delete a conversation. A chat on a page closes its messages with it, as the page routes do, in one
+   * transaction and with the chat row first (see `conversationRepository.softDeleteConversation`).
    */
   async softDeleteConversation(userId: string, conversationId: string): Promise<Conversation | null> {
-    const [deletedConversation] = await db
-      .update(conversations)
-      .set({
-        isActive: false,
-        updatedAt: new Date(),
-        rev: sql`${conversations.rev} + 1`,
-      })
-      .where(and(
-        eq(conversations.id, conversationId),
-        eq(conversations.userId, userId)
-      ))
-      .returning();
+    const deletedConversation = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(conversations)
+        .set({
+          isActive: false,
+          updatedAt: new Date(),
+          rev: sql`${conversations.rev} + 1`,
+        })
+        .where(and(
+          eq(conversations.id, conversationId),
+          eq(conversations.userId, userId)
+        ))
+        .returning();
+      if (row?.type === 'page') await deactivateUnifiedMessagesForConversation(tx, conversationId);
+      return row;
+    });
 
     if (deletedConversation) {
       emitConversationLifecycle('deleted', { ...deletedConversation, rev: Number(deletedConversation.rev) });

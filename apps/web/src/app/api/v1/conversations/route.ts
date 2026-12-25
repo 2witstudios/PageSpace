@@ -20,6 +20,7 @@ import {
   buildCreateConversationPayload,
   buildConversationListQuery,
 } from '@/lib/ai/openai-api/v1-conversations';
+import { conversationDriveIds } from '@/lib/ai/openai-api/conversation-drive';
 
 const AUTH_OPTIONS = { allow: ['mcp'] as const, requireCSRF: false };
 
@@ -115,6 +116,8 @@ export async function GET(request: Request): Promise<Response> {
   const reachable = await filterResourcesForActor(actor, contextIds);
   const listed = rows.filter((row) => row.type === 'global' || !row.contextId || reachable.has(row.contextId));
 
+  const driveIds = await conversationDriveIds(actor, listed);
+
   auditRequest(request, { eventType: 'data.read', userId: authResult.userId, resourceType: 'conversation', resourceId: 'list', details: { driveId: queryResult.data.driveId }, riskScore: 0 });
 
   return NextResponse.json({
@@ -125,7 +128,7 @@ export async function GET(request: Request): Promise<Response> {
       created_at: Math.floor(row.createdAt.getTime() / 1000),
       user_id: row.userId,
       title: row.title,
-      drive_id: row.contextId,
+      drive_id: driveIds.get(row.id) ?? null,
     })),
   });
 }
