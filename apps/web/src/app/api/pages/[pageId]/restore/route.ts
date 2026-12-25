@@ -51,7 +51,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
     // decision models the full rule (defense-in-depth) rather than assuming it.
     const canDelete = await canPrincipalDeletePage(auth, pageId);
     if (!canRestorePage({ canDelete, withinTokenScope: scopeError === null })) {
-      return deniedResponse(actorFromAuth(auth), pageId, NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
+      return deniedResponse(actorFromAuth(auth), pageId, NextResponse.json({ error: "You don't have permission to restore this page." }, { status: 403 }));
     }
 
     const actorInfo = await getActorInfo(auth.userId);

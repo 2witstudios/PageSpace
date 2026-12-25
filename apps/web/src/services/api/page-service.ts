@@ -25,7 +25,7 @@ import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { readSheetDocument } from '@pagespace/lib/sheets/store';
 import { ensureTaskItemForPage, ensureTaskListForPage, syncTaskItemOnMove } from './task-sync-service';
 import { PLACEMENT_REFUSED, isLivePlaceInDrive, mayPlacePage } from './page-placement';
-import { DescendantDeleteForbiddenError, approveTrashTree, trashTree, type DeletablePages } from './page-trash-tree';
+import { DescendantDeleteForbiddenError, approveTrashTree, trashPageOnly, trashTree, type DeletablePages } from './page-trash-tree';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
@@ -660,37 +660,7 @@ export const pageService = {
           const { triggers } = await trashTree(pageId, tx, approval, mutationContext);
           deferredTriggers.push(...triggers);
         } else {
-          const children = await tx
-            .select({ id: pages.id, revision: pages.revision })
-            .from(pages)
-            .where(eq(pages.parentId, pageId));
-
-          for (const child of children) {
-            const result = await applyPageMutation({
-              pageId: child.id,
-              operation: 'move',
-              updates: {
-                parentId: pageInfo.parentId,
-                originalParentId: pageId,
-              },
-              updatedFields: ['parentId', 'originalParentId'],
-              expectedRevision: child.revision,
-              context: mutationContext,
-              tx,
-            });
-            if (result.deferredTrigger) deferredTriggers.push(result.deferredTrigger);
-          }
-
-          const result = await applyPageMutation({
-            pageId,
-            operation: 'trash',
-            updates: { isTrashed: true, trashedAt: new Date() },
-            updatedFields: ['isTrashed', 'trashedAt'],
-            expectedRevision: pageInfo.revision,
-            context: mutationContext,
-            tx,
-          });
-          if (result.deferredTrigger) deferredTriggers.push(result.deferredTrigger);
+          deferredTriggers.push(...(await trashPageOnly(pageInfo, tx, mutationContext)));
         }
       });
     } catch (error) {

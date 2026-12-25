@@ -1,0 +1,2 @@
+- **The trash tells you what happened.** After a restore or Delete forever it says how many pages stayed, and if a page can't be restored or deleted it says why.
+- **Memory pages in the trash are kept.** They can't be deleted forever, and the 30-day clean-up skips them.

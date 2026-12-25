@@ -54,6 +54,7 @@ import { PATCH as patchPage, DELETE as deletePage } from '../[pageId]/route';
 import { DELETE as bulkDelete } from '../bulk-delete/route';
 import { POST as restorePage } from '../[pageId]/restore/route';
 import { approveTrashTree, approvedTrashTree } from '@/services/api/page-trash-tree';
+import { createPageVersion } from '@pagespace/lib/services/page-version-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 
@@ -305,6 +306,20 @@ describe('trashing a page with the pages below it', () => {
     await grant(root);
     expect(await trashWithTool(root, false)).toMatchObject({ ok: false, error: expect.stringContaining('Insufficient permissions') });
     expect(await trashed(root)).toEqual([false]);
+  });
+
+  it('trash_page moves the children up and trashes the page together, or does neither', async () => {
+    if (!dbAvailable) return;
+    const root = await page('Root', null, { type: 'FOLDER' });
+    const leaf = await page('Leaf', root);
+    await grant(root, { canDelete: true });
+    vi.mocked(createPageVersion).mockResolvedValueOnce(undefined as never).mockRejectedValueOnce(new Error('storage down'));
+    expect(await trashWithTool(root, false)).toEqual({ ok: false, error: expect.stringContaining('storage down') });
+    expect(await trashed(root, leaf)).toEqual([false, false]);
+    expect((await stored(leaf)).parentId).toBe(root);
+    expect(await trashWithTool(root, false)).toEqual({ ok: true, error: null });
+    expect(await trashed(root, leaf)).toEqual([true, false]);
+    expect((await stored(leaf)).parentId).toBeNull();
   });
 
   it('a page that arrives below after the approval refuses the whole', async () => {

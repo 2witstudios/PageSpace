@@ -4,7 +4,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { canActorEditPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
-import { approveTrashTree, trashTree } from '@/services/api/page-trash-tree';
+import { approveTrashTree, trashPageOnly, trashTree } from '@/services/api/page-trash-tree';
 import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
 import {
   isProtectedMemoryPage,
@@ -305,29 +305,8 @@ async function trashPage(
     for (const trigger of triggers) trigger();
     childrenCount = trashedBelow;
   } else {
-    // Re-home live children to the grandparent before trashing the parent, mirroring
-    // pageService.trashPage's move-children-up branch. Without this, the children would
-    // be stranded under a trashed parent and surface as bogus top-level sidebar items.
-    const children = await pageRepository.getDirectChildren(page.driveId, page.id);
-    for (const child of children) {
-      await applyPageMutation({
-        pageId: child.id,
-        operation: 'move',
-        updates: { parentId: page.parentId, originalParentId: page.id },
-        updatedFields: ['parentId', 'originalParentId'],
-        expectedRevision: typeof child.revision === 'number' ? child.revision : undefined,
-        context: baseContext,
-      });
-    }
-
-    await applyPageMutation({
-      pageId: page.id,
-      operation: 'trash',
-      updates: { isTrashed: true, trashedAt: new Date() },
-      updatedFields: ['isTrashed', 'trashedAt'],
-      expectedRevision: typeof page.revision === 'number' ? page.revision : undefined,
-      context: baseContext,
-    });
+    const triggers = await db.transaction((tx) => trashPageOnly(page, tx, baseContext));
+    for (const trigger of triggers) trigger();
   }
 
   await broadcastPageEvent(

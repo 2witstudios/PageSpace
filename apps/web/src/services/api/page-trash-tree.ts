@@ -98,3 +98,37 @@ export async function trashTree(
 
   return { triggers, trashedBelow: below.length };
 }
+
+/** Trash a page alone: the pages in it move up to where it was. */
+export async function trashPageOnly(
+  page: { id: string; parentId: string | null; revision: number },
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  context: PageMutationContext,
+): Promise<DeferredWorkflowTrigger[]> {
+  const triggers: DeferredWorkflowTrigger[] = [];
+  const children = await tx.select({ id: pages.id, revision: pages.revision }).from(pages).where(eq(pages.parentId, page.id));
+  for (const child of children) {
+    const result = await applyPageMutation({
+      pageId: child.id,
+      operation: 'move',
+      updates: { parentId: page.parentId, originalParentId: page.id },
+      updatedFields: ['parentId', 'originalParentId'],
+      expectedRevision: child.revision,
+      context,
+      tx: tx as unknown as typeof db,
+    });
+    if (result.deferredTrigger) triggers.push(result.deferredTrigger);
+  }
+
+  const result = await applyPageMutation({
+    pageId: page.id,
+    operation: 'trash',
+    updates: { isTrashed: true, trashedAt: new Date() },
+    updatedFields: ['isTrashed', 'trashedAt'],
+    expectedRevision: page.revision,
+    context,
+    tx: tx as unknown as typeof db,
+  });
+  if (result.deferredTrigger) triggers.push(result.deferredTrigger);
+  return triggers;
+}

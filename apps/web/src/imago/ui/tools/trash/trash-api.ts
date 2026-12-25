@@ -28,8 +28,10 @@ export const fetchDrivePageTitles = async (client: ApiClient, driveId: string): 
   return new Map(body.pages.map((page) => [page.id, page.title]));
 };
 
-export const restorePage = (client: ApiClient, pageId: string) =>
-  client.apiFetch(trashPaths.restore(pageId), { method: 'POST' });
+/** Answers with the server's own line, which also counts the pages that stayed in the trash. */
+export const restorePage = (client: ApiClient, pageId: string): Promise<{ readonly message: string }> =>
+  client.apiFetch<{ readonly message: string }>(trashPaths.restore(pageId), { method: 'POST' });
 
-export const deleteTrashedPage = (client: ApiClient, pageId: string) =>
-  client.apiFetch(trashPaths.deleteForever(pageId), { method: 'DELETE' });
+/** Answers like a restore, with the count of the pages that stayed. */
+export const deleteTrashedPage = (client: ApiClient, pageId: string): Promise<{ readonly message: string }> =>
+  client.apiFetch<{ readonly message: string }>(trashPaths.deleteForever(pageId), { method: 'DELETE' });
