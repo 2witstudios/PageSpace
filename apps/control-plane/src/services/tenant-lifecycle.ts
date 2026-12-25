@@ -40,6 +40,11 @@ const RUN_HOME_DRIVE_BACKFILL =
   `{ echo "ENCRYPTION_KEY does not reach the migrate service: update docker-compose.tenant.yml and check .env" >&2; exit 1; }; ` +
   `exec bun scripts/backfill-imago-agents.ts'`
 
+// Whether migrating moves chats (scripts/chats-to-move.ts). An older image, without that script, moves none.
+const ASK_CHATS_TO_MOVE = `${RUN_MIGRATE} sh -c '[ ! -f scripts/chats-to-move.ts ] || exec bun scripts/chats-to-move.ts'`
+// Nobody may write in a chat while it is moved, so the app is stopped first, and only for that.
+const STOP_APP = 'stop cron web realtime processor'
+
 // The only parts of a migrate container's output that are kept. A Postgres error's detail can hold a
 // row's values, such as an email address, and this is stored, logged and returned by the API.
 const SAFE_OUTPUT = [
@@ -70,10 +75,12 @@ function describeMigrateOutput(output: string): string {
 export class UpgradeError extends Error {
   readonly publicMessage: string
 
-  constructor(readonly step: string, cause: Error, servicesUntouched: boolean) {
+  constructor(readonly step: string, cause: Error, services: 'untouched' | 'stopped' | 'mixed') {
     super(cause.message)
-    this.publicMessage = servicesUntouched
+    this.publicMessage = services === 'untouched'
       ? `Upgrade stopped at ${step}. No service was recreated, so what was running still is.`
+      : services === 'stopped'
+      ? `Upgrade stopped at ${step}. The app is STOPPED, because its chats were to be moved. Run the upgrade again, or start the version from before: infrastructure/UPGRADE.md, "Chats move onto the Imago page".`
       : `Upgrade stopped at ${step}. The tenant may be running a mix of old and new services.`
   }
 }
@@ -193,6 +200,7 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
       const options = { cwd: basePath, env: { IMAGE_TAG: imageTag } }
       let step = 'pull'
       let warning: string | null = null
+      let appStopped = false
 
       try {
         // migrate too: `run` uses a cached image if the tag already exists on this host
@@ -207,6 +215,15 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
           throw new Error('Migration 0256 is pending and would delete the session layout. See "Minimum upgrade path" in infrastructure/UPGRADE.md')
         }
 
+        step = 'check-chats'
+        const chats = await runInMigrate(slug, ASK_CHATS_TO_MOVE, options)
+        if (chats.exitCode !== 0) throw new Error(`upgrade-check-chats failed (exit ${chats.exitCode}): ${describeMigrateOutput(chats.output)}`)
+        if (/^CHATS_TO_MOVE=yes/m.test(chats.output)) {
+          step = 'stop-app'
+          appStopped = true
+          await execOrFail(composeCmd(slug, STOP_APP), 'upgrade-stop-app', options)
+        }
+
         step = 'migrate'
         warning = await migrateDatabase(slug, options)
         if (warning) console.warn(`Upgrade of tenant "${slug}": ${warning}`)
@@ -216,7 +233,7 @@ export function createTenantLifecycle(deps: LifecycleDeps) {
           await execOrFail(composeCmd(slug, `up -d --no-deps ${service}`), `upgrade-recreate-${service}`, options)
         }
       } catch (error) {
-        const failure = new UpgradeError(step, error as Error, !step.startsWith('recreate-'))
+        const failure = new UpgradeError(step, error as Error, step.startsWith('recreate-') ? 'mixed' : appStopped ? 'stopped' : 'untouched')
         try {
           await repo.recordEvent(tenant.id, 'upgrade_failed', {
             slug, imageTag, step, error: failure.message, ...(warning && { warning }),

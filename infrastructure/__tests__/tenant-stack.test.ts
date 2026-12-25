@@ -62,10 +62,12 @@ describe('tenant-stack.sh', () => {
 
   describe('upgrade', () => {
     const MIGRATE = 'run --rm --no-deps -T migrate';
+    const ASK = `run --rm --no-deps -T migrate sh -c [ ! -f scripts/chats-to-move.ts ] || exec bun scripts/chats-to-move.ts`;
     const READY = [
       'pull',
       'up -d --no-recreate --wait postgres postgres-admin',
       expect.stringContaining('exec -T postgres sh -c'),
+      ASK,
     ];
     const RECREATE = ['processor', 'web', 'realtime', 'cron'].map((s) => `up -d --no-deps ${s}`);
     const STOPPED_ON_0411 = 'agent_workspaces drive backfill (0411): 1 agent_workspaces row(s) have no drive';
@@ -135,7 +137,7 @@ exit 0
       expect(actions).toEqual([
         ...READY, MIGRATE, expect.stringContaining('exec bun scripts/backfill-imago-agents.ts'), MIGRATE, ...RECREATE,
       ]);
-      expect(actions[4]).toContain('[ -n "$ENCRYPTION_KEY" ] ||');
+      expect(actions[5]).toContain('[ -n "$ENCRYPTION_KEY" ] ||');
     });
 
     it('given the Home drive backfill fails, should exit 1 without migrating again', () => {
@@ -143,19 +145,43 @@ exit 0
         `[[ "$action" == '${MIGRATE}' ]] && { echo '${STOPPED_ON_0411}'; exit 1; }; [[ "$action" == *backfill* ]] && exit 1`,
       );
       expect(code).toBe(1);
-      expect(actions).toHaveLength(5);
+      expect(actions).toHaveLength(6);
     });
 
     it('given 0411 still stops after the backfill, should exit 1 instead of looping', () => {
       const { code, actions } = upgrade(`[[ "$action" == '${MIGRATE}' ]] && { echo '${STOPPED_ON_0411}'; exit 1; }`);
       expect(code).toBe(1);
-      expect(actions).toHaveLength(6);
+      expect(actions).toHaveLength(7);
+    });
+
+    describe('given a release that moves chats', () => {
+      const YES = `[[ "$action" == *chats-to-move.ts* ]] && { echo CHATS_TO_MOVE=yes; exit 0; }`;
+      const STOP = 'stop cron web realtime processor';
+
+      it('should stop the app before migrating, and start the new one after', () => {
+        expect(upgrade(YES)).toMatchObject({ code: 0, actions: [...READY, STOP, MIGRATE, ...RECREATE] });
+      });
+
+      it('and a move that fails, should say that the app is stopped and both ways on', () => {
+        const { code, actions, stderr } = upgrade(`${YES}; [[ "$action" == '${MIGRATE}' ]] && exit 1`);
+        expect({ code, actions }).toEqual({ code: 1, actions: [...READY, STOP, MIGRATE] });
+        expect(stderr).toContain('its app is STOPPED');
+        expect(stderr).toContain('run the same command again');
+        expect(stderr).toContain('--env-file /x/.env ps -aq cron web realtime processor)');
+        expect(stderr).not.toContain('what was running still is');
+      });
+
+      it('and an answer that cannot be had, should change nothing', () => {
+        const { code, actions, stderr } = upgrade(`[[ "$action" == *chats-to-move.ts* ]] && exit 1`);
+        expect({ code, actions }).toEqual({ code: 1, actions: READY });
+        expect(stderr).toContain('what was running still is');
+      });
     });
 
     it('given migration 0256 is still pending, should exit 1 before migrating', () => {
       const { code, actions, stderr } = upgrade(`[[ "$action" == 'exec -T postgres'* ]] && { echo t; exit 0; }`);
       expect(code).toBe(1);
-      expect(actions).toEqual(READY);
+      expect(actions).toEqual(READY.slice(0, -1));
       expect(stderr).toContain('0256 is pending');
     });
 

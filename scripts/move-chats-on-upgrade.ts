@@ -6,9 +6,10 @@ import { hasWork, runMove, SKIP_REASONS, UsageError, type RunSummary } from './m
  * The move of assistant chats onto the Imago page as a step of `db:migrate`, for installs that upgrade by themselves
  * (packages/db/src/chat-move-gate.ts says when). By hand, use move-global-conversations.ts.
  *
- * The web app may be stopped or, in a tenant upgrade, still running. A chat in use is therefore waited for, judged by
- * its last sign of life: whatever a stopped app left behind is out of the way after two minutes. If a chat is still left
- * when the time is up, this exits 1, the migration that needs it doesn't run, and no service is recreated.
+ * A tenant upgrade stops the app first (scripts/chats-to-move.ts); other installs are told to. A chat in use is waited
+ * for all the same, judged by its last sign of life: whatever a stopped app left behind is out of the way after two
+ * minutes. If a chat is still left when the time is up, or anything is missing, this exits 1, the migration that needs
+ * the move doesn't run, and no service is recreated.
  *
  * The control plane keeps the line that says why (`SAFE_OUTPUT` in tenant-lifecycle.ts): counts and error classes only.
  */
@@ -24,6 +25,8 @@ export async function moveChatsOnUpgrade({ waitMs = WAIT_MS, pollMs = POLL_MS } 
   const until = Date.now() + waitMs;
   for (;;) {
     const summary = await runMove({ upgrading: true });
+    // Nobody chats during the move, so nothing may be missing.
+    if (summary.fewer) return `there are fewer chats or messages than before (${summary.before.chats} and ${summary.before.messages} before, ${summary.after.chats} and ${summary.after.messages} after). Look for the cause, and compare with your backup, before you run it again.`;
     if (summary.left === 0 && summary.failed === 0 && summary.stopped === null) return null;
     if (summary.failed > 0 || summary.stopped !== null || Date.now() >= until) return whyLeft(summary);
     console.log(`Waiting for ${summary.left} chat(s) in use...`);

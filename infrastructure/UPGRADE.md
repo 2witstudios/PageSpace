@@ -50,15 +50,55 @@ migrations, then recreate the processor, web, realtime and cron.
   for any other reason, it finishes with an `Imago backfill warning` naming them; the control plane keeps that
   warning in its `upgraded` event (`GET /api/tenants/<slug>`). Running it again is safe; see
   [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
-- **From the release whose web app has no assistant chats without a page,** the upgrade first moves those chats onto
-  each person's Imago page. A chat in use is waited for, five minutes at most. If one is still left, the upgrade stops
-  with `Moving chats stopped:` and the number and reasons; run the same command again. It needs the
-  `docker-compose.tenant.yml` of that release: with an older one the chats are not moved, and the migration that needs
-  them moved stops.
+- **In the release that moves chats onto the Imago page,** it stops the app before it migrates, if there are chats to
+  move, and starts the new one after. Read
+  [Chats move onto the Imago page](#chats-move-onto-the-imago-page) first.
 - The control plane upgrades only an `active` tenant. Resume a suspended one first.
 - Neither runs the other manual steps below. Do those first, starting with the
   new `docker-compose.tenant.yml`. Where a release has a step between migrating
   and starting web, upgrade by hand.
+
+## Chats move onto the Imago page
+
+One release will no longer have assistant chats without a page. Its `migrate` moves those chats onto each person's Imago
+page first. Until that release, nothing here applies.
+
+**Before you upgrade to it**
+
+- Take a backup, and choose a quiet hour.
+- Update the Compose file to that release. With an older one, `migrate` stops with `Moving chats stopped:` and changes nothing.
+- Nobody may chat meanwhile. `tenant-stack.sh upgrade` and the control plane stop the app by themselves. Self-host:
+
+  ```bash
+  docker compose stop web realtime processor cron
+  docker compose up -d --build
+  ```
+
+- A reply that was running when the app stopped holds the move for two minutes. One that had run for an hour or more can hold
+  it for up to two hours after it began.
+
+**If it stops with `Moving chats stopped:`**
+
+Each chat is moved whole or not at all, and what was moved stays moved. To see which chat or account is the cause, run it by
+hand; the lines name them by id:
+
+```bash
+docker compose run --rm migrate          # tenant: with its usual -p, -f and --env-file
+```
+
+- `replying`, `recent`, `wakeup_firing` or `locked`: the chat is in use. Check that the app is stopped, wait, run it again.
+- `failed` with a user: that person's Home drive or Imago page could not be made. Run
+  `docker compose run --rm migrate bun scripts/backfill-imago-agents.ts`, which says why.
+- `ENCRYPTION_KEY`: it does not reach the `migrate` service, or is too short.
+- `would have changed`, or `fewer chats or messages than before`: don't run it again yet. Report it, and compare with your backup.
+
+**To go back to the version from before** while it is stopped, start its containers, which are still there:
+
+```bash
+docker start $(docker compose ps -aq cron web realtime processor)   # tenant: with its usual -p, -f and --env-file
+```
+
+Chats that were moved already open there on the Imago page. Once the new version runs, going back needs the backup.
 
 ## 2026-12 — Profile text moves into the memory pages: run the backfill once
 

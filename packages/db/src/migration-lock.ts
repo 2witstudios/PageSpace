@@ -26,10 +26,14 @@ const LOCK_NOT_AVAILABLE = '55P03';
  * The lock covers the whole run, not each migration: the journal knows migrations by hash, and two
  * with the same SQL share one, so a run cannot tell half-way which of them another run applied.
  *
- * `work` must do everything on the client it is given. That connection holds the lock, so if it drops,
- * the work stops with it, and a crash never leaves the lock behind. It has to be a direct connection:
- * a transaction pooler would hand the lock's session to someone else. `withBlockingAdvisoryLock` does
- * not fit here, because it keeps the connection holding the lock to itself.
+ * `work` must do everything on the client it is given, but for the move of chats (chat-move-gate.ts): that is a process
+ * with connections of its own. It is safe without this lock, only slower beside another, since each chat is moved in one
+ * transaction under locks of its own. If this connection drops meanwhile, the next migration fails and nothing after
+ * the move is run.
+ *
+ * The client's connection holds the lock, so if it drops, the work stops with it, and a crash never leaves the lock
+ * behind. It has to be a direct connection: a transaction pooler would hand the lock's session to someone else.
+ * `withBlockingAdvisoryLock` does not fit here, because it keeps the connection holding the lock to itself.
  */
 export async function withMigrationLock<T>(
   pool: Pick<Pool, 'connect'>,
