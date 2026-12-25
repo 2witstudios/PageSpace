@@ -94,7 +94,11 @@ function endOfLogin(scheme: string, address: string): number {
   const at = authority.lastIndexOf('@');
   const [host, port] = authority.slice(at + 1).split(/:(.*)/s);
   if (port !== undefined && !/^\d{0,5}$/.test(port)) return address.lastIndexOf('@');
-  if (/^(https?|wss?)$/i.test(scheme) && port !== undefined && /^(80|443|\d{4,5})$/.test(port)) return at;
+  if (/^(https?|wss?)$/i.test(scheme) && port !== undefined && /^(80|443|\d{4,5})$/.test(port)) {
+    // `me:1234/Rq7Zr9Lm2X@x.dev`: a password that begins like a port. Its rest is one token, right before a domain.
+    const rest = host.includes('.') || host === 'localhost' ? null : /^\/([^/?#@]{1,200})@[\w-]{1,63}(?:\.[\w-]{1,63}){0,8}\.[a-z]{2,20}(?![\w.-])/i.exec(address.slice(authority.length, authority.length + 900));
+    return rest !== null && looksLikeToken(rest[1]) ? authority.length + 1 + rest[1].length : at;
+  }
   const mayBeName = !host.includes('.') && host !== 'localhost' && (port !== undefined || authority.slice(0, Math.max(at, 0)).includes(':'));
   if (!mayBeName) return at;
   const path = /^[^?#]*/.exec(address)?.[0] ?? '';
