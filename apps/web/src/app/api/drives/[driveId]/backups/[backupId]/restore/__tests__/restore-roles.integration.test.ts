@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { and, asc, eq, inArray } from '@pagespace/db/operators';
+import { and, asc, eq, inArray, sql } from '@pagespace/db/operators';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives } from '@pagespace/db/schema/members';
@@ -18,9 +18,9 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { getAgentAccessLevel } from '@pagespace/lib/permissions/agent-permissions';
 import { getAppAccessLevel } from '@pagespace/lib/permissions/app-permissions';
+import { driveAccessLockKey } from '@pagespace/lib/permissions/org-lapse-guard';
 import { getUserAccessLevel } from '@pagespace/lib/permissions/permissions';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
-import { applyPermRestoreOps } from '@/services/api/restore-permissions-service';
 import { createDriveBackup } from '@/services/api/drive-backup-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { GET as preview } from '../../diff/route';
@@ -246,13 +246,27 @@ describe('a role that is not in the backup', () => {
     expect(await backups()).toBe(before);
   });
 
-  it('should also go from someone who was given it while the restore was running', async () => {
+  it('should also go from someone who is given it while the restore is running', async () => {
+    const taken = await backup();
     const roleId = await role();
-    const holders = await holdersOf(roleId);
-    // The restore read the members before this person was one.
-    await db.transaction((tx) => applyPermRestoreOps({ toDelete: [], toInsert: [] }, { toDelete: [], toInsert: [] }, { toDelete: [roleId], toUpdate: [], toInsert: [] }, driveId, tx as never));
-    expect((await heldBy(holders)).person).toBeUndefined();
-    expect((await viewed(holders)).other).toEqual(all(false));
+    const person = await newUser();
+    const waiting = async () => (await db.execute(sql`
+      SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+        AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(${driveAccessLockKey(driveId)}, 0)`)).rows.length > 0;
+    let restoring: ReturnType<typeof send> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${driveAccessLockKey(driveId)}, 0))`);
+      restoring = send(taken, true);
+      // It has read the members by now, and waits to write.
+      await vi.waitFor(async () => { if (!(await waiting())) throw new Error('Not waiting yet'); }, { timeout: 5000 });
+      await tx.insert(driveMembers).values({ driveId, userId: person, role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+    });
+
+    const { status, body } = await restoring!;
+
+    expect([status, body.counts.removedRoles]).toEqual([200, [{ name: roleId, holders: { ...NOBODY, people: 1 } }]]);
+    expect(await db.select({ id: driveMembers.id }).from(driveMembers).where(eq(driveMembers.userId, person))).toEqual([]);
+    expect((await getUserAccessLevel(credentialActor(person, null), other))?.canView ?? false).toBe(false);
   });
 
   it('should be shown in the order of the drive settings', async () => {
