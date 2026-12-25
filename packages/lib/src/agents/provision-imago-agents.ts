@@ -40,13 +40,13 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from '@pagespace/db/operators';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
-import { integrationConnections, integrationToolGrants } from '@pagespace/db/schema/integrations';
+import { integrationToolGrants } from '@pagespace/db/schema/integrations';
 import { driveAgentMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
@@ -523,12 +523,8 @@ class PageCreator {
 
     if (!outsideHome.ownerMayEdit) {
       await this.mutate(page, 'update', { userScopedAccess: false, dreamEnabled: false });
-      // Ignored while the page was the owner's Imago; on an ordinary agent they would work for whoever chats with it.
-      await tx.delete(integrationToolGrants).where(and(
-        eq(integrationToolGrants.agentId, page.id),
-        inArray(integrationToolGrants.connectionId, tx.select({ id: integrationConnections.id })
-          .from(integrationConnections).where(eq(integrationConnections.userId, userId))),
-      ));
+      // Ignored while the page was the owner's Imago; on an ordinary agent they would start to work.
+      await tx.delete(integrationToolGrants).where(eq(integrationToolGrants.agentId, page.id));
       return 'left';
     }
 
@@ -587,19 +583,19 @@ class PageCreator {
 
   /**
    * Which of `candidates` are the owner's. A dream runs as the owner of the drive its agent is in, who may be somebody
-   * else, so a journal is the owner's when a dream of theirs wrote it, whoever created the page, and not when only
-   * another person's dreams did. Any other page belongs to its creator.
+   * else, so a page dreams wrote belongs to the person whose dreams they were, whoever created it; if they were not
+   * all one person's, it is not the owner's. Any other page belongs to its creator.
    */
   private async ownPageIds(candidates: (typeof pages.$inferSelect)[]): Promise<Set<string>> {
     const ids = candidates.map((page) => page.id);
     if (ids.length === 0) return new Set();
     const dreams = await this.tx
-      .select({ userId: agentDreams.userId, journalPageId: agentDreams.journalPageId })
+      .select({ userId: agentDreams.userId, journalPageId: agentDreams.journalPageId, memoryPageId: agentDreams.memoryPageId })
       .from(agentDreams)
-      .where(inArray(agentDreams.journalPageId, ids));
+      .where(or(inArray(agentDreams.journalPageId, ids), inArray(agentDreams.memoryPageId, ids)));
     return new Set(candidates.filter((page) => {
-      const wrote = dreams.filter((dream) => dream.journalPageId === page.id);
-      return wrote.length > 0 ? wrote.some((dream) => dream.userId === this.userId) : page.createdBy === this.userId;
+      const wrote = dreams.filter((dream) => dream.journalPageId === page.id || dream.memoryPageId === page.id);
+      return wrote.length > 0 ? wrote.every((dream) => dream.userId === this.userId) : page.createdBy === this.userId;
     }).map((page) => page.id));
   }
 
