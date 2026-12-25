@@ -932,7 +932,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
       readOnly: readOnlyMode,
       showPageTree: showPageTree === true,
       allowedDriveIds: getAllowedDriveIds(auth),
-      modelKeySource: assistantKeySource,
+      run: toolModelContext(providerResult),
       timer: turnTimer,
     });
     const { personalization, locationPrompt, drivePromptSection, agentAwarenessPrompt, pageTreePrompt } = assistantContext;
@@ -987,7 +987,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // navigation, so it is cache-stable per conversation. It has to be here
     // rather than in the volatile block — the compaction summary is lossy, and
     // this pointer is precisely what the agent needs after a summary.
-    const planActor = { userId, accessActor: driver, conversationId: conversation.id, chatSource: { type: 'global' as const } };
+    const planActor = { userId, accessActor: driver, conversationId: conversation.id, chatSource: { type: 'global' as const }, ...toolModelContext(providerResult) };
     const activePlan = await getActivePlan(conversation.id, driver, async (pageId) =>
       canViewAssistantPlanPage(planActor, pageId, (id) => canUserViewPage(driver, id)),
     );

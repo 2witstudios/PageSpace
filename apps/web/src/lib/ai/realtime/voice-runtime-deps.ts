@@ -40,6 +40,8 @@ import { canPrincipalViewPage, type AuthResult } from '@/lib/auth';
 import { findBuiltinAgentOwner, findOwnImagoHomeDriveId, loadImagoAgentContext } from '@/lib/ai/core/imago-agent-context';
 import { filterAssistantTools } from '@/lib/ai/chat-pipeline/assistant-surface';
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
+import { pageReadableByModel } from '@/lib/ai/tools/actor-permissions';
+import { REALTIME_MODEL_VENDOR, resolveRealtimeModel } from './session';
 import { pageChatRefusal } from '@/lib/ai/core/page-chat-access';
 import { selectPageAgentTools, type ComposerToolSwitches } from '@/lib/ai/core/page-agent-tools';
 import { buildRealtimeToolExposure, type ToolAllowlist } from './tools';
@@ -151,6 +153,9 @@ export const activeConversationGuard =
     return row?.isActive === true;
   };
 
+/** The model a call runs, as the tools judge it: what its opening instructions may carry answers to it too (POL-8). */
+const voiceRun = () => ({ aiProvider: REALTIME_MODEL_VENDOR, aiModel: resolveRealtimeModel(process.env) });
+
 /**
  * The live reads behind the call's system prompt.
  *
@@ -170,10 +175,10 @@ export const voiceSystemContextDeps = (auth: AuthResult): VoiceSystemContextDeps
   loadActivePlan: async (conversationId, userId) =>
     buildActivePlanPrompt(
       userId !== auth.userId ? null : await getActivePlan(conversationId, actorFromAuth(auth), (pageId) =>
-        canPrincipalViewPage(auth, pageId),
+        canPrincipalViewPage(auth, pageId).then((visible) => visible && pageReadableByModel(voiceRun(), pageId)),
       ),
     ),
-  loadPersonalization: async (userId) => (userId === auth.userId ? getUserPersonalization(actorFromAuth(auth)) : null),
+  loadPersonalization: async (userId) => (userId === auth.userId ? getUserPersonalization(actorFromAuth(auth), { model: { provider: voiceRun().aiProvider, modelId: voiceRun().aiModel } }) : null),
   logger: loggers.ai,
 });
 

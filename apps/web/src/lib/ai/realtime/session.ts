@@ -37,6 +37,10 @@ export const REALTIME_MODEL_VENDOR = 'openai';
 export const VOICE_HISTORY_WITHHELD_MESSAGE =
   "Voice started without this conversation's earlier messages: an organization you belong to doesn't allow the voice model to read them.";
 
+/** Added to the instructions of a call started where the drive on screen is not for the voice model (POL-8). */
+export const VOICE_DRIVE_NOT_AVAILABLE =
+  "The workspace that was on screen when this call started isn't available with the voice model. If the caller asks about it or its pages, say that its content isn't available in a voice call.";
+
 /** The env var that overrides the model, named once so callers can't drift. */
 export const REALTIME_MODEL_ENV_VAR = 'OPENAI_REALTIME_MODEL';
 

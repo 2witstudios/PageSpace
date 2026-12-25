@@ -38,9 +38,10 @@ import { VOICE_PLAN_REQUIRED, voiceEntitled } from '@/lib/ai/realtime/voice-enti
 import { resolveRequestContext } from '@/lib/ai/core/resolve-request-context';
 import type { SubscriptionTier } from '@pagespace/lib/services/subscription-utils';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
-import { REALTIME_MODEL_VENDOR, VOICE_HISTORY_WITHHELD_MESSAGE, resolveRealtimeModel } from '@/lib/ai/realtime/session';
+import { REALTIME_MODEL_VENDOR, VOICE_DRIVE_NOT_AVAILABLE, VOICE_HISTORY_WITHHELD_MESSAGE, resolveRealtimeModel } from '@/lib/ai/realtime/session';
 import { orgModelRefusal } from '@/lib/ai/core/provider-factory';
 import { memberDrivesReadableByModel } from '@/lib/ai/core/org-model-policy';
+import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { runCallHandshake } from '@/lib/ai/realtime/call-handshake';
 import { loadVoiceBinding } from '@/lib/ai/realtime/binding-loader';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -163,9 +164,10 @@ export async function POST(request: Request) {
     // in — SPEND-1) must allow that model and its vendor (D-OW-65). Refused with the policy's own code; nothing is
     // minted and nothing is charged.
     const model = resolveRealtimeModel(process.env);
+    const use = { provider: REALTIME_MODEL_VENDOR, modelId: model };
     const policyRefusal = await orgModelRefusal(
       [spend.kind === 'drive' ? spend.driveId : null],
-      [{ modelId: model, provider: REALTIME_MODEL_VENDOR }],
+      [use],
     );
     if (policyRefusal) {
       loggers.ai.info('Realtime voice call refused by the org model policy', { userId, code: policyRefusal.code });
@@ -209,12 +211,22 @@ export async function POST(request: Request) {
       return accessRefused(userId, refuseVoice('voice_agent_not_loaded'));
     }
 
-    // POL-8 for a Global Assistant call (no drive): its replayed history carries no drive, so any org the person is in
+    // A chat on the person's own Imago page is the assistant's as much as a Global Assistant chat is: it spends in
+    // their Home, and reads drives of any org.
+    const onOwnImago = access.agentPageId !== null && (await findOwnImagoHomeDriveId(userId, access.agentPageId)) !== null;
+
+    // POL-8 for the assistant: its replayed history carries no drive, so any org the person is in
     // may have content in it. As memory discovery reads such conversations, the history reaches the realtime model
-    // only when every one of those orgs allows it; otherwise the call starts without it and says why.
-    const historyWithheld = spend.kind === 'personal' && binding.seed.length > 0
-      && !(await memberDrivesReadableByModel(actor, { provider: REALTIME_MODEL_VENDOR, modelId: model })).allReadable;
+    // only when every one of those orgs allows it; otherwise, or when that cannot be read, the call starts without it
+    // and says why.
+    const historyWithheld = (spend.kind === 'personal' || onOwnImago) && binding.seed.length > 0
+      && !(await memberDrivesReadableByModel(actor, use).then((drives) => drives.allReadable, () => false));
     const seed = historyWithheld ? [] : binding.seed;
+
+    // The drive on screen is not the one an own Imago call spends in, so it was not judged above. When its org does not
+    // allow this model, the call starts without it, as a typed turn does.
+    const driveOnScreenClosed = onOwnImago && contextDriveId !== undefined
+      && (await orgModelRefusal([contextDriveId], [use]).then((refusal) => refusal !== null, () => true));
 
     const result = await runCallHandshake(
       {
@@ -247,14 +259,14 @@ export async function POST(request: Request) {
         authentication: auth.authentication ?? null,
         ...(conversationId === undefined ? {} : { conversationId }),
         seed,
-        instructions: binding.instructions,
+        instructions: driveOnScreenClosed ? `${binding.instructions}\n\n${VOICE_DRIVE_NOT_AVAILABLE}` : binding.instructions,
         ...(binding.assistant === undefined ? {} : { assistant: binding.assistant }),
         // Where the call spends (resolved above), carried to the meter on the signed attach.
         ...(spend.kind === 'drive' ? { spendDriveId: spend.driveId } : {}),
         ...(typeof timezoneRaw === 'string' && timezoneRaw.length > 0
           ? { timezone: timezoneRaw }
           : {}),
-        ...(locationContext.success ? { locationContext: locationContext.data } : {}),
+        ...(locationContext.success && !driveOnScreenClosed ? { locationContext: locationContext.data } : {}),
       }
     );
 

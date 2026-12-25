@@ -96,6 +96,7 @@ import {
   type CommandExecutionPlan,
 } from '@/lib/ai/core/command-processor';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
+import { closedDriveInView, historyForModel } from '@/lib/ai/core/drive-model-reach';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { respondWithHelpAnswer } from '@/lib/ai/core/help-responder';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
@@ -106,7 +107,6 @@ import { resolveHomeDriveHint } from '@/lib/ai/core/home-drive-hint';
 import {
   findBuiltinAgentOwner,
   loadImagoAgentContext,
-  resolveImagoDriveInView,
   type ImagoAgentContext,
 } from '@/lib/ai/core/imago-agent-context';
 import { buildAssistantContext, selectAssistantTools, type AssistantContext } from '@/lib/ai/chat-pipeline/assistant-surface';
@@ -588,10 +588,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const visionModel = imagoContext ? resolvedTurnModel.model : selectedModel || page.aiModel;
     const foreignImago = imagoContext === null && (await findBuiltinAgentOwner(chatId)) !== null;
     turnTimer.mark('imago_context_loaded');
-    const turnDriveId = turnLocation?.currentDrive?.id;
-    const toolLocation = imagoContext && turnDriveId && imagoContext.excludedDriveIds.has(turnDriveId)
-      ? null
-      : turnLocation;
 
     // Vision capability gate — reject images sent to non-vision models
     if (messageHasImages) {
@@ -1361,6 +1357,13 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       gateCommandPlansForAgent(commandPlans, agentSkills),
       toolModelContext(providerResult),
     ));
+    // Imago may not use the drive in view when its owner keeps it out, or when the model that will run may not be
+    // shown it (POL-8). The turn still runs: nothing of that drive reaches it, and its location block says so.
+    const imagoDriveClosed = imagoContext
+      ? (await closedDriveInView(turnLocation, imagoContext.excludedDriveIds, toolModelContext(providerResult))) !== undefined
+      : false;
+    const toolLocation = imagoDriveClosed ? null : turnLocation;
+    const imagoDriveInView = toolLocation?.currentDrive?.id ?? null;
     turnTimer.mark('provider_ready');
 
     // Use the resolved (provider, model) for billing. providerResult carries the
@@ -1428,7 +1431,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         imagoPageId: chatId,
         allowedDriveIds: getAllowedDriveIds(authResult),
         presentationHost,
-        commandDriveId: resolveImagoDriveInView(turnLocation, imagoContext),
+        commandDriveId: imagoDriveInView,
         modelKeySource: turnKeySource,
         timer: turnTimer,
       });
@@ -1523,7 +1526,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
           : await resolver.resolveAssistantIntegrationTools({
             actor: turnActor,
             agentId: chatId,
-            driveInView: resolveImagoDriveInView(turnLocation, imagoContext),
+            driveInView: imagoDriveInView,
             currentTools: preExposureTools,
           })
         : await resolver.resolvePageAgentIntegrationTools({
@@ -1721,7 +1724,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         showPageTree: showPageTree === true,
         allowedDriveIds: getAllowedDriveIds(authResult),
         excludedDriveIds: imagoContext.excludedDriveIds,
-        modelKeySource: turnKeySource,
+        run: toolModelContext(providerResult),
         timer: turnTimer,
       });
       personalization = assistantContext.personalization;
@@ -1729,7 +1732,10 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       timestampSystemPrompt = assistantContext.timestampPrompt;
     } else {
       // Fetch user personalization for AI system prompt injection
-      personalization = await getUserPersonalization(turnActor, { modelKeySource: turnKeySource });
+      personalization = await getUserPersonalization(turnActor, {
+        modelKeySource: turnKeySource,
+        model: { provider: providerResult.provider, modelId: providerResult.modelName },
+      });
       turnTimer.mark('personalization');
       if (personalization) {
         loggers.ai.debug('AI Chat API: User personalization loaded', {
@@ -1792,7 +1798,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // user-level check would leak an out-of-scope plan's title and id to a token
     // that may not reach that drive.
     // For Imago, also not a page in a drive its owner keeps it out of.
-    const imagoActor = { userId, accessActor: turnActor, conversationId, chatSource: { type: 'page' as const, agentPageId: chatId } };
+    const imagoActor = { userId, accessActor: turnActor, conversationId, chatSource: { type: 'page' as const, agentPageId: chatId }, ...toolModelContext(providerResult) };
     const canViewPlan = (pageId: string) => canPrincipalViewPage(authResult, pageId);
     const planPointer = await getActivePlan(conversationId, turnActor, (pageId) =>
       imagoContext ? canViewAssistantPlanPage(imagoActor, pageId, canViewPlan) : canViewPlan(pageId),
@@ -1919,7 +1925,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const dbMessages = await messageRepository.getPageConversationMessages(pageId, conversationId);
     turnTimer.mark('history_loaded');
 
-    const conversationHistory: UIMessage[] = await Promise.all(dbMessages.map(msg =>
+    const storedHistory: UIMessage[] = await Promise.all(dbMessages.map(msg =>
       convertDbMessageToUIMessage({
         id: msg.id,
         pageId: msg.pageId,
@@ -1935,6 +1941,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
         status: msg.status,
       })
     ));
+    // Imago reads drives of any org, and an earlier turn may have run on another model than this one.
+    const conversationHistory = imagoContext ? await historyForModel(storedHistory, toolModelContext(providerResult)) : storedHistory;
     turnTimer.mark('history_converted');
     const turnSkills = startTurnSkills({
       userId,
