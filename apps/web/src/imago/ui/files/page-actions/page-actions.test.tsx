@@ -282,6 +282,11 @@ describe('PageActionsMenu on the page head: one menu with the page tools', () =>
     expect(tools.run).toHaveBeenCalledWith({ kind: 'publish' });
   });
 
+  it('says beside Publish that a private page becomes public', () => {
+    openMenu(vi.fn(), toolsOf({ publish: { kind: 'unpublished', isPrivate: true } }));
+    expect(screen.getByRole('menuitem', { name: /Publish to web/ }).textContent).toContain('Private in this drive. Publishing makes it public on the web.');
+  });
+
   it('disables Publish to web while a publish is out', () => {
     openMenu(vi.fn(), toolsOf({ publish: { kind: 'unpublished' }, publishing: true }));
     expect(screen.getByRole('menuitem', { name: 'Publish to web' }).getAttribute('aria-disabled')).toBe('true');

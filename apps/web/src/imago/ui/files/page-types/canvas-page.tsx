@@ -51,7 +51,7 @@ export function CanvasPage({ page, pageId }: PageTypeProps) {
       <ToolbarStrip label="Page tools">
         <CanvasTabs pageId={pageId} />
         <div className="flex-1" />
-        <PublishControls pageId={pageId} contentDirty={isDirty} variant="strip" />
+        <PublishControls pageId={pageId} contentDirty={isDirty} isPrivate={page.isPrivate} variant="strip" />
       </ToolbarStrip>
       <div className="flex min-h-0 flex-1 flex-col">
         <CanvasPageView pageId={pageId} driveId={page.driveId} />

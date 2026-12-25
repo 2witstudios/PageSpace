@@ -395,7 +395,14 @@ function OpenPageActions({
         disabled={item.kind === 'publish' && tools?.publishing === true}
         onSelect={actionOf(item)}
       >
-        {item.label}
+        {item.kind === 'publish' && item.note !== undefined ? (
+          <span className="flex flex-col">
+            {item.label}
+            <span className="text-xs text-ink-muted">{item.note}</span>
+          </span>
+        ) : (
+          item.label
+        )}
       </MenuItem>
     );
   };
