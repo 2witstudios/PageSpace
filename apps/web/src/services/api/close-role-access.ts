@@ -34,18 +34,18 @@ async function neverThrow<T>(work: () => Promise<T>, fallback: T): Promise<T> {
  * The default role counts too: on an organization's open drive it is the role of everyone without one, and a change to one
  * role can make another the default.
  */
-async function reachOf(driveId: string, roleId: string): Promise<RoleReach> {
+async function reachOf(driveId: string, roleId: string | null): Promise<RoleReach> {
   const roles = await db
     .select({ id: driveRoles.id, permissions: driveRoles.permissions, driveWide: driveRoles.driveWidePermissions })
     .from(driveRoles)
-    .where(and(eq(driveRoles.driveId, driveId), or(eq(driveRoles.id, roleId), eq(driveRoles.isDefault, true))));
+    .where(and(eq(driveRoles.driveId, driveId), or(roleId === null ? undefined : eq(driveRoles.id, roleId), eq(driveRoles.isDefault, true))));
   const hides = new Map(roles.map(({ id, driveWide }) => [id, driveWide?.canView === false]));
   const holders = new Map<string, boolean>();
   for (const { userId, customRoleId } of await listDriveAudience(driveId)) {
     const hidesPages = customRoleId === null ? undefined : hides.get(customRoleId);
     if (hidesPages !== undefined) holders.set(userId, hidesPages);
   }
-  return { exists: hides.has(roleId), holders, pageIds: roles.flatMap(({ permissions }) => Object.keys(permissions ?? {})) };
+  return { exists: roleId !== null && hides.has(roleId), holders, pageIds: roles.flatMap(({ permissions }) => Object.keys(permissions ?? {})) };
 }
 
 /** The pages of this drive, only those among `pageIds` when given. */
@@ -68,9 +68,10 @@ async function closeFor(driveId: string, userIds: Iterable<string>, everyPage: r
 
 /**
  * Change or delete a custom role with `write`, then close the pages its holders can no longer view. Who holds the role is
- * read first: afterwards nobody holds a deleted one. Only `write` can throw.
+ * read first: afterwards nobody holds a deleted one. A role about to be created has no id yet: it matters when it becomes
+ * the default. Only `write` can throw.
  */
-export async function closingLostPages<T>(driveId: string, roleId: string, write: () => Promise<T>): Promise<T> {
+export async function closingLostPages<T>(driveId: string, roleId: string | null, write: () => Promise<T>): Promise<T> {
   const before = await neverThrow(() => reachOf(driveId, roleId), NO_REACH);
   const result = await write();
   await waitBriefly(neverThrow(async () => {

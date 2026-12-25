@@ -11,6 +11,7 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -22,6 +23,7 @@ import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/rou
 import { DELETE as removePageRole, PUT as setPageRole } from '@/app/api/pages/[pageId]/role-permissions/route';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { PATCH as changeMember } from '../members/[userId]/route';
+import { POST as createRole } from '../roles/route';
 import { DELETE as deleteRole, PATCH as changeRole } from '../roles/[roleId]/route';
 
 type Row = Partial<typeof activityLogs.$inferInsert>;
@@ -76,6 +78,8 @@ afterEach(() => {
 afterAll(async () => {
   await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
   await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, db.select({ id: organizations.id }).from(organizations).where(inArray(organizations.ownerId, seeded))));
+  await db.delete(organizations).where(inArray(organizations.ownerId, seeded));
   await db.delete(users).where(inArray(users.id, seeded));
 });
 
@@ -249,6 +253,24 @@ describe('a custom role that hides the whole drive', () => {
     await join('MEMBER', roleId);
     expect((await patchRole(roleId, { permissions: {} })).status).toBe(200);
     expect([kickedFrom(openPageId), kickedFrom(privatePageId)]).toEqual([[], [personId]]);
+  });
+});
+
+describe("another default role on an organization's open drive", () => {
+  it.each<[string, () => Promise<Response>]>([
+    ['is created', () => createRole(request('POST', { name: 'New default', isDefault: true, permissions: {} }), { params: Promise.resolve({ driveId }) })],
+    ['is chosen', async () => patchRole(await role({}), { isDefault: true })],
+  ])('should close what the former one named for people without a role of their own, when it %s', async (_name, change) => {
+    const orgId = createId();
+    await db.insert(organizations).values({ id: orgId, name: 'An org', slug: `o-${createId()}`, ownerId });
+    await db.insert(orgMembers).values([{ orgId, userId: ownerId, role: 'OWNER' }, { orgId, userId: personId, role: 'MEMBER' }]);
+    await factories.createOrgSubscription(orgId, { status: 'active' });
+    await db.update(drives).set({ orgId, orgVisibility: 'OPEN' }).where(eq(drives.id, driveId));
+    const former = await role({ [privatePageId]: VIEW });
+    await db.update(driveRoles).set({ isDefault: true }).where(eq(driveRoles.id, former));
+    expect((await change()).ok).toBe(true);
+    expect(kickedFrom(privatePageId)).toEqual([personId]);
+    expect(kickedFrom(openPageId)).toEqual([]);
   });
 });
 
