@@ -1,0 +1,1 @@
+- **Older profile text moves into your memory pages.** If you filled in your personalization before memory pages existed, that text moves into them when you sign in or open the personalization settings. A page that already has content stays as it is.

@@ -376,43 +376,110 @@ export async function provisionMemoryPages(
   return { folderId, bioPageId, writingStylePageId, rulesPageId };
 }
 
-/** Whether the person has no page for some part of their profile, and no profile text the backfill has yet to copy. */
-async function wantsMemoryPages(client: Pick<DbClient, 'select'>, userId: string): Promise<boolean> {
-  const [profile] = await client
-    .select({
-      memoryFolderId: userPersonalization.memoryFolderId,
-      bioPageId: userPersonalization.bioPageId,
-      writingStylePageId: userPersonalization.writingStylePageId,
-      rulesPageId: userPersonalization.rulesPageId,
-      bio: userPersonalization.bio,
-      writingStyle: userPersonalization.writingStyle,
-      rules: userPersonalization.rules,
-    })
-    .from(userPersonalization)
-    .where(eq(userPersonalization.userId, userId))
-    .limit(1);
-  if (!profile) return true;
-  if ([profile.bio, profile.writingStyle, profile.rules].some((text) => text?.trim())) return false;
-  return [profile.memoryFolderId, profile.bioPageId, profile.writingStylePageId, profile.rulesPageId].includes(null);
+export interface MovedProfile {
+  folderId: string;
+  bioPageId: string;
+  writingStylePageId: string;
+  rulesPageId: string;
+  /** Fields whose text is now in their page. */
+  copied: MemoryField[];
+  /** Fields whose page already had content of its own: the page is as it was, and the text is still in its column. */
+  kept: MemoryField[];
 }
 
 /**
- * Give a person whose Home already exists the memory pages they have no pointer to: a Home that came with an import
- * brings none. Someone who has all pointers costs one read and no transaction.
+ * Give a person their memory pages, and move profile text still in the legacy columns of `user_personalization` into
+ * them. Every path that provisions for someone who may have such text goes through here: a pointer makes the page the
+ * source of truth (`getUserPersonalization`), so a pointer to an empty page would hide the text.
  *
- * Does nothing for someone whose profile is still text in the legacy columns, even in one of them. A pointer makes the
- * page the source of truth, so an empty page would hide that text. They stay with `scripts/backfill-memory-pages.ts`,
- * which copies the text and sets the pointers together; nothing is copied here.
+ * All in the caller's transaction and under the user lock `provisionMemoryPages` takes, with the columns read after
+ * it: two at once copy once, and a failure leaves columns and pages as they were.
  *
- * The first read only spares the transaction. The one that decides is made after the lock `provisionMemoryPages`
- * takes too, in the transaction that provisions.
+ * Per field that has text, by what its page holds:
+ *  - never written to: the text goes in, and the column is cleared.
+ *  - content: the page is not touched and the column is kept.
+ *  - emptied by the person (`revision` moved, content empty): stays empty, and the column is cleared. Clearing the page
+ *    is how one erases what it says (`MEMORY_PAGE_DELETE_ERROR`), so the old text must not come back.
+ */
+export async function moveProfileToMemoryPages(userId: string, homeDriveId: string, client: DbClient): Promise<MovedProfile> {
+  const pointers = await provisionMemoryPages(userId, homeDriveId, client);
+  const [columns] = await client
+    .select({ bio: userPersonalization.bio, writingStyle: userPersonalization.writingStyle, rules: userPersonalization.rules })
+    .from(userPersonalization)
+    .where(eq(userPersonalization.userId, userId))
+    .limit(1);
+
+  const copied: MemoryField[] = [];
+  const kept: MemoryField[] = [];
+  const cleared: Partial<Record<MemoryField, null>> = {};
+  for (const field of MEMORY_FIELDS) {
+    const stored = columns?.[field] ?? null;
+    if (stored === null) continue;
+    const content = stored.trim();
+    if (content) {
+      const pageId = pointers[POINTER_COLUMN[field]];
+      const filled = await client
+        .update(pages)
+        .set({ content, contentMode: 'markdown', contentRevision: 1, updatedAt: new Date() })
+        .where(and(eq(pages.id, pageId), eq(pages.content, ''), eq(pages.revision, 0)))
+        .returning({ id: pages.id });
+      if (filled.length > 0) {
+        copied.push(field);
+      } else {
+        const [page] = await client.select({ content: pages.content }).from(pages).where(eq(pages.id, pageId)).limit(1);
+        if (page?.content) {
+          kept.push(field);
+          continue;
+        }
+      }
+    }
+    cleared[field] = null;
+  }
+
+  if (Object.keys(cleared).length > 0) {
+    await client
+      .update(userPersonalization)
+      .set({ ...cleared, updatedAt: new Date() })
+      .where(eq(userPersonalization.userId, userId));
+  }
+
+  return { ...pointers, copied, kept };
+}
+
+/** Whether `moveProfileToMemoryPages` has something to do: a missing pointer, or old text whose page is empty. */
+async function needsMemoryPages(userId: string): Promise<boolean> {
+  const profile = await db.query.userPersonalization.findFirst({
+    where: eq(userPersonalization.userId, userId),
+    columns: {
+      memoryFolderId: true, bioPageId: true, writingStylePageId: true, rulesPageId: true,
+      bio: true, writingStyle: true, rules: true,
+    },
+  });
+  if (!profile) return true;
+  const pageIds: string[] = [];
+  for (const field of MEMORY_FIELDS) {
+    const pageId = profile[POINTER_COLUMN[field]];
+    if (!pageId) return true;
+    if (profile[field]?.trim()) pageIds.push(pageId);
+  }
+  if (!profile.memoryFolderId) return true;
+  if (pageIds.length === 0) return false;
+  const [empty] = await db
+    .select({ id: pages.id })
+    .from(pages)
+    .where(and(inArray(pages.id, pageIds), eq(pages.content, '')))
+    .limit(1);
+  return empty !== undefined;
+}
+
+/**
+ * Make sure a person who has a Home has their memory pages, with their old profile text in them: at sign-in (a Home
+ * that came with an import brings no pages) and when they open the personalization settings. Someone who has it all
+ * costs one read and no transaction. That read only spares the transaction; what is done is decided inside it.
  */
 export async function ensureMemoryPages(userId: string, homeDriveId: string): Promise<void> {
-  if (!(await wantsMemoryPages(db, userId))) return;
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT 1 FROM ${users} WHERE ${users.id} = ${userId} FOR UPDATE`);
-    if (await wantsMemoryPages(tx, userId)) await provisionMemoryPages(userId, homeDriveId, tx);
-  });
+  if (!(await needsMemoryPages(userId))) return;
+  await db.transaction((tx) => moveProfileToMemoryPages(userId, homeDriveId, tx));
 }
 
 /** Return the stored folder id when it still points at a live folder, else find-or-create. */

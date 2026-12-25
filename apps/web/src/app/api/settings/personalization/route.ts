@@ -20,7 +20,7 @@ import { checkDerivedContentAccess } from '@pagespace/lib/permissions/org-derive
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import {
   readMemoryPages,
-  provisionMemoryPages,
+  ensureMemoryPages,
   MEMORY_PAGE_TITLES,
   MEMORY_FIELDS,
   type MemoryField,
@@ -56,30 +56,9 @@ export async function GET(request: Request) {
 
     const homeDrive = await getHomeDrive(userId);
 
-    // Self-heal a pointerless profile.
-    //
-    // A user who predates this feature has content in the legacy columns and no
-    // page pointers, so every link below would be null: the screen would tell
-    // them their memory pages are missing and give them no way to create one.
-    // Rather than make that state depend on an operator remembering to run the
-    // backfill, provision on read — this is precisely the moment the pages are
-    // wanted, and `provisionMemoryPages` reuses anything that already exists.
-    //
-    // Deliberately does NOT copy legacy column content into the new pages; that
-    // stays the backfill's job, so this path cannot race it into a double write.
-    if (homeDrive) {
-      const existing = await db.query.userPersonalization.findFirst({
-        where: eq(userPersonalization.userId, userId),
-        columns: { bioPageId: true, writingStylePageId: true, rulesPageId: true },
-      });
-
-      const missingPointer =
-        !existing?.bioPageId || !existing?.writingStylePageId || !existing?.rulesPageId;
-
-      if (missingPointer) {
-        await db.transaction((tx) => provisionMemoryPages(userId, homeDrive.id, tx));
-      }
-    }
+    // Self-heal a profile without pages, or with text still in the legacy columns: this is the moment the pages are
+    // wanted. The text moves into them, by the same rule as at sign-in and in the backfill.
+    if (homeDrive) await ensureMemoryPages(userId, homeDrive.id);
 
     const personalization = await db.query.userPersonalization.findFirst({
       where: eq(userPersonalization.userId, userId),

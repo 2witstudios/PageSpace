@@ -9,13 +9,9 @@
  *   1. **Does a re-run clobber an edit?** Idempotence is claimed via a content
  *      check (`WHERE content = ''`) rather than a stamp column, so the claim
  *      lives entirely in that predicate.
- *   2. **Is the legacy column actually retired?** `personalization-utils` stops
- *      reading a column the moment its POINTER is set, so a column left behind
- *      is unreachable — until a hard-delete nulls the pointer via
- *      `ON DELETE SET NULL`, the fallback switches back on, and content the user
- *      never saw is injected into every prompt again. Clearing only the fields
- *      this run COPIED would leave exactly that behind for any field whose page
- *      already had content.
+ *   2. **Is the legacy column retired once its text is in the page?** Also when
+ *      the person emptied that page, so the text cannot come back. It is kept
+ *      only when the page has other content, so no text is lost.
  *
  * Requires DATABASE_URL → a Postgres with migrations applied, like every other
  * DB-backed test in this directory.
@@ -236,11 +232,9 @@ describe('backfill-memory-pages (Postgres)', () => {
     expect(second.scanned).toBe(0);
   });
 
-  it('retires the column of a field whose page already had content', async () => {
-    // The leak this guards: the reader ignores a column as soon as its pointer
-    // is set, so a column left populated here is invisible — until a hard-delete
-    // nulls the pointer and the fallback resurrects it. Clearing only the fields
-    // this run COPIED would leave precisely this case behind.
+  it('keeps the page and the column of a field whose page already had content', async () => {
+    // Two texts for one field, and nothing here can say which the person wants:
+    // the page stays the one that is read, and the other is not thrown away.
     await seedLegacyProfile();
 
     // Simulate a first run that provisioned pages, plus a hand edit to `bio`,
@@ -255,14 +249,14 @@ describe('backfill-memory-pages (Postgres)', () => {
           SET bio = 'stale column', "bioPageId" = NULL WHERE "userId" = ${USER_ID}`,
     );
 
-    await runBackfill();
+    const summary = await runBackfill();
 
     const profile = await readProfile();
-    // The page keeps what it had; the column does NOT survive.
+    expect(summary).toMatchObject({ fieldsCopied: 0, fieldsSkippedNonEmpty: 1, failed: 0 });
     expect(await readPage(profile.bioPageId)).toMatchObject({
       content: 'Written before the backfill',
     });
-    expect(profile.bio).toBeNull();
+    expect(profile.bio).toBe('stale column');
   });
 
   it('writes nothing on a dry run', async () => {
