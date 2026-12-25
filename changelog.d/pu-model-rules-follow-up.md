@@ -1,0 +1,2 @@
+- **Side questions follow the model rules of your organizations.** The model that answers a side question gets earlier tool results and the plan's title under the same rules as the chat itself.
+- **Your assistant knows what it isn't shown.** When a workspace doesn't allow the model a chat runs on, the assistant is told that an earlier step ran and that its result isn't shown, instead of reading it as a failure. The summary of a long chat is left out the same way. Your answers to its questions always stay.

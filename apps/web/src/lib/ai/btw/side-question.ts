@@ -1,5 +1,7 @@
 import { streamText, type LanguageModel, type StepResult, type ToolSet } from 'ai';
+import { closedCalls, RESULT_NOT_SHOWN } from '@/lib/ai/core/drive-model-reach';
 import { withoutStoredDiff } from '@/lib/ai/core/sandbox-file-output';
+import type { ModelRunFields } from '@/lib/ai/tools/actor-permissions';
 
 const MAX_SNAPSHOT_CHARS = 24_000;
 const MAX_MESSAGE_CHARS = 4_000;
@@ -9,6 +11,7 @@ export interface SnapshotMessage {
   role: string;
   status?: string | null;
   content: string;
+  toolCalls?: unknown;
   toolResults?: unknown;
 }
 
@@ -32,6 +35,33 @@ function parsedResults(results: unknown): unknown {
   } catch {
     return results;
   }
+}
+
+type StoredCall = { toolCallId?: unknown; toolName?: unknown };
+const storedCalls = (stored: unknown): StoredCall[] => {
+  const calls = parsedResults(stored);
+  return Array.isArray(calls) ? calls.filter((call): call is StoredCall => typeof call === 'object' && call !== null) : [];
+};
+
+/**
+ * The messages as the side question's model may be shown them. Its model is the person's, not the one the chat ran on, so
+ * every stored result is judged for it, whole and with what the call was given, before the snapshot cuts it short.
+ */
+export async function messagesForSideQuestion<M extends SnapshotMessage>(messages: M[], run: ModelRunFields): Promise<M[]> {
+  const results = messages.flatMap((message) => {
+    const given = new Map(storedCalls(message.toolCalls).map((call) => [call.toolCallId, call]));
+    return storedCalls(message.toolResults).map((result) => ({ message, result, call: given.get(result.toolCallId) }));
+  });
+  const closed = await closedCalls(results.map(({ result, call }) => ({ toolName: String(result.toolName ?? call?.toolName ?? ''), content: [result, call] })), run);
+  if (!closed.includes(true)) return messages;
+  return messages.map((message) => {
+    const own = results.flatMap((entry, index) => (entry.message === message ? [{ ...entry, closed: closed[index] }] : []));
+    if (!own.some((entry) => entry.closed)) return message;
+    return {
+      ...message,
+      toolResults: own.map(({ result, closed: left }) => (left ? { toolCallId: result.toolCallId, toolName: result.toolName, output: { note: RESULT_NOT_SHOWN } } : result)),
+    };
+  });
 }
 
 /** Stored results as the side question's model may read them: without the line diffs kept for the cards. */

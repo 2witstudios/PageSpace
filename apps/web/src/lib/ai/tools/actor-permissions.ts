@@ -35,7 +35,8 @@ import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { imagoChatsClosedTo } from '../core/imago-chat-access';
 import { resolveUserAssistantIdentity } from '../core/user-assistant-identity';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
-import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
+import { getDrivePolicies, getPoliciesOfDrives } from '@pagespace/lib/organizations/policy-reader';
+import type { OrgPolicies } from '@pagespace/lib/organizations/policies-core';
 import { toolModelDecision } from '@pagespace/lib/organizations/org-action-decisions';
 
 /**
@@ -56,11 +57,14 @@ function judgesModel(context: ModelRunFields): boolean {
  * model it runs — the org's content would otherwise be logged in a personal OpenRouter account outside its control.
  * So a run on their key never adds org content to its conversation, and org content never reaches their key.
  */
+function policiesDenyModel(context: ModelRunFields, policies: OrgPolicies | null): boolean {
+  if (policies !== null && context.modelKeySource === 'user_key') return true;
+  return !toolModelDecision(policies, { provider: context.aiProvider, modelId: context.aiModel }).ok;
+}
+
 async function driveDeniedByModelPolicy(context: ModelRunFields, driveId: string): Promise<boolean> {
   if (!judgesModel(context)) return false;
-  const governing = await getDrivePolicies(driveId);
-  if (governing !== null && context.modelKeySource === 'user_key') return true;
-  return !toolModelDecision(governing?.policies ?? null, { provider: context.aiProvider, modelId: context.aiModel }).ok;
+  return policiesDenyModel(context, (await getDrivePolicies(driveId))?.policies ?? null);
 }
 
 async function pageDeniedByModelPolicy(context: ModelRunFields, pageId: string): Promise<boolean> {
@@ -76,6 +80,13 @@ async function pageDeniedByModelPolicy(context: ModelRunFields, pageId: string):
  */
 export async function driveReadableByModel(context: ModelRunFields, driveId: string): Promise<boolean> {
   return !(await driveDeniedByModelPolicy(context, driveId));
+}
+
+/** `driveReadableByModel` for many drives, in one read. Throws when the rules cannot be read. */
+export async function drivesReadableByModel(context: ModelRunFields, driveIds: readonly string[]): Promise<ReadonlySet<string>> {
+  if (driveIds.length === 0 || !judgesModel(context)) return new Set(driveIds);
+  const governing = await getPoliciesOfDrives(driveIds);
+  return new Set(driveIds.filter((driveId) => !policiesDenyModel(context, governing.get(driveId) ?? null)));
 }
 
 /**

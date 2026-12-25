@@ -60,12 +60,21 @@ vi.mock('@pagespace/lib/organizations/policy-reader', async (importOriginal) => 
     ...actual,
     getDrivePolicies: (...args: Parameters<typeof actual.getDrivePolicies>) =>
       ran.failPolicies ? Promise.reject(new Error('unreadable')) : actual.getDrivePolicies(...args),
+    getPoliciesOfDrives: (...args: Parameters<typeof actual.getPoliciesOfDrives>) =>
+      ran.failPolicies ? Promise.reject(new Error('unreadable')) : actual.getPoliciesOfDrives(...args),
   };
 });
+const compactions = vi.hoisted(() => ({ run: vi.fn(async () => undefined) }));
+vi.mock('@/lib/ai/core/compaction/compaction-service', () => ({ runCompaction: compactions.run }));
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (work: () => unknown) => { void work(); },
+}));
 
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
+import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { commands } from '@pagespace/db/schema/commands';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives } from '@pagespace/db/schema/core';
@@ -81,6 +90,10 @@ import { buildLocationTurnPrompt, type LocationAgentAccess } from '@/lib/ai/core
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { POST } from '@/app/api/ai/chat/route';
+import { POST as postSideQuestion } from '@/app/api/ai/btw/route';
+import { historyForModel, RESULT_NOT_SHOWN } from '@/lib/ai/core/drive-model-reach';
+import { SUMMARY_NOT_SHOWN } from '@/lib/ai/core/compaction/prepare-context';
+import type { UIMessage } from 'ai';
 
 /** On everything that belongs to the organization's drive. */
 const MARK = `orgmark${createId().slice(0, 8)}`;
@@ -233,5 +246,154 @@ describe('a turn on the own Imago page and the drive on screen', () => {
     const sent = await turn(ref(), await chatWithHistory());
     expect(sent).not.toContain(MARK);
     expect(sent).toContain(`${OWN} drive`);
+  });
+});
+
+describe('the earlier calls of a chat, as the model of a turn is shown them', () => {
+  const run = (aiModel: string) => ({ aiProvider: 'ollama', aiModel, runsModel: true as const, modelKeySource: 'managed' as const });
+  const calls = (...parts: object[]) => [{ id: 'm1', role: 'assistant', parts: [{ type: 'text', text: 'Looked.' }, ...parts] }] as unknown as UIMessage[];
+  const call = (toolName: string, input: unknown, output: unknown) => ({ type: `tool-${toolName}`, toolCallId: createId(), state: 'output-available', input, output });
+
+  it('should say of a closed call that it ran, not that it failed', async () => {
+    const history = calls(call('read_page', { pageId: world.orgPageId }, { success: true, content: 'text' }));
+    const shown = await historyForModel(history, run(OTHER));
+    expect(shown.withheld).toBe(true);
+    expect(shown.history[0].parts[0]).toEqual({ type: 'text', text: 'Looked.' });
+    expect(shown.history[0].parts[1]).toMatchObject({ type: 'tool-read_page', state: 'output-available', input: {}, output: { note: RESULT_NOT_SHOWN } });
+    expect(JSON.stringify(shown.history)).not.toContain('success');
+  });
+
+  it('should leave the history as it is for a model that may be shown all of it', async () => {
+    const history = calls(call('read_page', { pageId: world.orgPageId }, { success: true }));
+    const shown = await historyForModel(history, run(ALLOWED));
+    expect(shown).toEqual({ history, withheld: false });
+    expect(shown.history).toBe(history);
+  });
+
+  it.each([
+    ['at the start of a line', (id: string): unknown => `Pages:\n${id}\tPlan`],
+    ['in a text that is JSON itself', (id: string): unknown => ({ stdout: JSON.stringify({ text: `Pages:\n${id}\n` }) })],
+    ['as a key', (id: string): unknown => ({ pages: { [id]: 'Plan' } })],
+    ['in a link', (id: string): unknown => [`See /dashboard/x/${id}.`]],
+  ])('should find a page named %s of a listing', async (_label, output) => {
+    expect((await historyForModel(calls(call('bash', {}, output(world.orgPageId))), run(OTHER))).withheld).toBe(true);
+    expect((await historyForModel(calls(call('bash', {}, output(world.ownPageId))), run(OTHER))).withheld).toBe(false);
+  });
+
+  it('should find a page named only in the text of an error', async () => {
+    const failed = { type: 'tool-read_page', toolCallId: 'c', state: 'output-error', input: {}, errorText: `No access to\n${world.orgPageId}` };
+    const shown = await historyForModel(calls(failed), run(OTHER));
+    expect(shown.history[0].parts[1]).toMatchObject({ state: 'output-error', errorText: RESULT_NOT_SHOWN });
+  });
+
+  it('should keep a question to the person and their answer', async () => {
+    const asked = [`Which page, ${world.orgPageId}?`, { answers: [`The one in ${world.orgDriveId}`] }] as const;
+    const history = calls(call('ask_user', { question: asked[0] }, asked[1]), { ...call('x', { question: asked[0] }, asked[1]), type: 'dynamic-tool', toolName: 'ask_user' });
+    expect(await historyForModel(history, run(OTHER))).toEqual({ history, withheld: false });
+  });
+
+  it('should leave out every call that names an id when the rules cannot be read', async () => {
+    ran.failPolicies = true;
+    const shown = await historyForModel(calls(call('read_page', { pageId: world.orgPageId }, 'text'), call('add', { a: 1 }, 2)), run(ALLOWED));
+    expect(shown.history[0].parts.slice(1)).toMatchObject([{ output: { note: RESULT_NOT_SHOWN } }, { input: { a: 1 }, output: 2 }]);
+  });
+});
+
+describe('the stored summary of a chat on the own Imago page', () => {
+  const summarized = async (conversationId: string): Promise<string> => {
+    const [first] = await db.select({ id: messages.id, createdAt: messages.createdAt }).from(messages).where(eq(messages.conversationId, conversationId)).orderBy(messages.createdAt).limit(1);
+    await db.insert(conversationCompactions).values({
+      conversationId, source: 'page', pageId: world.imagoPageId, summary: `${MARK} summary`, summaryTokens: 10,
+      compactedUpToMessageId: first.id, compactedUpToCreatedAt: first.createdAt, summaryVersion: 1, lastCompactedAt: new Date(at0),
+    });
+    return conversationId;
+  };
+  const at0 = Date.now() - 3_600_000;
+
+  it('should be shown to a model that every organization of the person allows', async () => {
+    ran.model = ALLOWED;
+    const sent = await turn(undefined, await summarized(await chatWithHistory()));
+    expect(sent).toContain(`${MARK} summary`);
+    expect(sent).not.toContain(SUMMARY_NOT_SHOWN);
+  });
+
+  it.each([
+    ['one of them does not allow the model', () => { ran.model = OTHER; }],
+    ['the turn runs on their own key', () => { ran.model = ALLOWED; ran.keySource = 'user_key'; }],
+    ['the rules cannot be read', () => { ran.model = ALLOWED; ran.failPolicies = true; }],
+  ])('should be left out, and the model told so, when %s', async (_label, given) => {
+    const conversationId = await summarized(await chatWithHistory());
+    given();
+    const sent = await turn(undefined, conversationId);
+    expect(sent).not.toContain(`${MARK} summary`);
+    expect(sent).toContain(SUMMARY_NOT_SHOWN);
+    const [kept] = await db.select({ summary: conversationCompactions.summary }).from(conversationCompactions).where(eq(conversationCompactions.conversationId, conversationId));
+    expect(kept.summary).toBe(`${MARK} summary`);
+  });
+});
+
+describe('the summary a long chat is given after a turn', () => {
+  const longChat = async (): Promise<string> => {
+    const id = await chatWithHistory();
+    const at = Date.now() - 50_000;
+    await db.insert(messages).values(Array.from({ length: 12 }, (_, i) => ({
+      id: createId(), conversationId: id, userId: i % 2 ? null : world.userId, role: i % 2 ? 'assistant' : 'user', content: 'word '.repeat(16_000), createdAt: new Date(at + i * 1000),
+    })) as (typeof messages.$inferInsert)[]);
+    return id;
+  };
+
+  it('should be written when the model was shown the whole history, and not when a part was left out', async () => {
+    compactions.run.mockClear();
+    ran.model = ALLOWED;
+    await turn(undefined, await longChat());
+    await vi.waitFor(() => expect(compactions.run).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+
+    compactions.run.mockClear();
+    ran.model = OTHER;
+    const conversationId = await longChat();
+    await turn(undefined, conversationId);
+    // The turn is over once its reply is stored; the summary would have been asked for by then.
+    await vi.waitFor(async () => expect((await db.select({ id: messages.id }).from(messages).where(eq(messages.conversationId, conversationId))).length).toBe(16), { timeout: 10_000 });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(compactions.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('a side question about a chat', () => {
+  const ask = async (conversationId: string): Promise<string> => {
+    captured.length = 0;
+    const response = await postSideQuestion(new Request('http://localhost/api/ai/btw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${world.token}` },
+      body: JSON.stringify({ conversationId, question: 'And this?' }),
+    }));
+    expect(response.status, await response.clone().text().catch(() => '')).toBe(200);
+    await response.text();
+    return JSON.stringify(captured[0].prompt);
+  };
+
+  it('should carry the results and the plan to a model that may be shown them', async () => {
+    ran.model = ALLOWED;
+    const sent = await ask(await chatWithHistory());
+    for (const what of [`${MARK} contents`, `${OWN} contents`, `PLAN: ${MARK} plan`]) expect(sent).toContain(what);
+  });
+
+  it('should carry neither to another model, and keep what is the person\'s own', async () => {
+    const sent = await ask(await chatWithHistory());
+    expect(sent).not.toContain(MARK);
+    expect(sent).toContain(RESULT_NOT_SHOWN);
+    expect(sent).toContain(`${OWN} contents`);
+    expect(sent).toContain('PLAN: none');
+  });
+
+  it('should judge a result whole, not the part of it that is sent', async () => {
+    const id = await chatWithHistory();
+    const output = { listing: `${MARK} listing ${'x'.repeat(5000)}\n${world.orgPageId}` };
+    await db.insert(messages).values({
+      id: createId(), conversationId: id, userId: null, role: 'assistant', content: 'Listed.', createdAt: new Date(),
+      toolCalls: JSON.stringify([{ toolCallId: 'long', toolName: 'bash', input: {}, state: 'output-available' }]),
+      toolResults: JSON.stringify([{ toolCallId: 'long', toolName: 'bash', output, state: 'output-available' }]),
+    } as typeof messages.$inferInsert);
+    expect(await ask(id)).not.toContain(MARK);
   });
 });

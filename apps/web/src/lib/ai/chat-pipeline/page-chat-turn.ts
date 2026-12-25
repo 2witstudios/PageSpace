@@ -96,7 +96,7 @@ import {
   type CommandExecutionPlan,
 } from '@/lib/ai/core/command-processor';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
-import { closedDriveInView, historyForModel } from '@/lib/ai/core/drive-model-reach';
+import { allMemberDrivesReadable, closedDriveInView, historyForModel } from '@/lib/ai/core/drive-model-reach';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { respondWithHelpAnswer } from '@/lib/ai/core/help-responder';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
@@ -1940,7 +1940,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       })
     ));
     // Imago reads drives of any org, and an earlier turn may have run on another model than this one.
-    const conversationHistory = imagoContext ? await historyForModel(storedHistory, toolModelContext(providerResult)) : storedHistory;
+    const { history: conversationHistory, withheld: resultsWithheld } = imagoContext
+      ? await historyForModel(storedHistory, toolModelContext(providerResult))
+      : { history: storedHistory, withheld: false };
     turnTimer.mark('history_converted');
     const turnSkills = startTurnSkills({
       userId,
@@ -1969,6 +1971,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       conversationId: conversationId!,
       source: 'page',
       pageId,
+      ...(imagoContext && { maySeeSummary: () => allMemberDrivesReadable(turnActor, toolModelContext(providerResult)) }),
       model: resolvedModelName ?? currentModel,
       provider: resolvedProvider ?? currentProvider,
       systemPrompt: systemPrompt,
@@ -1980,7 +1983,9 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       contentDriveIds: memberContextDriveIds,
     });
     turnTimer.mark('history_compacted');
-    const { scheduleCompaction } = prepared;
+    // A summary written from a history with parts left out would keep them out for every later model. Only a history that
+    // no longer fits is still compacted (onOverflow below).
+    const scheduleCompaction = resultsWithheld || prepared.summaryWithheld ? () => undefined : prepared.scheduleCompaction;
     const { modelMessages, stableBoundaryIndex } = await finishModelRequest({
       prepared,
       tools: filteredTools,

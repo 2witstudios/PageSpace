@@ -17,6 +17,8 @@ export interface PrepareConversationContextParams {
   source: 'page' | 'global';
   pageId?: string | null;
   messages: CompactionMessage[];
+  /** Whether the turn's model may be shown the chat's summary. Asked only when there is one; absent, it may. */
+  maySeeSummary?: () => Promise<boolean>;
   model: string;
   provider: string;
   systemPrompt?: string;
@@ -39,6 +41,8 @@ export interface PrepareConversationContextParams {
 
 export interface PreparedContext {
   messages: CompactionMessage[];
+  /** The chat's summary was left out: the turn's model may not be shown it. */
+  summaryWithheld?: boolean;
   /** Schedule compaction via after() — suitable for top-level route handlers. */
   scheduleCompaction: () => void;
   /**
@@ -61,6 +65,9 @@ export interface PreparedContext {
   scheduleOverflowCompaction: (info?: { reportedLimitTokens?: number }) => boolean;
 }
 
+/** In place of a summary the turn's model may not be shown. */
+export const SUMMARY_NOT_SHOWN = "The summary of the earlier part of this conversation isn't shown with the model this conversation runs on now.";
+
 export async function prepareConversationContext(
   params: PrepareConversationContextParams
 ): Promise<PreparedContext> {
@@ -69,6 +76,7 @@ export async function prepareConversationContext(
     source,
     pageId,
     messages,
+    maySeeSummary,
     model,
     provider,
     systemPrompt,
@@ -90,13 +98,14 @@ export async function prepareConversationContext(
   // source's (or another page's) summary to this conversation.
   const compactionRow = await getState(conversationId, { source, pageId });
 
+  const summaryWithheld = Boolean(compactionRow?.summary && maySeeSummary && !(await maySeeSummary()));
   const compaction: CompactionState | null = compactionRow
     ? {
         summaryVersion: compactionRow.summaryVersion,
         compactedUpToMessageId: compactionRow.compactedUpToMessageId,
         compactedUpToCreatedAt: compactionRow.compactedUpToCreatedAt,
-        summary: compactionRow.summary,
-        summaryTokens: compactionRow.summaryTokens,
+        summary: summaryWithheld ? SUMMARY_NOT_SHOWN : compactionRow.summary,
+        summaryTokens: summaryWithheld ? estimateTokens(SUMMARY_NOT_SHOWN) : compactionRow.summaryTokens,
         lastCompactedAt: compactionRow.lastCompactedAt,
         summarizerModel: compactionRow.summarizerModel,
       }
@@ -157,5 +166,5 @@ export async function prepareConversationContext(
     return true;
   };
 
-  return { messages: contextMessages, scheduleCompaction, pendingCompaction, scheduleOverflowCompaction };
+  return { messages: contextMessages, summaryWithheld, scheduleCompaction, pendingCompaction, scheduleOverflowCompaction };
 }

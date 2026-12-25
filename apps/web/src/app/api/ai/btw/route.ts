@@ -20,7 +20,9 @@ import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { AIMonitoring, estimateTokens, extractOpenRouterCostDollars, extractOpenRouterGenerationIds } from '@pagespace/lib/monitoring/ai-monitoring';
 import { messageRepository } from '@/lib/repositories/message-repository';
-import { getActivePlan } from '@/lib/ai/core/plan-binding';
+import { canViewAssistantPlanPage, getActivePlan } from '@/lib/ai/core/plan-binding';
+import { toolModelContext } from '@/lib/ai/core/tool-model-context';
+import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { createAIProvider } from '@/lib/ai/core/provider-factory';
 import { resolveAssistantLocation } from '@/lib/ai/core/assistant-location';
 import { resolveModelKeySource } from '@/lib/ai/core/model-key-source';
@@ -31,7 +33,7 @@ import { conversationSessionDriveId } from '@/lib/ai/core/session-spend';
 import { priceInterruptedStep } from '@/lib/ai/core/interrupted-step-cost';
 import { createAdminRestrictedResponse, createSubscriptionRequiredResponse, requiresProSubscription } from '@/lib/subscription/rate-limit-middleware';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
-import { buildSideQuestionSnapshot, createSideQuestionStream } from '@/lib/ai/btw/side-question';
+import { buildSideQuestionSnapshot, createSideQuestionStream, messagesForSideQuestion } from '@/lib/ai/btw/side-question';
 import { parseContextRef } from '@/lib/ai/shared/buildContextRef';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -76,7 +78,9 @@ export async function POST(request: Request) {
     }
 
     const trimmedQuestion = question.trim();
-    const snapshot = await buildSideQuestionSnapshot({ conversationId, readMessages: () => messageRepository.getMessagesByConversationId(conversationId), readPlan: async () => (await getActivePlan(conversationId, actorFromAuth(auth)))?.title ?? null });
+    const storedMessages = await messageRepository.getMessagesByConversationId(conversationId);
+    // What the reservation below is sized by. What the model is shown is decided once its model is resolved.
+    const wholeSnapshot = await buildSideQuestionSnapshot({ conversationId, readMessages: async () => storedMessages, readPlan: async () => null });
 
     // Same admission as a chat turn, keyed off the provider that will ACTUALLY run
     // (resolveProviderModel is what createAIProvider resolves too).
@@ -105,7 +109,7 @@ export async function POST(request: Request) {
     const spend = conversationSpend(sessionDriveId, conversationId);
     // The reservation for this call. Also the ceiling on what an aborted run's
     // estimate may charge (see priceInterruptedStep).
-    const holdCents = estimateChatHoldCentsForModel(effectiveModel, { inputTokens: estimateTokens(snapshot) + estimateTokens(trimmedQuestion) });
+    const holdCents = estimateChatHoldCentsForModel(effectiveModel, { inputTokens: estimateTokens(wholeSnapshot) + estimateTokens(trimmedQuestion) });
     // Prepaid credit gate BEFORE the provider is built: out_of_credits -> 402, the
     // in-flight cap -> 429. Metering-exempt providers bill on a flat external plan,
     // so they skip the gate (no hold) exactly as the chat pipeline does.
@@ -160,6 +164,20 @@ export async function POST(request: Request) {
       modelCall: { sessionId: auth.tokenType === 'session' ? auth.sessionId : null, conversationId },
     });
     if ('error' in provider) return NextResponse.json({ error: provider.error }, { status: provider.status });
+
+    // The model is the person's own choice, not the one this chat runs on: earlier results and the plan's title reach it
+    // only from pages it may be shown (POL-8, ADR 0009 I6).
+    const actor = actorFromAuth(auth);
+    const run = toolModelContext({ ...provider, keySource: keyDecision.source });
+    const snapshot = await buildSideQuestionSnapshot({
+      conversationId,
+      readMessages: () => messagesForSideQuestion(storedMessages, run),
+      readPlan: async () => {
+        const chatSource = chatPageId ? { type: 'page' as const, agentPageId: chatPageId } : { type: 'global' as const };
+        const reader = { userId, accessActor: actor, conversationId, chatSource, ...run };
+        return (await getActivePlan(conversationId, actor, (pageId) => canViewAssistantPlanPage(reader, pageId, (id) => canUserViewPage(actor, id))))?.title ?? null;
+      },
+    });
 
     const startTime = Date.now();
     const settledHoldId = holdId;

@@ -66,6 +66,8 @@ export interface PrepareHistoryResult {
    * the converted tail ModelMessages.
    */
   summaryText: string;
+  /** The stored summary was left out, and `summaryText` says so (see `maySeeSummary`). */
+  summaryWithheld?: boolean;
   /**
    * Index into the future ModelMessages array where the stable cross-request
    * cache region begins.
@@ -161,7 +163,7 @@ export async function prepareHistoryForModel(
   // UIMessage and CompactionMessage are structurally compatible today; the explicit
   // cast (instead of `as never`) makes future shape drift a TypeScript error here
   // rather than a silent runtime mismatch.
-  const { messages: compacted, scheduleCompaction, pendingCompaction, scheduleOverflowCompaction } =
+  const { messages: compacted, summaryWithheld, scheduleCompaction, pendingCompaction, scheduleOverflowCompaction } =
     await prepareConversationContext({
       messages: sanitized as CompactionMessage[],
       ...compactionParams,
@@ -231,6 +233,7 @@ export async function prepareHistoryForModel(
   return {
     messages: elidedMessages,
     summaryText,
+    summaryWithheld,
     stableBoundaryIndex,
     scheduleCompaction,
     pendingCompaction,
