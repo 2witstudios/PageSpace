@@ -399,7 +399,7 @@ export async function updateDriveRole(
 
     const resolvedPermissions = input.permissionsPatch !== undefined
       ? mergeRolePermissionsPatch(existingRole.permissions as RolePermissions, input.permissionsPatch)
-      : input.permissions;
+      : input.permissions && { ...entriesWithoutPermissions(existingRole.permissions), ...input.permissions };
 
     const [updatedRole] = await tx.update(driveRoles)
       .set({
@@ -531,6 +531,14 @@ export function validateRolePermissions(permissions: unknown): permissions is Ro
   }
 
   return true;
+}
+
+/**
+ * Entries that name a page without saying what the role may do there (stored as only true or false). They give no access;
+ * without them the page would fall back to the drive-wide permissions. So a full save keeps those it does not mention.
+ */
+function entriesWithoutPermissions(permissions: RolePermissions): RolePermissions {
+  return Object.fromEntries(Object.entries(permissions).filter(([pageId, entry]) => !validateRolePermissions({ [pageId]: entry })));
 }
 
 /**

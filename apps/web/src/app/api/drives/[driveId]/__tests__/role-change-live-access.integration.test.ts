@@ -268,10 +268,12 @@ describe('a custom role that hides the whole drive', () => {
 });
 
 describe("another default role on an organization's open drive", () => {
-  it.each<[string, () => Promise<Response>]>([
+  it.each<[string, (former: string) => Promise<Response>]>([
     ['is created', withPagesOpen(() => createRole(request('POST', { name: 'New default', isDefault: true, permissions: {} }), { params: Promise.resolve({ driveId }) }))],
     ['is chosen', async () => patchRole(await role({}), { isDefault: true })],
     ['comes back by an undo', async () => undo({ resourceId: await role({}), previousValues: { isDefault: true }, newValues: { isDefault: false } })],
+    ['is the one from before, after an undo', async (former) => undo({ resourceId: former, previousValues: { isDefault: false }, newValues: { isDefault: true }, metadata: { replacedDefaultRoleId: await role({}) } })],
+    ['is none at all, after an undo', (former) => undo({ resourceId: former, previousValues: { isDefault: false }, newValues: { isDefault: true } })],
   ])('should close what the former one named for people without a role of their own, when it %s', async (_name, change) => {
     const orgId = createId();
     await db.insert(organizations).values({ id: orgId, name: 'An org', slug: `o-${createId()}`, ownerId });
@@ -280,7 +282,7 @@ describe("another default role on an organization's open drive", () => {
     await db.update(drives).set({ orgId, orgVisibility: 'OPEN' }).where(eq(drives.id, driveId));
     const former = await role({ [privatePageId]: VIEW });
     await db.update(driveRoles).set({ isDefault: true }).where(eq(driveRoles.id, former));
-    expect((await change()).ok).toBe(true);
+    expect((await change(former)).ok).toBe(true);
     expect(kickedFrom(privatePageId)).toEqual([personId]);
     expect(kickedFrom(openPageId)).toEqual([]);
   });

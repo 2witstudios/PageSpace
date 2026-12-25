@@ -102,7 +102,11 @@ export function RoleEditor({ driveId, role, onSave, onCancel }: RoleEditorProps)
       permissions.forEach((perms, pageId) => {
         // When drive-wide access is active, retain all-false entries as explicit denials —
         // the permission resolver uses canView:false entries to remove pages from the drive-wide grant.
-        if (perms.canView || perms.canEdit || perms.canShare || driveWidePerms) {
+        // An entry nobody touched stays too: it may hide a page that every member can open.
+        const untouched = perms === role?.permissions?.[pageId];
+        // The server keeps stored entries without permissions; it does not take them back.
+        if (typeof perms !== 'object') return;
+        if (perms.canView || perms.canEdit || perms.canShare || driveWidePerms || untouched) {
           permissionsObj[pageId] = perms;
         }
       });
