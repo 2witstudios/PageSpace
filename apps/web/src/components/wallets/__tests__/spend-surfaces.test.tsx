@@ -27,6 +27,7 @@ vi.mock('@/hooks/useDriveWallet', () => ({
 }));
 vi.mock('@/components/billing/BuyCreditsButton', () => ({ BuyCreditsButton: () => <button type="button">Buy credits</button> }));
 
+import { PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 import { SpendSourcePopover } from '@/components/wallets/SpendSourcePopover';
 import { SpendRefusalCardView, SpendRefusalCard } from '@/components/wallets/SpendRefusalCard';
 import { ComposerSpendStrip } from '@/components/wallets/ComposerSpendStrip';
@@ -69,6 +70,13 @@ describe('JOURNEYS-2: an unresolved source preview is state the sender sees', ()
     spendState.isPending = true;
     render(<ComposerSpendStrip {...context} hasMessages={false} />);
     expect(screen.getByTestId('composer-spend-strip-pending').textContent).toContain('Resolving who pays');
+  });
+
+  it('an outdated page asks for the reload, with no retry, whatever else is known', () => {
+    spendState.error = new Error('410');
+    render(<ComposerSpendStrip {...context} driveId={null} isResolving isOutdated hasMessages />);
+    expect(screen.getByTestId('composer-spend-strip-pending').textContent).toBe(PAGE_OUTDATED_MESSAGE);
+    expect(screen.queryByTestId('composer-spend-retry')).toBeNull();
   });
 
   it('no drive context (one source): nothing to disclose, no strip', () => {

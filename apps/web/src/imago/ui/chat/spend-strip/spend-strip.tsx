@@ -6,6 +6,7 @@ import { composerStripModel } from '@pagespace/lib/billing/spend-surface';
 import { useConversationSpend, useDriveSpend } from '@/hooks/useConversationSpend';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SpendSourceOptionsPanel } from '@/components/wallets/SpendSourcePopover';
+import { PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 import { renderIcon } from '../../components/icon/icon.render';
 
 /** The strip above the composer (SPEC v3 "spend strip"). */
@@ -22,12 +23,14 @@ export const spendStripClass = 'mx-2 flex min-h-spend-strip flex-none items-cent
  * Paying from your own credits with nothing to choose shows nothing: the balance lives in the
  * account menu, and running out is OutOfCreditsAlert's to say.
  */
-export function SpendStrip({ conversationId = null, driveId = null, isGlobal = false, hasMessages = false, onChooseDraftSource }: {
+export function SpendStrip({ conversationId = null, driveId = null, isGlobal = false, hasMessages = false, isOutdated = false, onChooseDraftSource }: {
   readonly conversationId?: string | null;
   readonly driveId?: string | null;
   readonly isGlobal?: boolean;
   /** The conversation already has messages: the source was chosen, so a choice no longer shows. */
   readonly hasMessages?: boolean;
+  /** This page is outdated: the strip asks for a reload, and sending stays paused. */
+  readonly isOutdated?: boolean;
   /** Materialize a new agent conversation with its source atomically, without sending a turn. */
   readonly onChooseDraftSource?: (walletId: string) => Promise<void>;
 } = {}): ReactNode {
@@ -52,14 +55,14 @@ export function SpendStrip({ conversationId = null, driveId = null, isGlobal = f
   // JOURNEYS-2: in a drive (multi-source) context an UNRESOLVED source is state the sender
   // must see, not silence — sending pauses (the composer's readiness gate reads the same
   // preview) until the source resolves, and a failed preview offers the retry.
-  if (scoped && conversation === null && drive === null) {
-    const failed = (conversationId ? conversationError : driveError) !== null && (conversationId ? conversationError : driveError) !== undefined;
+  if (isOutdated || (scoped && conversation === null && drive === null)) {
+    const failed = !isOutdated && (conversationId ? conversationError : driveError) !== null && (conversationId ? conversationError : driveError) !== undefined;
     const retry = () => { if (conversationId) void refreshConversation(); else void refreshDrive(); };
     return (
-      <div data-testid={failed ? 'composer-spend-strip-error' : 'composer-spend-strip-pending'} className={spendStripClass} role="status" aria-label={failed ? 'Credit source could not be checked' : 'Resolving credit source'}>
+      <div data-testid={failed ? 'composer-spend-strip-error' : 'composer-spend-strip-pending'} className={spendStripClass} role="status" aria-label={failed ? 'Credit source could not be checked' : isOutdated ? undefined : 'Resolving credit source'}>
         {renderIcon({ name: 'wallet', size: 13 })}
         <span className="min-w-0 flex-1 truncate">
-          {failed ? 'Who pays could not be checked — sending is paused until the source is shown.' : 'Resolving who pays…'}
+          {failed ? 'Who pays could not be checked — sending is paused until the source is shown.' : isOutdated ? PAGE_OUTDATED_MESSAGE : 'Resolving who pays…'}
         </span>
         {failed ? <button type="button" data-testid="composer-spend-retry" className="font-medium text-accent-deep hover:underline" onClick={retry}>Retry check</button> : null}
       </div>

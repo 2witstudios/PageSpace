@@ -140,6 +140,7 @@ vi.mock('@/components/ai/shared/chat/ChatErrorBanner', () => ({
     cause ? <div data-testid="chat-error-banner" /> : null,
 }));
 
+import { forgetPageOutdated, notePageOutdated, PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 import SessionChat from '../SessionChat';
 import { ChatColumnProvider, composerFootClass } from '@/components/ai/shared/chat/chat-column';
 import AssistantSessionChat from '../AssistantSessionChat';
@@ -648,9 +649,21 @@ it('registers the agent conversation and its own drive for source, refusal and f
   expect(container.querySelector('[data-spend-surface]')?.getAttribute('data-spend-surface')).toBe('conv-wallet');
 });
 
+it('lets a page chat, whose payer is known, send although this page is outdated', () => {
+  const handleSend = vi.fn(async () => true);
+  chatState.current = baseChatState({ handleSend });
+  notePageOutdated(410);
+  render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" />);
+  fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'hello' } });
+  fireEvent.click(screen.getByTestId('chat-send'));
+  expect(handleSend).toHaveBeenCalledOnce();
+  expect(screen.queryByText(PAGE_OUTDATED_MESSAGE)).toBeNull();
+  act(forgetPageOutdated);
+});
+
 describe('AssistantSessionChat, on who pays', () => {
-  const send = (isResolving: boolean, retry?: () => void) => {
-    spendDrive.current = { driveId: null, isResolving, retry };
+  const send = (isResolving: boolean, retry?: () => void, isOutdated?: true) => {
+    spendDrive.current = { driveId: null, isResolving, retry, isOutdated };
     const handleSend = vi.fn(async () => true);
     assistantChatState.current = baseChatState({ handleSend });
     const { container } = render(<AssistantSessionChat presentationGrid={{ workspaceId: 'sess-1', nodeId: 'source-pane' }} conversationId="conv-1" driveId={null} context="page" />);
@@ -664,6 +677,14 @@ describe('AssistantSessionChat, on who pays', () => {
     const { handleSend, surface } = send(true);
     expect(surface).toBeNull();
     expect(handleSend).not.toHaveBeenCalled();
+  });
+
+  it('should hold the message, keep its text and ask for a reload once this page is outdated', () => {
+    const { handleSend } = send(true, undefined, true);
+    expect(handleSend).not.toHaveBeenCalled();
+    expect(screen.getByTestId('chat-gate').dataset.gate).toBe('closed');
+    expect((screen.getByTestId('chat-input') as HTMLInputElement).value).toBe('hello');
+    expect(screen.getByTestId('composer-spend-strip-pending').textContent).toBe(PAGE_OUTDATED_MESSAGE);
   });
 
   it('should say so and offer another try when the drive could not be read', () => {

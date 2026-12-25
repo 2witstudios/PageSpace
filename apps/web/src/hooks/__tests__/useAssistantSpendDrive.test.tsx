@@ -29,7 +29,7 @@ const heldRead = () => {
 };
 
 beforeEach(() => { fetchWithAuth.mockReset(); socket.handlers.clear(); });
-afterEach(() => vi.clearAllMocks());
+afterEach(() => { vi.clearAllMocks(); act(forgetPageOutdated); });
 
 describe('useAssistantSpendDrive', () => {
   it('should answer the drive the server names for a channel, and nothing before that', async () => {
@@ -58,11 +58,12 @@ describe('useAssistantSpendDrive', () => {
     await waitFor(() => expect(result.current).toEqual({ driveId: 'd1', isResolving: false }));
   });
 
-  it('should let a message go once this page is outdated, so that its refusal asks for the reload', async () => {
+  it('should name nothing, and offer no other try, once this page is outdated', async () => {
     fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 410 });
     const { result } = at({ routeType: 'drive', driveId: 'd1' });
-    await waitFor(() => expect(result.current).toEqual({ driveId: null, isResolving: false }));
-    act(forgetPageOutdated);
+    await waitFor(() => expect(result.current).toEqual({ ...RESOLVING, isOutdated: true }));
+    // A place that asks nothing is not held.
+    expect(at(null).result.current).toEqual({ driveId: null, isResolving: false });
   });
 
   it('should name nothing while the assistant’s access, changed in any window, is read again', async () => {

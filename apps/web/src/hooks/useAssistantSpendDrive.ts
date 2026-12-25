@@ -35,6 +35,8 @@ export interface AssistantSpendDrive {
   isResolving: boolean;
   /** Set only when the read failed: asks again. */
   retry?: () => void;
+  /** This page is outdated, so the drive stays unknown until it is reloaded. */
+  isOutdated?: true;
 }
 
 /**
@@ -56,8 +58,9 @@ export function useAssistantSpendDrive(contextRef: ContextRef | null, socket: Pi
     return () => { socket.off(SPEND_PREFERENCES_EVENT, reread); };
   }, [socket, key, mutate]);
 
-  // Asking again cannot help this page. A send may go: it is refused with the words that ask for a reload, and spends nothing.
-  if (key === null || isPageOutdated) return { driveId: null, isResolving: false };
+  if (key === null) return { driveId: null, isResolving: false };
+  // Asking again cannot help, and an answer from before may no longer hold.
+  if (isPageOutdated) return { driveId: null, isResolving: true, isOutdated: true };
   if (error && !isValidating) return { driveId: null, isResolving: true, retry: () => void mutate() };
   // SWR keeps the last answer while it reads again; it must not authorize a message meanwhile.
   if (error || isValidating || !data) return { driveId: null, isResolving: true };
