@@ -10052,11 +10052,20 @@
     }
   }
 }
-@layer utilities {
-  :where(.retained-ui textarea).visible {
-    visibility: visible;
+@layer base {
+  :where(.retained-ui :is(input, textarea)) {
+    border-color: var(--border);
+    outline-color: var(--ring);
+    @supports (color: color-mix(in lab, red, red)) {
+      outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+    }
   }
-  :where(.retained-ui textarea).sr-only {
+}
+@layer utilities {
+  :where(.retained-ui :is(input, textarea)).pointer-events-auto {
+    pointer-events: auto;
+  }
+  :where(.retained-ui :is(input, textarea)).sr-only {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -10067,94 +10076,569 @@
     white-space: nowrap;
     border-width: 0;
   }
-  :where(.retained-ui textarea).relative {
-    position: relative;
+  :where(.retained-ui :is(input, textarea)).col-span-3 {
+    grid-column: span 3 / span 3;
   }
-  :where(.retained-ui textarea).box-border {
+  :where(.retained-ui :is(input, textarea)).m-0 {
+    margin: calc(var(--spacing) * 0);
+  }
+  :where(.retained-ui :is(input, textarea)).mt-1 {
+    margin-top: calc(var(--spacing) * 1);
+  }
+  :where(.retained-ui :is(input, textarea)).mr-2 {
+    margin-right: calc(var(--spacing) * 2);
+  }
+  :where(.retained-ui :is(input, textarea)).box-border {
     box-sizing: border-box;
   }
-  :where(.retained-ui textarea).block {
+  :where(.retained-ui :is(input, textarea)).block {
     display: block;
   }
-  :where(.retained-ui textarea).field-sizing-content {
+  :where(.retained-ui :is(input, textarea)).flex {
+    display: flex;
+  }
+  :where(.retained-ui :is(input, textarea)).hidden {
+    display: none;
+  }
+  :where(.retained-ui :is(input, textarea)).field-sizing-content {
     field-sizing: content;
   }
-  :where(.retained-ui textarea).max-h-48 {
+  :where(.retained-ui :is(input, textarea)).h-3\.5 {
+    height: calc(var(--spacing) * 3.5);
+  }
+  :where(.retained-ui :is(input, textarea)).h-4 {
+    height: calc(var(--spacing) * 4);
+  }
+  :where(.retained-ui :is(input, textarea)).h-7 {
+    height: calc(var(--spacing) * 7);
+  }
+  :where(.retained-ui :is(input, textarea)).h-8 {
+    height: calc(var(--spacing) * 8);
+  }
+  :where(.retained-ui :is(input, textarea)).h-9 {
+    height: calc(var(--spacing) * 9);
+  }
+  :where(.retained-ui :is(input, textarea)).h-10 {
+    height: calc(var(--spacing) * 10);
+  }
+  :where(.retained-ui :is(input, textarea)).h-\[30px\] {
+    height: 30px;
+  }
+  :where(.retained-ui :is(input, textarea)).h-auto {
+    height: auto;
+  }
+  :where(.retained-ui :is(input, textarea)).h-full {
+    height: 100%;
+  }
+  :where(.retained-ui :is(input, textarea)).max-h-48 {
     max-height: calc(var(--spacing) * 48);
   }
-  :where(.retained-ui textarea).min-h-\[36px\] {
+  :where(.retained-ui :is(input, textarea)).max-h-\[45dvh\] {
+    max-height: 45dvh;
+  }
+  :where(.retained-ui :is(input, textarea)).min-h-16 {
+    min-height: calc(var(--spacing) * 16);
+  }
+  :where(.retained-ui :is(input, textarea)).min-h-32 {
+    min-height: calc(var(--spacing) * 32);
+  }
+  :where(.retained-ui :is(input, textarea)).min-h-\[36px\] {
     min-height: 36px;
   }
-  :where(.retained-ui textarea).w-full {
+  :where(.retained-ui :is(input, textarea)).min-h-\[76px\] {
+    min-height: 76px;
+  }
+  :where(.retained-ui :is(input, textarea)).min-h-\[80px\] {
+    min-height: 80px;
+  }
+  :where(.retained-ui :is(input, textarea)).min-h-\[88px\] {
+    min-height: 88px;
+  }
+  :where(.retained-ui :is(input, textarea)).min-h-\[100px\] {
+    min-height: 100px;
+  }
+  :where(.retained-ui :is(input, textarea)).min-h-\[200px\] {
+    min-height: 200px;
+  }
+  :where(.retained-ui :is(input, textarea)).min-h-\[280px\] {
+    min-height: 280px;
+  }
+  :where(.retained-ui :is(input, textarea)).w-3\.5 {
+    width: calc(var(--spacing) * 3.5);
+  }
+  :where(.retained-ui :is(input, textarea)).w-4 {
+    width: calc(var(--spacing) * 4);
+  }
+  :where(.retained-ui :is(input, textarea)).w-16 {
+    width: calc(var(--spacing) * 16);
+  }
+  :where(.retained-ui :is(input, textarea)).w-20 {
+    width: calc(var(--spacing) * 20);
+  }
+  :where(.retained-ui :is(input, textarea)).w-24 {
+    width: calc(var(--spacing) * 24);
+  }
+  :where(.retained-ui :is(input, textarea)).w-28 {
+    width: calc(var(--spacing) * 28);
+  }
+  :where(.retained-ui :is(input, textarea)).w-44 {
+    width: calc(var(--spacing) * 44);
+  }
+  :where(.retained-ui :is(input, textarea)).w-48 {
+    width: calc(var(--spacing) * 48);
+  }
+  :where(.retained-ui :is(input, textarea)).w-56 {
+    width: calc(var(--spacing) * 56);
+  }
+  :where(.retained-ui :is(input, textarea)).w-\[72px\] {
+    width: 72px;
+  }
+  :where(.retained-ui :is(input, textarea)).w-full {
     width: 100%;
   }
-  :where(.retained-ui textarea).min-w-0 {
+  :where(.retained-ui :is(input, textarea)).max-w-\[150px\] {
+    max-width: 150px;
+  }
+  :where(.retained-ui :is(input, textarea)).max-w-\[220px\] {
+    max-width: 220px;
+  }
+  :where(.retained-ui :is(input, textarea)).max-w-xs {
+    max-width: var(--container-xs);
+  }
+  :where(.retained-ui :is(input, textarea)).min-w-0 {
     min-width: calc(var(--spacing) * 0);
   }
-  :where(.retained-ui textarea).flex-1 {
+  :where(.retained-ui :is(input, textarea)).flex-1 {
     flex: 1;
   }
-  :where(.retained-ui textarea).resize-none {
+  :where(.retained-ui :is(input, textarea)).flex-shrink-0 {
+    flex-shrink: 0;
+  }
+  :where(.retained-ui :is(input, textarea)).shrink-0 {
+    flex-shrink: 0;
+  }
+  :where(.retained-ui :is(input, textarea)).cursor-not-allowed {
+    cursor: not-allowed;
+  }
+  :where(.retained-ui :is(input, textarea)).cursor-pointer {
+    cursor: pointer;
+  }
+  :where(.retained-ui :is(input, textarea)).cursor-text {
+    cursor: text;
+  }
+  :where(.retained-ui :is(input, textarea)).touch-manipulation {
+    touch-action: manipulation;
+  }
+  :where(.retained-ui :is(input, textarea)).resize-none {
     resize: none;
   }
-  :where(.retained-ui textarea).overflow-auto {
+  :where(.retained-ui :is(input, textarea)).resize-y {
+    resize: vertical;
+  }
+  :where(.retained-ui, .retained-ui *).space-y-0 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 0) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 0) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-0\.5 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 0.5) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 0.5) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-1 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 1) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 1) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-1\.5 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 1.5) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 1.5) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-2 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 2) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 2) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-2\.5 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 2.5) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 2.5) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-3 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 3) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 3) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-4 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 4) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 4) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-5 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 5) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 5) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-6 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 6) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 6) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-y-8 {
+    :where(& > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 8) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 8) * calc(1 - var(--tw-space-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).-space-x-1 {
+    :where(& > :not(:last-child)) {
+      --tw-space-x-reverse: 0;
+      margin-inline-start: calc(calc(var(--spacing) * -1) * var(--tw-space-x-reverse));
+      margin-inline-end: calc(calc(var(--spacing) * -1) * calc(1 - var(--tw-space-x-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).-space-x-1\.5 {
+    :where(& > :not(:last-child)) {
+      --tw-space-x-reverse: 0;
+      margin-inline-start: calc(calc(var(--spacing) * -1.5) * var(--tw-space-x-reverse));
+      margin-inline-end: calc(calc(var(--spacing) * -1.5) * calc(1 - var(--tw-space-x-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).-space-x-2 {
+    :where(& > :not(:last-child)) {
+      --tw-space-x-reverse: 0;
+      margin-inline-start: calc(calc(var(--spacing) * -2) * var(--tw-space-x-reverse));
+      margin-inline-end: calc(calc(var(--spacing) * -2) * calc(1 - var(--tw-space-x-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-x-1 {
+    :where(& > :not(:last-child)) {
+      --tw-space-x-reverse: 0;
+      margin-inline-start: calc(calc(var(--spacing) * 1) * var(--tw-space-x-reverse));
+      margin-inline-end: calc(calc(var(--spacing) * 1) * calc(1 - var(--tw-space-x-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-x-1\.5 {
+    :where(& > :not(:last-child)) {
+      --tw-space-x-reverse: 0;
+      margin-inline-start: calc(calc(var(--spacing) * 1.5) * var(--tw-space-x-reverse));
+      margin-inline-end: calc(calc(var(--spacing) * 1.5) * calc(1 - var(--tw-space-x-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-x-2 {
+    :where(& > :not(:last-child)) {
+      --tw-space-x-reverse: 0;
+      margin-inline-start: calc(calc(var(--spacing) * 2) * var(--tw-space-x-reverse));
+      margin-inline-end: calc(calc(var(--spacing) * 2) * calc(1 - var(--tw-space-x-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-x-3 {
+    :where(& > :not(:last-child)) {
+      --tw-space-x-reverse: 0;
+      margin-inline-start: calc(calc(var(--spacing) * 3) * var(--tw-space-x-reverse));
+      margin-inline-end: calc(calc(var(--spacing) * 3) * calc(1 - var(--tw-space-x-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).space-x-4 {
+    :where(& > :not(:last-child)) {
+      --tw-space-x-reverse: 0;
+      margin-inline-start: calc(calc(var(--spacing) * 4) * var(--tw-space-x-reverse));
+      margin-inline-end: calc(calc(var(--spacing) * 4) * calc(1 - var(--tw-space-x-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).divide-y {
+    :where(& > :not(:last-child)) {
+      --tw-divide-y-reverse: 0;
+      border-bottom-style: var(--tw-border-style);
+      border-top-style: var(--tw-border-style);
+      border-top-width: calc(1px * var(--tw-divide-y-reverse));
+      border-bottom-width: calc(1px * calc(1 - var(--tw-divide-y-reverse)));
+    }
+  }
+  :where(.retained-ui, .retained-ui *).divide-border {
+    :where(& > :not(:last-child)) {
+      border-color: var(--border);
+    }
+  }
+  :where(.retained-ui, .retained-ui *).divide-border\/30 {
+    :where(& > :not(:last-child)) {
+      border-color: var(--border);
+      @supports (color: color-mix(in lab, red, red)) {
+        border-color: color-mix(in oklab, var(--border) 30%, transparent);
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).divide-border\/50 {
+    :where(& > :not(:last-child)) {
+      border-color: var(--border);
+      @supports (color: color-mix(in lab, red, red)) {
+        border-color: color-mix(in oklab, var(--border) 50%, transparent);
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).divide-gray-200 {
+    :where(& > :not(:last-child)) {
+      border-color: var(--color-gray-200);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :where(.retained-ui :is(input, textarea)).overflow-auto {
     overflow: auto;
   }
-  :where(.retained-ui textarea).overflow-hidden {
-    overflow: hidden;
+  :where(.retained-ui :is(input, textarea)).overflow-y-auto {
+    overflow-y: auto;
   }
-  :where(.retained-ui textarea).rounded-md {
+  :where(.retained-ui :is(input, textarea)).rounded {
+    border-radius: 0.25rem;
+  }
+  :where(.retained-ui :is(input, textarea)).rounded-lg {
+    border-radius: var(--radius);
+  }
+  :where(.retained-ui :is(input, textarea)).rounded-md {
     border-radius: calc(var(--radius) - 2px);
   }
-  :where(.retained-ui textarea).border-0 {
+  :where(.retained-ui :is(input, textarea)).rounded-none {
+    border-radius: 0;
+  }
+  :where(.retained-ui :is(input, textarea)).rounded-r-none {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  :where(.retained-ui :is(input, textarea)).border {
+    border-style: var(--tw-border-style);
+    border-width: 1px;
+  }
+  :where(.retained-ui :is(input, textarea)).border-0 {
     border-style: var(--tw-border-style);
     border-width: 0px;
   }
-  :where(.retained-ui textarea).bg-transparent {
+  :where(.retained-ui :is(input, textarea)).border-2 {
+    border-style: var(--tw-border-style);
+    border-width: 2px;
+  }
+  :where(.retained-ui :is(input, textarea)).border-none {
+    --tw-border-style: none;
+    border-style: none;
+  }
+  :where(.retained-ui :is(input, textarea)).border-\[var\(--separator\)\] {
+    border-color: var(--separator);
+  }
+  :where(.retained-ui :is(input, textarea)).border-border {
+    border-color: var(--border);
+  }
+  :where(.retained-ui :is(input, textarea)).border-destructive {
+    border-color: var(--destructive);
+  }
+  :where(.retained-ui :is(input, textarea)).border-input {
+    border-color: var(--input);
+  }
+  :where(.retained-ui :is(input, textarea)).border-primary {
+    border-color: var(--primary);
+  }
+  :where(.retained-ui :is(input, textarea)).bg-background {
+    background-color: var(--background);
+  }
+  :where(.retained-ui :is(input, textarea)).bg-muted {
+    background-color: var(--muted);
+  }
+  :where(.retained-ui :is(input, textarea)).bg-muted\/50 {
+    background-color: var(--muted);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--muted) 50%, transparent);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).bg-transparent {
     background-color: transparent;
   }
-  :where(.retained-ui textarea).px-2\.5 {
+  :where(.retained-ui :is(input, textarea)).p-0 {
+    padding: calc(var(--spacing) * 0);
+  }
+  :where(.retained-ui :is(input, textarea)).px-0 {
+    padding-inline: calc(var(--spacing) * 0);
+  }
+  :where(.retained-ui :is(input, textarea)).px-1 {
+    padding-inline: calc(var(--spacing) * 1);
+  }
+  :where(.retained-ui :is(input, textarea)).px-2 {
+    padding-inline: calc(var(--spacing) * 2);
+  }
+  :where(.retained-ui :is(input, textarea)).px-2\.5 {
     padding-inline: calc(var(--spacing) * 2.5);
   }
-  :where(.retained-ui textarea).px-3 {
+  :where(.retained-ui :is(input, textarea)).px-3 {
     padding-inline: calc(var(--spacing) * 3);
   }
-  :where(.retained-ui textarea).py-2 {
+  :where(.retained-ui :is(input, textarea)).py-1 {
+    padding-block: calc(var(--spacing) * 1);
+  }
+  :where(.retained-ui :is(input, textarea)).py-1\.5 {
+    padding-block: calc(var(--spacing) * 1.5);
+  }
+  :where(.retained-ui :is(input, textarea)).py-2 {
     padding-block: calc(var(--spacing) * 2);
   }
-  :where(.retained-ui textarea).text-chat {
+  :where(.retained-ui :is(input, textarea)).py-3 {
+    padding-block: calc(var(--spacing) * 3);
+  }
+  :where(.retained-ui :is(input, textarea)).pr-16 {
+    padding-right: calc(var(--spacing) * 16);
+  }
+  :where(.retained-ui :is(input, textarea)).pl-6 {
+    padding-left: calc(var(--spacing) * 6);
+  }
+  :where(.retained-ui :is(input, textarea)).pl-7 {
+    padding-left: calc(var(--spacing) * 7);
+  }
+  :where(.retained-ui :is(input, textarea)).pl-8 {
+    padding-left: calc(var(--spacing) * 8);
+  }
+  :where(.retained-ui :is(input, textarea)).pl-9 {
+    padding-left: calc(var(--spacing) * 9);
+  }
+  :where(.retained-ui :is(input, textarea)).pl-10 {
+    padding-left: calc(var(--spacing) * 10);
+  }
+  :where(.retained-ui :is(input, textarea)).text-center {
+    text-align: center;
+  }
+  :where(.retained-ui :is(input, textarea)).font-mono {
+    font-family: var(--font-geist-mono);
+  }
+  :where(.retained-ui :is(input, textarea)).text-base {
+    font-size: var(--text-base);
+    line-height: var(--tw-leading, var(--text-base--line-height));
+  }
+  :where(.retained-ui :is(input, textarea)).text-lg {
+    font-size: var(--text-lg);
+    line-height: var(--tw-leading, var(--text-lg--line-height));
+  }
+  :where(.retained-ui :is(input, textarea)).text-sm {
+    font-size: var(--text-sm);
+    line-height: var(--tw-leading, var(--text-sm--line-height));
+  }
+  :where(.retained-ui :is(input, textarea)).text-xs {
+    font-size: var(--text-xs);
+    line-height: var(--tw-leading, var(--text-xs--line-height));
+  }
+  :where(.retained-ui :is(input, textarea)).text-\[15px\] {
+    font-size: 15px;
+  }
+  :where(.retained-ui :is(input, textarea)).text-\[40px\] {
+    font-size: 40px;
+  }
+  :where(.retained-ui :is(input, textarea)).text-chat {
     font-size: var(--text-chat);
   }
-  :where(.retained-ui textarea).leading-relaxed {
+  :where(.retained-ui :is(input, textarea)).leading-\[1\.12\] {
+    --tw-leading: 1.12;
+    line-height: 1.12;
+  }
+  :where(.retained-ui :is(input, textarea)).leading-relaxed {
     --tw-leading: var(--leading-relaxed);
     line-height: var(--leading-relaxed);
   }
-  :where(.retained-ui textarea).break-words {
+  :where(.retained-ui :is(input, textarea)).font-bold {
+    --tw-font-weight: var(--font-weight-bold);
+    font-weight: var(--font-weight-bold);
+  }
+  :where(.retained-ui :is(input, textarea)).tracking-\[-0\.025em\] {
+    --tw-tracking: -0.025em;
+    letter-spacing: -0.025em;
+  }
+  :where(.retained-ui :is(input, textarea)).break-words {
     overflow-wrap: break-word;
   }
-  :where(.retained-ui textarea).whitespace-pre-wrap {
+  :where(.retained-ui :is(input, textarea)).whitespace-pre-wrap {
     white-space: pre-wrap;
   }
-  :where(.retained-ui textarea).text-foreground {
+  :where(.retained-ui :is(input, textarea)).text-foreground {
     color: var(--foreground);
   }
-  :where(.retained-ui textarea).text-transparent {
+  :where(.retained-ui :is(input, textarea)).text-transparent {
     color: transparent;
   }
-  :where(.retained-ui textarea).caret-foreground {
+  :where(.retained-ui :is(input, textarea)).uppercase {
+    text-transform: uppercase;
+  }
+  :where(.retained-ui :is(input, textarea)).tabular-nums {
+    --tw-numeric-spacing: tabular-nums;
+    font-variant-numeric: var(--tw-ordinal,) var(--tw-slashed-zero,) var(--tw-numeric-figure,) var(--tw-numeric-spacing,) var(--tw-numeric-fraction,);
+  }
+  :where(.retained-ui :is(input, textarea)).caret-foreground {
     caret-color: var(--foreground);
   }
-  :where(.retained-ui textarea).outline-none {
+  :where(.retained-ui :is(input, textarea)).accent-primary {
+    accent-color: var(--primary);
+  }
+  :where(.retained-ui :is(input, textarea)).opacity-75 {
+    opacity: 75%;
+  }
+  :where(.retained-ui :is(input, textarea)).shadow-none {
+    --tw-shadow: 0 0 #0000;
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  :where(.retained-ui :is(input, textarea)).shadow-xs {
+    --tw-shadow: 0 1px 2px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.05));
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  :where(.retained-ui :is(input, textarea)).outline-hidden {
+    --tw-outline-style: none;
+    outline-style: none;
+    @media (forced-colors: active) {
+      outline: 2px solid transparent;
+      outline-offset: 2px;
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).transition-\[color\,box-shadow\] {
+    transition-property: color,box-shadow;
+    transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+    transition-duration: var(--tw-duration, var(--default-transition-duration));
+  }
+  :where(.retained-ui :is(input, textarea)).outline-none {
     --tw-outline-style: none;
     outline-style: none;
   }
-  :where(.retained-ui textarea).\[font-kerning\:none\] {
+  :where(.retained-ui :is(input, textarea)).\[font-kerning\:none\] {
     font-kerning: none;
   }
-  :where(.retained-ui textarea).\[font-variant-ligatures\:none\] {
+  :where(.retained-ui :is(input, textarea)).\[font-variant-ligatures\:none\] {
     font-variant-ligatures: none;
   }
-  :where(.retained-ui textarea).selection\:bg-primary\/25 {
+  :where(.retained-ui :is(input, textarea)).selection\:bg-primary {
+    & *::selection {
+      background-color: var(--primary);
+    }
+    &::selection {
+      background-color: var(--primary);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).selection\:bg-primary\/25 {
     & *::selection {
       background-color: var(--primary);
       @supports (color: color-mix(in lab, red, red)) {
@@ -10168,7 +10652,15 @@
       }
     }
   }
-  :where(.retained-ui textarea).selection\:text-transparent {
+  :where(.retained-ui :is(input, textarea)).selection\:text-primary-foreground {
+    & *::selection {
+      color: var(--primary-foreground);
+    }
+    &::selection {
+      color: var(--primary-foreground);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).selection\:text-transparent {
     & *::selection {
       color: transparent;
     }
@@ -10176,50 +10668,335 @@
       color: transparent;
     }
   }
-  :where(.retained-ui textarea).placeholder\:text-muted-foreground {
+  :where(.retained-ui :is(input, textarea)).file\:inline-flex {
+    &::file-selector-button {
+      display: inline-flex;
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).file\:h-7 {
+    &::file-selector-button {
+      height: calc(var(--spacing) * 7);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).file\:border-0 {
+    &::file-selector-button {
+      border-style: var(--tw-border-style);
+      border-width: 0px;
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).file\:bg-transparent {
+    &::file-selector-button {
+      background-color: transparent;
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).file\:text-sm {
+    &::file-selector-button {
+      font-size: var(--text-sm);
+      line-height: var(--tw-leading, var(--text-sm--line-height));
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).file\:font-medium {
+    &::file-selector-button {
+      --tw-font-weight: var(--font-weight-medium);
+      font-weight: var(--font-weight-medium);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).file\:text-foreground {
+    &::file-selector-button {
+      color: var(--foreground);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).placeholder\:text-muted-foreground {
     &::placeholder {
       color: var(--muted-foreground);
     }
   }
-  :where(.retained-ui textarea).focus-visible\:shadow-none {
+  :where(.retained-ui :is(input, textarea)).focus\:ring-0 {
+    &:focus {
+      --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(0px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).focus\:ring-2 {
+    &:focus {
+      --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).focus\:ring-ring {
+    &:focus {
+      --tw-ring-color: var(--ring);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).focus\:outline-none {
+    &:focus {
+      --tw-outline-style: none;
+      outline-style: none;
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).focus-visible\:border-ring {
+    &:focus-visible {
+      border-color: var(--ring);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).focus-visible\:shadow-none {
     &:focus-visible {
       --tw-shadow: 0 0 #0000;
       box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
     }
   }
-  :where(.retained-ui textarea).disabled\:cursor-not-allowed {
+  :where(.retained-ui :is(input, textarea)).focus-visible\:ring-0 {
+    &:focus-visible {
+      --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(0px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).focus-visible\:ring-\[3px\] {
+    &:focus-visible {
+      --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).focus-visible\:ring-destructive {
+    &:focus-visible {
+      --tw-ring-color: var(--destructive);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).focus-visible\:ring-ring\/50 {
+    &:focus-visible {
+      --tw-ring-color: var(--ring);
+      @supports (color: color-mix(in lab, red, red)) {
+        --tw-ring-color: color-mix(in oklab, var(--ring) 50%, transparent);
+      }
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).disabled\:pointer-events-none {
+    &:disabled {
+      pointer-events: none;
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).disabled\:cursor-not-allowed {
     &:disabled {
       cursor: not-allowed;
     }
   }
-  :where(.retained-ui textarea).disabled\:opacity-50 {
+  :where(.retained-ui :is(input, textarea)).disabled\:opacity-50 {
     &:disabled {
       opacity: 50%;
     }
   }
-  :where(.retained-ui textarea).dark\:shadow-xs {
+  :where(.retained-ui :is(input, textarea)).aria-invalid\:border-destructive {
+    &[aria-invalid="true"] {
+      border-color: var(--destructive);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).aria-invalid\:ring-destructive\/20 {
+    &[aria-invalid="true"] {
+      --tw-ring-color: var(--destructive);
+      @supports (color: color-mix(in lab, red, red)) {
+        --tw-ring-color: color-mix(in oklab, var(--destructive) 20%, transparent);
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:data-\[slot\=alert-description\]\:text-destructive\/90 {
+    :is(& > *) {
+      &[data-slot="alert-description"] {
+        color: var(--destructive);
+        @supports (color: color-mix(in lab, red, red)) {
+          color: color-mix(in oklab, var(--destructive) 90%, transparent);
+        }
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:data-\[slot\=alert-description\]\:text-info\/90 {
+    :is(& > *) {
+      &[data-slot="alert-description"] {
+        color: var(--info);
+        @supports (color: color-mix(in lab, red, red)) {
+          color: color-mix(in oklab, var(--info) 90%, transparent);
+        }
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:data-\[slot\=alert-description\]\:text-success\/90 {
+    :is(& > *) {
+      &[data-slot="alert-description"] {
+        color: var(--success);
+        @supports (color: color-mix(in lab, red, red)) {
+          color: color-mix(in oklab, var(--success) 90%, transparent);
+        }
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:data-\[slot\=alert-description\]\:text-warning\/90 {
+    :is(& > *) {
+      &[data-slot="alert-description"] {
+        color: var(--warning);
+        @supports (color: color-mix(in lab, red, red)) {
+          color: color-mix(in oklab, var(--warning) 90%, transparent);
+        }
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\*\:data-\[slot\=command-input-wrapper\]\:h-12 {
+    :is(& *) {
+      &[data-slot="command-input-wrapper"] {
+        height: calc(var(--spacing) * 12);
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:data-\[slot\=select-value\]\:line-clamp-1 {
+    :is(& > *) {
+      &[data-slot="select-value"] {
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 1;
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:data-\[slot\=select-value\]\:flex {
+    :is(& > *) {
+      &[data-slot="select-value"] {
+        display: flex;
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:data-\[slot\=select-value\]\:items-center {
+    :is(& > *) {
+      &[data-slot="select-value"] {
+        align-items: center;
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:data-\[slot\=select-value\]\:gap-2 {
+    :is(& > *) {
+      &[data-slot="select-value"] {
+        gap: calc(var(--spacing) * 2);
+      }
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).sm\:px-3 {
+    @media (width >= 40rem) {
+      padding-inline: calc(var(--spacing) * 3);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).sm\:py-2 {
+    @media (width >= 40rem) {
+      padding-block: calc(var(--spacing) * 2);
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).md\:text-sm {
+    @media (width >= 48rem) {
+      font-size: var(--text-sm);
+      line-height: var(--tw-leading, var(--text-sm--line-height));
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).\@\[400px\]\:max-w-\[400px\] {
+    @container (width >= 400px) {
+      max-width: 400px;
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).\@\[400px\]\:text-2xl {
+    @container (width >= 400px) {
+      font-size: var(--text-2xl);
+      line-height: var(--tw-leading, var(--text-2xl--line-height));
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).\@\[600px\]\:max-w-\[600px\] {
+    @container (width >= 600px) {
+      max-width: 600px;
+    }
+  }
+  :where(.retained-ui, .retained-ui *).dark\:divide-gray-700 {
+    &:is(.dark *) {
+      :where(& > :not(:last-child)) {
+        border-color: var(--color-gray-700);
+      }
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).dark\:bg-input\/30 {
+    &:is(.dark *) {
+      background-color: var(--input);
+      @supports (color: color-mix(in lab, red, red)) {
+        background-color: color-mix(in oklab, var(--input) 30%, transparent);
+      }
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).dark\:shadow-xs {
     &:is(.dark *) {
       --tw-shadow: 0 1px 2px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.05));
       box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
     }
   }
-  :where(.retained-ui textarea).forced-colors\:caret-\[CanvasText\] {
+  :where(.retained-ui :is(input, textarea)).dark\:aria-invalid\:ring-destructive\/40 {
+    &:is(.dark *) {
+      &[aria-invalid="true"] {
+        --tw-ring-color: var(--destructive);
+        @supports (color: color-mix(in lab, red, red)) {
+          --tw-ring-color: color-mix(in oklab, var(--destructive) 40%, transparent);
+        }
+      }
+    }
+  }
+  :where(.retained-ui :is(input, textarea)).forced-colors\:caret-\[CanvasText\] {
     @media (forced-colors: active) {
       caret-color: CanvasText;
     }
   }
-  :where(.retained-ui textarea).forced-colors\:forced-color-adjust-none {
+  :where(.retained-ui :is(input, textarea)).forced-colors\:forced-color-adjust-none {
     @media (forced-colors: active) {
       forced-color-adjust: none;
     }
   }
-  :where(.retained-ui textarea).forced-colors\:selection\:bg-\[color-mix\(in_srgb\,Highlight_35\%\,transparent\)\] {
+  :where(.retained-ui :is(input, textarea)).forced-colors\:selection\:bg-\[color-mix\(in_srgb\,Highlight_35\%\,transparent\)\] {
     @media (forced-colors: active) {
       & *::selection {
         background-color: color-mix(in srgb,Highlight 35%,transparent);
       }
       &::selection {
         background-color: color-mix(in srgb,Highlight 35%,transparent);
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\[\&_\[cmdk-input\]\]\:h-12 {
+    & [cmdk-input] {
+      height: calc(var(--spacing) * 12);
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:\[span\]\:last\:flex {
+    :is(& > *) {
+      &:is(span) {
+        &:last-child {
+          display: flex;
+        }
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:\[span\]\:last\:items-center {
+    :is(& > *) {
+      &:is(span) {
+        &:last-child {
+          align-items: center;
+        }
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).\*\:\[span\]\:last\:gap-2 {
+    :is(& > *) {
+      &:is(span) {
+        &:last-child {
+          gap: calc(var(--spacing) * 2);
+        }
+      }
+    }
+  }
+  :where(.retained-ui, .retained-ui *).data-\[variant\=destructive\]\:\*\:\[svg\]\:\!text-destructive {
+    &[data-variant="destructive"] {
+      :is(& > *) {
+        &:is(svg) {
+          color: var(--destructive) !important;
+        }
       }
     }
   }
@@ -10248,3 +11025,8 @@
     --text-2xs: max(16px, 0.6875rem); --text-xs: max(16px, 0.75rem); --text-sm: max(16px, 0.875rem); --text-base: max(16px, 1rem); --text-chat: max(16px, 0.9375rem);
   }
 }
+/* The same floor for the fields WebKit before 26.4 leaves out of @scope. */
+@media (pointer: coarse) {
+  :where(.retained-ui) :is(input, textarea) { --text-2xs: max(16px, 0.6875rem); --text-xs: max(16px, 0.75rem); --text-sm: max(16px, 0.875rem); --text-base: max(16px, 1rem); --text-chat: max(16px, 0.9375rem); }
+}
+:where([data-pointer='coarse'] .retained-ui) :is(input, textarea) { --text-2xs: max(16px, 0.6875rem); --text-xs: max(16px, 0.75rem); --text-sm: max(16px, 0.875rem); --text-base: max(16px, 1rem); --text-chat: max(16px, 0.9375rem); }
