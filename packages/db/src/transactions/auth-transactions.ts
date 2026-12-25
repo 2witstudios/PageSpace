@@ -373,7 +373,8 @@ export async function atomicValidateOrCreateDeviceToken(params: {
   userAgent?: string;
   ipAddress?: string;
   /**
-   * When given, the token is issued only if this session is still live as the transaction commits, for the device
+   * When given, the token is issued only if this session is still live as the transaction commits, and with the
+   * person's `tokenVersion` as it is then: the one passed in may be older than a sign-out of all others. It is for the device
    * `deviceForSession` says. A session that names no device yet gets that one, so signing the device out ends it. A
    * provided token that is still good is kept as it is.
    */
@@ -389,7 +390,6 @@ export async function atomicValidateOrCreateDeviceToken(params: {
     providedDeviceToken,
     userId,
     platform,
-    tokenVersion,
     deviceName,
     userAgent,
     ipAddress,
@@ -402,9 +402,11 @@ export async function atomicValidateOrCreateDeviceToken(params: {
     // Lock user row to serialize device token creation per user
     // This prevents race conditions where two requests create duplicate tokens.
     // Before any token row, on every path: a session stored for a device takes them in this order too.
-    await tx.execute(sql`
-      SELECT 1 FROM users WHERE id = ${userId} FOR UPDATE
+    const person = await tx.execute(sql`
+      SELECT "tokenVersion" FROM users WHERE id = ${userId} FOR UPDATE
     `);
+    if (callingSessionId && person.rows.length === 0) throw new CallingSessionEndedError();
+    const tokenVersion = callingSessionId ? Number(person.rows[0].tokenVersion) : params.tokenVersion;
 
     // If a device token was provided, try to validate it first
     if (providedDeviceToken && (!params.authenticatedAt || callingSessionId)) {
@@ -571,6 +573,7 @@ export async function atomicValidateOrCreateDeviceToken(params: {
           AND user_id = ${userId}
           AND revoked_at IS NULL
           AND expires_at > ${new Date().toISOString()}
+          AND token_version = (SELECT "tokenVersion" FROM users WHERE id = ${userId})
         FOR UPDATE
       `);
       if (rows.length === 0) throw new CallingSessionEndedError();

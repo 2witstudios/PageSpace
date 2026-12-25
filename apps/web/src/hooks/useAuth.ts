@@ -9,7 +9,7 @@ import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useTokenRefresh } from './useTokenRefresh';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
 import { setAppNavigator } from '@/lib/navigation/app-navigator';
-import { getOrCreateDeviceId, getDeviceName, keepDeviceId } from '@/lib/analytics';
+import { registerBrowserDevice } from '@/lib/auth/register-browser-device';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
 // Module-level flag to prevent concurrent lazy device registration attempts
@@ -219,37 +219,12 @@ export function useAuth(): {
     if (window.electron?.isDesktop) return;
     if (deviceRegistrationInFlight) return;
 
-    // A magic link signs in without knowing the device. So right after a sign-in a browser that holds a token asks as
-    // well: the token stays, and the new session learns its device.
-    const existingToken = localStorage.getItem('deviceToken');
-    if (existingToken && !hasJustSignedIn) return;
+    if (localStorage.getItem('deviceToken') && !hasJustSignedIn) return;
 
     deviceRegistrationInFlight = true;
-
-    const registerDevice = async () => {
-      try {
-        // Skip for Capacitor apps — they handle device tokens via platform-specific mechanisms
-        const { isCapacitorApp } = await import('@/lib/capacitor-bridge');
-        if (isCapacitorApp()) return;
-
-        const deviceId = getOrCreateDeviceId();
-        const deviceName = getDeviceName();
-
-        const data = await post<{ deviceToken?: string; deviceId?: string }>('/api/auth/device/register', { deviceId, deviceName });
-        // Not over one that a refresh stored meanwhile.
-        if (data?.deviceToken && localStorage.getItem('deviceToken') === existingToken) {
-          localStorage.setItem('deviceToken', data.deviceToken);
-          keepDeviceId(data.deviceId);
-          console.log('[AUTH_HOOK] Device registered via lazy registration');
-        }
-      } catch (error) {
-        console.warn('[AUTH_HOOK] Lazy device registration failed:', error);
-      } finally {
-        deviceRegistrationInFlight = false;
-      }
-    };
-
-    void registerDevice();
+    void registerBrowserDevice({ hasJustSignedIn })
+      .catch((error: unknown) => console.warn('[AUTH_HOOK] Lazy device registration failed:', error))
+      .finally(() => { deviceRegistrationInFlight = false; });
   }, [isAuthenticated, hasHydrated, hasJustSignedIn]);
 
   // Initial auth check - simplified with store-level deduplication

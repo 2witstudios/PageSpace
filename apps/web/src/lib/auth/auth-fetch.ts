@@ -1,5 +1,6 @@
 'use client';
 
+import { withDeviceTokenLock } from './device-token-lock';
 import { createClientLogger } from '@/lib/logging/client-logger';
 import { getPlatformStorage, type PlatformStorage, type StoredSession } from './platform-storage';
 import { isNativeApp } from '@/lib/capacitor-bridge';
@@ -838,7 +839,11 @@ class AuthFetch {
   /**
    * Refresh session for web (cookie-based auth with device token recovery)
    */
-  private async refreshWebSession(wasLeft: () => boolean = () => false): Promise<SessionRefreshResult> {
+  private refreshWebSession(wasLeft: () => boolean = () => false): Promise<SessionRefreshResult> {
+    return withDeviceTokenLock('refresh', async () => (wasLeft() ? NOT_KEPT : this.recoverWebSession(wasLeft)));
+  }
+
+  private async recoverWebSession(wasLeft: () => boolean): Promise<SessionRefreshResult> {
     try {
       const deviceToken = typeof localStorage !== 'undefined'
         ? localStorage.getItem('deviceToken')

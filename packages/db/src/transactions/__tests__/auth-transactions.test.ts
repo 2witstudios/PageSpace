@@ -709,18 +709,21 @@ describe('atomicValidateOrCreateDeviceToken for a calling session', () => {
   });
 
   it('refuses, undoing the token, when that session has ended', async () => {
+    mockExecute.mockResolvedValueOnce({ rows: [{ tokenVersion: 1 }] });
     await expect(issue()).rejects.toBeInstanceOf(CallingSessionEndedError);
   });
 
   it('issues the token while that session is live', async () => {
-    for (let i = 0; i < 5; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
+    mockExecute.mockResolvedValueOnce({ rows: [{ tokenVersion: 1 }] });
+    for (let i = 0; i < 4; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
     mockExecute.mockResolvedValueOnce({ rows: [{ device_id: 'dev-2' }] });
     expect((await issue()).isNew).toBe(true);
     expect(mockExecute).toHaveBeenCalledTimes(6);
   });
 
   it('writes the device to a session that names none', async () => {
-    for (let i = 0; i < 5; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
+    mockExecute.mockResolvedValueOnce({ rows: [{ tokenVersion: 1 }] });
+    for (let i = 0; i < 4; i++) mockExecute.mockResolvedValueOnce({ rows: [] });
     mockExecute.mockResolvedValueOnce({ rows: [{ device_id: null }] });
     await issue();
     expect(mockExecute).toHaveBeenCalledTimes(7);

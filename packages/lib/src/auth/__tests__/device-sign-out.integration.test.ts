@@ -293,6 +293,39 @@ describe('a device registered from a session', () => {
     expect(await live(asked)).toEqual(NOTHING);
   });
 
+  it('waiting behind a sign-out of all others: the asking session gets a token of the new version, another none', async () => {
+    const owner = createId();
+    await db.insert(users).values({ id: owner, email: `register-waits-${owner}@test.local`, name: 'Waits', updatedAt: new Date() });
+    try {
+      const deviceId = createId();
+      const { id } = await createDeviceTokenRecord(owner, deviceId, 'web', 0, { authentication: null });
+      const signInOwner = async () => (await sessionService.validateSession(
+        await sessionService.createSession({ authentication: null, userId: owner, type: 'user', scopes: ['*'], expiresInMs: DAY, deviceId }),
+      ))!.sessionId;
+      const [asking, other] = [await signInOwner(), await signInOwner()];
+      const row = async () => (await db.select().from(deviceTokens).where(eq(deviceTokens.id, id)))[0];
+      // Both read version 0 before they wait.
+      const registerFrom = (callingSessionId: string) => validateOrCreateDeviceToken({
+        providedDeviceToken: null, authentication: null, userId: owner, deviceId, platform: 'web', tokenVersion: 0, callingSessionId,
+      });
+      /** What `signOutOtherDevices` leaves for `asking`. */
+      const raiseTo = (version: number) => async (tx: Tx) => {
+        await tx.update(users).set({ tokenVersion: version }).where(eq(users.id, owner));
+        await tx.update(deviceTokens).set({ tokenVersion: version }).where(eq(deviceTokens.id, id));
+        await tx.update(sessions).set({ tokenVersion: version }).where(eq(sessions.id, asking));
+      };
+
+      await expect(whileOpen(raiseTo(1), () => registerFrom(other))).rejects.toBeInstanceOf(CallingSessionEndedError);
+      const kept = await row();
+      expect(kept.tokenVersion).toBe(1);
+
+      const { deviceToken } = await whileOpen(raiseTo(2), () => registerFrom(asking));
+      expect(await row()).toMatchObject({ tokenVersion: 2, tokenHash: hashToken(deviceToken) });
+    } finally {
+      await db.delete(users).where(eq(users.id, owner));
+    }
+  });
+
   it('takes an id that devices share for no device', async () => {
     const [deviceId, sessionId] = [createId(), await signIn('unknown')];
     expect(await register(deviceId, sessionId)).toMatchObject({ deviceId });
