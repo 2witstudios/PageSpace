@@ -187,8 +187,8 @@ export const calendarWriteTools = {
             .where(eq(pages.id, agentTrigger.agentPageId));
 
           if (!agent) return { success: false, error: 'Agent page not found. Use list_agents to find available agents.' };
-          if (agent.type !== 'AI_CHAT') return { success: false, error: `Page "${agent.title}" is not an AI agent. Only AI_CHAT pages can be triggered.` };
-          if (agent.isTrashed) return { success: false, error: `Agent "${agent.title}" is in trash.` };
+          if (agent.type !== 'AI_CHAT') return { success: false, error: `Page "${agent.id}" is not an AI agent. Only AI_CHAT pages can be triggered.` };
+          if (agent.isTrashed) return { success: false, error: `Agent "${agent.id}" is in trash.` };
           if (!agent.driveId) return { success: false, error: 'Cannot trigger a personal agent page. Use a drive-based agent.' };
           if (agent.driveId !== driveId) {
             if (await driveDeniedByAppToken(ctx as ToolExecutionContext, agent.driveId, 'view')) {
