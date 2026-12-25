@@ -8,6 +8,52 @@ import { pages } from '@pagespace/db/schema/core';
 import { inIds } from '../db/in-ids';
 import { sheetCellsMatchRegex } from '../sheets/search-sql';
 
+/** Why a pattern search has no answer: every search gives it as an empty result with this message and these steps. */
+export class PatternSearchError extends Error {
+  constructor(message: string, readonly nextSteps: string[]) {
+    super(message);
+    this.name = new.target.name;
+  }
+}
+
+export class PatternTimeoutError extends PatternSearchError {
+  constructor() {
+    super('Regex search timed out. Try a simpler pattern.', [
+      'Use a shorter or less complex regex pattern',
+      'Search one drive, or only titles with searchIn=title',
+    ]);
+  }
+}
+
+export class BackReferenceError extends PatternSearchError {
+  constructor() {
+    super(String.raw`Back-references (\1 to \9, \k<name>) aren't supported in a pattern search.`, [
+      'Write out the repeated text in the pattern',
+      'Search for one part of the pattern, then compare the matching lines',
+    ]);
+  }
+}
+
+/**
+ * A pattern as a person or an agent types it, as Postgres reads it: escaped punctuation, `\d`, `\w`, `\s` and the like
+ * mean the same in both, and a word boundary is `\y` there (`\Y` for `\B`). Inside brackets `\b` is a backspace in
+ * both. Any other escape is read as a backslash and the character. Throws BackReferenceError for a back-reference,
+ * which has no bound on its cost.
+ */
+export function toPostgresPattern(pattern: string): string {
+  let inBrackets = false;
+  return pattern.replace(/\\k<|\\[\s\S]|\\$|[[\]]/g, (token) => {
+    if (token === '[' || token === ']') {
+      inBrackets = token === '[';
+      return token;
+    }
+    if (!inBrackets && /^\\(?:[1-9]|k<)$/.test(token)) throw new BackReferenceError();
+    if (!inBrackets && token === '\\b') return '\\y';
+    if (!inBrackets && token === '\\B') return '\\Y';
+    return /^\\(?:[!-/:-@[-`{-~\s]|[dDwWsSbntrvfAZ])$/.test(token) ? token : `\\${token}`;
+  });
+}
+
 export type PatternSearchIn = 'content' | 'title' | 'both';
 
 /**
@@ -25,13 +71,6 @@ export function pagesMatchPattern(pageIds: Iterable<string>, pattern: string, se
 /** Long enough for a real search of a big drive, short enough that a runaway pattern holds no connection. */
 const PATTERN_TIMEOUT_MS = '3000';
 const POSTGRES_STATEMENT_TIMEOUT_CODE = '57014';
-
-export class PatternTimeoutError extends Error {
-  constructor() {
-    super('Regex search timed out. Try a simpler pattern.');
-    this.name = 'PatternTimeoutError';
-  }
-}
 
 /** Drizzle wraps the driver's error, so the Postgres code is on the error itself or on its `cause`. */
 function isStatementTimeout(error: unknown): boolean {

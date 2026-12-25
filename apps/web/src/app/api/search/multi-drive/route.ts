@@ -5,36 +5,42 @@ import { eq, and, sql, inArray } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage } from '@pagespace/lib/sheets/store';
-import { PatternTimeoutError, pagesMatchPattern, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
+import { PatternSearchError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { buildSearchAuditDetails } from '@pagespace/lib/audit/search-audit-details';
 import { inIds } from '@pagespace/lib/db/in-ids';
+import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 import { viewablePageIdsInDrives } from '@/lib/auth/viewable-pages';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const };
 
-const emptyAnswer = (searchQuery: string | null, searchType: string, summary = 'Found 0 matches across 0 drives') => ({
+const NO_DRIVES = {
+  message: 'Found 0 matches across 0 drives',
+  nextSteps: [
+    'Try a different search query',
+    'Check if you have access to the expected drives',
+    'Use list_drives to see available workspaces',
+  ],
+};
+
+const emptyAnswer = (searchQuery: string | null, searchType: string, { message, nextSteps } = NO_DRIVES) => ({
   success: true,
   searchQuery,
   searchType,
   results: [],
   totalDrives: 0,
   totalMatches: 0,
-  summary,
+  summary: message,
   stats: {
     drivesSearched: 0,
     drivesWithResults: 0,
     totalMatches: 0,
   },
-  nextSteps: [
-    'Try a different search query',
-    'Check if you have access to the expected drives',
-    'Use list_drives to see available workspaces',
-  ],
+  nextSteps,
 });
 
 /**
@@ -98,14 +104,16 @@ export async function GET(request: Request) {
     const driveIds = accessibleDrives.map((drive) => drive.id);
     // Named in the query, so the caps count only pages this principal can view.
     const viewablePageIds = await viewablePageIdsInDrives(auth, driveIds);
-    const regexPattern = searchQuery.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
-    const searchPattern = `%${searchQuery}%`;
+    // Only a pattern is read as one: a backslash in a text search is a backslash.
+    const match: { regex: string } | { ilike: string } = searchType === 'regex'
+      ? { regex: toPostgresPattern(searchQuery) }
+      : { ilike: `%${escapeLikePattern(searchQuery)}%` };
     // Sheets match on their rows as well as the column, which is empty for any
     // materialised sheet — without this every spreadsheet drops out of
     // cross-drive search by content.
-    const searchCondition = searchType === 'regex'
-      ? pagesMatchPattern(viewablePageIds, regexPattern, 'both')
-      : sql`(${pages.content} ILIKE ${searchPattern} OR ${pages.title} ILIKE ${searchPattern} OR ${sheetCellsMatchIlike(searchPattern)})`;
+    const searchCondition = 'regex' in match
+      ? pagesMatchPattern(viewablePageIds, match.regex, 'both')
+      : sql`(${pages.content} ILIKE ${match.ilike} OR ${pages.title} ILIKE ${match.ilike} OR ${sheetCellsMatchIlike(match.ilike)})`;
 
     const rankedMatches = db
       .select({
@@ -190,7 +198,7 @@ export async function GET(request: Request) {
       allSearchResults
         .filter(({ page }) => isSheetType(page.type as PageType))
         .map(({ page }) => page.id),
-      searchType === 'regex' ? { regex: regexPattern } : { ilike: searchPattern },
+      match,
       { limit: 3, maxChars: 150 },
       exec,
     ));
@@ -278,8 +286,8 @@ export async function GET(request: Request) {
 
   } catch (error) {
     // Answered as the drive's own search answers it: nothing found, and why.
-    if (error instanceof PatternTimeoutError) {
-      return NextResponse.json(emptyAnswer(new URL(request.url).searchParams.get('searchQuery'), 'regex', error.message));
+    if (error instanceof PatternSearchError) {
+      return NextResponse.json(emptyAnswer(new URL(request.url).searchParams.get('searchQuery'), 'regex', error));
     }
     loggers.api.error('Error in multi-drive search:', error as Error);
     return NextResponse.json(

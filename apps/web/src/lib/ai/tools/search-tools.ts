@@ -4,10 +4,11 @@ import { db } from '@pagespace/db/db'
 import { eq, and, ne, sql, inArray, asc } from '@pagespace/db/operators'
 import { ancestorTitles, displayPath, searchablePath } from '@pagespace/lib/content/ancestor-path';
 import { inIds } from '@pagespace/lib/db/in-ids';
+import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
-import { PatternTimeoutError, pageLinesMatchingPattern, pagesMatchPattern, withPatternTimeout, type PageMatchingLines } from '@pagespace/lib/services/page-pattern-search';
+import { PatternSearchError, PatternTimeoutError, pageLinesMatchingPattern, pagesMatchPattern, toPostgresPattern, withPatternTimeout, type PageMatchingLines } from '@pagespace/lib/services/page-pattern-search';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { MAX_GLOB_PATTERN_LENGTH, globMatcher } from '@pagespace/lib/services/glob-match';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -16,12 +17,6 @@ import { accessibleConversations } from '@pagespace/lib/permissions/accessible-c
 import type { ToolExecutionContext } from '../core/types';
 import { resolveDriveScope } from './drive-context-defaults';
 import { PageType } from '@pagespace/lib/utils/enums';
-
-/** What a search that ran out of time suggests next. */
-const SLOW_PATTERN_NEXT_STEPS = [
-  'Use a shorter or less complex regex pattern',
-  'Search one drive, or only titles with searchIn=title',
-];
 
 /** Reads matching lines; null when the pattern ran out of time, so the pages it matched can still be answered. */
 async function readLines<T>(read: (tx: typeof db) => Promise<T>): Promise<T | null> {
@@ -83,8 +78,7 @@ export const searchTools = {
         const pageMap = new Map(accessiblePages.map(p => [p.id, p]));
         const isAccessible = inIds(pages.id, pageMap.keys());
 
-        // Create regex for PostgreSQL - escape backslashes but preserve regex shortcuts
-        const pgPattern = pattern.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
+        const pgPattern = toPostgresPattern(pattern);
 
         const whereConditions = and(
           eq(pages.driveId, driveId),
@@ -392,7 +386,7 @@ export const searchTools = {
           ]
         };
       } catch (error) {
-        if (error instanceof PatternTimeoutError) {
+        if (error instanceof PatternSearchError) {
           return {
             success: true,
             searchedDrive: { id: driveId },
@@ -403,7 +397,7 @@ export const searchTools = {
             results: [],
             totalResults: 0,
             summary: error.message,
-            nextSteps: SLOW_PATTERN_NEXT_STEPS,
+            nextSteps: error.nextSteps,
           };
         }
         console.error('Error in regex search:', error);
@@ -596,7 +590,7 @@ export const searchTools = {
           // Build search conditions
           let searchWhereConditions;
           if (searchType === 'regex') {
-            const pgPattern = searchQuery.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
+            const pgPattern = toPostgresPattern(searchQuery);
             searchWhereConditions = and(
               eq(pages.driveId, drive.id),
               eq(pages.isTrashed, false),
@@ -605,7 +599,7 @@ export const searchTools = {
               pagesMatchPattern(accessiblePages.map(p => p.id), pgPattern, 'both')
             );
           } else {
-            const searchPattern = `%${searchQuery}%`;
+            const searchPattern = `%${escapeLikePattern(searchQuery)}%`;
             searchWhereConditions = and(
               eq(pages.driveId, drive.id),
               eq(pages.isTrashed, false),
@@ -670,7 +664,7 @@ export const searchTools = {
           ]
         };
       } catch (error) {
-        if (error instanceof PatternTimeoutError) {
+        if (error instanceof PatternSearchError) {
           return {
             success: true,
             searchQuery,
@@ -679,7 +673,7 @@ export const searchTools = {
             totalDrives: 0,
             totalMatches: 0,
             summary: error.message,
-            nextSteps: SLOW_PATTERN_NEXT_STEPS,
+            nextSteps: error.nextSteps,
           };
         }
         console.error('Error in multi-drive search:', error);

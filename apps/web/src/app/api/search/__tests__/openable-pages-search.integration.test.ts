@@ -200,6 +200,68 @@ describe('a member who can open one page of a drive', { timeout: 20_000 }, () =>
   });
 });
 
+/** Each place a pattern can be typed, with everything it answers as one text. */
+const PATTERN_SEARCHES: Record<string, (pattern: string) => Promise<unknown>> = {
+  "the drive's text search": async (pattern) => json(await regexSearch(url('/r', { pattern, searchIn: 'content' }), inDrive())),
+  'the search across drives': async (pattern) => json(await multiDriveSearch(url('/m', { searchQuery: pattern, searchType: 'regex' }))),
+  "the AI's text search": async (pattern) => searchTools.regex_search.execute!({ driveId: w.drive, pattern, searchIn: 'content', maxResults: 10, contentTypes: ['documents'] }, toolCall()),
+  "the AI's search across drives": async (pattern) => searchTools.multi_drive_search.execute!({ searchQuery: pattern, searchType: 'regex', maxResultsPerDrive: 10 }, toolCall()),
+};
+
+describe('a pattern with a backslash', { timeout: 20_000 }, () => {
+  const TEXT = 'Release v1.2 (beta) costs $5.00 [net] at C:\\temp, plan b';
+
+  it.each(Object.keys(PATTERN_SEARCHES))('means in %s what it means in a regular expression', async (name) => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ content: TEXT }).where(eq(pages.id, w.mine));
+    const finds = async (pattern: string) => JSON.stringify((await PATTERN_SEARCHES[name](pattern) as { results: unknown }).results).includes(w.mine);
+
+    const all = [
+      String.raw`v1\.2`, String.raw`\(beta`, String.raw`\bplan\b`, String.raw`v1\.3`, String.raw`\(beta\)`, String.raw`\$5\.\d+`, String.raw`\[net\]`, String.raw`C:\\temp`, String.raw`[\(\[]net`,
+      String.raw`pla\Bn`, String.raw`\d+\s\(`,
+      // These do not match the text.
+      String.raw`v\.1`, String.raw`\bpla\b`, String.raw`\Bplan`, String.raw`[\b]`, String.raw`\\d`,
+    ];
+    // This one reads every drive in the database for each pattern, so it gets the first few.
+    const patterns = name === "the AI's search across drives" ? all.slice(0, 4) : all;
+    const found: string[] = [];
+    for (const pattern of patterns) if (await finds(pattern)) found.push(pattern);
+
+    expect(found).toEqual(patterns.filter((pattern) => new RegExp(pattern).test(TEXT)));
+  });
+
+  it.each(Object.keys(PATTERN_SEARCHES))('says in %s that a back-reference is not supported', async (name) => {
+    if (!dbAvailable) return;
+    for (const pattern of [String.raw`(\w)\1`, String.raw`(?<c>\w)\k<c>`]) {
+      expect(await PATTERN_SEARCHES[name](pattern)).toMatchObject({
+        success: true, results: [], summary: expect.stringContaining("aren't supported"), nextSteps: expect.arrayContaining([expect.stringContaining('repeated text')]),
+      });
+    }
+  });
+
+  it.each(['text search across drives', "the AI's text search across drives"])('is plain text in: %s', async (name) => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ content: 'Files in C:\\2024, \\k<name> and 100%_done' }).where(eq(pages.id, w.mine));
+    const search = async (searchQuery: string) => (name === 'text search across drives'
+      ? json(await multiDriveSearch(url('/m', { searchQuery })))
+      : searchTools.multi_drive_search.execute!({ searchQuery, searchType: 'text', maxResultsPerDrive: 10 }, toolCall()));
+
+    for (const text of [String.raw`C:\2024`, String.raw`\k<name>`, '100%_done']) {
+      expect(await search(text), text).toMatchObject({ success: true, searchType: 'text', totalMatches: 1 });
+    }
+    expect(await search('100_%done')).toMatchObject({ totalMatches: 0 });
+  });
+
+  it("gives the AI the matching line", async () => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ content: `first\n${TEXT}` }).where(eq(pages.id, w.mine));
+
+    expect(await PATTERN_SEARCHES["the AI's text search"](String.raw`v1\.2 \(beta\)`)).toMatchObject({
+      results: [{ pageId: w.mine, matchingLines: [{ lineNumber: 2, content: TEXT }], totalMatches: 1 }],
+    });
+  });
+});
+
 describe('a caller held to less than the person behind it', () => {
   it("a key with a member's role searches the pages that role opens", async () => {
     if (!dbAvailable) return;
