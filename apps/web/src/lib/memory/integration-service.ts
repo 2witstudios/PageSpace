@@ -34,7 +34,7 @@ import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 import { reserveMemoryCall, type MemoryGateRefusal } from './memory-credit';
-import { ensureMemoryPages, readMemoryPages } from '@pagespace/lib/memory/memory-pages';
+import { ensureMemoryPages, readMemoryPageRows, type MemoryPageRead } from '@pagespace/lib/memory/memory-pages';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import {
   applyPageMutation,
@@ -46,19 +46,20 @@ import { MAX_FIELD_LENGTH, type MemoryField } from './budgets';
 export type { MemoryField };
 
 /**
- * Fetch the current personalization page content for a user.
+ * Fetch the current personalization pages for a user, each with the revisions it was read at: a write decided on this
+ * content is made against them (`updatePersonalizationPage`).
  *
  * Thin alias over the shared reader so the cron and the prompt-injection path
  * cannot drift apart in what "the user's current profile" means.
  */
 export async function getCurrentPersonalizationPages(
   userId: string
-): Promise<Partial<Record<MemoryField, string>>> {
+): Promise<Partial<Record<MemoryField, MemoryPageRead>>> {
   // Text still in the legacy columns moves out first, so that what is written next is written with it in view. If that
   // fails, so does this read: nothing is written for the person until it works.
   const homeDrive = await getHomeDrive(userId);
   if (homeDrive) await ensureMemoryPages(userId, homeDrive.id);
-  return readMemoryPages(userId);
+  return readMemoryPageRows(userId);
 }
 
 /** Column on `user_personalization` holding each field's page pointer. */
@@ -74,9 +75,10 @@ const POINTER_COLUMN = {
  * Routed through `applyPageMutation` rather than writing `pages.content`
  * directly, for three reasons:
  *
- *  - **A user can be editing the page while the cron runs.** Passing
- *    `expectedRevision` makes the write fail rather than silently discard an
- *    edit made between our read and our write. Losing what someone typed into
+ *  - **A user can be editing the page while the cron runs.** `read` is the page
+ *    as it was when the new content was decided on, model call included. Its
+ *    revisions make the write fail rather than silently discard an edit made
+ *    since. Losing what someone typed into
  *    their own memory page is worse than skipping a nightly update, so a
  *    mismatch is treated as "not written" and the candidates stay pending.
  *  - It keeps `revision`/`stateHash` coherent, which every other writer and
@@ -94,7 +96,8 @@ const POINTER_COLUMN = {
 export async function updatePersonalizationPage(
   userId: string,
   field: MemoryField,
-  newContent: string
+  newContent: string,
+  read: MemoryPageRead | undefined
 ): Promise<{ written: boolean; reason?: string }> {
   const [personalization] = await db
     .select({ pageId: POINTER_COLUMN[field] })
@@ -111,8 +114,7 @@ export async function updatePersonalizationPage(
     return { written: false, reason: 'no page pointer (backfill has not run for this user)' };
   }
 
-  // Read the revision we are writing against, and confirm the page is still
-  // live AND still inside this user's own Home drive.
+  // Confirm the page is still live AND still inside this user's own Home drive.
   //
   // The drive join is defence in depth rather than a fix for a reachable bug:
   // the pointer is only ever set server-side by `provisionMemoryPages`. But
@@ -122,7 +124,7 @@ export async function updatePersonalizationPage(
   // a page moved between drives) into writing one person's profile into
   // someone else's page.
   const [page] = await db
-    .select({ revision: pages.revision, isTrashed: pages.isTrashed })
+    .select({ isTrashed: pages.isTrashed })
     .from(pages)
     .innerJoin(drives, eq(drives.id, pages.driveId))
     .where(
@@ -143,13 +145,19 @@ export async function updatePersonalizationPage(
     return { written: false, reason: 'page is trashed or no longer exists' };
   }
 
+  if (read?.pageId !== pageId) {
+    loggers.api.info('Memory integration: the field got another page mid-run', { userId, field, pageId });
+    return { written: false, reason: 'page was replaced during this run' };
+  }
+
   try {
     await applyPageMutation({
       pageId,
       operation: 'update',
       updates: { content: newContent },
       updatedFields: ['content'],
-      expectedRevision: page.revision,
+      expectedRevision: read.revision,
+      expectedContentRevision: read.contentRevision,
       context: {
         userId,
         isAiGenerated: true,
@@ -209,16 +217,16 @@ export type EvaluationOutcome =
 export async function evaluateAndIntegrate(
   userId: string,
   candidates: typeof personalizationCandidates.$inferSelect[],
-  currentPages: Partial<Record<MemoryField, string>>
+  currentPages: Partial<Record<MemoryField, MemoryPageRead>>
 ): Promise<EvaluationOutcome> {
   if (candidates.length === 0) {
     return { ok: true, updates: {}, usedCandidateIds: [] };
   }
 
   const current = {
-    bio: currentPages.bio ?? '',
-    writingStyle: currentPages.writingStyle ?? '',
-    rules: currentPages.rules ?? '',
+    bio: currentPages.bio?.content ?? '',
+    writingStyle: currentPages.writingStyle?.content ?? '',
+    rules: currentPages.rules?.content ?? '',
   };
 
   // Group candidates by field.
@@ -429,7 +437,7 @@ Return JSON with the full new content for each field that should change. Use nul
 export async function applyIntegrationDecisions(
   userId: string,
   updates: Partial<Record<MemoryField, string>>,
-  currentPages: Partial<Record<MemoryField, string>>
+  currentPages: Partial<Record<MemoryField, MemoryPageRead>>
 ): Promise<{
   updated: boolean;
   fields: MemoryField[];
@@ -440,7 +448,8 @@ export async function applyIntegrationDecisions(
   const rejected: { field: MemoryField; reason: string }[] = [];
 
   for (const [field, newContent] of Object.entries(updates) as [MemoryField, string][]) {
-    const verdict = screenRewrite(field, currentPages[field] ?? '', newContent);
+    const currentContent = currentPages[field]?.content ?? '';
+    const verdict = screenRewrite(field, currentContent, newContent);
 
     if (!verdict.ok) {
       rejected.push({ field, reason: verdict.reason });
@@ -448,7 +457,7 @@ export async function applyIntegrationDecisions(
         userId,
         field,
         reason: verdict.reason,
-        currentLength: (currentPages[field] ?? '').length,
+        currentLength: currentContent.length,
         newLength: newContent.length,
       });
       continue;
@@ -464,7 +473,7 @@ export async function applyIntegrationDecisions(
     // succeeded, which the caller needs to decide what to retire.
     let result: { written: boolean; reason?: string };
     try {
-      result = await updatePersonalizationPage(userId, field, newContent);
+      result = await updatePersonalizationPage(userId, field, newContent, currentPages[field]);
     } catch (error) {
       loggers.api.error('Memory integration: page write threw', { userId, field, error });
       result = { written: false, reason: 'write failed' };

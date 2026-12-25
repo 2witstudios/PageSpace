@@ -18,10 +18,9 @@ vi.mock('@pagespace/db/schema/personalization', () => ({
   userPersonalization: {},
   personalizationCandidates: {},
 }));
-const readMemoryPages = vi.fn(async () => ({}) as Record<string, string>);
-vi.mock('@pagespace/lib/memory/memory-pages', () => ({
-  readMemoryPages: (...a: unknown[]) => readMemoryPages(...(a as [])),
-}));
+const read = (content: string) => ({ pageId: `page-${content[0]}`, content, revision: 4, contentRevision: 2 });
+const readPages = vi.fn(async () => ({}) as Record<string, ReturnType<typeof read>>);
+vi.mock('@pagespace/lib/memory/memory-pages', () => ({}));
 
 // The page writer is the boundary compaction has to respect: it refuses when
 // the user edited the page mid-run, or the pointer is stale.
@@ -32,7 +31,7 @@ vi.mock('../integration-service', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
-    getCurrentPersonalizationPages: (...a: unknown[]) => readMemoryPages(...(a as [])),
+    getCurrentPersonalizationPages: (...a: unknown[]) => readPages(...(a as [])),
     updatePersonalizationPage: (...a: unknown[]) =>
       updatePersonalizationPage(...(a as [])),
   };
@@ -185,7 +184,7 @@ describe('checkAndCompactIfNeeded', () => {
     // write is refused. Reporting it as compacted would claim a page had shrunk
     // while it is still over budget — and the next run would do the same thing
     // again, reporting success every night while nothing changed.
-    readMemoryPages.mockResolvedValue({ bio: 'x'.repeat(3500) });
+    readPages.mockResolvedValue({ bio: read('x'.repeat(3500)) });
     updatePersonalizationPage.mockResolvedValue({
       written: false,
       reason: 'page was edited during this run',
@@ -215,7 +214,7 @@ describe('checkAndCompactIfNeeded', () => {
   });
 
   it('reserves one hold per over-budget field, settles each once, then writes each compaction', async () => {
-    readMemoryPages.mockResolvedValue({ bio: 'x'.repeat(3500), rules: 'y'.repeat(3500) });
+    readPages.mockResolvedValue({ bio: read('x'.repeat(3500)), rules: read('y'.repeat(3500)) });
     const { generateText } = await import('ai');
     vi.mocked(generateText).mockResolvedValue({
       text: 'short',
@@ -250,7 +249,7 @@ describe('checkAndCompactIfNeeded', () => {
   });
 
   it('compacts nothing and writes nothing when the credit gate refuses', async () => {
-    readMemoryPages.mockResolvedValue({ bio: 'x'.repeat(3500) });
+    readPages.mockResolvedValue({ bio: read('x'.repeat(3500)) });
     mockReserve.mockResolvedValueOnce({ allowed: false, reason: 'out_of_credits' } as never);
     const { generateText } = await import('ai');
     const { createAIProvider } = await import('@/lib/ai/core/provider-factory');
@@ -281,7 +280,7 @@ describe('checkAndCompactIfNeeded', () => {
   });
 
   it('a refusal on a later field keeps the fields already compacted and stops the rest', async () => {
-    readMemoryPages.mockResolvedValue({ bio: 'x'.repeat(3500), rules: 'y'.repeat(3500) });
+    readPages.mockResolvedValue({ bio: read('x'.repeat(3500)), rules: read('y'.repeat(3500)) });
     mockReserve
       .mockResolvedValueOnce({ allowed: true, holdId: 'hold-m', walletId: 'w-root', release: mockReleaseMemoryHold } as never)
       .mockResolvedValueOnce({ allowed: false, reason: 'out_of_credits' } as never);
@@ -299,13 +298,14 @@ describe('checkAndCompactIfNeeded', () => {
       should: 'write the paid-for compaction once, touch the other page not at all, and report the refusal',
       actual: {
         result,
-        writtenFields: updatePersonalizationPage.mock.calls.map((call: unknown[]) => call[1]),
+        writtenFields: updatePersonalizationPage.mock.calls.map((call: unknown[]) => [call[1], call[3]]),
         modelCalls: vi.mocked(generateText).mock.calls.length,
         charges: vi.mocked(AIMonitoring.trackUsage).mock.calls.length,
       },
       expected: {
         result: { compacted: true, fields: ['bio'], creditRefusal: 'out_of_credits' },
-        writtenFields: ['bio'],
+        // Written against the page as it was read, before the model call.
+        writtenFields: [['bio', read('x'.repeat(3500))]],
         modelCalls: 1,
         charges: 1,
       },

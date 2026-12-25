@@ -32,7 +32,7 @@ vi.mock('@pagespace/db/schema/personalization', () => ({
 vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive: vi.fn(async () => null) }));
 vi.mock('@pagespace/lib/memory/memory-pages', () => ({
   ensureMemoryPages: vi.fn(async () => undefined),
-  readMemoryPages: vi.fn(async () => ({})),
+  readMemoryPageRows: vi.fn(async () => ({})),
 }));
 vi.mock('@/lib/ai/core/provider-factory', () => ({
   createAIProvider: vi.fn(),
@@ -68,6 +68,8 @@ const { mockReserve, mockReleaseMemoryHold } = vi.hoisted(() => {
   };
 });
 vi.mock('../memory-credit', () => ({ reserveMemoryCall: mockReserve }));
+
+const read = (content: string) => ({ pageId: 'bio-1', content, revision: 1, contentRevision: 1 });
 
 describe('screenRewrite — deletion guard', () => {
   it('rejects a rewrite that drops more than 40% of the page', async () => {
@@ -159,7 +161,7 @@ describe('applyIntegrationDecisions', () => {
     const result = await applyIntegrationDecisions(
       'user-123',
       { bio: 'x'.repeat(100) },
-      { bio: 'x'.repeat(1000) }
+      { bio: read('x'.repeat(1000)) }
     );
 
     assert({
@@ -220,7 +222,7 @@ describe('evaluateAndIntegrate — the credit gate', () => {
     const { generateText } = await import('ai');
     const { evaluateAndIntegrate } = await import('../integration-service');
 
-    await evaluateAndIntegrate('user-1', [candidate], { bio: 'Existing bio.' });
+    await evaluateAndIntegrate('user-1', [candidate], { bio: read('Existing bio.') });
 
     expect(mockSupportsTemperature).toHaveBeenCalledWith('m', 'anthropic');
     expect(vi.mocked(generateText).mock.calls[0][0]).toMatchObject({ temperature: 0.2 });
@@ -231,7 +233,7 @@ describe('evaluateAndIntegrate — the credit gate', () => {
     const { generateText } = await import('ai');
     const { evaluateAndIntegrate } = await import('../integration-service');
 
-    await evaluateAndIntegrate('user-1', [candidate], { bio: 'Existing bio.' });
+    await evaluateAndIntegrate('user-1', [candidate], { bio: read('Existing bio.') });
 
     expect(vi.mocked(generateText)).toHaveBeenCalledOnce();
     expect(vi.mocked(generateText).mock.calls[0][0]).not.toHaveProperty('temperature');
@@ -243,7 +245,7 @@ describe('evaluateAndIntegrate — the credit gate', () => {
     const { AIMonitoring } = await import('@pagespace/lib/monitoring/ai-monitoring');
     const { evaluateAndIntegrate } = await import('../integration-service');
 
-    const outcome = await evaluateAndIntegrate('user-1', [candidate], { bio: 'Existing bio.' });
+    const outcome = await evaluateAndIntegrate('user-1', [candidate], { bio: read('Existing bio.') });
 
     // Not ok, naming the refusal, so the cron leaves every candidate pending and reports it.
     expect(outcome).toEqual({ ok: false, reason: 'credit gate refused: out_of_credits', creditRefusal: 'out_of_credits' });
@@ -257,7 +259,7 @@ describe('evaluateAndIntegrate — the credit gate', () => {
     const { AIMonitoring } = await import('@pagespace/lib/monitoring/ai-monitoring');
     const { evaluateAndIntegrate } = await import('../integration-service');
 
-    const outcome = await evaluateAndIntegrate('user-1', [candidate], { bio: 'Existing bio.' });
+    const outcome = await evaluateAndIntegrate('user-1', [candidate], { bio: read('Existing bio.') });
 
     expect(outcome).toMatchObject({ ok: true, usedCandidateIds: ['cand-1'] });
     expect(mockReserve).toHaveBeenCalledOnce();
@@ -273,7 +275,7 @@ describe('evaluateAndIntegrate — the credit gate', () => {
     const { AIMonitoring } = await import('@pagespace/lib/monitoring/ai-monitoring');
     const { evaluateAndIntegrate } = await import('../integration-service');
 
-    const outcome = await evaluateAndIntegrate('user-1', [candidate], { bio: 'Existing bio.' });
+    const outcome = await evaluateAndIntegrate('user-1', [candidate], { bio: read('Existing bio.') });
 
     expect(outcome.ok).toBe(false);
     expect(AIMonitoring.trackUsage).not.toHaveBeenCalled();
