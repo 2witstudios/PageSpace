@@ -18,3 +18,18 @@ it('shares the host socket, binds status once, and removes obsolete listeners wi
   expect(first.disconnect).not.toHaveBeenCalled();
   expect(second.disconnect).not.toHaveBeenCalled();
 });
+
+it('follows the socket it is bound to', async () => {
+  const socket = connection();
+  client.socket.mockReturnValue(socket);
+  await useSocketStore.getState().connect();
+  expect(useSocketStore.getState().connectionStatus).toBe('connecting');
+  const fire = (event: string, connected: boolean) => {
+    socket.connected = connected;
+    socket.on.mock.calls.filter(([name]) => name === event).forEach(([, listener]) => listener());
+  };
+  fire('connect', true);
+  expect(useSocketStore.getState().connectionStatus).toBe('connected');
+  fire('disconnect', false);
+  expect(useSocketStore.getState().connectionStatus).toBe('disconnected');
+});

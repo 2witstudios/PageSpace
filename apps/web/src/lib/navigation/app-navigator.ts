@@ -12,15 +12,14 @@ export function setAppNavigator(navigate: Navigate): void {
 }
 
 /**
- * Navigates to an in-app route without a document load.
+ * Navigates to an in-app route from code without React context, through the router useAuth()
+ * registered (`@/imago/retained-adapters/navigation`).
  *
- * `window.location` hands the URL to Capacitor's WKNavigationDelegate, which
- * cancels any top-level navigation outside the path prefix of `server.url`
- * (`https://pagespace.ai/dashboard`) and opens it in system Safari instead —
- * leaving the iOS WebView blank. A router transition is pushState and never
- * reaches the delegate at all, which is why the app behaves normally once
- * loaded. Use this for every in-app target; leave genuinely external URLs
- * (Stripe, OAuth providers, deep links) on `window.location`.
+ * That router routes on the client, except for `/auth/*`, which it loads as a new page with
+ * `window.location.replace`. The iOS shell keeps such a load in its WebView because
+ * `allowNavigation` (apps/ios/capacitor.config.ts) lists `pagespace.ai`; a host missing from
+ * that list opens in Safari instead. Leave external URLs (Stripe, OAuth providers, deep links)
+ * on `window.location`.
  *
  * The `window.location` fallback is a backstop, not the expected path: useAuth()
  * registers the `auth:expired` listener and this navigator in the same hook, so the

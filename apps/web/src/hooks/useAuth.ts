@@ -291,8 +291,8 @@ export function useAuth(): {
   }, []); // Empty dependency array ensures this runs only once
 
   // Hand the client router to the store's global auth:expired listener, which
-  // has no React context of its own. It must route rather than hard-navigate,
-  // or the iOS shell punts the signin page to Safari and blanks the WebView.
+  // has no React context of its own. This router loads /auth/* as a new page
+  // (window.location.replace) and routes everything else on the client.
   // Not cleared on unmount: useAuth has many concurrent instances, and one of
   // them unmounting must not strip the navigator out from under the others.
   useEffect(() => {

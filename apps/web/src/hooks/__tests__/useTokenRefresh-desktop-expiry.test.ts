@@ -39,12 +39,13 @@ describe('Desktop: a refresh PageSpace refuses', () => {
   });
 
   it.each([
-    ['the screen it expired on', '/d/drive/files/page?view=1'],
-    ['sign-in, which the auth:expired listener already opened', `/auth/signin?next=${encodeURIComponent('/d/drive/files/page?view=1')}`],
-  ])('keeps the screen to come back to, from %s', async (_from, address) => {
+    ['the screen it expired on', '/d/drive/files/page?view=1', '/d/drive/files/page?view=1'],
+    ['sign-in, which the auth:expired listener already opened', `/auth/signin?next=${encodeURIComponent('/d/drive/files/page?view=1')}`, '/d/drive/files/page?view=1'],
+    ['a share page', '/s/share-token', '/s/share-token'],
+  ])('keeps the screen to come back to, from %s', async (_from, address, next) => {
     window.history.replaceState(null, '', address);
     const { result } = renderHook(() => useTokenRefresh());
     await act(async () => { await result.current.refreshToken(); });
-    expect(push).toHaveBeenCalledWith(`/auth/signin?next=${encodeURIComponent('/d/drive/files/page?view=1')}`);
+    expect(push).toHaveBeenCalledWith(`/auth/signin?next=${encodeURIComponent(next)}`);
   });
 });
