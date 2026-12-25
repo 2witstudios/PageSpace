@@ -69,6 +69,7 @@ import {
   type ToolCall,
   type ToolResult,
 } from '@/lib/ai/core/message-utils';
+import { changeSummarisedMessage } from '@/lib/ai/core/compaction/change-message';
 import { chatEventRoom } from '@/lib/websocket/chat-event-room';
 import {
   conversationEvents,
@@ -1125,11 +1126,10 @@ export const messageRepository = {
     alsoGlobalChannelOf?: string;
   }): Promise<void> {
     const { outcome, row } = await db.transaction(async (tx): Promise<WriteResult> => {
-      const editedAt = new Date();
-      const written = await mutateUnifiedMessageById(tx, args.messageId, {
+      const written = await changeSummarisedMessage(tx, args.messageId, () => mutateUnifiedMessageById(tx, args.messageId, {
         content: args.updatedContent,
-        editedAt,
-      });
+        editedAt: new Date(),
+      }));
       if (written === 'no_match') return { outcome: 'no_match', row: null };
       return { outcome: 'written', row: await bumpConversationRev(tx, args.conversationId) };
     });
@@ -1172,9 +1172,9 @@ export const messageRepository = {
     alsoGlobalChannelOf?: string;
   }): Promise<void> {
     const { outcome, row } = await db.transaction(async (tx) =>
-      tombstoneAndRebump(tx, args.conversationId, (t) =>
+      changeSummarisedMessage(tx, args.messageId, () => tombstoneAndRebump(tx, args.conversationId, (t) =>
         mutateUnifiedMessageById(t, args.messageId, { isActive: false }),
-      ),
+      )),
     );
     if (outcome === 'no_match') return warnNoMatch('softDeletePageMessage', args);
 
@@ -1206,10 +1206,10 @@ export const messageRepository = {
     // Through the shared statement rather than a bare `tx.update`, so the
     // global edit reports `no_match` the same way its page twin does.
     const { outcome, row } = await db.transaction(async (tx): Promise<WriteResult> => {
-      const written = await mutateUnifiedMessageById(tx, args.messageId, {
+      const written = await changeSummarisedMessage(tx, args.messageId, () => mutateUnifiedMessageById(tx, args.messageId, {
         content: args.updatedContent,
         editedAt: new Date(),
-      });
+      }));
       if (written === 'no_match') return { outcome: 'no_match', row: null };
       return { outcome: 'written', row: await bumpConversationRev(tx, args.conversationId) };
     });
@@ -1266,9 +1266,9 @@ export const messageRepository = {
     legacyTriggeredBy: TriggeredBy;
   }): Promise<void> {
     const { outcome, row } = await db.transaction(async (tx) =>
-      tombstoneAndRebump(tx, args.conversationId, (t) =>
+      changeSummarisedMessage(tx, args.messageId, () => tombstoneAndRebump(tx, args.conversationId, (t) =>
         mutateUnifiedMessageById(t, args.messageId, { isActive: false }),
-      ),
+      )),
     );
     if (outcome === 'no_match') return warnNoMatch('softDeleteGlobalMessage', args);
 

@@ -175,11 +175,20 @@ export async function invalidate(
     summaryVersion: 1,
   });
 
-  // Step 2: clear + version-bump every summary row of the chat.
+  // Step 2: lock the chat's summaries in one fixed order, so two clears never wait for each other.
+  const ofChat = eq(conversationCompactions.conversationId, conversationId);
+  await executor
+    .select({ source: conversationCompactions.source })
+    .from(conversationCompactions)
+    .where(ofChat)
+    .orderBy(conversationCompactions.source)
+    .for('update');
+
+  // Step 3: clear + version-bump every summary row of the chat.
   // Covers the pre-existing-row case (kills any pending CAS update via the
   // bump) and is a harmless extra bump on the row step 1 just inserted.
   // All interleavings with a concurrent compaction are safe: its insert loses
-  // to step 1's row, and its CAS update either lands before step 2 (then gets
+  // to step 1's row, and its CAS update either lands before step 3 (then gets
   // cleared) or after (version mismatch — discarded).
   await executor
     .update(conversationCompactions)
@@ -192,15 +201,15 @@ export async function invalidate(
       summaryVersion: sql`${conversationCompactions.summaryVersion} + 1`,
       updatedAt: new Date(),
     })
-    .where(eq(conversationCompactions.conversationId, conversationId));
+    .where(ofChat);
 }
 
 /**
- * Take undone messages out of the summary, inside the undo's own transaction.
+ * Take undone, edited or deleted messages out of the summary, inside the transaction that changes them.
  *
- * A summary that reaches `fromCreatedAt` (the first undone message) may quote what was undone, so the chat's summaries
+ * A summary that reaches `fromCreatedAt` (the first changed message) may quote what was changed, so the chat's summaries
  * are cleared and the next compaction writes a new one from the messages that are left. When all of them are older they
- * stay, with their version raised: a compaction still running may have read the undone messages, and its write now loses.
+ * stay, with their version raised: a compaction still running may have read those messages as they were, and its write now loses.
  */
 export async function dropUndoneFromSummary(
   executor: Executor,
@@ -213,6 +222,7 @@ export async function dropUndoneFromSummary(
     .select({ source: conversationCompactions.source, upTo: conversationCompactions.compactedUpToCreatedAt })
     .from(conversationCompactions)
     .where(ofChat)
+    .orderBy(conversationCompactions.source)
     .for('update');
   const own = stored.find((row) => row.source === scope.source);
   if (!own?.upTo || stored.some((row) => row.upTo && row.upTo >= fromCreatedAt)) {

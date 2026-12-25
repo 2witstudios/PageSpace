@@ -8,6 +8,7 @@
 import { eq, and } from '@pagespace/db/operators';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
+import { changeSummarisedMessage } from '@/lib/ai/core/compaction/change-message';
 import { applyPageUpdateWithRevision } from './page-mutation';
 import { findMovedUpChildren, moveBackUnder } from './moved-up-children';
 import { updatePageAndItsTask } from './page-move';
@@ -307,7 +308,8 @@ export async function rollbackMessageChange(
 
   const plan = planMessageRollback(activity, isChannel);
 
-  await deps.db.update(table).set(plan.set).where(eq(table.id, messageId));
+  const write = () => deps.db.update(table).set(plan.set).where(eq(table.id, messageId));
+  await (isChannel ? write() : changeSummarisedMessage(deps.db, messageId, write));
 
   deps.logger.info(`[RollbackService] Applied message rollback (${tableLabel})`, {
     messageId,

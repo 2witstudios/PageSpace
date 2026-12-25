@@ -6,6 +6,7 @@
 import { eq, and } from '@pagespace/db/operators';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
+import { changeSummarisedMessage } from '@/lib/ai/core/compaction/change-message';
 import { applyPageUpdateWithRevision } from './page-mutation';
 import { findMovedUpChildren, moveBackUnder } from './moved-up-children';
 import { updatePageAndItsTask } from './page-move';
@@ -291,7 +292,8 @@ export async function redoMessageChange(
 
   const updateData = planMessageRedo(targetValues, sourceOperation, isChannel, deps.clock());
 
-  await deps.db.update(table).set(updateData).where(eq(table.id, activity.resourceId));
+  const write = () => deps.db.update(table).set(updateData).where(eq(table.id, activity.resourceId));
+  await (isChannel ? write() : changeSummarisedMessage(deps.db, activity.resourceId, write));
 
   return updateData;
 }

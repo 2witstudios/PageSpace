@@ -10,7 +10,6 @@ import {
   messageRepository,
   processMessageContentUpdate,
 } from '@/lib/repositories/message-repository';
-import { getState, invalidate } from '@/lib/ai/core/compaction/compaction-repository';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { conversationAccessRefusal } from '@/lib/auth/conversation-access-gate';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -110,20 +109,6 @@ export async function PATCH(
       updatedContent,
       legacyTriggeredBy: await resolveTriggeredBy(userId, request),
     });
-
-    // Invalidate compaction if the edited message was in the compacted range.
-    // Awaited so the stale summary cannot be read by a concurrent request before we return.
-    try {
-      const state = await getState(conversationId, { source: 'page', pageId: agentId });
-      // No row: a first compaction may be in flight — write the invalidation
-      // tombstone so its pending insert loses. Row present: invalidate only
-      // when the touched message is inside the compacted range.
-      if (!state || (state.compactedUpToCreatedAt && message.createdAt <= state.compactedUpToCreatedAt)) {
-        await invalidate(conversationId, { source: 'page', pageId: agentId });
-      }
-    } catch (err) {
-      loggers.api.error('Failed to invalidate compaction state after agent message edit', err as Error);
-    }
 
     // Log activity for audit trail
     try {
@@ -249,20 +234,6 @@ export async function DELETE(
       conversationId,
       legacyTriggeredBy: await resolveTriggeredBy(userId, request),
     });
-
-    // Invalidate compaction if the deleted message was in the compacted range.
-    // Awaited so the stale summary cannot be read by a concurrent request before we return.
-    try {
-      const state = await getState(conversationId, { source: 'page', pageId: agentId });
-      // No row: a first compaction may be in flight — write the invalidation
-      // tombstone so its pending insert loses. Row present: invalidate only
-      // when the touched message is inside the compacted range.
-      if (!state || (state.compactedUpToCreatedAt && message.createdAt <= state.compactedUpToCreatedAt)) {
-        await invalidate(conversationId, { source: 'page', pageId: agentId });
-      }
-    } catch (err) {
-      loggers.api.error('Failed to invalidate compaction state after agent message delete', err as Error);
-    }
 
     // Log activity for audit trail
     try {

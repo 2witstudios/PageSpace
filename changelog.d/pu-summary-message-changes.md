@@ -1,0 +1,1 @@
+- **Long chats follow a changed message.** Editing, deleting or rolling back a message now updates what Imago and your agents remember of a long chat in the same step.
