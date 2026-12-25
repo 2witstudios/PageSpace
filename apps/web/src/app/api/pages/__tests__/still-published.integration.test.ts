@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { eq, inArray, sql } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { users } from '@pagespace/db/schema/auth';
@@ -32,6 +32,7 @@ vi.mock('@/lib/canvas/published-storage', () => {
     buildSiteFileKey: (prefix: string, file: string) => `published/${prefix}/${file}`,
     putPublishedArtifact: async (p: { subdomain: string; path: string }) => { await bucket.beforePut?.(); bucket.keys.add(keyOf(p.subdomain, p.path)); await bucket.onPut?.(); },
     putPublishedSiteFile: async (p: { prefix: string; file: string }) => { bucket.keys.add(`published/${p.prefix}/${p.file}`); bucket.rebuilt.push(`${p.prefix}/${p.file}`); },
+    readPublishedArtifact: async (key: string) => (bucket.keys.has(key) ? '<html></html>' : null),
     publishedArtifactExists: async (key: string) => bucket.keys.has(key),
     deletePublishedArtifact: async (key: string) => {
       if (bucket.failDelete?.(key)) throw new Error('storage is down');
@@ -343,16 +344,45 @@ describe('publishing', () => {
     expect(await read(await publishRoot())).toMatchObject({ isPrivate: true });
   });
 
+  // The trash waits for the publish before it unpublishes, so it runs beside it: this returns once the page is in the trash.
+  let trashing: Promise<unknown> = Promise.resolve();
+  const trashMeanwhile = async (pageId: string) => {
+    trashing = trashOne(pageId, true);
+    await vi.waitFor(async () => {
+      const [row] = await db.select({ isTrashed: pages.isTrashed }).from(pages).where(eq(pages.id, pageId));
+      expect(row.isTrashed).toBe(true);
+    }, { timeout: 5000 });
+  };
+
   const stored = () => [...bucket.keys].filter((key) => key.endsWith('/index.html'));
 
   it.each(['beforePut', 'onPut'] as const)('is not for a page in the trash, nor for one moved there meanwhile (%s)', async (moment) => {
     if (!dbAvailable) return;
     await db.update(drives).set({ homePageId: w.root }).where(eq(drives.id, w.drive));
-    bucket[moment] = async () => { bucket[moment] = null; await trashOne(w.root, true); };
+    bucket[moment] = async () => { bucket[moment] = null; await trashMeanwhile(w.root); };
     expect((await publishRoot()).status).toBe(404);
+    await trashing;
     expect(await publishedCount()).toBe(0);
     expect(stored()).toEqual([]);
     expect((await publishRoot()).status).toBe(404);
+  });
+
+  it('leaves no file when the page goes to the trash before its first publish has a record', async () => {
+    if (!dbAvailable) return;
+    let publishing: Promise<Response> | undefined;
+    await db.transaction(async (tx) => {
+      // Reads go on, so the publish gets past its own check and then waits to write its record.
+      await tx.execute(sql`lock table published_pages in share mode`);
+      publishing = publishRoot();
+      await vi.waitFor(async () => {
+        const { rows } = await db.execute(sql`select 1 from pg_locks where relation = 'published_pages'::regclass and not granted`);
+        expect(rows.length).toBeGreaterThan(0);
+      }, { timeout: 5000 });
+      expect(await trashOne(w.root, true)).not.toHaveProperty('stillPublished');
+    });
+    expect((await publishing)?.status).toBe(404);
+    expect(stored()).toEqual([]);
+    expect(await publishedCount()).toBe(0);
   });
 
   it('leaves no file when the page goes to the trash and the publish then fails', async () => {
@@ -361,10 +391,11 @@ describe('publishing', () => {
     let puts = 0;
     bucket.beforePut = async () => {
       puts += 1;
-      if (puts === 1) await trashOne(w.root, true);
+      if (puts === 1) await trashMeanwhile(w.root);
       if (puts === 2) throw new Error('storage is down');
     };
     expect((await publishRoot()).status).toBe(500);
+    await trashing;
     expect(puts).toBe(2);
     expect(stored()).toEqual([]);
     expect(await publishedCount()).toBe(0);
@@ -374,10 +405,11 @@ describe('publishing', () => {
     if (!dbAvailable) return;
     bucket.beforePut = async () => {
       bucket.beforePut = null;
-      await trashOne(w.root, true);
       bucket.failDelete = (key) => key.endsWith('/index.html');
+      await trashMeanwhile(w.root);
     };
     expect((await publishRoot()).status).toBe(404);
+    await trashing;
     expect(stored()).toHaveLength(1);
     expect(await publishedCount()).toBe(1);
 
@@ -394,9 +426,10 @@ describe('publishing', () => {
     let puts = 0;
     bucket.onPut = async () => {
       puts += 1;
-      if (puts === 1) await trashOne(second, false);
+      if (puts === 1) await trashMeanwhile(second);
     };
-    await republishDriveCanonical(w.drive, actorFromAuth(caller.auth as AuthResult));
+    await republishDriveCanonical(w.drive);
+    await trashing;
     expect(puts).toBeGreaterThan(0);
     expect((await db.select().from(publishedPages).where(eq(publishedPages.driveId, w.drive))).map((row) => row.pageId)).toEqual([w.root]);
     expect(stored()).toHaveLength(1);

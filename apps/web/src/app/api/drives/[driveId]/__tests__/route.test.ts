@@ -20,6 +20,7 @@ vi.mock('@pagespace/lib/services/drive-service', () => ({
     updateDrive: vi.fn(),
     trashDrive: vi.fn(),
     isValidDriveHomePage: vi.fn(),
+    isValidDriveNotFoundPage: vi.fn(),
 }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({
     audit: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock('@/lib/auth', () => ({
   checkMCPDriveScope: vi.fn().mockReturnValue(null),
   isMCPAuthResult: vi.fn().mockReturnValue(false),
   isScopedMCPAuth: vi.fn(() => false), // Session/unscoped fixtures by default
+  canPrincipalViewPage: vi.fn(),
   // Session auth falls through to user-level authority; derive it from the
   // test's getDriveAccess fixture so existing fixtures keep driving 403/200.
   isPrincipalDriveOwnerOrAdmin: vi.fn(async (auth: { userId: string }, driveId: string) => {
@@ -79,11 +81,11 @@ vi.mock('@/lib/drives/drive-trash-sites', () => ({
   takeTrashedDriveSitesOffline: vi.fn().mockResolvedValue({ status: 'parked' }),
 }));
 
-import { getDriveById, getDriveAccess, getDriveWithAccess, updateDrive, trashDrive, isValidDriveHomePage } from '@pagespace/lib/services/drive-service'
+import { getDriveById, getDriveAccess, getDriveWithAccess, updateDrive, trashDrive, isValidDriveHomePage, isValidDriveNotFoundPage } from '@pagespace/lib/services/drive-service'
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
-import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, canPrincipalViewPage } from '@/lib/auth';
 import { LEAD_ACTION_CASES, LEAD_ACTION_DRIVES, leadAuthority } from '@/lib/auth/__tests__/lead-authority-fake';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -623,6 +625,25 @@ describe('PATCH /api/drives/[driveId]', () => {
         expect((await patch({ color })).status).toBe(400);
       }
       expect(updateDrive).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('notFoundPageId', () => {
+    it.each([[true, 200], [false, 400]])('takes a page the person choosing can open (%s: %i)', async (canOpen, status) => {
+      vi.mocked(getDriveById).mockResolvedValue(createRawDriveFixture({ id: mockDriveId, name: 'Test' }));
+      vi.mocked(getDriveAccess).mockResolvedValue(createAccessFixture({ isOwner: true, role: 'OWNER' }));
+      vi.mocked(isValidDriveNotFoundPage).mockResolvedValue(true);
+      vi.mocked(canPrincipalViewPage).mockResolvedValue(canOpen);
+      vi.mocked(updateDrive).mockResolvedValue(createRawDriveFixture({ id: mockDriveId, name: 'Test' }));
+
+      const response = await PATCH(new Request(`https://example.com/api/drives/${mockDriveId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ notFoundPageId: 'page-404' }),
+      }), createContext(mockDriveId));
+
+      expect(response.status).toBe(status);
+      expect(canPrincipalViewPage).toHaveBeenCalledWith(expect.objectContaining({ userId: mockUserId }), 'page-404');
+      expect(updateDrive).toHaveBeenCalledTimes(canOpen ? 1 : 0);
     });
   });
 

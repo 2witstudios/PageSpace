@@ -298,6 +298,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
 
     return NextResponse.json({ unpublished: true });
   } catch (error) {
+    if (error instanceof PublishError) return NextResponse.json({ error: error.message }, { status: error.statusCode });
     loggers.api.error('Error unpublishing page:', error as Error);
     return NextResponse.json({ error: 'Failed to unpublish page' }, { status: 500 });
   }
