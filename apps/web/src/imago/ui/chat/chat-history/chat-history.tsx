@@ -80,7 +80,8 @@ export function ChatHistory({ drawer = false, onPick, scope, leading, trailing }
   const list = ((): ChatHistoryList => {
     // An agent not provisioned yet has no conversations to list.
     if (agents !== undefined && agentId === null) return { status: 'ready', days: [], hasMore: false, loadingMore: false };
-    if (agentsError !== undefined || error !== undefined) return { status: 'error' };
+    // The list needs only the agent's id: once that is known, a failed background check of the agents changes nothing here.
+    if ((agentsError !== undefined && agentId === null) || error !== undefined) return { status: 'error' };
     if (conversations === undefined) return { status: 'loading' };
     return { status: 'ready', days: historyDays(shown ?? [], new Date()), hasMore, loadingMore: isLoadingMore };
   })();
