@@ -302,7 +302,7 @@ describe('a backup restore (inventory #26)', () => {
     return guardDriveAccess(tx, w.orgDrive, {}, (sp) => applyPermRestoreOps(
       { toDelete: [], toInsert: [] },
       { toDelete: deleteCurrent, toInsert: members.map((m) => ({ ...m, acceptedAt: new Date() })) },
-      { toDelete: [], toInsert: [] },
+      { toDelete: [], toUpdate: [], toInsert: [] },
       w.orgDrive,
       sp as never,
       admit,
