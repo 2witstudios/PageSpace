@@ -94,7 +94,10 @@ it('switched to All drives, lists every drive’s favorites and recents, then ev
   const asked: string[] = [];
   drive.permission = true;
   const client = createApiClient({
-    fetch: async (input) => (asked.push(String(input)), undefined) ?? Response.json(bodies[new URL(input, 'http://x').pathname] ?? {}),
+    fetch: async (input) => {
+      asked.push(String(input));
+      return Response.json(bodies[new URL(input, 'http://x').pathname] ?? {});
+    },
     navigate: () => {},
     location: () => ({ pathname: '/imago/d1/files' }),
     refreshSession: async () => false,
