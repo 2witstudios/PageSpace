@@ -957,13 +957,10 @@ and went, and a `Set` inside a unit test. Both were found by review, not by the 
    CONVERSATION-scoped retention purge (`retention-engine.ts`) is not. `VALIDATE` takes
    only `SHARE UPDATE EXCLUSIVE`, and 0250's pre-audit NOTICE already reports the counts
    an operator needs first.
-8. **Rich renderers for the four pane-grid verbs** — `list_panes`, `resize_pane`,
-   `move_pane`, `arrange_panes`, all new in this epic and all currently rendering to the
-   user as raw payloads. Tracked in `PENDING_RICH_RENDERERS` in
-   `registry-coverage.test.ts`, which fails in both directions and cannot grow silently —
-   but a ledger inside a test stops CI forgetting, not the epic. The stated reason for the
-   deferral (a grid card is a layout-diagram design task, not a formatting one) stands;
-   it just needs an owner outside the test file.
+8. **Rich renderers for the pane-grid verbs**: done. `list_panes` draws the layout as an
+   indented outline, and `resize_pane`, `move_pane`, `close_pane` and `arrange_panes` say
+   what was asked (`session-tool-renderers.tsx`). `registry-coverage.test.ts` now fails for
+   any tool without a card, with no list of exceptions.
 
 ## 5. Keeping this honest
 

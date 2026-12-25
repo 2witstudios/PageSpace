@@ -140,7 +140,8 @@ describe('a tool with no card of its own', () => {
     ['browser_type', { ref: 'e1', text: 'hunter2' }],
     ['mcp__playwright__browser_type', { ref: 'e1', text: 'hunter2' }],
     ['send_shell', { keystrokes: 'hunter2\n' }],
-    ['read_shell', {}],
+    ['mcp__other__read_shell', {}],
+    ['mcp__playwright__browser_fill_form', { fields: 'hunter2' }],
   ])('%s shows nothing that may have been typed', (toolName, input) => {
     expect(show(toolName, input, { success: true, output: 'hunter2', snapshot: 'hunter2' }).text).not.toContain('hunter2');
   });
