@@ -63,7 +63,7 @@ describe('POST /api/auth/device/register', () => {
 
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue({
       userId: 'user-123',
-      type: 'session' as const,
+      tokenType: 'session' as const,
       tokenVersion: 0,
       adminRoleVersion: 0,
       scopes: ['*'],

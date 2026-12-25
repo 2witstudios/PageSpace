@@ -25,6 +25,8 @@ const registerDeviceSchema = z.object({
 export async function POST(req: Request) {
   const auth = await authenticateRequestWithOptions(req, { allow: ['session'] as const, requireCSRF: true });
   if (isAuthError(auth)) return auth.error;
+  // Only sessions are allowed above; this tells the type system.
+  if (auth.tokenType !== 'session') return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
   const clientIP = getClientIP(req);
 
