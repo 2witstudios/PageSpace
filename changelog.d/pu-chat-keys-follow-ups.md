@@ -1,2 +1,3 @@
 - **Undo covers a long chat's summary.** Undoing messages also takes them out of the summary PageSpace keeps for the chat. Undo in an account-wide chat needs a key for all drives, like the rest of those chats.
 - **Memory reads your own words.** It learns from what you typed or said, and leaves out messages written by an agent, a scheduled wakeup or a workflow.
+- **Dreams follow the model rules of all your organizations.** An agent that has your own access reads its chats for a dream only when every organization you are in allows the model, as Imago does.

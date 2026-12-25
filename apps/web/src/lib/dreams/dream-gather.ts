@@ -19,7 +19,7 @@
  *     the model, as memory discovery reads them.
  *   - **Provenance.** The orgs of every drive that contributed are returned,
  *     for `agent_dreams.orgIds` and BYOK's `keyOnlyContent` (ADR 0009 I6),
- *     which for Imago chats also counts every org the owner is in.
+ *     which for an agent with its owner's reach also counts every org the owner is in.
  *
  * Conversations are read summary-first: a compacted conversation contributes
  * its `conversation_compactions.summary` and only the messages after it.
@@ -71,7 +71,7 @@ export interface DreamInputs {
   activityCount: number;
   /** The orgs whose drives fed the inputs, sorted (D-OW-62). */
   orgIds: string[];
-  /** The orgs whose content the inputs may carry, for the choice of key: `orgIds`, and for Imago chats every org the owner is in. */
+  /** The orgs whose content the inputs may carry, for the choice of key: `orgIds`, and for an agent with its owner's reach every org the owner is in. */
   keyContentOrgIds: string[];
 }
 
@@ -248,7 +248,10 @@ export async function gatherDreamInputs(input: {
   const reachable = await dreamReachableDriveIds(agent, ownerId);
   // POL-8: the agent's own drive (where its conversations live) is judged with the rest.
   const { driveIds: readable } = await scopeReadableByModel(model, { driveIds: [...new Set([agent.driveId, ...reachable])] });
-  const memberDrives = (await findPagesMadeAsImago([agent.id])).has(agent.id) ? await memberDrivesReadableByModel(dreamReadActor(ownerId), model) : null;
+  // An agent with its owner's reach (Imago, or one the owner gave it to) may quote any of the owner's drives in its
+  // chats, so every one of them is judged, and counted for the key.
+  const hasOwnerReach = agent.userScopedAccess || (await findPagesMadeAsImago([agent.id])).has(agent.id);
+  const memberDrives = hasOwnerReach ? await memberDrivesReadableByModel(dreamReadActor(ownerId), model) : null;
   const conversationsReadable = readable.includes(agent.driveId) && (memberDrives === null || memberDrives.allReadable);
   const activityDrives = readable.filter((driveId) => reachable.includes(driveId));
 
