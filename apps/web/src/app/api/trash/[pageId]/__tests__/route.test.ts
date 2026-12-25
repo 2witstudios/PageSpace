@@ -6,7 +6,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const {
   mockFindPage,
   mockTransaction,
-  mockExecute,
   mockCanDelete,
   mockAuthenticate,
   mockReapOrphanedFiles,
@@ -14,7 +13,6 @@ const {
 } = vi.hoisted(() => ({
   mockFindPage: vi.fn(),
   mockTransaction: vi.fn(),
-  mockExecute: vi.fn(),
   mockCanDelete: vi.fn(),
   mockAuthenticate: vi.fn(),
   mockReapOrphanedFiles: vi.fn(),
@@ -24,14 +22,11 @@ const {
 vi.mock('@pagespace/db/db', () => ({
   db: {
     query: { pages: { findFirst: (...args: unknown[]) => mockFindPage(...args) } },
-    execute: (...args: unknown[]) => mockExecute(...args),
     transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((...args: unknown[]) => ({ eq: args })),
-  inArray: vi.fn(),
-  sql: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({ sql: strings.join('?'), values })),
 }));
 vi.mock('@pagespace/db/schema/core', () => ({ pages: {} }));
 // What is erased and what stays is covered on Postgres in ../../__tests__/permanent-delete.integration.test.ts.
@@ -87,8 +82,7 @@ beforeEach(() => {
   mockAuthenticate.mockResolvedValue({ userId: 'user-1' });
   mockCanDelete.mockResolvedValue(true);
   mockFindPage.mockResolvedValue({ id: 'page-1', title: 'Folder', driveId: 'drive-1', isTrashed: true });
-  mockExecute.mockResolvedValue({ rows: [] });
-  mockTransaction.mockImplementation(async () => ({ kept: [], triggers: [] }));
+  mockTransaction.mockImplementation(async () => ({ kept: [], triggers: [], fileIds: [] }));
   mockReapOrphanedFiles.mockResolvedValue({ dbRecordsDeleted: 0 });
 });
 
@@ -125,7 +119,7 @@ describe('DELETE /api/trash/[pageId]', () => {
   });
 
   it('given orphaned files left by the delete, should reap them inline and log the count', async () => {
-    mockExecute.mockResolvedValue({ rows: [{ id: 'file-1' }] });
+    mockTransaction.mockResolvedValue({ kept: [], triggers: [], fileIds: ['file-1'] });
     mockReapOrphanedFiles.mockResolvedValue({ dbRecordsDeleted: 1 });
 
     const response = await DELETE(makeRequest(), { params });
@@ -135,7 +129,7 @@ describe('DELETE /api/trash/[pageId]', () => {
   });
 
   it('given the inline reap fails, should still report success (the weekly cron retries)', async () => {
-    mockExecute.mockResolvedValue({ rows: [{ id: 'file-1' }] });
+    mockTransaction.mockResolvedValue({ kept: [], triggers: [], fileIds: ['file-1'] });
     mockReapOrphanedFiles.mockRejectedValue(new Error('processor down'));
 
     const response = await DELETE(makeRequest(), { params });

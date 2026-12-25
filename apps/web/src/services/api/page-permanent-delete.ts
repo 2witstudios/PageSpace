@@ -1,5 +1,5 @@
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { and, eq, inArray, isNotNull, lt, sql } from '@pagespace/db/operators';
 import { favorites, pages } from '@pagespace/db/schema/core';
 import { pagePermissions } from '@pagespace/db/schema/members';
 import { channelMessages } from '@pagespace/db/schema/chat';
@@ -82,16 +82,61 @@ export async function approvePermanentDelete(
   return { rootId, erase, protectedIds };
 }
 
+/** Where a page goes whose parent is erased: the nearest page above that is live and in its drive, or the drive's root. */
+async function nearestLiveAncestor(tx: DbHandle, page: PageRow, erased: ReadonlySet<string>): Promise<string | null> {
+  const seen = new Set([page.id]);
+  let id = page.parentId;
+  while (id !== null && !seen.has(id)) {
+    seen.add(id);
+    const [above] = await tx
+      .select({ parentId: pages.parentId, driveId: pages.driveId, isTrashed: pages.isTrashed })
+      .from(pages)
+      .where(eq(pages.id, id));
+    if (!above) return null;
+    if (!erased.has(id) && !above.isTrashed && above.driveId === page.driveId) return id;
+    id = above.parentId;
+  }
+  return null;
+}
+
+/** The files these pages reference, by a file_pages link or by path. Read before the rows go, which takes the links along. */
+async function filesOf(tx: DbHandle, ids: string[]): Promise<string[]> {
+  const result = await tx.execute(sql`
+    WITH erased AS (
+      SELECT id, "filePath" FROM pages WHERE ${inArray(pages.id, ids)}
+    )
+    SELECT DISTINCT f.id
+    FROM files f
+    WHERE f.id IN (SELECT fp."fileId" FROM file_pages fp JOIN erased e ON fp."pageId" = e.id)
+       OR f."storagePath" IN (SELECT "filePath" FROM erased WHERE "filePath" IS NOT NULL)
+  `);
+  return (result.rows as Array<{ id: string }>).map((row) => row.id);
+}
+
+/** Exactly these pages, with their chats. Task items and tags cascade. */
+async function eraseRows(tx: DbHandle, ids: string[]): Promise<void> {
+  await tx.delete(pagePermissions).where(inArray(pagePermissions.pageId, ids));
+  await tx.delete(favorites).where(inArray(favorites.pageId, ids));
+  // Nothing else takes the chat history with the pages (epic "Agent-Session Single Source of Truth", Phase 4 / D6):
+  // `conversations.contextId` is no foreign key and `agentPageId` is ON DELETE SET NULL. It goes BEFORE the pages,
+  // whose delete clears `agentPageId`.
+  await deleteConversationsForPages(tx, ids);
+  await tx.delete(channelMessages).where(inArray(channelMessages.pageId, ids));
+  await tx.delete(pages).where(inArray(pages.id, ids));
+}
+
+export interface MovedPage { id: string; title: string; driveId: string; parentId: string | null }
+
 /**
- * Erase the approved pages with their conversations. Pages that stay move to the top level of their drive, because
- * the page they were in is gone. The tree is read again under lock, so a page restored since the approval stays, and
+ * Erase the approved pages with their conversations. A page that stays moves to the nearest live page above, because
+ * the page it was in is gone. The tree is read again under lock, so a page restored since the approval stays, and
  * one that arrived in the trash since refuses the whole.
  */
 export async function erasePageTree(
   tx: DbHandle,
   approval: PermanentDeleteApproval,
   context: PageMutationContext,
-): Promise<{ kept: PageRow[]; triggers: DeferredWorkflowTrigger[] }> {
+): Promise<{ kept: MovedPage[]; triggers: DeferredWorkflowTrigger[]; fileIds: string[] }> {
   const [root] = await tx.select(columns).from(pages).where(eq(pages.id, approval.rootId)).for('update');
   if (!root?.isTrashed) throw new PermanentDeleteForbiddenError();
 
@@ -103,12 +148,15 @@ export async function erasePageTree(
   const ids = [...erase];
   if (ids.some((id) => !approval.erase.has(id))) throw new PermanentDeleteForbiddenError();
 
+  const fileIds = await filesOf(tx, ids);
   const triggers: DeferredWorkflowTrigger[] = [];
+  const movedPages: MovedPage[] = [];
   for (const page of kept) {
+    const parentId = await nearestLiveAncestor(tx, page, erase);
     const moved = await applyPageMutation({
       pageId: page.id,
       operation: 'move',
-      updates: { parentId: null, originalParentId: null },
+      updates: { parentId, originalParentId: null },
       updatedFields: ['parentId', 'originalParentId'],
       expectedRevision: page.revision,
       context,
@@ -117,20 +165,49 @@ export async function erasePageTree(
     if (moved.deferredTrigger) triggers.push(moved.deferredTrigger);
     // Before the old parent goes: it decides whether the page had a task row there.
     await syncTaskItemOnMove(tx, {
-      movedPageId: page.id, movedPageType: page.type, oldParentId: page.parentId, newParentId: null, userId: context.userId,
+      movedPageId: page.id, movedPageType: page.type, oldParentId: page.parentId, newParentId: parentId, userId: context.userId,
     });
+    movedPages.push({ id: page.id, title: page.title, driveId: page.driveId, parentId });
   }
 
-  await tx.delete(pagePermissions).where(inArray(pagePermissions.pageId, ids));
-  await tx.delete(favorites).where(inArray(favorites.pageId, ids));
-  // Nothing else takes the chat history with the pages (epic "Agent-Session Single Source of Truth", Phase 4 / D6):
-  // `conversations.contextId` is no foreign key and `agentPageId` is ON DELETE SET NULL. It goes BEFORE the pages,
-  // whose delete clears `agentPageId`. Task items and tags do cascade.
-  await deleteConversationsForPages(tx, ids);
-  await tx.delete(channelMessages).where(inArray(channelMessages.pageId, ids));
-  await tx.delete(pages).where(inArray(pages.id, ids));
-  return { kept, triggers };
+  await eraseRows(tx, ids);
+  return { kept: movedPages, triggers, fileIds };
+}
+
+/**
+ * The scheduled purge: erase the pages that went to the trash before the cutoff, and only those. No person asks for
+ * it, so there is no access to check. A page below that isn't being purged stays and moves to the nearest live page
+ * above; a memory page below a purged page stays too. Returns how many pages were erased.
+ */
+export async function purgeExpiredTrashedPages(olderThan: Date): Promise<number> {
+  const expired = and(eq(pages.isTrashed, true), isNotNull(pages.trashedAt), lt(pages.trashedAt, olderThan));
+  const memory = await findProtectedMemoryPages((await db.select({ id: pages.id }).from(pages).where(expired)).map((row) => row.id));
+
+  return db.transaction(async (tx) => {
+    // Under lock, so a page restored meanwhile is not among them.
+    const rows = await tx.select(columns).from(pages).where(expired).for('update');
+    const expiredIds = new Set(rows.map((row) => row.id));
+    const ids = rows
+      .filter((row) => !(memory.has(row.id) && row.parentId !== null && expiredIds.has(row.parentId)))
+      .map((row) => row.id);
+    if (ids.length === 0) return 0;
+
+    const erased = new Set(ids);
+    const below = await tx.select(columns).from(pages).where(inArray(pages.parentId, ids)).for('update');
+    for (const page of below) {
+      if (erased.has(page.id)) continue;
+      const parentId = await nearestLiveAncestor(tx, page, erased);
+      // Only the task row it had in the old list goes here. A task list it lands in adds its own when it is next read.
+      await syncTaskItemOnMove(tx, {
+        movedPageId: page.id, movedPageType: page.type, oldParentId: page.parentId, newParentId: null, userId: '',
+      });
+      // A plain write: no person made this move, and an activity entry or a new version would need one.
+      await tx.update(pages).set({ parentId, originalParentId: null }).where(eq(pages.id, page.id));
+    }
+    await eraseRows(tx, ids);
+    return ids.length;
+  });
 }
 
 export const keptPagesText = (count: number): string =>
-  count === 0 ? '' : ` ${count} ${count === 1 ? "page below it wasn't" : "pages below it weren't"} deleted and moved to the top level of the drive.`;
+  count === 0 ? '' : ` ${count} ${count === 1 ? "page below it wasn't" : "pages below it weren't"} deleted and moved up.`;

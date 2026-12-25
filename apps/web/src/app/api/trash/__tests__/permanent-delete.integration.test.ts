@@ -12,6 +12,7 @@ import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
+import { filePages, files } from '@pagespace/db/schema/storage';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
@@ -48,7 +49,7 @@ vi.mock('@pagespace/lib/audit/audit-log', async (importOriginal) => ({
 import { DELETE } from '../[pageId]/route';
 import { pageReorderService } from '@/services/api/page-reorder-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
-import { approvePermanentDelete, erasePageTree } from '@/services/api/page-permanent-delete';
+import { approvePermanentDelete, erasePageTree, purgeExpiredTrashedPages } from '@/services/api/page-permanent-delete';
 import { ensureTaskItemForPage } from '@/services/api/task-sync-service';
 
 const session = (userId: string): AuthResult =>
@@ -156,6 +157,41 @@ describe('deleting a page for good', () => {
     expect((await stored(memory)).parentId).toBeNull();
   });
 
+  it('moves a page that stays to the nearest live page above, or to the root', async () => {
+    if (!dbAvailable) return;
+    const top = await page('Top', null, { type: 'FOLDER' });
+    const between = await trash('Between', top, { type: 'FOLDER' });
+    const root = await trash('Root', between, { type: 'FOLDER' });
+    const deeper = await trash('Deeper', root, { type: 'FOLDER' });
+    const live = await page('Live', deeper);
+    const other = await trash('Other', null, { type: 'FOLDER' });
+    const underOther = await page('Under other', other);
+
+    expect((await deleteForever(root)).body.kept).toBe(1);
+    expect(await existing(top, between, root, deeper, live)).toEqual([true, true, false, false, true]);
+    expect((await stored(live)).parentId).toBe(top);
+    expect((await deleteForever(other)).body.kept).toBe(1);
+    expect((await stored(underOther)).parentId).toBeNull();
+  });
+
+  it('cleans up the files of the erased pages only', async () => {
+    if (!dbAvailable) return;
+    const root = await trash('Root', null, { type: 'FOLDER' });
+    const gone = await trash('Gone', root);
+    const live = await page('Live', root);
+    const withFile = async (pageId: string) => {
+      const id = createId();
+      await db.insert(files).values({ id, driveId: w.team, sizeBytes: 1, storagePath: `test/${id}` });
+      await db.insert(filePages).values({ fileId: id, pageId });
+      return id;
+    };
+    const goneFile = await withFile(gone);
+    await withFile(live);
+    const approval = await approvePermanentDelete(root, async () => true);
+    const { fileIds } = await db.transaction((tx) => erasePageTree(tx, approval, { userId: w.owner, actorEmail: 'owner@example.com' }));
+    expect(fileIds).toEqual([goneFile]);
+  });
+
   it('a task list that stays leaves the list it was a task of', async () => {
     if (!dbAvailable) return;
     const list = await trash('List', null, { type: 'TASK_LIST' });
@@ -184,6 +220,58 @@ describe('deleting a page for good', () => {
     const { kept } = await db.transaction((tx) => erasePageTree(tx, approval, context));
     expect(kept.map((row) => row.id)).toEqual([child]);
     expect(await existing(root, child)).toEqual([false, true]);
+  });
+});
+
+describe('the scheduled purge', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const cutoff = new Date(Date.now() - 30 * day);
+  const expired = (title: string, parentId: string | null, over: Partial<typeof pages.$inferInsert> = {}) =>
+    trash(title, parentId, { trashedAt: new Date(Date.now() - 31 * day), ...over });
+
+  it('erases only expired pages; the ones below that stay move to the nearest live page above', async () => {
+    if (!dbAvailable) return;
+    const top = await page('Top', null, { type: 'FOLDER' });
+    const old = await expired('Old', top, { type: 'FOLDER' });
+    const deeper = await expired('Deeper', old, { type: 'FOLDER' });
+    const live = await page('Live', deeper);
+    const underLive = await page('Under live', live);
+    const recent = await trash('Recent', old);
+    const chat = await chatWith(live);
+
+    await purgeExpiredTrashedPages(cutoff);
+    expect(await existing(top, old, deeper, live, underLive, recent)).toEqual([true, false, false, true, true, true]);
+    expect((await stored(live)).parentId).toBe(top);
+    expect((await stored(underLive)).parentId).toBe(live);
+    expect(await stored(recent)).toMatchObject({ parentId: top, isTrashed: true });
+    expect(await chatExists(chat)).toBe(true);
+  });
+
+  it('keeps a memory page below a purged one, and a task list loses the task it had there', async () => {
+    if (!dbAvailable) return;
+    const old = await expired('Old', null, { type: 'TASK_LIST' });
+    const memory = await expired('About You', old);
+    await db.insert(userPersonalization).values({ userId: w.owner, bioPageId: memory });
+    const sub = await page('Sub', old, { type: 'TASK_LIST' });
+    await db.transaction((tx) => ensureTaskItemForPage(tx, { pageId: sub, pageType: 'TASK_LIST', parentId: old, userId: w.owner }));
+
+    await purgeExpiredTrashedPages(cutoff);
+    expect(await existing(old, memory, sub)).toEqual([false, true, true]);
+    expect((await stored(memory)).parentId).toBeNull();
+    expect(await db.select({ id: taskItems.id }).from(taskItems).where(eq(taskItems.pageId, sub))).toHaveLength(0);
+  });
+
+  it('leaves a page restored while the purge waits for it', async () => {
+    if (!dbAvailable) return;
+    const old = await expired('Old', null);
+    let purge: Promise<number> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.update(pages).set({ isTrashed: false, trashedAt: null }).where(eq(pages.id, old));
+      purge = purgeExpiredTrashedPages(cutoff);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    await purge;
+    expect(await existing(old)).toEqual([true]);
   });
 });
 
