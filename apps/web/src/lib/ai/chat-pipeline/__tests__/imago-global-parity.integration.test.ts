@@ -312,6 +312,8 @@ vi.setConfig({ testTimeout: 60_000 });
 beforeAll(async () => {
   await ensureTestDb();
   world = await seedWorld();
+  // Chats made here stay on no page, to compare them with Imago's; the block with the setting on turns it on itself.
+  await db.insert(featureFlagUserOverrides).values({ flagKey: 'assistant_page_chats', userId: world.userId, enabled: false });
 }, 60_000);
 
 

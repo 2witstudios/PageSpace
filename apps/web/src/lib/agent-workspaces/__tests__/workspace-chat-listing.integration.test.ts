@@ -70,7 +70,7 @@ async function sharedWorkspace() {
   const chat = async (title: string, agentPageId: string | null, isShared: boolean) => {
     const id = createId();
     await createConversationInSession({ conversationId: id, actor: actorOf(author.id), agentPageId: null, workspaceId, title });
-    if (agentPageId !== null) await db.update(conversations).set({ type: 'page', contextId: agentPageId, isShared }).where(eq(conversations.id, id));
+    await db.update(conversations).set({ type: agentPageId === null ? 'global' : 'page', contextId: agentPageId, isShared }).where(eq(conversations.id, id));
     return id;
   };
   const chats = {
