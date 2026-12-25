@@ -28,7 +28,16 @@ export interface ExportPageAccess {
   closed: ReadonlySet<string>;
 }
 
-export async function resolveExportPageAccess(userId: string, pageIds: Iterable<string>): Promise<ExportPageAccess> {
+export interface ExportPageAccessOptions {
+  /** The subject is being handed these pages: org power opening a PRIVATE drive is recorded, as opening it does (ORG-4). */
+  audit?: boolean;
+}
+
+export async function resolveExportPageAccess(
+  userId: string,
+  pageIds: Iterable<string>,
+  { audit = false }: ExportPageAccessOptions = {},
+): Promise<ExportPageAccess> {
   const open = new Set<string>();
   const closed = new Set<string>();
   const administered = new Map<string, boolean>();
@@ -42,10 +51,10 @@ export async function resolveExportPageAccess(userId: string, pageIds: Iterable<
     const viewable = await getGrantedViewablePages(
       userId,
       rows.filter((row) => !row.isTrashed).map((row) => row.id),
-      { throwOnError: true },
+      { throwOnError: true, audit },
     );
     const trashDrives = [...new Set(rows.filter((row) => row.isTrashed).map((row) => row.driveId))];
-    await loadAdministered(userId, trashDrives.filter((id) => !administered.has(id)), administered);
+    await loadAdministered(userId, trashDrives.filter((id) => !administered.has(id)), administered, audit);
 
     for (const row of rows) {
       const canOpen = row.isTrashed ? administered.get(row.driveId) === true : viewable.has(row.id);
@@ -56,23 +65,32 @@ export async function resolveExportPageAccess(userId: string, pageIds: Iterable<
 }
 
 /** The pages of `driveIds` the subject can open. */
-export async function openPagesInDrives(userId: string, driveIds: readonly string[]): Promise<string[]> {
+export async function openPagesInDrives(
+  userId: string,
+  driveIds: readonly string[],
+  options: ExportPageAccessOptions = {},
+): Promise<string[]> {
   const ids: string[] = [];
   for (const chunk of chunkIds(driveIds)) {
     const rows = await db.select({ id: pages.id }).from(pages).where(inArray(pages.driveId, chunk));
     for (const row of rows) ids.push(row.id);
   }
-  return [...(await resolveExportPageAccess(userId, ids)).open];
+  return [...(await resolveExportPageAccess(userId, ids, options)).open];
 }
 
 /** Records for each drive whether the subject owns or administers it. */
-async function loadAdministered(userId: string, driveIds: string[], administered: Map<string, boolean>): Promise<void> {
+async function loadAdministered(
+  userId: string,
+  driveIds: string[],
+  administered: Map<string, boolean>,
+  audit: boolean,
+): Promise<void> {
   if (driveIds.length === 0) return;
   const rows = await db
     .select({ id: drives.id, ownerId: drives.ownerId, orgId: drives.orgId, orgVisibility: drives.orgVisibility })
     .from(drives)
     .where(inArray(drives.id, driveIds));
-  const relationships = await loadUserDriveRelationships(userId, rows, { audit: false });
+  const relationships = await loadUserDriveRelationships(userId, rows, { audit });
   for (const [driveId, { isOwner, membership }] of relationships) {
     administered.set(driveId, isOwner || membership?.role === 'ADMIN');
   }

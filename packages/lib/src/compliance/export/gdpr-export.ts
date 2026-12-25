@@ -2703,7 +2703,11 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
   // itself stays listed in drives.json); the manifest says so.
   const refusedDrives = await gate.refusedDrives(userDrives.map(d => d.id));
   // Which pages the subject can open is decided once, before any page, sheet or tag is read.
-  const pageIds = await openPagesInDrives(userId, userDrives.map(d => d.id).filter(id => !refusedDrives.has(id)));
+  const pageIds = await openPagesInDrives(
+    userId,
+    userDrives.map(d => d.id).filter(id => !refusedDrives.has(id)),
+    { audit: gate.subjectOpensContent },
+  );
 
   // Positional: this destructuring order must exactly match the Promise.all array
   // order below (each collector returns a differently-shaped array, so TypeScript

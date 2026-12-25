@@ -11,7 +11,6 @@ export { useProviderSettings } from './useProviderSettings';
 export { useStreamingRegistration } from '@/lib/ai/shared/hooks/useStreamingRegistration';
 export { useSendHandoff } from '@/lib/ai/shared/hooks/useSendHandoff';
 export { useQueuedSends } from './useQueuedSends';
-export { useResumeBootstrap } from '@/lib/ai/shared/hooks/useResumeBootstrap';
 export { useAnswerAskUser } from './useAnswerAskUser';
 export { useChatErrorCause } from '@/lib/ai/shared/hooks/useChatErrorCause';
 

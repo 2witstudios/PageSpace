@@ -58,6 +58,16 @@ describe('handleAgentAccountGoogleCallback', () => {
     }).toEqual({ path: '/p/page_a?tab=settings', outcome: 'connected', code: 'the-code', verifier: true, owner: { kind: 'agent_page', agentPageId: 'page_a' }, actor: 'user_1', cleared: true });
   });
 
+  it('given a production server, should clear the cookie with the attributes it was set with', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    mockAuthority.completeOAuthEnrollment.mockResolvedValue({ ok: true, account: { id: 'acct_1' }, email: 'agent@example.com' });
+    const { state, nonce } = createEnrollmentState({ secret: SECRET, userId: 'user_1', owner: { kind: 'user' }, input, returnTo: '/account/agent-accounts', now: Date.now() });
+    const cleared = (await callback({ state, code: 'c' }, nonce)).headers.get('set-cookie') ?? '';
+    vi.unstubAllEnvs();
+    expect(cleared.startsWith(`${ENROLLMENT_COOKIE}=;`)).toBe(true);
+    for (const attribute of [/; Path=\/(;|$)/, /; Max-Age=0/, /; Secure/, /; HttpOnly/, /; SameSite=lax/i]) expect(cleared).toMatch(attribute);
+  });
+
   it('given Google refusing the code, should return its reason word', async () => {
     mockAuthority.completeOAuthEnrollment.mockResolvedValue({ ok: false, reason: 'provider_refused', detail: 'no_refresh_token' });
     const { state, nonce } = createEnrollmentState({ secret: SECRET, userId: 'user_1', owner: { kind: 'user' }, input, returnTo: '/account/agent-accounts', now: Date.now() });

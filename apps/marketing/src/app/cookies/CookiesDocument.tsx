@@ -39,9 +39,12 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
 
           <section className="mb-8">
             <h2 className="text-2xl font-semibold mb-4">3. Every Cookie We Set</h2>
+            <p className="mb-4">
+              This covers our public site and the app. The site our own staff sign in to is not included.
+            </p>
             <p className="mb-4">Signing in and staying signed in:</p>
             <ul className="list-disc pl-6 mb-4">
-              <li><code>session</code>: keeps you signed in. 7 days in a browser, 90 days in the desktop app.</li>
+              <li><code>session</code>: keeps you signed in. 7 days in a browser and in the phone apps, 90 days in the desktop app.</li>
               <li><code>ps_logged_in</code>: says only that you are signed in, so our public pages can show it. 7 days.</li>
               <li><code>login_csrf</code>: protects the sign-in form. 5 minutes.</li>
               <li><code>csrf_token</code>: hands your browser the token that protects your requests, just after some kinds of sign-in. 1 minute.</li>
@@ -55,6 +58,7 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
               <li><code>ps_consent</code>: your cookie choices. 1 year.</li>
               <li><code>theme</code>: light, dark or your system&#39;s setting. 1 year.</li>
               <li><code>imago-text-size</code>: your text size. 1 year.</li>
+              <li><code>imago-tier</code>: whether this browser last showed the phone or the desktop layout, so the right one appears first. 1 year.</li>
               <li><code>activeConversationId</code> and <code>activeAgentId</code>: the chat and the agent you last had open. 30 days, or until someone else signs in here.</li>
             </ul>
             <p className="mb-4">

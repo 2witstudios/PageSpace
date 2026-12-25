@@ -62,6 +62,25 @@ describe('buildOAuthSigninBody', () => {
     });
     expect(body).not.toHaveProperty('returnUrl');
   });
+
+  it('includes the exchange state when provided', () => {
+    const body = buildOAuthSigninBody({
+      platform: 'desktop',
+      deviceId: 'dev-1',
+      deviceName: 'My Mac',
+      exchangeState: 'exchange-state-abc',
+    });
+    expect(body.exchangeState).toBe('exchange-state-abc');
+  });
+
+  it('omits the exchange state when undefined', () => {
+    const body = buildOAuthSigninBody({
+      platform: 'desktop',
+      deviceId: 'dev-1',
+      deviceName: 'My Mac',
+    });
+    expect(body).not.toHaveProperty('exchangeState');
+  });
 });
 
 describe('buildPostNativeAuthRedirect', () => {

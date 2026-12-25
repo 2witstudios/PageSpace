@@ -1,0 +1,1 @@
+- Sign in with Apple is now available in the desktop app.

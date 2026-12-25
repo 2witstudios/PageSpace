@@ -529,6 +529,7 @@
     "./content/page-types.config": "./dist/content/page-types.config.js",
     "./content/page-type-validators": "./dist/content/page-type-validators.js",
     "./documents/page-save": "./dist/documents/page-save.js",
+    "./content/ancestor-path": "./dist/content/ancestor-path.js",
     "./content/tree-utils": "./dist/content/tree-utils.js",
     "./content/anchoring/types": "./dist/content/anchoring/types.js",
     "./content/anchoring/text-projection": "./dist/content/anchoring/text-projection.js",
@@ -603,6 +604,7 @@
     "./auth/token-lookup": "./dist/auth/token-lookup.js",
     "./auth/token-utils": "./dist/auth/token-utils.js",
     "./auth/mcp-token-scopes": "./dist/auth/mcp-token-scopes.js",
+    "./auth/desktop-signin-claim": "./dist/auth/desktop-signin-claim.js",
     "./auth/exchange-codes": "./dist/auth/exchange-codes.js",
     "./auth/invite-token": "./dist/auth/invite-token.js",
     "./auth/passkey-register-handoff": "./dist/auth/passkey-register-handoff.js",
@@ -1464,6 +1466,9 @@
       "content/page-type-validators": [
         "./dist/content/page-type-validators.d.ts"
       ],
+      "content/ancestor-path": [
+        "./dist/content/ancestor-path.d.ts"
+      ],
       "content/tree-utils": [
         "./dist/content/tree-utils.d.ts"
       ],
@@ -1607,6 +1612,9 @@
       ],
       "auth/token-utils": [
         "./dist/auth/token-utils.d.ts"
+      ],
+      "auth/desktop-signin-claim": [
+        "./dist/auth/desktop-signin-claim.d.ts"
       ],
       "auth/exchange-codes": [
         "./dist/auth/exchange-codes.d.ts"

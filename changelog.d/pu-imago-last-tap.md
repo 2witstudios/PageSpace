@@ -1,0 +1,1 @@
+- **On a phone, Back closes Imago's sidebar.** With the sidebar open, Back now closes it and leaves you where you were. Before, it also went back a page, and could cancel the place you had just tapped while it was still loading. Holding a row in the sidebar to open its menu no longer closes the sidebar behind the menu.

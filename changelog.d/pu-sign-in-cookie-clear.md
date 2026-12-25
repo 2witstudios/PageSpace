@@ -1,0 +1,1 @@
+- **A device sign-in is handed over more tidily.** The short-lived cookie that carries it after a Google or Apple sign-in is now removed as soon as it has been read, on every setup.

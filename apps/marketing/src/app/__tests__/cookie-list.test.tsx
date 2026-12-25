@@ -19,6 +19,7 @@ const COOKIES = [
   CONSENT_COOKIE_NAME,
   'theme',
   'imago-text-size',
+  'imago-tier',
   'activeConversationId',
   'activeAgentId',
 ];
