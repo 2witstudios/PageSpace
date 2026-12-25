@@ -4,6 +4,8 @@ import { broadcastPageTreeChanged } from '@/lib/websocket';
 
 /** Pages asked about at once: a drive with thousands of them leaves the database pool to other requests. */
 const PAGES_AT_ONCE = 8;
+/** People asked to leave one page at once: one request each per room. */
+const PEOPLE_AT_ONCE = 20;
 
 /**
  * Ask `candidates` to leave each page they cannot view, then to reload the drive's page tree, once each. The trash is not
@@ -19,7 +21,9 @@ export async function closePages(pageIds: readonly string[], driveId: string, ca
       const viewers = await getUsersWhoCanViewPage(page, candidates, { trashedToo: true });
       const lost = candidates.filter((userId) => !viewers.has(userId));
       for (const userId of lost) lostSomething.add(userId);
-      await Promise.all(lost.map((userId) => kickForPagePermissionRevocation({ userId, pageId: page, reason })));
+      for (let i = 0; i < lost.length; i += PEOPLE_AT_ONCE) {
+        await Promise.all(lost.slice(i, i + PEOPLE_AT_ONCE).map((userId) => kickForPagePermissionRevocation({ userId, pageId: page, reason })));
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(PAGES_AT_ONCE, waiting.length) }, closeNext));

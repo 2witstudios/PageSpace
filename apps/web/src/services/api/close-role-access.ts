@@ -9,14 +9,17 @@ import { driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { listDriveAudience } from '@pagespace/lib/permissions/drive-audience';
 import { closePages } from './rollback/close-pages';
+import { waitBriefly } from './wait-briefly';
 
-/** The people a role change may touch, and the pages the role names. */
-export interface RoleReach {
-  userIds: string[];
+/** Whom a role change may touch, and the pages the role names. */
+interface RoleReach {
+  exists: boolean;
+  /** Everyone who holds the role, and whether it hides every page of the drive that it does not name. */
+  holders: Map<string, boolean>;
   pageIds: string[];
 }
 
-const NOBODY: RoleReach = { userIds: [], pageIds: [] };
+const NO_REACH: RoleReach = { exists: false, holders: new Map(), pageIds: [] };
 
 async function neverThrow<T>(work: () => Promise<T>, fallback: T): Promise<T> {
   try {
@@ -28,42 +31,55 @@ async function neverThrow<T>(work: () => Promise<T>, fallback: T): Promise<T> {
 }
 
 /**
- * Who holds the role, and the pages it names. The default role counts too: on an organization's open drive it is the role
- * of everyone without one, and a change to one role can make another the default.
+ * The default role counts too: on an organization's open drive it is the role of everyone without one, and a change to one
+ * role can make another the default.
  */
-async function reachOf(driveId: string, roleId: string): Promise<RoleReach & { exists: boolean }> {
+async function reachOf(driveId: string, roleId: string): Promise<RoleReach> {
   const roles = await db
-    .select({ id: driveRoles.id, permissions: driveRoles.permissions })
+    .select({ id: driveRoles.id, permissions: driveRoles.permissions, driveWide: driveRoles.driveWidePermissions })
     .from(driveRoles)
     .where(and(eq(driveRoles.driveId, driveId), or(eq(driveRoles.id, roleId), eq(driveRoles.isDefault, true))));
-  const ids = new Set(roles.map(({ id }) => id));
-  const holders = (await listDriveAudience(driveId)).filter(({ customRoleId }) => customRoleId !== null && ids.has(customRoleId));
-  return {
-    exists: ids.has(roleId),
-    userIds: holders.map(({ userId }) => userId),
-    pageIds: roles.flatMap(({ permissions }) => Object.keys(permissions ?? {})),
-  };
+  const hides = new Map(roles.map(({ id, driveWide }) => [id, driveWide?.canView === false]));
+  const holders = new Map<string, boolean>();
+  for (const { userId, customRoleId } of await listDriveAudience(driveId)) {
+    const hidesPages = customRoleId === null ? undefined : hides.get(customRoleId);
+    if (hidesPages !== undefined) holders.set(userId, hidesPages);
+  }
+  return { exists: hides.has(roleId), holders, pageIds: roles.flatMap(({ permissions }) => Object.keys(permissions ?? {})) };
 }
 
-/** Read before a role is changed or deleted: afterwards nobody holds a deleted role. Never throws. */
-export const readRoleReach = (driveId: string, roleId: string): Promise<RoleReach> =>
-  neverThrow(() => reachOf(driveId, roleId), NOBODY);
-
-/** The ids that are pages of this drive. */
-const namedPages = async (driveId: string, pageIds: readonly string[]): Promise<string[]> =>
-  pageIds.length === 0 ? [] : (await db
+/** The pages of this drive, only those among `pageIds` when given. */
+async function drivePageIds(driveId: string, pageIds?: readonly string[]): Promise<string[]> {
+  if (pageIds?.length === 0) return [];
+  const rows = await db
     .select({ id: pages.id })
     .from(pages)
-    .where(and(eq(pages.driveId, driveId), inArray(pages.id, [...new Set(pageIds)])))).map(({ id }) => id);
+    .where(and(eq(pages.driveId, driveId), pageIds && inArray(pages.id, [...new Set(pageIds)])));
+  return rows.map(({ id }) => id);
+}
 
-/** Call once a custom role's change or deletion has committed. Never throws: the change stands. */
-export const closeAfterRoleChange = (driveId: string, roleId: string, before: RoleReach): Promise<void> =>
-  neverThrow(async () => {
+/** Ask `everyPage` about all pages of the drive, and the others among `userIds` only about the pages the role names. */
+async function closeFor(driveId: string, userIds: Iterable<string>, everyPage: readonly string[], named: readonly string[]): Promise<void> {
+  const all = new Set(everyPage);
+  const others = [...new Set(userIds)].filter((userId) => !all.has(userId));
+  if (all.size > 0) await closePages(await drivePageIds(driveId), driveId, [...all], 'permission_revoked');
+  if (others.length > 0) await closePages(await drivePageIds(driveId, named), driveId, others, 'permission_revoked');
+}
+
+/**
+ * Change or delete a custom role with `write`, then close the pages its holders can no longer view. Who holds the role is
+ * read first: afterwards nobody holds a deleted one. Only `write` can throw.
+ */
+export async function closingLostPages<T>(driveId: string, roleId: string, write: () => Promise<T>): Promise<T> {
+  const before = await neverThrow(() => reachOf(driveId, roleId), NO_REACH);
+  const result = await write();
+  await waitBriefly(neverThrow(async () => {
     const after = await reachOf(driveId, roleId);
-    const userIds = [...new Set([...before.userIds, ...after.userIds])];
-    if (userIds.length === 0) return;
-    await closePages(await namedPages(driveId, [...before.pageIds, ...after.pageIds]), driveId, userIds, 'permission_revoked');
-  }, undefined);
+    const newlyHidden = [...after.holders].filter(([userId, hides]) => hides && !before.holders.get(userId)).map(([userId]) => userId);
+    await closeFor(driveId, [...before.holders.keys(), ...after.holders.keys()], newlyHidden, [...before.pageIds, ...after.pageIds]);
+  }, undefined));
+  return result;
+}
 
 /**
  * Call once the undo of a custom role's change has committed. Who held a role that the undo deleted is no longer known, so
@@ -75,17 +91,23 @@ export const closeAfterRoleUndo = (driveId: string, roleId: string, pageIds: rea
     const withoutRole = after.exists ? [] : (await listDriveAudience(driveId))
       .filter(({ role, customRoleId, isOwner }) => !isOwner && role === 'MEMBER' && customRoleId === null)
       .map(({ userId }) => userId);
-    await closePages(await namedPages(driveId, [...pageIds, ...after.pageIds]), driveId, [...new Set([...after.userIds, ...withoutRole])], 'permission_revoked');
+    const hidden = [...after.holders].filter(([, hides]) => hides).map(([userId]) => userId);
+    await closeFor(driveId, [...after.holders.keys(), ...withoutRole], hidden, [...pageIds, ...after.pageIds]);
   }, undefined);
 
 /**
  * Call once a member's role has changed, directly or by an undo. Only pages a member may be kept from are asked about:
- * private ones, those a role of the drive names, and those with a permission of the person's own. Never throws.
+ * private ones, those a role of the drive names, those with a permission of the person's own, and every page when their
+ * role hides the drive. Never throws.
  */
 export const closeAfterMemberChange = (driveId: string, userId: string): Promise<void> =>
   neverThrow(async () => {
     const member = (await listDriveAudience(driveId)).find((person) => person.userId === userId);
     if (member && (member.isOwner || member.role === 'ADMIN')) return;
+    const [role] = member?.customRoleId
+      ? await db.select({ driveWide: driveRoles.driveWidePermissions }).from(driveRoles).where(eq(driveRoles.id, member.customRoleId))
+      : [];
+    if (role?.driveWide?.canView === false) return closeFor(driveId, [], [userId], []);
     const rows = await db
       .select({ id: pages.id })
       .from(pages)
