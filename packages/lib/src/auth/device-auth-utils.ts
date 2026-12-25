@@ -287,26 +287,35 @@ export async function signOutDevice(
  * Sign out every device of a person but the one asking, by raising their `tokenVersion`. The asking session and its
  * device's token move along to the new version, so that device stays signed in and can still refresh.
  *
- * A browser sends its device token along, and gets a new one to store. A client that authenticates with its session
- * alone (desktop, iOS) does not: its token is found by the session's device and keeps its value.
+ * One token at most is kept: the one sent along or, when that is not good, the one of the asking session's device on
+ * the platform that asks. An id proves nothing about who holds a token, and any session can have had one made for a
+ * browser (`device/register`). So a browser's token always gets a new value, for the asking browser to store, and
+ * stands for the asking session's sign-in unless it was sent. A native client sends none along and could not store a
+ * new one; its token comes from a sign-in on that platform, and keeps its value.
  *
  * All or nothing. Locks the person, then the tokens, then the session, the order sign-in and refresh take them in.
  * Throws `CallingSessionEndedError`, changing nothing, when the asking session is no longer good: another device may
  * have asked for the same just before.
  */
-export async function signOutOtherDevices({ userId, sessionId, deviceToken, userAgent, ipAddress }: {
+export async function signOutOtherDevices({ userId, sessionId, platform, deviceToken, userAgent, ipAddress }: {
   userId: string;
   sessionId: string;
+  /** What asks. */
+  platform: DeviceToken['platform'];
   deviceToken?: string | null;
   userAgent?: string;
   ipAddress?: string;
-}): Promise<{ newDeviceToken?: string }> {
+}): Promise<{ renewed?: { deviceToken: string; deviceId: string } }> {
   const { CallingSessionEndedError } = await import('@pagespace/db/transactions/auth-transactions');
   const result = await retryOnDeadlock(() => db.transaction(async (tx) => {
     const [user] = await tx.select({ tokenVersion: users.tokenVersion }).from(users).where(eq(users.id, userId)).for('update');
     if (!user) throw new CallingSessionEndedError();
     const [asking] = await tx
-      .select({ deviceId: sessions.deviceId })
+      .select({
+        deviceId: sessions.deviceId,
+        authenticatedAt: sessions.authenticatedAt,
+        authenticationAssurance: sessions.authenticationAssurance,
+      })
       .from(sessions)
       .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)));
 
@@ -323,31 +332,31 @@ export async function signOutOtherDevices({ userId, sessionId, deviceToken, user
 
     const sentHash = deviceToken ? hashToken(deviceToken) : null;
     const sent = good.find((token) => token.tokenHash === sentHash);
-    const askingDeviceId = asking?.deviceId;
-    const kept = sent
-      ? [sent.id]
-      : isSharedDeviceId(askingDeviceId) ? [] : good.filter((token) => token.deviceId === askingDeviceId).map(({ id }) => id);
+    const kept = sent ?? (isSharedDeviceId(asking?.deviceId)
+      ? undefined
+      : good.find((token) => token.deviceId === asking.deviceId && token.platform === platform));
 
-    const newDeviceToken = sent && generateDeviceToken();
-    if (kept.length > 0) {
+    const renewed = kept?.platform === 'web' ? { deviceToken: generateDeviceToken(), deviceId: kept.deviceId } : undefined;
+    if (kept) {
       const expiresAt = new Date(now);
       expiresAt.setDate(expiresAt.getDate() + 90);
-      // The same row either way: it goes on standing for the same sign-in ceremony (D-OW-45).
       await tx
         .update(deviceTokens)
         .set({
           tokenVersion,
-          ...(newDeviceToken && {
-            tokenHash: hashToken(newDeviceToken),
-            tokenPrefix: getTokenPrefix(newDeviceToken),
+          ...(renewed && {
+            tokenHash: hashToken(renewed.deviceToken),
+            tokenPrefix: getTokenPrefix(renewed.deviceToken),
             expiresAt,
             userAgent,
             lastIpAddress: ipAddress,
+            // The one sent goes on standing for its own sign-in ceremony (D-OW-45).
+            ...(!sent && { authenticatedAt: asking.authenticatedAt, authenticationAssurance: asking.authenticationAssurance }),
           }),
         })
-        .where(inArray(deviceTokens.id, kept));
+        .where(eq(deviceTokens.id, kept.id));
     }
-    const others = active.map(({ id }) => id).filter((id) => !kept.includes(id));
+    const others = active.map(({ id }) => id).filter((id) => id !== kept?.id);
     if (others.length > 0) {
       await tx.update(deviceTokens).set({ revokedAt: now, revokedReason: 'user_action' }).where(inArray(deviceTokens.id, others));
     }
@@ -361,7 +370,7 @@ export async function signOutOtherDevices({ userId, sessionId, deviceToken, user
       gt(sessions.expiresAt, now),
     ));
     if (!moved.rowCount) throw new CallingSessionEndedError();
-    return { newDeviceToken };
+    return { renewed };
   }), 2);
   void closeConnectionsOfEndedSessions(userId);
   return result;
@@ -508,11 +517,15 @@ export async function validateOrCreateDeviceToken(params: {
   deviceName?: string;
   userAgent?: string;
   ipAddress?: string;
-  /** The session asking for the token: refused with `CallingSessionEndedError` when it has ended. */
+  /**
+   * The session asking for the token: refused with `CallingSessionEndedError` when it has ended. It decides which
+   * device the token is for (`deviceId` in the answer), or that there is none (`DeviceIdInUseError`).
+   */
   callingSessionId?: string;
 }): Promise<{
   deviceToken: string;
   deviceTokenRecordId: string;
+  deviceId: string;
   isNew: boolean;
 }> {
   // SECURITY: Delegate to atomic version with FOR UPDATE locking
@@ -527,5 +540,6 @@ export async function validateOrCreateDeviceToken(params: {
     generateDeviceToken,
     // Opaque token validation - check format and type
     validateOpaqueToken: (token: string) => isValidTokenFormat(token) && getTokenType(token) === 'dev',
+    isSharedDeviceId,
   }), 2);
 }

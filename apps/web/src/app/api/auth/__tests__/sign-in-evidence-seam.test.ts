@@ -38,7 +38,6 @@ const DERIVED: Record<string, string> = {
   'app/api/auth/socket-token/route.ts': 'a socket token carries the session evidence',
   'app/api/auth/ws-token/route.ts': 'a desktop websocket token carries the session evidence',
   'app/api/auth/device/register/route.ts': 'a device token registered for a session carries the session evidence',
-  'app/api/account/devices/route.ts': 'a rotated device token carries the replaced token evidence',
   'lib/auth/device-auth-helpers.ts': 'passes its caller evidence through',
 };
 

@@ -16,7 +16,7 @@ vi.mock('./useTokenRefresh', () => ({ useTokenRefresh: () => ({ refreshToken: vi
 vi.mock('@/lib/auth/auth-fetch', () => ({ post: mocks.post, clearSessionCache: vi.fn() }));
 vi.mock('@/lib/auth/platform-storage', () => ({ getPlatformStorage: () => ({ platform: 'web', getStoredSession: () => mocks.native ? new Promise(() => {}) : Promise.resolve(null), clearSession: () => new Promise(() => {}) }) }));
 vi.mock('@/lib/capacitor-bridge', () => ({ hasNativeCapability: () => mocks.native, isCapacitorApp: () => false }));
-vi.mock('@/lib/analytics', () => ({ getOrCreateDeviceId: vi.fn(), getDeviceName: vi.fn() }));
+vi.mock('@/lib/analytics', async () => ({ ...(await vi.importActual<object>('@/lib/analytics/device-fingerprint')), getDeviceName: vi.fn() }));
 vi.mock('@/stores/useTabsStore', () => ({ useTabsStore: { setState: vi.fn() } }));
 vi.mock('@/hooks/useDrive', () => ({ useDriveStore: { getState: () => ({ reset: mocks.reset }) } }));
 vi.mock('@/imago/retained/stores/useHotkeyStore', () => ({ useHotkeyStore: { getState: () => ({ reset: mocks.reset }) } }));
@@ -82,5 +82,28 @@ describe('registering this browser as a device', () => {
     if (signsOut) await act(() => result.current.actions.logout());
     await act(async () => { answer({ deviceToken: 'dt_new' }); });
     expect(localStorage.getItem('deviceToken')).toBe(kept);
+  });
+
+  it('goes on under the device id it is answered', async () => {
+    mocks.signedIn = true;
+    mocks.post.mockResolvedValue({ deviceToken: 'dt_new', deviceId: 'device-named' });
+    renderHook(useAuth);
+    await vi.waitFor(() => expect(localStorage.getItem('browser_device_id')).toBe('device-named'));
+    expect(localStorage.getItem('deviceToken')).toBe('dt_new');
+  });
+
+  it.each([{ search: '', asks: false }, { search: '?auth=success', asks: true }])('with a token at hand asks only right after a sign-in ($search)', async ({ search, asks }) => {
+    window.history.replaceState(null, '', `/account${search}`);
+    localStorage.setItem('deviceToken', 'dt_held');
+    mocks.signedIn = true;
+    mocks.post.mockImplementation(async () => {
+      localStorage.setItem('deviceToken', 'dt_refreshed');
+      return { deviceToken: 'dt_held' };
+    });
+    renderHook(useAuth);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(mocks.post.mock.calls.map(([url]) => url)).toEqual(asks ? ['/api/auth/device/register'] : []);
+    expect(localStorage.getItem('deviceToken')).toBe(asks ? 'dt_refreshed' : 'dt_held');
+    window.history.replaceState(null, '', '/');
   });
 });

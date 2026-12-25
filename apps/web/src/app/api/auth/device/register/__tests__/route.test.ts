@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const { CallingSessionEndedError } = vi.hoisted(() => ({ CallingSessionEndedError: class extends Error {} }));
-vi.mock('@pagespace/db/transactions/auth-transactions', () => ({ CallingSessionEndedError }));
+const { CallingSessionEndedError, DeviceIdInUseError } = vi.hoisted(() => ({ CallingSessionEndedError: class extends Error {}, DeviceIdInUseError: class extends Error {} }));
+vi.mock('@pagespace/db/transactions/auth-transactions', () => ({ CallingSessionEndedError, DeviceIdInUseError }));
+vi.mock('@pagespace/lib/auth/device-auth-utils', () => ({ validateOrCreateDeviceToken: vi.fn() }));
 
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: { error?: unknown }) => 'error' in result),
   getClientIP: vi.fn().mockReturnValue('127.0.0.1'),
-  createWebDeviceToken: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
@@ -45,7 +45,8 @@ vi.mock('@/lib/repositories/auth-repository', () => ({
 }));
 
 import { POST } from '../route';
-import { authenticateRequestWithOptions, createWebDeviceToken } from '@/lib/auth';
+import { authenticateRequestWithOptions } from '@/lib/auth';
+import { validateOrCreateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
 import { checkDistributedRateLimit } from '@pagespace/lib/security/distributed-rate-limit';
 import { authRepository } from '@/lib/repositories/auth-repository';
 
@@ -82,7 +83,7 @@ describe('POST /api/auth/device/register', () => {
       tokenVersion: 0,
     } as never);
 
-    vi.mocked(createWebDeviceToken).mockResolvedValue('ps_dev_mock_device_token');
+    vi.mocked(validateOrCreateDeviceToken).mockResolvedValue({ deviceToken: 'ps_dev_mock_device_token', deviceId: 'device-named', deviceTokenRecordId: 'row-1', isNew: true });
   });
 
   it('returns 200 with deviceToken on success', async () => {
@@ -90,7 +91,7 @@ describe('POST /api/auth/device/register', () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.deviceToken).toBe('ps_dev_mock_device_token');
+    expect(body).toEqual({ deviceToken: 'ps_dev_mock_device_token', deviceId: 'device-named' });
   });
 
   it('returns 401 when unauthenticated', async () => {
@@ -139,22 +140,29 @@ describe('POST /api/auth/device/register', () => {
     expect(body.error).toBe('User not found');
   });
 
-  it('calls createWebDeviceToken with correct params', async () => {
+  it('calls validateOrCreateDeviceToken with correct params', async () => {
     await POST(createRequest({ deviceId: 'device-abc', deviceName: 'Firefox' }));
 
-    expect(createWebDeviceToken).toHaveBeenCalledWith(
+    expect(validateOrCreateDeviceToken).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'user-123',
         deviceId: 'device-abc',
         tokenVersion: 0,
         callingSessionId: 'session-123',
+        platform: 'web',
+        providedDeviceToken: null,
       }),
     );
   });
 
   it('returns 401 when the session that asks has ended', async () => {
-    vi.mocked(createWebDeviceToken).mockRejectedValue(new CallingSessionEndedError());
+    vi.mocked(validateOrCreateDeviceToken).mockRejectedValue(new CallingSessionEndedError());
     expect((await POST(createRequest({ deviceId: 'device-abc' }))).status).toBe(401);
+  });
+
+  it('returns 409 when the session may not have the id it asks for', async () => {
+    vi.mocked(validateOrCreateDeviceToken).mockRejectedValue(new DeviceIdInUseError());
+    expect((await POST(createRequest({ deviceId: 'device-abc' }))).status).toBe(409);
   });
 
   it.each([
@@ -167,6 +175,6 @@ describe('POST /api/auth/device/register', () => {
 
     await POST(createRequest({ deviceId: 'device-abc' }));
 
-    expect(createWebDeviceToken).toHaveBeenCalledWith(expect.objectContaining({ authentication: expected }));
+    expect(validateOrCreateDeviceToken).toHaveBeenCalledWith(expect.objectContaining({ authentication: expected }));
   });
 });

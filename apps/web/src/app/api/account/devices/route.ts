@@ -3,8 +3,9 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { secureCompare } from '@pagespace/lib/auth/secure-compare';
-import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
-import { getUserDeviceTokens, signOutOtherDevices } from '@pagespace/lib/auth/device-auth-utils';
+import { authenticateRequestWithOptions, getBearerToken, isAuthError } from '@/lib/auth';
+import { isElectronShell } from '@/lib/auth/native-shell';
+import { getUserDeviceTokens, signOutOtherDevices, type DeviceToken } from '@pagespace/lib/auth/device-auth-utils';
 import { getClientIP } from '@pagespace/lib/security/client-ip';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
@@ -69,6 +70,14 @@ export async function GET(req: Request) {
   }
 }
 
+/** Only the native clients authenticate with a bearer session; a browser has its cookie. */
+function askingPlatform(req: Request): DeviceToken['platform'] {
+  if (!getBearerToken(req)) return 'web';
+  const userAgent = req.headers.get('user-agent') ?? '';
+  if (isElectronShell(userAgent)) return 'desktop';
+  return userAgent.includes('Android') ? 'android' : 'ios';
+}
+
 export async function DELETE(req: Request) {
   const auth = await authenticateRequestWithOptions(req, AUTH_OPTIONS_WRITE);
   if (isAuthError(auth)) {
@@ -79,9 +88,10 @@ export async function DELETE(req: Request) {
   const userId = auth.userId;
 
   try {
-    const { newDeviceToken } = await signOutOtherDevices({
+    const { renewed } = await signOutOtherDevices({
       userId,
       sessionId: auth.sessionId,
+      platform: askingPlatform(req),
       deviceToken: req.headers.get('x-device-token'),
       userAgent: req.headers.get('user-agent') ?? undefined,
       ipAddress: getClientIP(req),
@@ -93,7 +103,7 @@ export async function DELETE(req: Request) {
 
     return Response.json({
       message: 'All other devices have been logged out',
-      ...(newDeviceToken && { deviceToken: newDeviceToken }),
+      ...renewed,
     });
   } catch (error) {
     if (error instanceof CallingSessionEndedError) {

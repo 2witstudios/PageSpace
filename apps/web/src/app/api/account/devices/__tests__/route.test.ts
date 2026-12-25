@@ -6,6 +6,7 @@ import type { SessionAuthResult, AuthError } from '@/lib/auth';
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
+  getBearerToken: (request: Request) => request.headers.get('authorization')?.slice('Bearer '.length) ?? null,
 }));
 
 vi.mock('@pagespace/db/transactions/auth-transactions', () => ({ CallingSessionEndedError: class extends Error {} }));
@@ -272,20 +273,30 @@ describe('DELETE /api/account/devices', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ message: 'All other devices have been logged out' });
     expect(signOutOtherDevices).toHaveBeenCalledWith({
-      userId: 'user-1', sessionId: 'test-session-id', deviceToken: null, userAgent: undefined, ipAddress: 'unknown',
+      userId: 'user-1', sessionId: 'test-session-id', platform: 'web', deviceToken: null, userAgent: undefined, ipAddress: 'unknown',
     });
   });
 
   it('passes on the device token, user agent and address of the request, and answers the new token', async () => {
-    vi.mocked(signOutOtherDevices).mockResolvedValue({ newDeviceToken: 'new_device_token_xyz' });
+    vi.mocked(signOutOtherDevices).mockResolvedValue({ renewed: { deviceToken: 'new_device_token_xyz', deviceId: 'dev-1' } });
     const response = await DELETE(createDeleteRequest({
       'x-device-token': 'ps_dev_current_token', 'user-agent': 'TestAgent/1.0', 'x-forwarded-for': '10.0.0.1,10.0.0.2',
     }));
 
-    expect((await response.json()).deviceToken).toBe('new_device_token_xyz');
+    expect(await response.json()).toMatchObject({ deviceToken: 'new_device_token_xyz', deviceId: 'dev-1' });
     expect(signOutOtherDevices).toHaveBeenCalledWith({
-      userId: 'user-1', sessionId: 'test-session-id', deviceToken: 'ps_dev_current_token', userAgent: 'TestAgent/1.0', ipAddress: '10.0.0.2',
+      userId: 'user-1', sessionId: 'test-session-id', platform: 'web', deviceToken: 'ps_dev_current_token', userAgent: 'TestAgent/1.0', ipAddress: '10.0.0.2',
     });
+  });
+
+  it.each([
+    ['desktop', 'Mozilla/5.0 (Macintosh) PageSpace/1.0 Chrome/130 Electron/33.0 Safari/537.36'],
+    ['android', 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36'],
+    ['ios', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'],
+  ])('knows a native client by its bearer session (%s)', async (platform, userAgent) => {
+    await DELETE(createDeleteRequest({ authorization: 'Bearer ps_sess_x', 'user-agent': userAgent }));
+
+    expect(signOutOtherDevices).toHaveBeenCalledWith(expect.objectContaining({ platform }));
   });
 
   it('returns 401 when the asking session has ended meanwhile', async () => {

@@ -1,7 +1,8 @@
 import { z } from 'zod/v4';
-import { authenticateRequestWithOptions, isAuthError, getClientIP, createWebDeviceToken } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, getClientIP } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { CallingSessionEndedError } from '@pagespace/db/transactions/auth-transactions';
+import { CallingSessionEndedError, DeviceIdInUseError } from '@pagespace/db/transactions/auth-transactions';
+import { validateOrCreateDeviceToken } from '@pagespace/lib/auth/device-auth-utils';
 import { securityAudit } from '@pagespace/lib/audit/security-audit';
 import {
   checkDistributedRateLimit,
@@ -20,7 +21,10 @@ const registerDeviceSchema = z.object({
  *
  * Creates a device token for the current authenticated session.
  * Used by login flows that can't return device tokens inline (magic link, passkey).
- * The client calls this after detecting a successful login without a device token.
+ * The client calls this after detecting a successful login without a device token, and once after a login that may not
+ * know the device it was made on, with the token it holds (X-Device-Token): that one is kept if it is still good.
+ *
+ * Answers the device id too, which the client stores: the token may be for the device its session already names.
  */
 export async function POST(req: Request) {
   const auth = await authenticateRequestWithOptions(req, { allow: ['session'] as const, requireCSRF: true });
@@ -59,7 +63,9 @@ export async function POST(req: Request) {
       return Response.json({ error: 'User not found' }, { status: 404 });
     }
 
-    const deviceToken = await createWebDeviceToken({
+    const issued = await validateOrCreateDeviceToken({
+      platform: 'web',
+      providedDeviceToken: req.headers.get('x-device-token'),
       // The device token stands for the session that asked for it: the same ceremony evidence (D-OW-45).
       authentication: auth.authentication ?? null,
       userId: auth.userId,
@@ -75,16 +81,19 @@ export async function POST(req: Request) {
 
     loggers.auth.info('Device token registered via lazy registration', {
       userId: auth.userId,
-      deviceId,
+      deviceId: issued.deviceId,
     });
     securityAudit.logTokenCreated(auth.userId, 'device', clientIP).catch((error) => {
       loggers.security.warn('[DeviceRegister] audit logTokenCreated failed', { error: error instanceof Error ? error.message : String(error), userId: auth.userId });
     });
 
-    return Response.json({ deviceToken });
+    return Response.json({ deviceToken: issued.deviceToken, deviceId: issued.deviceId });
   } catch (error) {
     if (error instanceof CallingSessionEndedError) {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (error instanceof DeviceIdInUseError) {
+      return Response.json({ error: 'This device cannot be registered from this session' }, { status: 409 });
     }
     loggers.auth.error('Device registration error', error as Error);
     return Response.json({ error: 'Failed to register device' }, { status: 500 });

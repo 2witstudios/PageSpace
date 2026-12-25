@@ -7,6 +7,11 @@ const LEGACY_STORAGE_KEY = 'deviceId';
 /** For a browser that cannot store its id: the same one for as long as the page lives. */
 let unstoredDeviceId: string | null = null;
 
+/** Go on under the id the server answered with a device token: a refresh must name the one the token is bound to. */
+export function keepDeviceId(deviceId: string | undefined): void {
+  if (deviceId) localStorage.setItem(STORAGE_KEY, deviceId);
+}
+
 /**
  * Get or create the id of this browser.
  *
