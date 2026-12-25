@@ -14,9 +14,7 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
   audit: mockAudit,
 }));
 
-vi.mock('@pagespace/lib/repositories/page-repository', () => ({
-  pageRepository: mockPageRepo,
-}));
+vi.mock('@/services/api/page-permanent-delete', () => mockPageRepo);
 
 vi.mock('@pagespace/db/db', () => ({
   db: {},
