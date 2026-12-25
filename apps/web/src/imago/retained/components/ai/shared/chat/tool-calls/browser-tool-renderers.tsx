@@ -83,7 +83,7 @@ const TAB_ACTIONS: Record<string, string> = { open: 'Opened a tab', select: 'Swi
 export const browserToolRenderers: Record<string, ToolRenderer> = {
   browser_navigate: onPage(() => 'Opened a page'),
   browser_click: onPage(({ ref }) => `Clicked ${typeof ref === 'string' ? maskSecretsInText(ref) : 'an element'}`),
-  browser_type: onPage(({ submit }) => `Typed into a field${submit === true ? ' and pressed Enter' : ''}. The text is hidden, because it can be a password.`),
+  browser_type: onPage(({ ref, submit }) => `Typed into ${typeof ref === 'string' ? maskSecretsInText(ref) : 'a field'}${submit === true ? ' and pressed Enter' : ''}. The text is hidden, because it can be a password.`),
 
   browser_read: ({ parsedOutput }) => {
     if (parsedOutput.success !== true || typeof parsedOutput.snapshot !== 'string') return null;

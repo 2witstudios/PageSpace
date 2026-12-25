@@ -27,7 +27,8 @@ describe('sessions, shells and panes', () => {
     ['read_session', null, { success: true, name: 'Builder', messages: [{ role: 'user', content: 'Go' }, { role: 'assistant', content: 'On it', pending: true }] }, ['User:\nGo', 'Agent (still writing):\nOn it']],
     ['kill_session', null, { success: true }, ['Stopped']],
     ['spawn_shell', null, { success: true, name: 'Shell 1', environment }, ['Shell 1', 'On staging']],
-    ['send_shell', { keystrokes: 'npm test\n' }, { success: true, environment }, ['Shell on staging', 'Typed into the shell. The text is hidden']],
+    ['send_shell', { keystrokes: 'npm test\n' }, { success: true, environment }, ['Shell on staging', 'Typed into the shell and pressed Enter. The text is hidden']],
+    ['send_shell', { keystrokes: 'y' }, { success: true }, ['Typed into the shell. The text is hidden']],
     ['send_shell', { keystrokes: '\x03' }, { success: true }, ['Pressed Ctrl-C.']],
     ['read_shell', null, { success: true, name: 'Shell 1', live: false, output: '\x1b[32mok\x1b[0m\r\nDONE_0' }, ['Shell 1 (not running)', 'ok\nDONE_0']],
     ['kill_shell', null, { success: true, killed: false }, ['already closed']],
@@ -59,7 +60,7 @@ describe('browser', () => {
   it.each<[string, Fields, Fields, string[]]>([
     ['browser_navigate', { url: page.url }, { success: true, page }, ['Opened a page', 'Example', page.url]],
     ['browser_click', { ref: 'e12' }, { success: true, page }, ['Clicked e12', 'Example']],
-    ['browser_type', { ref: 'e1', text: 'hello', submit: true }, { success: true, page }, ['Typed into a field and pressed Enter. The text is hidden', 'Example']],
+    ['browser_type', { ref: 'e1', text: 'hello', submit: true }, { success: true, page }, ['Typed into e1 and pressed Enter. The text is hidden', 'Example']],
     ['browser_read', {}, { success: true, page, snapshot: '- heading "Hi"', truncated: false }, ['Example', '- heading "Hi"']],
     ['browser_tabs', { action: 'open' }, { success: true, tabs: [page], activeTabId: 't1' }, ['Opened a tab', 'Example', 'current']],
     ['browser_navigate', { url: 'http://10.0.0.1' }, { success: false, error: 'That address is private.' }, ['That address is private.', 'http://10.0.0.1']],

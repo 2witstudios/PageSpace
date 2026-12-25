@@ -160,13 +160,14 @@ export const sessionToolRenderers: Record<string, ToolRenderer> = {
   send_shell: ({ parsedInput, parsedOutput }) => {
     if (parsedOutput.success !== true) return null;
     const where = environmentOf(parsedOutput);
-    const keys = typeof parsedInput?.keystrokes === 'string' ? controlKeys(parsedInput.keystrokes) : undefined;
+    const typed = typeof parsedInput?.keystrokes === 'string' ? parsedInput.keystrokes : '';
+    const keys = controlKeys(typed);
     return (
       <ActionResultRenderer
         actionType="update"
         success
         title={where ? `Shell on ${where}` : 'Shell'}
-        message={keys ? `Pressed ${keys}.` : 'Typed into the shell. The text is hidden, because it can be a password.'}
+        message={keys ? `Pressed ${keys}.` : `Typed into the shell${/[\r\n]$/.test(typed) ? ' and pressed Enter' : ''}. The text is hidden, because it can be a password.`}
       />
     );
   },
