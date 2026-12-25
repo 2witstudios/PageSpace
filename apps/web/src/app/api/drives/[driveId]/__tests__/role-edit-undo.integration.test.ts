@@ -8,9 +8,9 @@ import { db } from '@pagespace/db/db';
 import { and, desc, eq, inArray, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
-import { driveRoles } from '@pagespace/db/schema/members';
+import { driveMembers, driveRoles } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
-import { organizations, orgSubscriptions } from '@pagespace/db/schema/organizations';
+import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
@@ -255,7 +255,7 @@ describe('undoing that a role became the default', () => {
   });
 });
 
-describe("the default role of an open drive whose organization's subscription has ended", () => {
+describe("the default role of an organization's open drive", () => {
   /** The drive's roles by id, and whether each is the default. */
   const roles = async () => Object.fromEntries((await db.select({ id: driveRoles.id, isDefault: driveRoles.isDefault }).from(driveRoles)
     .where(eq(driveRoles.driveId, driveId))).map(({ id, isDefault }) => [id, isDefault]));
@@ -281,13 +281,30 @@ describe("the default role of an open drive whose organization's subscription ha
   };
   const endSubscription = () => db.update(orgSubscriptions).set({ status: 'canceled' }).where(eq(orgSubscriptions.orgId, orgId));
 
+  it('should give a member without a row of their own the same access again when its deletion is undone', async () => {
+    const memberId = (await factories.createUser()).id;
+    seeded.push(memberId);
+    await db.insert(orgMembers).values({ orgId, userId: memberId, role: 'MEMBER' });
+    const channelId = (await factories.createPage(driveId, { type: 'CHANNEL' })).id;
+    const access = () => Promise.all([channelId, pageId].map((id) => getUserAccessLevel(credentialActor(memberId, null), id)));
+    const roleId = await role({ isDefault: true, driveWidePermissions: VIEW });
+    const before = await access();
+    expect(before[0]).toMatchObject(VIEW);
+    const entry = await remove(roleId);
+    // A member without a custom role can write in a channel
+    expect((await access())[0]).toMatchObject(EDIT);
+    expect((await undo(entry)).status).toBe(200);
+    expect(await access()).toEqual(before);
+    expect(await db.select({ id: driveMembers.id }).from(driveMembers).where(eq(driveMembers.userId, memberId))).toEqual([]);
+  });
+
   it.each<[string, () => Promise<string>]>([
     ['the former default', async () => {
       await role({ isDefault: true, driveWidePermissions: EDIT });
       return makeDefault(await role({ driveWidePermissions: VIEW }));
     }],
     ['a deleted default', async () => remove(await role({ isDefault: true, driveWidePermissions: EDIT }))],
-  ])('should not change when an undo would bring back %s and that one gives more', async (_which, change) => {
+  ])('should not change when the subscription has ended and an undo would bring back %s, which gives more', async (_which, change) => {
     const entry = await change();
     await endSubscription();
     const before = await roles();
@@ -297,7 +314,7 @@ describe("the default role of an open drive whose organization's subscription ha
     expect(await undos(entry)).toEqual([]);
   });
 
-  it('should be the former one again after an undo when that one gives less', async () => {
+  it('should be the former one again after an undo when the subscription has ended and that one gives less', async () => {
     const narrow = await role({ isDefault: true, driveWidePermissions: VIEW });
     const wide = await role({ driveWidePermissions: EDIT });
     const entry = await makeDefault(wide);
