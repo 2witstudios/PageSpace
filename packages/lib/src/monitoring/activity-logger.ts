@@ -1012,8 +1012,9 @@ export function logRoleActivity(
     roleName?: string;
     driveId: string;
     driveName?: string;
-    permissions?: Record<string, boolean>;
-    previousPermissions?: Record<string, boolean>;
+    /** In full: undoing the change writes them back. */
+    permissions?: Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }>;
+    previousPermissions?: Record<string, { canView: boolean; canEdit: boolean; canShare: boolean }>;
     driveWidePermissions?: { canView: boolean; canEdit: boolean; canShare: boolean } | null;
     previousDriveWidePermissions?: { canView: boolean; canEdit: boolean; canShare: boolean } | null;
     // For reorder operations

@@ -602,6 +602,7 @@ export async function previewFromActivity(
           color: currentRole[0].color,
           isDefault: currentRole[0].isDefault,
           permissions: currentRole[0].permissions,
+          driveWidePermissions: currentRole[0].driveWidePermissions,
           position: currentRole[0].position,
         };
       }
