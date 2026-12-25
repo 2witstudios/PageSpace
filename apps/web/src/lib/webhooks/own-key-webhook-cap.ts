@@ -1,6 +1,6 @@
 import { withBlockingAdvisoryLock } from '@pagespace/db/advisory-lock';
 import { db, getAdvisoryLockPool } from '@pagespace/db/db';
-import { and, eq, gte, inArray, sql } from '@pagespace/db/operators';
+import { and, eq, gte, or, sql } from '@pagespace/db/operators';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { webhookTriggers } from '@pagespace/db/schema/webhook-triggers';
 import { workflowRunSteps } from '@pagespace/db/schema/workflow-run-steps';
@@ -12,6 +12,7 @@ import { CREDIT_HOLD_ESTIMATE_CENTS, WEBHOOK_DAILY_EXPOSURE_CAP_CENTS } from '@p
 import { exactCentsFromDollars } from '@pagespace/lib/billing/money-model';
 import { AI_PRICING } from '@pagespace/lib/monitoring/ai-monitoring';
 import { countAiSteps, resolveSteps } from '@/lib/workflows/core/step-plan';
+import { STUCK_RUN_ERROR } from '@/lib/workflows/core/stuck-run';
 
 /**
  * The daily limit (WEBHOOK_DAILY_EXPOSURE_CAP_CENTS) for page webhook runs on the owner's own model key (ADR 0009).
@@ -59,7 +60,11 @@ async function recordedToday(ownerId: string, dayStart: Date): Promise<{ cents: 
   return { cents, uncosted };
 }
 
-/** AI calls of the owner's page webhook runs that no usage row covers: runs still going, and today's that recorded none. */
+/**
+ * AI calls of the owner's page webhook runs that no usage row covers: runs still going, whenever they started, and runs
+ * that ended today with a row missing. A run that failed recorded what it may have spent itself, so one without a row
+ * was refused before the model and costs nothing. Only a run that was cut off (a restart) recorded nothing either way.
+ */
 async function unrecordedCalls(ownerId: string, dayStart: Date): Promise<number> {
   // Zoom runs share the source table; a run whose trigger is gone still counts.
   const zoom = sql`exists (select 1 from ${webhookTriggers} where ${webhookTriggers.id} = ${workflowRuns.sourceId} and ${webhookTriggers.pageWebhookId} is null)`;
@@ -69,8 +74,7 @@ async function unrecordedCalls(ownerId: string, dayStart: Date): Promise<number>
     .from(workflowRuns)
     .innerJoin(workflows, eq(workflows.id, workflowRuns.workflowId))
     .where(and(ownRuns, eq(workflowRuns.status, 'running')));
-  // A chain records each step it starts; a workflow that is one prompt records none and is one call. A cancelled run
-  // was refused before the model.
+  // A chain records each step it starts; a workflow that is one prompt records none and is one call.
   const started = sql`(case when coalesce(jsonb_array_length(${workflows.steps}), 0) = 0 then 1 else (
     select count(*)::int from ${workflowRunSteps}
     where ${workflowRunSteps.runId} = ${workflowRuns.id} and ${workflowRunSteps.kind} = 'ai' and ${workflowRunSteps.status} <> 'skipped'
@@ -79,7 +83,7 @@ async function unrecordedCalls(ownerId: string, dayStart: Date): Promise<number>
     .select({ calls: sql<number>`coalesce(sum(greatest(${started} - ${recordedCalls(ownerId)}, 0)), 0)::int` })
     .from(workflowRuns)
     .innerJoin(workflows, eq(workflows.id, workflowRuns.workflowId))
-    .where(and(ownRuns, inArray(workflowRuns.status, ['success', 'error']), gte(workflowRuns.startedAt, dayStart)));
+    .where(and(ownRuns, or(eq(workflowRuns.status, 'success'), eq(workflowRuns.error, STUCK_RUN_ERROR)), gte(workflowRuns.endedAt, dayStart)));
   return running.reduce((sum, run) => sum + Math.max(0, countAiSteps(resolveSteps(run)) - Number(run.recorded)), Number(ended?.calls ?? 0));
 }
 

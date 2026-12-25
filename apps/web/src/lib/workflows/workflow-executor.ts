@@ -1,5 +1,5 @@
-import { convertToModelMessages, generateText, stepCountIs, type ToolSet } from 'ai';
-import { byokRefusalMessage } from '@/lib/ai/core/plane-inference-fetch';
+import { convertToModelMessages, generateText, stepCountIs, type LanguageModelUsage, type ToolSet } from 'ai';
+import { byokRefusalMessage, refusedBeforeModel } from '@/lib/ai/core/plane-inference-fetch';
 import { finishTool, FINISH_TOOL_NAME } from '@/lib/ai/tools/finish-tool';
 import { finishWithReply, forceReplyStep } from '@/lib/ai/core/final-reply';
 import { mergeToolSets } from '@/lib/ai/core/tool-utils';
@@ -680,6 +680,8 @@ async function runExecution(
   // one was minted (see step 6c). Declared outside the try so the `finally`
   // can release its compute on EVERY exit, success or thrown.
   let workflowSessionId: string | null = null;
+  // Set while a model call on the creator's own key has no usage row yet.
+  let recordFailedCall: ((error: unknown) => Promise<void>) | null = null;
   try {
     // 1. Load agent page
     const [agent] = await db
@@ -1058,6 +1060,36 @@ async function runExecution(
     });
 
     // 8. Call generateText
+    const usageOf = {
+      keySource: providerResult.keySource,
+      conversationId,
+      // Counted as the consumer the run's gate bound: a manual Run's presser, else the creator (review #2817 P2-3).
+      userId: input.creditSpend.userId ?? input.createdBy,
+      provider: providerResult.provider,
+      model: providerResult.modelName,
+      source: 'workflow' as const,
+      pageId: agent.id,
+      driveId: input.driveId,
+      // WAL-5 / SPEND-6: settle on the wallet the run's gate reserved on — the drive wallet,
+      // never a person's — not the payer's personal root.
+      walletId: input.creditSpend.walletId,
+      automationRef: input.creditSpend.automationRef,
+    };
+    const rounds: LanguageModelUsage[] = [];
+    const onStepFinish = ({ usage }: { usage: LanguageModelUsage }) => {
+      rounds.push(usage);
+    };
+    // A run on the creator's own key that fails after the model answered some rounds records those rounds, and one that
+    // may have reached the model records a call without tokens: the webhook daily limit counts both (own-key-webhook-cap).
+    // Own key only, as such a row is never settled. On PageSpace's key a row would be charged, so nothing changes there.
+    if (providerResult.keySource === 'user_key') {
+      recordFailedCall = async (error) => {
+        if (rounds.length === 0 && refusedBeforeModel(error)) return;
+        const inputTokens = rounds.reduce((sum, round) => sum + (round.inputTokens ?? 0), 0);
+        const outputTokens = rounds.reduce((sum, round) => sum + (round.outputTokens ?? 0), 0);
+        await AIMonitoring.trackUsage({ ...usageOf, inputTokens, outputTokens, totalTokens: inputTokens + outputTokens, success: false });
+      };
+    }
     const thinkingGuard = createThinkingGuard();
     const result = Object.keys(availableTools).length > 0
       ? await generateText({
@@ -1071,6 +1103,7 @@ async function runExecution(
           tools: { ...availableTools, ...finishTool },
           toolChoice: 'auto',
           maxRetries: 3,
+          onStepFinish,
           experimental_context: executionContext,
           stopWhen: [finishWithReply(FINISH_TOOL_NAME), stepCountIs(100)],
           // Per-step cap: history is prepared once, but this loop runs many model
@@ -1091,6 +1124,7 @@ async function runExecution(
             parts: [{ type: 'text' as const, text: m.content }],
           }))),
           maxRetries: 3,
+          onStepFinish,
           experimental_context: executionContext,
           stopWhen: stepCountIs(100),
         });
@@ -1135,23 +1169,12 @@ async function runExecution(
     // so caps and accounting cover every round-trip, not just the last one
     // (HIST-03, #2736) — the same contract the consult route settles on.
     const usage = result.totalUsage;
+    recordFailedCall = null;
     await AIMonitoring.trackUsage({
-      keySource: providerResult.keySource,
-      conversationId,
-      // Counted as the consumer the run's gate bound: a manual Run's presser, else the creator (review #2817 P2-3).
-      userId: input.creditSpend.userId ?? input.createdBy,
-      provider: providerResult.provider,
-      model: providerResult.modelName,
-      source: 'workflow',
+      ...usageOf,
       inputTokens: usage?.inputTokens,
       outputTokens: usage?.outputTokens,
       totalTokens: usage ? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)) : undefined,
-      pageId: agent.id,
-      driveId: input.driveId,
-      // WAL-5 / SPEND-6: settle on the wallet the run's gate reserved on — the drive wallet,
-      // never a person's — not the payer's personal root.
-      walletId: input.creditSpend.walletId,
-      automationRef: input.creditSpend.automationRef,
       success: true,
     });
 
@@ -1177,6 +1200,7 @@ async function runExecution(
     };
 
   } catch (error) {
+    await recordFailedCall?.(error);
     const durationMs = Date.now() - startTime;
     const refusal = byokRefusalMessage(error);
     const errorMessage = refusal ? `AI provider error: ${refusal}` : errorLogFields(error).error;

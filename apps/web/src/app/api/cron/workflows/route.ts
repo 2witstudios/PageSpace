@@ -7,6 +7,7 @@ import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { executeWorkflow, type WorkflowExecutionInput, type WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
+import { STUCK_RUN_ERROR } from '@/lib/workflows/core/stuck-run';
 import { getNextRunDate } from '@/lib/workflows/cron-utils';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
       .set({
         status: 'error',
         endedAt: now,
-        error: 'Workflow run timed out (stuck in running state)',
+        error: STUCK_RUN_ERROR,
       })
       .where(and(
         eq(workflowRuns.status, 'running'),

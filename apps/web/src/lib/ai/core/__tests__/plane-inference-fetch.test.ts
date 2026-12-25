@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import type { AccountAuthority } from '@pagespace/lib/agent-accounts/account-authority-executor';
-import { createPlaneInferenceFetch } from '../plane-inference-fetch';
+import { byokErrorResponse, createPlaneInferenceFetch, refusedBeforeModel } from '../plane-inference-fetch';
 
 const context = { userId: 'user_1', sessionId: 'sess_1', conversationId: 'conv_1', runId: 'run_1' };
 const body = JSON.stringify({ model: 'openai/gpt-5.5', messages: [] });
@@ -47,5 +47,33 @@ describe('createPlaneInferenceFetch', () => {
   it('given no credential plane at all, should refuse and never send anything', async () => {
     const response = await createPlaneInferenceFetch({ authority: null, context })('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', body });
     expect(response.status).toBe(503);
+  });
+});
+
+describe('refusedBeforeModel', () => {
+  const answered = (statusCode: number, responseBody = '{"error":{"message":"No"}}') => Object.assign(new Error('No'), { statusCode, responseBody });
+  const ours = async (reason: Parameters<typeof byokErrorResponse>[0]) => {
+    const response = byokErrorResponse(reason);
+    return answered(response.status, await response.text());
+  };
+
+  it.each([401, 402, 403, 404, 429])('given OpenRouter\'s %s, should be true', (status) => {
+    expect(refusedBeforeModel(answered(status))).toBe(true);
+  });
+
+  it.each([200, 408, 500, 502])('given OpenRouter\'s %s, should be false, as the model may have run', (status) => {
+    expect(refusedBeforeModel(answered(status))).toBe(false);
+  });
+
+  it('given our own refusal, should be true whatever its status, except for an outcome nobody knows', async () => {
+    expect(await Promise.all((['no_model_key', 'plane_unavailable', 'byok_unavailable', 'outcome_unknown'] as const).map(async (reason) => refusedBeforeModel(await ours(reason))))).toEqual([true, true, true, false]);
+  });
+
+  it('given several attempts, should be true only when every one was refused', () => {
+    expect([[answered(429), answered(401)], [answered(502), answered(401)], []].map((errors) => refusedBeforeModel(Object.assign(new Error('retried'), { errors })))).toEqual([true, false, false]);
+  });
+
+  it.each([new Error('socket closed'), undefined])('given an error without an answer (%s), should be false', (error) => {
+    expect(refusedBeforeModel(error)).toBe(false);
   });
 });
