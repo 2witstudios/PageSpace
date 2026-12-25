@@ -4,24 +4,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Taking turns is covered on real Postgres (site-address-change.integration.test.ts).
 vi.mock('../site-lock', () => ({ withSiteLock: (_driveId: string, fn: (signal: AbortSignal) => unknown) => fn(new AbortController().signal) }));
 
-// A publish finds the row it has written, as in the database.
-const writeRow = vi.hoisted(() => async () => {
-  const { db } = await import('@pagespace/db/db');
-  const find = vi.mocked(db.query.publishedPages.findFirst);
-  if (!(await find())) find.mockResolvedValue({ id: 'published-1' } as never);
-});
-vi.mock('@pagespace/db/db', () => ({
-  db: {
+vi.mock('@pagespace/db/db', () => {
+  const db = {
+    // The page is read once more, and is not in the trash (covered on real Postgres in still-published.integration.test.ts).
+    transaction: async (run: (tx: unknown) => unknown) =>
+      run({ select: () => ({ from: () => ({ where: () => ({ for: async () => [{ isTrashed: false }] }) }) }), insert: db.insert }),
     query: {
       pages: { findFirst: vi.fn() },
       drives: { findFirst: vi.fn() },
       publishedPages: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     },
-    insert: vi.fn(() => ({ values: vi.fn(() => ({ onConflictDoUpdate: writeRow })) })),
+    insert: vi.fn(() => ({ values: vi.fn(() => ({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) })) })),
     update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })) })),
     delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
-  },
-}));
+  };
+  return { db };
+});
 
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn(),
@@ -571,7 +569,7 @@ describe('publishCanvasPage — SEO overrides', () => {
       meta: { ogTitle: undefined, faviconHref: undefined, ogImageUrl: undefined, ogDescription: undefined },
       html: '<div>hi</div>',
     });
-    valuesSpy = vi.fn(() => ({ onConflictDoUpdate: writeRow }));
+    valuesSpy = vi.fn(() => ({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) }));
     vi.mocked(db.insert).mockReturnValue({ values: valuesSpy } as never);
     updateSetCalls = [];
     vi.mocked(db.update).mockReturnValue({

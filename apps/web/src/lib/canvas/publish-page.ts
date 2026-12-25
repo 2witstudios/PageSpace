@@ -281,60 +281,6 @@ async function siteAddress(driveId: string): Promise<{ subdomain: string; primar
   return { subdomain, primaryHost: resolvePrimaryPublishedHost({ subdomain, publishHost: PUBLISH_HOST, activeDomains }) };
 }
 
-async function isTrashedOrGone(pageId: string): Promise<boolean> {
-  const page = await db.query.pages.findFirst({ where: eq(pages.id, pageId), columns: { isTrashed: true } });
-  return !page || page.isTrashed;
-}
-
-/** Where a publish has reserved its place, from the moment its row is written. */
-interface Placement {
-  subdomain: string;
-  path: string;
-  isHomePage: boolean;
-  homePageId: string | null;
-}
-
-/**
- * A page moved to the trash, deleted or unpublished while it was being published comes off again: by its keys, since
- * its row may be gone. True when it was. Call it while holding the site lock. Never throws; when a file could not be
- * removed, the row is there for another try.
- */
-async function takeDownIfGone({ pageId, driveId, actor }: PublishCanvasPageInput, at: Placement): Promise<boolean> {
-  const { subdomain, path, isHomePage, homePageId } = at;
-  const key = buildPublishedKey(subdomain, path);
-  try {
-    const page = await db.query.pages.findFirst({ where: eq(pages.id, pageId), columns: { isTrashed: true } });
-    const row = await db.query.publishedPages.findFirst({ where: eq(publishedPages.pageId, pageId), columns: { id: true } });
-    if (page && !page.isTrashed && row) return false;
-
-    try {
-      // The path may be another page's by now.
-      const other = await db.query.publishedPages.findFirst({
-        where: and(eq(publishedPages.artifactKey, key), ne(publishedPages.pageId, pageId)),
-        columns: { pageId: true },
-      });
-      if (!other) await deletePublishedArtifact(key);
-      if (isHomePage) await deletePublishedArtifact(buildPublishedKey(subdomain, ''));
-      await deletePageFromCustomHosts({ driveId, pageId, path, isHomePage });
-      if (other) await mirrorPublishedPageToHosts({ driveId, subdomain, path, pageId: other.pageId, homePageId });
-      await db.delete(publishedPages).where(eq(publishedPages.pageId, pageId));
-    } catch (err) {
-      loggers.api.error('Could not take down a page that went away while it was being published', err as Error, { pageId, driveId });
-      if (page && !row) {
-        await db
-          .insert(publishedPages)
-          .values({ driveId, pageId, path, artifactKey: key, publishedBy: actor.userId, updatedAt: new Date() })
-          .onConflictDoNothing();
-      }
-    }
-    await regeneratePublishedSiteFiles(driveId);
-    return true;
-  } catch (err) {
-    loggers.api.error('Could not check a page after publishing it', err as Error, { pageId, driveId });
-    return false;
-  }
-}
-
 async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<PublishCanvasPageResult | 'address-changed'> {
   const { pageId, driveId, actor } = input;
   const userId = actor.userId;
@@ -516,12 +462,11 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   });
   const key = buildPublishedKey(subdomain, path);
 
-  let placed: Placement | null = null;
-  const write = async (signal: AbortSignal): Promise<PublishCanvasPageResult | 'address-changed'> => {
+  // Written in turn with the drive's other publishes, unpublishes and address changes.
+  return withSiteLock(driveId, async (signal) => {
     const current = await siteAddress(driveId);
     if (current?.subdomain !== subdomain || current.primaryHost !== primaryHost) return 'address-changed';
     throwIfLockLost(signal, 'publishing a page');
-    if (await isTrashedOrGone(pageId)) throw new PublishError('Page not found', 404);
 
     // Where the page is published now: another publish of it may have moved it while this one waited.
     const previous = await db.query.publishedPages.findFirst({
@@ -538,32 +483,38 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     // succeeds, so a failed upload never leaves the DB advertising metadata the
     // live artifact doesn't yet carry. (On first insert the override columns take
     // their defaults — null / noindex=false — until step 9 sets the real values.)
+    //
+    // The page is held while the row is written. A page moved to the trash before is refused; one moved there after
+    // has its row by then, so the unpublish that goes with the trash finds it and waits for this publish to finish.
     try {
-      await db
-        .insert(publishedPages)
-        .values({
-          driveId: page.driveId,
-          pageId,
-          path,
-          artifactKey: key,
-          publishedBy: userId,
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: publishedPages.pageId,
-          set: {
+      await db.transaction(async (tx) => {
+        const [current] = await tx.select({ isTrashed: pages.isTrashed }).from(pages).where(eq(pages.id, pageId)).for('share');
+        if (!current || current.isTrashed) throw new PublishError('Page not found', 404);
+        await tx
+          .insert(publishedPages)
+          .values({
+            driveId: page.driveId,
+            pageId,
             path,
             artifactKey: key,
             publishedBy: userId,
-          },
-        });
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: publishedPages.pageId,
+            set: {
+              path,
+              artifactKey: key,
+              publishedBy: userId,
+            },
+          });
+      });
     } catch (err) {
       if (isUniqueViolation(err)) {
         throw new PublishError('Another page is already published at that path; choose a different path', 409);
       }
       throw err;
     }
-    placed = { subdomain, path, isHomePage, homePageId: drive.homePageId };
 
     // ------------------------------------------------------------------
     // 7. Upload artifact (slug path)
@@ -643,21 +594,6 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
       themeBridgeEnabled: effectiveThemeBridgeEnabled,
       heldAssets: prepared.heldAssets,
     };
-  };
-
-  // Written in turn with the drive's other publishes, unpublishes and address changes. A page trashed before its row
-  // is there has nothing to unpublish yet, so the trash doesn't wait for this: hence the look back at the end.
-  return withSiteLock(driveId, async (signal) => {
-    let result: PublishCanvasPageResult | 'address-changed';
-    try {
-      result = await write(signal);
-    } catch (err) {
-      // Files written before the failure must not outlive the page either. The failure itself is what the caller hears.
-      if (placed) await takeDownIfGone(input, placed);
-      throw err;
-    }
-    if (placed && (await takeDownIfGone(input, placed))) throw new PublishError('Page not found', 404);
-    return result;
   });
 }
 
@@ -684,8 +620,6 @@ export async function republishDriveCanonical(driveId: string): Promise<number> 
       try {
         await assertOrgMayPublish(site.orgId);
         throwIfLockLost(signal, 'updating a published page');
-        // In the trash: the unpublish that goes with it is waiting for its turn.
-        if (await isTrashedOrGone(row.pageId)) continue;
         if (!(await copyToAddress(site, row))) throw new Error('The published page has no stored file');
         await finishAtAddress(site, row, await pointRowAtAddress(db, site, row));
         refreshed += 1;
