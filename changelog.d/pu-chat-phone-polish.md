@@ -1,0 +1,1 @@
+- **Pressing Enter in a chat is never ignored.** While a chat is still finding out which credits pay, Send shows as loading and the message goes out as soon as that is known. If the credits can't be used, or you change the text first, the message stays in the composer.

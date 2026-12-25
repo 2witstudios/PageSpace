@@ -48,8 +48,8 @@ vi.mock('@/lib/auth/auth-fetch', () => ({
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
 vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
 vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
-  useConversationSpend: () => ({ spend: { options: [] }, isPending: false }),
-  useDriveSpend: () => ({ spend: { options: [] } }),
+  useConversationSpend: () => ({ spend: { options: [], resolved: { kind: 'spend' } }, isPending: false }),
+  useDriveSpend: () => ({ spend: { options: [], resolved: { kind: 'spend' } } }),
 }));
 vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({
   SpendStrip: ({ onChooseDraftSource }: { onChooseDraftSource?: (id: string) => Promise<void> }) => onChooseDraftSource

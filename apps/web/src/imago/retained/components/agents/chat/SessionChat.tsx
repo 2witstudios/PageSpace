@@ -199,6 +199,8 @@ export function SessionChatView({
     { driveId: spendScope?.driveId ?? null, isGlobal: spendScope?.isGlobal ?? false },
   );
   const sendPausedBySpend = isResolvingSpend || (Boolean(spendScope?.driveId) && spendPreview.spend === null);
+  // Paused only for the moment: the composer holds a send asked for now and sends it once the source is known.
+  const isFindingSpend = isResolvingSpend ? spendScope?.retry === undefined : spendPreview.isPending;
 
   const handleSendClick = useCallback(async () => {
     const text = input;
@@ -290,6 +292,9 @@ export function SessionChatView({
         isStopping={chat.isStopping}
         disabled={isReadOnly}
         sendDisabled={sendPausedBySpend}
+        sendPending={isFindingSpend}
+        sendRefused={spendPreview.spend?.resolved.kind === 'refuse'}
+        sendTarget={conversationId}
         placeholder={isReadOnly ? 'View only' : imagoComposer?.placeholder ?? `Message ${name}...`}
         inputLabel={imagoComposer ? `Message ${name}` : undefined}
         hideModelSelector

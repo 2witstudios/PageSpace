@@ -17,6 +17,8 @@ export interface InputActionsProps {
    * flag's — see useStopStream's docblock for why claiming otherwise is dishonest.
    */
   isStopping?: boolean;
+  /** A send was asked for and goes out once it is known who pays: the button shows it as loading. */
+  isHeld?: boolean;
   /** Send message handler */
   onSend: () => void;
   /** Stop streaming handler */
@@ -59,6 +61,7 @@ export interface InputActionsProps {
 export function InputActions({
   isStreaming,
   isStopping = false,
+  isHeld = false,
   onSend,
   onStop,
   disabled = false,
@@ -72,13 +75,20 @@ export function InputActions({
   const shouldReduceMotion = useReducedMotion();
   const size = compact ? 'h-8 w-8' : 'h-9 w-9';
 
+  const sendIcon = isHeld ? (
+    <Loader2 className="h-4 w-4 animate-spin" />
+  ) : (
+    <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground phone:group-hover:text-background" />
+  );
+
   const queueSendButton =
     isStreaming && onQueueSend && (!compact || canQueue || isQueueFull) ? (
       <button
         type="button"
         data-testid="chat-queue-send"
-        onClick={onQueueSend}
+        onClick={isHeld ? undefined : onQueueSend}
         disabled={!canQueue}
+        aria-busy={isHeld}
         className={cn(
           'group relative flex items-center justify-center shrink-0 rounded-full disabled:opacity-50',
           size,
@@ -99,7 +109,7 @@ export function InputActions({
               : 'Queue message'
         }
       >
-        <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground phone:group-hover:text-background" />
+        {sendIcon}
         {queuedCount > 0 && (
           <span
             data-testid="chat-queue-count"
@@ -146,8 +156,10 @@ export function InputActions({
   ) : (
     <button
       data-testid="chat-send"
-      onClick={onSend}
+      onClick={isHeld ? undefined : onSend}
       disabled={disabled}
+      // Named and focusable as ever; busy says the press was taken, and the strip says what it waits for.
+      aria-busy={isHeld}
       className={cn(
         'group flex items-center justify-center shrink-0 rounded-full disabled:opacity-50',
         size,
@@ -156,10 +168,10 @@ export function InputActions({
         // Imago on a phone: an ink disc (light on dark), so the accent stays for focus and links.
         'phone:bg-foreground phone:text-background phone:dark:bg-foreground phone:dark:text-background'
       )}
-      title="Send message"
+      title={isHeld ? 'Sending once it is known who pays…' : 'Send message'}
       aria-label="Send message"
     >
-      <ArrowRight className="h-4 w-4 transition-all duration-200 group-hover:-rotate-90 group-hover:text-foreground phone:group-hover:text-background" />
+      {sendIcon}
     </button>
   );
 
