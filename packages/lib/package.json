@@ -477,6 +477,7 @@
     "./types": "./dist/types.js",
     "./utils/utils": "./dist/utils/utils.js",
     "./utils/hash-utils": "./dist/utils/hash-utils.js",
+    "./utils/pg-errors": "./dist/utils/pg-errors.js",
     "./utils/enums": "./dist/utils/enums.js",
     "./utils/compact-line-diff": "./dist/utils/compact-line-diff.js",
     "./services/sandbox/secret-file": "./dist/services/sandbox/secret-file.js",
@@ -1326,6 +1327,9 @@
       ],
       "utils/hash-utils": [
         "./dist/utils/hash-utils.d.ts"
+      ],
+      "utils/pg-errors": [
+        "./dist/utils/pg-errors.d.ts"
       ],
       "utils/enums": [
         "./dist/utils/enums.d.ts"

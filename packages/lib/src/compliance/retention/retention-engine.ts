@@ -139,14 +139,15 @@ export async function cleanupExpiredAiUsageLogs(database: DB): Promise<CleanupRe
  *    `editedAt` is only set on content edits). This matches the existing
  *    `purgeInactiveMessages` semantics.
  *
- * ── CASCADE (migrations 0249/0250) ─────────────────────────────────────────
- * The `conversations` delete below is not a leaf. Two FKs cascade from it:
- * `messages.conversationId` (always did) and `ai_stream_sessions
- * .conversation_id` (0250). Purging one soft-deleted conversation therefore
- * also purges its per-generation stream checkpoints — message CONTENT
+ * ── CASCADE (migrations 0249/0250/0418) ────────────────────────────────────
+ * The `conversations` delete below is not a leaf. Three FKs cascade from it:
+ * `messages.conversationId` (always did), `ai_stream_sessions
+ * .conversation_id` (0250) and `conversation_compactions.conversation_id`
+ * (0418: a long chat's summary goes with the chat). Purging one soft-deleted
+ * conversation therefore also purges its per-generation stream checkpoints — message CONTENT
  * (`parts`) that nothing in this codebase had ever deleted before 0250. That
  * is strictly MORE deletion than before, and it is the intended direction:
- * retention's whole job is that nothing outlives its window. (A third cascade,
+ * retention's whole job is that nothing outlives its window. (A fourth cascade,
  * `chat_messages.conversationId` from 0249, went with that table when Phase 4
  * PR 15 dropped it.)
  *
@@ -171,7 +172,7 @@ export async function cleanupSoftDeletedChatRecords(database: DB): Promise<Clean
     .where(and(eq(messages.isActive, false), lt(messages.createdAt, cutoff)))
     .returning({ id: messages.id });
 
-  // Cascades into messages and ai_stream_sessions — sequenced last.
+  // Cascades into messages, ai_stream_sessions and conversation_compactions — sequenced last.
   const convos = await database
     .delete(conversations)
     .where(and(eq(conversations.isActive, false), lt(conversations.updatedAt, cutoff)))

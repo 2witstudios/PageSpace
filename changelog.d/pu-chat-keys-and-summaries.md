@@ -1,2 +1,3 @@
 - **Chats with Imago need a key for all drives.** The API, the SDK, the CLI and MCP open the chats on your Imago page only with a key that has access to all drives, the same rule your older account-wide chats already follow. Nothing changes when you are signed in, and keys limited to some drives keep working with the other agents in those drives.
 - **Memory learns from what you write.** Memory discovery reads your own messages, not the replies. Your chats with Imago follow the same rule as your older account-wide chats: they are read, for memory and for dreams, only when every organization you are in allows the model.
+- **A chat and its summary are one.** The short summary PageSpace keeps so the model can follow a long chat is deleted together with the chat.
