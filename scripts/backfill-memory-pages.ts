@@ -18,8 +18,8 @@ import {
  * settings. This script is for everyone who does neither: until then their pages do not exist, and nightly memory has
  * nowhere to write.
  *
- * Safe to re-run: text goes only into a page nobody has written to, and its column is cleared with it. A field whose
- * page already has content keeps both, so such a person is scanned, and reported as kept, on every run.
+ * Safe to re-run: text goes only into a page nobody has written to, or into one page "Earlier profile text" beside it,
+ * and its column is cleared with it. A person who has been moved is not scanned again.
  *
  * Usage:
  *   bun scripts/backfill-memory-pages.ts --dry-run
@@ -37,12 +37,12 @@ const LEGACY_COLUMN = {
 
 export interface BackfillSummary {
   scanned: number;
-  /** Users that had at least one field copied into a page. */
+  /** Users whose text was moved out of the columns. */
   migrated: number;
   /** Individual field pages that received content. */
   fieldsCopied: number;
-  /** Fields whose text stays in its column (`MovedProfile.kept`). */
-  fieldsKept: number;
+  /** Fields whose text went into the page "Earlier profile text", because their own page is in use. */
+  fieldsSetAside: number;
   /** Users whose columns were all empty — pages provisioned, nothing to copy. */
   emptyProfiles: number;
   failed: number;
@@ -56,7 +56,7 @@ export async function runBackfill({
     scanned: 0,
     migrated: 0,
     fieldsCopied: 0,
-    fieldsKept: 0,
+    fieldsSetAside: 0,
     emptyProfiles: 0,
     failed: 0,
   };
@@ -104,8 +104,7 @@ export async function runBackfill({
           //
           // A migrated row is excluded by both arms: its pointers are set AND
           // its columns were cleared in the same transaction that filled the
-          // pages. Only a row whose text was kept (`MovedProfile.kept`) stays
-          // on the list.
+          // pages, so the list shrinks to nobody.
           or(
             isNull(userPersonalization.memoryFolderId),
             isNull(userPersonalization.bioPageId),
@@ -134,7 +133,7 @@ export async function runBackfill({
         } else {
           summary.migrated++;
           summary.fieldsCopied += populated.length;
-          console.log(`  user ${row.userId}: would copy ${populated.join(', ')}`);
+          console.log(`  user ${row.userId}: would move ${populated.join(', ')}`);
         }
         continue;
       }
@@ -142,15 +141,15 @@ export async function runBackfill({
       try {
         // One transaction per user: a failure isolates to that user rather than
         // rolling back a whole batch of unrelated migrations.
-        const { copied, kept } = await db.transaction((tx) => moveProfileToMemoryPages(row.userId, row.driveId, tx));
-        summary.fieldsKept += kept.length;
+        const { copied, setAside } = await db.transaction((tx) => moveProfileToMemoryPages(row.userId, row.driveId, tx));
+        summary.fieldsSetAside += setAside.length;
 
         if (populated.length === 0) {
           summary.emptyProfiles++;
-        } else if (copied.length > 0) {
+        } else {
           summary.migrated++;
           summary.fieldsCopied += copied.length;
-          console.log(`  user ${row.userId}: copied ${copied.join(', ')}`);
+          console.log(`  user ${row.userId}: copied ${copied.join(', ') || 'nothing'}, set aside ${setAside.join(', ') || 'nothing'}`);
         }
       } catch (error) {
         summary.failed++;
@@ -165,7 +164,7 @@ export async function runBackfill({
     `\nDone${dryRun ? ' (dry run — nothing written)' : ''}. ` +
       `${summary.scanned} profile(s) scanned, ${summary.migrated} migrated, ` +
       `${summary.fieldsCopied} field(s) copied, ` +
-      `${summary.fieldsKept} kept in the old column (page not changed), ` +
+      `${summary.fieldsSetAside} set aside in "Earlier profile text", ` +
       `${summary.emptyProfiles} empty, ${summary.failed} failed.`,
   );
   return summary;

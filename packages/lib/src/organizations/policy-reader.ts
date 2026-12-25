@@ -11,6 +11,7 @@ import { organizations } from '@pagespace/db/schema/organizations';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import type { SpendPolicy } from '../billing/wallet-core';
+import { EARLIER_PROFILE_TEXT_TITLE } from '../memory/earlier-profile-text';
 import { orgPolicySpendPolicy, parseOrgPolicies, type OpenRoleFloor, type OrgPolicies } from './policies-core';
 import { strictestAuthenticationPolicy, type OrgAuthenticationPolicy } from './authentication-policy-core';
 
@@ -167,7 +168,7 @@ export async function getResourceDriveIds(resourceIds: readonly string[], execut
 /**
  * The pages of `pageIds` that restate content DERIVED from org drives, with the orgs it came from (D-OW-62): the
  * memory pages (About You, Communication, Rules) of a user whose distilled memory drew on org content
- * (user_personalization.memoryOrgIds), and the pages an agent's dreams wrote from org content (SLP-3.3): a dream
+ * (user_personalization.memoryOrgIds), with the page of earlier profile text beside them, and the pages an agent's dreams wrote from org content (SLP-3.3): a dream
  * journal, and an Agent Memory page a dream rewrote, carry the union of every such dream's agent_dreams.orgIds. A
  * page absent from the map restates nothing derived. Two reads per chunk.
  */
@@ -176,8 +177,10 @@ export async function getDerivedPageOrgIds(pageIds: readonly string[], executor:
   const out = new Map<string, string[]>();
   for (let i = 0; i < unique.length; i += ORG_ID_CHUNK) {
     const chunk = unique.slice(i, i + ORG_ID_CHUNK);
+    const isEarlierText = and(inArray(pages.id, chunk), eq(pages.title, EARLIER_PROFILE_TEXT_TITLE));
     const rows = await executor
       .select({
+        earlierTextPageIds: sql<string[]>`ARRAY(SELECT ${pages.id} FROM ${pages} WHERE ${pages.parentId} = ${userPersonalization.memoryFolderId} AND ${isEarlierText})`,
         bioPageId: userPersonalization.bioPageId,
         writingStylePageId: userPersonalization.writingStylePageId,
         rulesPageId: userPersonalization.rulesPageId,
@@ -190,11 +193,12 @@ export async function getDerivedPageOrgIds(pageIds: readonly string[], executor:
           inArray(userPersonalization.bioPageId, chunk),
           inArray(userPersonalization.writingStylePageId, chunk),
           inArray(userPersonalization.rulesPageId, chunk),
+          inArray(userPersonalization.memoryFolderId, executor.select({ id: pages.parentId }).from(pages).where(isEarlierText)),
         ),
       ));
     const requested = new Set(chunk);
     for (const row of rows) {
-      for (const id of [row.bioPageId, row.writingStylePageId, row.rulesPageId]) {
+      for (const id of [row.bioPageId, row.writingStylePageId, row.rulesPageId, ...row.earlierTextPageIds]) {
         if (id && requested.has(id)) out.set(id, [...row.memoryOrgIds].sort());
       }
     }

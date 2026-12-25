@@ -8,13 +8,15 @@
  * Pattern follows `packages/lib/src/commands/starter-skill-installer.ts`.
  */
 
-import { and, eq, gt, inArray, isNull, or, sql } from '@pagespace/db/operators';
+import { and, eq, gt, inArray, isNull, ne, or, sql } from '@pagespace/db/operators';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { users } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
+import { pageVersions } from '@pagespace/db/schema/versioning';
 import { getHomeDrive } from '../services/drive-service';
+import { EARLIER_PROFILE_TEXT_TITLE, earlierProfileText } from './earlier-profile-text';
 
 export const MEMORY_FOLDER_TITLE = 'Memory';
 
@@ -383,38 +385,43 @@ export interface MovedProfile {
   rulesPageId: string;
   /** Fields whose text is now in their page. */
   copied: MemoryField[];
-  /** Fields left as they were, the text still in its column: the page has content, or it is unclear why it is empty. */
-  kept: MemoryField[];
+  /** Fields whose text is now in the page "Earlier profile text". */
+  setAside: MemoryField[];
 }
 
 /** In a query: nobody has written to the page since it was provisioned. */
 const neverWritten = () => and(eq(pages.content, ''), eq(pages.revision, 0));
 
 /**
- * In a query: the page's content was changed, and it is blank now. `revision` cannot tell, since a rename moves it too.
- * `contentRevision` moves with the content, and with the format: one move that left another format is only that.
+ * In a query: the page held text, and it is blank now. `revision` cannot tell, since a rename moves it too.
+ *
+ * `contentRevision` moves with the content, and with the format: one move that left another format is only that. A page
+ * from before that column started at 0 whatever it held, so there the saved versions tell.
  */
-const wasEmptied = () => and(
+const wasEmptied = () => sql<boolean>`${and(
   sql`${pages.content} !~ '\\S'`,
-  gt(pages.contentRevision, 0),
-  or(gt(pages.contentRevision, 1), eq(pages.contentMode, 'markdown')),
-);
+  or(
+    ne(pages.content, ''),
+    gt(pages.contentRevision, 1),
+    and(eq(pages.contentRevision, 1), eq(pages.contentMode, 'markdown')),
+    sql`EXISTS (SELECT 1 FROM ${pageVersions} v WHERE v."pageId" = "pages"."id" AND v."contentSize" > 0)`,
+  ),
+)}`;
 
 /**
- * Give a person their memory pages, and move profile text still in the legacy columns of `user_personalization` into
- * them. Every path that provisions for someone who may have such text goes through here: a pointer makes the page the
- * source of truth (`getUserPersonalization`), so a pointer to an empty page would hide the text.
+ * Give a person their memory pages, and take profile text out of the legacy columns of `user_personalization`. Every
+ * path that provisions for someone who may have such text goes through here: a pointer makes the page the source of
+ * truth (`getUserPersonalization`), so text left in a column is seen by nobody, the data export included.
  *
  * All in the caller's transaction and under the user lock `provisionMemoryPages` takes, with the columns read after
- * it: two at once copy once, and a failure leaves columns and pages as they were.
+ * it: two at once move the text once, and a failure leaves columns and pages as they were.
  *
- * Per field that has text, by what its page holds:
- *  - never written to: the text goes in, and the column is cleared.
- *  - content: the page is not touched and the column is kept.
- *  - emptied by the person (`wasEmptied`): stays empty, and the column is cleared. Clearing the page is how one erases
- *    what it says (`MEMORY_PAGE_DELETE_ERROR`), so the old text must not come back.
- *  - blank and changed, but not in its content as far as the row tells (a rename): nothing changes. Filling it could
- *    bring back what was erased, and clearing the column could lose text nobody erased.
+ * Every column is cleared. Where its text goes depends on the field's page:
+ *  - never written to: into it.
+ *  - emptied by the person: nowhere. Clearing the page is how one erases what it says (`MEMORY_PAGE_DELETE_ERROR`).
+ *  - it says the same already: nowhere.
+ *  - anything else (other content, or blank for a reason the row does not tell): the page stays as it is, and the
+ *    text goes into one ordinary page beside it (`EARLIER_PROFILE_TEXT_TITLE`), which the person can delete.
  */
 export async function moveProfileToMemoryPages(userId: string, homeDriveId: string, client: DbClient): Promise<MovedProfile> {
   const pointers = await provisionMemoryPages(userId, homeDriveId, client);
@@ -423,45 +430,55 @@ export async function moveProfileToMemoryPages(userId: string, homeDriveId: stri
     .from(userPersonalization)
     .where(eq(userPersonalization.userId, userId))
     .limit(1);
+  if (!columns || !hasLegacyText(columns)) return { ...pointers, copied: [], setAside: [] };
 
   const copied: MemoryField[] = [];
-  const kept: MemoryField[] = [];
-  const cleared: Partial<Record<MemoryField, null>> = {};
+  const aside: { field: MemoryField; text: string }[] = [];
   for (const field of MEMORY_FIELDS) {
-    const stored = columns?.[field] ?? null;
-    if (stored === null) continue;
-    const content = stored.trim();
-    if (content) {
-      const pageId = pointers[POINTER_COLUMN[field]];
-      const filled = await client
-        .update(pages)
-        .set({ content, contentMode: 'markdown', contentRevision: 1, updatedAt: new Date() })
-        .where(and(eq(pages.id, pageId), neverWritten()))
-        .returning({ id: pages.id });
-      if (filled.length > 0) {
-        copied.push(field);
-      } else {
-        const [emptied] = await client.select({ id: pages.id }).from(pages).where(and(eq(pages.id, pageId), wasEmptied())).limit(1);
-        if (!emptied) {
-          kept.push(field);
-          continue;
-        }
-      }
+    const text = columns[field]?.trim();
+    if (!text) continue;
+    const pageId = pointers[POINTER_COLUMN[field]];
+    const filled = await client
+      .update(pages)
+      .set({ content: text, contentMode: 'markdown', contentRevision: 1, updatedAt: new Date() })
+      .where(and(eq(pages.id, pageId), neverWritten()))
+      .returning({ id: pages.id });
+    if (filled.length > 0) {
+      copied.push(field);
+      continue;
     }
-    cleared[field] = null;
+    const [page] = await client
+      .select({ content: pages.content, emptied: wasEmptied() })
+      .from(pages)
+      .where(eq(pages.id, pageId))
+      .limit(1);
+    if (!page?.emptied && page?.content.trim() !== text) aside.push({ field, text });
   }
 
-  if (Object.keys(cleared).length > 0) {
-    await client
-      .update(userPersonalization)
-      .set({ ...cleared, updatedAt: new Date() })
-      .where(eq(userPersonalization.userId, userId));
+  if (aside.length > 0) {
+    await client.insert(pages).values({
+      title: EARLIER_PROFILE_TEXT_TITLE,
+      type: 'DOCUMENT',
+      driveId: homeDriveId,
+      parentId: pointers.folderId,
+      content: earlierProfileText(aside, MEMORY_PAGE_TITLES),
+      contentMode: 'markdown',
+      position: MEMORY_FIELDS.length,
+      updatedAt: new Date(),
+    });
   }
 
-  return { ...pointers, copied, kept };
+  await client
+    .update(userPersonalization)
+    .set({ bio: null, writingStyle: null, rules: null, updatedAt: new Date() })
+    .where(eq(userPersonalization.userId, userId));
+
+  return { ...pointers, copied, setAside: aside.map(({ field }) => field) };
 }
 
-/** Whether `moveProfileToMemoryPages` has something to do: a missing pointer, or old text it would copy or clear. */
+const hasLegacyText = (columns: Record<MemoryField, string | null>) => MEMORY_FIELDS.some((field) => columns[field] !== null);
+
+/** Whether `moveProfileToMemoryPages` has something to do: a missing pointer, or anything in a legacy column. */
 async function needsMemoryPages(userId: string): Promise<boolean> {
   const profile = await db.query.userPersonalization.findFirst({
     where: eq(userPersonalization.userId, userId),
@@ -471,26 +488,15 @@ async function needsMemoryPages(userId: string): Promise<boolean> {
     },
   });
   if (!profile) return true;
-  const pageIds: string[] = [];
-  for (const field of MEMORY_FIELDS) {
-    const pageId = profile[POINTER_COLUMN[field]];
-    if (!pageId) return true;
-    if (profile[field]?.trim()) pageIds.push(pageId);
-  }
-  if (!profile.memoryFolderId) return true;
-  if (pageIds.length === 0) return false;
-  const [open] = await db
-    .select({ id: pages.id })
-    .from(pages)
-    .where(and(inArray(pages.id, pageIds), or(neverWritten(), wasEmptied())))
-    .limit(1);
-  return open !== undefined;
+  return hasLegacyText(profile)
+    || [profile.memoryFolderId, profile.bioPageId, profile.writingStylePageId, profile.rulesPageId].includes(null);
 }
 
 /**
- * Make sure a person who has a Home has their memory pages, with their old profile text in them: at sign-in (a Home
- * that came with an import brings no pages) and when they open the personalization settings. Someone who has it all
- * costs one read and no transaction. That read only spares the transaction; what is done is decided inside it.
+ * Make sure a person who has a Home has their memory pages, and no profile text left in the legacy columns: at sign-in
+ * (a Home that came with an import brings no pages), when they open the personalization settings, and before nightly
+ * memory writes. Someone who has it all costs one read and no transaction. That read only spares the transaction; what
+ * is done is decided inside it.
  */
 export async function ensureMemoryPages(userId: string, homeDriveId: string): Promise<void> {
   if (!(await needsMemoryPages(userId))) return;

@@ -34,7 +34,8 @@ import { BACKGROUND_HEAVY_PROVIDER, BACKGROUND_HEAVY_MODEL } from '@/lib/ai/core
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 import { reserveMemoryCall, type MemoryGateRefusal } from './memory-credit';
-import { readMemoryPages } from '@pagespace/lib/memory/memory-pages';
+import { ensureMemoryPages, readMemoryPages } from '@pagespace/lib/memory/memory-pages';
+import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import {
   applyPageMutation,
   PageRevisionMismatchError,
@@ -53,6 +54,10 @@ export type { MemoryField };
 export async function getCurrentPersonalizationPages(
   userId: string
 ): Promise<Partial<Record<MemoryField, string>>> {
+  // What reads these pages goes on to write them, and a write clears the field's legacy column: text still there moves
+  // out first.
+  const homeDrive = await getHomeDrive(userId);
+  if (homeDrive) await ensureMemoryPages(userId, homeDrive.id);
   return readMemoryPages(userId);
 }
 

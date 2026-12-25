@@ -83,6 +83,29 @@ describe('memory pages at sign-in (Postgres)', () => {
     expect(documents.map((page) => page.content).sort()).toEqual(['Old bio', 'Old rules', 'Old style']);
   });
 
+  it('should make one page for text it sets aside when two run at once, and none when it fails', async () => {
+    const { userId, homeId } = await withOldText();
+    await ensureMemoryPages(userId, homeId);
+    await db.update(pages).set({ content: 'Mine', revision: 1, contentRevision: 1 }).where(and(eq(pages.driveId, homeId), eq(pages.type, 'DOCUMENT')));
+    await db.update(userPersonalization).set({ bio: 'Old bio', rules: 'Old rules' }).where(eq(userPersonalization.userId, userId));
+    const state = async () => ({
+      profile: await db.select().from(userPersonalization).where(eq(userPersonalization.userId, userId)),
+      pages: await db.select().from(pages).where(eq(pages.driveId, homeId)).orderBy(pages.id),
+    });
+    const before = await state();
+
+    await expect(db.transaction(async (tx) => {
+      expect((await moveProfileToMemoryPages(userId, homeId, tx)).setAside).toEqual(['bio', 'rules']);
+      throw new Error('on the way');
+    })).rejects.toThrow('on the way');
+    expect(await state()).toEqual(before);
+
+    await Promise.all([1, 2, 3].map(() => ensureMemoryPages(userId, homeId)));
+    const after = await state();
+    expect(after.profile[0]).toMatchObject({ bio: null, rules: null });
+    expect(after.pages).toHaveLength(before.pages.length + 1);
+  });
+
   it('should leave the old text and no pages when it fails on the way', async () => {
     const { userId, homeId } = await withOldText();
     const before = await db.select().from(userPersonalization).where(eq(userPersonalization.userId, userId));

@@ -78,8 +78,9 @@ TENANT="docker compose -p ps-<slug> -f docker-compose.tenant.yml --env-file /dat
 $TENANT run --rm migrate bun scripts/backfill-memory-pages.ts
 ```
 
-The last line of the output must say `0 failed`. It is safe to repeat. A page that already has content is not changed:
-it is counted as `kept`, and the old text stays in the database.
+The last line of the output must say `0 failed`. It is safe to repeat. A second run
+scans nobody. A page that is already in use is not changed: the old text goes into a page `Earlier profile text` beside
+it, which its owner can read and delete.
 
 ## 2026-12 — Web Google/Apple sign-in: keep sign-in and redirect on one host
 

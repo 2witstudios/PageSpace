@@ -10,8 +10,8 @@
  *      check (`WHERE content = ''`) rather than a stamp column, so the claim
  *      lives entirely in that predicate.
  *   2. **Is the legacy column retired once its text is in the page?** Also when
- *      the person emptied that page, so the text cannot come back. It is kept
- *      only when the page has other content, so no text is lost.
+ *      the person emptied that page, so the text cannot come back, and when the
+ *      page has other content, where the text goes into a page beside it.
  *
  * Requires DATABASE_URL → a Postgres with migrations applied, like every other
  * DB-backed test in this directory.
@@ -232,7 +232,7 @@ describe('backfill-memory-pages (Postgres)', () => {
     expect(second.scanned).toBe(0);
   });
 
-  it('keeps the page and the column of a field whose page already had content', async () => {
+  it('sets the text aside when the page already had content', async () => {
     // Two texts for one field, and nothing here can say which the person wants:
     // the page stays the one that is read, and the other is not thrown away.
     await seedLegacyProfile();
@@ -252,11 +252,20 @@ describe('backfill-memory-pages (Postgres)', () => {
     const summary = await runBackfill();
 
     const profile = await readProfile();
-    expect(summary).toMatchObject({ fieldsCopied: 0, fieldsKept: 1, failed: 0 });
+    expect(summary).toMatchObject({ fieldsCopied: 0, fieldsSetAside: 1, migrated: 1, failed: 0 });
     expect(await readPage(profile.bioPageId)).toMatchObject({
       content: 'Written before the backfill',
     });
-    expect(profile.bio).toBe('stale column');
+    expect(profile.bio).toBeNull();
+    const earlier = async () => (await db.execute(
+      sql`SELECT content, "parentId" FROM pages WHERE title = 'Earlier profile text'`,
+    )).rows;
+    expect(await earlier()).toEqual([
+      { content: expect.stringContaining('## About You\n\nstale column'), parentId: profile.memoryFolderId },
+    ]);
+
+    expect((await runBackfill()).scanned).toBe(0);
+    expect(await earlier()).toHaveLength(1);
   });
 
   it('writes nothing on a dry run', async () => {
