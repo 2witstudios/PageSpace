@@ -288,6 +288,20 @@ describe('PhoneDrawer', () => {
     });
   });
 
+  test('a press its row swallowed leaves it open', () => {
+    const root = render();
+    open(root);
+    const row = dialog(root)?.querySelector<HTMLElement>('[data-list] a');
+    row?.addEventListener('click', (event) => event.stopPropagation());
+    press(row);
+    assert({
+      given: 'the click that ends a long press, stopped by the row whose menu it opened',
+      should: 'keep the drawer open under that menu',
+      actual: getUiState().resources.phoneDrawerOpen,
+      expected: true,
+    });
+  });
+
   test('focus is trapped while it is open, from the visible last stop', () => {
     const root = render();
     open(root);

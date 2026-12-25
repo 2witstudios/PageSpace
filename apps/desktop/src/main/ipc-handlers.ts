@@ -20,7 +20,7 @@ import {
   isTrustedSenderUrl,
 } from '../shared/navigation-guard';
 import { startLocalBridgePairing, supportsLocalBridge, withLocalBridgeLoginEnded, withLocalBridgesStopped } from './local-bridge';
-import { beginAuthExchangeFlow } from './auth-exchange-state';
+import { beginAuthExchangeFlow, beginBoundExchangeFlow, consumeAwaitingOpen } from './auth-exchange-state';
 
 const storeAsAny = store as any;
 
@@ -121,6 +121,20 @@ export function registerIPCHandlers(): void {
     return beginAuthExchangeFlow();
   });
 
+  // Begin an OAuth flow whose return must carry this exact state. The renderer
+  // forwards the returned state to the server, which echoes it on the return
+  // deep link; the following openExternal preserves it. The presence of this
+  // handler is the shell's signal to the renderer that it forwards the state
+  // safely — older shells, whose openExternal replaces the state, do not expose
+  // it, so the renderer sends none and the return stays on the in-progress gate.
+  ipcMain.handle('auth:begin-bound-exchange', (event) => {
+    if (!isTrustedSender(event)) {
+      console.warn('[IPC] Blocked auth:begin-bound-exchange from untrusted sender');
+      return null;
+    }
+    return beginBoundExchangeFlow();
+  });
+
   ipcMain.handle('auth:store-session', async (event, sessionData: StoredAuthSession) => {
     // Writing a session into native secure storage + the cookie jar is the most
     // capability-bearing bridge call — restrict it to the trusted origin so an
@@ -206,9 +220,16 @@ export function registerIPCHandlers(): void {
         console.warn('[Auth IPC] Blocked open-external for URL not in allowlist:', parsed.hostname, parsed.pathname);
         return { success: false, error: `URL "${parsed.hostname}${parsed.pathname}" is not allowed` };
       }
-      // This is a desktop-initiated login: mark an auth flow in progress so the
-      // returning pagespace://auth-exchange deep link is bound to it (L9).
-      beginAuthExchangeFlow();
+      // This is a desktop-initiated login: an auth flow must be in progress so
+      // the returning pagespace://auth-exchange deep link is bound to it (L9).
+      // For an OAuth open that follows a renderer `auth:begin-bound-exchange`,
+      // keep the state the renderer recorded and forwarded to the server, so the
+      // matched return completes it. Otherwise (passkey handoff, or an OAuth open
+      // with no renderer begin) start a fresh single-use flow rather than reuse
+      // any stale pending one.
+      if (!(isOAuthProvider && consumeAwaitingOpen())) {
+        beginAuthExchangeFlow();
+      }
       await shell.openExternal(url);
       return { success: true };
     } catch (error) {

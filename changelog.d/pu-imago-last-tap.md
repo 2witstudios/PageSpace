@@ -1,0 +1,1 @@
+- **Holding a row in Imago's phone sidebar keeps the sidebar open.** Holding a row to open its menu no longer closes the sidebar behind the menu.

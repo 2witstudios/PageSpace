@@ -126,6 +126,11 @@ describe('org Policies page', () => {
     expect(input.value).toBe('200');
     savedElsewhere({ seatAllowanceCents: 3_000 });
     expect(input.value).toBe('300');
+    // Typed back to the saved amount: nothing is left to save.
+    await userEvent.type(input, '{Backspace}1');
+    await userEvent.type(input, '{Backspace}0');
+    savedElsewhere({ seatAllowanceCents: 4_000 });
+    expect(input.value).toBe('400');
   });
 
   it('typing an allowance holds refreshes back until the field, or the page, is left', async () => {

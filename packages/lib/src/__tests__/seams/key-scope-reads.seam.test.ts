@@ -233,7 +233,7 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/lib/repositories/oauth-repository.ts#verifyDeviceUserCode': CONSENT_DISPLAY,
   'apps/web/src/lib/repositories/oauth-repository.ts#listActiveOAuthGrantsForUser': CONSENT_DISPLAY,
   'apps/web/src/app/api/account/oauth-grants/route.ts#resolveScopeNames': CONSENT_DISPLAY,
-  'apps/web/src/app/(classic)/oauth/consent/page.tsx#ConsentPage': CONSENT_DISPLAY,
+  'apps/web/src/app/(standalone)/oauth/consent/page.tsx#ConsentPage': CONSENT_DISPLAY,
   'apps/web/src/app/api/oauth/device_authorization/verify/route.ts#POST': CONSENT_DISPLAY,
   'packages/lib/src/auth/oauth/grant-scope-summary.ts#describeGrantScopes': CONSENT_DISPLAY,
   'apps/web/src/app/api/account/oauth-grants/route.ts#GET': CONSENT_DISPLAY,

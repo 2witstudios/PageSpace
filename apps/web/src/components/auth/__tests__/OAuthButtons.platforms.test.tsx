@@ -1,8 +1,8 @@
 /**
  * Which shells offer "Continue with Apple". The Android app hides it (no native Apple SDK,
- * and Apple's web flow leaves the app without signing it in, #2559), and the desktop app
- * hides it too (the Apple web return isn't completed in the desktop shell). iOS and web
- * browsers keep it.
+ * and Apple's web flow leaves the app without signing it in, #2559). iOS and web browsers
+ * keep it, and so does the desktop app, which completes Apple's web return through its
+ * system-browser exchange-code handoff.
  *
  * The platform chain is real (useCapacitor / isDesktopPlatform, then the injected globals);
  * only the globals each shell injects are faked.
@@ -28,6 +28,7 @@ describe('OAuthButtons: Apple button by platform', () => {
   it.each([
     ['the iOS app', { Capacitor: capacitor('ios') }],
     ['a web browser', {}],
+    ['the desktop app', { electron: { isDesktop: true } }],
   ])('given %s, shows a working Apple button', (_name, globals) => {
     Object.entries(globals).forEach(([key, value]) => vi.stubGlobal(key, value));
 
@@ -41,7 +42,6 @@ describe('OAuthButtons: Apple button by platform', () => {
 
   it.each([
     ['the Android app', { Capacitor: capacitor('android') }],
-    ['the desktop app', { electron: { isDesktop: true } }],
   ])('given %s, shows Google only', (_name, globals) => {
     Object.entries(globals).forEach(([key, value]) => vi.stubGlobal(key, value));
 

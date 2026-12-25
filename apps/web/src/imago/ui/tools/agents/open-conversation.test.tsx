@@ -15,6 +15,8 @@ vi.mock('@/imago/routing/navigation', async (original) => ({
   ...(await original<typeof import('@/imago/routing/navigation')>()),
   useRouter: () => router,
 }));
+const revealMessage = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useScrollToMessage', async (original) => ({ ...(await original<object>()), revealMessage }));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
 
@@ -34,7 +36,7 @@ const button = (root: HTMLElement, name: string): HTMLElement => {
   return found;
 };
 
-beforeEach(() => { post.mockReset(); router.replace.mockReset(); toastError.mockReset(); useRetainedChatSelection.getState().select(null); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+beforeEach(() => { post.mockReset(); revealMessage.mockReset(); router.replace.mockReset(); toastError.mockReset(); useRetainedChatSelection.getState().select(null); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(unmountAll);
 
 describe('OpenConversation', () => {
@@ -83,6 +85,27 @@ describe('OpenConversation', () => {
       should: 'open the first in Imago’s chat, saying why, and the second on its agent’s page, quietly',
       actual: [selected?.conversationId, selected?.agentId, quota, router.replace.mock.calls, toastError.mock.calls],
       expected: ['c1', null, [{ description: 'You have 20 active sessions' }], [['/'], ['/d1/files/agent-1?conversationId=c1']], []],
+    });
+  });
+
+  test('a link to one message', async () => {
+    const link = (otherwise = '/') => mount(<OpenConversation homeDriveId="home" conversationId="c1" agent={agent} messageId="m1" otherwise={otherwise} />);
+    const after = async (answer: Promise<unknown>) => {
+      post.mockReturnValueOnce(answer);
+      revealMessage.mockReset();
+      link();
+      await act(async () => {});
+      return revealMessage.mock.calls;
+    };
+    assert({
+      given: 'a session for the conversation, none to be had, and a conversation that is gone',
+      should: 'scroll to the message wherever the conversation opened, and nowhere when it did not',
+      actual: [
+        await after(Promise.resolve({ session: { workspaceId: SESSION } })),
+        await after(Promise.reject(new ApiRequestError('taken', 409))),
+        await after(Promise.reject(new ApiRequestError('gone', 404))),
+      ],
+      expected: [[['m1']], [['m1']], []],
     });
   });
 

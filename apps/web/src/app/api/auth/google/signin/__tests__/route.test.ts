@@ -365,6 +365,31 @@ describe('/api/auth/google/signin', () => {
         expect(decoded.data.deviceName).toBe('My Mac');
       });
 
+      it('forwards the desktop exchange state into the signed state', async () => {
+        const exchangeState = 'a'.repeat(64);
+        const request = createPostRequest({ platform: 'desktop', deviceId: 'dev-1', exchangeState });
+        const response = await POST(request);
+        const body = await response.json();
+
+        const url = new URL(body.url);
+        const decoded = JSON.parse(
+          Buffer.from(url.searchParams.get('state')!, 'base64').toString('utf-8'),
+        );
+        expect(decoded.data.exchangeState).toBe(exchangeState);
+      });
+
+      it('omits the exchange state from the signed state when not provided', async () => {
+        const request = createPostRequest({ platform: 'desktop', deviceId: 'dev-1' });
+        const response = await POST(request);
+        const body = await response.json();
+
+        const url = new URL(body.url);
+        const decoded = JSON.parse(
+          Buffer.from(url.searchParams.get('state')!, 'base64').toString('utf-8'),
+        );
+        expect(decoded.data.exchangeState).toBeUndefined();
+      });
+
       it('omits deviceId from state when not provided', async () => {
         const request = createPostRequest({});
         const response = await POST(request);

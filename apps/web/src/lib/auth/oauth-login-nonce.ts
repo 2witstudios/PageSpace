@@ -145,16 +145,21 @@ function readRing(req: Request, provider: OAuthLoginProvider): NonceEntry[] {
   }
 }
 
+/**
+ * Apple's cross-site POST callback needs None (+Secure); Google's top-level GET works with Lax.
+ * None without Secure is invalid, so fall back to Lax on http dev.
+ */
+function sameSiteFor(provider: OAuthLoginProvider): 'none' | 'lax' {
+  return isCrossSite(provider) && isProduction() ? 'none' : 'lax';
+}
+
 function serializeRing(ring: NonceEntry[], provider: OAuthLoginProvider): string {
   const prod = isProduction();
   return serialize(cookieName(provider), JSON.stringify(ring), {
     httpOnly: true,
     // __Host- and SameSite=None both require Secure; only set it on https (prod).
     secure: prod,
-    // Apple's cross-site POST callback needs None (+Secure); Google's top-level
-    // GET works with Lax. None without Secure is invalid, so fall back to Lax on
-    // http dev.
-    sameSite: isCrossSite(provider) && prod ? 'none' : 'lax',
+    sameSite: sameSiteFor(provider),
     path: '/',
     maxAge: NONCE_MAX_AGE_S,
   });
@@ -164,7 +169,7 @@ function clearCookie(provider: OAuthLoginProvider): string {
   return serialize(cookieName(provider), '', {
     httpOnly: true,
     secure: isProduction(),
-    sameSite: 'lax',
+    sameSite: sameSiteFor(provider),
     path: '/',
     expires: new Date(0),
   });

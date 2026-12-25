@@ -20,6 +20,7 @@ import {
   type VoiceSessionDeps,
   type VoiceSessionState,
 } from '../VoiceSessionContext';
+import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import type { VoiceTarget } from '@/lib/ai/realtime/voice-target';
 import { CHAIN_LEAD_MS } from '@/lib/ai/realtime/chain-schedule';
 import {
@@ -763,5 +764,55 @@ describe('VoiceSessionProvider — muting', () => {
 
     expect(probe.state.muted).toBe(true);
     expect(h.peers).toHaveLength(0);
+  });
+});
+
+describe('VoiceSessionProvider — the composer’s switches and the paying source', () => {
+  beforeEach(() => {
+    useAssistantSettingsStore.setState({ writeMode: true, webSearchEnabled: false, imageGenEnabled: false });
+  });
+
+  it('should carry the composer’s switches, so a call has the tools a message typed now would have', async () => {
+    useAssistantSettingsStore.setState({ writeMode: false, webSearchEnabled: true });
+    const h = harness();
+    render(<App deps={h.deps} />);
+
+    await startCall(AGENT_TARGET);
+
+    expect(h.bodies[0]).toMatchObject({ isReadOnly: true, webSearchEnabled: true, imageGenEnabled: false });
+  });
+
+  it('should say, when a switch is changed during a call with an agent, that it applies from the next one', async () => {
+    const told = vi.spyOn(toast, 'info');
+    const dismissed = vi.spyOn(toast, 'dismiss');
+    const h = harness();
+    render(<App deps={h.deps} />);
+    act(() => useAssistantSettingsStore.setState({ webSearchEnabled: true }));
+    act(() => useAssistantSettingsStore.setState({ webSearchEnabled: false }));
+    await startCall(AGENT_TARGET);
+    expect(told.mock.calls).toEqual([['This call is written down in the chat.']]);
+    told.mockClear();
+
+    act(() => useAssistantSettingsStore.setState({ webSearchEnabled: true }));
+    expect(told).toHaveBeenLastCalledWith(expect.stringContaining('from your next call'), { id: 'voice-call-switches' });
+    act(() => useAssistantSettingsStore.setState({ writeMode: false }));
+    expect(told).toHaveBeenLastCalledWith(expect.stringContaining('end the call'), { id: 'voice-call-switches' });
+    act(() => useAssistantSettingsStore.setState({ imageGenEnabled: true }));
+    expect(told).toHaveBeenCalledTimes(2);
+    act(() => useAssistantSettingsStore.setState({ writeMode: true, webSearchEnabled: false, imageGenEnabled: false }));
+    expect(dismissed).toHaveBeenLastCalledWith('voice-call-switches');
+    expect(h.peers).toHaveLength(1);
+  });
+
+  it('should tell the person when the drive’s rule started the call on another source', async () => {
+    const told = vi.spyOn(toast, 'info');
+    const h = harness(() => respondWith({
+      body: { callId: 'rtc_call_1', answerSdp: 'v=0 answer', attached: true, spendFallback: { from: 'drive_wallet', to: 'own_credits' } },
+    }));
+    render(<App deps={h.deps} />);
+
+    await startCall(AGENT_TARGET);
+
+    expect(told).toHaveBeenCalledWith(expect.stringMatching(/your own credits|your credits/i));
   });
 });

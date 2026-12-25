@@ -7,7 +7,6 @@ import {
   driveFocus,
   focusDestinationHref,
   focusSectionHref,
-  legacyFocusHref,
   sectionForPathname,
 } from '@/imago/retained/lib/dashboard/focus';
 
@@ -85,21 +84,5 @@ describe('focusDestinationHref', () => {
     expect(focusDestinationHref('/dashboard', driveFocus('drive_eng'))).toBe('/dashboard/drive_eng');
     expect(focusDestinationHref('/dashboard/drive_x/page_1', driveFocus('drive_eng'))).toBe('/dashboard/drive_eng');
     expect(focusDestinationHref('/dashboard/drive_x/page_1', ALL_DRIVES)).toBe('/dashboard');
-  });
-});
-
-describe('legacyFocusHref', () => {
-  it('given a pre-focus bookmark with other filters, should move to the drive route and keep them', () => {
-    const params = new URLSearchParams('driveId=d1&priority=high&statusGroup=completed&search=release');
-    expect(legacyFocusHref('/dashboard/tasks', params)).toBe(
-      '/dashboard/d1/tasks?priority=high&statusGroup=completed&search=release'
-    );
-    expect(legacyFocusHref('/dashboard/channels', new URLSearchParams('driveId=d1'))).toBe('/dashboard/d1/channels');
-  });
-
-  it('given no drive id, or one that is not a drive id, should do nothing', () => {
-    expect(legacyFocusHref('/dashboard/tasks', new URLSearchParams('priority=high'))).toBeNull();
-    expect(legacyFocusHref('/dashboard/tasks', new URLSearchParams('driveId=..%2F..%2Fsettings%2Fbackups%3Fx%3D'))).toBeNull();
-    expect(legacyFocusHref('/dashboard/tasks', new URLSearchParams('driveId=Drive%20One'))).toBeNull();
   });
 });
