@@ -378,6 +378,7 @@ describe('global edit broadcasts carry what a reload would show', () => {
     const typed = [{ type: 'text', text: exploitText() }];
     expect(vi.mocked(broadcastAiMessageEdited)).toHaveBeenCalledWith(
       expect.objectContaining({ parts: typed }),
+      'user:attacker:global',
     );
     expect(vi.mocked(conversationEvents.messageUpdated)).toHaveBeenCalledWith(
       expect.anything(),
