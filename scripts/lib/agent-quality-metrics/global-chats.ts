@@ -22,7 +22,13 @@ export const listGlobalChats = defineOperation({
   }),
   outputSchema: z.object({
     conversations: z.array(
-      z.object({ id: z.string(), createdAt: z.string(), lastMessageAt: z.string().nullable() }),
+      z.object({
+        id: z.string(),
+        type: z.string().optional(),
+        contextId: z.string().nullable().optional(),
+        createdAt: z.string(),
+        lastMessageAt: z.string().nullable(),
+      }),
     ),
     pagination: z.object({ hasMore: z.boolean(), nextCursor: z.string().nullable() }),
   }),

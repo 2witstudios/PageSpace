@@ -128,10 +128,10 @@ describe('a chat summary goes with its chat', () => {
       await expectEmptied(id, 'page');
     });
 
-    it('empties it for an account-wide chat', async () => {
-      const id = await summarised('global');
+    it.each<Kind>(['global', 'page', 'client'])('empties it for a %s chat its owner deletes', async (kind) => {
+      const id = await summarised(kind);
       await globalConversationRepository.softDeleteConversation(userId, id);
-      await expectEmptied(id, 'global');
+      await expectEmptied(id, kind);
     });
 
     it.each<Kind>(['page', 'client', 'drive', 'global'])('empties it for a %s chat deleted by id', async (kind) => {

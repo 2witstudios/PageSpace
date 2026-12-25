@@ -1,0 +1,1 @@
+- **Assistant history shows all your Imago chats.** Chats on your Imago page now sit in the Assistant's history with your other assistant chats, newest first.

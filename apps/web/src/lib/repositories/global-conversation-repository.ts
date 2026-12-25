@@ -20,11 +20,13 @@
  */
 
 import { db } from '@pagespace/db/db'
-import { eq, and, desc, sql, lt, exists, isNull } from '@pagespace/db/operators'
+import { eq, and, or, desc, sql, lt, exists, isNull } from '@pagespace/db/operators'
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { createId } from '@paralleldrive/cuid2';
 import { invalidate as invalidateCompaction } from '@/lib/ai/core/compaction/compaction-repository';
+import { compactionScopeOf } from '@/lib/ai/core/compaction/compaction-scope';
 import { emitConversationLifecycle } from '@/lib/repositories/conversation-rev';
 // Recency, the sort key and the cursor codecs are declared ONCE, in the module
 // the Agents-surface listing imports too — see that file's header for the
@@ -51,6 +53,8 @@ export interface ConversationSummary {
 
 export interface Conversation extends ConversationSummary {
   userId: string;
+  /** The page of a `client` thread; every other kind names it in `contextId`. */
+  agentPageId?: string | null;
   isActive: boolean;
   updatedAt: Date;
 }
@@ -194,7 +198,7 @@ export interface PaginatedConversationsResult {
  * `chat_messages` — so this predicate incidentally excluded every other kind,
  * and the listings below never needed to say so. The merge's backfill moved all
  * of it into one table and the accident stopped holding. Scope is now stated
- * explicitly by `isGlobalAssistantThread`; this asks only what it says.
+ * explicitly by `isAssistantChat`; this asks only what it says.
  */
 const hasMessages = exists(
   db
@@ -207,29 +211,42 @@ const hasMessages = exists(
 );
 
 /**
- * The scope of this repository's history listings: the Global Assistant's own
- * threads, and nothing else.
+ * This person's assistant chats: the one condition behind the history listings
+ * and the chat that is resumed, so they always agree on what belongs.
  *
- * `SidebarHistoryTab` shows the history of the SELECTED agent. With a page
- * agent selected it calls that agent's own endpoint
- * (`/api/ai/page-agents/{id}/conversations`); with the Global Assistant
- * selected it calls the route these functions back. The page-agent branch was
- * always scoped — this one was not, and once page rows entered `messages` it
- * returned every conversation of every type, burying the assistant's own
- * history under hundreds of page-agent threads (measured on one account:
- * 107 page rows in the first 180). Clicking one of those also mis-routed, since
- * the global branch loads a row through `loadGlobalConversation`.
+ * Two kinds, in one query under one sort key: a `global` thread, and a `page`
+ * thread on the person's OWN Imago page (`user_builtin_agents`). A chat that
+ * changes from the first kind to the second between two page loads keeps its
+ * place in the order, so no page skips it or repeats it. Two lists joined
+ * afterwards could do both.
  *
- * A `type: 'client'` thread (minted by `POST /api/v1/conversations` for
- * pagespace-cli and other OpenAI-compatible clients) is excluded by the same
- * rule: it belongs to an API caller, not to this sidebar.
+ * Every other thread stays out: another page agent's chats have their own
+ * listing (`/api/ai/page-agents/{id}/conversations`), and a `client` thread
+ * (`POST /api/v1/conversations`) belongs to an API caller.
+ *
+ * Functions, not module constants, for the reason `newestFirst` gives.
  */
-const isGlobalAssistantThread = eq(conversations.type, 'global');
+const isAssistantChat = (userId: string) => or(
+  eq(conversations.type, 'global'),
+  and(
+    eq(conversations.type, 'page'),
+    sql`${conversations.contextId} IN (
+      SELECT ${userBuiltinAgents.pageId} FROM ${userBuiltinAgents}
+      WHERE ${userBuiltinAgents.userId} = ${userId} AND ${userBuiltinAgents.key} = 'imago'
+    )`,
+  ),
+);
+
+const assistantChatsOf = (userId: string) => and(
+  eq(conversations.userId, userId),
+  eq(conversations.isActive, true),
+  isAssistantChat(userId),
+  hasMessages,
+);
 
 export const globalConversationRepository = {
   /**
-   * List all active Global Assistant conversations for a user, newest activity
-   * first.
+   * List a user's assistant chats, newest activity first.
    * @deprecated Use listConversationsPaginated for better performance
    */
   async listConversations(userId: string): Promise<ConversationSummary[]> {
@@ -244,18 +261,13 @@ export const globalConversationRepository = {
         createdAt: conversations.createdAt,
       })
       .from(conversations)
-      .where(and(
-        eq(conversations.userId, userId),
-        eq(conversations.isActive, true),
-        isGlobalAssistantThread,
-        hasMessages,
-      ))
+      .where(assistantChatsOf(userId))
       .orderBy(...newestFirst());
     return rows.map((row) => ({ ...row, lastMessageAt: recencyAt(row.lastMessageAt) }));
   },
 
   /**
-   * List active conversations for a user with cursor-based pagination
+   * List a user's assistant chats with cursor-based pagination
    */
   async listConversationsPaginated(
     userId: string,
@@ -273,12 +285,7 @@ export const globalConversationRepository = {
     const maxLimit = Math.min(Math.max(limit, 1), 100);
 
     // Build query conditions
-    const conditions = [
-      eq(conversations.userId, userId),
-      eq(conversations.isActive, true),
-      isGlobalAssistantThread,
-      hasMessages,
-    ];
+    const conditions = [assistantChatsOf(userId)];
 
     // An OPAQUE cursor carrying the sort key the caller last saw, evaluated in
     // the same total order this query sorts by — see `olderThanCursor`. What it
@@ -364,7 +371,7 @@ export const globalConversationRepository = {
   },
 
   /**
-   * Get the most recent active global conversation for a user
+   * Get the assistant chat a user used most recently
    */
   async getActiveGlobalConversation(userId: string): Promise<ConversationSummary | null> {
     const results = await db
@@ -373,16 +380,12 @@ export const globalConversationRepository = {
         title: conversations.title,
         type: conversations.type,
         contextId: conversations.contextId,
-        lastMessageAt: conversations.lastMessageAt,
+        // The real last activity, not the stored column alone, see `recencyExpr`.
+        lastMessageAt: recencyExpr,
         createdAt: conversations.createdAt,
       })
       .from(conversations)
-      .where(and(
-        eq(conversations.userId, userId),
-        eq(conversations.type, 'global'),
-        eq(conversations.isActive, true),
-        hasMessages,
-      ))
+      .where(assistantChatsOf(userId))
       // The SAME ordering the history listing uses, because this answers the
       // same question — which thread was used most recently — and two answers
       // to it is the drift this module was on the wrong side of. The two
@@ -396,7 +399,8 @@ export const globalConversationRepository = {
       .orderBy(...newestFirst())
       .limit(1);
 
-    return results[0] || null;
+    const [active] = results;
+    return active ? { ...active, lastMessageAt: recencyAt(active.lastMessageAt) } : null;
   },
 
   /**
@@ -484,7 +488,7 @@ export const globalConversationRepository = {
     // a caller holding someone else's conversation ID must not be able to
     // disturb that conversation's compaction state.
     if (deletedConversation) {
-      await invalidateCompaction(conversationId, { source: 'global' });
+      await invalidateCompaction(conversationId, compactionScopeOf(deletedConversation));
     }
 
     return deletedConversation || null;

@@ -29,7 +29,8 @@ export interface MetricsClient {
   };
   globalChats: {
     list(input: { limit?: number; cursor?: string }): Promise<{
-      conversations: Array<{ id: string; createdAt: string; lastMessageAt: string | null }>;
+      /** `contextId` is the agent page of a `type: 'page'` chat. */
+      conversations: Array<{ id: string; type?: string; contextId?: string | null; createdAt: string; lastMessageAt: string | null }>;
       pagination: { hasMore: boolean; nextCursor: string | null };
     }>;
     read(input: { conversationId: string; limit?: number; cursor?: string; direction?: 'before' | 'after' }): Promise<MessagePage>;
@@ -139,12 +140,20 @@ export async function collectTranscripts(client: MetricsClient, options: Collect
   const all = perAgent.flat();
   if (!options.includeGlobal) return all;
 
+  // The account listing also holds the chats on the person's own assistant page. That page is one of
+  // the listed agents, so those chats belong to the pass above, with its limits and its agent filter.
+  const listedAgentIds = new Set((listed.agents ?? []).map((agent) => agent.id));
+  const belongsToListedAgent = (c: { type?: string; contextId?: string | null }): boolean =>
+    c.type === 'page' && !!c.contextId && listedAgentIds.has(c.contextId);
+
   try {
     const ids: string[] = [];
     let cursor: string | undefined;
     for (;;) {
       const page = await client.globalChats.list({ limit: 100, ...(cursor && { cursor }) });
-      for (const c of page.conversations) if (inWindow(c.lastMessageAt ?? c.createdAt, options)) ids.push(c.id);
+      for (const c of page.conversations) {
+        if (!belongsToListedAgent(c) && inWindow(c.lastMessageAt ?? c.createdAt, options)) ids.push(c.id);
+      }
       const oldest = page.conversations.at(-1);
       const oldestDate = oldest ? oldest.lastMessageAt ?? oldest.createdAt : undefined;
       if (!page.pagination.hasMore || !page.pagination.nextCursor || (options.since && oldestDate && oldestDate < options.since)) break;
