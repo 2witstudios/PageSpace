@@ -9,13 +9,12 @@ import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-triggers';
 import { isUserDriveMember, getDriveIdsForUser } from '@pagespace/lib/permissions/permissions';
 import { isUserMemberOfAnyEventDrive, listEventDrives, getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
-import { listAgentDrives } from '@pagespace/lib/services/drive-agent-service';
 import type { ToolExecutionContext } from '../core/types';
-import { driveDeniedByAppToken, driveReadableByModel, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, isMcpScoped, resolveActingAgentId, toolActor, viewableByActor } from './actor-permissions';
+import { driveDeniedByAppToken, driveReadableByModel, drivesOfActingAgent, filterDriveIdsByAppTokenScope, resolveActingAgentId, toolActor } from './actor-permissions';
+import { agentIsInDrive, eventDrivesAdmit, eventsOpenToAgent, hideHomeDrives, isClosedToKey, isOwnRunEvent, missesPersonalEvents, PERSONAL_EVENTS_NOTE, viewableInCalendar } from './calendar-agent-drives';
 import { normalizeTimezone, getTimezoneOffsetMinutes, formatDateInTimezone, isNaiveISODatetime, parseNaiveDatetimeInTimezone } from '../core/timestamp-utils';
 import { hideEventLinks } from '@/lib/calendar/hide-event-links';
 import { expandRecurringEvents } from '../../workflows/recurrence-utils';
-import { checkActorDriveAuthentication } from '@pagespace/lib/permissions/actor-authentication';
 import { modelContextName } from '../core/model-context-name';
 
 /**
@@ -27,24 +26,10 @@ async function canAccessEvent(
   context: ToolExecutionContext
 ): Promise<boolean> {
   const actor = toolActor(context);
-  // SEC-2/3: an org drive's event is that org's content, whoever created or attends it.
-  if (event.driveId && !(await checkActorDriveAuthentication(actor, event.driveId)).allowed) return false;
-  // POL-8, and BYOK (ADR 0009 I6): the event's content is its HOME drive's, so that drive's org judges the model (and
-  // refuses a run on the person's own key) even when the event is reached through a drive it was shared into.
-  if (context && event.driveId && !(await driveReadableByModel(context, event.driveId))) return false;
-  // A scoped MCP token must have access to at least one of the event's drives
-  // (home drive + any shared drives). Check all drives so tokens scoped to a
-  // shared drive can still reach the event.
-  if (context && event.driveId) {
-    const allDriveIds = await getAllDriveIdsForEvent(event.id);
-    const accessible = await filterDriveIdsByAppTokenScope(context, allDriveIds);
-    if (accessible.length === 0) return false;
-  }
-  // A drive-scoped token has no identity power over the owner's PERSONAL
+  if (!(await eventDrivesAdmit(context, event))) return false;
+  // A drive-limited key has no identity power over the owner's PERSONAL
   // (drive-less) events — it belongs to a workspace, not to all of you.
-  if (context && !event.driveId && isMcpScoped(context)) {
-    return false;
-  }
+  if (context && isClosedToKey(context, event)) return false;
 
   // Creator always has access
   if (event.createdById === userId) {
@@ -64,23 +49,23 @@ async function canAccessEvent(
 
   // Check membership in home drive OR any shared drive for DRIVE-visible events
   if (event.visibility === 'DRIVE') {
+    if (!isOwnRunEvent(context, event) && (await resolveActingAgentId(context))) {
+      // One drive must hold both the agent and the person.
+      const own = await drivesOfActingAgent(context, await getAllDriveIdsForEvent(event.id));
+      return (await Promise.all(own.map((id) => isUserDriveMember(actor, id)))).includes(true);
+    }
     return isUserMemberOfAnyEventDrive(actor, event);
   }
 
   return false;
 }
 
-/**
- * The drives an answer may name: a page agent's own, as in list_drives, or every drive the user can open, unlisted ones
- * included. An agent with user-scoped access and the user's own Imago agent take the user's.
- */
-const openDriveIds = async (context: ToolExecutionContext) => {
-  const agentPageId = await resolveActingAgentId(context);
-  if (agentPageId) {
-    return filterAgentDriveIdsByActorReach(context, (await listAgentDrives(agentPageId)).map((drive) => drive.driveId));
-  }
-  return filterDriveIdsByAppTokenScope(context, await getDriveIdsForUser(toolActor(context), { includeUnlisted: true }));
-};
+/** The drives an answer may name: those the person can open, unlisted ones included, and a page agent is in too. */
+const openDriveIds = async (context: ToolExecutionContext) =>
+  drivesOfActingAgent(context, await filterDriveIdsByAppTokenScope(
+    context,
+    await getDriveIdsForUser(toolActor(context), { includeUnlisted: true }),
+  ));
 
 /**
  * Format event for AI response
@@ -98,7 +83,7 @@ async function formatEventForResponse(event: {
   color: string | null;
   recurrenceRule: unknown;
   metadata?: unknown;
-  driveId: string | null;
+  driveId?: string | null;
   createdById: string;
   createdBy?: { id: string; name: string | null; image: string | null; accountType?: string | null } | null;
   attendees?: Array<{
@@ -305,6 +290,9 @@ export const calendarReadTools = {
             };
           }
 
+          if (!(await agentIsInDrive(ctx as ToolExecutionContext, driveId))) {
+            return { success: false, error: 'Drive not found.' };
+          }
           if (await driveDeniedByAppToken(ctx as ToolExecutionContext, driveId, 'view')) {
             return { success: false, error: 'This token does not have access to this drive.' };
           }
@@ -406,8 +394,8 @@ export const calendarReadTools = {
           const readableEvents = events.filter((e) => !e.driveId || e.driveId === driveId || readableHomes.has(e.driveId));
 
           const userTz = (ctx as ToolExecutionContext)?.timezone;
-          const shownEvents = await hideEventLinks(readableEvents, viewableByActor(ctx as ToolExecutionContext));
-          const expandedEvents = expandRecurringEvents(shownEvents, parsedStartDate, parsedEndDate);
+          const shownEvents = await hideEventLinks(readableEvents, viewableInCalendar(ctx as ToolExecutionContext));
+          const expandedEvents = expandRecurringEvents(await hideHomeDrives(ctx as ToolExecutionContext, shownEvents), parsedStartDate, parsedEndDate);
           const triggerInfo = await fetchTriggerInfoForEvents(expandedEvents);
           const formattedEvents = await Promise.all(expandedEvents.map((e) => formatEventForResponse(e, userTz, triggerInfo.forOccurrence(e))));
 
@@ -433,14 +421,16 @@ export const calendarReadTools = {
 
         // User context: aggregate events from all sources. Ceiling a scoped MCP
         // token to its allowed drives (no-op for unscoped callers).
-        const driveIds = await filterDriveIdsByAppTokenScope(
+        const driveIds = await drivesOfActingAgent(
           ctx as ToolExecutionContext,
-          await getDriveIdsForUser(toolActor(ctx as ToolExecutionContext)),
+          await filterDriveIdsByAppTokenScope(ctx as ToolExecutionContext, await getDriveIdsForUser(toolActor(ctx as ToolExecutionContext))),
         );
         const conditions = [];
+        const personalMissed = await missesPersonalEvents(ctx as ToolExecutionContext);
+        const personalNote = personalMissed && { note: PERSONAL_EVENTS_NOTE };
 
         // Personal events
-        if (includePersonal) {
+        if (includePersonal && !personalMissed) {
           conditions.push(
             and(isNull(calendarEvents.driveId), eq(calendarEvents.createdById, userId))
           );
@@ -489,12 +479,13 @@ export const calendarReadTools = {
               dateRange: { start: startDate, end: endDate },
               context: 'user',
             },
+            ...personalNote,
             nextSteps: ['Use create_calendar_event to schedule a new event'],
           };
         }
 
         // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-        const events = await db.query.calendarEvents.findMany({
+        const found = await db.query.calendarEvents.findMany({
           where: and(
             or(...conditions),
             eq(calendarEvents.isTrashed, false),
@@ -529,6 +520,7 @@ export const calendarReadTools = {
           },
           orderBy: [desc(calendarEvents.startAt)],
         });
+        const events = await eventsOpenToAgent(ctx as ToolExecutionContext, found, personalMissed);
 
         // Final ceiling: drop any drive-tied event outside a scoped MCP token's
         // drives or its own role's view access (e.g. reached via the attendee
@@ -541,10 +533,10 @@ export const calendarReadTools = {
         const scopedEvents = events.filter((e) => !e.driveId || allowedEventDriveIds.has(e.driveId));
         const shownEvents = await hideEventLinks(
           scopedEvents,
-          viewableByActor(ctx as ToolExecutionContext),
+          viewableInCalendar(ctx as ToolExecutionContext),
           await openDriveIds(ctx as ToolExecutionContext),
         );
-        const expandedScopedEvents = expandRecurringEvents(shownEvents, parsedStartDate, parsedEndDate);
+        const expandedScopedEvents = expandRecurringEvents(await hideHomeDrives(ctx as ToolExecutionContext, shownEvents), parsedStartDate, parsedEndDate);
 
         const userTzForList = (ctx as ToolExecutionContext)?.timezone;
         const triggerInfo = await fetchTriggerInfoForEvents(expandedScopedEvents);
@@ -559,8 +551,9 @@ export const calendarReadTools = {
             dateRange: { start: startDate, end: endDate },
             context: 'user',
             includedDrives: driveIds.length,
-            includePersonal,
+            includePersonal: includePersonal && !personalMissed,
           },
+          ...personalNote,
           nextSteps:
             formattedEvents.length > 0
               ? [
@@ -628,7 +621,7 @@ export const calendarReadTools = {
           },
         });
 
-        if (!event) {
+        if (!event || (await eventsOpenToAgent(ctx as ToolExecutionContext, [event])).length === 0) {
           return {
             success: false,
             error: 'Event not found.',
@@ -644,11 +637,11 @@ export const calendarReadTools = {
           };
         }
 
-        const [shownEvent] = await hideEventLinks(
+        const [shownEvent] = await hideHomeDrives(ctx as ToolExecutionContext, await hideEventLinks(
           [event],
-          viewableByActor(ctx as ToolExecutionContext),
+          viewableInCalendar(ctx as ToolExecutionContext),
           await openDriveIds(ctx as ToolExecutionContext),
-        );
+        ));
         const triggerInfo = await fetchTriggerInfoForEvents([shownEvent]);
         const formatted = await formatEventForResponse(shownEvent as Parameters<typeof formatEventForResponse>[0], (ctx as ToolExecutionContext)?.timezone, triggerInfo.forEvent(shownEvent));
 
@@ -761,6 +754,9 @@ export const calendarReadTools = {
 
         // Validate drive access if specified
         if (driveId) {
+          if (!(await agentIsInDrive(ctx as ToolExecutionContext, driveId))) {
+            return { success: false, error: 'Drive not found.' };
+          }
           if (await driveDeniedByAppToken(ctx as ToolExecutionContext, driveId, 'view')) {
             return { success: false, error: 'This token does not have access to this drive.' };
           }
@@ -775,11 +771,15 @@ export const calendarReadTools = {
 
         // Get user's events in the date range. Ceiling a scoped MCP token to its
         // allowed drives (no-op for unscoped callers).
-        const driveIds = await filterDriveIdsByAppTokenScope(
+        const driveIds = await drivesOfActingAgent(
           ctx as ToolExecutionContext,
-          driveId ? [driveId] : await getDriveIdsForUser(toolActor(ctx as ToolExecutionContext)),
+          await filterDriveIdsByAppTokenScope(
+            ctx as ToolExecutionContext,
+            driveId ? [driveId] : await getDriveIdsForUser(toolActor(ctx as ToolExecutionContext)),
+          ),
         );
         const conditions = [];
+        const personalMissed = await missesPersonalEvents(ctx as ToolExecutionContext);
 
         // Personal events (user is creator, no drive)
         conditions.push(
@@ -821,7 +821,7 @@ export const calendarReadTools = {
         }
 
         // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-        const events = await db.query.calendarEvents.findMany({
+        const found = await db.query.calendarEvents.findMany({
           where: and(
             or(...conditions),
             eq(calendarEvents.isTrashed, false),
@@ -838,6 +838,7 @@ export const calendarReadTools = {
           },
           orderBy: [calendarEvents.startAt],
         });
+        const events = await eventsOpenToAgent(ctx as ToolExecutionContext, found, personalMissed);
 
         // Final ceiling: a scoped MCP token must not learn the timing of
         // out-of-scope drive events — or events in drives its role cannot view —
@@ -958,10 +959,11 @@ export const calendarReadTools = {
               : `No free slots of ${durationMinutes} minutes found between ${startDate} and ${endDate}`,
           stats: {
             totalFreeSlots: freeSlots.length,
-            busyEventsCount: events.length,
+            busyEventsCount: scopedEvents.length,
             requestedDurationMinutes: durationMinutes,
             workingHours: { start: workingHoursStart, end: workingHoursEnd },
           },
+          ...(personalMissed && { note: PERSONAL_EVENTS_NOTE }),
           nextSteps:
             limitedSlots.length > 0
               ? ['Use create_calendar_event to schedule an event in one of the free slots']
@@ -992,7 +994,9 @@ export const calendarReadTools = {
       const event = await db.query.calendarEvents.findFirst({
         where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
       });
-      if (!event) return { success: false, error: 'Event not found.' };
+      if (!event || (await eventsOpenToAgent(ctx as ToolExecutionContext, [event])).length === 0) {
+        return { success: false, error: 'Event not found.' };
+      }
       const hasAccess = await canAccessEvent(userId, event, ctx as ToolExecutionContext);
       if (!hasAccess) return { success: false, error: 'You do not have access to this event.' };
 

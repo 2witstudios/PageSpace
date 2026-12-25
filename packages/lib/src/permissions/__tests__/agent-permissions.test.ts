@@ -25,7 +25,7 @@ vi.mock('@pagespace/db/schema/members', () => ({
     permissions: 'permissions',
   },
 }));
-vi.mock('../../organizations/policy-reader', () => ({ getDrivePolicies: vi.fn() }));
+vi.mock('../../organizations/policy-reader', () => ({ getDrivePolicies: vi.fn(), getPoliciesOfDrives: vi.fn() }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((_a: unknown, _b: unknown) => 'eq'),
   and: vi.fn((...args: unknown[]) => ({ and: args })),
@@ -36,9 +36,9 @@ vi.mock('@pagespace/db/operators', () => ({
 // Imports after mocks
 // ---------------------------------------------------------------------------
 
-import { getAgentAccessLevel, getAgentAccessiblePagesInDrive, hasAgentDriveMembership, hasAgentDriveAdminRole } from '../agent-permissions';
+import { filterAgentDriveIds, getAgentAccessLevel, getAgentAccessiblePagesInDrive, hasAgentDriveMembership, hasAgentDriveAdminRole } from '../agent-permissions';
 import { db } from '@pagespace/db/db';
-import { getDrivePolicies } from '../../organizations/policy-reader';
+import { getDrivePolicies, getPoliciesOfDrives } from '../../organizations/policy-reader';
 import { eq } from '@pagespace/db/operators';
 
 // ---------------------------------------------------------------------------
@@ -364,6 +364,19 @@ describe('cross-drive agent memberships follow the live org policy', () => {
     vi.mocked(getDrivePolicies).mockResolvedValue(policies(false));
     vi.mocked(db.select).mockReturnValueOnce(stubMembership([{ role: 'MEMBER', customRoleId: null }], DRIVE_ID));
     expect(await hasAgentDriveMembership(AGENT_PAGE_ID, DRIVE_ID)).toBe(true);
+    expect(getDrivePolicies).not.toHaveBeenCalled();
+  });
+
+  it('POL-9 the agent\'s drives are its home, membership row or not, and those the org still opens to it, in one read each', async () => {
+    const [OPEN, CLOSED, PERSONAL, NOT_IN] = ['open', 'closed', 'personal', 'not-in'];
+    const org = (crossDriveAgents: boolean) => ({ crossDriveAgents }) as never;
+    vi.mocked(getPoliciesOfDrives).mockResolvedValue(new Map([[OPEN, org(true)], [CLOSED, org(false)], [PERSONAL, null as never]]));
+    vi.mocked(db.select)
+      .mockReturnValueOnce(stubSelect([{ driveId: HOME }]))
+      .mockReturnValueOnce({ from: () => ({ where: async () => [OPEN, CLOSED, PERSONAL].map((driveId) => ({ driveId })) }) } as never);
+    expect(await filterAgentDriveIds(AGENT_PAGE_ID, [HOME, OPEN, CLOSED, PERSONAL, NOT_IN])).toEqual([HOME, OPEN, PERSONAL]);
+    expect(db.select).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(getPoliciesOfDrives).mock.calls).toEqual([[[OPEN, CLOSED, PERSONAL]]]);
     expect(getDrivePolicies).not.toHaveBeenCalled();
   });
 

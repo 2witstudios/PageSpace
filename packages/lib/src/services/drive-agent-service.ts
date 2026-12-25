@@ -19,6 +19,7 @@ import { loadEffectiveDriveMembership } from '../permissions/org-drive-membershi
 import { customRoleBelongsToDrive, fetchCustomRolePermissions, holdsAcceptedGuestRow } from '../permissions/membership-queries';
 import type { CustomRolePerms } from '../permissions/membership-queries';
 import { isHomeDrive, homeDriveActionError } from './drive-guards';
+import { filterAgentDriveIds } from '../permissions/agent-permissions';
 import { isDriveLead } from '../permissions/drive-relationship';
 import { getDrivePolicies } from '../organizations/policy-reader';
 import { crossDriveAgentsDecision } from '../organizations/org-action-decisions';
@@ -581,7 +582,8 @@ export async function listAgentDrives(agentPageId: string): Promise<AgentDriveMe
  * `driveAgentMembers` row with `includeContext = true`, paired with that
  * drive's `drivePrompt`. Excludes the agent's home drive — its own prompt
  * inclusion is governed by `pages.includeDrivePrompt`, not this flag.
- * Rows with an empty/absent `drivePrompt` are dropped (nothing to inject).
+ * Rows with an empty/absent `drivePrompt` are dropped (nothing to inject), and
+ * so are drives whose org lets no agent in from another drive (POL-9).
  */
 export async function getAgentContextDrives(
   agentPageId: string,
@@ -608,7 +610,9 @@ export async function getAgentContextDrives(
       ne(driveAgentMembers.driveId, agentPage.driveId),
     ));
 
-  return rows
-    .filter((r): r is typeof r & { drivePrompt: string } => !!r.drivePrompt?.trim())
+  const prompted = rows.filter((r): r is typeof r & { drivePrompt: string } => !!r.drivePrompt?.trim());
+  const open = new Set(await filterAgentDriveIds(agentPageId, prompted.map((r) => r.driveId)));
+  return prompted
+    .filter((r) => open.has(r.driveId))
     .map((r) => ({ driveId: r.driveId, driveName: r.driveName, drivePrompt: r.drivePrompt }));
 }

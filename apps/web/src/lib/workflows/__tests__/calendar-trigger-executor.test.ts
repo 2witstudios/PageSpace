@@ -295,6 +295,7 @@ describe('executeCalendarTrigger', () => {
     expect(input.agentPageId).toBe('agent-9');
     expect(input.timezone).toBe('America/New_York');
     expect(input.eventContext?.promptOverride).toContain('Do the thing');
+    expect(input.eventContext?.calendarEventId).toBe(event.id);
     expect(input.prompt).toBe('Do the thing');
   });
 

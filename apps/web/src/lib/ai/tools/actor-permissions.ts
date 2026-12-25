@@ -13,6 +13,7 @@ import {
   getAgentAccessLevel,
   getAgentBatchPagePermissions,
   getAgentAccessiblePagesInDrive,
+  filterAgentDriveIds,
   hasAgentDriveMembership,
   hasAgentDriveAdminRole,
 } from '@pagespace/lib/permissions/agent-permissions';
@@ -274,7 +275,7 @@ export function isMcpScoped(context: ToolExecutionContext): boolean {
 }
 
 /** The drives a scheduled or triggered run is confined to, or null for a run that is not confined. */
-function confinedRunDrives(context: ToolExecutionContext | undefined): readonly string[] | null {
+export function confinedRunDrives(context: ToolExecutionContext | undefined): readonly string[] | null {
   const actor = context?.accessActor;
   return actor?.via === 'automation' && actor.scope.kind === 'drives' ? actor.scope.driveIds : null;
 }
@@ -793,8 +794,18 @@ export async function driveDeniedByAppToken(
 }
 
 /**
+ * The drives among `driveIds` that the acting page agent belongs to: none for someone else's Imago agent, and all of
+ * them for a caller that is no membership-scoped agent. The person's own access is a separate question.
+ */
+export async function drivesOfActingAgent(context: ToolExecutionContext, driveIds: string[]): Promise<string[]> {
+  const actor = await resolveActor(context);
+  if (actor.kind === 'nobody') return [];
+  return actor.kind === 'agent' ? filterAgentDriveIds(actor.agentPageId, driveIds) : driveIds;
+}
+
+/**
  * The drives a membership-scoped agent may enumerate: its own drive ids, minus
- * those outside the token ceiling (`filterDriveIdsByAppTokenScope`) — and none
+ * those its membership no longer opens (`drivesOfActingAgent`), those outside the token ceiling (`filterDriveIdsByAppTokenScope`) — and none
  * at all for someone else's Imago agent, which `resolveActingAgentId` sends
  * down this branch — so drive discovery (list_drives, multi_drive_list_agents)
  * never names a drive the gates above would refuse.
@@ -803,7 +814,7 @@ export async function filterAgentDriveIdsByActorReach(
   context: ToolExecutionContext,
   driveIds: string[],
 ): Promise<string[]> {
-  return filterDriveIdsByAppTokenScope(context, driveIds);
+  return filterDriveIdsByAppTokenScope(context, await drivesOfActingAgent(context, driveIds));
 }
 
 /**

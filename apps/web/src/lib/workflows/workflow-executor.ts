@@ -172,8 +172,9 @@ export interface WorkflowExecutionInput {
    * path builds it with the F2 nonce-fenced payload framing). `payload` is
    * the raw parsed trigger payload consumed by deterministic steps' $payload
    * references; absent for cron/manual runs (refs then strict-fail).
+   * `calendarEventId` is the event whose trigger fired: the run's tools may read and update it.
    */
-  eventContext?: { promptOverride?: string; payload?: unknown };
+  eventContext?: { promptOverride?: string; payload?: unknown; calendarEventId?: string };
 }
 
 /**
@@ -1019,6 +1020,7 @@ async function runExecution(
       // POL-8: the tools are judged by the model this run resolved (an agent with no model runs the default).
       ...toolModelContext(providerResult),
       conversationId,
+      triggeredByEventId: input.eventContext?.calendarEventId,
       // The run's agent identity, exactly as the chat route passes it: the
       // session tools' `callerAgentPageId` reads `chatSource.agentPageId` so
       // an agent-less `spawn_session` inherits THIS agent (not the Global

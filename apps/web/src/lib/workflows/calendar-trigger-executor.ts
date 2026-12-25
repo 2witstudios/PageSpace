@@ -178,7 +178,7 @@ export async function executeCalendarTrigger(
       instructionPageId: workflow.instructionPageId,
       timezone: event.timezone,
       source: { table: 'calendarTriggers', id: trigger.id, triggerAt: trigger.triggerAt },
-      eventContext: { promptOverride },
+      eventContext: { promptOverride, calendarEventId: event.id },
     };
 
     // executeWorkflow calls AIMonitoring.trackUsage → consumeCredits internally,

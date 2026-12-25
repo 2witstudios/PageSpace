@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const {
   mockHasAgentDriveMembership,
+  mockFilterAgentDriveIds,
   mockCheckDriveAccess,
   mockGetUserDriveAccess,
   mockGetAgentAccessLevel,
@@ -13,6 +14,7 @@ const {
   mockImagoExcludedDriveIds,
 } = vi.hoisted(() => ({
   mockHasAgentDriveMembership: vi.fn(),
+  mockFilterAgentDriveIds: vi.fn(async (_agentPageId: string, driveIds: string[]) => driveIds),
   mockCheckDriveAccess: vi.fn(),
   mockGetUserDriveAccess: vi.fn(),
   mockGetAgentAccessLevel: vi.fn(),
@@ -52,6 +54,7 @@ vi.mock('@pagespace/lib/permissions/agent-permissions', () => ({
   getAgentAccessLevel: mockGetAgentAccessLevel,
   getAgentAccessiblePagesInDrive: vi.fn(),
   hasAgentDriveMembership: mockHasAgentDriveMembership,
+  filterAgentDriveIds: mockFilterAgentDriveIds,
 }));
 vi.mock('@pagespace/lib/permissions/app-permissions', () => ({
   getAppAccessLevel: mockGetAppAccessLevel,
@@ -868,6 +871,8 @@ describe("built-in Imago agents (IMG-10.10: the owner's full reach, minus the dr
     expect(await canActorViewPage(agentCtx, 'page-x')).toBe(true);
     expect(await canActorAccessDrive(agentCtx, DRIVE)).toBe(true);
     expect(await filterAgentDriveIdsByActorReach(agentCtx, ['drive-A', 'drive-B'])).toEqual(['drive-A', 'drive-B']);
+    mockFilterAgentDriveIds.mockResolvedValueOnce(['drive-A']);
+    expect(await filterAgentDriveIdsByActorReach(agentCtx, ['drive-A', 'drive-B'])).toEqual(['drive-A']);
     expect(vi.mocked(getUserAccessLevel)).not.toHaveBeenCalled();
     expect(mockGetUserDriveAccess).not.toHaveBeenCalled();
     expect(mockImagoExcludedDriveIds).not.toHaveBeenCalled();

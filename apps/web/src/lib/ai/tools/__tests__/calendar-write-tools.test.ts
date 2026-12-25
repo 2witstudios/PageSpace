@@ -99,6 +99,7 @@ vi.mock('@pagespace/lib/permissions/org-lapse-guard', async (importOriginal) => 
 }));
 vi.mock('@pagespace/lib/services/calendar-event-drive-service', () => ({
     getAllMemberUserIdsForEvent: vi.fn(),
+    getAllDriveIdsForEvent: vi.fn().mockResolvedValue(['drive-1']),
 }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
     loggers: {
