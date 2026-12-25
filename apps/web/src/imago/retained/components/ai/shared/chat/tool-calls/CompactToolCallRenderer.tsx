@@ -36,6 +36,7 @@ import { computeFileDiff, isLineChangeCounts } from '@pagespace/lib/utils/compac
 import { compactDiffStats, isCompactLineDiff } from './RichDiffRenderer';
 import { reportedFailure } from './tool-failure';
 import { describeToolCall, formatToolName } from '@/lib/ai/tools/tool-labels';
+import { maskSecretsInText } from '@/lib/ai/tools/mask-secrets';
 import { dispatchToolCall, resolveIntegrationToolLabel } from './tool-call-dispatch';
 
 export interface ToolPart {
@@ -79,6 +80,12 @@ const safeJsonParse = (value: unknown): Record<string, unknown> | null => {
 };
 
 // Compact one-line preview for send_channel_message
+/** The fields a title is built from. */
+const SUBJECT_FIELDS = ['title', 'name', 'currentTitle', 'currentName', 'dir', 'driveSlug', 'owner', 'repo', 'path', 'channel', 'command', 'url'] as const;
+
+const withMaskedSubjects = (input: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(SUBJECT_FIELDS.map((field) => [field, typeof input[field] === 'string' ? maskSecretsInText(input[field]) : input[field]]));
+
 const getSendChannelMessagePreview = (
   parsedInput: Record<string, unknown> | null,
   parsedOutput: Record<string, unknown>
@@ -214,7 +221,7 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
   const descriptiveTitle = useMemo(() => {
     if (!parsedInput) return formattedToolName;
 
-    const params = parsedInput;
+    const params = withMaskedSubjects(parsedInput);
 
     // File-based tools
     if (['read_page', 'replace_lines', 'insert_content', 'list_pages'].includes(toolName)) {
@@ -279,7 +286,7 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
       if (failure) return failure;
 
       if (toolName === 'ask_agent' && result.response) {
-        const text = String(result.response);
+        const text = maskSecretsInText(String(result.response));
         return text.length > 30 ? text.substring(0, 27) + '...' : text;
       }
 
@@ -304,7 +311,8 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
       if (toolName === 'send_channel_message') {
         const preview = getSendChannelMessagePreview(parsedInput, result);
         if (preview) {
-          return preview.length > 30 ? preview.substring(0, 27) + '...' : preview;
+          const shown = maskSecretsInText(preview);
+          return shown.length > 30 ? shown.substring(0, 27) + '...' : shown;
         }
       }
 
@@ -321,12 +329,12 @@ export function useCompactToolCallDisplay(part: ToolPart, toolName: string, isEx
       }
 
       if (result.message) {
-        const msg = result.message as string;
+        const msg = maskSecretsInText(String(result.message));
         return msg.length > 30 ? msg.substring(0, 27) + '...' : msg;
       }
 
       if (result.title) {
-        const title = result.title as string;
+        const title = maskSecretsInText(String(result.title));
         return title.length > 20 ? title.substring(0, 17) + '...' : title;
       }
 

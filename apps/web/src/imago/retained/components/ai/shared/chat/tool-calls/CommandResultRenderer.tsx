@@ -1,8 +1,9 @@
 import React from 'react';
 import { ExternalLink, Terminal } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { maskSecretsInOutput } from '@/lib/ai/tools/mask-secrets';
+import { maskSecrets, maskSecretsInOutput } from '@/lib/ai/tools/mask-secrets';
 import { ToolDetails } from './ToolDetails';
+import { asksForSecretFile, hideSecretFilesInPatch } from './secret-patch';
 
 type Fields = Record<string, unknown>;
 
@@ -79,6 +80,13 @@ function ItemList({ items }: { items: Fields[] }) {
 
 const isPatch = (stdout: string): boolean => /^diff --(git|cc|combined) /m.test(stdout);
 
+/** What was printed, with secrets hidden. JSON is masked value by value, so it still reads as JSON. */
+function printable(stdout: string): string {
+  if (isPatch(stdout)) return maskSecretsInOutput(hideSecretFilesInPatch(stdout));
+  const parsed = parseJson(stdout);
+  return parsed === undefined ? maskSecretsInOutput(stdout) : JSON.stringify(maskSecrets(parsed, '', maskSecretsInOutput));
+}
+
 const patchLineClass = (line: string, inHunk: boolean): string | undefined => {
   if (line.startsWith('diff --')) return 'mt-2 bg-muted font-semibold';
   if (line.startsWith('@@')) return 'text-blue-700 dark:text-blue-300';
@@ -137,7 +145,8 @@ interface CommandResultRendererProps {
 export const CommandResultRenderer: React.FC<CommandResultRendererProps> = ({ toolName, input, output }) => {
   const exitCode = typeof output.exitCode === 'number' ? output.exitCode : 0;
   const failed = output.success === false || exitCode !== 0;
-  const stdout = text(output.stdout)?.trim() ? maskSecretsInOutput(output.stdout as string) : '';
+  const stdout = text(output.stdout)?.trim() ? (output.stdout as string) : '';
+  const isHidden = stdout !== '' && !isPatch(stdout) && asksForSecretFile(toolName, input);
   // git reports progress on stderr, so it is part of the answer even on success.
   const said = maskSecretsInOutput([text(output.stderr), text(output.error)].filter(Boolean).join('\n').trim());
   return (
@@ -153,7 +162,8 @@ export const CommandResultRenderer: React.FC<CommandResultRendererProps> = ({ to
             </span>
           )}
         </div>
-        {stdout !== '' && <Output stdout={stdout} />}
+        {isHidden && <p className="px-3 py-2 text-xs text-muted-foreground">This file can hold secrets, so its content is not shown here.</p>}
+        {stdout !== '' && !isHidden && <Output stdout={printable(stdout)} />}
         {said !== '' && (
           <pre className={cn('max-h-[200px] overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-xs', failed ? 'text-red-700 dark:text-red-400' : 'text-muted-foreground')}>
             {said}

@@ -61,6 +61,37 @@ describe('git and gh', () => {
     expect(text).toContain('const token: string = read();');
   });
 
+  const patch = [
+    'commit 1a2b', 'diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1 +1 @@', '-old code', '+new code',
+    'diff --git a/.env b/.env', '--- a/.env', '+++ b/.env', '@@ -1,2 +1,2 @@', ' NAME=site', '-GREETING=hunter2', '+GREETING=hunter3', '+-- hunter4',
+    'commit 3c4d', 'diff --git a/z.ts b/z.ts', '@@ -1 +1 @@', '+last code', '',
+  ].join('\n');
+
+  it.each(['git_diff', 'git_show', 'gh_pr_diff'])('%s shows only how much of a secret file changed, and every other file whole', (toolName) => {
+    const { text } = show(toolName, {}, ran(patch));
+    expect(text).not.toMatch(/hunter\d|NAME=site/);
+    expect(text).toContain('Secrets hidden: 2 lines added, 1 line removed');
+    for (const kept of ['-old code', '+new code', 'commit 3c4d', '+last code']) expect(text).toContain(kept);
+  });
+
+  it('knows a secret file that was renamed, added or has spaces in its path', () => {
+    for (const header of ['diff --git a/x.txt b/.env.local', 'diff --git a/my files/.env b/my files/.env', 'diff --cc .env', 'diff --git a/x b/x\n--- /dev/null\n+++ b/certs/server.key']) {
+      expect(show('git_diff', {}, ran(`${header}\n@@ -0,0 +1 @@\n+hunter2\n`)).text).not.toContain('hunter2');
+    }
+  });
+
+  it('shows none of a secret file asked for by name', () => {
+    expect(show('git_blame', { path: '.env' }, ran('1a2b (Ann) GREETING=hunter2')).text).not.toContain('hunter2');
+    expect(show('git_show', { ref: 'HEAD:.env' }, ran('GREETING=hunter2')).text).not.toContain('hunter2');
+    expect(show('git_blame', { path: 'a.ts' }, ran('1a2b (Ann) code')).text).toContain('1a2b (Ann) code');
+  });
+
+  it('masks JSON value by value, so a list stays a list', () => {
+    const { container } = show('gh_search', {}, ran(JSON.stringify([{ title: 'Read -----BEGIN PRIVATE KEY----- files', url: 'https://github.com/a/b/issues/1' }, { title: 'Second', url: 'https://github.com/a/b/issues/2', token: 'hunter2' }])));
+    expect(container.querySelectorAll('a')).toHaveLength(2);
+    expect(container.textContent).toContain('files');
+  });
+
   it('hides a secret given as an argument', () => {
     expect(show('gh_workflow_run', { workflow: 'deploy.yml', inputs: { apiKey: 'hunter2', region: 'eu' } }, ran('')).text).toMatch(/redacted[\s\S]*eu/);
   });
@@ -86,7 +117,7 @@ describe('a tool with no card of its own', () => {
 
   it('hides secrets in a result of an unknown shape, and in an error', () => {
     expect(show('some_new_tool', null, { rows: [{ token: 'hunter2' }] }).text).not.toContain('hunter2');
-    const { container } = render(<>{renderToolContent({ toolName: 'some_new_tool', parsedInput: null, parsedOutput: null, output: null, error: 'GET https://x/?token=hunter2 failed' })}</>);
+    const { container } = render(<>{renderToolContent({ toolName: 'some_new_tool', parsedInput: null, parsedOutput: null, output: null, error: 'GET https://x/?token=hunter2 failed' })}{renderToolContent({ toolName: 'some_new_tool', parsedInput: { title: 'password=hunter2' }, parsedOutput: null, output: null, error: 'No' })}</>);
     expect(container.textContent).toContain('failed');
     expect(container.textContent).not.toContain('hunter2');
   });

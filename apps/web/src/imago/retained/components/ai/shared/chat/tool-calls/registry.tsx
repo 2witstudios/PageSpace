@@ -1755,7 +1755,7 @@ export function renderToolContent(ctx: {
         actionType="update"
         success={false}
         errorMessage={maskSecretsInText(error)}
-        title={parsedInput?.title as string}
+        title={typeof parsedInput?.title === 'string' ? maskSecretsInText(parsedInput.title) : undefined}
       />
     );
   }
