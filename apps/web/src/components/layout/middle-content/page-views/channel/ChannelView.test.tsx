@@ -312,8 +312,8 @@ describe('ChannelView posts and composer copy', () => {
 describe('ChannelView find in page', () => {
   test('scrolls to a match when it becomes the current one, not when the channel changes', async () => {
     const scrolled: (string | null)[] = [];
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = function (this: Element) {
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
       scrolled.push(this.getAttribute('data-message-id'));
     };
     try {
@@ -358,7 +358,7 @@ describe('ChannelView find in page', () => {
         expected: { onFind: ['m1'], chipLeft: null, afterReaction: ['m1'], afterNext: ['m1', 'm2'], afterClose: ['m1', 'm2'] },
       });
     } finally {
-      Element.prototype.scrollIntoView = original;
+      HTMLElement.prototype.scrollIntoView = original;
       act(() => useFindStore.getState().reset());
     }
   });

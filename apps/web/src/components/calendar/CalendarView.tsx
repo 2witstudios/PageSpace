@@ -336,9 +336,8 @@ export function CalendarView({ context, driveId, driveName: _driveName, classNam
       setIsEventModalOpen(false);
     },
     onTaskClick: (task) => {
-      // Navigate to task list page. router.push, not window.location: a hard
-      // navigation is handed to the iOS shell's navigation policy, which cancels
-      // it (see lib/navigation/app-navigator.ts).
+      // Navigate to task list page. router.push, not window.location: it takes the old
+      // address to Imago's own and routes on the client, without loading a new page.
       router.push(`/dashboard/${task.driveId}/${task.taskListPageId}`);
     },
     onDateChange: setCurrentDate,

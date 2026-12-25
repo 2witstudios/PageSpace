@@ -25,11 +25,6 @@ export interface InlinePositionParams {
   preferredWidth?: number;
 }
 
-/** The height of what the viewer can see, down to the on-screen keyboard. */
-export function getViewportHeight(): number {
-  return getVisibleViewport().height;
-}
-
 /**
  * The part of the screen the viewer can see, in layout-viewport coordinates: the ones
  * getBoundingClientRect reports and `position: fixed` is placed in.

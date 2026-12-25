@@ -14,7 +14,7 @@ interface MarketingLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement
  * Link to a page the marketing site serves on our own host (Terms, Privacy, …), or to an
  * absolute URL such as Apple's standard EULA.
  *
- * `AppLink` treats same-host paths as internal, which in the native app loads the
+ * A plain link to a same-host path would, in the native app, load the
  * whole marketing site — Pricing nav included — inside the web view. Here the
  * native app opens the page in the system browser sheet instead, with `?embed=1`
  * so the marketing site serves the same page without its navigation and footer

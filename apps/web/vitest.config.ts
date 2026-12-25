@@ -112,6 +112,7 @@ export default defineConfig({
         // it is the effectful shell.
         'src/lib/auth/clear-user-stores-core.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
         'src/stores/usePendingStreamsStore.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
+        'src/stores/useConversationMessagesStore.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
         'src/stores/conversationMessages/*.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
         'src/stores/pendingStreams/*.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
         // Rollback Service Functional Core: the pure decision modules are gated at
@@ -136,6 +137,9 @@ export default defineConfig({
   },
   resolve: {
     alias: [
+      // Component tests assert Imago's own paths; the wrapper that writes the browser address has its own test
+      // (src/imago/routing/link.test.tsx). The same alias as in vitest.imago.config.ts.
+      { find: '@/imago/routing/link', replacement: 'next/link' },
       { find: '@', replacement: path.resolve(__dirname, './src') },
       { find: 'server-only', replacement: path.resolve(__dirname, 'src/test/server-only-stub.ts') },
       { find: 'next/server', replacement: path.resolve(__dirname, 'src/test/next-server-stub.ts') },

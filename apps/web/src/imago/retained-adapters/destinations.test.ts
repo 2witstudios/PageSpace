@@ -28,6 +28,7 @@ const DESTINATIONS: Readonly<Record<string, string>> = {
   '/dashboard/id1/id2?conversationId=id3': '/id1/files/id2?conversationId=id3',
   '/dashboard/id1/agents': '/id1/agents',
   '/dashboard/id1/calendar': '/id1/calendar/view',
+  '/dashboard/id1/workflows': '/id1/workflows/view',
   '/dashboard/id1/members': '/id1/members/all',
   '/dashboard/id1/members/id2': '/id1/members/id2',
   '/dashboard/id1/members/invite': '/id1/members/invite',
@@ -102,8 +103,10 @@ const src = path.resolve(__dirname, '..');
 const filesUnder = (root: string): string[] =>
   readdirSync(root, { recursive: true, encoding: 'utf8' }).map((file) => path.join(root, file));
 
+/** The adapter itself, and the one component that only compares with an old address. */
+const NOT_LINKS = [path.join(__dirname, 'navigation.ts'), path.resolve(src, '../components/DeepLinkHandler.tsx')];
 const isSource = (file: string): boolean =>
-  /\.tsx?$/.test(file) && !/\.test\.tsx?$|__tests__/.test(file) && file !== path.join(__dirname, 'navigation.ts');
+  /\.tsx?$/.test(file) && !/\.test\.tsx?$|__tests__/.test(file) && !NOT_LINKS.includes(file);
 
 const ADDRESS = /^\/(?:dashboard|settings|account)(?=[/?#]|$)\S*$/;
 
@@ -125,7 +128,10 @@ const addressesIn = (source: string, file = 'probe.tsx'): string[] => {
 
 const addressesInSource = (): string[] => [
   ...new Set(
-    [...['retained', 'retained-adapters', 'ui', 'lib'].map((area) => path.join(src, area)), path.resolve(src, '../app/(imago)')]
+    [
+      ...['retained-adapters', 'ui', 'lib'].map((area) => path.join(src, area)),
+      ...['app/(imago)', 'components', 'contexts', 'hooks', 'lib', 'services', 'stores'].map((area) => path.resolve(src, '..', area)),
+    ]
       .flatMap(filesUnder)
       .filter(isSource)
       .map((file) => [file, readFileSync(file, 'utf8')] as const)

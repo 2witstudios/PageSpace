@@ -28,8 +28,6 @@ const RICH_EDITOR_PATH = join(
   EDITOR_DIR,
   '..',
   '..',
-  'imago',
-  'retained',
   'components',
   'editors',
   'RichEditor.tsx',

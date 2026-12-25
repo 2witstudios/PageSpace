@@ -20,7 +20,6 @@
     --vscode-scrollbarSlider-activeBackground: var(--pagespace-scrollbar-thumb-active);
   }
 }
-@source not '../../imago/retained';
 
 /* Tests hold deliberately bad class strings (lint probes, negative
    fixtures); they are not markup and must never reach the stylesheet. */

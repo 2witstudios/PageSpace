@@ -5,18 +5,11 @@ Task: https://pagespace.ai/dashboard/omziyxp4skckh7ixi2sxzhuk/t2xqwgo8lvaiy7tw64
 Prompt: https://pagespace.ai/dashboard/omziyxp4skckh7ixi2sxzhuk/ovvk8mlw8kex4uz9qgvypmnl
 Delivery log: https://pagespace.ai/dashboard/omziyxp4skckh7ixi2sxzhuk/jhc9sinhlno4l9b99re1ijk4
 
-Classic paths below are relative to `apps/web/src`. The retained copy is under
-`apps/web/src/imago/retained` at the same relative path. The machine-readable closure,
-including roots and source commit, is `reuse-source-manifest.json`. The copy script
-preserves maintained adapter edits and inventories imports; it does not mount the
-classic dashboard. Current master remains the PR target.
-
-Copies are being folded back into their originals (IMX-3). A copy that matched its original, and
-whose imports all did too, is gone: Imago imports the original through `@/`. The table below still
-names each feature's classic path, whether or not a copy of it remains. Classic's own components were
-deleted once nothing loaded them (IMX-4.3), so for most rows the copy is now the only version. `bun run styles:retained`
-follows Imago's imports and scans every original it reaches, so a folded component keeps its
-classes in the scoped stylesheet.
+Paths below are relative to `apps/web/src`, and are where each feature lives now, with one difference:
+the classic screens named `app/…` are in `components/screens/…`, because a `page.tsx` under `src/app`
+would open a route. Imago used to keep copies of these files under `imago/retained`; there is one version
+of each since IMX-3. `bun run styles:retained` follows Imago's imports and scans every file it reaches, so
+each component keeps its classes in the scoped stylesheet.
 
 | Feature | Existing source reused | Native Imago entry / boundary |
 | --- | --- | --- |

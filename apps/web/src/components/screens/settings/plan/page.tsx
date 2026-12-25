@@ -329,10 +329,8 @@ function PlanPageContent() {
     // Brief delay for webhook to process
     await new Promise(r => setTimeout(r, 2000));
 
-    // Refetch in place rather than reloading the document. A hard navigation to a
-    // path outside /dashboard is cancelled and punted to Safari by the iOS shell,
-    // blanking the WebView (see lib/navigation/app-navigator.ts); router.replace is
-    // pushState and never reaches that policy check.
+    // Refetch in place rather than reloading the document: router.replace routes on
+    // the client, so the page keeps its state and does not load again.
     //
     // The document reload this replaces refreshed the navbar as well as this page,
     // so the SWR caches it used to blow away must be invalidated by hand — the tier

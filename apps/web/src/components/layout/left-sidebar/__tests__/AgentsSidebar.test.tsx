@@ -39,7 +39,7 @@ const mockUseParams = vi.fn<() => { driveId?: string }>(() => ({ driveId: 'drive
 const mockUsePathname = vi.fn(() => '/dashboard/drive-1/agents');
 const mockUseBreakpoint = vi.fn(() => false);
 
-// The shared setup (`@/imago/retained/test/setup`) registers its own `next/navigation`
+// The shared setup (`@/test/imago-setup`) registers its own `next/navigation`
 // mock after this file's hoisted ones, so the route is pointed at these spies
 // in `beforeEach` rather than by a second `vi.mock`.
 import * as nextNavigation from '@/imago/routing/navigation';

@@ -1,14 +1,4 @@
-import { format } from 'date-fns';
 import type { SnapshotPageNode } from '@/imago/retained-adapters/ui-contracts';
-
-export function formatSnapshotLabel(backup: {
-  label: string | null;
-  createdAt: string;
-  source: string;
-}): string {
-  if (backup.label) return backup.label;
-  return `${backup.source} snapshot — ${format(new Date(backup.createdAt), 'MMM d, yyyy h:mm a')}`;
-}
 
 export function flattenTree(
   nodes: SnapshotPageNode[],

@@ -22,11 +22,12 @@ const INSTALLED = 'Baked into installed apps, which can meet a server from befor
 const BYTES = 'Not a page: the address that serves a file’s bytes, which has not moved.';
 
 const ALLOWED: readonly (readonly [where: string, why: string])[] = [
-  ['apps/web/src/components/', CLASSIC],
+  ['apps/web/src/components/', MAPPED],
+  ['apps/web/src/hooks/useDashboardContext.ts', MAPPED],
+  ['apps/web/src/lib/dashboard/focus.ts', MAPPED],
   ['apps/web/src/lib/tabs/tab-navigation.ts', CLASSIC],
   ['apps/web/src/stores/useTabsStore.ts', CLASSIC],
   ['apps/web/src/lib/notifications/resolve-destination.ts', CLASSIC],
-  ['apps/web/src/imago/retained/', MAPPED],
   ['apps/web/src/imago/retained-adapters/', MAPPED],
   ['apps/web/src/lib/agents/agent-selection.ts', MAPPED],
   ['apps/web/src/lib/commands/command-picker-core.ts', MAPPED],

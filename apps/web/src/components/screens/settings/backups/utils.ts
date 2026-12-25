@@ -17,10 +17,6 @@ export function getExportFilename(
   return label ? `${slug}${label}.zip` : `${slug}backup-${backupId}.zip`;
 }
 
-export function getDownloadButtonLabel(isDownloading: boolean): string {
-  return isDownloading ? 'Downloading…' : 'Download';
-}
-
 /** The board's source pill: Manual, Scheduled, Safety snapshot (pre-restore) or System. */
 export function sourceLabel(source: string): string {
   if (source === 'manual') return 'Manual';

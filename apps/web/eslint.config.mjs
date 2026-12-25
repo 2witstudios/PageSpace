@@ -129,6 +129,9 @@ const IMAGO_FOLDERS = ["src/imago", "src/app/\\(imago\\)"];
 const imagoFiles = (...globs) =>
   IMAGO_FOLDERS.flatMap((folder) => globs.map((glob) => `${folder}/${glob}`));
 
+// The folders that hold the features Imago shares with the signed-out pages (and with the server, for lib and services).
+const SHARED_FOLDERS = "src/{components,contexts,hooks,lib,services,stores,test,types}";
+
 // The token lock's source of truth: better-tailwindcss resolves classes against Imago's own
 // stylesheet, so a default-theme class (one classic may use) is unknown here.
 const imagoStylesheet = join(__dirname, "src/app/(imago)/globals.css");
@@ -299,12 +302,23 @@ const eslintConfig = [
       "no-restricted-properties": "off",
     },
   },
-  // Imago (ADR 0013). These three blocks reach Imago's folders only: classic has its own
-  // stylesheet and its own rules.
+  // Imago (ADR 0013): its own folders, and the shared ones its features live in.
   {
-    files: imagoFiles("**/*.{ts,tsx}"),
-    // The wrappers themselves, and the one redirect that leaves Imago (to sign-in).
-    ignores: ["src/imago/routing/**", "src/imago/lib/auth/get-viewer.ts"],
+    files: [...imagoFiles("**/*.{ts,tsx}"), `${SHARED_FOLDERS}/**/*.{ts,tsx}`],
+    ignores: [
+      // The wrappers themselves, and the one redirect that leaves Imago (to sign-in).
+      "src/imago/routing/**",
+      "src/imago/lib/auth/get-viewer.ts",
+      // Used by the signed-out pages, whose addresses are not Imago's.
+      "src/components/DeepLinkHandler.tsx",
+      "src/components/account/AccountDeletedView.tsx",
+      "src/components/agent-auth/AgentAuthLink.tsx",
+      "src/components/auth/MagicLinkRedeem.tsx",
+      "src/components/orgs/OrgInviteCard.tsx",
+      "src/hooks/useOAuthSignIn.ts",
+      // Has its own, stricter import rule above.
+      "src/lib/workflows/core/**",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -341,7 +355,7 @@ const eslintConfig = [
     files: imagoFiles("**/*.tsx", "**/*-class.ts"),
     // Retained feature JSX is checked against its separately scoped classic
     // stylesheet. The Imago shell keeps the original strict token lock.
-    ignores: ["src/imago/retained/**", "src/imago/retained-adapters/**"],
+    ignores: ["src/imago/retained-adapters/**"],
     plugins: { "better-tailwindcss": betterTailwind },
     settings: { "better-tailwindcss": { entryPoint: imagoStylesheet } },
     rules: {
@@ -381,7 +395,9 @@ const eslintConfig = [
     },
   },
   {
-    files: ["src/imago/retained/**/*.tsx", "src/imago/retained-adapters/**/*.tsx"],
+    files: [`${SHARED_FOLDERS}/**/*.tsx`, "src/imago/retained-adapters/**/*.tsx"],
+    // Its class names are made up.
+    ignores: ["src/components/ui/__tests__/alert.test.tsx"],
     plugins: { "better-tailwindcss": betterTailwind },
     settings: { "better-tailwindcss": { entryPoint: join(__dirname, "src/imago/retained-adapters/retained.source.css") } },
     rules: {
