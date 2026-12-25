@@ -4,9 +4,23 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const mockGetActivityById = vi.hoisted(() => vi.fn());
+const mockSource = vi.hoisted(() => vi.fn());
+const mockActivity = vi.hoisted(() => vi.fn());
 const mockPreviewRollback = vi.hoisted(() => vi.fn());
 
+// Which rows a person may read has its own integration test (activity-access); here it leaves nothing out.
+vi.mock('@/lib/activities/activity-access', () => ({
+  activityAccess: vi.fn(async () => ({ rows: undefined, rowsById: undefined })),
+  ACTIVITY_FEED_COLUMNS: {},
+  toFeedEntry: (row: object) => row,
+  withoutDeletedChannelText: async (rows: object[]) => rows,
+}));
+vi.mock('@pagespace/db/db', () => ({
+  db: {
+    select: () => ({ from: () => ({ where: () => ({ limit: mockSource }) }) }),
+    query: { activityLogs: { findFirst: mockActivity } },
+  },
+}));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: unknown) => result && typeof result === 'object' && 'error' in result),
@@ -17,7 +31,6 @@ vi.mock('@/lib/auth', () => ({
 }));
 
 vi.mock('@/services/api', () => ({
-  getActivityById: mockGetActivityById,
   previewRollback: mockPreviewRollback,
 }));
 
@@ -61,7 +74,8 @@ describe('GET /api/activities/[activityId] audit', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuth();
-    mockGetActivityById.mockResolvedValue({ id: mockActivityId, userId: mockUserId, pageId: 'page-1' });
+    mockSource.mockResolvedValue([{ userId: mockUserId, driveId: null, pageId: 'page-1' }]);
+    mockActivity.mockResolvedValue({ id: mockActivityId, userId: mockUserId, pageId: 'page-1' });
     mockPreviewRollback.mockResolvedValue({ eligible: true });
   });
 

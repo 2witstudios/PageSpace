@@ -69,6 +69,7 @@ vi.mock('@pagespace/db/operators', () => ({
   gte: vi.fn((a, b) => ({ field: a, op: 'gte', value: b })),
   lte: vi.fn((a, b) => ({ field: a, op: 'lte', value: b })),
   count: vi.fn(() => 'count'),
+  isNotNull: vi.fn((a) => ({ field: a, op: 'isNotNull' })),
 }));
 vi.mock('@pagespace/db/schema/auth', () => ({
   users: { id: 'id', subscriptionTier: 'subscriptionTier' },
@@ -98,6 +99,7 @@ vi.mock('@pagespace/lib/permissions/org-lapse-guard', () => ({
 
 vi.mock('@pagespace/lib/permissions/rollback-permissions', () => ({
     canUserRollback: vi.fn(),
+    isActivityEligibleForRollback: vi.fn(() => true),
     isRollbackableOperation: vi.fn(),
 }));
 

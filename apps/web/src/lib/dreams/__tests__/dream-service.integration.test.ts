@@ -18,7 +18,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
-import { conversations } from '@pagespace/db/schema/conversations';
+import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { activityLogs, aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { pageVersions } from '@pagespace/db/schema/versioning';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
@@ -725,6 +725,59 @@ describe('dream follow-ups become morning check-ins (SLP-3.5)', () => {
 });
 
 describe('gatherDreamInputs', () => {
+  it('names a page deleted for good only to a drive admin and the person who made the change', async () => {
+    const [lead, user] = [await owner(), await owner()];
+    const drive = await factories.createDrive(lead.id);
+    await factories.createDriveMember(drive.id, user.id, { role: 'MEMBER', acceptedAt: new Date() });
+    const agent = await agentIn(drive.id);
+    for (const [userId, title] of [[lead.id, 'Lead page'], [user.id, 'Own page']]) {
+      await db.insert(activityLogs).values({
+        id: createId(), userId, operation: 'delete', resourceType: 'page', resourceId: createId(),
+        resourceTitle: title, driveId: drive.id, pageId: null, timestamp: new Date(Date.now() - HOUR),
+      });
+    }
+    const read = async (ownerId: string) => (await gatherDreamInputs({
+      agent: { id: agent.id, title: agent.title, driveId: drive.id, userScopedAccess: false, builtinOwnerId: null },
+      ownerId,
+      since: new Date(Date.now() - 24 * HOUR),
+      model: { provider: 'anthropic', modelId: 'anthropic/claude-sonnet-5' },
+    })).activityText;
+    expect(await read(user.id)).toContain('Own page');
+    expect(await read(user.id)).not.toContain('Lead page');
+    expect(await read(lead.id)).toContain('Lead page');
+  });
+
+  it('names an AI chat in the activity only when the owner may open the conversation', async () => {
+    const user = await owner();
+    const teammate = await owner();
+    const drive = await factories.createDrive(user.id);
+    await factories.createDriveMember(drive.id, teammate.id, { role: 'MEMBER', acceptedAt: new Date() });
+    const agent = await agentIn(drive.id);
+    for (const [name, userId, isShared] of [['own', user.id, false], ['shared', teammate.id, true], ['private', teammate.id, false]] as const) {
+      const conversationId = createId();
+      const messageId = createId();
+      await db.insert(conversations).values({ id: conversationId, userId, type: 'page', contextId: agent.id, isShared });
+      await db.insert(messages).values({ id: messageId, conversationId, userId, role: 'user', content: 'Hello' });
+      for (const [resourceType, resourceId, operation] of [['message', messageId, 'message_update'], ['conversation', conversationId, 'conversation_undo']] as const) {
+        await db.insert(activityLogs).values({
+          id: createId(), userId, operation, resourceType, resourceId, resourceTitle: `${name} ${resourceType}`,
+          driveId: drive.id, pageId: agent.id, timestamp: new Date(Date.now() - HOUR),
+        });
+      }
+    }
+
+    const { activityText, activityCount } = await gatherDreamInputs({
+      agent: { id: agent.id, title: agent.title, driveId: drive.id, userScopedAccess: false, builtinOwnerId: null },
+      ownerId: user.id,
+      since: new Date(Date.now() - 24 * HOUR),
+      model: { provider: 'anthropic', modelId: 'anthropic/claude-sonnet-5' },
+    });
+
+    for (const line of ['own message', 'own conversation', 'shared message', 'shared conversation']) expect(activityText).toContain(line);
+    expect(activityText).not.toContain('private');
+    expect(activityCount).toBe(4);
+  });
+
   it('reads only the owner\'s conversations with this agent, summary first', async () => {
     const user = await owner();
     const teammate = await owner();
