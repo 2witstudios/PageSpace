@@ -21,9 +21,8 @@ export const listPaneClass = (variant: PaneVariant): string =>
  * The pane's body scrolls under its head (SPEC v2: padding 10px 8px). On a phone nothing sits
  * under it, so its scroll end clears the home indicator.
  */
-const scrollBodyClass = 'flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 py-2 scrollbar-thin';
-export const listBodyClass = `${scrollBodyClass} phone:phone-safe-bottom`;
+export const listBodyClass = 'flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 py-2 scrollbar-thin phone:phone-safe-bottom';
 
-/** The body for a variant: in the drawer the footer under the list already clears the home indicator. */
+/** The body for a variant: the drawer scrolls its lists as one, over a footer that clears the home indicator. */
 export const listBodyClassFor = (variant: PaneVariant): string =>
-  variant === 'drawer' ? scrollBodyClass : listBodyClass;
+  variant === 'drawer' ? 'flex flex-col gap-px px-2 py-2' : listBodyClass;

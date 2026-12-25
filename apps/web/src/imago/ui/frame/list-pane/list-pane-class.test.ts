@@ -26,15 +26,12 @@ describe('listPaneClass()', () => {
   });
 
   test('the body in the phone drawer', () => {
+    const has = (variant: 'list' | 'drawer', cls: string) => listBodyClassFor(variant).split(' ').includes(cls);
     assert({
       given: 'a column body and a drawer body',
-      should: 'pad the column\u2019s scroll end by the home indicator, and leave that to the drawer\u2019s footer',
-      actual: [
-        listBodyClassFor('tree'),
-        listBodyClassFor('drawer').includes('phone-safe-bottom'),
-        listBodyClassFor('drawer').includes('scrollbar-thin'),
-      ],
-      expected: [listBodyClass, false, true],
+      should: 'scroll the column clear of the home indicator, and leave both to the drawer, which scrolls its lists as one',
+      actual: (['list', 'drawer'] as const).map((variant) => ['overflow-y-auto', 'phone:phone-safe-bottom'].map((cls) => has(variant, cls))),
+      expected: [[true, true], [false, false]],
     });
   });
 });
