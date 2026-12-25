@@ -13,6 +13,7 @@ import {
   validateConversationAccess,
   serializeMessageRowToMessages,
 } from '@/lib/ai/openai-api/v1-conversations';
+import { conversationDriveIds } from '@/lib/ai/openai-api/conversation-drive';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -57,6 +58,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
   // conversationId-scoped, streaming-aware query the legacy repository ran —
   // one table instead of two.
   const messages = await messageRepository.getMessagesByConversationId(id, includeStreaming);
+  const driveIds = await conversationDriveIds(actor, [conversation!]);
 
   auditRequest(request, { eventType: 'data.read', userId: authResult.userId, resourceType: 'conversation', resourceId: id, details: {}, riskScore: 0 });
 
@@ -66,7 +68,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
     created_at: Math.floor(conversation!.createdAt.getTime() / 1000),
     user_id: conversation!.userId,
     title: conversation!.title,
-    drive_id: conversation!.contextId,
+    drive_id: driveIds.get(id) ?? null,
     messages: messages.filter((m) => m.isActive).flatMap(serializeMessageRowToMessages),
   });
 }

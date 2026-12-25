@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+import { db } from '@pagespace/db/db';
+import { eq } from '@pagespace/db/operators';
+import { pages } from '@pagespace/db/schema/core';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -13,8 +16,20 @@ import {
 import { getState, invalidate } from '@/lib/ai/core/compaction/compaction-repository';
 import { countRoute } from '@/lib/monitoring/conversation-use';
 import { compactionScopeOf } from '@/lib/ai/core/compaction/compaction-scope';
+import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
+
+/**
+ * Where the activity log files the change. A global conversation isn't page-backed: its id belongs to the
+ * `conversations` table, so writing it to activity_logs.pageId violates the pages FK. Linkage is carried by
+ * aiConversationId + metadata.conversationType. A chat on a page is filed under it, as the page route does.
+ */
+async function activityPlace(pageId: string | null) {
+  if (pageId === null) return { pageId, driveId: null, conversationType: 'global' as const };
+  const page = await db.query.pages.findFirst({ where: eq(pages.id, pageId), columns: { driveId: true } });
+  return { pageId, driveId: page?.driveId ?? null, conversationType: 'ai_chat' as const };
+}
 
 /**
  * PATCH - Edit message content
@@ -79,13 +94,15 @@ async function editMessage(
     // transaction with the rev bump, then the legacy chat:message_edited
     // broadcast + authoritative conversation:message_updated event — both
     // emitted from the repository, not this route (Agent-Session SSoT §3).
-    await messageRepository.editGlobalMessage({
+    const pageId = conversationPageId(conversation);
+    const change = {
       messageId,
       conversationId,
-      ownerUserId: userId,
       updatedContent,
       legacyTriggeredBy: await resolveTriggeredBy(userId, request),
-    });
+    };
+    if (pageId === null) await messageRepository.editGlobalMessage({ ...change, ownerUserId: userId });
+    else await messageRepository.editPageMessage({ ...change, pageId, alsoGlobalChannelOf: userId });
 
     // Invalidate compaction when a message in this conversation is edited (stale summary guard).
     // Awaited so the stale summary cannot be read by a concurrent request before we return.
@@ -108,12 +125,7 @@ async function editMessage(
       const actorInfo = await getActorInfo(userId);
       logMessageActivity(userId, 'message_update', {
         id: messageId,
-        // Global conversations aren't page-backed - conversationId belongs to the
-        // `conversations` table, so writing it to activity_logs.pageId violates the
-        // pages FK. Linkage is carried by aiConversationId + metadata.conversationType.
-        pageId: null,
-        driveId: null, // Global conversations are user-level, not drive-level
-        conversationType: 'global',
+        ...await activityPlace(pageId),
       }, actorInfo, {
         previousContent: originalContent,
         newContent: updatedContent,
@@ -200,12 +212,14 @@ async function deleteMessage(
     // Soft delete via the repository choke point (rev bump + legacy
     // chat:message_deleted + authoritative conversation:message_deleted,
     // with the newest-surviving-message lastMessageAt recompute preserved).
-    await messageRepository.softDeleteGlobalMessage({
+    const pageId = conversationPageId(conversation);
+    const change = {
       messageId,
       conversationId,
-      ownerUserId: userId,
       legacyTriggeredBy: await resolveTriggeredBy(userId, request),
-    });
+    };
+    if (pageId === null) await messageRepository.softDeleteGlobalMessage({ ...change, ownerUserId: userId });
+    else await messageRepository.softDeletePageMessage({ ...change, pageId, alsoGlobalChannelOf: userId });
 
     // Invalidate compaction when a message in this conversation is deleted (stale summary guard).
     // Awaited so the stale summary cannot be read by a concurrent request before we return.
@@ -228,12 +242,7 @@ async function deleteMessage(
       const actorInfo = await getActorInfo(userId);
       logMessageActivity(userId, 'message_delete', {
         id: messageId,
-        // Global conversations aren't page-backed - conversationId belongs to the
-        // `conversations` table, so writing it to activity_logs.pageId violates the
-        // pages FK. Linkage is carried by aiConversationId + metadata.conversationType.
-        pageId: null,
-        driveId: null, // Global conversations are user-level, not drive-level
-        conversationType: 'global',
+        ...await activityPlace(pageId),
       }, actorInfo, {
         previousContent: deletedContent,
         aiConversationId: conversationId,

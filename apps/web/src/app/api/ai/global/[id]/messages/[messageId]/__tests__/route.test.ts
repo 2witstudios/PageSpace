@@ -20,9 +20,13 @@ vi.mock('@/lib/repositories/message-repository', () => ({
     getMessageInConversation: vi.fn(),
     editGlobalMessage: vi.fn().mockResolvedValue(undefined),
     softDeleteGlobalMessage: vi.fn().mockResolvedValue(undefined),
+    editPageMessage: vi.fn().mockResolvedValue(undefined),
+    softDeletePageMessage: vi.fn().mockResolvedValue(undefined),
   },
   processMessageContentUpdate: vi.fn((existing, newContent) => newContent),
 }));
+
+vi.mock('@pagespace/db/db', () => ({ db: { query: { pages: { findFirst: vi.fn(async () => ({ driveId: 'drive_1' })) } } } }));
 
 vi.mock('@/lib/websocket/broadcast-triggered-by', () => ({
   resolveTriggeredBy: vi
