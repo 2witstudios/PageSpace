@@ -719,9 +719,10 @@ async function runExecution(
     // 4. Build user message — the caller resolved override/step prompt already
     let userMessage = exec.prompt;
 
-    // Only pages the run's own actor can view are read into its prompt, whoever saved them.
+    // Only pages the run's own actor can view are read into its prompt, whoever saved them. A check that fails ends the
+    // run: going on without the page would look like a run that finished as asked.
     const configuredPageIds = input.contextPageIds ?? [];
-    const pageAccess = await getBatchPagePermissions(workflowActor(input), configuredPageIds);
+    const pageAccess = await getBatchPagePermissions(workflowActor(input), configuredPageIds, undefined, { throwOnError: true });
     const contextPageIds = configuredPageIds.filter((id) => pageAccess.get(id)?.canView);
     let loadedContextPages = 0;
     if (contextPageIds.length > 0) {
@@ -1269,6 +1270,6 @@ async function loadInstructionPage(pageId: string, actor: AccessActor): Promise<
     .from(pages)
     .where(eq(pages.id, pageId));
 
-  if (!instrPage || instrPage.isTrashed || !(await canUserViewPage(actor, pageId))) return null;
+  if (!instrPage || instrPage.isTrashed || !(await canUserViewPage(actor, pageId, { throwOnError: true }))) return null;
   return instrPage.content ? `## ${instrPage.title}\n${instrPage.content}` : '';
 }

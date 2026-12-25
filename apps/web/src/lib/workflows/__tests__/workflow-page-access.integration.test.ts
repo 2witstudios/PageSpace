@@ -8,6 +8,7 @@
  *
  * Faked, and only these: the language model (records its prompt and stops), the wallet reservation, usage billing and realtime broadcasts.
  */
+import { createRequire } from 'node:module';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -104,17 +105,21 @@ afterEach(async () => {
 });
 
 describe('the pages a run reads', () => {
-  /** Run a stored workflow as the executors do and return the prompt the model was sent. */
-  async function promptOf(f: Fixture, createdBy: string, given: Given, actingActor?: AccessActor) {
+  /** Run a stored workflow as the executors do. */
+  async function runOf(f: Fixture, createdBy: string, given: Given, actingActor?: AccessActor) {
     const [row] = await db.insert(workflows).values({
       driveId: f.drive.id, createdBy, name: 'Digest', agentPageId: f.agent.id, prompt: 'Summarise.', timezone: 'UTC',
       contextPageIds: given.contextPageIds ?? [], instructionPageId: given.instructionPageId ?? null,
     }).returning();
-    const result = await executeWorkflow({
+    return executeWorkflow({
       workflowId: row.id, workflowName: row.name, driveId: row.driveId, createdBy, agentPageId: row.agentPageId, prompt: row.prompt,
       contextPageIds: row.contextPageIds ?? [], instructionPageId: row.instructionPageId, timezone: 'UTC', actingActor,
       source: actingActor ? { table: 'manual', id: null, triggerAt: null } : { table: 'cron', id: null, triggerAt: new Date() },
     }, { creditSpend: { spend: automationSpend(row.driveId), walletId: 'test-wallet' } });
+  }
+  /** Run one and return the prompt the model was sent. */
+  async function promptOf(...args: Parameters<typeof runOf>) {
+    const result = await runOf(...args);
     expect(result.error).toBeUndefined();
     expect(result.success).toBe(true);
     expect(model.prompts).toHaveLength(1);
@@ -174,6 +179,30 @@ describe('the pages a run reads', () => {
     expect(await promptOf(f, f.member.id, { contextPageIds: [f.shared.id] })).toContain('SHARED-BODY');
     await db.delete(pagePermissions).where(eq(pagePermissions.pageId, f.shared.id));
     expect(await promptOf(f, f.member.id, { contextPageIds: [f.shared.id] })).not.toContain('SHARED-BODY');
+  });
+
+  // Each lookup is told apart by a column only it reads.
+  it.each<[string, string, (f: Fixture) => Given]>([
+    ['context pages', 'explicitCanView', (f) => ({ contextPageIds: [f.open.id] })],
+    ['instruction page', 'driveOrgVisibility', (f) => ({ instructionPageId: f.open.id })],
+  ])('a run whose %s can\'t be checked fails instead of going on without them', async (_name, column, given) => {
+    const f = await fixture();
+    // The permission functions are built code, which loads its own copy of the database module.
+    const { db: libDb } = createRequire(import.meta.url)('@pagespace/db/db') as { db: typeof db };
+    const select = libDb.select.bind(libDb);
+    let failed = 0;
+    const spy = vi.spyOn(libDb, 'select').mockImplementation(((columns: Record<string, unknown>) => {
+      if (columns && column in columns && 'isPrivate' in columns) { failed += 1; throw new Error('connection lost'); }
+      return select(columns as never);
+    }) as never);
+    try {
+      expect(await runOf(f, f.member.id, given(f))).toMatchObject({ success: false, error: 'connection lost' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(failed).toBe(1);
+    expect(model.prompts).toEqual([]);
+    expect(await promptOf(f, f.member.id, given(f))).toContain('OPEN-BODY');
   });
 });
 
