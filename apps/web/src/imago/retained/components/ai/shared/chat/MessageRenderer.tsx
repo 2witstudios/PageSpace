@@ -19,7 +19,7 @@ import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';
 import { UnheardTurnNote, isUnheardTurn } from './UnheardTurnNote';
 import { SpendFallbackNotice } from '@/imago/retained/components/messages/SpendFallbackNotice';
 import { TurnErrorNotice } from '@/imago/retained/components/messages/TurnErrorNotice';
-import { CommandExecutionIndicator } from '@/imago/retained/components/messages/CommandExecutionIndicator';
+import { CommandExecutionIndicator } from '@/components/messages/CommandExecutionIndicator';
 
 interface MessageRendererProps {
   message: ConversationMessage;

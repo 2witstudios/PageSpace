@@ -129,6 +129,16 @@ const IMAGO_FOLDERS = ["src/imago", "src/app/\\(imago\\)"];
 const imagoFiles = (...globs) =>
   IMAGO_FOLDERS.flatMap((folder) => globs.map((glob) => `${folder}/${glob}`));
 
+// Imago's components that moved from src/imago/retained back to their ordinary folders (IMX-3).
+// Only Imago renders them, so its rules for links, and the retained stylesheet's, still apply.
+const FOLDED_COMPONENTS = [
+  "src/components/dms/**/*.tsx",
+  "src/components/messages/**/*.tsx",
+  "src/components/shared/Message*.tsx",
+  "src/components/layout/middle-content/page-views/{channel,thread}/**/*.tsx",
+  "src/components/ui/emoji-picker.tsx",
+];
+
 // The token lock's source of truth: better-tailwindcss resolves classes against Imago's own
 // stylesheet, so a default-theme class (one classic may use) is unknown here.
 const imagoStylesheet = join(__dirname, "src/app/(imago)/globals.css");
@@ -302,7 +312,7 @@ const eslintConfig = [
   // Imago (ADR 0013). These three blocks reach Imago's folders only: classic has its own
   // stylesheet and its own rules.
   {
-    files: imagoFiles("**/*.{ts,tsx}"),
+    files: [...imagoFiles("**/*.{ts,tsx}"), ...FOLDED_COMPONENTS],
     // The wrappers themselves, and the one redirect that leaves Imago (to sign-in).
     ignores: ["src/imago/routing/**", "src/imago/lib/auth/get-viewer.ts"],
     rules: {
@@ -381,7 +391,7 @@ const eslintConfig = [
     },
   },
   {
-    files: ["src/imago/retained/**/*.tsx", "src/imago/retained-adapters/**/*.tsx"],
+    files: ["src/imago/retained/**/*.tsx", "src/imago/retained-adapters/**/*.tsx", ...FOLDED_COMPONENTS],
     plugins: { "better-tailwindcss": betterTailwind },
     settings: { "better-tailwindcss": { entryPoint: join(__dirname, "src/imago/retained-adapters/retained.source.css") } },
     rules: {

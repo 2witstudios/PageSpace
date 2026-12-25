@@ -1235,6 +1235,8 @@ body.keyboard-open {
 @source "../../components/dev-preview/dev-preview-copy.ts";
 @source "../../components/dev-preview/preview-frame.ts";
 @source "../../components/devices/RevokeAllDevicesDialog.tsx";
+@source "../../components/dms/DmConversation.tsx";
+@source "../../components/dms/NewDm.tsx";
 @source "../../components/drives/DriveMark.tsx";
 @source "../../components/editors/use-editor-focus.ts";
 @source "../../components/integrations/DisconnectConfirmDialog.tsx";
@@ -1244,6 +1246,11 @@ body.keyboard-open {
 @source "../../components/layout/left-sidebar/sidebar-states.tsx";
 @source "../../components/layout/middle-content/page-views/canvas/parse-form-tags.ts";
 @source "../../components/layout/middle-content/page-views/canvas/settings/CanvasAppearanceSettingsSection.tsx";
+@source "../../components/layout/middle-content/page-views/channel/ChannelInput.tsx";
+@source "../../components/layout/middle-content/page-views/channel/ChannelInputFooter.tsx";
+@source "../../components/layout/middle-content/page-views/channel/ChannelView.tsx";
+@source "../../components/layout/middle-content/page-views/channel/MessageDropZone.tsx";
+@source "../../components/layout/middle-content/page-views/channel/unread-boundary.ts";
 @source "../../components/layout/middle-content/page-views/file/viewers/GenericFileViewer.tsx";
 @source "../../components/layout/middle-content/page-views/file/viewers/ImageViewer.tsx";
 @source "../../components/layout/middle-content/page-views/file/viewers/VideoViewer.tsx";
@@ -1287,9 +1294,18 @@ body.keyboard-open {
 @source "../../components/layout/middle-content/page-views/task-list/use-description-focus.ts";
 @source "../../components/layout/middle-content/page-views/task-list/useSelfTask.ts";
 @source "../../components/layout/middle-content/page-views/task-list/useTaskSubTasks.ts";
+@source "../../components/layout/middle-content/page-views/thread/ThreadPanel.tsx";
 @source "../../components/marks/Mark.tsx";
 @source "../../components/members/InviteJoinChoice.tsx";
+@source "../../components/mentions/MentionPicker.tsx";
+@source "../../components/messages/CommandChip.tsx";
+@source "../../components/messages/CommandExecutionIndicator.tsx";
 @source "../../components/messages/MessageDateSeparator.tsx";
+@source "../../components/messages/MessageLinkPreviews.tsx";
+@source "../../components/messages/MessageQuoteBlock.tsx";
+@source "../../components/messages/PageLinkPreview.tsx";
+@source "../../components/messages/RichText.tsx";
+@source "../../components/messages/ThreadOriginBadge.tsx";
 @source "../../components/notifications/NotificationToast.tsx";
 @source "../../components/notifications/notificationIcons.tsx";
 @source "../../components/onboarding/onboarding-content.ts";
@@ -1303,6 +1319,11 @@ body.keyboard-open {
 @source "../../components/settings/access-level-controls.ts";
 @source "../../components/settings/hotkeys/HotkeyInput.tsx";
 @source "../../components/shared/AgentBadge.tsx";
+@source "../../components/shared/MessageAttachment.tsx";
+@source "../../components/shared/MessageAttachments.tsx";
+@source "../../components/shared/MessageHoverToolbar.tsx";
+@source "../../components/shared/MessageInput.tsx";
+@source "../../components/shared/MessageReactions.tsx";
 @source "../../components/tasks/FilterComponents.tsx";
 @source "../../components/tasks/TaskCompactRow.tsx";
 @source "../../components/tasks/task-helpers.ts";
@@ -1317,6 +1338,7 @@ body.keyboard-open {
 @source "../../components/ui/checkbox.tsx";
 @source "../../components/ui/collapsible.tsx";
 @source "../../components/ui/custom-scroll-area.tsx";
+@source "../../components/ui/emoji-picker.tsx";
 @source "../../components/ui/input.tsx";
 @source "../../components/ui/label.tsx";
 @source "../../components/ui/popover.tsx";
@@ -1475,6 +1497,7 @@ body.keyboard-open {
 @source "../../lib/auth/desktop-shell.ts";
 @source "../../lib/auth/device-time-limit.ts";
 @source "../../lib/auth/device-token-handoff.ts";
+@source "../../lib/auth/device-token-lock.ts";
 @source "../../lib/auth/invite-error.ts";
 @source "../../lib/auth/org-sign-in-denial.ts";
 @source "../../lib/auth/platform-storage/android-storage.ts";
@@ -1483,6 +1506,7 @@ body.keyboard-open {
 @source "../../lib/auth/platform-storage/ios-storage.ts";
 @source "../../lib/auth/platform-storage/types.ts";
 @source "../../lib/auth/platform-storage/web-storage.ts";
+@source "../../lib/auth/register-browser-device.ts";
 @source "../../lib/auth/resolve-signin-next.ts";
 @source "../../lib/auth/session-end.ts";
 @source "../../lib/auth/step-up-ceremony.ts";
@@ -1500,6 +1524,7 @@ body.keyboard-open {
 @source "../../lib/commands/command-gating.ts";
 @source "../../lib/commands/command-list-core.ts";
 @source "../../lib/commands/command-picker-core.ts";
+@source "../../lib/commands/execution-indicator-model.ts";
 @source "../../lib/commands/picker-keyboard.ts";
 @source "../../lib/consent/cookie-utils.ts";
 @source "../../lib/deployment-mode.ts";
@@ -1536,8 +1561,10 @@ body.keyboard-open {
 @source "../../lib/markdown/maths-styles.ts";
 @source "../../lib/markdown/useMaths.ts";
 @source "../../lib/mentions/mentionConfig.ts";
+@source "../../lib/messages/dm-people.ts";
 @source "../../lib/messages/grouping.ts";
 @source "../../lib/messages/reconcile-optimistic.ts";
+@source "../../lib/messages/unread-divider.ts";
 @source "../../lib/native-google-auth.ts";
 @source "../../lib/navigation/app-navigation.ts";
 @source "../../lib/navigation/app-navigator.ts";

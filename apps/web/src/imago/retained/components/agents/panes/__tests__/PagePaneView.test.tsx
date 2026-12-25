@@ -33,7 +33,7 @@ vi.mock('@/imago/retained/components/layout/middle-content/page-views/code/CodeP
 vi.mock('@/imago/retained/components/layout/middle-content/page-views/canvas/CanvasPageView', () => ({
   default: ({ pageId, driveId }: { pageId: string; driveId: string }) => <div data-testid="canvas-view">{pageId}:{driveId}</div>,
 }));
-vi.mock('@/imago/retained/components/layout/middle-content/page-views/channel/ChannelView', () => ({
+vi.mock('@/components/layout/middle-content/page-views/channel/ChannelView', () => ({
   default: ({ page }: { page: { id: string } }) => <div data-testid="channel-view">{page.id}</div>,
 }));
 vi.mock('@/imago/retained/components/layout/middle-content/page-views/file/FileViewer', () => ({

@@ -16,7 +16,10 @@ whose imports all did too, is gone: Imago imports the original through `@/`. The
 names each feature's classic path, whether or not a copy of it remains. Classic's own components were
 deleted once nothing loaded them (IMX-4.3), so for most rows the copy is now the only version. `bun run styles:retained`
 follows Imago's imports and scans every original it reaches, so a folded component keeps its
-classes in the scoped stylesheet.
+classes in the scoped stylesheet. Where the copy is the only version, folding means moving it back to
+its ordinary folder: the channel, thread and DM screens and the message parts they are made of have
+(IMX-3.5), with DMs in `components/dms`. Lint holds those folders to Imago's rules
+(`FOLDED_COMPONENTS` in `apps/web/eslint.config.mjs`).
 
 | Feature | Existing source reused | Native Imago entry / boundary |
 | --- | --- | --- |
@@ -26,7 +29,7 @@ classes in the scoped stylesheet.
 | Canvas preview + editor/settings | `components/layout/middle-content/page-views/canvas`, `components/canvas` | Same dispatcher; original sandbox/rendering; editing fails closed while permissions load |
 | File specialized viewers | `components/layout/middle-content/page-views/file` | Same dispatcher; original PDF/image/media/text viewers; PDF worker copied locally |
 | Channel send/edit/quote/thread/reactions/files | `components/layout/middle-content/page-views/channel`, `components/messages`, `components/shared/MessageHoverToolbar` | `/:drive/messages/:page` and typed files dispatch |
-| DM destinations and conversations | `app/dashboard/dms` | `/dm/new`, `/dm/:conversation`; source conversation controls within retained surfaces |
+| DM destinations and conversations | `components/dms` (was `app/dashboard/dms`) | `/dm/new`, `/dm/:conversation`; source conversation controls within retained surfaces |
 | Task statuses, workflows and agent triggers (dialogs only) | `page-views/task-list/StatusConfigManager`, `TaskListWorkflowsDialog`, `TaskAgentTriggersDialog` | Opened from the native list strip and task detail. The list itself (Focus, Tree, Board, Roadmap) and the task detail are native Imago (`ui/tasks`), on `/:drive/tasks/:list` and the typed files dispatch |
 | Workflows | `app/dashboard/[driveId]/workflows`, `components/workflows` | `/:drive/workflows`, rail overflow |
 | Creation and uploads | `components/create/QuickCreatePalette`, `components/layout/left-sidebar/PageTree`, `hooks/useFileDrop`, `lib/upload` | Files New page; Messages/Tasks Create page; palette all classic page types and uploads |

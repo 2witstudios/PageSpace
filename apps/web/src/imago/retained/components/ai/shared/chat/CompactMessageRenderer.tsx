@@ -13,7 +13,7 @@ import type { ConversationMessage } from './message-types';
 import { isTextGroupPart, isProcessedToolPart, isFileGroupPart, isCommandExecutionPart, isSpendFallbackPart, isTurnErrorPart, isToolRunGroupPart } from './message-types';
 import { SpendFallbackNotice } from '@/imago/retained/components/messages/SpendFallbackNotice';
 import { TurnErrorNotice } from '@/imago/retained/components/messages/TurnErrorNotice';
-import { CommandExecutionIndicator } from '@/imago/retained/components/messages/CommandExecutionIndicator';
+import { CommandExecutionIndicator } from '@/components/messages/CommandExecutionIndicator';
 import { ImageMessageContent } from './ImageMessageContent';
 import { isSpokenTurn } from './SpokenTurnGlyph';
 import { WakeupTurnCard, isWakeupTurn } from './WakeupTurnCard';

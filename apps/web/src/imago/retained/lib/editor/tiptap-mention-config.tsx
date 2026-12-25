@@ -6,7 +6,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'rea
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { TAB_TYPES, type TabType } from '@/imago/retained/components/mentions/MentionPicker';
+import { TAB_TYPES, type TabType } from '@/components/mentions/MentionPicker';
 import { PageMentionNode, getMentionAttrs } from '@pagespace/editor/page-mention-node';
 
 interface SuggestionListRef {

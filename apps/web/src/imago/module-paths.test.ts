@@ -3,12 +3,14 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Every module path named under `src/imago` must lead to a file. The type check catches an import of
- * a missing module, but a `vi.mock` path is only a string: once its file is deleted, the mock
- * silently replaces nothing. That happens easily while retained copies are folded into the originals.
+ * Every module path named under `src/imago`, or under `src/components` where its retained code folds
+ * back, must lead to a file. The type check catches an import of a missing module, but a `vi.mock`
+ * path is only a string: once its file is deleted, the mock silently replaces nothing. That happens
+ * easily while retained copies are folded back.
  */
 const IMAGO = import.meta.dirname;
 const SRC = resolve(IMAGO, '..');
+const FOLDERS = ['imago', 'components'];
 const SUFFIXES = ['', '.ts', '.tsx', '.js', '.mjs', '.d.ts', '/index.ts', '/index.tsx'];
 
 const NAMED_MODULE =
@@ -22,7 +24,7 @@ function leadsToFile(specifier: string, fromDir: string): boolean {
   return SUFFIXES.some((suffix) => existsSync(target + suffix) && statSync(target + suffix).isFile());
 }
 
-describe('module paths under src/imago', () => {
+describe('module paths under src/imago and src/components', () => {
   it('reads the paths out of imports and mocks', () => {
     const source = [
       "import { a } from '@/a';",
@@ -43,10 +45,11 @@ describe('module paths under src/imago', () => {
   });
 
   it('all lead to a file', () => {
-    const missing = readdirSync(IMAGO, { recursive: true, encoding: 'utf8' })
-      .filter((file) => /\.tsx?$/.test(file) && file !== relative(IMAGO, import.meta.filename))
+    const missing = FOLDERS
+      .flatMap((folder) => readdirSync(join(SRC, folder), { recursive: true, encoding: 'utf8' }).map((file) => join(folder, file)))
+      .filter((file) => /\.tsx?$/.test(file) && file !== relative(SRC, import.meta.filename))
       .flatMap((file) => {
-        const path = join(IMAGO, file);
+        const path = join(SRC, file);
         return namedModules(readFileSync(path, 'utf8'))
           .filter((specifier) => !leadsToFile(specifier, dirname(path)))
           .map((specifier) => `${file}: ${specifier}`);
