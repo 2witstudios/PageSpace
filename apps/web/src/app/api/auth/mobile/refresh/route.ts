@@ -63,7 +63,7 @@ export async function POST(req: Request) {
       return Response.json({ error: 'Invalid or expired device token.' }, { status: 401 });
     }
 
-    // Verify device ID match
+    // Verify device ID match. Older installs may carry the legacy id 'unknown'; they stay supported here.
     if (deviceRecord.deviceId !== deviceId) {
       loggers.auth.warn('Device token mismatch detected', {
         tokenDeviceId: deviceRecord.deviceId,
