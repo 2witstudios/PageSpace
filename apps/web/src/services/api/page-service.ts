@@ -24,7 +24,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { applyPageMutation, OrgModelPolicyError, PageRevisionMismatchError, type PageMutationContext } from './page-mutation-service';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { readSheetDocument } from '@pagespace/lib/sheets/store';
-import { ensureTaskItemForPage, ensureTaskListForPage } from './task-sync-service';
+import { ensureTaskItemForPage, ensureTaskListForPage, syncTaskItemOnMove } from './task-sync-service';
 import { PLACEMENT_REFUSED, isLivePlaceInDrive, mayPlacePage } from './page-placement';
 import { DescendantDeleteForbiddenError, approveTrashTree, approvedTrashTree, type DeletablePages, type TrashTreeApproval } from './page-trash-tree';
 import {
@@ -558,7 +558,7 @@ export const pageService = {
         // would read N and write N+1, and the activity chain would hold two entries claiming the same place.
         const result = await db.transaction(async (tx) => {
           const [current] = await tx.select({
-            driveId: pages.driveId, parentId: pages.parentId, isPrivate: pages.isPrivate, aiProvider: pages.aiProvider, aiModel: pages.aiModel,
+            driveId: pages.driveId, parentId: pages.parentId, type: pages.type, isPrivate: pages.isPrivate, aiProvider: pages.aiProvider, aiModel: pages.aiModel,
           }).from(pages).where(eq(pages.id, pageId)).for('update');
           if (current && (processedUpdates.aiProvider !== undefined || processedUpdates.aiModel !== undefined)) {
             const invalid = validateAgentModelSelection(
@@ -587,6 +587,15 @@ export const pageService = {
             throw new OrgLapsedError();
           }
           const mutationResult = await applyPageMutation({ ...mutation, tx: tx as unknown as typeof db });
+          if (current && processedUpdates.parentId !== undefined) {
+            await syncTaskItemOnMove(tx, {
+              movedPageId: pageId,
+              movedPageType: current.type,
+              oldParentId: current.parentId,
+              newParentId: processedUpdates.parentId,
+              userId,
+            });
+          }
           const stored = await tx.query.pages.findFirst({ where: eq(pages.id, pageId) });
           if (stored) {
             // A save acknowledges the body and lock written by THIS transaction.

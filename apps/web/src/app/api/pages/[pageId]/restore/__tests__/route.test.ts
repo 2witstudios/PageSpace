@@ -25,6 +25,7 @@ const {
   mockCreatePageEventPayload,
   mockPagesFindFirst,
   mockTransaction,
+  mockTrashedBelow,
   mockTrackPageOperation,
   mockGetActorInfo,
   mockCreateChangeGroupId,
@@ -43,6 +44,7 @@ const {
   })),
   mockPagesFindFirst: vi.fn(),
   mockTransaction: vi.fn(),
+  mockTrashedBelow: vi.fn(),
   mockTrackPageOperation: vi.fn(),
   mockGetActorInfo: vi.fn().mockResolvedValue({
     actorEmail: 'test@example.com',
@@ -88,11 +90,14 @@ vi.mock('@pagespace/db/db', () => ({
       },
     },
     transaction: (...args: unknown[]) => mockTransaction(...args),
+    // The trashed pages below, read before the transaction, one level at a time.
+    select: () => ({ from: () => ({ where: async () => mockTrashedBelow() }) }),
   },
 }));
 vi.mock('@pagespace/db/operators', () => ({
   and: vi.fn(),
   eq: vi.fn(),
+  inArray: vi.fn(),
 }));
 vi.mock('@pagespace/db/schema/core', () => ({
   pages: {
@@ -178,9 +183,9 @@ const mockTrashedPage = {
 };
 
 /**
- * Helper: sets up mockTransaction to simulate recursivelyRestore behavior.
+ * Helper: sets up mockTransaction to simulate restorePageTree.
  *
- * The recursivelyRestore function makes 3 queries per page:
+ * Its restoreTree step makes 3 queries per page:
  *   1. Revision lookup (with .limit)
  *   2. Children query (returns array)
  *   3. Orphaned children query (returns array)
@@ -207,7 +212,9 @@ function setupTransaction(opts: {
   // Build the expected sequence of where() results based on whether there are children
   const hasChildren = childrenResult.length > 0;
 
-  mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+  mockTrashedBelow.mockReset().mockResolvedValueOnce(childrenResult).mockResolvedValue([]);
+
+  mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => {
     let whereCallCount = 0;
 
     // Build sequence dynamically:
@@ -241,7 +248,7 @@ function setupTransaction(opts: {
 
     const fromFn = vi.fn().mockReturnValue({ where: whereFn });
     const selectFn = vi.fn().mockReturnValue({ from: fromFn });
-    await cb({ select: selectFn });
+    return cb({ select: selectFn });
   });
 }
 

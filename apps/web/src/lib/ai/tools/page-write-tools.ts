@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { canActorEditPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
 import { DESCENDANT_DELETE_REFUSED } from '@/services/api/page-trash-tree';
+import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
@@ -413,12 +414,12 @@ async function trashDrive(
   return { id: drive.id, name: drive.name, slug: drive.slug };
 }
 
-// Helper: Restore a page from trash
+// Helper: Restore a page from trash, with the pages below it that the actor may delete
 async function restorePage(
   userId: string,
   pageId: string,
   context: ToolExecutionContext
-): Promise<{ id: string; title: string; type: string; driveId: string; parentId: string | null }> {
+): Promise<{ id: string; title: string; type: string; driveId: string; parentId: string | null; leftInTrash: number }> {
   // Use repository seam for trashed page lookup
   const trashedPage = await pageRepository.findTrashedById(pageId);
 
@@ -426,21 +427,19 @@ async function restorePage(
     throw new Error(`Trashed page with ID "${pageId}" not found`);
   }
 
-  const canEdit = await canActorEditPage(context as ToolExecutionContext, trashedPage.id);
-  if (!canEdit) {
+  // The same permission as trashing it, and as the restore route.
+  if (!(await canActorDeletePage(context, trashedPage.id))) {
     throw new Error('Insufficient permissions to restore this page');
   }
 
   const mutationContext = await buildAiMutationContext(context, {
     metadata: { restoreSource: 'trash' },
+    changeGroupId: createChangeGroupId(),
   });
 
-  await applyPageMutation({
+  const { leftInTrash } = await restorePageTree({
     pageId: trashedPage.id,
-    operation: 'restore',
-    updates: { isTrashed: false, trashedAt: null },
-    updatedFields: ['isTrashed', 'trashedAt'],
-    expectedRevision: typeof trashedPage.revision === 'number' ? trashedPage.revision : undefined,
+    mayDelete: (id) => canActorDeletePage(context, id),
     context: mutationContext,
   });
 
@@ -451,7 +450,7 @@ async function restorePage(
     })
   );
 
-  return { id: trashedPage.id, title: trashedPage.title, type: trashedPage.type, driveId: trashedPage.driveId, parentId: trashedPage.parentId };
+  return { id: trashedPage.id, title: trashedPage.title, type: trashedPage.type, driveId: trashedPage.driveId, parentId: trashedPage.parentId, leftInTrash };
 }
 
 // Helper: Restore a drive from trash
@@ -1309,7 +1308,7 @@ export const pageWriteTools = {
    * Restore a page from trash
    */
   restore_page: tool({
-    description: 'Restore a trashed page back to its original location.',
+    description: 'Restore a trashed page back to its original location, with the trashed pages below it that you may delete.',
     inputSchema: z.object({
       id: z.string().describe('The unique ID of the page to restore'),
     }),
@@ -1328,7 +1327,8 @@ export const pageWriteTools = {
           id: page.id,
           title: page.title,
           pageType: page.type,
-          message: `Successfully restored "${page.title}" from trash`,
+          leftInTrash: page.leftInTrash,
+          message: `Successfully restored "${page.title}" from trash.${leftInTrashText(page.leftInTrash)}`,
         };
       } catch (error) {
         pageWriteLogger.error('Failed to restore page', error instanceof Error ? error : undefined, {

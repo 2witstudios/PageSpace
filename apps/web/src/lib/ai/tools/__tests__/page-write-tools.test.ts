@@ -162,6 +162,10 @@ vi.mock('@/services/api/task-sync-service', () => ({
   syncTaskItemOnMove: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('@/services/api/page-restore-tree', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/api/page-restore-tree')>()),
+  restorePageTree: vi.fn(async () => ({ leftInTrash: 2 })),
+}));
 vi.mock('@pagespace/lib/pages/circular-reference-guard', () => ({
   validatePageMove: vi.fn().mockResolvedValue({ valid: true }),
 }));
@@ -224,6 +228,7 @@ import {
   MEMORY_PAGE_MOVE_ERROR,
 } from '@pagespace/lib/memory/memory-pages';
 import { broadcastPageEvent } from '@/lib/websocket';
+import { restorePageTree } from '@/services/api/page-restore-tree';
 import { takeTrashedDriveSitesOffline, bringRestoredDriveSitesBack } from '@/lib/drives/drive-trash-sites';
 import type { ToolExecutionContext } from '../../core/types';
 
@@ -1656,7 +1661,7 @@ describe('page-write-tools', () => {
         revision: 1,
         stateHash: null,
       });
-      mockCanUserEditPage.mockResolvedValue(true);
+      mockCanUserDeletePage.mockResolvedValue(true);
 
       const context = {
         toolCallId: '1', messages: [],
@@ -1671,10 +1676,11 @@ describe('page-write-tools', () => {
       expect(result.success).toBe(true);
       expect(result.type).toBe('page');
       expect(result.id).toBe('page-1');
-      expect(result.message).toContain('restored');
-      expect(mockApplyPageMutation).toHaveBeenCalledWith(
-        expect.objectContaining({ pageId: 'page-1', operation: 'restore' })
-      );
+      expect(result).toMatchObject({
+        leftInTrash: 2,
+        message: 'Successfully restored "Trashed Page" from trash. 2 pages below it stayed in the trash. A drive admin can restore them.',
+      });
+      expect(restorePageTree).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'page-1' }));
     });
 
     it('rejects when the trashed page is not found', async () => {

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * Where a page may be put, and what trashing one takes with it — REAL Postgres, the real permission code, the routes and
- * the trash_page tool.
+ * Where a page may be put, and what trashing or restoring one takes with it — REAL Postgres, the real permission code, the routes and
+ * the trash_page and restore_page tools.
  *
  * Requires DATABASE_URL → a running Postgres with migrations applied. FAILS LOUDLY when no DB is reachable.
  */
@@ -13,6 +13,7 @@ import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
+import { taskItems } from '@pagespace/db/schema/tasks';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import type { AuthResult } from '@/lib/auth';
 
@@ -51,6 +52,7 @@ vi.mock('@pagespace/lib/audit/audit-log', async (importOriginal) => ({
 import { pageWriteTools } from '@/lib/ai/tools/page-write-tools';
 import { PATCH as patchPage, DELETE as deletePage } from '../[pageId]/route';
 import { DELETE as bulkDelete } from '../bulk-delete/route';
+import { POST as restorePage } from '../[pageId]/restore/route';
 import { approveTrashTree, approvedTrashTree } from '@/services/api/page-trash-tree';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
@@ -158,6 +160,28 @@ describe('changing the folder a page is in', () => {
     expect(await put(mine, folder, { title: 'Renamed' })).toMatchObject({ status: 200 });
     expect(await stored(mine)).toMatchObject({ parentId: folder, title: 'Renamed' });
   });
+
+  it('gives a task list its task row in the list it enters, and takes it away when it leaves', async () => {
+    if (!dbAvailable) return;
+    const list = await page('Tasks', null, { type: 'TASK_LIST' });
+    const folder = await page('Folder', null, { type: 'FOLDER' });
+    const sub = await page('Subtasks', folder, { type: 'TASK_LIST' });
+    const note = await page('Note', folder);
+    for (const id of [list, folder, sub, note]) await grant(id);
+    const rows = async (pageId: string) => (await db.select({ id: taskItems.id }).from(taskItems).where(eq(taskItems.pageId, pageId))).map((row) => row.id);
+
+    expect(await put(sub, list)).toMatchObject({ status: 200 });
+    const row = await rows(sub);
+    expect(row).toHaveLength(1);
+    expect(await put(sub, list, { title: 'Renamed' })).toMatchObject({ status: 200 });
+    expect(await rows(sub)).toEqual(row);
+    expect(await put(sub, folder)).toMatchObject({ status: 200 });
+    expect(await rows(sub)).toEqual([]);
+
+    // Only a task list inside a task list has a row, as with reorder.
+    expect(await put(note, list)).toMatchObject({ status: 200 });
+    expect(await rows(note)).toEqual([]);
+  });
 });
 
 describe('trashing a page with the pages below it', () => {
@@ -251,5 +275,68 @@ describe('trashing a page with the pages below it', () => {
     const approval = await approveTrashTree([root], async (ids) => new Set(ids));
     await page('Late', root);
     await expect(db.transaction((tx) => approvedTrashTree(tx, [root], approval))).rejects.toThrow(REFUSED);
+  });
+});
+
+describe('restoring a page with the pages below it', () => {
+  const trash = (title: string, parentId: string | null, over: Partial<typeof pages.$inferInsert> = {}) =>
+    page(title, parentId, { isTrashed: true, trashedAt: new Date(), ...over });
+  type Restored = { ok: boolean; message: string; leftInTrash?: number };
+  const surfaces: [string, (id: string) => Promise<Restored>][] = [
+    ['the route', async (id) => {
+      const res = await restorePage(request('POST', {}), params(id));
+      const body = (await res.json()) as { message?: string; error?: string; leftInTrash?: number };
+      return { ok: res.ok, message: body.message ?? body.error ?? '', leftInTrash: body.leftInTrash };
+    }],
+    ['restore_page', async (id) => {
+      const { userId } = caller.auth as { userId: string };
+      const context = { userId, accessActor: credentialActor(userId, null), timezone: 'UTC' } as ToolExecutionContext;
+      try {
+        const result = (await pageWriteTools.restore_page.execute!({ id }, { toolCallId: 'call', messages: [], experimental_context: context })) as Omit<Restored, 'ok'>;
+        return { ok: true, message: result.message, leftInTrash: result.leftInTrash };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+      }
+    }],
+  ];
+
+  describe.each(surfaces)('%s', (_name, restore) => {
+    it.each(['DOCUMENT', 'FOLDER', 'CHANNEL'] as const)('needs delete on a %s', async (type) => {
+      if (!dbAvailable) return;
+      const root = await trash('Root', null, { type });
+      await grant(root);
+      expect(await restore(root)).toMatchObject({ ok: false });
+      expect(await trashed(root)).toEqual([true]);
+    });
+
+    it('brings back the pages below the caller may delete, and says only how many stayed', async () => {
+      if (!dbAvailable) return;
+      const root = await trash('Root', null, { type: 'FOLDER' });
+      const mine = await trash('Mine', root, { type: 'FOLDER' });
+      const deep = await trash('Deep', mine);
+      const kept = await trash('Hidden title', root, { type: 'FOLDER', isPrivate: true });
+      const underKept = await trash('Under it', kept);
+      for (const id of [root, mine, deep, underKept]) await grant(id, { canDelete: true });
+
+      const result = await restore(root);
+      expect(result).toMatchObject({ ok: true, leftInTrash: 2, message: expect.stringContaining('2 pages below it stayed in the trash') });
+      expect(result.message).not.toMatch(/Hidden title|Under it/);
+      // A page whose parent stays in the trash stays there too, also when the caller may delete it.
+      expect(await trashed(root, mine, deep, kept, underKept)).toEqual([false, false, false, true, true]);
+    });
+
+    it('brings back the whole tree for the drive owner, and a page that had moved up', async () => {
+      if (!dbAvailable) return;
+      caller.auth = session(w.owner);
+      const root = await trash('Root', null, { type: 'FOLDER' });
+      const leaf = await trash('Leaf', root, { isPrivate: true });
+      const movedUp = await page('Moved up', null, { originalParentId: root });
+
+      const result = await restore(root);
+      expect(result).toMatchObject({ ok: true, leftInTrash: 0 });
+      expect(result.message).not.toContain('stayed');
+      expect(await trashed(root, leaf)).toEqual([false, false]);
+      expect(await stored(movedUp)).toMatchObject({ parentId: root, originalParentId: null });
+    });
   });
 });
