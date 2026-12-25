@@ -1,1 +1,2 @@
 - **Pressing Enter in a chat is never ignored.** While a chat is still finding out which credits pay, Send shows as loading and the message goes out as soon as that is known. If the credits can't be used, or you change the text first, the message stays in the composer.
+- **Lists in pop-ups stay above the keyboard in the iOS app.** Choosing a type for a new page, picking a page and similar searches now show their whole list over the keyboard, scrolling where it is long.

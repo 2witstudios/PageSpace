@@ -2,6 +2,7 @@
 
 import { useState, type ReactElement, type ReactNode } from 'react';
 import * as RadixPopover from '@radix-ui/react-popover';
+import { useClearOfKeyboard } from '@/imago/lib/native/popover-keyboard';
 import { popoverContentClass, type PopoverWidth } from './popover-class';
 
 export type PopoverProps = {
@@ -21,6 +22,7 @@ export type PopoverProps = {
  */
 export function Popover({ trigger, label, align = 'start', width = 'popover', children }: PopoverProps) {
   const [open, setOpen] = useState(false);
+  const keyboard = useClearOfKeyboard(8);
   return (
     <RadixPopover.Root open={open} onOpenChange={setOpen}>
       <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
@@ -29,7 +31,7 @@ export function Popover({ trigger, label, align = 'start', width = 'popover', ch
           aria-label={label}
           align={align}
           sideOffset={4}
-          collisionPadding={8}
+          {...keyboard}
           className={popoverContentClass(width)}
         >
           {open ? children(() => setOpen(false)) : null}

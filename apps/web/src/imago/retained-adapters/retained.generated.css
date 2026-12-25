@@ -1704,6 +1704,9 @@
     .max-h-\[640px\] {
       max-height: 640px;
     }
+    .max-h-\[calc\(var\(--radix-popover-content-available-height\,200vh\)-2px\)\] {
+      max-height: calc(var(--radix-popover-content-available-height,200vh) - 2px);
+    }
     .max-h-\[calc\(var\(--visual-viewport-height\,100\%\)_-_2_\*_max\(1rem\,env\(safe-area-inset-top\)\,var\(--safe-bottom-offset\,0px\)\)\)\] {
       max-height: calc(var(--visual-viewport-height,100%) - 2 * max(1rem, env(safe-area-inset-top), var(--safe-bottom-offset,0px)));
     }
@@ -6113,6 +6116,16 @@
             color: var(--muted-foreground);
           }
         }
+      }
+    }
+    .in-data-keyboard-over\:max-h-\(--radix-popover-content-available-height\) {
+      :where(*[data-keyboard-over]) & {
+        max-height: var(--radix-popover-content-available-height);
+      }
+    }
+    .in-data-keyboard-over\:overflow-y-auto {
+      :where(*[data-keyboard-over]) & {
+        overflow-y: auto;
       }
     }
     .has-data-\[slot\=card-action\]\:grid-cols-\[1fr_auto\] {
