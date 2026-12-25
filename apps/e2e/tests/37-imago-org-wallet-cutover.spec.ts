@@ -166,7 +166,7 @@ test('JOURNEYS-2 native failed previews pause Enter without charging and recover
   await expect.poll(async () => (await getLedger(w.user.id, 'usage')).filter(row => !prior.has(row.id)).map(row => row.walletId), { timeout: 30_000 }).toEqual([w.walletId]);
 });
 
-test('JOURNEYS-2 a message sent while the payer is still being found shows as loading, then goes out once on that payer', async ({ browser, baseURL }) => {
+test('JOURNEYS-2 Send shows as loading and nothing goes out until the payer is shown, then a press sends once on that payer', async ({ browser, baseURL }) => {
   const w = await world();
   const agentId = await createAgentPage(w.driveId, w.user.id);
   await db.update(pages).set({ title: 'Slow preview' }).where(eq(pages.id, agentId));
@@ -186,11 +186,17 @@ test('JOURNEYS-2 a message sent while the payer is still being found shows as lo
   const before = new Set((await getLedger(w.user.id, 'usage')).map(row => row.id));
   const input = chat.getByLabel('Message Slow preview', { exact: true });
   await input.fill('Summarize the launch plan');
+  const sendButton = chat.getByRole('button', { name: 'Send message', exact: true });
+  await expect(sendButton).toHaveAttribute('aria-busy', 'true');
+  await expect(sendButton).toBeDisabled();
   await input.press('Enter');
-  await expect(chat.getByRole('button', { name: 'Send message', exact: true })).toHaveAttribute('aria-busy', 'true');
-  await expect(input).toHaveValue('Summarize the launch plan');
-  expect(turns, 'nothing is sent while the payer is unknown').toBe(0);
   answer();
+  await expect(chat.getByRole('status', { name: 'Spending from', exact: true })).toContainText('Product wallet');
+  await expect(sendButton).toBeEnabled();
+  await expect(sendButton).toHaveAttribute('aria-busy', 'false');
+  await expect(input).toHaveValue('Summarize the launch plan');
+  expect(turns, 'an Enter from before the payer was shown sends nothing').toBe(0);
+  await input.press('Enter');
   await expect.poll(async () => (await getLedger(w.user.id, 'usage')).filter(row => !before.has(row.id))
     .map(row => ({ walletId: row.walletId, status: row.consumeStatus, isCharged: (row.appliedCents ?? 0) < 0 })), { timeout: 30_000 })
     .toEqual([{ walletId: w.walletId, status: 'applied', isCharged: true }]);

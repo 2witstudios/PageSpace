@@ -36,7 +36,7 @@ beforeEach(() => {
 async function readAgain() {
   const { result } = renderHook(useGate, { wrapper });
   await waitFor(() => expect(reads).toHaveLength(1));
-  expect(result.current.gate).toEqual({ sendDisabled: false, sendWaits: true, payer: null, sendRefused: false });
+  expect(result.current.gate).toEqual({ sendDisabled: true, isFindingPayer: true, sendWaits: false, payer: null, sendRefused: false });
   await act(async () => reads[0](paused));
   await waitFor(() => expect(result.current.gate).toMatchObject({ sendDisabled: false, sendWaits: false, sendRefused: true }));
   return result;
@@ -44,6 +44,13 @@ async function readAgain() {
 const event = () => act(async () => handlers.get(SPEND_PREFERENCES_EVENT)?.());
 
 describe('useSendGate', () => {
+  it('stops finding when the first read fails', async () => {
+    api.fetchWithAuth.mockResolvedValue(new Response('{}', { status: 503 }));
+    const { result } = renderHook(useGate, { wrapper });
+    expect(result.current.gate.isFindingPayer).toBe(true);
+    await waitFor(() => expect(result.current.gate).toMatchObject({ sendDisabled: true, isFindingPayer: false, sendWaits: false }));
+  });
+
   it('counts a source the person just chose as shown, so a send during the re-check it causes is not dropped', async () => {
     const result = await readAgain();
     api.put.mockResolvedValue(spend(own));

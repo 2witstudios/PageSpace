@@ -483,12 +483,12 @@ describe('SessionChat', () => {
     expect(screen.getByTestId('composer-spend-strip-pending')).toBeTruthy();
   });
 
-  it('keeps Send pressable while the source is found and checked again, and closes it when the check fails', () => {
+  it('keeps Send pressable while a source already shown is checked again, and closes it when the check fails', () => {
     const chat = () => <SessionChat agent={agentFixture()} conversationId="conv-1" context="page" />;
     const gate = () => screen.getByTestId('chat-gate').dataset.gate;
     spendHook.current = { ...spendHook.current, spend: null, isPending: true, error: null };
     const view = render(chat());
-    expect(gate()).toBe('waits');
+    expect(gate()).toBe('closed');
     spendResolved();
     view.rerender(chat());
     expect(gate()).toBe('open');

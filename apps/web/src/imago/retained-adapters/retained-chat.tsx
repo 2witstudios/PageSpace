@@ -179,7 +179,7 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     const files = getFilesForSend();
     if (creating.current || !agentId || !page || permissions?.canEdit !== true || (!text.trim() && !files.length)) return;
     // JOURNEYS-2: unresolved source preview → no conversation, no charge. The strip above
-    // the composer shows the loading/retry state; the composer holds the send until it resolves.
+    // the composer shows the loading/retry state, and the composer holds a send made during a re-check.
     if (page.driveId && firstSendPreviewResolved === false) return;
     creating.current = true;
     setPreparing(true);

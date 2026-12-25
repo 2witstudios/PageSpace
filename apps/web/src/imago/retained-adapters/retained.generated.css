@@ -6161,6 +6161,13 @@
         padding-inline: calc(var(--spacing) * 4);
       }
     }
+    .disabled\:aria-busy\:opacity-100 {
+      &:disabled {
+        &[aria-busy="true"] {
+          opacity: 100%;
+        }
+      }
+    }
     .aria-disabled\:cursor-not-allowed {
       &[aria-disabled="true"] {
         cursor: not-allowed;
