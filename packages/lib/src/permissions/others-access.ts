@@ -1,9 +1,10 @@
 /**
  * What lets anyone but the owner reach a page: grants, invites that wait, and share links. A Home drive is not shared, so
- * a page that moves into one leaves them behind. A denial (a grant row without view) lets nobody in and stays with its page.
+ * a page that moves into one leaves them behind. A denial (a grant row that allows
+ * nothing at all) lets nobody in and stays with its page.
  */
 import { db } from '@pagespace/db/db';
-import { and, eq, inArray, isNull, ne, sql } from '@pagespace/db/operators';
+import { and, eq, inArray, isNull, ne, or, sql } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { pagePermissions } from '@pagespace/db/schema/members';
 import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
@@ -19,8 +20,12 @@ const PAGE_CHUNK = 500;
 const chunksOf = (ids: readonly string[]): string[][] =>
   Array.from({ length: Math.ceil(ids.length / PAGE_CHUNK) }, (_, i) => ids.slice(i * PAGE_CHUNK, (i + 1) * PAGE_CHUNK));
 
+/** The grant rows that allow something: view, edit, share and delete each count without the others. A row with none is a denial. */
+export const allowsSomething = () =>
+  or(eq(pagePermissions.canView, true), eq(pagePermissions.canEdit, true), eq(pagePermissions.canShare, true), eq(pagePermissions.canDelete, true));
+
 const othersGrants = (ids: string[], ownerId: string) =>
-  and(inArray(pagePermissions.pageId, ids), ne(pagePermissions.userId, ownerId), eq(pagePermissions.canView, true));
+  and(inArray(pagePermissions.pageId, ids), ne(pagePermissions.userId, ownerId), allowsSomething());
 const openInvites = (ids: string[]) => and(inArray(pendingPageInvites.pageId, ids), isNull(pendingPageInvites.consumedAt));
 
 const GRANT = {

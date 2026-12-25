@@ -217,12 +217,25 @@ describe('moving pages into Home', () => {
     expect([await views(w.root), await views(w.child)]).toEqual([true, false]);
 
     expect(await (await move()).json()).toMatchObject({ othersLostAccess: false });
+    expect((await waysIn(w.child)).grants).toEqual([w.other]);
     expect([await views(w.root), await views(w.child)]).toEqual([false, false]);
     expect((await move({ targetDriveId: w.studio })).status).toBe(200);
 
     expect([await views(w.root), await views(w.child)]).toEqual([true, false]);
     expect(audit).not.toHaveBeenCalled();
     expect(logged).not.toHaveBeenCalled();
+  });
+
+  it.each(['canEdit', 'canShare', 'canDelete'])('removes a grant without view that allows %s, and says so first', async (flag) => {
+    if (!dbAvailable) return;
+    await factories.createPagePermission(w.child, w.other, { canView: false, [flag]: true });
+    expect((await check()).body).toEqual({ othersLoseAccess: true });
+
+    expect(await (await move()).json()).toMatchObject({ othersLostAccess: true });
+
+    expect((await waysIn(w.child)).grants).toEqual([]);
+    expect(logged).toHaveBeenCalledWith(w.owner, 'permission_revoke', expect.objectContaining({ pageId: w.child, targetUserId: w.other }),
+      expect.objectContaining({ previousValues: expect.objectContaining({ canView: false, [flag]: true }) }));
   });
 
   it('counts only access that was live, and removes the rest too', async () => {
@@ -356,6 +369,12 @@ describe('asking first who loses access', () => {
     await link(w.child, { expiresAt: past });
     await link(w.child, { isActive: false });
     await link(w.child, { suspendedByPolicy: 'publicShareLinks' });
+    await asks(false);
+  });
+
+  it('nobody, for a denial', async () => {
+    if (!dbAvailable) return;
+    await factories.createPagePermission(w.child, w.other, { canView: false });
     await asks(false);
   });
 
