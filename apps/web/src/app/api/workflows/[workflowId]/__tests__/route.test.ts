@@ -50,7 +50,7 @@ vi.mock('@/lib/auth', () => ({
   isAuthError: vi.fn(),
   checkMCPDriveScope: vi.fn(),
   isPrincipalDriveOwnerOrAdmin: vi.fn(),
-  canPrincipalViewPage: async () => true,
+  canPrincipalViewPage: async (_auth: unknown, pageId: string) => pageId !== 'page_unviewable',
 }));
 
 vi.mock('@/lib/workflows/cron-utils', () => ({
@@ -268,6 +268,23 @@ describe('PATCH /api/workflows/[workflowId]', () => {
     const response = await PATCH(request, createContext('wf_1'));
 
     expect(response!.status).toBe(401);
+  });
+
+  it('answers an agent the caller cannot view as an invalid one', async () => {
+    const patchAgent = (agentPageId: string, found: unknown[]) => {
+      mockSelectWhere.mockReset().mockResolvedValueOnce([mockWorkflow]).mockResolvedValueOnce(found);
+      return PATCH(new Request('https://example.com/api/workflows/wf_1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentPageId }),
+      }), createContext('wf_1'));
+    };
+    const refused = await patchAgent('page_unviewable', [{ id: 'page_unviewable', type: 'AI_CHAT' }]);
+    const missing = await patchAgent('page_missing', []);
+
+    expect(refused!.status).toBe(400);
+    expect(await refused!.json()).toEqual(await missing!.json());
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   it('SPEND-6 (partial) an owner-left workflow cannot be switched back on here (409 owner_left); nothing is written ([D-OW-36])', async () => {

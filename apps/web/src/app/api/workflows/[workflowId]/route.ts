@@ -10,7 +10,7 @@ import { eq, and } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { validateCronExpression, validateTimezone, getNextRunDate } from '@/lib/workflows/cron-utils';
-import { CONTEXT_PAGES_REFUSED, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
+import { CONTEXT_PAGES_REFUSED, MAX_CONTEXT_PAGES, contextPagesUsable } from '@/lib/workflows/agent-trigger-shared';
 import { resolveTimezone } from '@/lib/ai/core/personalization-utils';
 import { workflowStepsSchema, validateStepsForApi } from '@/lib/workflows/steps-api-validation';
 import { AUTOMATION_OWNER_LEFT_CODE } from '@pagespace/lib/permissions/automation-ownership';
@@ -29,7 +29,7 @@ const updateWorkflowSchema = z.object({
   // legacy workflow (create a new one instead).
   steps: workflowStepsSchema.optional(),
   instructionPageId: z.string().nullable().optional(),
-  contextPageIds: z.array(z.string()).optional(),
+  contextPageIds: z.array(z.string()).max(MAX_CONTEXT_PAGES).optional(),
   cronExpression: z.string().min(1).optional().nullable(),
   timezone: z.string().optional(),
   isEnabled: z.boolean().optional(),
@@ -106,7 +106,7 @@ export async function PATCH(
       .from(pages)
       .where(and(eq(pages.id, data.agentPageId), eq(pages.driveId, workflow.driveId), eq(pages.isTrashed, false)));
 
-    if (!agent || agent.type !== 'AI_CHAT') {
+    if (!agent || agent.type !== 'AI_CHAT' || !(await canPrincipalViewPage(auth, agent.id))) {
       return NextResponse.json({ error: 'Invalid agent page' }, { status: 400 });
     }
   }
@@ -137,6 +137,7 @@ export async function PATCH(
     const stepsResult = await validateStepsForApi(data.steps, {
       driveId: workflow.driveId,
       workflowAgentPageId: data.agentPageId ?? workflow.agentPageId,
+      canViewPage: (id) => canPrincipalViewPage(auth, id),
     });
     if (!stepsResult.ok) {
       return NextResponse.json({ error: stepsResult.error }, { status: 400 });

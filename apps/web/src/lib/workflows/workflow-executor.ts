@@ -680,7 +680,8 @@ async function runExecution(
       .from(pages)
       .where(eq(pages.id, exec.agentPageId));
 
-    if (!agent) {
+    // A run uses only an agent its own actor can view, whoever saved it; any other answers as a missing one.
+    if (!agent || !(await canUserViewPage(workflowActor(input, agent.driveId), agent.id))) {
       return { success: false, durationMs: Date.now() - startTime, error: 'Agent page not found' };
     }
     if (agent.type !== 'AI_CHAT') {
