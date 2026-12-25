@@ -160,7 +160,7 @@ export default function BackupsPage() {
       const left = notPutBackByRestore(answer);
       if (removed) {
         toast.warning(`Roles removed: ${removed}.`, {
-          description: `${left ? `No longer a member: ${left}. ` : ''}Give whoever still needs access another role, or add them again.`,
+          description: `${left ? `Not put back as members: ${left}. ` : ''}Give whoever still needs access another role, or add them again.`,
           duration: Infinity,
           closeButton: true,
         });

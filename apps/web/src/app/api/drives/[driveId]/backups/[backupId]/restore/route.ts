@@ -177,7 +177,7 @@ export async function POST(
           if (held.length > 0 && !confirmed) throw new RemovedRolesInUseError(held);
           return { removedRoles: held, ...(await applyPermRestoreOps(permOps, memberOps, roleOps, driveId, sp as never, admit)) };
         }));
-      await revokeAgentGrantsOfRemovedMembers(tx, driveId, memberOps, [...skippedMembers, ...notPutBack]);
+      await revokeAgentGrantsOfRemovedMembers(tx, driveId, memberOps, skippedMembers, notPutBack);
 
       return {
         pagesCreated: diff.toCreate.length,

@@ -21,9 +21,9 @@ describe('who did not come back', () => {
   test('notPutBackByRestore names them', () => {
     assert({
       given: 'a restore that left two people out, one that left out nobody, and an answer without names',
-      should: 'give their names, or null',
+      should: 'say how many and who, or null',
       actual: [{ notPutBackNames: ['Ana', 'Ben'] }, { notPutBackNames: [] }, {}].map(notPutBackByRestore),
-      expected: ['Ana, Ben', null, null],
+      expected: ['2 people (Ana, Ben)', null, null],
     });
   });
 });

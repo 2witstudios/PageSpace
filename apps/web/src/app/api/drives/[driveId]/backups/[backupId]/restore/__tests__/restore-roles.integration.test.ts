@@ -250,6 +250,7 @@ describe('a role that is not in the backup', () => {
     const taken = await backup();
     const roleId = await role();
     const person = await newUser();
+    const theirAgent = (await factories.createPage((await factories.createDrive(person)).id, { type: 'AI_CHAT' })).id;
     const waiting = async () => (await db.execute(sql`
       SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
         AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(${driveAccessLockKey(driveId)}, 0)`)).rows.length > 0;
@@ -260,12 +261,17 @@ describe('a role that is not in the backup', () => {
       // It has read the members by now, and waits to write.
       await vi.waitFor(async () => { if (!(await waiting())) throw new Error('Not waiting yet'); }, { timeout: 5000 });
       await tx.insert(driveMembers).values({ driveId, userId: person, role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+      await tx.insert(driveMembers).values({ driveId, userId: ownerId, role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+      await tx.insert(driveAgentMembers).values({ driveId, agentPageId: theirAgent, role: 'MEMBER', addedBy: person });
     });
 
     const { status, body } = await restoring!;
 
     expect([status, body.counts.removedRoles]).toEqual([200, [{ name: roleId, holders: { ...NOBODY, people: 1 } }]]);
-    expect(await db.select({ id: driveMembers.id }).from(driveMembers).where(eq(driveMembers.userId, person))).toEqual([]);
+    expect(body.counts.notPutBack).toEqual([person]);
+    // Not the person, and not the agent they brought in; the owner's row stays.
+    expect(await db.select({ userId: driveMembers.userId }).from(driveMembers).where(eq(driveMembers.driveId, driveId))).toEqual([{ userId: ownerId }]);
+    expect(await db.select({ id: driveAgentMembers.id }).from(driveAgentMembers).where(eq(driveAgentMembers.agentPageId, theirAgent))).toEqual([]);
     expect((await getUserAccessLevel(credentialActor(person, null), other))?.canView ?? false).toBe(false);
   });
 
