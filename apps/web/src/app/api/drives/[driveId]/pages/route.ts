@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { buildTree, pageTreeColumns, toTreeNodes } from '@pagespace/lib/content/tree-utils';
+import { buildTree, pageTreeColumns, toTreeNodes, type PageTreeColumn } from '@pagespace/lib/content/tree-utils';
+import { UNNAMED_PAGE_TITLE } from '@pagespace/lib/content/ancestor-path';
 import { db } from '@pagespace/db/db'
 import { and, eq, inArray, asc, sql, isNotNull } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core'
@@ -21,7 +22,25 @@ const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 // This prevents overwhelming users with indicators on old content they've never seen
 const UNREAD_INDICATOR_CUTOFF_DATE = new Date('2026-02-03T00:00:00.000Z');
 
-async function getPermittedPages(driveId: string, actor: AccessActor) {
+type TreeRow = Pick<typeof pages.$inferSelect, PageTreeColumn>;
+type PlaceColumn = 'id' | 'title' | 'type' | 'parentId' | 'position' | 'driveId' | 'isPrivate' | 'isTrashed';
+/** A placeholder has only the columns that place it in the tree: no dates and no file facts. */
+type DriveTreePage = Pick<TreeRow, PlaceColumn> & Partial<Omit<TreeRow, PlaceColumn>> & { placeholder?: true };
+
+/** An ancestor the caller can't open, holding the place of the pages below it: where it sits and nothing about it. */
+const placeholderPage = (driveId: string, row: { id: string; parentId: string | null; position: number }): DriveTreePage => ({
+  id: row.id,
+  parentId: row.parentId,
+  position: row.position,
+  driveId,
+  title: UNNAMED_PAGE_TITLE,
+  type: 'FOLDER',
+  isPrivate: false,
+  isTrashed: false,
+  placeholder: true,
+});
+
+async function getPermittedPages(driveId: string, actor: AccessActor): Promise<DriveTreePage[]> {
   // The canonical page set: the org-aware membership (with its custom or default role), private
   // pages, and live explicit grants. Never a drive_members read of this route's own.
   const permittedPageIds = await getUserAccessiblePagesInDrive(actor, driveId);
@@ -31,31 +50,33 @@ async function getPermittedPages(driveId: string, actor: AccessActor) {
   }
 
   // Also get ancestor pages for tree structure
-  const ancestorIdsQuery = await db.execute(sql`
+  const ancestorsQuery = await db.execute(sql`
     WITH RECURSIVE ancestors AS (
       SELECT id, "parentId"
       FROM pages
       WHERE id IN ${permittedPageIds} AND "isTrashed" = false
-      UNION ALL
+      UNION
       SELECT p.id, p."parentId"
       FROM pages p
       JOIN ancestors a ON p.id = a."parentId"
     )
-    SELECT id FROM ancestors;
+    SELECT p.id, p."parentId", p.position FROM pages p JOIN ancestors a ON a.id = p.id WHERE p."isTrashed" = false;
   `);
-  const ancestorIds = (ancestorIdsQuery.rows as { id: string }[]).map(r => r.id);
-
-  const allVisiblePageIds = [...new Set([...permittedPageIds, ...ancestorIds])];
+  const permitted = new Set(permittedPageIds);
+  const placeholders = (ancestorsQuery.rows as { id: string; parentId: string | null; position: number }[])
+    .filter((row) => !permitted.has(row.id))
+    .map((row) => placeholderPage(driveId, row));
 
   // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-  return db.query.pages.findMany({
+  const rows: DriveTreePage[] = await db.query.pages.findMany({
     columns: pageTreeColumns,
     where: and(
-      inArray(pages.id, allVisiblePageIds),
+      inArray(pages.id, permittedPageIds),
       eq(pages.isTrashed, false)
     ),
     orderBy: [asc(pages.position)],
   });
+  return [...rows, ...placeholders].sort((a, b) => a.position - b.position);
 }
 
 export async function GET(
@@ -91,7 +112,7 @@ export async function GET(
       return NextResponse.json({ error: 'Drive not found' }, { status: 404 });
     }
 
-    let pageResults;
+    let pageResults: DriveTreePage[];
 
     if (isScopedMCPAuth(auth)) {
       // A scoped MCP token is its own drive member — list the pages the TOKEN's
@@ -141,7 +162,8 @@ export async function GET(
         isNotNull(taskItems.pageId),
         eq(pages.driveId, drive.id)
       ));
-    const taskLinkedSet = new Set(taskLinkedPageIds.map(t => t.pageId));
+    const placeholderIds = new Set(pageResults.filter(p => p.placeholder).map(p => p.id));
+    const taskLinkedSet = new Set(taskLinkedPageIds.map(t => t.pageId).filter(id => !placeholderIds.has(id)));
 
     // ── ls-mode: flat list of direct children (or full subtree) ──────────────
     if (lsMode) {
@@ -239,7 +261,7 @@ export async function GET(
     // This is more accurate than comparing updatedAt because:
     // 1. It excludes the current user's own edits (you don't need to be notified about your own changes)
     // 2. It properly tracks AI edits via isAiGenerated flag
-    const pageIds = pageResults.map(p => p.id);
+    const pageIds = pageResults.filter(p => !p.placeholder).map(p => p.id);
     const pagesWithActivityChanges = new Set<string>();
 
     if (pageIds.length > 0) {

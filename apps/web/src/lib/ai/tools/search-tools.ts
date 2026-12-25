@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db'
 import { eq, and, ne, sql, inArray, asc } from '@pagespace/db/operators'
+import { ancestorTitles, displayPath, searchablePath } from '@pagespace/lib/content/ancestor-path';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchRegex, sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
@@ -472,7 +473,7 @@ export const searchTools = {
         const accessiblePageIds = new Set(accessiblePages.map(p => p.id));
 
         // Build page hierarchy with paths
-        const pageMap = new Map();
+        const pageMap = new Map<string, (typeof allPages)[number]>();
         const results = [];
 
         // First pass: build page map
@@ -497,20 +498,9 @@ export const searchTools = {
           if (!accessiblePageIds.has(page.id)) continue;
 
           // Build full path
-          const pathParts = [];
-          let currentPage = page;
-          
-          while (currentPage) {
-            pathParts.unshift(currentPage.title);
-            if (currentPage.parentId) {
-              currentPage = pageMap.get(currentPage.parentId);
-            } else {
-              break;
-            }
-          }
-
-          const fullPath = pathParts.join('/');
-          const semanticPath = `/${drive.slug || driveId}/${fullPath}`;
+          const titles = await ancestorTitles(page, (id) => pageMap.get(id), (ancestor) => accessiblePageIds.has(ancestor.id));
+          const fullPath = searchablePath(titles);
+          const semanticPath = `/${drive.slug || driveId}/${displayPath(titles)}`;
 
           // Check if path matches pattern
           if (pathRegex.test(fullPath) || pathRegex.test(page.title)) {
