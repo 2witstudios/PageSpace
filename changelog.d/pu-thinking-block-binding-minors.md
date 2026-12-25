@@ -1,1 +1,1 @@
-- **A request the AI provider rejects as invalid now also ends the turn right away when it follows a short outage.** Before, it was still sent again first.
+- **A request the AI provider rejects as invalid now ends the turn right away in more cases.** It was still sent again when the rejection followed a short outage, or arrived after the reply had started.

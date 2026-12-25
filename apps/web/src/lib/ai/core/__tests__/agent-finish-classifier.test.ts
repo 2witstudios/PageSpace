@@ -342,6 +342,22 @@ describe('classifyAttempt — a request the provider calls invalid (#3399)', () 
     });
   });
 
+  it('is recognised when OpenRouter reports it inside the stream', () => {
+    // After its 200 OK, OpenRouter sends the status as `code` on a plain object.
+    assert({
+      given: 'an in-stream error with code 400, one with code 502, and one with a word for a code',
+      should: 'end the turn only on the 400',
+      actual: [400, 502, 'server_error'].map((code) =>
+        classifyAttempt(base({ finishReason: 'error', caughtError: { code, message: 'refused' } })),
+      ),
+      expected: [
+        { kind: 'terminal', reason: 'provider-error' },
+        { kind: 'retry', reason: 'provider-error' },
+        { kind: 'retry', reason: 'provider-error' },
+      ],
+    });
+  });
+
   it('does not cover failures that can pass on another try', () => {
     assert({
       given: 'a 503 between steps',

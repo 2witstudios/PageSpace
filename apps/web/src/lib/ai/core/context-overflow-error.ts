@@ -50,6 +50,7 @@ const LIMIT_PATTERNS: readonly RegExp[] = [
 
 interface ErrorFields {
   message?: unknown;
+  code?: unknown;
   statusCode?: unknown;
   responseBody?: unknown;
   cause?: unknown;
