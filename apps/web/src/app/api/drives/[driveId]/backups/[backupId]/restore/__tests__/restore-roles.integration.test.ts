@@ -107,7 +107,7 @@ async function holdersOf(customRoleId: string, held: 'MEMBER' | 'ADMIN' = 'MEMBE
 
 const backup = async () => {
   const result = await createDriveBackup(driveId, credentialActor(ownerId, null), { source: 'manual' });
-  if (!result.success) throw new Error(result.error);
+  if (!result.success || !result.backupId) throw new Error(result.error);
   return result.backupId;
 };
 
