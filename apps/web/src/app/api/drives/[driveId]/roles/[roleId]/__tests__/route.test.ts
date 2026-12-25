@@ -28,6 +28,12 @@ vi.mock('@pagespace/lib/services/drive-role-service', async () => {
     };
 });
 
+// Its behaviour is covered by ../../../__tests__/role-change-live-access.integration.test.ts
+vi.mock('@/services/api/close-role-access', () => ({
+  readRoleReach: vi.fn(async () => ({ userIds: [], pageIds: [] })),
+  closeAfterRoleChange: vi.fn(async () => {}),
+}));
+
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
