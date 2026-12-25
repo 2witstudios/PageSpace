@@ -1,5 +1,5 @@
 import { describeHeldRoles, describeRoleHolders, type HeldRole } from '@pagespace/lib/permissions/role-holders-core';
-import type { DriveBackupWithDriveName } from '@/imago/retained-adapters/ui-contracts';
+import type { DriveBackupWithDriveName, RestoreDiff } from '@/imago/retained-adapters/ui-contracts';
 
 /** A backup as the backups list returns it, with its dates as ISO strings. */
 export type SerializedBackup = Omit<DriveBackupWithDriveName, 'createdAt' | 'completedAt' | 'failedAt'> & {
@@ -15,6 +15,15 @@ export function getExportFilename(
 ): string {
   const slug = driveSlug ? `${driveSlug}-` : '';
   return label ? `${slug}${label}.zip` : `${slug}backup-${backupId}.zip`;
+}
+
+/** What a restore would change, in numbers: pages it writes, pages it moves to the trash, pages it leaves. */
+export function buildDiffSummary(diff: RestoreDiff): { total: number; orphanCount: number; unchangedCount: number } {
+  return {
+    total: diff.toCreate.length + diff.toOverwrite.length,
+    orphanCount: diff.toOrphan.length,
+    unchangedCount: diff.unchanged.length,
+  };
 }
 
 /** The board's source pill: Manual, Scheduled, Safety snapshot (pre-restore) or System. */

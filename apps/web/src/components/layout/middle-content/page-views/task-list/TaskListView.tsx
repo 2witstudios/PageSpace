@@ -101,7 +101,7 @@ import {
 } from '@/components/ui/sheet';
 import { TaskCompactRow } from '@/components/tasks/TaskCompactRow';
 import { TaskDetailSheet } from '@/components/tasks/TaskDetailSheet';
-import { TaskFilterButton } from '@/components/tasks/TaskFilterSheet';
+import { TaskFilterButton } from '@/components/tasks/TaskFilterButton';
 import { toDashboardTask } from '@/components/layout/middle-content/page-views/task-list/to-dashboard-task';
 import { StatusConfigManager } from './StatusConfigManager';
 import { TaskAgentTriggersDialog } from './TaskAgentTriggersDialog';

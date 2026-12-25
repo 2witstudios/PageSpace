@@ -1168,7 +1168,6 @@ body.keyboard-open {
 @source not "./**/__tests__/**";
 @source not "./**/*.test.*";
 @source "../../app/api/auth/_shared/handoffBridgeRoutes.ts";
-@source "../../components/BackupDiffPreview.tsx";
 @source "../../components/VerificationRequiredAlert.tsx";
 @source "../../components/account/AppStoreSubscriptionDeletionNotice.tsx";
 @source "../../components/account/SignInWithAppleDeletionNotice.tsx";
@@ -1698,10 +1697,9 @@ body.keyboard-open {
 @source "../../components/shared/MessageInput.tsx";
 @source "../../components/shared/MessageReactions.tsx";
 @source "../../components/shared/PageWebhooksDialog.tsx";
-@source "../../components/tasks/FilterComponents.tsx";
 @source "../../components/tasks/TaskCompactRow.tsx";
 @source "../../components/tasks/TaskDetailSheet.tsx";
-@source "../../components/tasks/TaskFilterSheet.tsx";
+@source "../../components/tasks/TaskFilterButton.tsx";
 @source "../../components/tasks/task-helpers.ts";
 @source "../../components/ui/MarketingLink.tsx";
 @source "../../components/ui/alert-dialog.tsx";
