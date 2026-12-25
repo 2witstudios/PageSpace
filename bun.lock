@@ -398,6 +398,7 @@
         "entities": "7.0.1",
         "google-auth-library": "^10.2.1",
         "inapp-spy": "^5.0.9",
+        "katex": "^0.16.47",
         "lucide-react": "^0.525.0",
         "mammoth": "^1.10.0",
         "marked": "^17.0.1",

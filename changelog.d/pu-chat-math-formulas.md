@@ -1,0 +1,1 @@
+- **Math formulas in chats and channels are drawn as formulas again.** They showed as garbled text with the source beside it, such as `x2+y2=z2x^2 + y^2 = z^2`. Wide formulas now scroll inside the message on a phone.

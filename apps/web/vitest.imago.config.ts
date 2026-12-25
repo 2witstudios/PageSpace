@@ -12,6 +12,8 @@ export default defineConfig({
   esbuild: { jsx: 'automatic' },
   test: {
     environment: 'node',
+    // Real CSS for KaTeX only: RichText.math.test.tsx checks what its stylesheet hides.
+    css: { include: [/katex/] },
     include: ['src/imago/**/*.test.{ts,tsx}', 'src/app/\\(imago\\)/**/*.test.{ts,tsx}'],
     // Need a live Postgres: run by vitest.imago.integration.config.ts (test:imago:integration).
     exclude: ['src/**/*.integration.test.{ts,tsx}'],
