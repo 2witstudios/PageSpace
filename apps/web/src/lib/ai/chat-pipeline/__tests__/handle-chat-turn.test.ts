@@ -114,9 +114,10 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
       expect(await res.text()).toBe('page');
       expect(runGlobalChatTurn).not.toHaveBeenCalled();
       expect(getConversation).toHaveBeenCalledWith('conv-1');
-      const [ctx] = runPageChatTurn.mock.calls[0] as [{ body: unknown; intent: { kind: string } }];
+      const [ctx] = runPageChatTurn.mock.calls[0] as [{ body: unknown; intent: { kind: string }; answerChannelId?: string }];
       expect(ctx.body).toEqual({ ...carried, chatId: 'my-imago', conversationId: 'conv-1' });
       expect(ctx.intent.kind).toBe('user_message');
+      expect(ctx.answerChannelId).toBe('user:user-1:global');
     });
 
     it('finds the chat by the URL when the body names none', async () => {
@@ -155,6 +156,7 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
 
     expect(await res.text()).toBe('page');
     expect(runGlobalChatTurn).not.toHaveBeenCalled();
+    expect(runPageChatTurn.mock.calls[0][0]).not.toHaveProperty('answerChannelId');
     // No extra read on the hot path — the page strategy does its own, once.
     expect(getConversation).not.toHaveBeenCalled();
   });

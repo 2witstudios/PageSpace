@@ -215,6 +215,12 @@ export interface PageChatTurnContext {
    * request body, so a browser cannot label its own message.
    */
   messageSource?: DeliveredMessageSource;
+  /**
+   * The channel the ANSWER names, when it is not the page: the client files the reply under that channel, so a turn that
+   * came by the global URL names the one its sender reads. The reply itself, its row and its events stay on the page's
+   * channel. Set by the entry, never read from a request body.
+   */
+  answerChannelId?: string;
 }
 
 
@@ -767,7 +773,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // The same message sent again (IMX-3.65): the conversation is authorized above, so name the
     // reply it already has before the gate reserves anything.
     const answeredReply = await findStandingReply({ conversationId, userMessageId: requestConversationId ? userMessage?.id : undefined });
-    if (answeredReply) return standingReplyResponse({ request, reply: answeredReply, channelId: chatId, conversationId });
+    if (answeredReply) return standingReplyResponse({ request, reply: answeredReply, channelId: ctx.answerChannelId ?? chatId, conversationId });
 
     // REGENERATE (CHAT-3) re-answers a message that is already saved in THIS conversation,
     // which was just authorized above. Read here — before the credit gate, which a solo
@@ -2039,7 +2045,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Another request with this message got here first.
     if ('standingReply' in started) {
       removeStream({ streamId });
-      return standingReplyResponse({ request, reply: started.standingReply, channelId: chatId!, conversationId: conversationId! });
+      return standingReplyResponse({ request, reply: started.standingReply, channelId: ctx.answerChannelId ?? chatId!, conversationId: conversationId! });
     }
     lifecycle = started.lifecycle;
     turnTimer.mark('generation_started');
@@ -2511,7 +2517,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
       result = {
         toUIMessageStreamResponse: () =>
-          pumpAndRespond({ sdkStream, lifecycle: lifecycle!, streamId, request, channelId: chatId!, conversationId: conversationId!, timer: turnTimer }),
+          pumpAndRespond({ sdkStream, lifecycle: lifecycle!, streamId, request, channelId: ctx.answerChannelId ?? chatId!, conversationId: conversationId!, timer: turnTimer }),
       };
     } catch (streamError) {
       removeStream({ streamId });

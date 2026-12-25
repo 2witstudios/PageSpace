@@ -127,6 +127,7 @@ import { validateBrowserSessionIdHeader } from '@/lib/ai/core/browser-session-id
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { runPageChatTurn } from './page-chat-turn';
 import { runGlobalChatTurn } from './global-chat-turn';
@@ -430,6 +431,8 @@ async function selectAndRunTurn({
         timer,
         callerKeySource,
         messageSource,
+        // The sender follows its replies on this channel.
+        answerChannelId: globalChannelId(auth.userId),
       });
     }
 

@@ -66,6 +66,8 @@ import { drives } from '@pagespace/db/schema/core';
 import { creditHolds } from '@pagespace/db/schema/credits';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
+import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { extractStructuredContentFromParts } from '@/lib/ai/core/message-utils';
@@ -116,7 +118,7 @@ type Surface = 'page' | 'global';
 
 const userMessage = (): UIMessage => ({ id: createId(), role: 'user', parts: [{ type: 'text', text: 'Hello?' }] });
 
-function post(surface: Surface, conversationId: string, turn: ChatTurnRequest, detached = true): Promise<Response> {
+function post(surface: Surface, conversationId: string, turn: ChatTurnRequest, detached = true, chatId = pageId): Promise<Response> {
   const request = new Request('http://localhost/api/ai/chat', {
     method: 'POST',
     headers: {
@@ -126,7 +128,7 @@ function post(surface: Surface, conversationId: string, turn: ChatTurnRequest, d
       ...(detached ? { [STREAM_MODE_HEADER]: STREAM_MODE_DETACHED } : {}),
     },
     body: JSON.stringify({
-      ...(surface === 'page' ? { chatId: pageId } : {}),
+      ...(surface === 'page' ? { chatId } : {}),
       conversationId,
       selectedProvider: 'openai',
       selectedModel: 'openai/gpt-5.4-nano',
@@ -138,13 +140,15 @@ function post(surface: Surface, conversationId: string, turn: ChatTurnRequest, d
     : postGlobalMessage(request, { params: Promise.resolve({ id: conversationId }) });
 }
 
-/** The reply a send was told to follow. */
-async function admittedReply(response: Response): Promise<string> {
+async function admission(response: Response) {
   expect(response.status, await response.clone().text().catch(() => '')).toBe(200);
   const read = await readAdmissionEnvelope(response);
   if (read.kind !== 'detached') throw new Error(`expected an admission, got ${read.kind}`);
-  return read.envelope.messageId;
+  return read.envelope;
 }
+
+/** The reply a send was told to follow. */
+const admittedReply = async (response: Response): Promise<string> => (await admission(response)).messageId;
 
 const replies = (conversationId: string) =>
   db
@@ -345,5 +349,59 @@ describe.each<[Surface]>([['page'], ['global']])('the same message sent twice in
     // The reply Retry wrote is now the message's reply.
     expect(await admittedReply(await post(surface, conversationId, userMessageTurnRequest(message)))).toBe(second);
     expect(model.calls).toBe(2);
+  });
+});
+
+describe('the channel an answer names for a chat on the own Imago page', () => {
+  let imagoPageId: string;
+
+  beforeAll(async () => {
+    await factories.createDrive(userId, { kind: 'HOME', name: 'Home', slug: 'home' });
+    imagoPageId = (await provisionImagoAgents(userId)).agents.imago;
+  });
+
+  const newChat = async () => {
+    const id = createId();
+    await db.insert(conversations).values({ id, userId, type: 'page', contextId: imagoPageId, isActive: true, updatedAt: new Date() });
+    return id;
+  };
+
+  it.each<[Surface, string, () => string]>([
+    ['global', 'the global channel', () => globalChannelId(userId)],
+    ['page', 'the page', () => imagoPageId],
+  ])('sent by the %s URL: a new reply, a repeat of it and two at once all name %s', async (surface, _named, expected) => {
+    const send = async (id: string, turn: ChatTurnRequest) => admission(await post(surface, id, turn, true, imagoPageId));
+
+    const conversationId = await newChat();
+    const turn = userMessageTurnRequest(userMessage());
+    const first = await send(conversationId, turn);
+    await finished(conversationId);
+    const repeated = await send(conversationId, turn);
+    expect(repeated.messageId).toBe(first.messageId);
+    expect([first.channelId, repeated.channelId]).toEqual([expected(), expected()]);
+
+    let release = () => {};
+    model.held = new Promise<void>((resolve) => { release = resolve; });
+    const together = await newChat();
+    const both = userMessageTurnRequest(userMessage());
+    const [one, two] = await Promise.all([send(together, both), send(together, both)]);
+    release();
+    expect(two.messageId).toBe(one.messageId);
+    expect([one.channelId, two.channelId]).toEqual([expected(), expected()]);
+    await finished(together);
+
+    // Only the answer differs: the reply itself runs on the page's channel by either URL.
+    const rows = await db
+      .select({ channelId: aiStreamSessions.channelId })
+      .from(aiStreamSessions)
+      .where(inArray(aiStreamSessions.messageId, [first.messageId, one.messageId]));
+    expect(rows).toEqual([{ channelId: imagoPageId }, { channelId: imagoPageId }]);
+  });
+
+  it('does not take the channel from the body', async () => {
+    const conversationId = await newChat();
+    const turn = { ...userMessageTurnRequest(userMessage()), answerChannelId: 'claimed' };
+    expect((await admission(await post('page', conversationId, turn, true, imagoPageId))).channelId).toBe(imagoPageId);
+    await finished(conversationId);
   });
 });

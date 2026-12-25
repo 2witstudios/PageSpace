@@ -81,6 +81,21 @@ describe('openStreamSession', () => {
     expect(consumeStreamJoin).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps one session under its first channel when the same message is announced on another, and ends it once', () => {
+    const ends: StreamSessionEnd[] = [];
+    onStreamSessionEnd((end) => ends.push(end));
+    openStreamSession(descriptor({ channelId: 'user:user-1:global' }));
+    openStreamSession(descriptor({ messageId: 'msg-2', channelId: 'user:user-1:global' }));
+    openStreamSession(descriptor({ channelId: 'page-1' }));
+
+    expect(consumeStreamJoin).toHaveBeenCalledTimes(2);
+    expect(store().streams.get('msg-1')!.pageId).toBe('user:user-1:global');
+
+    completeStreamSession({ messageId: 'msg-1', conversationId: 'conv-1', channelId: 'page-1' });
+    expect([...store().streams.keys()]).toEqual(['msg-2']);
+    expect(ends.map((end) => end.messageId)).toEqual(['msg-1']);
+  });
+
   it('seeds a persisted snapshot verbatim so a rejoining client is not blank', () => {
     const seedParts = [{ type: 'text' as const, text: 'restored' }];
     openStreamSession(descriptor({ seedParts }));
