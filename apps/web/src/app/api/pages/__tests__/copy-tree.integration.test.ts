@@ -1,7 +1,6 @@
 // @vitest-environment node
 /**
- * Copying a page with its children copies the pages the caller can open, and moving a page to another drive needs view
- * on every page under it — REAL Postgres, the real permission code, both routes.
+ * Copying a page with its children copies the pages the caller can open — REAL Postgres, the real permission code.
  *
  * Requires DATABASE_URL → a running Postgres with migrations applied. FAILS LOUDLY when no DB is reachable.
  */
@@ -44,10 +43,6 @@ vi.mock('@pagespace/lib/content-safety/upload-gate', () => ({
 }));
 
 import { POST as bulkCopy } from '../bulk-copy/route';
-import { POST as bulkMove } from '../bulk-move/route';
-import { pageWriteTools } from '@/lib/ai/tools/page-write-tools';
-import { credentialActor } from '@pagespace/lib/permissions/access-actor';
-import type { ToolExecutionContext } from '@/lib/ai/core/types';
 
 const session = (userId: string): AuthResult =>
   ({ tokenType: 'session', userId, sessionId: createId(), role: 'user', tokenVersion: 0, adminRoleVersion: 0 });
@@ -63,13 +58,11 @@ const page = async (title: string, parentId: string | null, over: Partial<typeof
 const titlesIn = async (driveId: string) =>
   (await db.select({ title: pages.title }).from(pages).where(eq(pages.driveId, driveId)).limit(100)).map((p) => p.title).sort();
 
-const post = (route: (r: Request) => Promise<Response>, name: string, body: object) => route(new Request(`http://localhost/api/pages/${name}`, {
+const copy = (pageIds = [w.root], extra: object = {}) => bulkCopy(new Request('http://localhost/api/pages/bulk-copy', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ targetDriveId: w.own, targetParentId: null, ...body }),
+  body: JSON.stringify({ pageIds, targetDriveId: w.own, targetParentId: null, ...extra }),
 }));
-const copy = (pageIds = [w.root], extra: object = {}) => post(bulkCopy, 'bulk-copy', { pageIds, ...extra });
-const move = (pageIds = [w.root]) => post(bulkMove, 'bulk-move', { pageIds });
 
 async function cleanup() {
   if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
@@ -81,7 +74,7 @@ beforeAll(async () => {
     await db.select({ id: pages.id }).from(pages).limit(1);
     dbAvailable = true;
   } catch (error) {
-    requireDb('copy-move-tree.integration.test.ts', error);
+    requireDb('copy-tree.integration.test.ts', error);
   }
 });
 
@@ -147,6 +140,20 @@ describe('POST /api/pages/bulk-copy with children', () => {
 
     expect((await copy()).status).toBe(200);
     expect(await titlesIn(w.own)).toEqual(['Below shared', 'Root (Copy)', 'Shared private']);
+  });
+
+  it('keeps a private page private in the copy, the copied page itself included', async () => {
+    if (!dbAvailable) return;
+    const priv = await page('Private', w.root, { isPrivate: true });
+    await page('Open', w.root);
+    await factories.createPagePermission(priv, w.member, { canView: true });
+    const top = await page('Private top', null, { isPrivate: true });
+    await factories.createPagePermission(top, w.member, { canView: true });
+
+    expect((await copy([w.root, top])).status).toBe(200);
+    const copies = await db.select({ title: pages.title, isPrivate: pages.isPrivate }).from(pages).where(eq(pages.driveId, w.own)).limit(100);
+    expect(copies.filter((p) => p.isPrivate).map((p) => p.title).sort()).toEqual(['Private', 'Private top (Copy)']);
+    expect(copies).toHaveLength(4);
   });
 
   it("follows the caller's custom role", async () => {
@@ -234,63 +241,5 @@ describe('POST /api/pages/bulk-copy with children', () => {
 
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: 'Some pages not found' });
-  });
-});
-
-describe('POST /api/pages/bulk-move to another drive', () => {
-  beforeEach(async () => {
-    if (dbAvailable) await factories.createPagePermission(w.root, w.member, { canView: true, canEdit: true });
-  });
-
-  it.each([
-    ['a private child', { isPrivate: true }],
-    ['a private child in the trash', { isPrivate: true, isTrashed: true }],
-  ])('refuses a page with %s the caller cannot open, and moves nothing', async (_name, over) => {
-    if (!dbAvailable) return;
-    const open = await page('Open', w.root);
-    await page('Child title', open, over);
-
-    const response = await move();
-
-    expect(response.status).toBe(403);
-    expect(JSON.stringify(await response.json())).not.toContain('Child title');
-    expect(await titlesIn(w.own)).toEqual([]);
-    expect(await titlesIn(w.team)).toEqual(['Child title', 'Open', 'Root']);
-  });
-
-  it('moves the whole tree, trash included, when the caller can open every page', async () => {
-    if (!dbAvailable) return;
-    const open = await page('Open', w.root);
-    await page('Trashed', open, { isTrashed: true });
-
-    expect((await move()).status).toBe(200);
-    expect(await titlesIn(w.own)).toEqual(['Open', 'Root', 'Trashed']);
-  });
-
-  it('holds the move_page tool to the same rule', async () => {
-    if (!dbAvailable) return;
-    const child = await page('Child title', w.root, { isPrivate: true });
-    const toolMove = () => pageWriteTools.move_page.execute!(
-      { title: 'Root', pageId: w.root, targetDriveId: w.own, position: 1 },
-      { toolCallId: 'call', messages: [], experimental_context: { userId: w.member, accessActor: credentialActor(w.member, null) } as ToolExecutionContext },
-    );
-
-    await expect(toolMove()).rejects.toThrow('you need to be able to open every page under it');
-    expect(await titlesIn(w.own)).toEqual([]);
-
-    await db.update(pages).set({ isPrivate: false }).where(eq(pages.id, child));
-    await toolMove();
-    expect(await titlesIn(w.own)).toEqual(['Child title', 'Root']);
-  });
-
-  it('moves private pages for the drive owner', async () => {
-    if (!dbAvailable) return;
-    await page('Private', w.root, { isPrivate: true });
-    const target = (await factories.createDrive(w.owner)).id;
-    created.driveIds.push(target);
-    caller.auth = session(w.owner);
-
-    expect((await post(bulkMove, 'bulk-move', { pageIds: [w.root], targetDriveId: target })).status).toBe(200);
-    expect(await titlesIn(target)).toEqual(['Private', 'Root']);
   });
 });

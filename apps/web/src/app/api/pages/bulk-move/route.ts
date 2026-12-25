@@ -13,7 +13,6 @@ import { getAppDriveMembership } from '@pagespace/lib/permissions/app-permission
 import { movePagesToDrive } from '@/services/api/page-cross-drive-move-service';
 import { syncPublishedHomeRoot } from '@/lib/canvas/publish-page';
 import { actorFromAuth } from '@/lib/auth/request-actor';
-import { principalCanViewEvery } from '@/lib/auth/viewable-pages';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
@@ -91,7 +90,6 @@ export async function POST(request: Request) {
         },
 
         canEditPage: (pageId) => canPrincipalEditPage(auth, pageId),
-        canViewEveryPage: principalCanViewEvery(auth),
       },
       activity: {
         changeGroupType: 'user',

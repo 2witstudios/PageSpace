@@ -581,7 +581,7 @@ export async function executeAskAgent(
             success: false,
             error: 'Permission denied'
           });
-          throw new Error(`Insufficient permissions to consult agent "${targetAgent.title}"`);
+          throw new Error(`Insufficient permissions to consult agent "${agentId}"`);
         }
 
         // 3. Create or use existing conversation
