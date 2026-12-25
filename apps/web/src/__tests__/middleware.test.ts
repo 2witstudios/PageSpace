@@ -693,8 +693,29 @@ describe('middleware — old addresses redirect to the root ones (IMX-1.3, IMX-4
   it('given a page load of a deep link, should redirect to its Imago equivalent with the query kept', async () => {
     const res = await middleware(buildRequest('/dashboard/drive1/page1?conversationId=c1', BROWSER));
     expect(res.status).toBe(308);
-    expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('location')).toBe('http://localhost/d/drive1/files/page1?conversationId=c1');
+  });
+
+  it.each([
+    ['/imago/drive1/files/page1', 308],
+    ['/settings/billing', 308],
+  ])('given %s, which has moved whoever asks, should let the browser keep the answer (IMX-4.15)', async (path, status) => {
+    const res = await middleware(buildRequest(path, BROWSER));
+    expect(res.status).toBe(status);
+    expect(res.headers.get('cache-control')).toBeNull();
+  });
+
+  // Signed out, /dashboard renders sign-in in place for older iOS builds: a kept 308 would skip it.
+  it.each([
+    ['/dashboard', 308],
+    ['/dashboard/drive1/page1', 308],
+    ['/orgs/org1', 308],
+    ['/dashboard?reauthenticate=1', 307],
+    ['/', 307],
+  ])('given %s, whose answer can change, should be asked again every time (IMX-4.15)', async (path, status) => {
+    const res = await middleware(buildRequest(path, BROWSER));
+    expect(res.status).toBe(status);
+    expect(res.headers.get('cache-control')).toBe('no-store');
   });
 
   it('given a deep link and nobody signed in, should move first, so sign-in returns to the new address', async () => {

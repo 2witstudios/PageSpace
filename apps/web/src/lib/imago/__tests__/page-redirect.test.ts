@@ -24,15 +24,27 @@ describe('pageRedirect', () => {
     ['/imago/account/billing', '', '/account/billing'],
     ['/orgs/org1', '', '/orgs/org1/settings'],
   ])('given %s%s, should move it for good to %s', (pathname, search, location) => {
-    expect(pageRedirect(request({ pathname, search }))).toEqual({ location, permanent: true });
+    expect(pageRedirect(request({ pathname, search }))).toMatchObject({ location, permanent: true });
+  });
+
+  it.each([
+    ['/imago', true],
+    ['/imago/drive1/files/page1', true],
+    ['/imago/orgs/org1', true],
+    ['/settings/billing', true],
+    ['/dashboard', false],
+    ['/dashboard/drive1/page1', false],
+    ['/orgs/org1', false],
+  ])('given %s, should let a browser keep the answer: %s (IMX-4.15)', (pathname, cacheable) => {
+    expect(pageRedirect(request({ pathname }))).toMatchObject({ permanent: true, cacheable });
   });
 
   it('given the root, should open Imago\'s home for now, never for good: it is the marketing site\'s', () => {
-    expect(pageRedirect(request({ pathname: '/', search: '?ref=x' }))).toEqual({ location: '/d?ref=x', permanent: false });
+    expect(pageRedirect(request({ pathname: '/', search: '?ref=x' }))).toEqual({ location: '/d?ref=x', permanent: false, cacheable: false });
   });
 
   it('given an emailed step-up link on /dashboard, should finish it on its edge page', () => {
-    expect(pageRedirect(request({ search: '?reauthenticate=1' }))).toEqual({ location: REAUTHENTICATE_PATH, permanent: false });
+    expect(pageRedirect(request({ search: '?reauthenticate=1' }))).toEqual({ location: REAUTHENTICATE_PATH, permanent: false, cacheable: false });
   });
 
   it.each<[string, Partial<PageRequest>]>([

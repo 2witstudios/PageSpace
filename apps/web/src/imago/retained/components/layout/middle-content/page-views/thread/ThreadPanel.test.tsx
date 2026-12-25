@@ -9,7 +9,6 @@ import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
 import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
 import { Sheet, SheetContent, SheetTitle } from '@/imago/retained/components/ui/sheet';
-import { runPersonChange } from '@/lib/auth/session-end';
 import { keepThreadOnEditEscape, ThreadPanel, type ThreadPanelProps } from './ThreadPanel';
 
 const spies = vi.hoisted(() => ({
@@ -508,17 +507,6 @@ describe('ThreadPanel text of a reply being edited', () => {
       should: 'cancel only the edit first, then ask to close the thread',
       actual: [first, onOpenChange.mock.calls],
       expected: [{ editing: false, asksToClose: 0 }, [[false]]],
-    });
-  });
-
-  test('goes when someone else signs in', async () => {
-    await startEdit('My reply, longer');
-    act(() => runPersonChange());
-    assert({
-      given: 'an edit in progress, and somebody else signing in on this page',
-      should: 'forget it',
-      actual: useThreadPanelStore.getState().replyEdits,
-      expected: {},
     });
   });
 

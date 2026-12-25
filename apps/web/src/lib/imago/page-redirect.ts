@@ -1,4 +1,4 @@
-import { IMAGO_HOME_PATH, movedAddress } from '@pagespace/lib/imago/imago-routes';
+import { CLASSIC_HOME_PATH, IMAGO_HOME_PATH, movedAddress } from '@pagespace/lib/imago/imago-routes';
 // Edge-safe leaf: consumed by middleware.ts. Imports only other edge-safe leaves.
 
 /** Where the emailed step-up link lands: an edge page, so it never passes through a UI. */
@@ -22,7 +22,15 @@ export type PageRedirect = {
   readonly location: string;
   /** The address has moved for good, as opposed to an answer that may change. */
   readonly permanent: boolean;
+  /**
+   * A browser may keep the answer, and never asks again. Not under /dashboard, where the same
+   * address renders sign-in once signed out (`signsInHere`), nor under /orgs, which is in use: an
+   * address with no page there today can have one tomorrow.
+   */
+  readonly cacheable: boolean;
 };
+
+const isUnder = (root: string, pathname: string): boolean => pathname === root || pathname.startsWith(`${root}/`);
 
 /**
  * Where a page request belongs, or null to serve it where it is (IMX-4.1, IMX-4.5). Pure: the
@@ -35,12 +43,13 @@ export function pageRedirect(req: PageRequest): PageRedirect | null {
   if (req.method !== 'GET' && req.method !== 'HEAD') return null;
   if (req.signsInHere) return null;
   // The marketing site answers `/` where there is one, so it is never Imago's for good.
-  if (req.pathname === '/') return { location: `${IMAGO_HOME_PATH}${req.search}`, permanent: false };
+  if (req.pathname === '/') return { location: `${IMAGO_HOME_PATH}${req.search}`, permanent: false, cacheable: false };
   // Links built by a tab opened before REAUTHENTICATE_PATH existed. The browser carries the
   // #step_up_token fragment across the redirect.
   if (req.pathname === '/dashboard' && new URLSearchParams(req.search).get('reauthenticate') === '1') {
-    return { location: REAUTHENTICATE_PATH, permanent: false };
+    return { location: REAUTHENTICATE_PATH, permanent: false, cacheable: false };
   }
   const location = movedAddress(req.pathname, req.search);
-  return location === null ? null : { location, permanent: true };
+  if (location === null) return null;
+  return { location, permanent: true, cacheable: !isUnder(CLASSIC_HOME_PATH, req.pathname) && !isUnder('/orgs', req.pathname) };
 }

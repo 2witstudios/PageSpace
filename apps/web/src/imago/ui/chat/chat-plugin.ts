@@ -72,8 +72,6 @@ export const chatPlugin = {
       state.resources.chatConversationId === chatConversationId && !state.resources.chatNew && state.resources.chatView === 'thread'
         ? state
         : withResources(state, { chatConversationId, chatNew: false, chatView: 'thread' }),
-    /** Someone else signed in: their chat starts empty, with Imago. */
-    resetChat: (state: UiState): UiState => withResources(state, chatPlugin.resources()),
     /** Opens an empty thread; the draft stays, and nothing is created until it is sent. */
     startNewChat: (state: UiState): UiState =>
       state.resources.chatNew && state.resources.chatView === 'thread'

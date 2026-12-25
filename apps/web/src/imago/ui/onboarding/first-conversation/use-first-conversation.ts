@@ -1,8 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import useSWR, { useSWRConfig } from 'swr';
-import { onPagePersonChange } from '@/lib/auth/session-end';
+import useSWR from 'swr';
 import { ApiError } from '@/imago/api/errors';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
@@ -61,15 +60,6 @@ export function useFirstConversation() {
   }, [client, conversationId, mutate]);
 
   return { state, start, finish };
-}
-
-/** Someone else signed in on this page: what was answered about the last person's first run is asked again. Mounted once, by the shell. */
-export function useFirstRunPerPerson(): void {
-  const { mutate } = useSWRConfig();
-  useEffect(
-    () => onPagePersonChange(() => void mutate((key) => typeof key === 'string' && key.startsWith(ONBOARDING), undefined, { revalidate: true })),
-    [mutate],
-  );
 }
 
 /** How the viewer came to be in this drive: undefined while asking, null when nobody added them. */

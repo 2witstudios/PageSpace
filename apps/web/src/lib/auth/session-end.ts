@@ -20,6 +20,8 @@ let turn = 0;
 let shownUserId: string | null = null;
 /** Whose things this page holds in memory: whoever it was loaded for, then whoever the session named. Null until either is known. */
 let heldForUserId: string | null = null;
+/** Whether this page has held one person's things and is now another's. It stays so until the page is loaded anew. */
+let hasChangedHands = false;
 /** Whom the session itself named on this page. Null until it has, and once it ends. */
 let namedUserId: string | null = null;
 /** Whether the session has named anyone on this page, and who had signed in last in this browser when the page was loaded. */
@@ -51,7 +53,8 @@ export function onSessionEnd(reset: () => void): () => void {
 }
 
 /**
- * Runs when someone else signs in to this page. For what the same person should find again after an expiry.
+ * Runs when someone else signs in to this page. For what is kept in this browser's storage: a page loaded for the new
+ * person restores it too, so loading the page anew does not empty it. The same person finds it again after an expiry.
  * On a fresh page this comes after the first effects: a reset that empties what an effect filled must fill it again.
  */
 export function onPersonChange(reset: () => void): () => void {
@@ -60,13 +63,25 @@ export function onPersonChange(reset: () => void): () => void {
 }
 
 /**
- * As `onPersonChange`, for what only ever lives in this page's memory. Not run for someone the page was loaded for: what
- * is there then is what they typed before the session named them, even when somebody else used this browser last.
+ * For what must stop before the page is loaded anew for someone else (`pageHasChangedHands`): a save that is waiting, a
+ * question that would hold up the reload. What only lives in this page's memory needs no reset, as the reload empties it.
+ * Not run for someone the page was loaded for: what is there then is what they typed before the session named them, even
+ * when somebody else used this browser last.
  */
 export function onPagePersonChange(reset: () => void): () => void {
   pagePersonResets.add(reset);
   return () => void pagePersonResets.delete(reset);
 }
+
+/** Whether what this page holds in memory can be someone else's than who uses it now, so it has to be loaded anew. */
+export const pageHasChangedHands = (): boolean => hasChangedHands;
+
+/**
+ * Whether a page loaded for `viewerId` may not be shown here: what is in memory is someone else's, or the session named
+ * someone else. Known without an effect, so nothing that reads that memory has to render to find out.
+ */
+export const pageIsSomeoneElses = (viewerId: string): boolean =>
+  hasChangedHands || (namedUserId ?? heldForUserId ?? viewerId) !== viewerId;
 
 /** Whom the session has named on this page. The auth store can hold somebody else before that, restored from storage. */
 export const namedPersonId = (): string | null => namedUserId;
@@ -186,6 +201,7 @@ export function rememberPerson(userId: string | null): void {
 export function rememberPageViewer(viewerId: string, restoredUserId: string | null): void {
   if (typeof window === 'undefined' || namedUserId) return;
   heldForUserId ??= viewerId;
+  if (heldForUserId !== viewerId) hasChangedHands = true;
   rememberPerson(restoredUserId ?? viewerId);
 }
 
@@ -222,6 +238,7 @@ export function noticePerson(userId: string, restoredUserId: string | null): voi
     // Storage can be blocked or full: what this page showed still tells.
     changed = shown !== null && shown !== userId;
   }
+  if (heldFor !== null && heldFor !== userId) hasChangedHands = true;
   shownUserId = userId;
   heldForUserId = userId;
   namedUserId = userId;
