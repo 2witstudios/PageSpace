@@ -296,8 +296,10 @@ export async function deletePageFromCustomHosts(params: {
   pageId: string;
   path: string;
   isHomePage: boolean;
+  /** The page moved to another path: only its copies at `path` go. */
+  keepRoots?: boolean;
 }): Promise<void> {
-  const { driveId, pageId, path, isHomePage } = params;
+  const { driveId, pageId, path, isHomePage, keepRoots = false } = params;
 
   try {
     if (!isPublishConfigured()) return;
@@ -309,7 +311,7 @@ export async function deletePageFromCustomHosts(params: {
     for (const { hostname: host, publishLandingPageId } of domains) {
       deleteOps.push(() => deletePublishedArtifact(buildPublishedKey(host, path)));
       const isThisHostsRoot = publishLandingPageId ? publishLandingPageId === pageId : isHomePage;
-      if (isThisHostsRoot) {
+      if (isThisHostsRoot && !keepRoots) {
         deleteOps.push(() => deletePublishedArtifact(buildPublishedKey(host, '')));
       }
     }

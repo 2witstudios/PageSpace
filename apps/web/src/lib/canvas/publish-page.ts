@@ -37,7 +37,7 @@ import { withSiteLock } from './site-lock';
 import { rewriteCanvasAssets, rewriteInterPageLinksForDrive, extractAndStripOgMeta, type OgMeta } from './asset-pipeline';
 import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags } from '@pagespace/lib/canvas/site-files';
 import { PUBLISH_HOST, resolvePrimaryPublishedHost } from '@pagespace/lib/canvas/primary-host';
-import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords } from './custom-domain-mirror';
+import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords, deletePageFromCustomHosts } from './custom-domain-mirror';
 import { checkOrgActive } from '@pagespace/lib/organizations/status';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { publishingDecision } from '@pagespace/lib/organizations/sharing-decisions';
@@ -370,8 +370,7 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   // ------------------------------------------------------------------
   // 4b. Resolve effective SEO overrides
   // ------------------------------------------------------------------
-  // Load any persisted per-page overrides (and the prior artifact key for
-  // cleanup). A publish call only carries override fields that the caller chose
+  // Load any persisted per-page overrides. A publish call only carries override fields that the caller chose
   // to change: an `undefined` field preserves the persisted value, an empty
   // string clears it, a non-empty string sets it. This keeps republish paths
   // that pass no overrides (e.g. home-page auto-republish) from wiping the
@@ -379,7 +378,6 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   const existing = await db.query.publishedPages.findFirst({
     where: eq(publishedPages.pageId, pageId),
     columns: {
-      artifactKey: true,
       publishTitle: true,
       publishDescription: true,
       publishOgImageUrl: true,
@@ -461,6 +459,12 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
     if (current?.subdomain !== subdomain || current.primaryHost !== primaryHost) return 'address-changed';
     throwIfLockLost(signal, 'publishing a page');
 
+    // Where the page is published now: another publish of it may have moved it while this one waited.
+    const previous = await db.query.publishedPages.findFirst({
+      where: eq(publishedPages.pageId, pageId),
+      columns: { artifactKey: true, driveId: true, path: true },
+    });
+
     // ------------------------------------------------------------------
     // 6. Upsert published_pages row
     // ------------------------------------------------------------------
@@ -531,15 +535,19 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
       })
       .where(eq(publishedPages.pageId, pageId));
 
-    if (existing?.artifactKey && existing.artifactKey !== key) {
+    if (previous?.artifactKey && previous.artifactKey !== key) {
       try {
-        await deletePublishedArtifact(existing.artifactKey);
+        await deletePublishedArtifact(previous.artifactKey);
       } catch (cleanupError) {
         loggers.api.warn('Failed to delete stale published artifact', {
-          artifactKey: existing.artifactKey,
+          artifactKey: previous.artifactKey,
           error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
         });
       }
+    }
+    if (previous && previous.path !== path) {
+      // Step 11 writes the roots again, so they stay up in between.
+      await deletePageFromCustomHosts({ driveId: previous.driveId, pageId, path: previous.path, isHomePage: false, keepRoots: true });
     }
 
     // ------------------------------------------------------------------
@@ -902,6 +910,10 @@ async function isNotFoundPageAvailable(driveId: string, pageId: string): Promise
  * What a prefix (subdomain or custom host) should serve as its custom 404 page: a new rendering when `publication`
  * publishes that page, or when none has been published there yet; otherwise the published one stays as it is. An edit
  * to the page is not on the web until someone publishes it.
+ *
+ * The first rendering is the exception: with nothing stored there is no copy to keep, and without one the chosen page
+ * would give way to the generic one until somebody published it again. So the publish at hand renders it, with the files
+ * its publisher can open, and what it writes is the copy kept from then on.
  */
 async function resolveNotFoundPage(
   prefix: string,

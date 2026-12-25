@@ -5,6 +5,7 @@ import {
   isAuthError,
   checkMCPDriveScope,
   isPrincipalDriveOwnerOrAdmin,
+  canPrincipalViewPage,
 } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -97,9 +98,11 @@ export async function PATCH(
     // Same gate as the drive-wide 404 page (packages/lib/src/services/drive-service.ts):
     // must exist, belong to this drive, be non-trashed, and be a CANVAS page —
     // the override is rendered through the canvas publish pipeline like the
-    // drive-wide default it's overriding.
+    // drive-wide default it's overriding. The person choosing it must be able to open it.
+    const mayChoose = async (pageId: string) =>
+      (await isValidDriveNotFoundPage(driveId, pageId)) && (await canPrincipalViewPage(auth, pageId));
     if (typeof body.data.publishLandingPageId === 'string') {
-      if (!(await isValidDriveNotFoundPage(driveId, body.data.publishLandingPageId))) {
+      if (!(await mayChoose(body.data.publishLandingPageId))) {
         return NextResponse.json(
           { error: 'Landing page must be a non-trashed Canvas page in this drive' },
           { status: 400 },
@@ -107,7 +110,7 @@ export async function PATCH(
       }
     }
     if (typeof body.data.publishNotFoundPageId === 'string') {
-      if (!(await isValidDriveNotFoundPage(driveId, body.data.publishNotFoundPageId))) {
+      if (!(await mayChoose(body.data.publishNotFoundPageId))) {
         return NextResponse.json(
           { error: '404 page must be a non-trashed Canvas page in this drive' },
           { status: 400 },

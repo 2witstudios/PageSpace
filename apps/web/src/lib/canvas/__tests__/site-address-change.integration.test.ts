@@ -211,6 +211,22 @@ describe('publishing while the address changes', () => {
   });
 });
 
+describe('publishing one page twice at once', () => {
+  it('leaves one file, where the page is published', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishLandingPageId: w.about });
+    await mirrorDriveToCustomHost(w.drive, hostname);
+    const actor = credentialActor(w.owner, null);
+    await Promise.all(['one', 'two'].map((path) => publishCanvasPage({ pageId: w.about, driveId: w.drive, actor, path })));
+
+    const { path } = await row(w.about);
+    const files = (prefix: string) => ['about', 'one', 'two'].filter((candidate) => at(prefix, candidate) !== undefined);
+    expect(files(w.from)).toEqual([path]);
+    expect(files(hostname)).toEqual([path]);
+    expect(at(hostname)).toBe(at(hostname, path));
+  });
+});
+
 describe('a new main domain', () => {
   it('counts only the pages it could update', async () => {
     bucket.objects.delete(`published/${w.from}/about/index.html`);

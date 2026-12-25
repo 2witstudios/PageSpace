@@ -8,7 +8,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { broadcastDriveEvent, createDriveEventPayload } from '@/lib/websocket';
-import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, isMCPAuthResult, isScopedMCPAuth, isPrincipalDriveOwnerOrAdmin } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, isMCPAuthResult, isScopedMCPAuth, isPrincipalDriveOwnerOrAdmin, canPrincipalViewPage } from '@/lib/auth';
 import { getAppDriveMembership, getAppDriveAccessLevel } from '@pagespace/lib/permissions/app-permissions';
 import { getActorInfo, logDriveActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { trackDriveOperation } from '@pagespace/lib/monitoring/activity-tracker';
@@ -187,9 +187,10 @@ export async function PATCH(
       }
     }
 
-    // The custom 404 page must be a non-trashed CANVAS page belonging to this drive.
+    // The custom 404 page must be a non-trashed CANVAS page belonging to this drive, that the person choosing it can open.
     if (typeof validatedBody.notFoundPageId === 'string') {
-      const validNotFoundPage = await isValidDriveNotFoundPage(driveId, validatedBody.notFoundPageId);
+      const validNotFoundPage = await isValidDriveNotFoundPage(driveId, validatedBody.notFoundPageId)
+        && await canPrincipalViewPage(auth, validatedBody.notFoundPageId);
       if (!validNotFoundPage) {
         return NextResponse.json(
           { error: '404 page must be a non-trashed Canvas page in this drive' },
