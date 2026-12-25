@@ -342,6 +342,23 @@ describe('the approval queue routes', () => {
     expect(requestGuestApproval).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID, driveId: 'drive_1', origin, request: queued.request, requestedBy: 'user_marcus' }));
   });
 
+  it.each([
+    ['invite', handleEmailPath, { kind: 'invited', memberId: 'pinv_77' }],
+    ['page_invite', sendPendingPageInvite, { kind: 'invited', inviteId: 'pinv_77' }],
+  ] as const)('POL-2 (partial) an emailed %s that was sent stays approved when the approval cannot be recorded on it', async (origin, send, sent) => {
+    as('ADMIN');
+    vi.mocked(claimPendingGuestApproval).mockResolvedValue(claim({ origin, userId: null, email: 'new@example.com', request: { ...claim().request, pageId: 'p1', permissions: [{ pageId: 'p1', canView: true, canEdit: false, canShare: false }] } }) as never);
+    vi.mocked(pageInviteRepository.findPageById).mockResolvedValue({ id: 'p1', title: 'Plan', driveId: 'drive_1', driveName: 'Finance' });
+    vi.mocked(send).mockResolvedValue(new Response(JSON.stringify(sent), { status: 200 }));
+    const cause = new Error('database down');
+    vi.mocked(markApprovedInvitation).mockRejectedValueOnce(cause);
+    const res = await decide({ decision: 'approve' });
+    expect([res.status, (await res.json()).decided]).toEqual([200, 'approved']);
+    // Back on the queue it could only be refused: the address has its invitation already.
+    expect(requestGuestApproval).not.toHaveBeenCalled();
+    expect(vi.mocked(loggers.api.error).mock.calls.map(([, error]) => error)).toEqual([cause]);
+  });
+
   it('POL-2 (partial) a failed approval answers and logs its own error even when the request cannot be put back', async () => {
     as('ADMIN');
     vi.mocked(claimPendingGuestApproval).mockResolvedValue(claim() as never);
