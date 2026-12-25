@@ -627,6 +627,27 @@ describe('a stored thread of the completions API', () => {
       expect(kept.summary).toBe(`${MARK} summary`);
     }
   });
+
+  it('should count every drive the person is a member of, also one the key does not open', async () => {
+    const wide = await agentPage(true);
+    const own = { pageId: world.ownPageId, content: 'text' };
+    const policies = { modelAllowlist: [ALLOWED] };
+    ran.model = OTHER;
+    try {
+      await db.update(organizations).set({ policies: { ...policies, requireStrongSignIn: true } }).where(eq(organizations.id, world.orgId));
+      for (const model of [OTHER, ALLOWED]) {
+        ran.model = model;
+        const id = await thread(wide, own, true);
+        const sent = await complete(wide, id);
+        expect(sent).not.toContain(`${MARK} summary`);
+        expect(sent).toContain(SUMMARY_NOT_SHOWN);
+        expect(compactions.run).not.toHaveBeenCalled();
+      }
+    } finally {
+      await db.update(organizations).set({ policies }).where(eq(organizations.id, world.orgId));
+    }
+    expect(await complete(wide, await thread(wide, own, true))).toContain(`${MARK} summary`);
+  });
 });
 
 describe('a side question about a chat', () => {

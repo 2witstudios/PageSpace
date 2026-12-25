@@ -1,0 +1,1 @@
+- **Long chats and calls follow the rules of every workspace you're in.** The summary of a long chat with your assistant, and the earlier messages a call starts with, are used only when each of your organizations allows the model and accepts the way you're signed in, or the API key.

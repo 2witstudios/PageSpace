@@ -89,7 +89,7 @@ import { skillTools } from '@/lib/ai/tools/skill-tools';
 import { planCommandExecutions } from '../command-resolver';
 import { commandsForModel } from '../command-model-policy';
 import { toolModelContext } from '../tool-model-context';
-import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { automationActor, credentialActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 
 const created = { userIds: [] as string[], driveIds: [] as string[], orgIds: [] as string[] };
 let dbAvailable = false;
@@ -243,6 +243,23 @@ describe('POL-8 the org model and provider allowlists govern every model use in 
     expect((await memberDrivesReadableByModel(credentialActor(w.owner, null), realtime)).allReadable).toBe(false);
     await setPolicies({ providerAllowlist: ['openai'], modelAllowlist: [realtime.modelId] });
     expect((await memberDrivesReadableByModel(credentialActor(w.owner, null), realtime)).allReadable).toBe(true);
+  });
+
+  it('voice: every drive the person is a member of has a say, also one the credential or the automation does not open', async () => {
+    const use = { provider: ALLOWED.provider, modelId: ALLOWED.model };
+    const credential = credentialActor(w.owner, null);
+    const automation = automationActor(w.owner, 'test', inDrives(w.personalDrive));
+
+    await setPolicies({ modelAllowlist: [ALLOWED.model], requireStrongSignIn: true });
+    const signedIn = await memberDrivesReadableByModel(credential, use);
+    expect(signedIn.allReadable).toBe(false);
+    expect(signedIn.driveIds).toContain(w.personalDrive);
+    expect(signedIn.driveIds).not.toContain(w.orgDrive);
+    // A sign-in policy is about people signing in: an automation is judged by the models only.
+    expect(await memberDrivesReadableByModel(automation, use)).toEqual({ driveIds: [w.personalDrive], allReadable: true });
+
+    await setPolicies({ modelAllowlist: [REFUSED.model] });
+    expect(await memberDrivesReadableByModel(automation, use)).toEqual({ driveIds: [w.personalDrive], allReadable: false });
   });
 
   it('saving: an agent page\'s provider/model write to a model the org does not allow is refused and nothing is written; an allowed one is saved', async () => {

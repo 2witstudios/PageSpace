@@ -9,7 +9,7 @@ import { db } from '@pagespace/db/db';
 import { inArray } from '@pagespace/db/operators';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { getMemberDriveIds } from '@pagespace/lib/permissions/member-drives';
+import { getMemberDriveReach } from '@pagespace/lib/permissions/member-drives';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { driveReadableByModel, drivesReadableByModel, pageReadableByModel, type ModelRunFields } from '@/lib/ai/tools/actor-permissions';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
@@ -63,13 +63,15 @@ export async function drivesForModel<D extends { id: string; orgId?: string | nu
 
 /**
  * Whether the run's model may be shown content of EVERY drive the person is a member of. A summary names no drive, so it
- * may hold content of any of them: the rule a voice call's replayed history follows. False when it cannot be read.
+ * may hold content of any of them: the rule a voice call's replayed history follows. A drive whose organization's
+ * sign-in policy the actor's credential fails counts as one that may not be shown. False when it cannot be read.
  */
 export async function allMemberDrivesReadable(actor: AccessActor, run: ModelRunFields): Promise<boolean> {
   try {
-    const driveIds = await getMemberDriveIds(actor, { includeTrashed: true });
-    const readable = await drivesReadableByModel(run, driveIds);
-    return driveIds.every((driveId) => readable.has(driveId));
+    const { memberOf, signInRefused } = await getMemberDriveReach(actor, { includeTrashed: true });
+    if (signInRefused) return false;
+    const readable = await drivesReadableByModel(run, memberOf);
+    return memberOf.every((driveId) => readable.has(driveId));
   } catch (error) {
     loggers.ai.warn('Summary left out: the model rules could not be read', {
       error: error instanceof Error ? error.name : 'unknown',
