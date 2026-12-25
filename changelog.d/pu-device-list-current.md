@@ -1,0 +1,1 @@
+- **Your device list marks the device you are on, in the desktop and mobile apps too.** Settings now shows **This device** next to it there, as it already did in the browser.

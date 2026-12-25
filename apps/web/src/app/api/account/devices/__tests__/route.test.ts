@@ -9,7 +9,8 @@ vi.mock('@/lib/auth', () => ({
   getBearerToken: (request: Request) => request.headers.get('authorization')?.slice('Bearer '.length) ?? null,
 }));
 
-vi.mock('@pagespace/db/db', () => ({ db: {} }));
+const findSession = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/db/db', () => ({ db: { query: { sessions: { findFirst: findSession } } } }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {
@@ -210,6 +211,22 @@ describe('GET /api/account/devices', () => {
       const body = await response.json();
 
       expect(body[0].isCurrent).toBe(false);
+    });
+
+    it.each([
+      ['its session names, on its platform', 'dev-abc123', 'dev-abc123', 'desktop', true],
+      ['its session names, but a browser token holds', 'dev-abc123', 'dev-abc123', 'web', false],
+      ['another session names', 'dev-other', 'dev-abc123', 'desktop', false],
+      ['an id that devices share names', 'unknown', 'unknown', 'desktop', false],
+    ] as const)('marks for a native client, which sends no token, the device %s: %s, %s, %s', async (_, named, deviceId, platform, isCurrent) => {
+      findSession.mockResolvedValueOnce({ deviceId: named });
+      vi.mocked(getUserDeviceTokens).mockResolvedValue([mockDeviceToken({ deviceId, platform })] as never);
+
+      const response = await GET(createGetRequest({
+        authorization: 'Bearer ps_sess_x', 'user-agent': 'Mozilla/5.0 (Macintosh) PageSpace/1.0 Chrome/130 Electron/33.0 Safari/537.36',
+      }));
+
+      expect((await response.json())[0].isCurrent).toBe(isCurrent);
     });
 
     it('sets isCurrent=false when device has no tokenHash', async () => {

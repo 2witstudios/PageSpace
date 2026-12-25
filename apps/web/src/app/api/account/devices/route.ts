@@ -1,3 +1,6 @@
+import { db } from '@pagespace/db/db';
+import { eq } from '@pagespace/db/operators';
+import { sessions } from '@pagespace/db/schema/sessions';
 import { isDeviceTokenRefusal } from '@pagespace/db/transactions/auth-transactions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -6,6 +9,7 @@ import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { authenticateRequestWithOptions, getBearerToken, isAuthError } from '@/lib/auth';
 import { isElectronShell } from '@/lib/auth/native-shell';
 import { getUserDeviceTokens, signOutOtherDevices, type DeviceToken } from '@pagespace/lib/auth/device-auth-utils';
+import { isSharedDeviceId } from '@pagespace/lib/auth/token-lifecycle-policy';
 import { getClientIP } from '@pagespace/lib/security/client-ip';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
@@ -28,11 +32,21 @@ interface DeviceResponse {
   isCurrent: boolean;
 }
 
+/** Only the native clients authenticate with a bearer session; a browser has its cookie. */
+function askingPlatform(req: Request): DeviceToken['platform'] {
+  if (!getBearerToken(req)) return 'web';
+  const userAgent = req.headers.get('user-agent') ?? '';
+  if (isElectronShell(userAgent)) return 'desktop';
+  return userAgent.includes('Android') ? 'android' : 'ios';
+}
+
 export async function GET(req: Request) {
   const auth = await authenticateRequestWithOptions(req, AUTH_OPTIONS_READ);
   if (isAuthError(auth)) {
     return auth.error;
   }
+  // Only sessions are allowed above; this tells the type system.
+  if (auth.tokenType !== 'session') return Response.json({ error: 'Unauthorized' }, { status: 401 });
   const userId = auth.userId;
 
   try {
@@ -43,6 +57,17 @@ export async function GET(req: Request) {
     // Hash the token for comparison against stored tokenHash
     const currentDeviceToken = req.headers.get('x-device-token');
     const currentDeviceTokenHash = currentDeviceToken ? hashToken(currentDeviceToken) : null;
+
+    // Desktop, iOS and Android send no device token along: their session says which device they are. On their own
+    // platform only, as a browser token may have been made for the same id, and the current device cannot be revoked
+    // from the list.
+    const platform = askingPlatform(req);
+    const askingDeviceId = platform === 'web' ? null : (await db.query.sessions.findFirst({
+      where: eq(sessions.id, auth.sessionId),
+      columns: { deviceId: true },
+    }))?.deviceId;
+    const isAskingDevice = (device: DeviceToken) =>
+      !isSharedDeviceId(askingDeviceId) && device.deviceId === askingDeviceId && device.platform === platform;
 
     // Format response with isCurrent flag
     const response: DeviceResponse[] = devices.map((device) => ({
@@ -60,7 +85,7 @@ export async function GET(req: Request) {
       createdAt: device.createdAt.toISOString(),
       expiresAt: device.expiresAt.toISOString(),
       // Compare hash to hash (device.tokenHash stores the hash, currentDeviceTokenHash is hashed request token)
-      isCurrent: currentDeviceTokenHash && device.tokenHash ? secureCompare(device.tokenHash, currentDeviceTokenHash) : false,
+      isCurrent: currentDeviceTokenHash && device.tokenHash ? secureCompare(device.tokenHash, currentDeviceTokenHash) : isAskingDevice(device),
     }));
 
     return Response.json(response);
@@ -68,14 +93,6 @@ export async function GET(req: Request) {
     loggers.auth.error('Failed to fetch devices:', error as Error);
     return Response.json({ error: 'Failed to fetch devices' }, { status: 500 });
   }
-}
-
-/** Only the native clients authenticate with a bearer session; a browser has its cookie. */
-function askingPlatform(req: Request): DeviceToken['platform'] {
-  if (!getBearerToken(req)) return 'web';
-  const userAgent = req.headers.get('user-agent') ?? '';
-  if (isElectronShell(userAgent)) return 'desktop';
-  return userAgent.includes('Android') ? 'android' : 'ios';
 }
 
 export async function DELETE(req: Request) {

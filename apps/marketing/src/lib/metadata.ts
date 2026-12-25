@@ -175,7 +175,7 @@ export const siteMetadata: Metadata = {
   category: "technology",
 };
 
-export const LEGAL_LAST_UPDATED = "December 24, 2026";
+export const LEGAL_LAST_UPDATED = "December 25, 2026";
 
 /**
  * Pre-defined metadata for common pages
