@@ -16,6 +16,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveMembers } from '@pagespace/db/schema/members';
@@ -73,7 +74,7 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-  if (created.drives.length) await db.delete(drives).where(inArray(drives.id, created.drives));
+  if (created.drives.length) await deleteDrives(inArray(drives.id, created.drives));
   if (created.orgId) {
     await db.delete(orgMembers).where(eq(orgMembers.orgId, created.orgId));
     await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, created.orgId));

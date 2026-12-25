@@ -17,6 +17,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db, pool } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
@@ -284,7 +285,7 @@ describe('the Open-drive role floor is read by every implicit-membership resolve
     const orgIds = createdOrgIds.splice(0);
     if (orgIds.length > 0) {
       await db.delete(orgGuestHolds).where(inArray(orgGuestHolds.orgId, orgIds));
-      await db.delete(drives).where(inArray(drives.orgId, orgIds));
+      await deleteDrives(inArray(drives.orgId, orgIds));
       await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, orgIds));
       await db.delete(orgMembers).where(inArray(orgMembers.orgId, orgIds));
       await db.delete(organizations).where(inArray(organizations.id, orgIds));

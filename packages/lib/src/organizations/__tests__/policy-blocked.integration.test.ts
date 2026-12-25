@@ -13,6 +13,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -61,7 +62,7 @@ let w: World;
 
 async function cleanup() {
   // Envs, apps, workflows, agent memberships and pages go with their drive; then org rows; users last.
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds));
   if (created.orgIds.length) {
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, created.orgIds));
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, created.orgIds));

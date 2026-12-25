@@ -20,6 +20,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles } from '@pagespace/db/schema/members';
 import { driveJoinRequests } from '@pagespace/db/schema/drive-join-requests';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import {
@@ -58,7 +59,7 @@ async function cleanup() {
   // Lead changes, leaves and org deletion write activity events on the drive and by these people.
   const ours = await db.select({ id: drives.id }).from(drives).where(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
   await db.delete(activityLogs).where(or(inArray(activityLogs.userId, userIds), inArray(activityLogs.resourceId, [northwind, ...ours.map((d) => d.id)])));
-  await db.delete(drives).where(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
+  await deleteDrives(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
   await db.delete(orgMembers).where(eq(orgMembers.orgId, northwind));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, northwind));
   await db.delete(organizations).where(eq(organizations.id, northwind));

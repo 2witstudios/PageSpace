@@ -8,6 +8,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq, sql } from '@pagespace/db/operators';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
@@ -61,7 +62,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!dbAvailable) return;
   await db.delete(aiUsageLogs).where(eq(aiUsageLogs.userId, userId));
-  await db.delete(drives).where(eq(drives.id, driveId));
+  await deleteDrives(eq(drives.id, driveId));
   await db.delete(users).where(eq(users.id, userId));
 });
 

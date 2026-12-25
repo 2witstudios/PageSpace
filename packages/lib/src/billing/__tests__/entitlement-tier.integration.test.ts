@@ -16,6 +16,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { resolveEntitlementTier } from '../credit-gate';
 import { automationSpend, driveSpend } from '../spend-target';
 
@@ -47,7 +48,7 @@ async function teardown(world: World): Promise<void> {
   await db.delete(wallets).where(eq(wallets.parentWalletId, world.poolId));
   await db.delete(wallets).where(eq(wallets.id, world.poolId));
   await db.delete(wallets).where(inArray(wallets.userId, world.userIds));
-  await db.delete(drives).where(eq(drives.orgId, world.orgId));
+  await deleteDrives(eq(drives.orgId, world.orgId));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, world.orgId));
   await db.delete(organizations).where(eq(organizations.id, world.orgId));
   await db.delete(users).where(inArray(users.id, world.userIds));

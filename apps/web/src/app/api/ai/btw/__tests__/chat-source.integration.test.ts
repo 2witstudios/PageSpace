@@ -75,6 +75,7 @@ import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { createAgentAccountRepository } from '@pagespace/lib/agent-accounts/agent-account-repository';
 import type { CanonicalOrigin } from '@pagespace/lib/agent-accounts/canonical-request';
 import { MODEL_KEY_PROVIDER_SLUG } from '@pagespace/lib/agent-accounts/inference/model-key';
@@ -168,7 +169,7 @@ afterAll(async () => {
   await db.delete(wallets).where(eq(wallets.parentWalletId, poolId));
   await db.delete(wallets).where(inArray(wallets.id, [poolId, friendDriveWalletId]));
   await db.delete(wallets).where(inArray(wallets.userId, everyone));
-  await db.delete(drives).where(inArray(drives.id, [orgDriveId, ownDriveId, friendDriveId]));
+  await deleteDrives(inArray(drives.id, [orgDriveId, ownDriveId, friendDriveId]));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, orgId));
   await db.delete(organizations).where(eq(organizations.id, orgId));
   await db.delete(users).where(inArray(users.id, everyone));
@@ -250,7 +251,7 @@ describe('a side question, compared with a typed message in a Global Assistant c
     channelId = (await factories.createPage(orgDriveId, { type: 'CHANNEL', title: 'General' })).id;
     closedDriveId = (await factories.createDrive(lead)).id;
   });
-  afterAll(async () => { await db.delete(drives).where(eq(drives.id, closedDriveId)); });
+  afterAll(async () => { await deleteDrives(eq(drives.id, closedDriveId)); });
 
   const paidBy = ({ side, typed }: Awaited<ReturnType<typeof both>>, walletId: string, driveId: string | null) => {
     const expected = [{ userId: owner.id, walletId }];

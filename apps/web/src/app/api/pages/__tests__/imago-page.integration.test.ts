@@ -15,6 +15,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import type { AuthResult } from '@/lib/auth';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 
@@ -134,7 +135,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   if (!dbAvailable) return;
-  await db.delete(drives).where(eq(drives.ownerId, w.owner));
+  await deleteDrives(eq(drives.ownerId, w.owner));
   await db.delete(users).where(eq(users.id, w.owner));
 });
 

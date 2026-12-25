@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db, pool } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -21,7 +22,7 @@ const created = { userIds: [] as string[], driveIds: [] as string[], orgIds: [] 
 let w: { orgId: string; owner: string; member: string; outsider: string; legacyLead: string; orgDrive: string; legacyDrive: string; personalDrive: string };
 
 async function cleanup() {
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds));
   if (created.orgIds.length) {
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, created.orgIds));
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, created.orgIds));

@@ -5,6 +5,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
@@ -65,10 +66,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await db.delete(drives).where(eq(drives.orgId, orgId));
+  await deleteDrives(eq(drives.orgId, orgId));
   await db.delete(organizations).where(eq(organizations.id, orgId));
   await db.delete(creditHolds).where(eq(creditHolds.userId, state.userId));
-  await db.delete(drives).where(eq(drives.ownerId, state.userId));
+  await deleteDrives(eq(drives.ownerId, state.userId));
   await db.delete(users).where(eq(users.id, state.userId));
   vi.unstubAllEnvs();
 });

@@ -14,6 +14,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
@@ -88,7 +89,7 @@ describe('drive wallet events follow the drive\'s org at commit', () => {
       const driveIds = (await db.select({ id: drives.id }).from(drives).where(inArray(drives.ownerId, userIds))).map((d) => d.id);
       if (driveIds.length > 0) {
         await db.delete(wallets).where(inArray(wallets.subjectId, driveIds));
-        await db.delete(drives).where(inArray(drives.id, driveIds));
+        await deleteDrives(inArray(drives.id, driveIds));
       }
       await db.delete(wallets).where(inArray(wallets.orgId, orgIds));
       await db.delete(orgMembers).where(inArray(orgMembers.orgId, orgIds));

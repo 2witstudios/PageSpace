@@ -17,6 +17,7 @@ import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { getDriveOwnerAsMember, listDriveMembers } from '../../services/drive-member-service';
 import { listDrivePageLinkGuests } from '../drive-member-labels';
 import { canViewDriveWallet } from '../spend-standing';
@@ -68,7 +69,7 @@ describe('drive Members labels and page-link guests (real Postgres)', () => {
       await db.delete(pagePermissions).where(inArray(pagePermissions.userId, ids.users));
       await db.delete(pages).where(inArray(pages.driveId, [ids.driveId, ids.personalDriveId]));
       await db.delete(driveMembers).where(inArray(driveMembers.driveId, [ids.driveId, ids.personalDriveId]));
-      await db.delete(drives).where(inArray(drives.id, [ids.driveId, ids.personalDriveId]));
+      await deleteDrives(inArray(drives.id, [ids.driveId, ids.personalDriveId]));
       await db.delete(orgMembers).where(eq(orgMembers.orgId, ids.orgId));
       await db.delete(organizations).where(eq(organizations.id, ids.orgId));
       await db.delete(users).where(inArray(users.id, ids.users));

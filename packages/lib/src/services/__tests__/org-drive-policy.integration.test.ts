@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db, pool } from '@pagespace/db/db';
 import { eq, inArray, or } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -23,7 +24,7 @@ let w: { orgId: string; owner: string; admin: string; member: string; outsider: 
 
 async function cleanup() {
   if (created.orgId) {
-    await db.delete(drives).where(or(eq(drives.orgId, created.orgId), inArray(drives.ownerId, created.userIds)));
+    await deleteDrives(or(eq(drives.orgId, created.orgId), inArray(drives.ownerId, created.userIds)));
     await db.delete(orgMembers).where(eq(orgMembers.orgId, created.orgId));
     await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, created.orgId));
     await db.delete(organizations).where(eq(organizations.id, created.orgId));

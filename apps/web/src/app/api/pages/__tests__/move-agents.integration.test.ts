@@ -11,6 +11,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
@@ -148,7 +149,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds.splice(0)));
   if (created.providerIds.length) await db.delete(integrationProviders).where(inArray(integrationProviders.id, created.providerIds.splice(0)));
 });
 afterAll(async () => {

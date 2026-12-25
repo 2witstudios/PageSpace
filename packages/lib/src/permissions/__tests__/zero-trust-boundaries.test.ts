@@ -1,6 +1,7 @@
 import type { AccessActor } from '../access-actor';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -29,7 +30,7 @@ describe('Zero-Trust Permission Boundaries (Integration)', () => {
       await db.delete(pagePermissions).where(eq(pagePermissions.pageId, testPage.id)).catch(() => {});
       await db.delete(pages).where(eq(pages.driveId, testDrive.id)).catch(() => {});
       await db.delete(driveMembers).where(eq(driveMembers.driveId, testDrive.id)).catch(() => {});
-      await db.delete(drives).where(eq(drives.id, testDrive.id)).catch(() => {});
+      await deleteDrives(eq(drives.id, testDrive.id)).catch(() => {});
     }
     if (testUser) await db.delete(users).where(eq(users.id, testUser.id)).catch(() => {});
     if (otherUser) await db.delete(users).where(eq(users.id, otherUser.id)).catch(() => {});

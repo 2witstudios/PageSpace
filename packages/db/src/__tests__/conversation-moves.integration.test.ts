@@ -14,6 +14,7 @@ import { conversations } from '../schema/conversations';
 import { drives, pages } from '../schema/core';
 import { factories } from '../test/factories';
 import { requireDbUrl } from '../test/require-db';
+import { deleteDrives } from '../test/cleanup';
 
 requireDbUrl(process.env.DATABASE_URL, 'DATABASE_URL', 'conversation-moves.integration.test.ts');
 
@@ -37,7 +38,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   if (userIds.length > 0) {
-    await db.delete(drives).where(inArray(drives.ownerId, userIds));
+    await deleteDrives(inArray(drives.ownerId, userIds));
     await db.delete(users).where(inArray(users.id, userIds));
   }
   await pool.end();

@@ -67,6 +67,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { files } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { evidenceKeyFor } from '@pagespace/lib/content-safety/takedown';
 import { FakeS3 } from '@/test/fake-s3';
 import { copyAssetToPublishBucket } from '@/lib/canvas/published-storage';
@@ -151,7 +152,7 @@ describe('content takedown — upload, publish, take down, removed, re-upload re
     await db.delete(contentCases).where(eq(contentCases.contentHash, HASH));
     await db.delete(contentBlocks).where(eq(contentBlocks.contentHash, HASH));
     await db.delete(files).where(eq(files.id, HASH));
-    if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds));
+    if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds));
     if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds));
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -389,7 +390,7 @@ describe('content takedown — CSAM with no evidence storage configured', () => 
   afterAll(async () => {
     await db.delete(contentCases).where(eq(contentCases.contentHash, hash));
     await db.delete(contentBlocks).where(eq(contentBlocks.contentHash, hash));
-    if (ids.drives.length) await db.delete(drives).where(inArray(drives.id, ids.drives));
+    if (ids.drives.length) await deleteDrives(inArray(drives.id, ids.drives));
     if (ids.users.length) await db.delete(users).where(inArray(users.id, ids.users));
     vi.unstubAllEnvs();
   });

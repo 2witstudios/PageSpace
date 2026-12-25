@@ -19,6 +19,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { organizations, orgDomains, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
@@ -103,14 +104,14 @@ afterEach(async () => {
   mail.links.clear();
   if (!dbAvailable) return;
   if (created.orgs.length) {
-    await db.delete(drives).where(inArray(drives.orgId, created.orgs));
+    await deleteDrives(inArray(drives.orgId, created.orgs));
     await db.delete(orgDomains).where(inArray(orgDomains.orgId, created.orgs));
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, created.orgs));
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, created.orgs));
     await db.delete(organizations).where(inArray(organizations.id, created.orgs));
   }
   if (created.users.length) {
-    await db.delete(drives).where(inArray(drives.ownerId, created.users));
+    await deleteDrives(inArray(drives.ownerId, created.users));
     await db.delete(users).where(inArray(users.id, created.users));
   }
   created.orgs = [];

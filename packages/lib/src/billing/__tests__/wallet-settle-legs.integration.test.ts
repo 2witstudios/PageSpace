@@ -26,6 +26,7 @@ import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { wallets, walletFundingLegs } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { loggers } from '../../logging/logger-config';
 import { consumeCredits } from '../credit-consume';
 import { donateToDriveWallet, refundFundingLeg } from '../wallet-funding-shell';
@@ -111,7 +112,7 @@ async function teardown(w: World): Promise<void> {
   // Legs cascade with their wallet; child wallets before their parent.
   await db.delete(wallets).where(eq(wallets.id, w.driveWalletId));
   await db.delete(wallets).where(inArray(wallets.userId, w.userIds));
-  await db.delete(drives).where(eq(drives.id, w.driveId));
+  await deleteDrives(eq(drives.id, w.driveId));
   await db.delete(users).where(inArray(users.id, w.userIds));
 }
 

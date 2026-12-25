@@ -23,6 +23,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { getOnboardingState, markOnboardingComplete, startOnboarding } from '../onboarding-state';
 
 let dbAvailable = false;
@@ -70,7 +71,7 @@ describe('starting onboarding (Postgres)', () => {
   afterAll(async () => {
     await Promise.all(pools.map((pool) => pool.end().catch(() => undefined)));
     if (userIds.length === 0) return;
-    await db.delete(drives).where(inArray(drives.ownerId, userIds));
+    await deleteDrives(inArray(drives.ownerId, userIds));
     await db.delete(users).where(inArray(users.id, userIds));
   });
 

@@ -10,6 +10,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users, mcpTokens } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveRoles, mcpTokenDrives } from '@pagespace/db/schema/members';
@@ -65,7 +66,7 @@ const copy = (pageIds = [w.root], extra: object = {}) => bulkCopy(new Request('h
 }));
 
 async function cleanup() {
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds.splice(0)));
   if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds.splice(0)));
 }
 

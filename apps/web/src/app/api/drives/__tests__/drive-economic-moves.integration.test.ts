@@ -10,6 +10,7 @@ import { wallets, walletFundingLegs } from '@pagespace/db/schema/wallets';
 import { creditLedger } from '@pagespace/db/schema/credits';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { resetAuditDbBindingForTests } from '@pagespace/lib/audit/audit-db-binding';
 import { resetDefaultSecurityAuditForTests } from '@pagespace/lib/audit/security-audit';
 import '../../../../../../../packages/lib/src/test/integration-wallet-arming';
@@ -42,7 +43,7 @@ beforeAll(async () => {
   catch (error) { requireDb('drive-economic-moves.integration.test.ts', error); }
 });
 afterEach(async () => {
-  if (created.drives.length) await db.delete(drives).where(inArray(drives.id, created.drives.splice(0)));
+  if (created.drives.length) await deleteDrives(inArray(drives.id, created.drives.splice(0)));
   const rows = await db.select().from(wallets);
   const ours = rows.filter(row => (row.userId && created.users.includes(row.userId)) || (row.orgId && created.orgs.includes(row.orgId)));
   for (const ids of [ours.filter(row => row.parentWalletId !== null).map(row => row.id), ours.filter(row => row.parentWalletId === null).map(row => row.id)]) {

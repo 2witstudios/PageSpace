@@ -11,6 +11,7 @@ import { driveMembers, pagePermissions, userProfiles } from '@pagespace/db/schem
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { dmConversations } from '@pagespace/db/schema/social';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
@@ -155,7 +156,7 @@ describe('/api/user/favorites — real Postgres', () => {
       }
       expect(await db.select().from(favorites).where(inArray(favorites.userId, [member.id, outsider.id]))).toEqual([]);
     } finally {
-      await db.delete(drives).where(eq(drives.orgId, org.id));
+      await deleteDrives(eq(drives.orgId, org.id));
       await db.delete(organizations).where(eq(organizations.id, org.id));
     }
   });

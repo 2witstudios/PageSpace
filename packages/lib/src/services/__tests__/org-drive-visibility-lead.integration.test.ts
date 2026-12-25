@@ -22,6 +22,7 @@ import { driveMembers } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { changeDriveVisibility, changeOrgDriveLead } from '../org-drive-service';
 import { orgDriveServiceDeps, publishLeadChangeEvents } from '../org-drive-service-deps';
 import { syncDriveOrgMembership, type OrgMembershipSyncPorts } from '../org-membership-sync';
@@ -49,7 +50,7 @@ let product: string;
 async function cleanup() {
   const ours = await db.select({ id: drives.id }).from(drives).where(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
   if (ours.length > 0) await db.delete(activityLogs).where(inArray(activityLogs.resourceId, ours.map((d) => d.id)));
-  await db.delete(drives).where(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
+  await deleteDrives(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
   await db.delete(orgMembers).where(eq(orgMembers.orgId, northwind));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, northwind));
   await db.delete(organizations).where(eq(organizations.id, northwind));

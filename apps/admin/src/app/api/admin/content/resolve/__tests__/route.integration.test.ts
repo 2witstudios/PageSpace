@@ -20,6 +20,7 @@ import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 
 vi.mock('@/lib/auth', () => ({
   withAdminAuth: (handler: (admin: { id: string }, req: Request) => Promise<Response>) =>
@@ -84,7 +85,7 @@ describe('GET /api/admin/content/resolve — real resolver, real Postgres', () =
 
   afterAll(async () => {
     if (caseId) await db.delete(contentCases).where(inArray(contentCases.id, [caseId]));
-    if (driveId) await db.delete(drives).where(eq(drives.id, driveId));
+    if (driveId) await deleteDrives(eq(drives.id, driveId));
     if (userId) await db.delete(users).where(eq(users.id, userId));
     await pool.end();
   });

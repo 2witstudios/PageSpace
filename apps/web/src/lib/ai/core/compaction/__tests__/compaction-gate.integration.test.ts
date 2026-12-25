@@ -26,6 +26,7 @@ import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { conversationSpend } from '@pagespace/lib/billing/spend-target';
 import type { CompactionMessage, CompactionPlan } from '@pagespace/lib/ai/context-window';
 import { ensureTestDb } from '@/test/ensure-test-db';
@@ -94,7 +95,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(conversations).where(eq(conversations.id, w.conversationId));
   await db.delete(wallets).where(eq(wallets.userId, w.userId));
   await db.delete(pages).where(eq(pages.id, w.pageId));
-  await db.delete(drives).where(eq(drives.id, w.driveId));
+  await deleteDrives(eq(drives.id, w.driveId));
   await db.delete(users).where(inArray(users.id, [w.userId]));
 }
 

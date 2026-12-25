@@ -13,6 +13,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { hasModelRestrictingOrg } from '../access';
 
@@ -47,7 +48,7 @@ beforeEach(async () => {
   orgDriveId = (await factories.createDrive(orgOwnerId, { orgId })).id;
 });
 afterEach(async () => {
-  await db.delete(drives).where(eq(drives.orgId, orgId));
+  await deleteDrives(eq(drives.orgId, orgId));
   await db.delete(organizations).where(eq(organizations.id, orgId));
   await db.delete(users).where(inArray(users.id, [personId, orgOwnerId]));
 });

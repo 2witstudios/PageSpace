@@ -13,6 +13,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 
 import { credentialActor, automationActor, HELD_DRIVES, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { BACKGROUND_LIGHT_PROVIDER, BACKGROUND_LIGHT_MODEL } from '@/lib/ai/core/ai-providers-config';
@@ -55,7 +56,7 @@ beforeAll(() => {
 });
 
 afterEach(async () => {
-  if (created.orgs.length) await db.delete(drives).where(inArray(drives.orgId, created.orgs));
+  if (created.orgs.length) await deleteDrives(inArray(drives.orgId, created.orgs));
   if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs.splice(0)));
   if (created.users.length) await db.delete(users).where(inArray(users.id, created.users.splice(0)));
 });

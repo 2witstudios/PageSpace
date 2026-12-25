@@ -108,6 +108,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
@@ -184,7 +185,7 @@ beforeEach(() => {
 
 afterAll(async () => {
   if (!world) return;
-  await db.delete(drives).where(eq(drives.ownerId, world.userId));
+  await deleteDrives(eq(drives.ownerId, world.userId));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, world.orgId));
   await db.delete(organizations).where(eq(organizations.id, world.orgId));
   await db.delete(users).where(eq(users.id, world.userId));
@@ -464,7 +465,7 @@ describe('the summary of a chat that read a page shared with the person', () => 
       expect(sent).not.toContain(MARK);
       expect(sent).toContain(SUMMARY_NOT_SHOWN);
     } finally {
-      await db.delete(drives).where(inArray(drives.ownerId, [lead.id, person.id]));
+      await deleteDrives(inArray(drives.ownerId, [lead.id, person.id]));
       await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, orgId));
       await db.delete(organizations).where(eq(organizations.id, orgId));
       await db.delete(users).where(inArray(users.id, [lead.id, person.id]));

@@ -26,6 +26,7 @@ import { publishedAppSubscriptions } from '@pagespace/db/schema/published-app-su
 import { appHostingStripeReclaims } from '@pagespace/db/schema/app-hosting-stripe-reclaims';
 import { organizations, orgMembers, orgSubscriptions, type OrgRole } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { moveDriveToOrg, moveDriveOutOfOrg, type OrgDriveServiceDeps } from '../org-drive-service';
 import {
   calculateActualStorageUsage,
@@ -109,7 +110,7 @@ async function cleanup() {
   await db.delete(files).where(inArray(files.createdBy, userIds));
   if (driveIds.length > 0) {
     await db.delete(files).where(inArray(files.driveId, driveIds));
-    await db.delete(drives).where(inArray(drives.id, driveIds));
+    await deleteDrives(inArray(drives.id, driveIds));
   }
   await db.delete(storageEvents).where(inArray(storageEvents.userId, userIds));
   await db.delete(orgMembers).where(eq(orgMembers.orgId, northwind));

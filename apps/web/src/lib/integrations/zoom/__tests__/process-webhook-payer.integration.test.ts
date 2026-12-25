@@ -28,6 +28,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { automationSkipNotices, wallets } from '@pagespace/db/schema/wallets';
 import type { ZoomConnection } from '@pagespace/db/schema/zoom';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
 const { mockGenerateText, mockCreatePage } = vi.hoisted(() => ({
@@ -143,7 +144,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(wallets).where(eq(wallets.parentWalletId, w.poolId));
   await db.delete(wallets).where(eq(wallets.id, w.poolId));
   await db.delete(wallets).where(inArray(wallets.userId, w.userIds));
-  await db.delete(drives).where(inArray(drives.id, [w.productId, w.marcusDriveId]));
+  await deleteDrives(inArray(drives.id, [w.productId, w.marcusDriveId]));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));
   await db.delete(organizations).where(eq(organizations.id, w.orgId));
   await db.delete(users).where(inArray(users.id, w.userIds));

@@ -11,6 +11,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveJoinRequests } from '@pagespace/db/schema/drive-join-requests';
@@ -104,7 +105,7 @@ describe('X-1 (partial) SEC-2 (partial) org writes over an MCP key obey the org 
     if (!dbAvailable) return;
     const orgIds = created.orgs.splice(0);
     if (orgIds.length > 0) {
-      await db.delete(drives).where(inArray(drives.orgId, orgIds));
+      await deleteDrives(inArray(drives.orgId, orgIds));
       await db.delete(orgMembers).where(inArray(orgMembers.orgId, orgIds));
       await db.delete(organizations).where(inArray(organizations.id, orgIds));
     }

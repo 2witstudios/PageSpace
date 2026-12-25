@@ -23,6 +23,7 @@ import { organizations, orgInvitations, orgMembers, orgSubscriptions, type OrgRo
 import { wallets, walletFundingLegs } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { createOrRotateInvitation, resendInvitation } from '../invitations';
 import { ORG_LAPSED_MESSAGE, getOrgBillingNotice, getOrgStatus, isOrgActive, checkOrgActive } from '../status';
 import { createOrgDrive, moveDriveOutOfOrg, moveDriveToOrg, type OrgDriveServiceDeps } from '../../services/org-drive-service';
@@ -102,7 +103,7 @@ async function teardown(w: World): Promise<void> {
   if (driveIds.length > 0) {
     await db.delete(pages).where(inArray(pages.driveId, driveIds));
     await db.delete(driveMembers).where(inArray(driveMembers.driveId, driveIds));
-    await db.delete(drives).where(inArray(drives.id, driveIds));
+    await deleteDrives(inArray(drives.id, driveIds));
   }
   await db.delete(orgInvitations).where(eq(orgInvitations.orgId, w.orgId));
   await db.delete(orgMembers).where(eq(orgMembers.orgId, w.orgId));

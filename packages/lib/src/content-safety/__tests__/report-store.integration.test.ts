@@ -14,6 +14,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import {
   attachReports,
   closeReportedCase,
@@ -189,7 +190,7 @@ describe('report store', () => {
       expect(await findPublishedSiteDrive({ kind: 'publish_subdomain', host: `${label}.pagespace.site` })).toBeNull();
     } finally {
       await db.delete(contentSiteHolds).where(eq(contentSiteHolds.driveId, drive.id));
-      await db.delete(drives).where(eq(drives.id, drive.id));
+      await deleteDrives(eq(drives.id, drive.id));
       await db.delete(users).where(eq(users.id, owner.id));
     }
   });
@@ -207,7 +208,7 @@ describe('report store', () => {
       expect(await findPublishedSiteDrive({ kind: 'custom_domain_candidate', host })).toBeNull();
     } finally {
       await db.delete(customDomains).where(eq(customDomains.id, domain.id));
-      await db.delete(drives).where(eq(drives.id, drive.id));
+      await deleteDrives(eq(drives.id, drive.id));
       await db.delete(users).where(eq(users.id, owner.id));
     }
   });
@@ -233,7 +234,7 @@ describe('report store', () => {
       await db.delete(publishedPages).where(eq(publishedPages.driveId, drive.id));
       await db.update(drives).set({ homePageId: null }).where(eq(drives.id, drive.id));
       await db.delete(pages).where(inArray(pages.id, [home.id, landing.id]));
-      await db.delete(drives).where(eq(drives.id, drive.id));
+      await deleteDrives(eq(drives.id, drive.id));
       await db.delete(users).where(eq(users.id, owner.id));
     }
   });
@@ -272,7 +273,7 @@ describe('report store', () => {
       }
       expect(fileReport).not.toHaveBeenCalled();
     } finally {
-      await db.delete(drives).where(eq(drives.id, drive.id));
+      await deleteDrives(eq(drives.id, drive.id));
       await db.delete(users).where(inArray(users.id, [victim.id, owner.id]));
     }
   });

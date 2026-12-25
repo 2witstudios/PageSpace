@@ -25,6 +25,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
@@ -112,20 +113,8 @@ const saveModel = (pair: { provider: string; model: string }) => applyPageMutati
   context: { userId: w.owner, resourceType: 'agent' },
 });
 
-const isDeadlock = (error: unknown): boolean =>
-  error instanceof Error && ((error as { code?: unknown }).code === '40P01' || isDeadlock(error.cause));
-
-/** An activity log of the test before may still be written in the background, and it locks the same rows. */
-async function deleteDrives() {
-  const remove = () => db.delete(drives).where(inArray(drives.id, created.driveIds));
-  await remove().catch((error: unknown) => {
-    if (!isDeadlock(error)) throw error;
-    return remove();
-  });
-}
-
 async function cleanup() {
-  if (created.driveIds.length) await deleteDrives();
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds));
   if (created.orgIds.length) {
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, created.orgIds));
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, created.orgIds));

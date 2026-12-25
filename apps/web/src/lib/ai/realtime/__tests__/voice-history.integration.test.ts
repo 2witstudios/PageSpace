@@ -13,6 +13,7 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives } from '@pagespace/db/schema/core';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { resolveRealtimeModel } from '../session';
@@ -32,7 +33,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await db.delete(conversations).where(eq(conversations.userId, person));
-  await db.delete(drives).where(inArray(drives.ownerId, [person, lead]));
+  await deleteDrives(inArray(drives.ownerId, [person, lead]));
   await db.delete(organizations).where(eq(organizations.id, orgId));
   await db.delete(users).where(inArray(users.id, [person, lead]));
 });

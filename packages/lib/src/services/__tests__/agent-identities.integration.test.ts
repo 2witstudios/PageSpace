@@ -47,6 +47,7 @@ vi.mock('../../auth/agent/secret', async (importOriginal) => {
 });
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { and, eq, inArray, lt, sql } from '@pagespace/db/operators';
 import { users, mcpTokens } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
@@ -72,7 +73,7 @@ const createdChallengeIds: string[] = [];
 
 afterAll(async () => {
   if (createdUserIds.length > 0) {
-    await db.delete(drives).where(inArray(drives.ownerId, createdUserIds));
+    await deleteDrives(inArray(drives.ownerId, createdUserIds));
     await db.delete(users).where(inArray(users.id, createdUserIds));
   }
   if (createdChallengeIds.length > 0) {

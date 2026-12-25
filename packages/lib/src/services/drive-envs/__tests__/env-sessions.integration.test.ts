@@ -34,6 +34,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
@@ -231,7 +232,7 @@ beforeEach(wipe);
 
 afterAll(async () => {
   await wipe();
-  await db.delete(drives).where(inArray(drives.id, [driveId, otherDriveId, homeDriveId]));
+  await deleteDrives(inArray(drives.id, [driveId, otherDriveId, homeDriveId]));
   await db.delete(users).where(inArray(users.id, [payerId, otherUserId]));
 });
 

@@ -45,6 +45,7 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
@@ -103,7 +104,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await db.delete(activityLogs).where(eq(activityLogs.userId, userId));
   await db.delete(conversations).where(eq(conversations.userId, userId));
-  await db.delete(drives).where(eq(drives.ownerId, userId));
+  await deleteDrives(eq(drives.ownerId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
 
@@ -200,7 +201,7 @@ describe('editing and deleting a message', () => {
       });
     } finally {
       await db.delete(activityLogs).where(eq(activityLogs.userId, userId));
-      await db.delete(drives).where(eq(drives.ownerId, other.id));
+      await deleteDrives(eq(drives.ownerId, other.id));
       await db.delete(users).where(eq(users.id, other.id));
     }
   });

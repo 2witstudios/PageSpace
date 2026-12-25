@@ -13,6 +13,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { pageVersions } from '@pagespace/db/schema/versioning';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { collectUserPages } from '@pagespace/lib/compliance/export/gdpr-export';
 import { findProtectedMemoryPages } from '@pagespace/lib/memory/memory-pages';
@@ -58,7 +59,7 @@ const PATHS: [string, boolean, (userId: string) => Promise<unknown>][] = [
 beforeAll(ensureTestDb);
 afterAll(async () => {
   if (userIds.length === 0) return;
-  await db.delete(drives).where(inArray(drives.ownerId, userIds));
+  await deleteDrives(inArray(drives.ownerId, userIds));
   await db.delete(users).where(inArray(users.id, userIds));
 });
 

@@ -17,6 +17,7 @@ import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { DEFAULT_SEAT_ALLOWANCE_CENTS } from '@pagespace/lib/billing/wallet-core';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { createBrowserMeter, type BrowserBilling } from '../browser-metering-adapter';
@@ -62,7 +63,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(creditHolds).where(inArray(creditHolds.userId, w.userIds));
   await db.delete(creditLedger).where(inArray(creditLedger.userId, w.userIds));
   await db.delete(wallets).where(eq(wallets.id, w.poolId));
-  await db.delete(drives).where(eq(drives.orgId, w.orgId));
+  await deleteDrives(eq(drives.orgId, w.orgId));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));
   await db.delete(organizations).where(eq(organizations.id, w.orgId));
   await db.delete(users).where(inArray(users.id, w.userIds));

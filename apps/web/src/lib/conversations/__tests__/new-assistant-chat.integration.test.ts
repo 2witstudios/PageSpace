@@ -7,6 +7,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import * as provisioning from '@pagespace/lib/agents/provision-imago-agents';
 import * as flags from '@pagespace/lib/feature-flags/feature-flag-repository';
 import * as homes from '@pagespace/lib/onboarding/home-drive';
@@ -28,7 +29,7 @@ beforeAll(ensureTestDb);
 beforeEach(async () => { userId = (await factories.createUser()).id; });
 afterEach(async () => {
   vi.restoreAllMocks();
-  await db.delete(drives).where(eq(drives.ownerId, userId));
+  await deleteDrives(eq(drives.ownerId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
 

@@ -12,6 +12,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import type { WorkflowTriggerEvent } from '@pagespace/lib/monitoring/activity-logger';
 import { ensureTestDb } from '@/test/ensure-test-db';
@@ -66,7 +67,7 @@ beforeAll(ensureTestDb);
 beforeEach(async () => { [ada, ben] = [await person(), await person()]; });
 afterEach(async () => {
   await db.delete(conversations).where(inArray(conversations.userId, userIds));
-  await db.delete(drives).where(inArray(drives.ownerId, userIds));
+  await deleteDrives(inArray(drives.ownerId, userIds));
   await db.delete(users).where(inArray(users.id, userIds.splice(0)));
 });
 

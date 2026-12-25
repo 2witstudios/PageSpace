@@ -8,6 +8,7 @@
 import { describe, it, expect, afterAll, afterEach } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db, pool } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -84,7 +85,7 @@ describe('org membership sync (integration)', () => {
   afterEach(async () => {
     const orgIds = createdOrgIds.splice(0);
     if (orgIds.length > 0) {
-      await db.delete(drives).where(inArray(drives.orgId, orgIds));
+      await deleteDrives(inArray(drives.orgId, orgIds));
       await db.delete(organizations).where(inArray(organizations.id, orgIds));
     }
     const userIds = createdUserIds.splice(0);

@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db } from '@pagespace/db/db';
 import { eq, inArray, or } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -68,7 +69,7 @@ let w: World;
 
 async function cleanup() {
   const driveIds = created.driveIds;
-  if (driveIds.length) await db.delete(drives).where(inArray(drives.id, driveIds));
+  if (driveIds.length) await deleteDrives(inArray(drives.id, driveIds));
   await db.delete(integrationProviders).where(inArray(integrationProviders.id, created.providerIds.length ? created.providerIds : ['-']));
   await db.delete(orgMembers).where(or(eq(orgMembers.orgId, orgId), eq(orgMembers.orgId, otherOrgId)));
   await db.delete(orgSubscriptions).where(or(eq(orgSubscriptions.orgId, orgId), eq(orgSubscriptions.orgId, otherOrgId)));

@@ -8,12 +8,13 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db } from '@pagespace/db/db';
 import { and, eq, ne, desc } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { conversations } from '@pagespace/db/schema/conversations';
-import { drives, pages } from '@pagespace/db/schema/core';
+import { pages } from '@pagespace/db/schema/core';
 import { pagePermissions, driveMembers } from '@pagespace/db/schema/members';
 import { connections } from '@pagespace/db/schema/social';
 import { loadPagePayload } from '../page-payload-service';
@@ -28,7 +29,7 @@ describe('loadPagePayload (integration)', () => {
     await db.delete(pagePermissions);
     await db.delete(pages);
     await db.delete(driveMembers);
-    await db.delete(drives);
+    await deleteDrives(undefined);
     await db.delete(users);
   });
 

@@ -40,6 +40,7 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { accountRepository } from '../../../repositories/account-repository';
 import { LeaveOrganizationRefusedError } from '../../../organizations/leave';
 import { securityAudit } from '../../../audit/security-audit';
@@ -154,7 +155,7 @@ async function buildWorldIn(tx: Tx) {
 }
 
 async function cleanup() {
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds));
   if (created.orgIds.length) await db.delete(organizations).where(inArray(organizations.id, created.orgIds));
   if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds));
   created.userIds = [];

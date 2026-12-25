@@ -24,6 +24,7 @@ import { pageShareLinks } from '@pagespace/db/schema/share-links';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import type { SessionClaims } from '../../auth/session-service';
 import { EnforcedAuthContext } from '../../permissions/enforced-context';
 import { redeemPageShareLink, resolveShareToken } from '../../permissions/share-link-service';
@@ -82,7 +83,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!dbAvailable || !userIds.length) return;
-  await db.delete(drives).where(inArray(drives.ownerId, userIds));
+  await deleteDrives(inArray(drives.ownerId, userIds));
   await db.delete(users).where(inArray(users.id, userIds));
 });
 
@@ -501,7 +502,7 @@ describe('where the live Imago page is', () => {
     } finally {
       if (mode === undefined) delete process.env.DEPLOYMENT_MODE;
       else process.env.DEPLOYMENT_MODE = mode;
-      await db.delete(drives).where(eq(drives.id, team.id));
+      await deleteDrives(eq(drives.id, team.id));
       await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, org.id));
       await db.delete(organizations).where(eq(organizations.id, org.id));
     }
@@ -526,7 +527,7 @@ describe('where the live Imago page is', () => {
     } finally {
       if (mode === undefined) delete process.env.DEPLOYMENT_MODE;
       else process.env.DEPLOYMENT_MODE = mode;
-      await db.delete(drives).where(eq(drives.id, team.id));
+      await deleteDrives(eq(drives.id, team.id));
       await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, org.id));
       await db.delete(organizations).where(eq(organizations.id, org.id));
     }

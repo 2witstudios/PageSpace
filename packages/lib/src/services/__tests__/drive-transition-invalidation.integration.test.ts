@@ -32,6 +32,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { publishDriveTransitionInvalidation } from '../drive-transition-invalidation';
 import { createSignedBroadcastHeaders } from '../../auth/broadcast-auth';
 import type { OrgMembershipSyncPorts } from '../org-membership-sync';
@@ -97,7 +98,7 @@ afterAll(async () => {
   process.env.INTERNAL_REALTIME_URL = realtimeUrl === null ? undefined : process.env.INTERNAL_REALTIME_URL === realtimeUrl ? undefined : process.env.INTERNAL_REALTIME_URL;
   if (realtimeServer) await new Promise<void>((resolve) => realtimeServer!.close(() => resolve()));
   if (!dbAvailable) return;
-  if (created.drives.length) await db.delete(drives).where(inArray(drives.id, created.drives));
+  if (created.drives.length) await deleteDrives(inArray(drives.id, created.drives));
   if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs));
   if (created.users.length) await db.delete(users).where(inArray(users.id, created.users));
   await pool.end();

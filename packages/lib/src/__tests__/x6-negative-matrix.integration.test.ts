@@ -34,6 +34,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { automationSkipNotices, wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import type { SessionClaims } from '../auth/session-service';
 import { EnforcedAuthContext } from '../permissions/enforced-context';
 import { getUserAccessLevel } from '../permissions/permissions';
@@ -87,14 +88,14 @@ async function cleanupCreated(): Promise<void> {
     // Child wallets before their parents (parentWalletId has no cascade).
     await db.delete(wallets).where(and(inArray(wallets.orgId, orgIds), eq(wallets.subjectType, 'drive')));
     await db.delete(wallets).where(inArray(wallets.orgId, orgIds));
-    await db.delete(drives).where(inArray(drives.orgId, orgIds));
+    await deleteDrives(inArray(drives.orgId, orgIds));
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, orgIds));
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, orgIds));
     await db.delete(organizations).where(inArray(organizations.id, orgIds));
   }
   if (userIds.length) {
     await db.delete(wallets).where(inArray(wallets.userId, userIds));
-    await db.delete(drives).where(inArray(drives.ownerId, userIds));
+    await deleteDrives(inArray(drives.ownerId, userIds));
     await db.delete(users).where(inArray(users.id, userIds));
   }
   created.userIds = [];

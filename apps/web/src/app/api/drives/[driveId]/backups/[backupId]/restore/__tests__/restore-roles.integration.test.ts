@@ -13,6 +13,7 @@ import { driveShareLinks } from '@pagespace/db/schema/share-links';
 import { driveBackups } from '@pagespace/db/schema/versioning';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -79,7 +80,7 @@ beforeEach(async () => {
   other = (await factories.createPage(driveId)).id;
 });
 afterAll(async () => {
-  await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  await deleteDrives(inArray(drives.ownerId, seeded));
   await db.delete(users).where(inArray(users.id, seeded));
 });
 

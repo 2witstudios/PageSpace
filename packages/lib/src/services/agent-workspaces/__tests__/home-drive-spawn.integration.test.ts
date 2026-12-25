@@ -25,6 +25,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { and, eq, inArray, isNull } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
@@ -106,7 +107,7 @@ afterAll(async () => {
   if (sandboxIds.size > 0) {
     await db.delete(machineSpriteReclaims).where(inArray(machineSpriteReclaims.sandboxId, [...sandboxIds]));
   }
-  await db.delete(drives).where(inArray(drives.ownerId, ownerIds));
+  await deleteDrives(inArray(drives.ownerId, ownerIds));
   await db.delete(users).where(inArray(users.id, ownerIds));
 });
 

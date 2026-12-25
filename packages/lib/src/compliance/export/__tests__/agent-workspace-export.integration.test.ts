@@ -36,6 +36,7 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { agentWorkspaces, agentWorkspaceShells } from '@pagespace/db/schema/agent-workspaces';
 import { aiStreamSessions, aiStreamFrames } from '@pagespace/db/schema/ai-streams';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import {
   collectUserAgentWorkspaces,
   collectUserStreamState,
@@ -273,7 +274,7 @@ afterAll(async () => {
     await db.delete(aiStreamSessions).where(inArray(aiStreamSessions.conversationId, orphanConversations));
   }
   await db.delete(users).where(inArray(users.id, ids));
-  await db.delete(drives).where(eq(drives.id, driveId));
+  await deleteDrives(eq(drives.id, driveId));
 });
 
 const workspaceById = (rows: UserAgentWorkspaceExport[], id: string) =>

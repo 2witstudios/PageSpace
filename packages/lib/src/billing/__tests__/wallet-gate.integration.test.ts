@@ -29,6 +29,7 @@ import { driveSpendOverrides, personalRootWalletOf, walletConsumerCaps, walletDe
 import { notifications } from '@pagespace/db/schema/notifications';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { loggers } from '../../logging/logger-config';
 import { canConsumeAI } from '../credit-gate';
 import { consumeCredits, recordSeatOvershoot, releaseHold, settlePendingLedgerRow } from '../credit-consume';
@@ -146,7 +147,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(wallets).where(eq(wallets.parentWalletId, w.poolId));
   await db.delete(wallets).where(eq(wallets.id, w.poolId));
   await db.delete(wallets).where(inArray(wallets.userId, w.userIds));
-  await db.delete(drives).where(eq(drives.orgId, w.orgId));
+  await deleteDrives(eq(drives.orgId, w.orgId));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));
   await db.delete(organizations).where(eq(organizations.id, w.orgId));
   await db.delete(users).where(inArray(users.id, w.userIds));
@@ -1405,7 +1406,7 @@ describe('the wallet-aware credit gate (real Postgres)', () => {
   async function teardownPersonalDrive(side: { driveId: string; walletId: string }): Promise<void> {
     await db.delete(creditHolds).where(eq(creditHolds.walletId, side.walletId));
     await db.delete(wallets).where(eq(wallets.id, side.walletId));
-    await db.delete(drives).where(eq(drives.id, side.driveId));
+    await deleteDrives(eq(drives.id, side.driveId));
   }
 
   it('SPEND-4 (partial) with several sources and none chosen, a default the person set that cannot be spent here refuses rather than picking one', async () => {
@@ -2271,7 +2272,7 @@ describe('the wallet-aware credit gate (real Postgres)', () => {
       await db.delete(creditLedger).where(inArray(creditLedger.userId, w.userIds));
       await db.delete(wallets).where(and(eq(wallets.subjectType, 'drive'), inArray(wallets.subjectId, drivesMade)));
       await db.delete(wallets).where(eq(wallets.orgId, acme.id));
-      await db.delete(drives).where(inArray(drives.id, drivesMade));
+      await deleteDrives(inArray(drives.id, drivesMade));
       await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, acme.id));
       await db.delete(organizations).where(eq(organizations.id, acme.id));
     }

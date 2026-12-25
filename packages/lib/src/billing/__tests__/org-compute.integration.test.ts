@@ -33,6 +33,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { defaultSandboxBillingDeps } from '../../services/sandbox/sandbox-billing';
 import { withMachineBilling, type SandboxActorContext, type SandboxRunDeps } from '../../services/sandbox/tool-runners';
 import { defaultReconcileSandboxStorageDeps, reconcileSandboxStorageSerialized } from '../../services/sandbox/sandbox-storage-billing';
@@ -141,7 +142,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(creditLedger).where(inArray(creditLedger.userId, w.userIds));
   if (w.poolId) await db.delete(wallets).where(eq(wallets.id, w.poolId));
   await db.delete(wallets).where(inArray(wallets.userId, w.userIds));
-  await db.delete(drives).where(inArray(drives.id, [w.orgDriveId, w.soloDriveId]));
+  await deleteDrives(inArray(drives.id, [w.orgDriveId, w.soloDriveId]));
   await db.delete(orgMembers).where(eq(orgMembers.orgId, w.orgId));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));
   await db.delete(organizations).where(eq(organizations.id, w.orgId));

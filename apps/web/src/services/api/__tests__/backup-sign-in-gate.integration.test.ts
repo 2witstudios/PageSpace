@@ -17,6 +17,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { driveBackupPages, driveBackups } from '@pagespace/db/schema/versioning';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import type { OrgPolicies } from '@pagespace/lib/organizations/policies-core';
 import type { VerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
 
@@ -140,10 +141,10 @@ beforeAll(() => {
 });
 
 afterEach(async () => {
-  if (created.orgs.length) await db.delete(drives).where(inArray(drives.orgId, created.orgs));
+  if (created.orgs.length) await deleteDrives(inArray(drives.orgId, created.orgs));
   if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs.splice(0)));
   if (created.users.length) {
-    await db.delete(drives).where(inArray(drives.ownerId, created.users));
+    await deleteDrives(inArray(drives.ownerId, created.users));
     await db.delete(users).where(inArray(users.id, created.users.splice(0)));
   }
 });
