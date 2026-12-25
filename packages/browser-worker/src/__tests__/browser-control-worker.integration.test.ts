@@ -13,12 +13,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assert } from './riteway.js';
 import { createTestSigner } from './support/control-signer.js';
 import { startBrowserControlWorker, type BrowserControlWorker } from '../browser-control-worker.js';
+import { removeProfile } from '../browser-driver-client.js';
 import { startBrowserEgressProxy } from '../browser-egress-proxy-adapter.js';
 import type { ControlActor, ControlCommand } from '../control-instruction.js';
 import type { BrowserControlResponse, BrowserOperation } from '../browser-operation.js';
@@ -110,7 +111,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await worker?.close();
   await new Promise((done) => site?.close(done));
-  await rm(profileRoot, { recursive: true, force: true });
+  await removeProfile(profileRoot);
 });
 
 describe('browser control worker (real Chromium)', () => {
@@ -340,7 +341,7 @@ describe('a page that will not answer', () => {
     const navigated = (await navigation).body as unknown as BrowserControlResponse;
     const audit = stuck.audit();
     await stuck.close();
-    await rm(root, { recursive: true, force: true });
+    await removeProfile(root);
     assert({
       given: 'an agent navigation to a page that answers after 30 s, a 2 s deadline, and a take-over 0.3 s in',
       should: 'give the human control within the deadline plus a restart, withhold the navigation, and restart once',

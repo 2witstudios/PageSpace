@@ -1,0 +1,1 @@
+- **An agent's browser comes back after you hand it back.** Now and then the old browser was still saving files as its profile was deleted. The deletion failed, no new browser started, and the old profile stayed on disk. The deletion now retries for up to about five seconds.
