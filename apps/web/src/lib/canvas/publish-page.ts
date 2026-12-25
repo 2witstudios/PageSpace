@@ -506,6 +506,8 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
           .onConflictDoUpdate({
             target: publishedPages.pageId,
             set: {
+              // The page may have been published from another drive before.
+              driveId: page.driveId,
               path,
               artifactKey: key,
               publishedBy: userId,

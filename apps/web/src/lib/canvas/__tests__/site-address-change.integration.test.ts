@@ -368,6 +368,15 @@ describe('publishing a page that is now in another drive', () => {
     expect(at(w.to, 'about')).toBeDefined();
     expect([at(w.from, 'about'), at(hostname, 'about'), at(hostname)]).toEqual([undefined, undefined, undefined]);
     expect(at(hostname, 'home')).toContain('Published home');
+    expect(await row(w.about)).toMatchObject({ driveId: other, artifactKey: `published/${w.to}/about/index.html` });
+
+    // The drive it left no longer counts it as one of its pages.
+    const next = `next-${createId().slice(0, 10)}`;
+    await changePublishSubdomain(w.drive, next);
+    expect(at(next, 'home')).toContain('Published home');
+    expect(at(next, 'about')).toBeUndefined();
+    expect(at(w.to, 'about')).toBeDefined();
+    expect(await row(w.about)).toMatchObject({ driveId: other, artifactKey: `published/${w.to}/about/index.html` });
   });
 });
 

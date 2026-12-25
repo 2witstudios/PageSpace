@@ -1,0 +1,1 @@
+- A page you publish again after moving it to another drive stays on that drive's site when the earlier drive's address changes.
