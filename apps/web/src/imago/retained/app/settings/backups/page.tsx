@@ -24,7 +24,7 @@ import { ApiRequestError, fetchWithAuth, post } from '@/lib/auth/auth-fetch';
 import { SettingsGroup, SettingsScreen, SettingsSection } from '@/imago/ui/settings/settings-screen/settings-screen';
 import { BackupRow } from './BackupRow';
 import { BackupRestorePreview, restorePreviewUrl } from './BackupRestorePreview';
-import { removedByRestore, getExportFilename, type SerializedBackup } from './utils';
+import { notPutBackByRestore, removedByRestore, getExportFilename, type SerializedBackup } from './utils';
 
 const PAGE_SIZE = 50;
 
@@ -157,9 +157,10 @@ export default function BackupsPage() {
       toast.success('Drive restored successfully');
       noticeStillPublished(answer, 'trash');
       const removed = removedByRestore(answer);
+      const left = notPutBackByRestore(answer);
       if (removed) {
         toast.warning(`Roles removed: ${removed}.`, {
-          description: 'Give whoever still needs access another role, or add them again.',
+          description: `${left ? `Not put back as members: ${left}. ` : ''}Give whoever still needs access another role, or add them again.`,
           duration: Infinity,
           closeButton: true,
         });

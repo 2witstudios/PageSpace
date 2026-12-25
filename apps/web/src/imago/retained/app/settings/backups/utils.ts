@@ -1,4 +1,4 @@
-import { describeHeldRoles, type HeldRole } from '@pagespace/lib/permissions/role-holders-core';
+import { describeHeldRoles, describeRoleHolders, type HeldRole } from '@pagespace/lib/permissions/role-holders-core';
 import type { DriveBackupWithDriveName } from '@/imago/retained-adapters/ui-contracts';
 
 /** A backup as the backups list returns it, with its dates as ISO strings. */
@@ -40,4 +40,10 @@ export function statusVariant(status: string): 'default' | 'secondary' | 'destru
 /** The roles a restore removed that someone held, like "Readers (2 people)", or null when there were none. */
 export function removedByRestore(answer: unknown): string | null {
   return describeHeldRoles((answer as { counts?: { removedRoles?: HeldRole[] } } | null)?.counts?.removedRoles ?? []);
+}
+
+/** Who did not get their membership back in a restore, like "2 people (Ana, Ben)", or null when everyone did. */
+export function notPutBackByRestore(answer: unknown): string | null {
+  const names = (answer as { notPutBackNames?: string[] } | null)?.notPutBackNames ?? [];
+  return names.length > 0 ? `${describeRoleHolders({ people: names.length })} (${names.join(', ')})` : null;
 }

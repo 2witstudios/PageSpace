@@ -20,7 +20,7 @@ vi.mock('@/services/api/restore-diff-service', () => ({
   fetchAndComputeRestoreDiff: vi.fn(),
 }));
 
-vi.mock('@/services/api/restore-removed-roles', () => ({ findRemovedRolesInUse: vi.fn(async () => []), RemovedRolesInUseError: class extends Error {} }));
+vi.mock('@/services/api/restore-removed-roles', () => ({ findRemovedRolesInUse: vi.fn(async () => []), isOpenOrgDrive: vi.fn(async () => false), namesOf: vi.fn(async () => []), RemovedRolesInUseError: class extends Error {} }));
 
 import { GET } from '../route';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
@@ -105,7 +105,7 @@ describe('GET /api/drives/[driveId]/backups/[backupId]/diff', () => {
     const res = await GET(makeRequest(driveId, backupId), makeParams(driveId, backupId));
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ diff, removedRoles: [] });
+    expect(body).toEqual({ diff, removedRoles: [], openToOrg: false });
   });
 
   it('calls fetchAndComputeRestoreDiff with correct backupId and driveId', async () => {

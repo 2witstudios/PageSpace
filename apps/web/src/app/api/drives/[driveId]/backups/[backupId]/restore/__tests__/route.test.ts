@@ -38,7 +38,7 @@ vi.mock('@pagespace/lib/monitoring/change-group', () => ({
   inferChangeGroupType: vi.fn().mockReturnValue('user'),
 }));
 
-vi.mock('@/services/api/restore-removed-roles', () => ({ findRemovedRolesInUse: vi.fn(async () => []), RemovedRolesInUseError: class extends Error {} }));
+vi.mock('@/services/api/restore-removed-roles', () => ({ findRemovedRolesInUse: vi.fn(async () => []), isOpenOrgDrive: vi.fn(async () => false), namesOf: vi.fn(async () => []), RemovedRolesInUseError: class extends Error {} }));
 
 import { POST } from '../route';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';

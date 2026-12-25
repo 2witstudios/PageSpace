@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { and, asc, eq, inArray } from '@pagespace/db/operators';
+import { and, asc, eq, inArray, sql } from '@pagespace/db/operators';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives } from '@pagespace/db/schema/members';
@@ -18,6 +18,7 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { getAgentAccessLevel } from '@pagespace/lib/permissions/agent-permissions';
 import { getAppAccessLevel } from '@pagespace/lib/permissions/app-permissions';
+import { driveAccessLockKey } from '@pagespace/lib/permissions/org-lapse-guard';
 import { getUserAccessLevel } from '@pagespace/lib/permissions/permissions';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { createDriveBackup } from '@/services/api/drive-backup-service';
@@ -127,7 +128,7 @@ async function restoreFrom(backupId: string) {
   expect({ status, error: body.error }).toEqual({ status: 200, error: undefined });
   // What the preview showed is what the restore did.
   expect(body.counts.removedRoles).toEqual(shown);
-  return body.counts;
+  return { ...body.counts, names: body.notPutBackNames };
 }
 
 const heldBy = async (h: Holders) => ({
@@ -245,6 +246,35 @@ describe('a role that is not in the backup', () => {
     expect(await backups()).toBe(before);
   });
 
+  it('should also go from someone who is given it while the restore is running', async () => {
+    const taken = await backup();
+    const roleId = await role();
+    const person = await newUser();
+    const theirAgent = (await factories.createPage((await factories.createDrive(person)).id, { type: 'AI_CHAT' })).id;
+    const waiting = async () => (await db.execute(sql`
+      SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+        AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(${driveAccessLockKey(driveId)}, 0)`)).rows.length > 0;
+    let restoring: ReturnType<typeof send> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${driveAccessLockKey(driveId)}, 0))`);
+      restoring = send(taken, true);
+      // It has read the members by now, and waits to write.
+      await vi.waitFor(async () => { if (!(await waiting())) throw new Error('Not waiting yet'); }, { timeout: 5000 });
+      await tx.insert(driveMembers).values({ driveId, userId: person, role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+      await tx.insert(driveMembers).values({ driveId, userId: ownerId, role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+      await tx.insert(driveAgentMembers).values({ driveId, agentPageId: theirAgent, role: 'MEMBER', addedBy: person });
+    });
+
+    const { status, body } = await restoring!;
+
+    expect([status, body.counts.removedRoles]).toEqual([200, [{ name: roleId, holders: { ...NOBODY, people: 1 } }]]);
+    expect(body.counts.notPutBack).toEqual([person]);
+    // Not the person, and not the agent they brought in; the owner's row stays.
+    expect(await db.select({ userId: driveMembers.userId }).from(driveMembers).where(eq(driveMembers.driveId, driveId))).toEqual([{ userId: ownerId }]);
+    expect(await db.select({ id: driveAgentMembers.id }).from(driveAgentMembers).where(eq(driveAgentMembers.agentPageId, theirAgent))).toEqual([]);
+    expect((await getUserAccessLevel(credentialActor(person, null), other))?.canView ?? false).toBe(false);
+  });
+
   it('should be shown in the order of the drive settings', async () => {
     const taken = await backup();
     for (const [id, position] of [['b', 0], ['c', 1], ['a', 2]] as const) {
@@ -269,6 +299,7 @@ describe('a role that is not in the backup', () => {
     ['someone with a role that opens the same pages', async () => ({ customRoleId: await role() }), true],
   ])('should give a person who was %s in the backup their membership back only when that is no more', async (_who, was, back) => {
     const person = await newUser();
+    await db.update(users).set({ name: 'Morgan' }).where(eq(users.id, person));
     await db.insert(driveMembers).values({ driveId, userId: person, role: 'MEMBER', acceptedAt: new Date(), ...(await was()) });
     const taken = await backup();
     const narrower = await role({ permissions: { [named]: VIEW, [other]: NONE } });
@@ -277,7 +308,7 @@ describe('a role that is not in the backup', () => {
     const counts = await restoreFrom(taken);
 
     const rows = await db.select({ id: driveMembers.id }).from(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, person)));
-    expect([rows.length, counts.notPutBack]).toEqual(back ? [1, []] : [0, [person]]);
+    expect([rows.length, counts.notPutBack, counts.names]).toEqual(back ? [1, [], []] : [0, [person], ['Morgan']]);
     expect((await getUserAccessLevel(credentialActor(person, null), other))?.canView ?? false).toBe(false);
   });
 

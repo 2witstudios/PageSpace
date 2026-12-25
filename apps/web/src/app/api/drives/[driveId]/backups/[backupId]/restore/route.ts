@@ -23,7 +23,7 @@ import {
   type RestoreAdmission,
   revokeAgentGrantsOfRemovedMembers,
 } from '@/services/api/restore-permissions-service';
-import { RemovedRolesInUseError, findRemovedRolesInUse } from '@/services/api/restore-removed-roles';
+import { RemovedRolesInUseError, findRemovedRolesInUse, namesOf } from '@/services/api/restore-removed-roles';
 import { ROLE_IN_USE_CODE } from '@pagespace/lib/permissions/role-holders-core';
 import { runPreRestoreSnapshot } from '@/services/api/restore-backup-service';
 import { guardDriveAccess, isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
@@ -177,7 +177,7 @@ export async function POST(
           if (held.length > 0 && !confirmed) throw new RemovedRolesInUseError(held);
           return { removedRoles: held, ...(await applyPermRestoreOps(permOps, memberOps, roleOps, driveId, sp as never, admit)) };
         }));
-      await revokeAgentGrantsOfRemovedMembers(tx, driveId, memberOps, [...skippedMembers, ...notPutBack]);
+      await revokeAgentGrantsOfRemovedMembers(tx, driveId, memberOps, skippedMembers, notPutBack);
 
       return {
         pagesCreated: diff.toCreate.length,
@@ -211,6 +211,7 @@ export async function POST(
     return NextResponse.json({
       preRestoreBackupId: snapshot.preRestoreBackupId,
       counts,
+      notPutBackNames: await namesOf(counts.notPutBack),
       ...trashedSiteFields(site),
     });
   } catch (error) {

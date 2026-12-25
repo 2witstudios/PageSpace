@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq, and, inArray, isNull, sql } from '@pagespace/db/operators';
+import { eq, and, inArray, isNull, notInArray, sql } from '@pagespace/db/operators';
 import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
 import { pendingInvites } from '@pagespace/db/schema/pending-invites';
 import { driveShareLinks } from '@pagespace/db/schema/share-links';
@@ -98,9 +98,17 @@ export const admitEveryone: RestoreAdmission = async () => 'admit';
 /**
  * Close what holds a role that is about to be removed. Without its role each would count as a plain member, who can
  * view every page that isn't private. Only a MEMBER is narrowed by a custom role: an admin, and a key that acts with
- * its owner's access, stay as they are. People are not here: see gainingWithoutTheirRole.
+ * its owner's access, stay as they are. The people read at the start of the restore are gone by now (see
+ * gainingWithoutTheirRole for who comes back); whoever was given the role since then goes here, and is
+ * returned. Never the owner, whom no role narrows.
  */
-async function closeHoldersOf(tx: Tx, driveId: string, roleIds: string[]): Promise<void> {
+async function closeHoldersOf(tx: Tx, driveId: string, roleIds: string[]): Promise<string[]> {
+  const late = await tx.delete(driveMembers)
+    .where(and(
+      eq(driveMembers.driveId, driveId), eq(driveMembers.role, 'MEMBER'), inArray(driveMembers.customRoleId, roleIds),
+      notInArray(driveMembers.userId, tx.select({ id: drives.ownerId }).from(drives).where(eq(drives.id, driveId))),
+    ))
+    .returning({ userId: driveMembers.userId });
   await tx.delete(driveAgentMembers)
     .where(and(eq(driveAgentMembers.driveId, driveId), eq(driveAgentMembers.role, 'MEMBER'), inArray(driveAgentMembers.customRoleId, roleIds)));
   await tx.delete(mcpTokenDrives)
@@ -109,6 +117,7 @@ async function closeHoldersOf(tx: Tx, driveId: string, roleIds: string[]): Promi
     .where(and(eq(pendingInvites.driveId, driveId), eq(pendingInvites.role, 'MEMBER'), inArray(pendingInvites.customRoleId, roleIds), isNull(pendingInvites.consumedAt)));
   await tx.update(driveShareLinks).set({ isActive: false })
     .where(and(eq(driveShareLinks.driveId, driveId), eq(driveShareLinks.role, 'MEMBER'), inArray(driveShareLinks.customRoleId, roleIds), eq(driveShareLinks.isActive, true)));
+  return late.map(({ userId }) => userId);
 }
 
 /** The people who hold a role that is being removed, and whom their membership in the backup would give more than it. */
@@ -125,11 +134,12 @@ async function gainingWithoutTheirRole(tx: Tx, driveId: string, memberOps: Membe
   }).map(({ userId }) => userId));
 }
 
-async function applyRoleRestoreOps(tx: Tx, driveId: string, { toDelete, toUpdate, toInsert }: RoleOps): Promise<void> {
+async function applyRoleRestoreOps(tx: Tx, driveId: string, { toDelete, toUpdate, toInsert }: RoleOps): Promise<string[]> {
+  let late: string[] = [];
   // Locks the drive's roles, so nothing can be given one of them until the restore is done.
   if (toDelete.length + toUpdate.length > 0) await clearDefaultRole(tx, driveId);
   if (toDelete.length > 0) {
-    await closeHoldersOf(tx, driveId, toDelete);
+    late = await closeHoldersOf(tx, driveId, toDelete);
     await tx.delete(driveRoles).where(and(eq(driveRoles.driveId, driveId), inArray(driveRoles.id, toDelete)));
   }
   if (toUpdate.length > 0) {
@@ -143,6 +153,7 @@ async function applyRoleRestoreOps(tx: Tx, driveId: string, { toDelete, toUpdate
   for (const { roleId, ...values } of toInsert) {
     await tx.insert(driveRoles).values({ ...values, id: roleId, driveId } as typeof driveRoles.$inferInsert);
   }
+  return late;
 }
 
 export async function applyPermRestoreOps(
@@ -199,14 +210,14 @@ export async function applyPermRestoreOps(
   }
 
   // 5. Put the backup's roles in place, before the members that hold them
-  await applyRoleRestoreOps(tx as unknown as Tx, driveId, roleOps);
+  const late = await applyRoleRestoreOps(tx as unknown as Tx, driveId, roleOps);
 
   // 6. Insert backup members of the admitted — roles are present now, so customRoleId FKs resolve
   for (const member of membersByUser.values()) {
     if (admitted.has(member.userId)) await tx.insert(driveMembers).values({ driveId, ...member });
   }
 
-  return { skippedMembers, skippedPermissions, refusedByGuestPolicy, queuedForApproval, notPutBack: [...gaining] };
+  return { skippedMembers, skippedPermissions, refusedByGuestPolicy, queuedForApproval, notPutBack: [...new Set([...gaining, ...late.filter((id) => !(admitted.has(id) && membersByUser.has(id)))])] };
 }
 
 /**
@@ -223,12 +234,13 @@ export async function revokeAgentGrantsOfRemovedMembers(
   driveId: string,
   memberOps: MemberOps,
   skippedMembers: readonly string[],
+  notPutBack: readonly string[] = [],
 ): Promise<void> {
   const [drive] = await tx.select({ ownerId: drives.ownerId }).from(drives).where(eq(drives.id, driveId)).limit(1);
-  const skipped = new Set(skippedMembers);
+  const skipped = new Set([...skippedMembers, ...notPutBack]);
   const kept = new Set(memberOps.toInsert.map((m) => m.userId).filter((userId) => !skipped.has(userId)));
   if (drive) kept.add(drive.ownerId);
-  for (const userId of memberOps.toDelete) {
+  for (const userId of new Set([...memberOps.toDelete, ...notPutBack])) {
     if (!kept.has(userId)) await revokeAgentMembershipsGrantedBy(tx, driveId, userId);
   }
 }
