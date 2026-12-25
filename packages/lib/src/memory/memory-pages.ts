@@ -14,7 +14,6 @@ import { db } from '@pagespace/db/db';
 import { users } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
-import { pageVersions } from '@pagespace/db/schema/versioning';
 import { getHomeDrive } from '../services/drive-service';
 
 export const MEMORY_FOLDER_TITLE = 'Memory';
@@ -388,6 +387,19 @@ export interface MovedProfile {
   kept: MemoryField[];
 }
 
+/** In a query: nobody has written to the page since it was provisioned. */
+const neverWritten = () => and(eq(pages.content, ''), eq(pages.revision, 0));
+
+/**
+ * In a query: the page's content was changed, and it is blank now. `revision` cannot tell, since a rename moves it too.
+ * `contentRevision` moves with the content, and with the format: one move that left another format is only that.
+ */
+const wasEmptied = () => and(
+  sql`${pages.content} !~ '\\S'`,
+  gt(pages.contentRevision, 0),
+  or(gt(pages.contentRevision, 1), eq(pages.contentMode, 'markdown')),
+);
+
 /**
  * Give a person their memory pages, and move profile text still in the legacy columns of `user_personalization` into
  * them. Every path that provisions for someone who may have such text goes through here: a pointer makes the page the
@@ -401,8 +413,8 @@ export interface MovedProfile {
  *  - content: the page is not touched and the column is kept.
  *  - emptied by the person (`wasEmptied`): stays empty, and the column is cleared. Clearing the page is how one erases
  *    what it says (`MEMORY_PAGE_DELETE_ERROR`), so the old text must not come back.
- *  - empty and changed, but with no sign that it ever held text (a rename): nothing changes. Filling it could bring
- *    back what was erased, and clearing the column could lose text nobody erased.
+ *  - blank and changed, but not in its content as far as the row tells (a rename): nothing changes. Filling it could
+ *    bring back what was erased, and clearing the column could lose text nobody erased.
  */
 export async function moveProfileToMemoryPages(userId: string, homeDriveId: string, client: DbClient): Promise<MovedProfile> {
   const pointers = await provisionMemoryPages(userId, homeDriveId, client);
@@ -424,12 +436,13 @@ export async function moveProfileToMemoryPages(userId: string, homeDriveId: stri
       const filled = await client
         .update(pages)
         .set({ content, contentMode: 'markdown', contentRevision: 1, updatedAt: new Date() })
-        .where(and(eq(pages.id, pageId), eq(pages.content, ''), eq(pages.revision, 0)))
+        .where(and(eq(pages.id, pageId), neverWritten()))
         .returning({ id: pages.id });
       if (filled.length > 0) {
         copied.push(field);
       } else {
-        if (!(await wasEmptied(client, pageId))) {
+        const [emptied] = await client.select({ id: pages.id }).from(pages).where(and(eq(pages.id, pageId), wasEmptied())).limit(1);
+        if (!emptied) {
           kept.push(field);
           continue;
         }
@@ -448,29 +461,7 @@ export async function moveProfileToMemoryPages(userId: string, homeDriveId: stri
   return { ...pointers, copied, kept };
 }
 
-/**
- * Whether a page is empty now and held text before. `revision` cannot tell: a rename moves it too.
- *
- * `contentRevision` moves with the content alone, and from empty to text and back is two moves. One move can be a change
- * of format. A page from before that column started at 0 whatever it held, so below two the saved versions decide.
- */
-async function wasEmptied(client: DbClient, pageId: string): Promise<boolean> {
-  const [page] = await client
-    .select({ content: pages.content, contentRevision: pages.contentRevision })
-    .from(pages)
-    .where(eq(pages.id, pageId))
-    .limit(1);
-  if (!page || page.content.trim()) return false;
-  if (page.content || page.contentRevision >= 2) return true;
-  const [version] = await client
-    .select({ id: pageVersions.id })
-    .from(pageVersions)
-    .where(and(eq(pageVersions.pageId, pageId), gt(pageVersions.contentSize, 0)))
-    .limit(1);
-  return version !== undefined;
-}
-
-/** Whether `moveProfileToMemoryPages` may have something to do: a missing pointer, or old text whose page is empty. */
+/** Whether `moveProfileToMemoryPages` has something to do: a missing pointer, or old text it would copy or clear. */
 async function needsMemoryPages(userId: string): Promise<boolean> {
   const profile = await db.query.userPersonalization.findFirst({
     where: eq(userPersonalization.userId, userId),
@@ -488,12 +479,12 @@ async function needsMemoryPages(userId: string): Promise<boolean> {
   }
   if (!profile.memoryFolderId) return true;
   if (pageIds.length === 0) return false;
-  const [empty] = await db
+  const [open] = await db
     .select({ id: pages.id })
     .from(pages)
-    .where(and(inArray(pages.id, pageIds), sql`${pages.content} !~ '\\S'`))
+    .where(and(inArray(pages.id, pageIds), or(neverWritten(), wasEmptied())))
     .limit(1);
-  return empty !== undefined;
+  return open !== undefined;
 }
 
 /**

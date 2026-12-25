@@ -10,7 +10,6 @@ import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
-import { pageVersions } from '@pagespace/db/schema/versioning';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
@@ -26,6 +25,7 @@ const ALL = { bio: 'I run a bakery.', writingStyle: 'Short sentences.', rules: '
 
 const profileOf = async (userId: string) =>
   (await db.select().from(userPersonalization).where(eq(userPersonalization.userId, userId)))[0];
+const pageOf = async (pageId: string) => (await db.select().from(pages).where(eq(pages.id, pageId)))[0];
 const readBy = (userId: string) => getUserPersonalization(credentialActor(userId, null));
 
 async function openSettings(userId: string) {
@@ -85,13 +85,11 @@ describe.each(PATHS)('old profile text, by %s (Postgres)', (_path, home, run) =>
 });
 
 describe('old profile text beside pages that exist (Postgres)', () => {
-  async function withPages(): Promise<{ userId: string; bioPageId: string; homeId: string }> {
+  async function withPages(): Promise<{ userId: string; bioPageId: string }> {
     const userId = await person(undefined);
     await provisionHomeDriveIfNeeded(userId);
     await db.update(userPersonalization).set(ALL).where(eq(userPersonalization.userId, userId));
-    const bioPageId = (await profileOf(userId)).bioPageId as string;
-    const [{ homeId }] = await db.select({ homeId: pages.driveId }).from(pages).where(eq(pages.id, bioPageId));
-    return { userId, bioPageId, homeId };
+    return { userId, bioPageId: (await profileOf(userId)).bioPageId as string };
   }
 
   it('should fill empty pages that were made without it', async () => {
@@ -126,31 +124,32 @@ describe('old profile text beside pages that exist (Postgres)', () => {
   });
 
   it.each([
-    ['emptied', { content: '', revision: 2, contentRevision: 2 }, 0],
-    ['emptied but for blank lines', { content: ' \n\n', revision: 2, contentRevision: 1 }, 0],
-    ['emptied, as its saved version tells', { content: '', revision: 2, contentRevision: 0 }, 12],
-  ])('should leave a page as it is that was %s, and drop the old text', async (_label, page, savedSize) => {
-    const { userId, bioPageId, homeId } = await withPages();
+    ['emptied', { content: '', revision: 2, contentRevision: 2 }],
+    ['emptied but for blank lines', { content: ' \n\n', revision: 2, contentRevision: 1 }],
+  ])('should leave a page as it is that was %s, and drop the old text', async (_label, page) => {
+    const { userId, bioPageId } = await withPages();
     await db.update(pages).set(page).where(eq(pages.id, bioPageId));
-    if (savedSize) await db.insert(pageVersions).values({ pageId: bioPageId, driveId: homeId, contentSize: savedSize });
 
     await provisionHomeDriveIfNeeded(userId);
 
     expect((await profileOf(userId)).bio).toBeNull();
-    expect((await db.select().from(pages).where(eq(pages.id, bioPageId)))[0].content).toBe(page.content);
+    expect(await pageOf(bioPageId)).toMatchObject(page);
   });
 
   it.each([
-    ['renamed', { title: 'Me', revision: 1 }],
-    ['put in another format', { contentMode: 'html' as const, revision: 1, contentRevision: 1 }],
-  ])('should change nothing for an empty page that was only %s', async (_label, page) => {
-    const { userId, bioPageId, homeId } = await withPages();
+    ['renamed', { content: '', title: 'Me', revision: 1 }],
+    ['put in another format', { content: '', contentMode: 'html' as const, revision: 1, contentRevision: 1 }],
+  ])('should change nothing for an empty page that was only %s, by one read', async (_label, page) => {
+    const { userId, bioPageId } = await withPages();
     await db.update(pages).set(page).where(eq(pages.id, bioPageId));
-    await db.insert(pageVersions).values({ pageId: bioPageId, driveId: homeId, contentSize: 0 });
+    await provisionHomeDriveIfNeeded(userId);
+    const settled = await profileOf(userId);
+    expect(settled.bio).toBe(ALL.bio);
+    expect(await pageOf(bioPageId)).toMatchObject(page);
 
     await provisionHomeDriveIfNeeded(userId);
 
-    expect((await profileOf(userId)).bio).toBe(ALL.bio);
-    expect((await db.select().from(pages).where(eq(pages.id, bioPageId)))[0]).toMatchObject({ content: '', ...page });
+    // Provisioning writes the profile row, so an unmoved `updatedAt` means it did not run again.
+    expect(await profileOf(userId)).toEqual(settled);
   });
 });

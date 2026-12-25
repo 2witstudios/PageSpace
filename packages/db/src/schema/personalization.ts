@@ -20,7 +20,9 @@ export const userPersonalization = pgTable('user_personalization', {
   // pointer is still null — see `personalization-utils.getUserPersonalization`.
   // `moveProfileToMemoryPages` (sign-in, settings, `scripts/backfill-memory-pages.ts`)
   // copies each into its page and then nulls the column, so a row that has been
-  // moved holds nothing here, except where the page already had other content.
+  // moved holds nothing here, except where the page already had other content or
+  // where it is unclear why the page is empty. The migration that drops these
+  // columns must first deal with those kept texts.
   //
   // ⚠️ Dropping these three is a CONTRACT migration and carries the same hazard
   // `infrastructure/UPGRADE.md` documents for 0255 → 0256: the backfill is what
