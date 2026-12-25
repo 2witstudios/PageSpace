@@ -1,10 +1,10 @@
 /**
  * Hand a personal drive to another person: the one write behind the direct transfer (account/handle-drive) and behind
- * undoing or redoing one, so both keep the same rules.
+ * undoing or redoing one (`undoing`), so both keep the same rules.
  */
 import { eq } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
-import { isDriveLead, mayReceivePersonalDrive } from '../permissions/drive-relationship';
+import { isDriveLead, mayGetPersonalDriveBack, mayReceivePersonalDrive } from '../permissions/drive-relationship';
 import { loadUserDriveRelationships } from '../permissions/drive-relationship-loader';
 import { transferDriveOwnership } from './drive-service';
 import { reattributeDriveOwnerStorageInTx } from './storage-limits';
@@ -20,14 +20,14 @@ export type PersonalDriveTransferResult = { ok: true } | { ok: false; code: 'DRI
  */
 export async function transferPersonalDriveInTx(
   tx: DrizzleTx,
-  input: { driveId: string; fromUserId: string; toUserId: string },
+  input: { driveId: string; fromUserId: string; toUserId: string; undoing?: boolean },
 ): Promise<PersonalDriveTransferResult> {
-  const { driveId, fromUserId, toUserId } = input;
+  const { driveId, fromUserId, toUserId, undoing = false } = input;
   const [locked] = await tx.select().from(drives).where(eq(drives.id, driveId)).for('update');
   if (!locked || locked.orgId !== null || !isDriveLead(fromUserId, locked)) return { ok: false, code: 'DRIVE_CHANGED' };
   // A membership fact about the new owner, who is not the caller: no credential of theirs is involved.
   const newOwner = (await loadUserDriveRelationships(toUserId, [locked], { audit: false, executor: tx })).get(driveId);
-  if (!mayReceivePersonalDrive(newOwner)) return { ok: false, code: 'NOT_A_DRIVE_ADMIN' };
+  if (!(undoing ? mayGetPersonalDriveBack : mayReceivePersonalDrive)(newOwner)) return { ok: false, code: 'NOT_A_DRIVE_ADMIN' };
   await transferDriveOwnership(driveId, fromUserId, toUserId, tx);
   await reattributeDriveOwnerStorageInTx(tx, { driveId, fromUserId, toUserId });
   return { ok: true };

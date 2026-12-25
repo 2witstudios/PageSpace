@@ -85,7 +85,7 @@ async function blockedDriveWrite(deps: RollbackDeps, actorId: string, activity: 
   if ('name' in writes && writes.name !== drive.name) return homeDriveActionError(drive, 'rename');
   if (!options.beforeGroup && typeof writes.homePageId === 'string' && writes.homePageId !== drive.homePageId
     && !(await isValidDriveHomePage(drive.id, writes.homePageId, deps.db))) return HOME_PAGE_GONE_MESSAGE;
-  const ownerRefusal = await findOwnerChangeRefusal(deps, actorId, drive, writes);
+  const ownerRefusal = options.beforeGroup ? null : await findOwnerChangeRefusal(deps, actorId, drive, writes);
   if (ownerRefusal) return ownerRefusal;
   if (writes.isTrashed === true) return homeDriveActionError(drive, 'trash');
   if (writes.isTrashed === false && drive.isTrashed) return homeDriveActionError(drive, 'restore');

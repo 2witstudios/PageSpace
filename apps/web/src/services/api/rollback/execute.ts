@@ -24,6 +24,7 @@ import { getPermittedActivity } from './permitted-activity';
 import { checkRollbackAccess } from './rollback-access';
 import { lockOwnerChange } from './drive-owner';
 import { findBlockedWrite } from './direct-rules';
+import { shownRollbackError } from './shown-error';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import { previewFromActivity, previewActivityAction } from './preview';
 import {
@@ -395,7 +396,7 @@ export async function executeRollback(
       success: false,
       action,
       status: 'failed',
-      message: error instanceof Error ? error.message : 'Failed to execute rollback',
+      message: shownRollbackError(error),
       warnings,
       changesApplied: [],
     };

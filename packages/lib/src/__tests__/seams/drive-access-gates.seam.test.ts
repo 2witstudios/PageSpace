@@ -123,7 +123,7 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
   },
   'apps/web/src/services/api/rollback/drive-owner.ts': {
     applyDriveOwnerChange: { ownerCompares: 4, reason: 'rollback writer compares the restored owner and calls the direct transfers (transferPersonalDriveInTx, changeOrgDriveLeadInTx), which decide; executeRollback wraps access changes in guardDriveAccess' },
-    findOwnerChangeRefusal: { ownerCompares: 1, reason: 'asks whether the rollback changes the owner at all; the standing is decided by mayReceivePersonalDrive and decideChangeOrgDriveLead' },
+    findOwnerChangeRefusal: { ownerCompares: 1, reason: 'asks whether the rollback changes the owner at all; the standing is decided by mayGetPersonalDriveBack and decideChangeOrgDriveLead' },
   },
   'packages/lib/src/agents/imago-drive-access.ts': {
     setImagoDriveAccess: { ownerCompares: 1, reason: 'refuses disabling Imago on the caller-owned Home drive after credential-aware getUserDriveAccess; only narrows' },

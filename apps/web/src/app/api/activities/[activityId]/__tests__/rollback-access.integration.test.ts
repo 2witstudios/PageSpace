@@ -33,6 +33,8 @@ vi.mock('@pagespace/lib/services/page-content-store', async (importOriginal) => 
   writePageContent: vi.fn(async (content: string, format: string) => ({ ref: `${format}:test-${content.length}`, size: content.length, compressed: false, storedSize: content.length, compressionRatio: 1 })),
 }));
 
+import { updateDriveLastAccessed } from '@pagespace/lib/services/drive-service';
+import { POST as handleDrive } from '@/app/api/account/handle-drive/route';
 import { POST as rollback } from '../rollback/route';
 import { GET as pointPreview, POST as rollbackToPoint } from '../rollback-to-point/route';
 import { GET as activityDetail } from '../route';
@@ -717,6 +719,48 @@ describe('undo and redo keep the rules of the direct routes', () => {
       await expectApplied(owner, await change(transfer(admin, owner)), 'drive');
       expect((await driveNow()).ownerId).toBe(admin.id);
       expect([await usedBytes(owner), await usedBytes(admin)]).toEqual([0, 5000]);
+    });
+
+    /** The owner has opened the drive, which gives them a member row as its owner, and hands it to the admin. */
+    async function handOver(): Promise<string> {
+      await db.insert(files).values({ id: createId(), driveId, createdBy: editor.id, sizeBytes: 5000, storagePath: createId() });
+      await db.update(users).set({ storageUsedBytes: 5000 }).where(eq(users.id, owner.id));
+      await updateDriveLastAccessed(owner.id, driveId);
+      expect((await handleDrive(post(owner, { driveId, action: 'transfer', newOwnerId: admin.id }))).status).toBe(200);
+      expect((await driveNow()).ownerId).toBe(admin.id);
+      return vi.waitFor(async () => {
+        const [logged] = await db.select({ id: activityLogs.id }).from(activityLogs).where(and(eq(activityLogs.driveId, driveId), eq(activityLogs.operation, 'ownership_transfer')));
+        expect(logged).toBeDefined();
+        return logged.id;
+      }, { timeout: 5000 });
+    }
+
+    it('should go to the former owner, who is still on the drive, and be redone', async () => {
+      const id = await handOver();
+      await expectApplied(admin, id, 'drive');
+      expect((await driveNow()).ownerId).toBe(owner.id);
+      expect([await usedBytes(owner), await usedBytes(admin)]).toEqual([5000, 0]);
+
+      const [undone] = await db.select({ id: activityLogs.id }).from(activityLogs).where(eq(activityLogs.rollbackFromActivityId, id));
+      await expectApplied(owner, undone.id, 'drive');
+      expect((await driveNow()).ownerId).toBe(admin.id);
+      expect([await usedBytes(owner), await usedBytes(admin)]).toEqual([0, 5000]);
+    });
+
+    it('should not go to a former owner who was removed from the drive', async () => {
+      const id = await handOver();
+      await db.delete(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, owner.id)));
+      await expectBlocked(admin, id, 'drive', 'The person this drive would go back to must be an admin of it. Add them as an admin first.');
+      expect((await driveNow()).ownerId).toBe(admin.id);
+    });
+
+    it('should count what the later steps of the same rollback put back first', async () => {
+      // The admin has handed the drive to the owner, who has removed them since
+      const id = await change({ ...transfer(admin, owner), timestamp: new Date(Date.now() - 5000) });
+      await change({ ...memberChange(admin), operation: 'member_remove', previousValues: { role: 'ADMIN' }, newValues: null, timestamp: new Date(Date.now() - 2000) });
+      await db.delete(driveMembers).where(and(eq(driveMembers.driveId, driveId), eq(driveMembers.userId, admin.id)));
+      expect((await runToPoint(owner, id, 'drive')).body).toMatchObject({ success: true });
+      expect((await driveNow()).ownerId).toBe(admin.id);
     });
 
     it("should follow the rules of an organization's lead change", async () => {

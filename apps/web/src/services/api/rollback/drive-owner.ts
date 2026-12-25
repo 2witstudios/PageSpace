@@ -13,7 +13,7 @@ import { orgMembers } from '@pagespace/db/schema/organizations';
 import { publishOrgAuditEvents, stageOrgAuditEvents, type StagedOrgAuditEvent } from '@pagespace/lib/audit/org-audit';
 import { decideChangeOrgDriveLead } from '@pagespace/lib/organizations/org-drive-ownership';
 import { listDriveAudience } from '@pagespace/lib/permissions/drive-audience';
-import { mayReceivePersonalDrive } from '@pagespace/lib/permissions/drive-relationship';
+import { mayGetPersonalDriveBack } from '@pagespace/lib/permissions/drive-relationship';
 import { loadUserDriveRelationships } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import { changeOrgDriveLeadInTx, lockOrgRolesOfDrive, type OrgDriveTx } from '@pagespace/lib/services/org-drive-service';
@@ -45,7 +45,7 @@ export async function findOwnerChangeRefusal(
   if (homeRefusal) return homeRefusal;
   if (drive.orgId === null) {
     const relationships = await loadUserDriveRelationships(toUserId, [drive], { audit: false, executor: deps.db });
-    return mayReceivePersonalDrive(relationships.get(drive.id)) ? null : NOT_AN_ADMIN_MESSAGE;
+    return mayGetPersonalDriveBack(relationships.get(drive.id)) ? null : NOT_AN_ADMIN_MESSAGE;
   }
   const members = await deps.db
     .select({ userId: orgMembers.userId, role: orgMembers.role })
@@ -90,7 +90,7 @@ export async function applyDriveOwnerChange(
   if (drive.ownerId === ownerId) return rest;
 
   if (drive.orgId === null) {
-    const result = await deps.db.transaction((tx) => transferPersonalDriveInTx(tx, { driveId, fromUserId: drive.ownerId, toUserId: ownerId }));
+    const result = await deps.db.transaction((tx) => transferPersonalDriveInTx(tx, { driveId, fromUserId: drive.ownerId, toUserId: ownerId, undoing: true }));
     if (!result.ok) throw new Error(result.code === 'NOT_A_DRIVE_ADMIN' ? NOT_AN_ADMIN_MESSAGE : DRIVE_OWNER_CHANGED_MESSAGE);
     return rest;
   }
