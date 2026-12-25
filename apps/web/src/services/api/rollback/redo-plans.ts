@@ -266,8 +266,7 @@ export function planRoleRedo(
           name: (targetValues.name as string) || 'Restored Role',
           description: (targetValues.description as string | null) ?? null,
           color: (targetValues.color as string | null) ?? null,
-          // Never by a redo: another role may be the default by now
-          isDefault: false,
+          isDefault: (targetValues.isDefault as boolean) ?? false,
           permissions: (targetValues.permissions as RoleInsertValues['permissions']) || {},
           driveWidePermissions: (targetValues.driveWidePermissions as RoleInsertValues['driveWidePermissions']) ?? null,
           position: (targetValues.position as number) ?? 0,
@@ -286,7 +285,7 @@ export function planRoleRedo(
       // The entry holds the whole role as it was; only what the undo set is put back
       const undone = activity.newValues;
       const set = restoreFields(
-        ['name', 'description', 'color', 'permissions', 'driveWidePermissions', 'position'].filter((field) => !undone || field in undone),
+        ['name', 'description', 'color', 'isDefault', 'permissions', 'driveWidePermissions', 'position'].filter((field) => !undone || field in undone),
         targetValues,
       );
       if (Object.keys(set).length === 0) {

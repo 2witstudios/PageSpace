@@ -360,7 +360,7 @@ describe('drive-role-service', () => {
       const tx = makeTx([{ id: 'r1', position: 0 }, { id: 'r2', position: 1 }], [], [newRole]);
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(tx));
 
-      const result = await createDriveRole('drive-1', { name: 'New Role', permissions: {} });
+      const { role: result } = await createDriveRole('drive-1', { name: 'New Role', permissions: {} });
       expect(result).toEqual(newRole);
     });
 
@@ -368,18 +368,19 @@ describe('drive-role-service', () => {
       const tx = makeTx([], [], [{ id: 'r1', position: 0 }]);
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(tx));
 
-      const result = await createDriveRole('drive-1', { name: 'First', permissions: {} });
+      const { role: result } = await createDriveRole('drive-1', { name: 'First', permissions: {} });
       expect(result.position).toBe(0);
     });
 
     it('should unset other defaults when isDefault', async () => {
       // isDefault takes the ordered drive-wide lock (see makeTx / updateDriveRole
       // tests below) before the unset-defaults write and the insert.
-      const tx = makeTx([], [undefined], [{ id: 'r1', isDefault: true }]);
+      const tx = makeTx([{ id: 'r0', position: 0, isDefault: true }], [undefined], [{ id: 'r1', isDefault: true }]);
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(tx));
 
-      const result = await createDriveRole('drive-1', { name: 'Default', isDefault: true, permissions: {} });
+      const { role: result, replacedDefaultRoleId } = await createDriveRole('drive-1', { name: 'Default', isDefault: true, permissions: {} });
       expect(result.isDefault).toBe(true);
+      expect(replacedDefaultRoleId).toBe('r0');
       expect(tx.orderByMock).toHaveBeenCalledTimes(1);
     });
 
@@ -403,7 +404,7 @@ describe('drive-role-service', () => {
       const tx = makeTx([], [], [{ id: 'r1', driveWidePermissions: null }]);
       mockDb.transaction.mockImplementation(async (fn: Function) => fn(tx));
 
-      const result = await createDriveRole('drive-1', { name: 'X', permissions: {}, driveWidePermissions: null });
+      const { role: result } = await createDriveRole('drive-1', { name: 'X', permissions: {}, driveWidePermissions: null });
       expect(result.driveWidePermissions).toBeNull();
     });
   });
