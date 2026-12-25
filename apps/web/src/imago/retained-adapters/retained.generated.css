@@ -6962,16 +6962,6 @@
         }
       }
     }
-    .md\:inset-x-4 {
-      @media (width >= 48rem) {
-        inset-inline: calc(var(--spacing) * 4);
-      }
-    }
-    .md\:bottom-4 {
-      @media (width >= 48rem) {
-        bottom: calc(var(--spacing) * 4);
-      }
-    }
     .md\:ml-0 {
       @media (width >= 48rem) {
         margin-left: calc(var(--spacing) * 0);
@@ -7060,17 +7050,6 @@
     .md\:justify-between {
       @media (width >= 48rem) {
         justify-content: space-between;
-      }
-    }
-    .md\:rounded-xl {
-      @media (width >= 48rem) {
-        border-radius: calc(var(--radius) + 4px);
-      }
-    }
-    .md\:border {
-      @media (width >= 48rem) {
-        border-style: var(--tw-border-style);
-        border-width: 1px;
       }
     }
     .md\:text-sm {

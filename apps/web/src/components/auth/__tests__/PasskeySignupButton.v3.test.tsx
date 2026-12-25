@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -20,10 +20,7 @@ async function expand() {
 }
 
 describe('PasskeySignupButton — invite email lock hint', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('given Imago is enabled and an invite locks the email, should show the lock hint', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('given an invite that locks the email, should show the lock hint', async () => {
     render(
       <PasskeySignupButton csrfToken="csrf" lockedEmail="lena@studio.example" />,
     );
@@ -31,15 +28,5 @@ describe('PasskeySignupButton — invite email lock hint', () => {
 
     expect(await screen.findByLabelText(/email/i)).toBeDisabled();
     expect(screen.getByText(LOCK_HINT)).toBeInTheDocument();
-  });
-
-  it('given Imago is off, should not show the lock hint', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
-    render(
-      <PasskeySignupButton csrfToken="csrf" lockedEmail="lena@studio.example" />,
-    );
-    await expand();
-
-    expect(screen.queryByText(LOCK_HINT)).not.toBeInTheDocument();
   });
 });

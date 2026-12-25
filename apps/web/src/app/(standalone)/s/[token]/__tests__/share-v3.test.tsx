@@ -45,14 +45,12 @@ const DRIVE_INFO = { type: 'drive' as const, linkId: 'l1', driveId: 'd1', driveN
 const PAGE_INFO = { type: 'page' as const, linkId: 'l2', driveId: 'd1', pageId: 'p1', pageTitle: 'Q4 Launch Plan', driveName: 'Studio', creatorName: 'Jono', expiresAt: null, useCount: 0 };
 const csrfBase = { csrfToken: null, isLoading: false, error: null, refreshToken: vi.fn() };
 
-describe('share links, Imago enabled (v3)', () => {
+describe('share links', () => {
   beforeEach(() => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     vi.mocked(useCSRFToken).mockReturnValue(csrfBase);
   });
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     vi.clearAllMocks();
   });

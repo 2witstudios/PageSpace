@@ -1,6 +1,6 @@
 /**
- * Copy for the `?error=` and `?onprem=` query params the sign-in page reacts to.
- * Shared by the classic sonner toasts and the v3 status pill so both show the same words.
+ * Copy for the `?error=` and `?onprem=` query params the sign-in page shows
+ * as its status pill.
  */
 
 export interface SigninNotice {
@@ -35,7 +35,7 @@ export function signinErrorNotice(error: string): SigninNotice {
   }
 }
 
-/** The single notice the v3 sign-in card shows at its top, or null when there is none. */
+/** The single notice the sign-in card shows at its top, or null when there is none. */
 export function signinPillNotice(params: URLSearchParams): SigninNotice | null {
   const error = params.get('error');
   if (error) return signinErrorNotice(error);

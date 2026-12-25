@@ -17,7 +17,6 @@ import {
 } from '@/components/auth/auth-v3-styles';
 import { useAuth } from '@/hooks/useAuth';
 import { ApiRequestError, post } from '@/lib/auth/auth-fetch';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { cn } from '@/lib/utils';
 import {
   orgHubPath,
@@ -43,22 +42,15 @@ type AfterAccept =
 
 function Heading({ children }: { children: React.ReactNode }) {
   return (
-    <h1 className={isV3AuthEnabled() ? V3_HEADING : 'text-2xl font-bold tracking-tight text-gray-900 dark:text-white'}>
-      {children}
-    </h1>
+    <h1 className={V3_HEADING}>{children}</h1>
   );
 }
 
 function Strong({ children }: { children: React.ReactNode }) {
   return (
-    <span className={isV3AuthEnabled() ? V3_STRONG : 'font-medium text-gray-900 dark:text-gray-100'}>{children}</span>
+    <span className={V3_STRONG}>{children}</span>
   );
 }
-
-/** v3 cards are left-aligned; classic ones are centred. */
-const alignment = () => (isV3AuthEnabled() ? '' : 'text-center');
-
-const bodyClass = () => (isV3AuthEnabled() ? V3_BODY : 'mt-3 text-sm text-muted-foreground');
 
 async function acceptToken(token: string): Promise<AcceptOutcome> {
   try {
@@ -80,9 +72,9 @@ const SPENT_COPY = {
 
 function Spent({ view }: { view: keyof typeof SPENT_COPY }) {
   return (
-    <div className={alignment()} data-testid={`org-invite-${view}`}>
+    <div data-testid={`org-invite-${view}`}>
       <Heading>{SPENT_COPY[view].title}</Heading>
-      <p className={bodyClass()}>{SPENT_COPY[view].body}</p>
+      <p className={V3_BODY}>{SPENT_COPY[view].body}</p>
       <div className="mt-8">
         <Link href="/d">
           <Button variant="outline" className={cn('w-full', authControlClass())}>Go to PageSpace</Button>
@@ -97,7 +89,7 @@ const isSpent = (screen: AfterAccept | OrgInviteCardModel): screen is { view: Sp
 
 function AlreadyMember({ orgId, orgName }: { orgId: string; orgName: string }) {
   return (
-    <div className={alignment()} data-testid="org-invite-already_member">
+    <div data-testid="org-invite-already_member">
       <Heading>You&apos;re already a member of {orgName}</Heading>
       <div className="mt-8">
         <Link href={orgHubPath(orgId)}>
@@ -131,9 +123,9 @@ export function OrgInviteCard({ token, model }: OrgInviteCardProps) {
   if (screen.view === 'already_member') return <AlreadyMember orgId={screen.orgId} orgName={screen.orgName} />;
   if (screen.view === 'wrong_account') {
     return (
-      <div className={cn('space-y-6', alignment())} data-testid="org-invite-wrong_account">
+      <div className="space-y-6" data-testid="org-invite-wrong_account">
         <Heading>This invitation is for another account</Heading>
-        <p className={isV3AuthEnabled() ? V3_BODY : 'text-sm text-muted-foreground'}>
+        <p className={V3_BODY}>
           It was sent to <Strong>{screen.invitedEmail}</Strong>
           {screen.viewerEmail ? <>, but you&apos;re signed in as <Strong>{screen.viewerEmail}</Strong></> : null}. Sign out, then open
           the link again and sign in or create an account with {screen.invitedEmail}.
@@ -166,11 +158,11 @@ export function OrgInviteCard({ token, model }: OrgInviteCardProps) {
 
   return (
     <div className="space-y-6" data-testid={`org-invite-${screen.view}`}>
-      <div className={alignment()}>
+      <div>
         <Heading>
-          Join <span className={isV3AuthEnabled() ? V3_ACCENT : 'text-blue-600 dark:text-blue-400'}>{orgName}</span>
+          Join <span className={V3_ACCENT}>{orgName}</span>
         </Heading>
-        <p className={bodyClass()}>
+        <p className={V3_BODY}>
           <Strong>{inviterName}</Strong> invited <Strong>{invitedEmail}</Strong> to join as {role === 'ADMIN' ? 'an Admin' : 'a member'}.
         </p>
       </div>
@@ -182,27 +174,23 @@ export function OrgInviteCard({ token, model }: OrgInviteCardProps) {
       ) : (
         <>
           <div
-            className={
-              isV3AuthEnabled()
-                ? V3_FINE_PRINT_BASE
-                : 'rounded-lg border border-gray-200 bg-white/60 p-4 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800/40 dark:text-gray-300'
-            }
+            className={V3_FINE_PRINT_BASE}
           >
             <p>
               By continuing, you agree to PageSpace&apos;s{' '}
-              <MarketingLink href="/terms" className={isV3AuthEnabled() ? V3_LEGAL_LINK : 'underline hover:text-foreground'}>Terms</MarketingLink>
+              <MarketingLink href="/terms" className={V3_LEGAL_LINK}>Terms</MarketingLink>
               {' '}and{' '}
-              <MarketingLink href="/privacy" className={isV3AuthEnabled() ? V3_LEGAL_LINK : 'underline hover:text-foreground'}>Privacy Policy</MarketingLink>.
+              <MarketingLink href="/privacy" className={V3_LEGAL_LINK}>Privacy Policy</MarketingLink>.
             </p>
           </div>
           <Link
             href={screen.view === 'sign_in' ? `/auth/signin?invite=${encodedToken}` : `/auth/signup?invite=${encodedToken}`}
             // An inline link takes no block margin, so the line below would touch the button.
-            className={isV3AuthEnabled() ? 'block' : undefined}
+            className="block"
           >
             <Button className={cn('w-full', authPrimaryClass())}>{screen.view === 'sign_in' ? 'Sign in to join' : 'Create account & join'}</Button>
           </Link>
-          <p className={isV3AuthEnabled() ? V3_FINE_PRINT_BASE : 'text-center text-xs text-muted-foreground/70'}>
+          <p className={V3_FINE_PRINT_BASE}>
             Use {invitedEmail}: the invitation works only for that address.
           </p>
         </>

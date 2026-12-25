@@ -2,11 +2,9 @@
 
 import { motion } from 'motion/react';
 import { Loader2 } from 'lucide-react';
-import { MarketingLink } from '@/components/ui/MarketingLink';
 import { Button } from '@/components/ui/button';
 import { useCapacitor } from '@/hooks/useCapacitor';
 import { cn } from '@/lib/utils';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { authControlClass } from './auth-v3-styles';
 
 interface OAuthButtonsProps {
@@ -25,7 +23,6 @@ export function OAuthButtons({
   isAppleLoading = false,
 }: OAuthButtonsProps) {
   const isAnyLoading = isGoogleLoading || isAppleLoading;
-  const v3 = isV3AuthEnabled();
   // The Android app has no native Apple SDK, and Apple's web flow leaves the app for the
   // external browser, so the button could never sign the app in (#2559). Android browsers
   // are not the app: Apple's web flow works there, and they keep the button. The desktop
@@ -33,10 +30,10 @@ export function OAuthButtons({
   // it keeps the button.
   const { isAndroid } = useCapacitor();
   const showApple = !isAndroid;
-  const buttonClass = cn('w-full', v3 ? 'gap-2' : 'gap-3', authControlClass());
+  const buttonClass = cn('w-full gap-2', authControlClass());
 
   return (
-    <div className={cn('flex flex-col', v3 ? 'gap-2.5' : 'gap-3')}>
+    <div className="flex flex-col gap-2.5">
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -97,22 +94,8 @@ export function OAuthButtons({
       )}
 
       {/* ToS + age attestation for OAuth: continuing past this disclosure is the
-          affirmative confirmation (OAuth has no form to collect a checkbox). The v3
-          pages state it once for the whole card instead, in AuthLegalNotice. */}
-      {!v3 && (
-        <p className="text-center text-xs text-muted-foreground">
-          By continuing with {showApple ? 'Google or Apple' : 'Google'}, you confirm you are at least 16 and agree to our{' '}
-          <MarketingLink href="/terms" className="underline hover:text-foreground">
-            Terms
-          </MarketingLink>{' '}
-          and{' '}
-          <MarketingLink href="/privacy" className="underline hover:text-foreground">
-            Privacy Policy
-          </MarketingLink>
-          . AI features send the content you use them with
-          to OpenRouter and the model provider you choose.
-        </p>
-      )}
+          affirmative confirmation (OAuth has no form to collect a checkbox). The pages
+          state it once for the whole card, in AuthLegalNotice. */}
     </div>
   );
 }

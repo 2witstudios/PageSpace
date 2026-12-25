@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -38,10 +38,7 @@ describe('PasskeySetupPage — skip destination', () => {
     mockSupported.mockReturnValue(true);
   });
 
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('given Imago is enabled, should show the v3 copy and send "Skip for now" to /d', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('should show the copy and send "Skip for now" to /d', async () => {
     render(<PasskeySetupPage />);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Secure your account' })).toBeInTheDocument();
@@ -51,17 +48,7 @@ describe('PasskeySetupPage — skip destination', () => {
     expect(mockReplace).toHaveBeenCalledWith('/d');
   });
 
-  it('given Imago is off, should send "Skip for now" to /d', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
-    render(<PasskeySetupPage />);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-
-    expect(mockReplace).toHaveBeenCalledWith('/d');
-  });
-
-  it('given WebAuthn is unsupported, should show the notice and a "Continue" to /d with the v3 look', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('given WebAuthn is unsupported, should show the notice and a "Continue" to /d', async () => {
     mockSupported.mockReturnValue(false);
     render(<PasskeySetupPage />);
 

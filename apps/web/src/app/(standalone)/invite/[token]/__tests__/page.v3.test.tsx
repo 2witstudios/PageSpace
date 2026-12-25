@@ -27,18 +27,16 @@ const renderPage = async () => {
   return render(element);
 };
 
-describe('InvitePage v3 branch', () => {
+describe('InvitePage', () => {
   beforeEach(() => {
     vi.mocked(loadOrgInvitePage).mockResolvedValue(null);
   });
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.clearAllMocks();
   });
 
-  it('Given Imago is enabled and a drive invite, should render the v3 frame and card', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('Given a drive invite, should render the v3 frame and card', async () => {
     vi.mocked(resolveInviteContext).mockResolvedValue({
       ok: true,
       data: { kind: 'drive', driveName: 'Studio', inviterName: 'Jono', inviterAccountType: 'human', role: 'MEMBER', email: 'a@b.c', isExistingUser: true },
@@ -51,8 +49,7 @@ describe('InvitePage v3 branch', () => {
     expect(screen.getByRole('link', { name: 'Sign in to join' })).toBeInTheDocument();
   });
 
-  it('Given Imago is enabled and an invalid token, should render the v3 invalid card', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
+  it('Given an invalid token, should render the v3 invalid card', async () => {
     vi.mocked(resolveInviteContext).mockResolvedValue({ ok: false, error: 'NOT_FOUND' });
 
     await renderPage();
@@ -61,21 +58,7 @@ describe('InvitePage v3 branch', () => {
     expect(screen.getByTestId('auth-frame-brand')).toBeInTheDocument();
   });
 
-  it('Given Imago is off, should keep the classic invite markup', async () => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
-    vi.mocked(resolveInviteContext).mockResolvedValue({
-      ok: true,
-      data: { kind: 'drive', driveName: 'Studio', inviterName: 'Jono', inviterAccountType: 'human', role: 'MEMBER', email: 'a@b.c', isExistingUser: false },
-    });
-
-    await renderPage();
-
-    expect(screen.queryByTestId('auth-frame-brand')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Create account & join' })).toBeInTheDocument();
-  });
-
-  it.each(['true', undefined])('Given an org invitation and Imago enabled=%s, should render its org card before the generic invalid card', async (enabled) => {
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', enabled);
+  it('Given an org invitation, should render its org card before the generic invalid card', async () => {
     vi.mocked(resolveInviteContext).mockResolvedValue({ ok: false, error: 'NOT_FOUND' });
     vi.mocked(loadOrgInvitePage).mockResolvedValue({
       view: 'sign_in', orgName: 'Northwind Labs', inviterName: 'Jono', role: 'MEMBER', invitedEmail: 'a@b.c',
@@ -88,6 +71,6 @@ describe('InvitePage v3 branch', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Join Northwind Labs' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in to join' })).toHaveAttribute('href', '/auth/signin?invite=tok');
     expect(screen.queryByRole('heading', { name: 'This invite is no longer valid' })).not.toBeInTheDocument();
-    expect(Boolean(screen.queryByTestId('auth-frame-brand'))).toBe(enabled === 'true');
+    expect(screen.getByTestId('auth-frame-brand')).toBeInTheDocument();
   });
 });

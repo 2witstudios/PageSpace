@@ -29,8 +29,7 @@ interface AuthStatusCardProps {
 
 /**
  * The v3 status card used by the signed-out status routes (email verified, check your email,
- * account deleted, magic-link redemption, desktop passkey handoff). Rendered only inside the
- * Imago-enabled branch; classic status pages keep their own markup.
+ * account deleted, magic-link redemption, desktop passkey handoff).
  */
 export function AuthStatusCard({ icon, tone = 'info', title, children, action }: AuthStatusCardProps) {
   return (

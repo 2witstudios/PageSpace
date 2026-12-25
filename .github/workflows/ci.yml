@@ -909,9 +909,6 @@ jobs:
       - name: Build web (production)
         run: /usr/bin/time -v bun run build --filter=web
         env:
-          # As the web image ships it (docker-images.yml, IMX-1.2): the Imago-styled sign-in
-          # and edge pages, so spec 46 and every other spec run against the shipped pages.
-          NEXT_PUBLIC_IMAGO_V3_AUTH: 'true'
           # The lint job type-checks and lints apps/web on the same commit; the image builds still do both.
           SKIP_BUILD_CHECKS: '1'
 

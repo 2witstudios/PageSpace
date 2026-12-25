@@ -37,7 +37,6 @@ describe('OAuthButtons: Apple button by platform', () => {
 
     expect(onAppleClick).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
-    expect(screen.getByText(/By continuing with Google or Apple, you confirm/)).toBeInTheDocument();
   });
 
   it.each([
@@ -49,6 +48,5 @@ describe('OAuthButtons: Apple button by platform', () => {
 
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Continue with Apple' })).not.toBeInTheDocument();
-    expect(screen.getByText(/By continuing with Google, you confirm/)).toBeInTheDocument();
   });
 });

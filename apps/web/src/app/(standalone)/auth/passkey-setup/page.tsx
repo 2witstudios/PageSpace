@@ -21,7 +21,6 @@ import {
   authPrimaryClass,
 } from "@/components/auth/auth-v3-styles";
 import { cn } from "@/lib/utils";
-import { isV3AuthEnabled } from "@/lib/imago/v3-auth-enabled";
 
 /**
  * First-run passkey enrollment. On-prem users arrive here right after their
@@ -102,38 +101,28 @@ function PasskeySetupForm() {
     }
   }, [goNext]);
 
-  const v3 = isV3AuthEnabled();
-
   return (
     <AuthLayout>
       <motion.div
-        className={v3 ? "mb-6" : "mb-8 text-center"}
+        className="mb-6"
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
       >
-        {v3 ? (
-          <span className={V3_ICON_BOX}>
-            <Fingerprint className="size-[22px]" aria-hidden="true" />
-          </span>
-        ) : (
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <Fingerprint className="h-6 w-6 text-muted-foreground" />
-          </div>
-        )}
-        <h1
-          className={v3 ? V3_HEADING : "text-3xl font-bold tracking-tight text-gray-900 dark:text-white"}
-        >
+        <span className={V3_ICON_BOX}>
+          <Fingerprint className="size-[22px]" aria-hidden="true" />
+        </span>
+        <h1 className={V3_HEADING}>
           Secure your account
         </h1>
-        <p className={v3 ? V3_BODY : "mt-2 text-sm text-muted-foreground"}>
+        <p className={V3_BODY}>
           Register a passkey to sign in with your device&apos;s fingerprint, face,
           or security key. This is how you&apos;ll log in from now on.
         </p>
       </motion.div>
 
       {isSupported === false ? (
-        <div className={v3 ? "space-y-4" : "space-y-4 text-center"}>
+        <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
             This browser doesn&apos;t support passkeys. Continue for now and add a
             passkey later from Settings → Account on a supported device.
@@ -164,7 +153,7 @@ function PasskeySetupForm() {
           <button
             type="button"
             onClick={goNext}
-            className={v3 ? V3_QUIET_BUTTON : "w-full text-center text-sm text-muted-foreground hover:text-foreground"}
+            className={V3_QUIET_BUTTON}
           >
             Skip for now
           </button>

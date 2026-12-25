@@ -69,7 +69,7 @@ describe('SignUpClient — in-app browser warning', () => {
     render(<SignUpClient />);
 
     // Wait for the effect that would have opened it, then assert it did not.
-    await waitFor(() => expect(screen.getByRole('button', { name: /sign up with email link/i })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: /sign up with an email link/i })).toBeInTheDocument());
     expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
     expect(screen.queryByTestId('magic-link-form')).not.toBeInTheDocument();
   });
@@ -90,7 +90,7 @@ describe('SignUpClient — in-app browser warning', () => {
 
     render(<SignUpClient />);
 
-    await waitFor(() => expect(screen.getByRole('button', { name: /sign up with email link/i })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: /sign up with an email link/i })).toBeInTheDocument());
     expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
   });
 });

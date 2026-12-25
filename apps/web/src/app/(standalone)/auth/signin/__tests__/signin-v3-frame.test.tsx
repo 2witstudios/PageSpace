@@ -1,9 +1,8 @@
 /**
- * The v3 (Imago-enabled) sign-in card per the C-Auth-SignIn board, and proof that the
- * classic card renders exactly as before when Imago is off.
+ * The sign-in card per the C-Auth-SignIn board.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 const { mockInAppSpy, mockIsCapacitorApp, mockOnPrem, mockToastError, mockToastInfo, mockParams } =
   vi.hoisted(() => ({
@@ -72,17 +71,14 @@ function setParams(query: string) {
   mockParams.current = new URLSearchParams(query);
 }
 
-describe('sign-in page — v3 frame (Imago enabled)', () => {
+describe('sign-in page', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', 'true');
     mockOnPrem.mockReturnValue(false);
     mockIsCapacitorApp.mockReturnValue(false);
     mockInAppSpy.mockReturnValue({ isInApp: false, appName: undefined });
     setParams('');
   });
-  afterEach(() => vi.unstubAllEnvs());
-
   it('given the cloud default, shows a left-aligned heading with passkey first, then the or separator, then Google and Apple', async () => {
     render(<SignInPage />);
 
@@ -176,63 +172,7 @@ describe('sign-in page — v3 frame (Imago enabled)', () => {
   });
 });
 
-describe('sign-in page — classic frame (Imago off) is unchanged', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', undefined);
-    mockOnPrem.mockReturnValue(false);
-    mockIsCapacitorApp.mockReturnValue(false);
-    mockInAppSpy.mockReturnValue({ isInApp: false, appName: undefined });
-    setParams('');
-  });
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('given the cloud default, keeps the centred heading and classic button classes', async () => {
-    render(<SignInPage />);
-
-    const heading = await screen.findByRole('heading', { name: 'Welcome back' });
-    expect(heading).toHaveClass('text-3xl', 'tracking-tight');
-    expect(heading.parentElement).toHaveClass('text-center');
-    expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Continue with Google' })).not.toHaveClass('h-10');
-    expect(screen.getByRole('button', { name: 'Or use a magic link' })).toHaveClass('py-2');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
-  it('given magic_link_expired, shows the error as a sonner toast, not a status pill', async () => {
-    setParams('error=magic_link_expired');
-    render(<SignInPage />);
-
-    await waitFor(() =>
-      expect(mockToastError).toHaveBeenCalledWith('Your sign-in link has expired. Please request a new one.'),
-    );
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
-  it('given an in-app browser, keeps the warning above the heading as a shadcn alert', async () => {
-    mockInAppSpy.mockReturnValue({ isInApp: true, appName: 'Instagram' });
-    render(<SignInPage />);
-
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Google sign-in is blocked in Instagram');
-    expect(alert.compareDocumentPosition(screen.getByRole('heading', { name: 'Welcome back' })) &
-      Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('given a magic link was sent, keeps the rest of the page', async () => {
-    render(<SignInPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Or use a magic link' }));
-    fireEvent.click(screen.getByRole('button', { name: 'simulate sent' }));
-
-    expect(screen.getByTestId('magic-link-form')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
-  });
-});
-
-describe.each([
-  ['v3', 'true', 'Email me a sign-in link'],
-  ['classic', undefined, 'Or use a magic link'],
-])('sign-in page: Apple users in the Android app (%s)', (_frame, flag, emailLinkButton) => {
+describe('sign-in page: Apple users in the Android app', () => {
   const HINT = /Signed up with Apple\? An email link to the same address signs you in to your account in your browser\./;
 
   const inShell = (platform: string) => {
@@ -242,14 +182,12 @@ describe.each([
 
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubEnv('NEXT_PUBLIC_IMAGO_V3_AUTH', flag);
     mockOnPrem.mockReturnValue(false);
     mockIsCapacitorApp.mockReturnValue(false);
     mockInAppSpy.mockReturnValue({ isInApp: false, appName: undefined });
     setParams('');
   });
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 
@@ -258,7 +196,7 @@ describe.each([
     render(<SignInPage />);
 
     expect(await screen.findByText(HINT)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: emailLinkButton })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email me a sign-in link' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Continue with Apple' })).not.toBeInTheDocument();
   });
 

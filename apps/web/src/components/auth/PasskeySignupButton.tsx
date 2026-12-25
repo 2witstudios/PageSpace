@@ -15,7 +15,6 @@ import { persistCsrfToken } from '@/lib/utils/persist-csrf-token';
 import { useWebAuthnSupport } from '@/hooks/useWebAuthnSupport';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { getDevicePlatformFields, handleDesktopAuthResponse } from '@/lib/desktop-auth';
-import { isV3AuthEnabled } from '@/lib/imago/v3-auth-enabled';
 import { authControlClass, authPrimaryClass } from './auth-v3-styles';
 
 interface PasskeySignupButtonProps {
@@ -215,7 +214,7 @@ export function PasskeySignupButton({
               className={cn('w-full', authPrimaryClass())}
             >
               <Fingerprint className="mr-2 h-4 w-4" />
-              {isV3AuthEnabled() ? 'Create with passkey' : 'Create with Passkey'}
+              Create with passkey
             </Button>
           </motion.div>
         ) : (
@@ -253,7 +252,7 @@ export function PasskeySignupButton({
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={isRegistering || !!lockedEmail}
               />
-              {lockedEmail && isV3AuthEnabled() && (
+              {lockedEmail && (
                 <p className="text-xs text-muted-foreground">
                   Locked to the address the invitation was sent to.
                 </p>
