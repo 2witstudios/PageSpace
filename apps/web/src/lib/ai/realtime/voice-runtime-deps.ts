@@ -283,14 +283,15 @@ export const voiceTranscriptDeps: TranscriptPersistenceDeps = {
     try {
       const pageId = isNewConversationId(conversationId) ? await pageForNewAssistantChat(userId, 'voice') : null;
       if (pageId !== null) {
-        const made = await conversationRepository.createConversation(conversationId, userId, pageId);
+        const outcome = await conversationRepository.createConversation(conversationId, userId, pageId);
         // Two first turns can meet here: the one that comes second finds the row the other made.
-        const conversation = made === 'message_owner_conflict' ? undefined : await loadConversation(conversationId);
-        return conversation?.userId === userId ? conversation : undefined;
+        const conversation = outcome === 'message_owner_conflict' ? undefined : await loadConversation(conversationId);
+        return conversation?.userId === userId ? { conversation, made: outcome === 'created' } : undefined;
       }
       const { conversation, isNew } = await resolveOrCreateConversation(userId, conversationId);
       if (isNew) countCreated('voice', SERVICE_CALLER);
-      return narrow(conversation);
+      const row = narrow(conversation);
+      return row && { conversation: row, made: isNew };
     } catch (error) {
       countNotCreated('voice', SERVICE_CALLER);
       // Both are refusals with a name on them, not crashes: an id belonging to

@@ -849,6 +849,7 @@ describe('a new assistant chat, with the setting on', () => {
     expect(await rowOf(id)).toMatchObject(onImago());
     await vi.waitFor(async () => expect((await messagesOf(id)).map((row) => [row.role, row.status])).toEqual([['user', 'complete'], ['assistant', 'complete']]));
     expect((await getGlobalMessages(new Request('http://localhost/x', { headers: headers() }), params(id))).status).toBe(200);
+    await vi.waitFor(async () => expect((await rowOf(id)).title).toBe('What can you do here?'));
     expect(countCreated).not.toHaveBeenCalled();
   });
 
@@ -893,6 +894,15 @@ describe('a new assistant chat, with the setting on', () => {
     expect(await voiceTranscriptDeps.createConversation(world.userId, foreign)).toBeUndefined();
     expect([await rowOf(foreign), await rowOf(deleted)]).toEqual(before);
     expect(captured).toEqual([]);
+  });
+
+  it('gives an untitled chat its title from the next message, and leaves one it has', async () => {
+    const { id } = await create();
+    await (await send(id)).text();
+    await vi.waitFor(async () => expect((await rowOf(id)).title).toBe('What can you do here?'));
+    await db.update(conversations).set({ title: 'Mine' }).where(eq(conversations.id, id));
+    await (await send(id)).text();
+    expect((await rowOf(id)).title).toBe('Mine');
   });
 
   it('leaves a chat on no page where it is', async () => {

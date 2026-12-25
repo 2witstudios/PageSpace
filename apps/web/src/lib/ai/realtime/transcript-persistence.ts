@@ -114,7 +114,7 @@ export type TranscriptPersistenceDeps = {
   readonly createConversation: (
     userId: string,
     conversationId: string,
-  ) => Promise<TranscriptConversation | undefined>;
+  ) => Promise<{ readonly conversation: TranscriptConversation; /** False: another request made it first. */ readonly made: boolean } | undefined>;
   readonly canAccess: (
     userId: string,
     conversation: TranscriptConversation,
@@ -186,7 +186,7 @@ export const persistVoiceTranscript = async (
   }
 
   let existing = await deps.loadConversation(request.conversationId);
-  const isNew = !existing;
+  let made = false;
 
   if (!existing) {
     const created = await deps.createConversation(request.userId, request.conversationId);
@@ -198,7 +198,7 @@ export const persistVoiceTranscript = async (
       });
       return { ...NOTHING, skipped: 'create_failed' };
     }
-    existing = created;
+    ({ conversation: existing, made } = created);
   }
 
   if (!existing.isActive) {
@@ -212,8 +212,8 @@ export const persistVoiceTranscript = async (
     return { ...NOTHING, skipped: 'history_deleted' };
   }
 
-  // Making the row has already checked whose it is.
-  if (!isNew && !(await deps.canAccess(request.userId, existing, request.authentication))) {
+  // Making the row has already checked whose it is. One found instead is checked like any other.
+  if (!made && !(await deps.canAccess(request.userId, existing, request.authentication))) {
     deps.logger.warn('Voice transcript refused: caller cannot access the conversation', {
       callId: request.callId,
       userId: request.userId,
