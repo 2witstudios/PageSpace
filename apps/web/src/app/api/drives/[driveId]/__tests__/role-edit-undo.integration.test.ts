@@ -310,3 +310,27 @@ it('should give no access to a page whose stored entry is only true or false, an
   expect((await changeRole(request('PATCH', { permissionsPatch: { [pageId]: EDIT } }), onRole(roleId))).status).toBe(200);
   expect(await getUserAccessLevel(actor, pageId)).toMatchObject({ canView: true, canEdit: true });
 });
+
+it.each([['with', VIEW], ['without', null]])('should keep such a page closed when the whole role %s permissions for the drive is saved, until the page is set', async (_with, driveWidePermissions) => {
+  const personId = (await factories.createUser()).id;
+  seeded.push(personId);
+  const [hidden, shown] = [(await factories.createPage(driveId)).id, (await factories.createPage(driveId)).id];
+  const roleId = await role({ driveWidePermissions });
+  await db.execute(sql`UPDATE drive_roles SET permissions = ${JSON.stringify({ [hidden]: false, [shown]: true, [pageId]: VIEW })}::jsonb WHERE id = ${roleId}`);
+  await factories.createDriveMember(driveId, personId, { role: 'MEMBER', customRoleId: roleId, acceptedAt: new Date() });
+  const save = async (permissions: object) =>
+    expect((await changeRole(request('PATCH', { name: 'Saved', permissions, driveWidePermissions }), onRole(roleId))).status).toBe(200);
+  const viewable = async () => {
+    const pageIds = [hidden, shown];
+    const levels = await Promise.all(pageIds.map((id) => getUserAccessLevel(credentialActor(personId, null), id)));
+    return pageIds.filter((_id, i) => levels[i]?.canView);
+  };
+
+  await save({});
+  // An ordinary entry that the save leaves out goes, as before
+  expect((await roleNow(roleId)).permissions).toEqual({ [hidden]: false, [shown]: true });
+  expect(await viewable()).toEqual([]);
+  await save({ [shown]: VIEW });
+  expect((await roleNow(roleId)).permissions).toEqual({ [hidden]: false, [shown]: VIEW });
+  expect(await viewable()).toEqual([shown]);
+});

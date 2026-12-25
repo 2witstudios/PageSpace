@@ -1,0 +1,1 @@
+- **Saving a role keeps its page settings.** Changing something else about a role in the drive settings leaves the pages you didn't touch as they were.
