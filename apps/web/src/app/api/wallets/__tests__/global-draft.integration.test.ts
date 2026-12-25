@@ -70,8 +70,9 @@ describe('SPEND-2 (partial) SPEND-3 (partial) fresh global draft through the rea
     }
   });
 
-  it('Given a local draft, should create nothing on read, persist the deliberate choice, keep empty history hidden and charge its first call to that wallet', async () => {
+  it('Given a local draft and the setting off, should create nothing on read, persist the deliberate choice, keep empty history hidden and charge its first call to that wallet', async () => {
     const user = await factories.createUser({ subscriptionTier: 'pro' }); ids.users.push(user.id);
+    await db.insert(featureFlagUserOverrides).values({ flagKey: 'assistant_page_chats', userId: user.id, enabled: false });
     const drive = await factories.createDrive(user.id); ids.drives.push(drive.id);
     const [root] = await db.insert(wallets).values({ userId: user.id, monthlyRemainingCents: 10000 }).returning(); ids.wallets.push(root.id);
     const [child] = await db.insert(wallets).values({ userId: user.id, subjectType: 'drive', subjectId: drive.id, parentWalletId: root.id, monthlyAllowanceCents: 1000, defaultSpendSource: 'drive_wallet' }).returning(); ids.wallets.push(child.id);

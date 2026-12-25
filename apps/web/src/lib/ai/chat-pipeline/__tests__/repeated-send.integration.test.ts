@@ -69,6 +69,7 @@ import { factories } from '@pagespace/db/test/factories';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { sessionService } from '@pagespace/lib/auth/session-service';
+import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { extractStructuredContentFromParts } from '@/lib/ai/core/message-utils';
 import { readAdmissionEnvelope, STREAM_MODE_DETACHED, STREAM_MODE_HEADER } from '@/lib/ai/core/detached-stream-mode';
@@ -356,7 +357,8 @@ describe('the channel an answer names for a chat on the own Imago page', () => {
   let imagoPageId: string;
 
   beforeAll(async () => {
-    await factories.createDrive(userId, { kind: 'HOME', name: 'Home', slug: 'home' });
+    // An earlier test's send may have made the Home already.
+    await provisionHomeDriveIfNeeded(userId);
     imagoPageId = (await provisionImagoAgents(userId)).agents.imago;
   });
 

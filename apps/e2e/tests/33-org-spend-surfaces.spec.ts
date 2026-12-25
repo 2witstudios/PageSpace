@@ -1,10 +1,11 @@
 import { test, expect, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { db } from '@pagespace/db/db';
-import { eq, inArray, or } from '@pagespace/db/operators';
+import { and, eq, inArray, or } from '@pagespace/db/operators';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
-import { pages } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
@@ -197,9 +198,9 @@ async function pausedRefusalAndSwitchJourney({ browser, baseURL, request }: Spen
 }
 
 /**
- * The Global Assistant has no drive of its own, so in an org drive's Console it can spend from
- * several wallets. Its conversation is saved when the session starts; nothing is sent or charged,
- * and it is in nobody's history, until the first message.
+ * A chat with Imago started in an org drive's Console is on the person's own Imago page, in the Home
+ * they get here if they have none, and spends from the wallets of that Home. It is saved when the
+ * session starts; nothing is sent or charged, and it is in nobody's history, until the first message.
  */
 async function freshGlobalChoiceJourney({ browser, baseURL, request }: SpendJourneyContext) {
   const w = await seedSpendWorld();
@@ -210,12 +211,19 @@ async function freshGlobalChoiceJourney({ browser, baseURL, request }: SpendJour
   await page.getByRole('textbox', { name: 'Session name', exact: true }).press('Enter');
   const globalChat = page.getByTestId('session-panes').getByTestId('session-chat');
   await expect(globalChat).toBeVisible({ timeout: 30_000 });
-  const strip = globalChat.getByTestId('composer-spend-strip');
-  await expect(strip).toContainText('Spending from Product wallet', { timeout: 30_000 });
   const drafts = await db.select().from(conversations).where(eq(conversations.userId, w.marcus.userId));
   expect(drafts).toHaveLength(1);
   const draftId = drafts[0].id;
-  expect(drafts[0]).toMatchObject({ type: 'global', chosenWalletId: null });
+  const [imago] = await db.select().from(userBuiltinAgents).where(eq(userBuiltinAgents.userId, w.marcus.userId));
+  const onImagoPage = { userId: w.marcus.userId, type: 'page', contextId: imago.pageId };
+  expect(drafts[0]).toMatchObject({ ...onImagoPage, chosenWalletId: null });
+  // A wallet for their Home gives them two sources to choose from.
+  const [home] = await db.select().from(drives).where(and(eq(drives.ownerId, w.marcus.userId), eq(drives.kind, 'HOME')));
+  const own = await getBalance(w.marcus.userId);
+  await db.insert(wallets).values({ userId: w.marcus.userId, subjectType: 'drive', subjectId: home.id, parentWalletId: own!.id, monthlyAllowanceCents: 1000, defaultSpendSource: 'drive_wallet' });
+  await page.reload();
+  const strip = globalChat.getByTestId('composer-spend-strip');
+  await expect(strip).toContainText('Spending from Home wallet', { timeout: 30_000 });
   const before = await financialState(w);
   const callsBefore = await mockCallCount(request);
 
@@ -226,7 +234,7 @@ async function freshGlobalChoiceJourney({ browser, baseURL, request }: SpendJour
   await expect(choices).toHaveCount(0);
   const personal = await getBalance(w.marcus.userId);
   const [draft] = await db.select().from(conversations).where(eq(conversations.id, draftId));
-  expect(draft).toMatchObject({ userId: w.marcus.userId, type: 'global', chosenWalletId: personal!.id });
+  expect(draft).toMatchObject({ ...onImagoPage, chosenWalletId: personal!.id });
   expect(await db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.conversationId, draftId))).toEqual([]);
   const inHistory = async () => {
     const history = await page.request.get('/api/ai/global');

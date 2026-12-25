@@ -43,6 +43,7 @@ import { conversations } from '@pagespace/db/schema/conversations';
 import { agentWorkspaceNodes } from '@pagespace/db/schema/agent-workspace-nodes';
 import { factories } from '@pagespace/db/test/factories';
 import { PRIVATE_THREAD_REDACTION, isConversationVisibleToViewer } from '@pagespace/lib/agent-workspaces/redact-conversation-listing';
+import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
 import { createConversationInSession, spawnSession } from '../agent-workspaces-runtime';
@@ -144,7 +145,10 @@ describe('discovery symmetry + shared-metadata redaction (issue #2262 finding 6,
       workspace: workspaceId,
       allowedDriveIds: [],
     });
-    expect(spawnedInto).toEqual({ ok: true, workspaceId });
+    // Asked for without an agent, so it is the member's own assistant: on their own Imago page, not the owner's.
+    const memberImagoPageId = (await readBuiltinAgents(member.id)).agents.find((builtin) => builtin.key === 'imago')?.pageId;
+    expect(memberImagoPageId).toBeTruthy();
+    expect(spawnedInto).toEqual({ ok: true, workspaceId, assistantPageId: memberImagoPageId });
     // MEMBERSHIP IS THE NODE. This asserted `conversations.workspaceId`, which
     // nothing writes since membership moved to the tree — so it compared two
     // nulls and passed for no reason.
