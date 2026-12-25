@@ -47,10 +47,8 @@ import { agentDreams } from '@pagespace/db/schema/agent-dreams';
 import { agentMessageDeliveries } from '@pagespace/db/schema/agent-messages';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
 import { integrationToolGrants } from '@pagespace/db/schema/integrations';
-import { driveAgentMembers, pagePermissions } from '@pagespace/db/schema/members';
+import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
-import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
-import { pageShareLinks } from '@pagespace/db/schema/share-links';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { createId } from '@paralleldrive/cuid2';
 import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from '../ai/model-defaults';
@@ -65,6 +63,7 @@ import {
 } from '../monitoring/activity-logger';
 import { automationActor, inDrives } from '../permissions/access-actor';
 import { checkDriveMayLoosen } from '../permissions/org-lapse-guard';
+import { removeOthersAccess } from '../permissions/others-access';
 import { getUserAccessLevel } from '../permissions/permissions';
 import { computePageStateHash } from '../services/page-version-service';
 import { hashWithPrefix } from '../utils/hash-utils';
@@ -546,9 +545,7 @@ class PageCreator {
 
     // What let others in or tied these pages to the old drive does not come: Home is not shared.
     await tx.update(drives).set({ homePageId: null }).where(and(eq(drives.id, page.driveId), inArray(drives.homePageId, movedIds)));
-    await tx.delete(pagePermissions).where(inArray(pagePermissions.pageId, movedIds));
-    await tx.delete(pendingPageInvites).where(inArray(pendingPageInvites.pageId, movedIds));
-    await tx.delete(pageShareLinks).where(inArray(pageShareLinks.pageId, movedIds));
+    await removeOthersAccess(tx, movedIds, userId);
     // Its membership of the old drive goes with the other grants (`removeImagoDriveGrants`).
     await tx.insert(driveAgentMembers).values({ driveId, agentPageId: page.id, role: 'MEMBER', addedBy: userId }).onConflictDoNothing();
     return 'moved';

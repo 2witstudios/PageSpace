@@ -24,6 +24,7 @@ import { useDriveStore, Drive } from "@/hooks/useDrive";
 import { fetchWithAuth } from "@/lib/auth/auth-fetch";
 import { SelectedPageInfo } from "@/stores/useMultiSelectStore";
 import { cn } from "@/lib/utils";
+import { useOthersLoseAccess } from "./useOthersLoseAccess";
 
 interface TreeNode {
   id: string;
@@ -117,6 +118,13 @@ export function MovePageDialog({
     setSelectedParentId(null);
     setExpandedNodes(new Set());
   }, [isOpen, availableDrives, currentDriveId, selectedDriveId]);
+
+  // Said before the move. A drive list kept from before drives had a kind leaves it to the server.
+  const targetKind = availableDrives.find((d: Drive) => d.id === selectedDriveId)?.kind;
+  const leavesDrive = pages.some((p) => p.driveId !== selectedDriveId);
+  const others = useOthersLoseAccess(pageIds, isOpen && leavesDrive && targetKind !== "STANDARD" ? selectedDriveId : "");
+
+  const movedWithAll = pages.length === 1 ? "this page and everything under it" : "these pages and everything under them";
 
   const toggleExpanded = useCallback((nodeId: string) => {
     setExpandedNodes((prev) => {
@@ -308,13 +316,20 @@ export function MovePageDialog({
               )}
             </div>
           </div>
+          {(others === "lose" || others === "unknown") && (
+            <p role="status" className="text-sm font-medium text-foreground">
+              {others === "lose"
+                ? `Other people lose access to ${movedWithAll}: Home is only for you.`
+                : `If other people have access to ${movedWithAll}, they lose it: Home is only for you.`}
+            </p>
+          )}
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={isMoving}>
             Cancel
           </Button>
-          <Button onClick={handleMove} disabled={!selectedDriveId || isMoving}>
+          <Button onClick={handleMove} disabled={!selectedDriveId || isMoving || others === "checking"}>
             {isMoving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Move {pages.length === 1 ? "Page" : `${pages.length} Pages`}
           </Button>

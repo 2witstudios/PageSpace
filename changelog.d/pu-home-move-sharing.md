@@ -1,0 +1,1 @@
+- **Pages moved into Home are yours alone.** When a page moves into your Home drive, other people's access, open invites and share links are removed from it and from everything under it, whether you or an agent moves it. If someone will lose access, the Move dialog says so first.

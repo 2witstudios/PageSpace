@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   toast: { error: vi.fn(), success: vi.fn(), loading: vi.fn(() => "toast-id") },
   store: {
-    drives: [{ id: "d1", name: "Studio", isOwned: true, role: "OWNER" }],
+    drives: [{ id: "d1", name: "Studio", isOwned: true, role: "OWNER" }] as { id: string; name: string; isOwned: boolean; role: string; kind?: string }[],
     fetchDrives: () => undefined,
     isLoading: false,
   },
@@ -81,6 +81,53 @@ describe("MovePageDialog", () => {
       targetDriveId: "d1",
       targetParentId: null,
     })
+  })
+})
+
+describe("MovePageDialog into Home", () => {
+  const LOSE = "Other people lose access to this page and everything under it: Home is only for you."
+  const home = { id: "home", name: "Home", isOwned: true, role: "OWNER", kind: "HOME" }
+  const checks = () => h.fetchWithAuth.mock.calls.filter((c) => c[0] === "/api/pages/move-check")
+  const moveButton = () => screen.getByRole("button", { name: "Move Page" }) as HTMLButtonElement
+  /** The page's own drive is not in the list, so the first one is chosen. */
+  const openWith = (drive: (typeof h.store.drives)[number], answer: () => Promise<unknown>) => {
+    h.store.drives = [drive]
+    h.fetchWithAuth.mockImplementation(async (url: string) =>
+      url === "/api/pages/move-check" ? answer() : okResponse({ tree }))
+    render(<MovePageDialog isOpen onClose={vi.fn()} pages={docInLaunch} />)
+  }
+
+  it("says that others lose access before the page can be moved", async () => {
+    let settle: (value: unknown) => void = () => undefined
+    openWith(home, () => new Promise((resolve) => { settle = resolve }))
+    await waitFor(() => expect(checks()).toHaveLength(1))
+    expect(JSON.parse((checks()[0][1] as { body: string }).body)).toEqual({ pageIds: ["p1"], targetDriveId: "home" })
+    expect(moveButton().disabled).toBe(true)
+    settle(okResponse({ othersLoseAccess: true }))
+    expect(await screen.findByText(LOSE)).toBeTruthy()
+    expect(moveButton().disabled).toBe(false)
+  })
+
+  it("says nothing when nobody else has access", async () => {
+    openWith(home, async () => okResponse({ othersLoseAccess: false }))
+    await waitFor(() => expect(checks()).toHaveLength(1))
+    await waitFor(() => expect(moveButton().disabled).toBe(false))
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
+  it("says what may happen when the check fails, and still moves", async () => {
+    openWith(home, async () => ({ ok: false, json: async () => ({}) }))
+    expect(await screen.findByText("If other people have access to this page and everything under it, they lose it: Home is only for you.")).toBeTruthy()
+    expect(moveButton().disabled).toBe(false)
+  })
+
+  it("does not ask about a drive that is not Home, or the drive the page is in", async () => {
+    openWith({ ...home, id: "d2", kind: "STANDARD" }, async () => okResponse({}))
+    await screen.findByText("Launch")
+    cleanup()
+    openWith({ ...home, id: "d1" }, async () => okResponse({}))
+    await screen.findByText("Launch")
+    expect(checks()).toHaveLength(0)
   })
 })
 

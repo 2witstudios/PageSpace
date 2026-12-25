@@ -47,6 +47,10 @@ import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activit
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
 import { syncTaskItemOnMove, scrubDriveScopedTaskAssociations } from '@/services/api/task-sync-service';
 import { holdOrgGuestsUnderPolicy, kickSuspendedGuests, type GuestHoldItem } from '@pagespace/lib/permissions/guest-holds';
+import { removeOthersAccess, type RemovedAccess } from '@pagespace/lib/permissions/others-access';
+import { recheckDriveRooms } from '@pagespace/lib/realtime/recheck-client';
+import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
+import { waitBriefly } from '@/services/api/wait-briefly';
 import { OrgLapsedError, checkDriveMayLoosen, isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { OrgModelPolicyError } from './page-mutation-service';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
@@ -156,6 +160,8 @@ export type CrossDriveMoveResult =
        * they left and have been unpublished from it.
        */
       unpublishedPageIds: string[];
+      /** The pages went into a Home drive, and grants, invites or share links of others were removed from them. */
+      othersLostAccess: boolean;
     }
   | {
       success: false;
@@ -258,8 +264,8 @@ export async function movePagesToDrive(
 
   const targetDrive = await db.query.drives.findFirst({
     where: eq(drives.id, targetDriveId),
-    // Existence only — no column is read, and the full row carries drivePrompt.
-    columns: { id: true },
+    // Not the full row: it carries drivePrompt.
+    columns: { id: true, kind: true, ownerId: true },
   });
   if (!targetDrive) {
     return fail('TARGET_DRIVE_NOT_FOUND', 404, 'Target drive not found');
@@ -371,6 +377,8 @@ export async function movePagesToDrive(
   const moved: MovedPageSummary[] = [];
   let descendantCount = 0;
   const heldGuests: GuestHoldItem[] = [];
+  const intoHome = isHomeDrive(targetDrive);
+  let removedAccess: RemovedAccess | null = null;
 
   try {
     await db.transaction(async (tx) => {
@@ -429,6 +437,9 @@ export async function movePagesToDrive(
           tx.update(pages).set({ driveId: targetDriveId, defaultEnvId: null }).where(inArray(pages.id, pageIds)));
         descendantCount = movedDescendants.length;
         await assertMayMoveDescendants(tx, authorize, movedDescendants, targetDriveId);
+
+        // Home is not shared: what let others into these pages stays behind. Pages that were in it already are left alone.
+        if (intoHome) removedAccess = await removeOthersAccess(tx, [...cascadeRoots, ...movedDescendants], targetDrive.ownerId);
 
         // The roots' membership change is handled by syncTaskItemOnMove above, but a
         // descendant's parentId never changes, so no membership event fires for it even
@@ -506,6 +517,11 @@ export async function movePagesToDrive(
   }
 
   await kickSuspendedGuests(heldGuests);
+  if (intoHome && crossedPageIds.length > 0) {
+    // Whoever has one of the pages open leaves it, members of the old drive included.
+    await waitBriefly(recheckDriveRooms(targetDriveId));
+  }
+  const othersLostAccess = recordRemovedAccess(removedAccess, { userId, targetDriveId, pageIds: moved.map(({ id }) => id) });
 
   const unpublishedPageIds = await unpublishFromDepartedDrives(crossedPageIds, targetDriveId, userId);
 
@@ -543,7 +559,25 @@ export async function movePagesToDrive(
     affectedDriveIds: [...affectedDriveIds],
     clearedHomePageDriveIds,
     unpublishedPageIds,
+    othersLostAccess,
   };
+}
+
+/** Audit the access a move into Home removed. Whether there was any. */
+function recordRemovedAccess(
+  removed: RemovedAccess | null,
+  { userId, targetDriveId, pageIds }: { userId: string; targetDriveId: string; pageIds: string[] },
+): boolean {
+  if (!removed || removed.grants + removed.invites + removed.shareLinks === 0) return false;
+  const { userIds: targetUserIds, ...counts } = removed;
+  audit({
+    eventType: 'authz.permission.revoked',
+    userId,
+    resourceType: 'drive',
+    resourceId: targetDriveId,
+    details: { reason: 'moved_to_home', movedPageIds: pageIds, targetUserIds, ...counts },
+  });
+  return true;
 }
 
 /**
