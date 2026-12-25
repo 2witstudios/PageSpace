@@ -1,0 +1,1 @@
+- **Conversations continued through the API follow your organizations' model rules** the way chats in the app do. The agent's own model writes the summary of a long one.

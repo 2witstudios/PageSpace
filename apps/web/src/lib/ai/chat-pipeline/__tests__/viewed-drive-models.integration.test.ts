@@ -7,6 +7,7 @@
  * it was sent. Everything of the organization's drive carries one mark, so one search finds any of it.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import { randomBytes } from 'node:crypto';
 import { createId } from '@paralleldrive/cuid2';
 import type { MockLanguageModelV3 } from 'ai/test';
 
@@ -108,6 +109,7 @@ import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
+import { hashToken } from '@pagespace/lib/auth/token-utils';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import type { IntegrationProviderConfig } from '@pagespace/lib/integrations/types';
 import { buildLocationTurnPrompt, type LocationAgentAccess } from '@/lib/ai/core/location-prompt';
@@ -115,6 +117,8 @@ import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { POST } from '@/app/api/ai/chat/route';
 import { POST as postSideQuestion } from '@/app/api/ai/btw/route';
+import { POST as postCompletion } from '@/app/api/v1/chat/completions/route';
+import { sessionRepository } from '@/lib/repositories/session-repository';
 import { closedDriveInView, DRIVE_RULES_NOT_CHECKED, drivesForModel, historyForModel, ORG_DRIVES_NOT_ON_OWN_KEY, RESULT_NOT_SHOWN, SOME_DRIVES_NOT_AVAILABLE } from '@/lib/ai/core/drive-model-reach';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
@@ -531,6 +535,97 @@ describe('the summary a long chat is given after a turn', () => {
     await vi.waitFor(async () => expect((await db.select({ id: messages.id }).from(messages).where(eq(messages.conversationId, conversationId))).length).toBe(16), { timeout: 10_000 });
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(compactions.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('a stored thread of the completions API', () => {
+  let key: string;
+  beforeAll(async () => {
+    key = `mcp_${randomBytes(24).toString('hex')}`;
+    await sessionRepository.createMcpTokenWithDriveScopes({
+      userId: world.userId, tokenHash: hashToken(key), tokenPrefix: key.slice(0, 12), name: 'threads', isScoped: false, drives: [],
+    });
+  });
+
+  const agentPage = async (userScopedAccess = false): Promise<string> =>
+    (await factories.createPage(world.ownDriveId, { title: 'Asked by API', type: 'AI_CHAT', content: '', userScopedAccess })).id;
+
+  /** A thread with one earlier look at a page; a long one has that look condensed into its summary. */
+  const thread = async (agentId: string, read: { pageId: string; content: string }, long = false): Promise<string> => {
+    const [id, looked] = [createId(), createId()];
+    const at = Date.now() - 60_000;
+    await db.insert(conversations).values({ id, type: 'client', contextId: world.ownDriveId, agentPageId: agentId, userId: world.userId, isActive: true });
+    await db.insert(messages).values([
+      { id: createId(), conversationId: id, userId: world.userId, role: 'user', content: 'Read it.', createdAt: new Date(at) },
+      {
+        id: looked, conversationId: id, userId: null, role: 'assistant', content: 'Looked at it.', createdAt: new Date(at + 1000),
+        toolCalls: JSON.stringify([{ toolCallId: 'c', toolName: 'read_page', input: { pageId: read.pageId }, state: 'output-available' }]),
+        toolResults: JSON.stringify([{ toolCallId: 'c', toolName: 'read_page', output: { content: read.content }, state: 'output-available' }]),
+      },
+      ...Array.from({ length: long ? 12 : 0 }, (_, i) => ({
+        id: createId(), conversationId: id, userId: i % 2 ? null : world.userId, role: i % 2 ? 'assistant' : 'user', content: 'word '.repeat(16_000), createdAt: new Date(at + 2000 + i * 1000),
+      })),
+    ] as (typeof messages.$inferInsert)[]);
+    if (long) {
+      await db.insert(conversationCompactions).values({
+        conversationId: id, source: 'page', pageId: agentId, summary: `${MARK} summary`, summaryTokens: 10,
+        compactedUpToMessageId: looked, compactedUpToCreatedAt: new Date(at + 1000), summaryVersion: 1, lastCompactedAt: new Date(at0),
+      });
+    }
+    return id;
+  };
+
+  /** The prompt of one real call that goes on with the thread, once its answer has ended. */
+  const complete = async (agentId: string, conversationId: string): Promise<string> => {
+    captured.length = 0;
+    compactions.run.mockClear();
+    const response = await postCompletion(new Request('http://localhost/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model: `ps-agent://${agentId}`, messages: [{ role: 'user', content: 'Go on.' }], stream: true, conversation_id: conversationId }),
+    }));
+    expect(response.status, await response.clone().text().catch(() => '')).toBe(200);
+    expect(await response.text()).toContain('[DONE]');
+    return JSON.stringify(captured[0].prompt);
+  };
+
+  it('should show the model of a call the earlier results that are for it', async () => {
+    const agentId = await agentPage();
+    const org = { pageId: world.orgPageId, content: `${MARK} contents` };
+    const own = { pageId: world.ownPageId, content: `${OWN} contents` };
+    ran.model = ALLOWED;
+    expect(await complete(agentId, await thread(agentId, org))).toContain(org.content);
+
+    ran.model = OTHER;
+    const sent = await complete(agentId, await thread(agentId, org));
+    expect(sent).not.toContain(MARK);
+    expect(sent).not.toContain(world.orgPageId);
+    expect(sent).toContain(RESULT_NOT_SHOWN);
+    expect(sent).toContain('Looked at it.');
+    expect(await complete(agentId, await thread(agentId, own))).toContain(own.content);
+  });
+
+  it('should show and store the summary by what the agent reads', async () => {
+    const [agent, wide] = await Promise.all([agentPage(), agentPage(true)]);
+    const [org, own] = [world.orgPageId, world.ownPageId].map((pageId) => ({ pageId, content: 'text' }));
+    for (const [agentId, model, read] of [[agent, ALLOWED, org], [agent, OTHER, own], [wide, ALLOWED, own]] as const) {
+      ran.model = model;
+      expect(await complete(agentId, await thread(agentId, read, true))).toContain(`${MARK} summary`);
+      expect(compactions.run).toHaveBeenCalledTimes(1);
+      // The history was chosen for the call's model, so that model writes the summary.
+      expect(compactions.run.mock.calls[0][0]).toMatchObject({ turnModelOnly: true });
+    }
+
+    ran.model = OTHER;
+    for (const [agentId, read] of [[agent, org], [wide, own]] as const) {
+      const id = await thread(agentId, read, true);
+      const sent = await complete(agentId, id);
+      expect(sent).not.toContain(MARK);
+      expect(sent).toContain(SUMMARY_NOT_SHOWN);
+      expect(compactions.run).not.toHaveBeenCalled();
+      const [kept] = await db.select({ summary: conversationCompactions.summary }).from(conversationCompactions).where(eq(conversationCompactions.conversationId, id));
+      expect(kept.summary).toBe(`${MARK} summary`);
+    }
   });
 });
 

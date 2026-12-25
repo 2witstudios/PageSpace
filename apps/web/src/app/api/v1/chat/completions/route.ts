@@ -22,6 +22,7 @@ import {
 import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
+import { chatForModel } from '@/lib/ai/core/drive-model-reach';
 import { buildSystemPrompt } from '@/lib/ai/core/system-prompt';
 import { sanitizeMessagesForModel, extractMessageContent, convertDbMessageToUIMessage, extractToolResults, screenFilePartsAgainstBlocklist } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
@@ -633,12 +634,16 @@ export async function POST(request: Request): Promise<Response> {
     let compactedModelMessages: ModelMessage[] = await convertToModelMessages(describeApprovedReads(sanitized, {}));
     let v1ScheduleCompaction: () => void = () => undefined;
     if (isThreadMode && !clientManagesHistory) {
+      // The stored thread follows the rules of a page chat: an earlier call may have run on another model than this one.
+      const chat = await chatForModel(sanitized, page, actorFromAuth(authResult), toolModelContext(providerResult));
       const prepared = await prepareHistoryForModel({
-        history: sanitized,
+        history: chat.history,
         conversationId,
         source: 'page',
         pageId,
         summaryState,
+        turnModelOnly: true,
+        maySeeSummary: chat.maySeeSummary,
         model: providerResult.modelName,
         provider: providerResult.provider,
         systemPrompt: systemPrompt + (callerSystemPrompt ? `\n\n${callerSystemPrompt}` : '') + toolDiscoveryPrompt,
@@ -649,7 +654,8 @@ export async function POST(request: Request): Promise<Response> {
         keySource: providerResult.keySource,
         contentDriveIds: [page.driveId],
       });
-      v1ScheduleCompaction = prepared.scheduleCompaction;
+      // A summary written from a history with parts left out would keep them out for every later model, so none is stored.
+      if (!chat.withheld && !prepared.summaryWithheld) v1ScheduleCompaction = prepared.scheduleCompaction;
       ({ modelMessages: compactedModelMessages } = await finishModelRequest({ prepared, tools: finalTools }));
     }
 
