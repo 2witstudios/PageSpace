@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { AgentInfo } from '@/types/agent';
-import { ChatTurnProvider, PAGE_FIRST_MS, createChatTurn, useChatAfterPage, type ChatTurn } from './chat-after-page';
+import { ChatTurnProvider, PAGE_FIRST_MS, createChatTurn, useChatAfterPage, useListAfterPage, type ChatTurn } from './chat-after-page';
 
 const loads = vi.hoisted(() => ({ asked: [] as string[] }));
 vi.mock('@/lib/auth/auth-fetch', () => ({
@@ -143,5 +143,49 @@ describe('useChatAfterPage', () => {
     const before = await taken(result.current);
     rerender({ ...PAGE, pageInFront: false, chatShown: true });
     assert({ given: 'the chat opened before the page shows', should: 'end the wait', actual: [before, await taken(result.current)], expected: [false, true] });
+  });
+});
+
+describe('useListAfterPage', () => {
+  type Behind = Parameters<typeof useListAfterPage>[0];
+  const start = (behind: Behind) => renderHook((props: Behind) => useListAfterPage(props), { initialProps: behind });
+  const step = (ms: number) => act(() => pass(ms));
+
+  test('the page says its text is showing', async () => {
+    const turn = createChatTurn();
+    const { result } = start({ turn, pageInFront: true });
+    await step(100);
+    const before = result.current;
+    turn.take();
+    await step(0);
+    assert({ given: 'a list behind a page that then shows', should: 'draw the list after it', actual: [before, result.current], expected: [false, true] });
+  });
+
+  test('a page that never says so', async () => {
+    const { result } = start({ turn: createChatTurn(), pageInFront: true });
+    await step(PAGE_FIRST_MS - 1);
+    const before = result.current;
+    await step(1);
+    assert({ given: 'a page that failed, is slow or has no text', should: 'draw the list when the time limit is up', actual: [before, result.current], expected: [false, true] });
+  });
+
+  test('opening the list early', () => {
+    const seen: boolean[] = [];
+    const turn = createChatTurn();
+    const { rerender } = renderHook((props: Behind) => { seen.push(useListAfterPage(props)); }, { initialProps: { turn, pageInFront: true } });
+    const waiting = seen.splice(0);
+    rerender({ turn, pageInFront: false });
+    const opened = seen.splice(0);
+    rerender({ turn, pageInFront: true });
+    assert({
+      given: 'the list opened while it waits, then a page opened from it',
+      should: 'draw it from the very first render on, and keep it',
+      actual: [waiting.includes(true), opened.includes(false), seen.includes(false)],
+      expected: [false, false, false],
+    });
+  });
+
+  test('no page in front', () => {
+    assert({ given: 'a desktop, or a phone that opened on a list', should: 'draw the list at once', actual: start({ turn: null, pageInFront: false }).result.current, expected: true });
   });
 });
