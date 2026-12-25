@@ -675,7 +675,7 @@ async function moveAcrossDrives(params: {
       `Moved "${page.title}"${descendants > 0 ? ` and ${descendants} nested page${descendants === 1 ? '' : 's'}` : ''}` +
       ` from workspace "${sourceDriveName}" to "${targetDrive.name}"` +
       (newParentId ? ` under "${newParentTitle ?? 'the destination folder'}".` : ' at the top level.') +
-      (result.othersLostAccess ? " Home is private, so other people's access, invites and share links were removed." : ''),
+      (isHomeDrive(targetDrive) ? ' Nobody else has access to a page in Home.' : ''),
   };
 }
 

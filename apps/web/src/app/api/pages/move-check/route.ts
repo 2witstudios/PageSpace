@@ -5,9 +5,9 @@ import { eq } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isDriveLead } from '@pagespace/lib/permissions/drive-relationship';
-import { othersLoseAccessInHome } from '@pagespace/lib/permissions/others-access';
+import { othersLoseAccessInHome, pagesThatWouldMove } from '@pagespace/lib/permissions/others-access';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
-import { authenticateRequestWithOptions, canPrincipalEditPage, isAuthError } from '@/lib/auth';
+import { authenticateRequestWithOptions, getPrincipalTreePermissions, isAuthError } from '@/lib/auth';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
@@ -19,7 +19,8 @@ const requestSchema = z.object({
 
 /**
  * Whether other people lose access when these pages, with everything under them, move into this drive, for the move
- * dialog to say so first. Only a move into the caller's own Home takes access away. For someone who may edit them all.
+ * dialog to say so first. Only a move into the caller's own Home takes access away. For someone who may edit every one
+ * of them, those below included, as the move asks.
  */
 export async function POST(request: Request) {
   const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS);
@@ -33,12 +34,14 @@ export async function POST(request: Request) {
     const target = await db.query.drives.findFirst({ where: eq(drives.id, targetDriveId), columns: { kind: true, ownerId: true } });
     if (!target || !isHomeDrive(target) || !isDriveLead(auth.userId, target)) return NextResponse.json({ othersLoseAccess: false });
 
-    for (const pageId of pageIds) {
-      if (!(await canPrincipalEditPage(auth, pageId))) {
-        return deniedResponse(actorFromAuth(auth), pageId, NextResponse.json({ error: 'You need edit permission to move these pages' }, { status: 403 }));
-      }
+    const moving = await pagesThatWouldMove(pageIds, targetDriveId);
+    const asked = [...new Set([...pageIds, ...moving.map(({ id }) => id)])];
+    const permissions = await getPrincipalTreePermissions(auth, asked);
+    if (asked.some((id) => !permissions.get(id)?.canEdit)) {
+      // The same answer whichever page it is: one below may be one the caller does not know of.
+      return deniedResponse(actorFromAuth(auth), pageIds[0], NextResponse.json({ error: 'You need edit permission to move these pages' }, { status: 403 }));
     }
-    return NextResponse.json({ othersLoseAccess: await othersLoseAccessInHome(pageIds, targetDriveId, target.ownerId) });
+    return NextResponse.json({ othersLoseAccess: await othersLoseAccessInHome(moving, target.ownerId) });
   } catch (error) {
     loggers.api.error('Error checking who loses access in a move:', error as Error);
     return NextResponse.json({ error: 'Failed to check who loses access' }, { status: 500 });

@@ -787,7 +787,7 @@ export function logPageActivity(
 
 /**
  * Convenience wrapper for permission operations.
- * Fire-and-forget - call without await.
+ * Fire-and-forget - call without await, unless many are to be written one after another. Never rejects.
  */
 export function logPermissionActivity(
   userId: string,
@@ -815,12 +815,13 @@ export function logPermissionActivity(
       canDelete?: boolean;
       grantedBy?: string | null;
       note?: string | null;
+      expiresAt?: Date | null;
     };
     /** Reason for revocation (e.g., 'member_removal') */
     reason?: string;
   }
-): void {
-  logActivity({
+): Promise<void> {
+  return logActivity({
     userId,
     actorEmail: options?.actorEmail ?? 'unknown@system',
     actorDisplayName: options?.actorDisplayName,

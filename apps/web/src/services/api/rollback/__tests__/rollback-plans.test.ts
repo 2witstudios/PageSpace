@@ -155,6 +155,14 @@ describe('planPermissionRollback', () => {
       expected: { op: 'insert', values: { pageId: 'page', userId: 'u3', canView: true, canEdit: false, canShare: false, canDelete: false, grantedBy: 'g', note: 'n' } },
     });
   });
+  it('puts back the expiry a revoke recorded', () => {
+    assert({
+      given: 'a revoke whose grant ran out on a day',
+      should: 'plan an insert that runs out on that day',
+      actual: planPermissionRollback(act({ operation: 'permission_revoke', metadata: { targetUserId: 'u3' }, previousValues: { canView: true, grantedBy: 'g', note: null, expiresAt: NOW.toISOString() } })),
+      expected: { op: 'insert', values: { pageId: 'page', userId: 'u3', canView: true, canEdit: false, canShare: false, canDelete: false, grantedBy: 'g', note: null, expiresAt: NOW } },
+    });
+  });
   it('updates on permission_update rollback', () => {
     assert({ given: 'a permission_update', should: 'plan an update with restored fields', actual: planPermissionRollback(act({ operation: 'permission_update', metadata: { targetUserId: 'u3' }, previousValues: { canEdit: true } })), expected: { op: 'update', pageId: 'page', userId: 'u3', set: { canEdit: true } } });
   });

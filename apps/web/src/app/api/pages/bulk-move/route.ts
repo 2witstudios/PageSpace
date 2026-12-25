@@ -127,6 +127,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       movedCount: pageIds.length,
+      othersLostAccess: result.othersLostAccess,
     });
   } catch (error) {
     loggers.api.error('Error bulk moving pages:', error as Error);

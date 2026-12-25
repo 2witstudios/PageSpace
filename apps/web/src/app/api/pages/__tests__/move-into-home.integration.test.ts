@@ -13,7 +13,8 @@ import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
+import { driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
+import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { pendingPageInvites } from '@pagespace/db/schema/pending-page-invites';
 import { pageShareLinks } from '@pagespace/db/schema/share-links';
 import type { AuthResult } from '@/lib/auth';
@@ -21,6 +22,7 @@ import type { ToolExecutionContext } from '@/lib/ai/core/types';
 
 const caller = vi.hoisted(() => ({ auth: null as unknown }));
 const audit = vi.hoisted(() => vi.fn());
+const logged = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
 const recheck = vi.hoisted(() => vi.fn(async (_driveId: string) => undefined));
 const scrub = vi.hoisted(() => ({ fail: false }));
 vi.mock('@/lib/auth', async (importOriginal) => ({
@@ -47,6 +49,7 @@ vi.mock('@/services/api/task-sync-service', async (importOriginal) => {
 vi.mock('@pagespace/lib/monitoring/activity-logger', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/monitoring/activity-logger')>()),
   logPageActivity: vi.fn(),
+  logPermissionActivity: logged,
 }));
 vi.mock('@pagespace/lib/audit/audit-log', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/audit/audit-log')>()),
@@ -57,12 +60,14 @@ vi.mock('@pagespace/lib/audit/audit-log', async (importOriginal) => ({
 import { POST as bulkMove } from '../bulk-move/route';
 import { POST as moveCheck } from '../move-check/route';
 import { pageWriteTools } from '@/lib/ai/tools/page-write-tools';
+import { movePagesToDrive } from '@/services/api/page-cross-drive-move-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { canAnyoneViewAnyOf, getUsersWhoCanViewPage } from '@pagespace/lib/permissions/permissions';
 
 const session = (userId: string): AuthResult =>
   ({ tokenType: 'session', userId, sessionId: createId(), role: 'user', tokenVersion: 0, adminRoleVersion: 0 });
 
-const created = { userIds: [] as string[], driveIds: [] as string[] };
+const created = { userIds: [] as string[], driveIds: [] as string[], orgIds: [] as string[] };
 let dbAvailable = false;
 
 interface World { owner: string; other: string; home: string; studio: string; root: string; child: string; trashed: string }
@@ -130,6 +135,12 @@ beforeEach(async () => {
 afterEach(async () => {
   if (!dbAvailable) return;
   if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
+  if (created.orgIds.length) {
+    const orgIds = created.orgIds.splice(0);
+    await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, orgIds));
+    await db.delete(orgMembers).where(inArray(orgMembers.orgId, orgIds));
+    await db.delete(organizations).where(inArray(organizations.id, orgIds));
+  }
   if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds.splice(0)));
 });
 afterAll(async () => {
@@ -151,7 +162,7 @@ describe('moving pages into Home', () => {
   it.each([
     ['the route', async () => { expect((await move()).status).toBe(200); }],
     ['the route with a key', byKey],
-    ['the move_page tool', async () => { expect((await toolMove()).message).toContain("other people's access, invites and share links were removed"); }],
+    ['the move_page tool', async () => { expect((await toolMove()).message).toMatch(/ Nobody else has access to a page in Home\.$/); }],
   ])('%s leaves only the owner on the page and everything under it, trash included', async (_name, run) => {
     if (!dbAvailable) return;
     for (const id of tree()) await share(id);
@@ -169,6 +180,90 @@ describe('moving pages into Home', () => {
       resourceId: w.home,
       details: { reason: 'moved_to_home', movedPageIds: [w.root], targetUserIds: [w.other], grants: 3, invites: 3, shareLinks: 3 },
     }));
+  });
+
+  it('logs what each page lost, without tokens or addresses', async () => {
+    if (!dbAvailable) return;
+    const expiresAt = new Date(Date.now() + 86_400_000);
+    await factories.createPagePermission(w.child, w.other, { canView: true, canEdit: true, grantedBy: w.owner, expiresAt });
+    await invite(w.child, { expiresAt });
+    await link(w.child);
+
+    const answer = await (await move()).json();
+
+    expect(answer).toEqual({ success: true, movedCount: 1, othersLostAccess: true });
+    expect(logged.mock.calls).toEqual([[
+      w.owner, 'permission_revoke', { pageId: w.child, driveId: w.home, targetUserId: w.other },
+      expect.objectContaining({
+        reason: 'moved_to_home',
+        previousValues: { canView: true, canEdit: true, canShare: false, canDelete: false, grantedBy: w.owner, expiresAt },
+      }),
+    ]]);
+    expect(audit.mock.calls.map(([entry]) => entry).filter(({ resourceType }) => resourceType === 'page')).toEqual([{
+      eventType: 'authz.permission.revoked', userId: w.owner, resourceType: 'page', resourceId: w.child,
+      details: {
+        reason: 'moved_to_home',
+        invites: [{ permissions: ['VIEW'], invitedBy: w.owner, expiresAt }],
+        shareLinks: [{ permissions: ['VIEW'], createdBy: w.owner, expiresAt: null, isActive: true, suspendedByPolicy: null }],
+      },
+    }]);
+  });
+
+  it('keeps a denial with its page, there and back', async () => {
+    if (!dbAvailable) return;
+    await factories.createDriveMember(w.studio, w.other, { role: 'MEMBER', acceptedAt: new Date() });
+    await factories.createPagePermission(w.child, w.other, { canView: false });
+    const views = async (pageId: string) => (await getUsersWhoCanViewPage(pageId, [w.other])).has(w.other);
+    expect([await views(w.root), await views(w.child)]).toEqual([true, false]);
+
+    expect(await (await move()).json()).toMatchObject({ othersLostAccess: false });
+    expect([await views(w.root), await views(w.child)]).toEqual([false, false]);
+    expect((await move({ targetDriveId: w.studio })).status).toBe(200);
+
+    expect([await views(w.root), await views(w.child)]).toEqual([true, false]);
+    expect(audit).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it('counts only access that was live, and removes the rest too', async () => {
+    if (!dbAvailable) return;
+    const past = new Date(Date.now() - 60_000);
+    await factories.createPagePermission(w.root, w.other, { canView: true, expiresAt: past });
+    await invite(w.root, { expiresAt: past });
+    await link(w.root, { isActive: false });
+
+    expect(await (await move()).json()).toMatchObject({ othersLostAccess: false });
+
+    expect(await waysIn(w.root)).toEqual({ grants: [], invites: 0, links: 0 });
+    expect(audit.mock.calls.map(([entry]) => entry.resourceType)).toEqual(['page']);
+  });
+
+  it('changes nothing when a page below is refused only the second time it is asked about', async () => {
+    if (!dbAvailable) return;
+    for (const id of tree()) await share(id);
+    let asked = 0;
+    const result = await movePagesToDrive({
+      pageIds: [w.root], targetDriveId: w.home, targetParentId: null, userId: w.owner,
+      authorize: {
+        isDriveInScope: () => true,
+        canAdministerDrive: async () => true,
+        canEditPage: async () => true,
+        canDeletePage: async () => true,
+        treePermissions: async (ids) => {
+          asked += 1;
+          return new Map(ids.map((id) => [id, { canEdit: asked === 1, canDelete: true }]));
+        },
+      },
+    });
+
+    expect(asked).toBe(2);
+    expect(result).toMatchObject({ success: false, code: 'DESCENDANT_FORBIDDEN' });
+    for (const id of tree()) {
+      expect(await driveOf(id)).toBe(w.studio);
+      expect(await waysIn(id)).toEqual(shared());
+    }
+    expect(audit).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalled();
   });
 
   it('does so for every page of a bulk move, into a folder of Home too', async () => {
@@ -222,9 +317,9 @@ describe('moving pages into Home', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it('records nothing and says nothing when nobody else had access', async () => {
+  it('records nothing when nobody else had access', async () => {
     if (!dbAvailable) return;
-    expect((await toolMove()).message).not.toContain('were removed');
+    expect((await toolMove()).message).toMatch(/ Nobody else has access to a page in Home\.$/);
     expect(audit).not.toHaveBeenCalled();
   });
 });
@@ -260,6 +355,7 @@ describe('asking first who loses access', () => {
     await invite(w.child, { consumedAt: past });
     await link(w.child, { expiresAt: past });
     await link(w.child, { isActive: false });
+    await link(w.child, { suspendedByPolicy: 'publicShareLinks' });
     await asks(false);
   });
 
@@ -287,6 +383,89 @@ describe('asking first who loses access', () => {
     const otherHome = (await factories.createDrive(w.other, { kind: 'HOME', name: 'Home', slug: 'home' })).id;
     created.driveIds.push(otherHome);
     expect((await check({ pageIds: [w.child, w.root], targetDriveId: otherHome })).status).toBe(403);
+  });
+
+  it('answers for a page below that the caller cannot open as for a page they cannot edit', async () => {
+    if (!dbAvailable) return;
+    const otherHome = (await factories.createDrive(w.other, { kind: 'HOME', name: 'Home', slug: 'home' })).id;
+    created.driveIds.push(otherHome);
+    await factories.createDriveMember(w.studio, w.other, { role: 'MEMBER', acceptedAt: new Date() });
+    for (const id of [w.root, w.child]) await factories.createPagePermission(id, w.other, { canView: true, canEdit: true });
+    await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, w.trashed));
+    caller.auth = session(w.other);
+
+    const below = await check({ targetDriveId: otherHome });
+    expect(below.status).toBe(403);
+    await db.update(pagePermissions).set({ canEdit: false }).where(eq(pagePermissions.pageId, w.root));
+    expect(await check({ targetDriveId: otherHome })).toEqual(below);
+
+    await db.update(pagePermissions).set({ canEdit: true }).where(eq(pagePermissions.pageId, w.root));
+    await factories.createPagePermission(w.trashed, w.other, { canView: true, canEdit: true });
+    await asks(true, { targetDriveId: otherHome });
+  });
+
+  it('someone, for an open drive of an organization with another member, and nobody once it is private', async () => {
+    if (!dbAvailable) return;
+    const orgId = createId();
+    await db.insert(organizations).values({ id: orgId, name: 'Org', slug: orgId, ownerId: w.owner });
+    created.orgIds.push(orgId);
+    await factories.createOrgSubscription(orgId);
+    await db.insert(orgMembers).values([{ orgId, userId: w.owner, role: 'OWNER' }, { orgId, userId: w.other, role: 'MEMBER' }]);
+    await db.update(drives).set({ orgId, orgVisibility: 'OPEN' }).where(eq(drives.id, w.studio));
+    await asks(true);
+    await db.update(drives).set({ orgVisibility: 'PRIVATE' }).where(eq(drives.id, w.studio));
+    await asks(false);
+
+    await share(w.child);
+    expect((await move()).status).toBe(200);
+    expect(await waysIn(w.child)).toEqual(ownersAlone());
+  });
+
+  it('answers for many pages what it answers for each', async () => {
+    if (!dbAvailable) return;
+    const people = await Promise.all(['admin', 'member', 'narrowed', 'guest', 'denied', 'outsider'].map(async () => (await factories.createUser()).id));
+    created.userIds.push(...people);
+    const [admin, member, narrowed, guest, denied] = people;
+    const open = w.child;
+    const [closed, named] = await Promise.all(['Closed', 'Named'].map(async (title) => (await factories.createPage(w.studio, { title, isPrivate: true })).id));
+    const see = { canView: true, canEdit: false, canShare: false };
+    const [role] = await db.insert(driveRoles).values({ driveId: w.studio, name: 'Narrow', permissions: { [open]: { ...see, canView: false }, [named]: see } }).returning();
+    for (const [userId, over] of [
+      [admin, { role: 'ADMIN' }], [member, { role: 'MEMBER' }], [narrowed, { role: 'MEMBER', customRoleId: role.id }], [guest, { role: 'GUEST' }], [denied, { role: 'MEMBER' }],
+    ] as const) await factories.createDriveMember(w.studio, userId, { acceptedAt: new Date(), ...over });
+    await factories.createPagePermission(open, denied, { canView: false });
+    await factories.createPagePermission(closed, guest, { canView: true });
+
+    for (const person of people) {
+      for (const pageId of [w.root, open, closed, named, w.trashed]) {
+        expect(await canAnyoneViewAnyOf([pageId], new Map([[w.studio, [person]]])), `${people.indexOf(person)} ${pageId}`)
+          .toBe((await getUsersWhoCanViewPage(pageId, [person])).size > 0);
+      }
+    }
+    expect(await canAnyoneViewAnyOf([open], new Map([[w.studio, [narrowed, denied, people[5]]]]))).toBe(false);
+    expect(await canAnyoneViewAnyOf([open], new Map([[w.studio, [denied, member]]]))).toBe(true);
+    expect(await canAnyoneViewAnyOf([w.trashed, closed], new Map([[w.studio, [member, guest]]]))).toBe(true);
+  });
+
+  it('asks a bounded number of questions for 3,000 pages', async () => {
+    if (!dbAvailable) return;
+    await factories.createDriveMember(w.studio, w.other, { role: 'MEMBER', acceptedAt: new Date() });
+    await db.update(pages).set({ isPrivate: true }).where(inArray(pages.id, tree()));
+    const { pool } = await import('@pagespace/db/db');
+    const query = vi.spyOn(pool, 'query');
+    const queries = async () => {
+      query.mockClear();
+      await asks(false);
+      return query.mock.calls.length;
+    };
+    const few = await queries();
+    const many = Array.from({ length: 3000 }, (_, i) => ({ driveId: w.studio, title: `P${i}`, type: 'DOCUMENT' as const, content: '', position: i, parentId: w.root, isPrivate: true, updatedAt: new Date() }));
+    for (let i = 0; i < many.length; i += 500) await db.insert(pages).values(many.slice(i, i + 500));
+    const lots = await queries();
+    query.mockRestore();
+    expect(few).toBeGreaterThan(0);
+    // Six more chunks of 500 pages, eight questions each: three about the caller, five about everybody else.
+    expect(lots - few).toBeLessThanOrEqual(48);
   });
 
   it('refuses a request without pages', async () => {

@@ -1489,6 +1489,76 @@ function batchPagePermissionFilter(pageIds: string[], expectedDriveByPage?: Read
 }
 
 /**
+ * Whether anyone among `audience` (people per drive) can view one of `pageIds`: getUsersWhoCanViewPage's answer for many
+ * pages, in a number of queries that grows with the chunks, not the pages. Nobody views a trashed page. Throws when it
+ * cannot tell.
+ */
+export async function canAnyoneViewAnyOf(pageIds: readonly string[], audience: ReadonlyMap<string, readonly string[]>): Promise<boolean> {
+  const chunksOf = (ids: readonly string[]) =>
+    Array.from({ length: Math.ceil(ids.length / ID_CHUNK) }, (_, i) => ids.slice(i * ID_CHUNK, (i + 1) * ID_CHUNK));
+
+  // Members who hold the same thing in a drive get the same answer for a page, unless a grant of their own decides it.
+  const alike = new Map<string, { row: PagePermissionRow & OrgMembershipFacts; userIds: string[] }[]>();
+  for (const [driveId, people] of audience) {
+    const groups = new Map<string, { row: PagePermissionRow & OrgMembershipFacts; userIds: string[] }>();
+    for (const userIds of chunksOf(people)) {
+      const rows = await db
+        .select({ userId: users.id, driveOwnerId: drives.ownerId, ...ORG_MEMBERSHIP_COLUMNS, memberRole: driveMembers.role })
+        .from(drives)
+        .innerJoin(users, inArray(users.id, userIds))
+        .leftJoin(driveMembers, and(eq(driveMembers.driveId, drives.id), eq(driveMembers.userId, users.id), isNotNull(driveMembers.acceptedAt)))
+        .where(eq(drives.id, driveId));
+      const roles = await fetchRolePermissionsById(rows.flatMap((row) => row.memberCustomRoleId ?? []));
+      const facts = rows.map((row) => {
+        const role = row.memberCustomRoleId === null ? undefined : roles.get(row.memberCustomRoleId);
+        const own = role?.driveId === driveId ? role : undefined;
+        return {
+          ...row,
+          pageId: '', isTrashed: false, isPrivate: null, pageType: null,
+          explicitCanView: null, explicitCanEdit: null, explicitCanShare: null, explicitCanDelete: null,
+          customRolePerms: own?.permissions ?? null,
+          customRoleDriveWidePerms: own?.driveWidePermissions ?? null,
+        };
+      });
+      for (const row of await withEffectiveMembership<PagePermissionRow & OrgMembershipFacts>(facts, { audit: false })) {
+        const key = JSON.stringify([row.driveOwnerId === row.userId, row.memberRole, row.memberCustomRoleId, row.openDriveFloor ?? null]);
+        const group = groups.get(key);
+        if (group) group.userIds.push(row.userId);
+        else groups.set(key, { row, userIds: [row.userId] });
+      }
+    }
+    alike.set(driveId, [...groups.values()]);
+  }
+
+  for (const ids of chunksOf(pageIds)) {
+    const found = await db
+      .select({ pageId: pages.id, driveId: pages.driveId, isTrashed: pages.isTrashed, isPrivate: pages.isPrivate, pageType: pages.type })
+      .from(pages)
+      .where(inArray(pages.id, ids));
+    const grants = await db
+      .select({
+        pageId: pagePermissions.pageId, userId: pagePermissions.userId, explicitCanView: pagePermissions.canView,
+        explicitCanEdit: pagePermissions.canEdit, explicitCanShare: pagePermissions.canShare, explicitCanDelete: pagePermissions.canDelete,
+      })
+      .from(pagePermissions)
+      .where(and(inArray(pagePermissions.pageId, ids), or(isNull(pagePermissions.expiresAt), gt(pagePermissions.expiresAt, new Date()))));
+    const grantsOf = new Map<string, Map<string, (typeof grants)[number]>>();
+    for (const grant of grants) grantsOf.set(grant.pageId, (grantsOf.get(grant.pageId) ?? new Map()).set(grant.userId, grant));
+
+    for (const page of found) {
+      const held = grantsOf.get(page.pageId);
+      for (const { row, userIds } of alike.get(page.driveId) ?? []) {
+        const views = (userId: string) => resolvePagePermissionRow({ ...row, ...page, ...held?.get(userId) }, userId)?.canView === true;
+        const without = userIds.find((userId) => !held?.has(userId));
+        if (without !== undefined && views(without)) return true;
+        if (held && userIds.some((userId) => held.has(userId) && views(userId))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Chunk size for the candidate list. Callers build it from drive membership,
  * which is unbounded — the channel fan-out's own findMany carries a lint
  * exemption saying so — and a whole drive's worth of ids in one `IN` list is
