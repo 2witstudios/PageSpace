@@ -385,6 +385,48 @@ describe('asking first who loses access', () => {
     await asks(false);
   });
 
+  it('a guest of the drive only when they hold a grant on one of the pages', async () => {
+    if (!dbAvailable) return;
+    const [role] = await db.insert(driveRoles).values({ driveId: w.studio, name: 'Wide', permissions: {}, driveWidePermissions: { canView: true, canEdit: true, canShare: false } }).returning();
+    await factories.createDriveMember(w.studio, w.other, { role: 'GUEST', customRoleId: role.id, acceptedAt: new Date() });
+    const elsewhere = (await factories.createPage(w.studio, { title: 'Stays' })).id;
+    await factories.createPagePermission(elsewhere, w.other, { canView: true });
+    await asks(false);
+    await factories.createPagePermission(w.child, w.other, { canView: true });
+    await asks(true);
+  });
+
+  it('answers for a guest what a page\'s viewers are, with a custom role and in an open drive of their organization', async () => {
+    if (!dbAvailable) return;
+    const [plain, named, inOrg, member] = await Promise.all([1, 2, 3, 4].map(async () => (await factories.createUser()).id));
+    const people = [plain, named, inOrg, member];
+    created.userIds.push(...people);
+    const [role] = await db.insert(driveRoles).values({ driveId: w.studio, name: 'Wide', permissions: {}, driveWidePermissions: { canView: true, canEdit: true, canShare: false } }).returning();
+    for (const [userId, over] of [
+      [plain, { role: 'GUEST' }], [named, { role: 'GUEST', customRoleId: role.id }], [inOrg, { role: 'GUEST' }], [member, { role: 'MEMBER', customRoleId: role.id }],
+    ] as const) await factories.createDriveMember(w.studio, userId, { acceptedAt: new Date(), ...over });
+    for (const userId of [plain, named]) await factories.createPagePermission(w.child, userId, { canView: true });
+    const orgId = createId();
+    await db.insert(organizations).values({ id: orgId, name: 'Org', slug: orgId, ownerId: w.owner });
+    created.orgIds.push(orgId);
+    await factories.createOrgSubscription(orgId);
+    await db.insert(orgMembers).values([{ orgId, userId: w.owner, role: 'OWNER' }, { orgId, userId: inOrg, role: 'MEMBER' }]);
+
+    const viewers = async (pageId: string) => {
+      const expected = await getUsersWhoCanViewPage(pageId, people);
+      for (const person of people) {
+        expect(await canAnyoneViewAnyOf([pageId], new Map([[w.studio, [person]]])), `${people.indexOf(person)} ${pageId}`).toBe(expected.has(person));
+      }
+      expect(await canAnyoneViewAnyOf([pageId], new Map([[w.studio, [plain, named]]]))).toBe(expected.has(plain) || expected.has(named));
+      return people.map((person) => expected.has(person));
+    };
+    expect(await viewers(w.root)).toEqual([false, false, false, true]);
+    expect(await viewers(w.child)).toEqual([true, true, false, true]);
+    await db.update(drives).set({ orgId, orgVisibility: 'OPEN' }).where(eq(drives.id, w.studio));
+    expect((await viewers(w.root)).slice(0, 2)).toEqual([false, false]);
+    expect((await viewers(w.child)).slice(0, 2)).toEqual([true, true]);
+  });
+
   it('nobody, for a move within Home or into another drive', async () => {
     if (!dbAvailable) return;
     const inHome = (await factories.createPage(w.home, { title: 'Here already' })).id;
