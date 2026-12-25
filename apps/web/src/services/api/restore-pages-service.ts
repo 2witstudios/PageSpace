@@ -10,8 +10,8 @@ import type { ChangeGroupType } from '@pagespace/lib/monitoring/change-group';
 import type { RestoreDiff, BackupPageRow } from './restore-diff-service';
 
 export type PageRestoreOp =
-  | { op: 'create'; pageId: string; title: string; type: string; parentId: string | null; position: number | null; contentRef: string | null; isTrashed: boolean; trashedAt: Date | null }
-  | { op: 'overwrite'; pageId: string; title: string; type: string; parentId: string | null; position: number | null; contentRef: string | null; isTrashed: boolean; trashedAt: Date | null }
+  | { op: 'create'; pageId: string; title: string; type: string; parentId: string | null; position: number | null; contentRef: string | null; isTrashed: boolean; trashedAt: Date | null; isPrivate: boolean }
+  | { op: 'overwrite'; pageId: string; title: string; type: string; parentId: string | null; position: number | null; contentRef: string | null; isTrashed: boolean; trashedAt: Date | null; isPrivate: boolean }
   | { op: 'soft-delete'; pageId: string };
 
 export function planPageRestoreOps(
@@ -35,6 +35,8 @@ export function planPageRestoreOps(
       contentRef: row.contentRef ?? null,
       isTrashed: row.isTrashed,
       trashedAt: row.trashedAt ?? null,
+      // A backup that doesn't say creates the page as private: an admin can open it up again.
+      isPrivate: row.isPrivate ?? true,
     });
   }
 
@@ -53,6 +55,7 @@ export function planPageRestoreOps(
       contentRef: row.contentRef ?? null,
       isTrashed: row.isTrashed,
       trashedAt: row.trashedAt ?? null,
+      isPrivate: row.isPrivate ?? false,
     });
   }
 
@@ -152,6 +155,7 @@ export async function applyPageRestoreOps(
           position: op.position ?? 0,
           isTrashed: op.isTrashed,
           trashedAt: op.isTrashed ? op.trashedAt : null,
+          isPrivate: op.isPrivate,
           revision: 0,
           content,
           stateHash,
@@ -166,6 +170,8 @@ export async function applyPageRestoreOps(
           position: op.position ?? 0,
           isTrashed: op.isTrashed,
           trashedAt: op.isTrashed ? op.trashedAt : null,
+          // Text from a private page comes back private. A restore never opens a page up.
+          ...(op.isPrivate && { isPrivate: true }),
           content,
           stateHash,
           revision: sql`${pages.revision} + 1`,

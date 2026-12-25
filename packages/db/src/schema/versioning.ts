@@ -217,6 +217,8 @@ export const driveBackupPages = pgTable('drive_backup_pages', {
   position: real('position'),
   isTrashed: boolean('isTrashed').default(false).notNull(),
   trashedAt: timestamp('trashedAt', { mode: 'date' }),
+  /** Null when the backup doesn't record it: a restore then creates the page as private. */
+  isPrivate: boolean('isPrivate'),
 }, (table) => ({
   pk: primaryKey({ columns: [table.backupId, table.pageId] }),
   backupIdx: index('drive_backup_pages_backup_idx').on(table.backupId),

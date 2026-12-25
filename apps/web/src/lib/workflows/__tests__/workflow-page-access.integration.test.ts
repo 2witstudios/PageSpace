@@ -1,13 +1,15 @@
 // @vitest-environment node
 /**
- * The pages a workflow or trigger is given (its instruction page and context pages), against PostgreSQL.
+ * The pages a workflow or trigger is given (its agent, instruction page and context pages), against PostgreSQL.
  *
  *  - A run reads only the pages its own actor can view: the creator for a scheduled or triggered run, the person who
  *    pressed Run for a manual one.
+ *  - A run whose actor can't view its agent stops as one whose agent is gone does.
  *  - Saving a trigger accepts only pages the person saving can view; any other page answers as an unknown id does.
  *
  * Faked, and only these: the language model (records its prompt and stops), the wallet reservation, usage billing and realtime broadcasts.
  */
+import { createRequire } from 'node:module';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -19,10 +21,12 @@ import { pagePermissions } from '@pagespace/db/schema/members';
 import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { workflows } from '@pagespace/db/schema/workflows';
+import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { factories } from '@pagespace/db/test/factories';
 import { automationSpend } from '@pagespace/lib/billing/spend-target';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { type AccessActor, credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 
 const model = vi.hoisted(() => ({ prompts: [] as string[] }));
 
@@ -54,6 +58,8 @@ vi.mock('@/lib/websocket', async (importOriginal) => {
 // The tool registry and the workflow executor import each other; load the registry first, as the app's agent routes do.
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
 import { executeWorkflow } from '@/lib/workflows/workflow-executor';
+import { runErrorText } from '@/lib/workflows/run-error-text';
+import { validateStepsForApi } from '@/lib/workflows/steps-api-validation';
 import { POST as createWorkflow } from '@/app/api/workflows/route';
 import { PATCH as updateWorkflow } from '@/app/api/workflows/[workflowId]/route';
 import { PUT as putTaskTrigger } from '@/app/api/tasks/[taskId]/triggers/route';
@@ -73,6 +79,8 @@ async function fixture() {
   const drive = await factories.createDrive(owner.id);
   await factories.createDriveMember(drive.id, member.id);
   const agent = await factories.createPage(drive.id, { title: 'Helper', type: 'AI_CHAT', content: '', enabledTools: [] });
+  const closedAgent = await factories.createPage(drive.id, { title: 'Closed helper', type: 'AI_CHAT', content: '', enabledTools: [], systemPrompt: 'CLOSED-AGENT', isPrivate: true });
+  const sharedAgent = await factories.createPage(drive.id, { title: 'Shared helper', type: 'AI_CHAT', content: '', enabledTools: [], systemPrompt: 'SHARED-AGENT', isPrivate: true });
   const open = await factories.createPage(drive.id, { title: 'Open', content: 'OPEN-BODY' });
   const closed = await factories.createPage(drive.id, { title: 'Closed', content: 'CLOSED-BODY', isPrivate: true });
   const shared = await factories.createPage(drive.id, { title: 'Shared', content: 'SHARED-BODY', isPrivate: true });
@@ -82,16 +90,17 @@ async function fixture() {
   const [task] = await db.insert(taskItems).values({ userId: owner.id, pageId: taskPage.id }).returning();
   await db.insert(pagePermissions).values([
     { pageId: shared.id, userId: member.id, canView: true, canEdit: false, canShare: false, canDelete: false, grantedBy: owner.id },
+    { pageId: sharedAgent.id, userId: member.id, canView: true, canEdit: false, canShare: false, canDelete: false, grantedBy: owner.id },
     { pageId: list.id, userId: member.id, canView: true, canEdit: true, canShare: false, canDelete: false, grantedBy: owner.id },
     { pageId: taskPage.id, userId: member.id, canView: true, canEdit: true, canShare: false, canDelete: false, grantedBy: owner.id },
   ]);
   const [event] = await db.insert(calendarEvents).values({
     driveId: drive.id, createdById: member.id, title: 'Standup', startAt: new Date(Date.now() + 86_400_000), endAt: new Date(Date.now() + 90_000_000),
   }).returning();
-  return { owner, member, drive, agent, open, closed, shared, list, task, event };
+  return { owner, member, drive, agent, closedAgent, sharedAgent, open, closed, shared, list, task, event };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
-type Given = { contextPageIds?: string[]; instructionPageId?: string };
+type Given = { agentPageId?: string; contextPageIds?: string[]; instructionPageId?: string };
 
 beforeAll(() => {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for this integration suite');
@@ -100,21 +109,27 @@ beforeEach(() => {
   model.prompts = [];
 });
 afterEach(async () => {
-  if (createdUsers.length) await db.delete(users).where(inArray(users.id, createdUsers.splice(0)));
+  const ids = createdUsers.splice(0);
+  // Tried again when an activity entry still being written in the background deadlocks with it.
+  if (ids.length) await vi.waitFor(async () => { await db.delete(users).where(inArray(users.id, ids)); }, { timeout: 5_000 });
 });
 
 describe('the pages a run reads', () => {
-  /** Run a stored workflow as the executors do and return the prompt the model was sent. */
-  async function promptOf(f: Fixture, createdBy: string, given: Given, actingActor?: AccessActor) {
+  /** Run a stored workflow as the executors do. */
+  async function runOf(f: Fixture, createdBy: string, given: Given, actingActor?: AccessActor) {
     const [row] = await db.insert(workflows).values({
       driveId: f.drive.id, createdBy, name: 'Digest', agentPageId: f.agent.id, prompt: 'Summarise.', timezone: 'UTC',
       contextPageIds: given.contextPageIds ?? [], instructionPageId: given.instructionPageId ?? null,
     }).returning();
-    const result = await executeWorkflow({
+    return executeWorkflow({
       workflowId: row.id, workflowName: row.name, driveId: row.driveId, createdBy, agentPageId: row.agentPageId, prompt: row.prompt,
       contextPageIds: row.contextPageIds ?? [], instructionPageId: row.instructionPageId, timezone: 'UTC', actingActor,
       source: actingActor ? { table: 'manual', id: null, triggerAt: null } : { table: 'cron', id: null, triggerAt: new Date() },
     }, { creditSpend: { spend: automationSpend(row.driveId), walletId: 'test-wallet' } });
+  }
+  /** Run one and return the prompt the model was sent. */
+  async function promptOf(...args: Parameters<typeof runOf>) {
+    const result = await runOf(...args);
     expect(result.error).toBeUndefined();
     expect(result.success).toBe(true);
     expect(model.prompts).toHaveLength(1);
@@ -174,6 +189,78 @@ describe('the pages a run reads', () => {
     expect(await promptOf(f, f.member.id, { contextPageIds: [f.shared.id] })).toContain('SHARED-BODY');
     await db.delete(pagePermissions).where(eq(pagePermissions.pageId, f.shared.id));
     expect(await promptOf(f, f.member.id, { contextPageIds: [f.shared.id] })).not.toContain('SHARED-BODY');
+  });
+
+  // Each lookup is told apart by a column only it reads.
+  it.each<[string, string, (f: Fixture) => Given]>([
+    ['context pages', 'explicitCanView', (f) => ({ contextPageIds: [f.open.id] })],
+    ['instruction page', 'driveOrgVisibility', (f) => ({ instructionPageId: f.open.id })],
+  ])('a run whose %s can\'t be checked fails instead of going on without them', async (_name, column, given) => {
+    const f = await fixture();
+    // The permission functions are built code, which loads its own copy of the database module.
+    const { db: libDb } = createRequire(import.meta.url)('@pagespace/db/db') as { db: typeof db };
+    const select = libDb.select.bind(libDb);
+    let failed = 0;
+    const spy = vi.spyOn(libDb, 'select').mockImplementation(((columns: Record<string, unknown>) => {
+      if (columns && column in columns && 'isPrivate' in columns) { failed += 1; throw new Error('connection lost'); }
+      return select(columns as never);
+    }) as never);
+    try {
+      expect(await runOf(f, f.member.id, given(f))).toMatchObject({ success: false, error: 'connection lost' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(failed).toBe(1);
+    expect(model.prompts).toEqual([]);
+    expect(await promptOf(f, f.member.id, given(f))).toContain('OPEN-BODY');
+  });
+});
+
+describe('the agent a run uses', () => {
+  /** Run a stored workflow as the executors do; `steps` carry their own agent. */
+  async function run(f: Fixture, createdBy: string, agentPageId: string, how: { inStep?: boolean; actingActor?: AccessActor } = {}) {
+    const steps = how.inStep ? [{ kind: 'ai' as const, prompt: 'Summarise.', agentPageId }] : null;
+    const [row] = await db.insert(workflows).values({
+      driveId: f.drive.id, createdBy, name: 'Digest', agentPageId: how.inStep ? null : agentPageId, prompt: 'Summarise.', steps, timezone: 'UTC',
+    }).returning();
+    const { actingActor } = how;
+    const result = await executeWorkflow({
+      workflowId: row.id, workflowName: row.name, driveId: row.driveId, createdBy, agentPageId: row.agentPageId, prompt: row.prompt, steps: row.steps,
+      contextPageIds: [], instructionPageId: null, timezone: 'UTC', actingActor,
+      source: actingActor ? { table: 'manual', id: null, triggerAt: null } : { table: 'cron', id: null, triggerAt: new Date() },
+    }, { creditSpend: { spend: automationSpend(row.driveId), walletId: 'test-wallet' } });
+    const [stored] = await db.select().from(workflowRuns).where(eq(workflowRuns.workflowId, row.id));
+    return { success: result.success, status: stored.status, error: stored.error, prompts: model.prompts.splice(0).join() };
+  }
+  const stopped = { success: false, status: 'error', error: 'Agent page not found', prompts: '' };
+
+  it.each([false, true])('a scheduled run stops unless its creator can view the agent (chosen by a step: %s)', async (inStep) => {
+    const f = await fixture();
+    const refused = inStep ? { ...stopped, error: 'step 1 (ai): Agent page not found' } : stopped;
+
+    expect(await run(f, f.member.id, f.closedAgent.id, { inStep })).toEqual(refused);
+    expect(runErrorText('error', refused.error)).toContain("Its agent wasn't found, or the person this runs as can't open it.");
+
+    const members = await run(f, f.member.id, f.sharedAgent.id, { inStep });
+    expect(members).toMatchObject({ success: true, status: 'success', error: null });
+    expect(members.prompts).toContain('SHARED-AGENT');
+    expect((await run(f, f.owner.id, f.closedAgent.id, { inStep })).prompts).toContain('CLOSED-AGENT');
+
+    await db.delete(pagePermissions).where(eq(pagePermissions.pageId, f.sharedAgent.id));
+    expect(await run(f, f.member.id, f.sharedAgent.id, { inStep })).toEqual(refused);
+  });
+
+  it('a manual run is judged as the person who pressed Run', async () => {
+    const f = await fixture();
+    expect(await run(f, f.owner.id, f.closedAgent.id, { actingActor: credentialActor(f.member.id, null) })).toEqual(stopped);
+    expect((await run(f, f.member.id, f.closedAgent.id, { actingActor: credentialActor(f.owner.id, null) })).prompts).toContain('CLOSED-AGENT');
+  });
+
+  it('an agent in the trash answers a person who cannot view it as a missing one', async () => {
+    const f = await fixture();
+    await db.update(pages).set({ isTrashed: true }).where(inArray(pages.id, [f.closedAgent.id, f.sharedAgent.id]));
+    expect(await run(f, f.member.id, f.closedAgent.id)).toEqual(stopped);
+    expect(await run(f, f.member.id, f.sharedAgent.id)).toEqual({ ...stopped, error: 'Agent page is in trash' });
   });
 });
 
@@ -242,6 +329,30 @@ describe('the pages a saved trigger accepts', () => {
     expect(await savedCount()).toBe(1);
   });
 
+  it.each(surfaces)('%s accepts an agent the person can view and answers any other as unknown, one already saved included', async (_name, save) => {
+    const f = await fixture();
+    const unknown = createId();
+    const saved = () => db.select({ agentPageId: workflows.agentPageId, prompt: workflows.prompt }).from(workflows).where(eq(workflows.driveId, f.drive.id));
+    const expectUnknown = async (agentPageId: string) => {
+      const refused = await save(f, f.member.id, { agentPageId });
+      const missing = await save(f, f.member.id, { agentPageId: unknown });
+      expect(refused.ok).toBe(false);
+      expect(refused.body.replaceAll(agentPageId, 'ID')).toBe(missing.body.replaceAll(unknown, 'ID'));
+      expect(refused.body).toMatch(/not found/i);
+    };
+
+    await expectUnknown(f.closedAgent.id);
+    expect(await saved()).toEqual([]);
+
+    expect(await save(f, f.member.id, { agentPageId: f.sharedAgent.id })).toEqual({ ok: true, body: '' });
+    const stored = [{ agentPageId: f.sharedAgent.id, prompt: 'Go.' }];
+    expect(await saved()).toEqual(stored);
+
+    await db.delete(pagePermissions).where(eq(pagePermissions.pageId, f.sharedAgent.id));
+    await expectUnknown(f.sharedAgent.id);
+    expect(await saved()).toEqual(stored);
+  });
+
   it('the workflow routes accept pages the caller can view, and an edit keeps the pages already stored', async () => {
     const f = await fixture();
     const elsewhere = await factories.createPage((await factories.createDrive(f.owner.id)).id, { title: 'Elsewhere' });
@@ -257,6 +368,27 @@ describe('the pages a saved trigger accepts', () => {
     expect((await edit(id, { contextPageIds: [f.open.id, elsewhere.id] }))?.status).toBe(400);
     await db.update(pages).set({ isTrashed: true }).where(eq(pages.id, f.closed.id));
     expect((await edit(id, { name: 'Renamed', contextPageIds: [f.open.id, f.closed.id, f.shared.id] }))?.status).toBe(200);
+
+    const tooMany = Array.from({ length: 11 }, () => f.open.id);
+    expect((await create(tooMany)).status).toBe(400);
+    expect((await edit(id, { contextPageIds: tooMany }))?.status).toBe(400);
+    expect((await edit(id, { contextPageIds: tooMany.slice(1) }))?.status).toBe(200);
+  });
+
+  it('workflow steps accept an agent the person can view and answer any other as unknown', async () => {
+    const f = await fixture();
+    const unknown = createId();
+    const actor = credentialActor(f.member.id, null);
+    const check = (agentPageId: string, onStep: boolean) => validateStepsForApi(
+      [{ kind: 'ai', prompt: 'Go.', ...(onStep ? { agentPageId } : {}) }],
+      { driveId: f.drive.id, workflowAgentPageId: onStep ? null : agentPageId, canViewPage: (id) => canUserViewPage(actor, id) },
+    );
+    for (const onStep of [true, false]) {
+      expect(await check(f.sharedAgent.id, onStep)).toMatchObject({ ok: true });
+      const refused = await check(f.closedAgent.id, onStep);
+      expect(refused.ok).toBe(false);
+      expect(JSON.stringify(refused).replace(f.closedAgent.id, 'ID')).toBe(JSON.stringify(await check(unknown, onStep)).replace(unknown, 'ID'));
+    }
   });
 
   it('a trashed page answers a person who cannot view it as an unknown one', async () => {

@@ -186,6 +186,7 @@ describe('PATCH /api/ai/page-agents/[agentId]/conversations/[conversationId]', (
 
     // Default: upsert returns the persisted title
     vi.mocked(conversationRepository.upsertConversationTitle).mockResolvedValue({
+      isShared: false,
       id: mockConversationId,
       title: 'My Custom Title',
     });
@@ -237,8 +238,9 @@ describe('PATCH /api/ai/page-agents/[agentId]/conversations/[conversationId]', (
   });
 
   describe('authorization', () => {
-    it('should return 403 when user lacks edit permission', async () => {
+    it("should return 403 for someone else's conversation when user lacks edit permission", async () => {
       vi.mocked(canUserEditPage).mockResolvedValue(false);
+      vi.mocked(conversationRepository.getConversation).mockResolvedValue(mockConversationRow({ userId: 'other_user' }));
 
       const request = createRequest(mockAgentId, mockConversationId, 'PATCH', { title: 'Updated' });
       const context = createContext(mockAgentId, mockConversationId);
@@ -289,6 +291,7 @@ describe('PATCH /api/ai/page-agents/[agentId]/conversations/[conversationId]', (
   describe('successful update', () => {
     it('should persist the title and return the saved result', async () => {
       vi.mocked(conversationRepository.upsertConversationTitle).mockResolvedValue({
+        isShared: false,
         id: mockConversationId,
         title: 'My Custom Title',
       });
@@ -625,8 +628,9 @@ describe('DELETE /api/ai/page-agents/[agentId]/conversations/[conversationId]', 
   });
 
   describe('authorization', () => {
-    it('should return 403 when user lacks edit permission', async () => {
+    it("should return 403 for someone else's conversation when user lacks edit permission", async () => {
       vi.mocked(canUserEditPage).mockResolvedValue(false);
+      vi.mocked(conversationRepository.getConversation).mockResolvedValue(mockConversationRow({ userId: 'other_user' }));
 
       const request = createRequest(mockAgentId, mockConversationId, 'PATCH', { title: 'Updated' });
       const context = createContext(mockAgentId, mockConversationId);
@@ -677,6 +681,7 @@ describe('DELETE /api/ai/page-agents/[agentId]/conversations/[conversationId]', 
   describe('successful update', () => {
     it('should persist the title and return the saved result', async () => {
       vi.mocked(conversationRepository.upsertConversationTitle).mockResolvedValue({
+        isShared: false,
         id: mockConversationId,
         title: 'My Custom Title',
       });

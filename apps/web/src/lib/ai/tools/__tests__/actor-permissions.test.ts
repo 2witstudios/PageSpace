@@ -653,8 +653,8 @@ describe('hasAgentUserScopedAccess', () => {
 // ---------------------------------------------------------------------------
 // canActorConsultAgent — the ONE rule for "may this actor ask that agent",
 // shared by executeAskAgent and the channel-mention responder. Viewing the
-// agent page is sufficient; membership of the agent in the drive the actor is
-// operating in, plus the actor's own access to that drive, is the other grant
+// agent page is sufficient; a guest agent's membership in the drive the actor
+// is operating in, plus the actor's own access to that drive, is the other grant
 // (guest agents: added to a drive from elsewhere so its members can talk to it).
 // ---------------------------------------------------------------------------
 describe('canActorConsultAgent', () => {
@@ -663,7 +663,17 @@ describe('canActorConsultAgent', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockDbWhere.mockResolvedValue([]); // no chatSource row lookups needed for a user ctx
+    mockDbWhere.mockResolvedValue([{ driveId: 'drive-home' }]); // the agent page's own drive
+  });
+
+  it("denies an agent at home in the current drive that the actor can't view, though it is a member there", async () => {
+    getUserAccessLevel.mockResolvedValue(null);
+    mockHasAgentDriveMembership.mockResolvedValue(true);
+    mockGetUserDriveAccess.mockResolvedValue(true);
+    mockDbWhere.mockResolvedValue([{ driveId: DRIVE }]);
+    expect(await canActorConsultAgent(userCtx, AGENT, DRIVE)).toBe(false);
+    mockDbWhere.mockResolvedValue([]);
+    expect(await canActorConsultAgent(userCtx, AGENT, DRIVE)).toBe(false);
   });
 
   it('allows when the actor can view the agent page (membership never consulted)', async () => {

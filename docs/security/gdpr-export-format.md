@@ -75,6 +75,12 @@ for the drive's owner and admins. `export-page-access.ts` decides it once,
 before any content is read, for both `GET /api/account/export` and the admin
 export, and a check that fails fails the export.
 
+A download by the user themselves writes the same org-admin access event that
+opening a page writes (`org-admin-access-audit.ts`): once per private
+organization drive that their organization role opens, including a drive they
+are no member of when a task list they made there carries tasks. The admin export writes
+only its own `data.export` event, since the user opened nothing.
+
 What the user wrote or did is always listed: their messages, files, activity,
 task lists, notifications and settings. Where such an entry refers to a page
 they cannot open, the entry stays and the page's name is null: `listTitle` in

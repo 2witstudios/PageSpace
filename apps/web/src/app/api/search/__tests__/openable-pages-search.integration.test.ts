@@ -1,0 +1,205 @@
+// @vitest-environment node
+/**
+ * A page search answers from the pages the caller can open: its limit and its counts see no other page. Each search
+ * that has a limit is asked the same two questions against REAL Postgres and the real permission code: the caller's own
+ * match is found, and the answer does not depend on what the other pages say.
+ *
+ * Requires DATABASE_URL → a running Postgres with migrations applied. FAILS LOUDLY when no DB is reachable.
+ */
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import { createId } from '@paralleldrive/cuid2';
+import { db } from '@pagespace/db/db';
+import { eq, inArray } from '@pagespace/db/operators';
+import { factories } from '@pagespace/db/test/factories';
+import { requireDb } from '@pagespace/db/test/require-db';
+import { mcpTokens, users } from '@pagespace/db/schema/auth';
+import { drives, pages } from '@pagespace/db/schema/core';
+import { agentDreams } from '@pagespace/db/schema/agent-dreams';
+import { driveAgentMembers, mcpTokenDrives } from '@pagespace/db/schema/members';
+import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import type { AuthResult } from '@/lib/auth';
+import type { ToolExecutionContext } from '@/lib/ai/core/types';
+
+const caller = vi.hoisted(() => ({ auth: null as unknown }));
+vi.mock('@/lib/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth')>()),
+  authenticateRequestWithOptions: vi.fn(async () => caller.auth),
+  verifyAuth: vi.fn(async () => ({ id: (caller.auth as { userId: string }).userId, authentication: null })),
+}));
+vi.mock('@pagespace/lib/audit/audit-log', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pagespace/lib/audit/audit-log')>()),
+  auditRequest: vi.fn(),
+}));
+
+// First: loading a route that enters the auth modules elsewhere would mock this one half-loaded.
+import '@/lib/auth';
+import { GET as search } from '../route';
+import { GET as multiDriveSearch } from '../multi-drive/route';
+import { GET as mentionSearch } from '../../mentions/search/route';
+import { GET as globSearch } from '../../drives/[driveId]/search/glob/route';
+import { GET as regexSearch } from '../../drives/[driveId]/search/regex/route';
+import { searchTools } from '@/lib/ai/tools/search-tools';
+
+const session = (userId: string): AuthResult =>
+  ({ tokenType: 'session', userId, sessionId: createId(), role: 'user', tokenVersion: 0, adminRoleVersion: 0 });
+
+const created = { userIds: [] as string[], orgIds: [] as string[], driveIds: [] as string[] };
+let dbAvailable = false;
+
+/** More than any search's own limit, and more than a picker's recent list. */
+const CLOSED_PAGES = 210;
+const MATCHING = { title: 'zebra plan', content: 'the zebra plan' };
+const NOT_MATCHING = { title: 'other notes', content: 'nothing here' };
+
+interface World { owner: string; member: string; drive: string; closed: string[]; mine: string }
+let w: World;
+
+const inDrive = () => ({ params: Promise.resolve({ driveId: w.drive }) });
+const json = async (response: Response) => {
+  expect(response.status).toBe(200);
+  return response.json();
+};
+const url = (path: string, query: Record<string, string>) => new Request(`http://localhost${path}?${new URLSearchParams(query)}`);
+const toolCall = (context: Partial<ToolExecutionContext> = {}) => ({
+  toolCallId: 'call', messages: [], experimental_context: { userId: w.member, accessActor: credentialActor(w.member, null), ...context } as ToolExecutionContext,
+});
+
+const regexTool = async (context?: Partial<ToolExecutionContext>) => searchTools.regex_search.execute!(
+  { driveId: w.drive, pattern: 'zebra|walrus', searchIn: 'both', maxResults: 1, contentTypes: ['documents'] }, toolCall(context));
+
+/** Each search, with a limit of one where it takes one: "zebra" is on the closed pages, "walrus" on the caller's. */
+const SEARCHES: Record<string, () => Promise<unknown>> = {
+  'text search in a drive': async () => json(await regexSearch(url('/r', { pattern: 'zebra|walrus', searchIn: 'both', maxResults: '1' }), inDrive())),
+  'path search in a drive': async () => json(await globSearch(url('/g', { pattern: '*a*', maxResults: '1' }), inDrive())),
+  'search across drives': async () => json(await multiDriveSearch(url('/m', { searchQuery: 'zebra|walrus', searchType: 'regex', maxResultsPerDrive: '1' }))),
+  'text search across drives': async () => json(await multiDriveSearch(url('/m', { searchQuery: 'plan', maxResultsPerDrive: '1' }))),
+  'page picker, by title': async () => json(await mentionSearch(url('/p', { q: 'plan', driveId: w.drive, types: 'page' }))),
+  'page picker, recent pages': async () => json(await mentionSearch(url('/p', { driveId: w.drive, types: 'page' }))),
+  'quick switcher, by title': async () => json(await mentionSearch(url('/p', { q: 'plan', crossDrive: 'true', types: 'page' }))),
+  'quick switcher, recent pages': async () => json(await mentionSearch(url('/p', { crossDrive: 'true', types: 'page' }))),
+  "the AI's text search": () => regexTool(),
+  "the AI's path search": async () => searchTools.glob_search.execute!({ driveId: w.drive, pattern: '*plan*', maxResults: 1 }, toolCall()),
+  "the AI's search across drives": async () => searchTools.multi_drive_search.execute!({ searchQuery: 'zebra|walrus', searchType: 'regex', maxResultsPerDrive: 1 }, toolCall()),
+  "the AI's text search across drives": async () => searchTools.multi_drive_search.execute!({ searchQuery: 'plan', searchType: 'text', maxResultsPerDrive: 1 }, toolCall()),
+};
+
+async function insertPages(driveId: string, count: number, values: Partial<typeof pages.$inferInsert>): Promise<string[]> {
+  const rows = Array.from({ length: count }, (_, position) => ({ id: createId(), driveId, type: 'DOCUMENT' as const, position, updatedAt: new Date(), title: 'Page', ...values }));
+  await db.insert(pages).values(rows);
+  return rows.map(({ id }) => id);
+}
+
+/** The caller's page is written last each time: a query with no order still reads the closed pages first. */
+async function setClosed(text: typeof MATCHING) {
+  await db.update(pages).set({ ...text, updatedAt: new Date() }).where(inArray(pages.id, w.closed));
+  const [mine] = await db.delete(pages).where(eq(pages.id, w.mine)).returning();
+  await db.insert(pages).values(mine);
+}
+
+/** The search finds the caller's page and names no other, and says the same whether or not the closed pages match. */
+async function expectOwnAnswer(run: () => Promise<unknown>) {
+  await setClosed(MATCHING);
+  const whileMatching = await run();
+  await setClosed(NOT_MATCHING);
+  const whileNotMatching = await run();
+
+  const text = JSON.stringify(whileMatching);
+  expect(text).toContain(w.mine);
+  for (const id of w.closed) expect(text).not.toContain(id);
+  expect(whileMatching).toEqual(whileNotMatching);
+}
+
+beforeAll(async () => {
+  try {
+    await db.select({ id: pages.id }).from(pages).limit(1);
+    dbAvailable = true;
+  } catch (error) {
+    requireDb('openable-pages-search.integration.test.ts', error);
+  }
+});
+
+beforeEach(async () => {
+  if (!dbAvailable) return;
+  const owner = (await factories.createUser()).id;
+  const member = (await factories.createUser()).id;
+  created.userIds.push(owner, member);
+  const drive = (await factories.createDrive(owner)).id;
+  created.driveIds.push(drive);
+  await factories.createDriveMember(drive, member, { role: 'MEMBER', acceptedAt: new Date() });
+  // First in the table and newest: whatever order a query reads in, these come before the caller's page.
+  const closed = await insertPages(drive, CLOSED_PAGES, { ...MATCHING, isPrivate: true });
+  const [mine] = await insertPages(drive, 1, { title: 'walrus plan', content: 'the walrus plan', position: 999, updatedAt: new Date('2026-01-01') });
+  w = { owner, member, drive, closed, mine };
+  caller.auth = session(member);
+});
+
+afterEach(async () => {
+  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds.splice(0)));
+  if (created.orgIds.length) await db.delete(organizations).where(inArray(organizations.id, created.orgIds.splice(0)));
+  if (created.userIds.length) await db.delete(users).where(inArray(users.id, created.userIds.splice(0)));
+});
+afterAll(async () => {
+  if (!dbAvailable) return;
+  const { pool } = await import('@pagespace/db/db');
+  await pool.end();
+});
+
+describe('a member who can open one page of a drive', () => {
+  it.each(Object.keys(SEARCHES))('%s finds it, whatever the other pages say', async (name) => {
+    if (!dbAvailable) return;
+    await expectOwnAnswer(SEARCHES[name]);
+  });
+
+  it('the owner still finds every page, up to the limit', async () => {
+    if (!dbAvailable) return;
+    caller.auth = session(w.owner);
+
+    expect((await json(await regexSearch(url('/r', { pattern: 'zebra' }), inDrive()))).results).toHaveLength(50);
+    expect((await json(await multiDriveSearch(url('/m', { searchQuery: 'zebra' })))).totalMatches).toBe(20);
+  });
+});
+
+describe('a caller held to less than the person behind it', () => {
+  it("a key with a member's role searches the pages that role opens", async () => {
+    if (!dbAvailable) return;
+    const [token] = await db.insert(mcpTokens).values({ userId: w.owner, tokenHash: createId(), tokenPrefix: 'mcp_test', name: 'Key', isScoped: true }).returning();
+    await db.insert(mcpTokenDrives).values({ tokenId: token.id, driveId: w.drive, role: 'MEMBER' });
+    caller.auth = { tokenType: 'mcp', userId: w.owner, tokenId: token.id, allowedDriveIds: [w.drive], role: 'user', tokenVersion: 0, adminRoleVersion: 0 };
+
+    await expectOwnAnswer(SEARCHES['text search in a drive']);
+    await expectOwnAnswer(SEARCHES['path search in a drive']);
+    await expectOwnAnswer(SEARCHES['search across drives']);
+  });
+
+  it('an agent searches the pages its own membership opens', async () => {
+    if (!dbAvailable) return;
+    const home = (await factories.createDrive(w.owner)).id;
+    created.driveIds.push(home);
+    const agent = await factories.createPage(home, { title: 'Helper', type: 'AI_CHAT' });
+    await db.insert(driveAgentMembers).values({ driveId: w.drive, agentPageId: agent.id, role: 'MEMBER', addedBy: w.owner });
+
+    await expectOwnAnswer(() => regexTool({
+      userId: w.owner,
+      accessActor: credentialActor(w.owner, null),
+      chatSource: { type: 'page', agentPageId: agent.id, agentTitle: 'Helper' },
+    }));
+  });
+});
+
+describe('search in the drives a person owns', () => {
+  it('finds a page when their sign-in does not open the others', async () => {
+    if (!dbAvailable) return;
+    const [org] = await db.insert(organizations).values({ name: 'Org', slug: `org-${createId()}`, ownerId: w.owner, policies: { requireStrongSignIn: true } }).returning();
+    created.orgIds.push(org.id);
+    await db.insert(orgMembers).values({ orgId: org.id, userId: w.owner, role: 'OWNER' });
+    const agent = await factories.createPage(w.drive, { title: 'Helper', type: 'AI_CHAT' });
+    await db.insert(agentDreams).values(w.closed.map((journalPageId) => ({
+      agentPageId: agent.id, userId: w.owner, trigger: 'manual' as const, status: 'succeeded' as const, journalPageId, orgIds: [org.id],
+    })));
+    await db.update(pages).set({ isPrivate: false }).where(eq(pages.driveId, w.drive));
+    caller.auth = session(w.owner);
+
+    await expectOwnAnswer(async () => json(await search(url('/s', { q: 'plan' }))));
+  });
+});

@@ -4,6 +4,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { canActorEditPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
+import { DESCENDANT_DELETE_REFUSED } from '@/services/api/page-trash-tree';
 import {
   isProtectedMemoryPage,
   MEMORY_PAGE_DELETE_ERROR,
@@ -272,8 +273,7 @@ async function trashPage(
       throw new Error('Insufficient permissions to trash this page and its children');
     }
   } else {
-    const canEdit = await canActorEditPage(context as ToolExecutionContext, page.id);
-    if (!canEdit) {
+    if (!(await canActorDeletePage(context, page.id))) {
       throw new Error('Insufficient permissions to trash this page');
     }
   }
@@ -299,6 +299,11 @@ async function trashPage(
     // Use repository seam for recursive child lookup
     const childPageIds = await pageRepository.getChildIds(page.driveId, page.id);
     const protectedChildIds = await findProtectedMemoryPages(childPageIds);
+    for (const childId of childPageIds) {
+      if (!protectedChildIds.has(childId) && !(await canActorDeletePage(context, childId))) {
+        throw new Error(DESCENDANT_DELETE_REFUSED);
+      }
+    }
     childrenCount = childPageIds.length - protectedChildIds.size;
     const allPageIds = [page.id, ...childPageIds];
 
@@ -607,7 +612,7 @@ async function moveWithinDrive(params: {
 
 /**
  * Cross-drive move. Bar mirrors POST /api/pages/bulk-move: edit access on the
- * SOURCE page plus owner/admin on the DESTINATION drive — deliberately NOT
+ * SOURCE page (delete, for a channel) plus owner/admin on the DESTINATION drive — deliberately NOT
  * owner/admin on the source, so this grants the agent exactly what the user can
  * already do through the Move dialog and nothing more.
  *
@@ -648,6 +653,7 @@ async function moveAcrossDrives(params: {
       // OWNER/ADMIN — and pull a whole subtree in on that weaker authority.
       canAdministerDrive: (driveId) => canActorAdministerDrive(context, driveId),
       canEditPage: (movedPageId) => canActorEditPage(context, movedPageId),
+      canDeletePage: (movedPageId) => canActorDeletePage(context, movedPageId),
     },
     activity: {
       isAiGenerated: true,
@@ -672,12 +678,12 @@ async function moveAcrossDrives(params: {
 
   // Both the source and destination trees changed — broadcasting only to the
   // destination would leave a ghost row in the source drive's sidebar.
+  // The page is in the destination now, so the source drive's event names no page: it reaches everyone there.
   for (const driveId of result.affectedDriveIds) {
     await broadcastPageEvent(
-      createPageEventPayload(driveId, page.id, 'moved', {
-        parentId: newParentId ?? null,
-        title: page.title,
-      })
+      driveId === targetDriveId
+        ? createPageEventPayload(driveId, page.id, 'moved', { parentId: newParentId ?? null, title: page.title })
+        : createPageEventPayload(driveId, '', 'moved')
     );
   }
 

@@ -145,6 +145,10 @@ export const LOOSENING_WRITE_LEDGER: Readonly<Record<string, Verdict>> = {
     guard: 'caller',
     by: ['apps/web/src/app/api/drives/[driveId]/backups/[backupId]/restore/route.ts#POST'],
   },
+  'apps/web/src/services/api/restore-pages-service.ts#applyPageRestoreOps': {
+    exempt: 'overwriting a page from a backup sets `isPrivate` only to true, so it only restricts; `driveId` is never set',
+    writes: ['update(pages).set({ ... })'],
+  },
   'packages/lib/src/permissions/guest-holds.ts#reinsertHeldAccess': {
     exempt: "re-inserts a parked guest (member row, grants, token scopes): reached from restoreOrgGuests (a guests-policy loosening, gated in policies.ts) and an approved page grant (SEAT-9 gated in claimGuestApprovalDecision)",
     writes: ['insert(driveMembers)', 'insert(pagePermissions)', 'insert(mcpTokenDrives)'],

@@ -10,11 +10,12 @@ import { PageType } from '@pagespace/lib/utils/enums';
 import { userProfiles } from '@pagespace/db/schema/members';
 import { decryptUserRows } from '@pagespace/lib/auth/user-repository';
 import { verifyAuth } from '@/lib/auth';
-import { getBatchPagePermissions } from '@pagespace/lib/permissions/permissions';
+import { getUserAccessiblePagesInDrive } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { buildSearchAuditDetails } from '@pagespace/lib/audit/search-audit-details';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
+import { inIds } from '@pagespace/lib/db/in-ids';
 import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 import { actorFromVerifiedUser } from '@/lib/auth/request-actor';
 
@@ -315,6 +316,12 @@ export async function GET(request: Request) {
       const contentCondition = buildMultiWordContentCondition(trimmedQuery);
       const queryPatterns = queryWordPatterns(trimmedQuery);
 
+      // Named in the query, so its LIMIT counts only pages the caller can view.
+      const actor = actorFromVerifiedUser(user);
+      const viewablePageIds = (await Promise.all(
+        allDriveIds.map((driveId) => getUserAccessiblePagesInDrive(actor, driveId)),
+      )).flat();
+
       const pageResults = await db.select({
         id: pages.id,
         title: pages.title,
@@ -328,6 +335,7 @@ export async function GET(request: Request) {
           inArray(pages.driveId, allDriveIds),
           eq(pages.isTrashed, false),
           eq(pages.excludeFromSearch, false),
+          inIds(pages.id, viewablePageIds),
           or(
             titleCondition,
             // Search content for documents AND sheets.
@@ -345,27 +353,16 @@ export async function GET(request: Request) {
       )
       .limit(50); // Fetch more to allow better ranking
 
-      // Batch check permissions for all pages at once (eliminates N+1 queries)
-      const pageIds = pageResults.map(page => page.id);
-      const permissionsMap = await getBatchPagePermissions(actorFromVerifiedUser(user), pageIds);
-
-      // One query for every visible sheet's excerpt, not one per sheet.
-      //
-      // Scoped to pages the caller may actually see, so a hidden page is never
-      // read for an excerpt nobody receives.
+      // One query for every matching sheet's excerpt, not one per sheet.
       const sheetExcerpts = await sheetMatchingRowsByPage(
         pageResults
-          .filter(page => isSheetType(page.type as PageType) && permissionsMap.get(page.id)?.canView)
+          .filter(page => isSheetType(page.type as PageType))
           .map(page => page.id),
         { ilike: queryPatterns },
         { limit: 5 },
       );
 
-      // Filter by permissions and calculate relevance
       for (const page of pageResults) {
-        const permissions = permissionsMap.get(page.id);
-        if (!permissions?.canView) continue;
-
         // A sheet's text is in its rows, so `page.content` is empty and the
         // match would be attributed to the title alone — for a page the
         // widened WHERE clause has just made matchable on its contents.
