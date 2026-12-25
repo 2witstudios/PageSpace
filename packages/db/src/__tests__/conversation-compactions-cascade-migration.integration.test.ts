@@ -170,4 +170,29 @@ describe.skipIf(dbSkipExplicitlyAllowed() && !DATABASE_URL)('0418 — a summary 
       expect((await rows(pool)).map((row) => row.conversation_id)).toContain('c_new');
     });
   }, 120_000);
+
+  it('should give up after 15 seconds behind a long write, change nothing, and succeed when run again', async () => {
+    await withScenario('gives_up', async (pool) => {
+      const before = await rows(pool);
+      const writer = await pool.connect();
+      try {
+        await writer.query('BEGIN');
+        await writer.query(`UPDATE conversations SET title = 'long' WHERE id = 'c_global'`);
+        const started = Date.now();
+
+        const failure: unknown = await migrate(pool).then(() => null, (error: unknown) => error);
+
+        const cause = failure instanceof Error ? ((failure as { cause?: unknown }).cause ?? failure) : null;
+        expect(cause).toMatchObject({ code: '55P03' });
+        expect(Date.now() - started).toBeGreaterThan(14_000);
+        await writer.query('COMMIT');
+      } finally {
+        writer.release();
+      }
+      expect(await rows(pool)).toEqual(before);
+
+      await migrate(pool);
+      expect(await rows(pool)).toHaveLength(5);
+    });
+  }, 120_000);
 });

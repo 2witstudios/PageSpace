@@ -5,14 +5,20 @@
 -- its summary does not match the delete. Both tables are locked against writes first, so no chat or summary can appear
 -- or go between the count, the delete and the constraint (the constraint itself takes the same locks). The block then
 -- counts the summaries that have a chat again, and stops the migration, undoing everything, if one is missing.
+--
+-- While the locks wait for a transaction that is still writing, every new write to a chat waits behind them. So they
+-- wait 15 seconds at most: after that the migration fails with nothing changed, and can be run again.
 DO $$
 DECLARE
   total integer;
   with_chat integer;
   with_chat_after integer;
   removed integer;
+  lock_timeout_before text := current_setting('lock_timeout');
 BEGIN
+  SET LOCAL lock_timeout = '15s';
   LOCK TABLE "conversations", "conversation_compactions" IN SHARE ROW EXCLUSIVE MODE;
+  PERFORM set_config('lock_timeout', lock_timeout_before, true);
 
   SELECT count(*) INTO total FROM "conversation_compactions";
   SELECT count(*) INTO with_chat FROM "conversation_compactions" s JOIN "conversations" c ON c."id" = s."conversation_id";
