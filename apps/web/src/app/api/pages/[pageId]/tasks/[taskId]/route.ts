@@ -24,6 +24,8 @@ import { hideAgentTitles } from '@/lib/tasks/hide-agent-titles';
 import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { decryptTaskUserRelationsOne } from '@/lib/tasks/decrypt-task-relations';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { findStillPublished } from '@/lib/canvas/find-still-published';
+import { stillPublishedField } from '@/lib/canvas/still-published';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
@@ -688,5 +690,11 @@ export async function DELETE(
 
   auditRequest(req, { eventType: 'data.delete', userId, resourceType: 'task', resourceId: taskId, details: { action: 'delete_task', pageId } });
 
-  return NextResponse.json({ success: true });
+  // Only the task's own page went to the trash; it stays published until someone unpublishes it.
+  const stillPublished = await findStillPublished([linkedPageId], {
+    canView: (id) => canPrincipalViewPage(auth, id),
+    canEdit: (id) => canPrincipalEditPage(auth, id),
+  });
+
+  return NextResponse.json({ success: true, ...stillPublishedField(stillPublished) });
 }

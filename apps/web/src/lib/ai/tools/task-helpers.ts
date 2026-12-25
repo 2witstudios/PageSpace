@@ -4,6 +4,8 @@ import { eq, and, desc, asc, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { taskLists, taskItems, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import type { ToolExecutionContext } from '../core/types';
+import { findStillPublished } from '@/lib/canvas/find-still-published';
+import { stillPublishedForAgent } from '@/lib/canvas/still-published';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { canActorEditPage, canActorViewPage, viewableByActor } from './actor-permissions';
 import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
@@ -775,6 +777,11 @@ export async function deleteTask(
     where: eq(taskLists.id, taskListId),
   });
 
+  const stillPublished = await findStillPublished([linkedPageId], {
+    canView: (pageId) => canActorViewPage(context, pageId),
+    canEdit: (pageId) => canActorEditPage(context, pageId),
+  });
+
   return {
     success: true,
     action: 'deleted' as const,
@@ -786,6 +793,7 @@ export async function deleteTask(
     taskList: serializeTaskList(refreshedTaskList, deletedDriveId),
     tasks: remainingTasks.map(serializeTaskItem),
     message: `Deleted task "${existingTitle}" and trashed its linked page`,
+    ...stillPublishedForAgent(stillPublished),
   };
 }
 

@@ -44,6 +44,7 @@ import { PermissionsList } from './PermissionsList';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { post, put, fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { PageShareLinkSection } from './PageShareLinkSection';
 import { PageLinkSection } from './PageLinkSection';
 import type { DriveRole } from '@pagespace/lib/services/drive-role-service';
@@ -146,8 +147,9 @@ export function ShareDialog({
     setIsPrivate(newValue);
     setIsTogglingPrivacy(true);
     try {
-      await patch(`/api/pages/${page.id}`, { isPrivate: newValue });
+      const answer = await patch(`/api/pages/${page.id}`, { isPrivate: newValue });
       toast.success(newValue ? 'Page is now private' : 'Page is now visible to all drive members');
+      noticeStillPublished(answer, 'private');
     } catch {
       setIsPrivate(!newValue);
       toast.error('Failed to update page visibility');

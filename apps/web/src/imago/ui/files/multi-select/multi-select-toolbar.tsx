@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import {
@@ -48,8 +49,9 @@ export function MultiSelectToolbar({ selection, onMove, onCopy, onTrashed }: Mul
     const pageIds = selection.pageIds;
     const toastId = toast.loading('Moving pages to trash...');
     try {
-      await bulkTrash(client, pageIds);
+      const answer = await bulkTrash(client, pageIds);
       toast.success(trashedToast(pageIds.length), { id: toastId });
+      noticeStillPublished(answer, 'trash');
       setConfirming(false);
       selection.exit();
       onTrashed?.(pageIds);

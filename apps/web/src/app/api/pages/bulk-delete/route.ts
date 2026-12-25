@@ -10,11 +10,13 @@ import {
 import { db } from '@pagespace/db/db'
 import { and, eq, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core';
-import { authenticateRequestWithOptions, isAuthError, getAllowedDriveIds, isMCPAuthResult, canPrincipalDeletePage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, getAllowedDriveIds, isMCPAuthResult, canPrincipalDeletePage, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
 import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
 import { syncTaskItemOnMove } from '@/services/api/task-sync-service';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { findStillPublished } from '@/lib/canvas/find-still-published';
+import { stillPublishedField } from '@/lib/canvas/still-published';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
@@ -171,9 +173,16 @@ export async function DELETE(request: Request) {
 
     auditRequest(request, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: 'bulk', details: { count: pageIds.length } });
 
+    const stillPublished = await findStillPublished(pageIds, {
+      trashedBelow: trashChildren,
+      canView: (id) => canPrincipalViewPage(auth, id),
+      canEdit: (id) => canPrincipalEditPage(auth, id),
+    });
+
     return NextResponse.json({
       success: true,
       trashedCount: pageIds.length,
+      ...stillPublishedField(stillPublished),
     });
   } catch (error) {
     loggers.api.error('Error bulk deleting pages:', error as Error);

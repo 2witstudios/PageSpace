@@ -16,6 +16,8 @@ import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-s
 import { isOrgLapsedError } from '@pagespace/lib/permissions/org-lapse-guard';
 import { orgLapsedResponse } from '@/lib/orgs/org-lapsed-response';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { findStillPublished } from '@/lib/canvas/find-still-published';
+import { stillPublishedField, stillPublishedSentence } from '@/lib/canvas/still-published';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
@@ -202,7 +204,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ pageId
 
     auditRequest(req, { eventType: 'data.write', userId, resourceType: 'page', resourceId: pageId, details: { operation: 'update' } });
 
-    return jsonResponse(result.page);
+    // A page made private stays published until someone unpublishes it: say so in the answer.
+    const stillPublished = isPrivateUpdate === true && previousIsPrivate === false
+      ? await findStillPublished([pageId], {
+          canView: (id) => canPrincipalViewPage(auth, id),
+          canEdit: (id) => canPrincipalEditPage(auth, id),
+        })
+      : [];
+
+    return jsonResponse({ ...result.page, ...stillPublishedField(stillPublished) });
   } catch (error) {
     // [D-OW-33] the page was private and its drive's org is lapsed: making it readable by the drive is refused.
     if (isOrgLapsedError(error)) return orgLapsedResponse();
@@ -273,7 +283,17 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
 
     auditRequest(req, { eventType: 'data.delete', userId, resourceType: 'page', resourceId: pageId, details: { operation: 'trash' } });
 
-    return NextResponse.json({ message: 'Page moved to trash successfully.' });
+    // The trash takes nothing off the web: say which pages are still published.
+    const stillPublished = await findStillPublished([pageId], {
+      trashedBelow: trashChildren,
+      canView: (id) => canPrincipalViewPage(auth, id),
+      canEdit: (id) => canPrincipalEditPage(auth, id),
+    });
+
+    return NextResponse.json({
+      message: `Page moved to trash successfully.${stillPublishedSentence(stillPublished)}`,
+      ...stillPublishedField(stillPublished),
+    });
   } catch (error) {
     loggers.api.error('Error deleting page:', error as Error);
     if (error instanceof z.ZodError) {

@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   tree: [{ id: 'plan', children: [{ id: 'kid' }] }] as unknown,
   patch: vi.fn(async () => ({})),
   del: vi.fn(async () => ({})),
-  toast: { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn() },
+  toast: { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn(), warning: vi.fn() },
   mutate: vi.fn(async () => undefined),
   openQuickCreate: vi.fn(),
   page: { title: 'Q4 Launch Plan', type: 'DOCUMENT', isPrivate: false, parentId: null } as Record<string, unknown> | undefined,
@@ -69,6 +69,13 @@ describe('PageHeadDialogs (IMC-9.4, 9.5)', () => {
     await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith('Page moved to trash.', { id: 'id' }));
     expect(state.del).toHaveBeenCalledWith('/api/pages/plan', { trash_children: false });
     expect(screen.queryByRole('button', { name: 'Move Page and All Contents' })).not.toBeNull();
+  });
+
+  it('Trash says when the page is still published', async () => {
+    state.del.mockResolvedValue({ stillPublished: [{ pageId: 'plan', title: 'Plan', canUnpublish: true }] });
+    show('trash');
+    fireEvent.click(screen.getByRole('button', { name: 'Move Page Only' }));
+    await waitFor(() => expect(state.toast.warning).toHaveBeenCalledWith('“Plan” is in the trash, but still published.', expect.anything()));
   });
 
   it('Trash without pages inside is one Move to Trash', async () => {

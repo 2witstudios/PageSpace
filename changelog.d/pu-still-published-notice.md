@@ -1,0 +1,1 @@
+- Making a published page private, or moving it to the trash, now says that the page is still published and offers to unpublish it. Nothing is taken offline until you choose to.

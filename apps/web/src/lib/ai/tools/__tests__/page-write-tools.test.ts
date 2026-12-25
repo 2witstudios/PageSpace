@@ -98,6 +98,7 @@ vi.mock('@/services/api/sheet-activity', () => ({
 }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
     loggers: {
+    api: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     ai: {
       child: vi.fn(() => ({
         info: vi.fn(),

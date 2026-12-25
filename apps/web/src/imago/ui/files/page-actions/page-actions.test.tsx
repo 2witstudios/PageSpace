@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   client: { apiFetch: vi.fn(), apiStream: vi.fn() },
   page: { title: 'Q4 Launch Plan', type: 'DOCUMENT', isPrivate: false, parentId: 'launch', driveId: 'd1' } as Record<string, unknown> | undefined,
   favorites: undefined as unknown,
-  toast: { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn() },
+  toast: { loading: vi.fn(() => 'id'), success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 
 vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => state.client }));
@@ -169,6 +169,13 @@ describe('PageActionsMenu Export and Print (IMC-9.3)', () => {
 });
 
 describe('PageActionsMenu failures and gaps (IMC-9.3)', () => {
+  it('Protect page says when the page is still published', async () => {
+    state.client.apiFetch.mockResolvedValue({ id: 'plan', stillPublished: [{ pageId: 'plan', title: 'Q4 Launch Plan', canUnpublish: true }] });
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Protect page' }));
+    await vi.waitFor(() => expect(state.toast.warning).toHaveBeenCalledWith('“Q4 Launch Plan” is private, but still published.', expect.anything()));
+  });
+
   it('toasts a failed export instead of throwing', async () => {
     state.client.apiStream.mockRejectedValue(new Error('boom'));
     openMenu();

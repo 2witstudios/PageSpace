@@ -9,6 +9,7 @@ import { MovePageDialog } from '@/imago/retained/components/dialogs/MovePageDial
 import { CopyPageDialog } from '@/imago/retained/components/dialogs/CopyPageDialog';
 import { ShareDialog } from '@/imago/retained/components/layout/middle-content/content-header/page-settings/ShareDialog';
 import { del, patch } from '@/lib/auth/auth-fetch';
+import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useUIStore } from '@/imago/retained/stores/useUIStore';
 import { pageKey, usePage } from '../page-object/page-object';
 import { menuPageOf } from '../page-actions/page-actions';
@@ -58,9 +59,10 @@ export function PageHeadDialogs({ pageId, driveId, dialog, onClose }: PageHeadDi
   const trash = async (trashChildren: boolean) => {
     const toastId = toast.loading('Moving page to trash...');
     try {
-      await del(`/api/pages/${pageId}`, { trash_children: trashChildren });
+      const answer = await del(`/api/pages/${pageId}`, { trash_children: trashChildren });
       await refresh();
       toast.success('Page moved to trash.', { id: toastId });
+      noticeStillPublished(answer, 'trash');
     } catch {
       toast.error('Error moving page to trash.', { id: toastId });
     } finally {
