@@ -111,13 +111,17 @@ export type PastConversationServerRow = OmitStrict<
    * only converting a genuine `Date`.
    */
   sortKeyValue: Date | string;
+  /** Whether this is one of the requester's assistant chats (`isAssistantChat`). Server-only: the route's access rules read it. */
+  isAssistant: boolean;
+  /** The drive of the workspace the thread belongs to. Server-only: for a page thread, `driveId` is the page's drive instead. */
+  sessionDriveId: string | null;
 };
 
 /**
  * Drop the server-only fields — the single place a server row becomes the
  * thing that goes out on the wire.
  *
- * Returns the server row MINUS `sortKeyValue`, not `PastConversationDTO`
+ * Returns the server row MINUS those fields, not `PastConversationDTO`
  * itself: the two still differ in their timestamp types (`Date` here, `string`
  * there), and it is `NextResponse.json` that performs that conversion. Naming
  * the DTO as the return type would need a cast that asserts a conversion this
@@ -125,7 +129,7 @@ export type PastConversationServerRow = OmitStrict<
  */
 export function toWireRow(
   row: PastConversationServerRow,
-): OmitStrict<PastConversationServerRow, 'sortKeyValue'> {
-  const { sortKeyValue: _sortKeyValue, ...wire } = row;
+): OmitStrict<PastConversationServerRow, 'sortKeyValue' | 'isAssistant' | 'sessionDriveId'> {
+  const { sortKeyValue: _sortKeyValue, isAssistant: _isAssistant, sessionDriveId: _sessionDriveId, ...wire } = row;
   return wire;
 }

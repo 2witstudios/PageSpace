@@ -73,12 +73,12 @@ const queueResponse = (rows: unknown[]) => mockDb.__queueResponse(rows);
 const GLOBAL_ROW = {
   conversationId: 'conv-1', title: 'Chat', type: 'global', contextId: null,
   lastMessageAt: new Date('2026-07-28'), sortKeyValue: new Date('2026-07-28'), createdAt: new Date('2026-07-27'),
-  workspaceId: null, sessionName: null, sessionEndedAt: null, pageTitle: null, driveId: null,
+  workspaceId: null, sessionName: null, sessionEndedAt: null, pageTitle: null, driveId: null, sessionDriveId: null, isAssistant: true,
 };
 const PAGE_ROW = {
   conversationId: 'conv-2', title: null, type: 'page', contextId: 'agent-1',
   lastMessageAt: new Date('2026-07-26'), sortKeyValue: new Date('2026-07-26'), createdAt: new Date('2026-07-25'),
-  workspaceId: null, sessionName: null, sessionEndedAt: null, pageTitle: 'My Agent', driveId: 'drive-1',
+  workspaceId: null, sessionName: null, sessionEndedAt: null, pageTitle: 'My Agent', driveId: 'drive-1', sessionDriveId: null, isAssistant: false,
 };
 
 beforeEach(() => {
@@ -118,6 +118,9 @@ describe('listAllConversationsPaginated', () => {
       // response. Asserted with `toEqual` so a field added here has to be
       // stated rather than arriving unnoticed.
       sortKeyValue: PAGE_ROW.sortKeyValue,
+      // Server-only too: the route's access rules read them.
+      sessionDriveId: null,
+      isAssistant: false,
     });
   });
 

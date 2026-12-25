@@ -1,7 +1,7 @@
 /**
  * GET ?driveId=<id> | (none = every drive) & limit & cursor
- *     & includeAssistant=1 (with driveId: the requester's Global Assistant
- *     conversations too, which belong to no drive)
+ *     & includeAssistant=1 (with driveId: the requester's assistant
+ *     conversations too, whatever drive they are in)
  *   → `PastConversationsResponseDTO` — see `past-conversation-dto.ts`, the
  *     single declaration of this wire shape that the client imports too.
  *
@@ -55,6 +55,11 @@ function maskOrDrop(
   scopedDriveId: string | undefined,
   includeAssistant: boolean,
 ): PastConversationServerRow[] {
+  // With `includeAssistant` every assistant row is listed whatever its drive, so
+  // its presence says nothing about the drive asked for: it is masked, never dropped.
+  const listedInAnyDrive = includeAssistant && row.isAssistant;
+  let visible = row;
+
   if (row.type === 'page' && row.agentPageId !== null && !canViewPage(row.agentPageId)) {
     // Drive-scoped requests must DROP the row entirely, not just mask its
     // fields: the drive filter itself runs against the page's CURRENT
@@ -66,38 +71,41 @@ function maskOrDrop(
     // drive being asked about — so masking (keep the row, as the
     // requester's own history, but hide the page-derived fields) is still
     // correct there, matching the `storage/info/route.ts` pattern.
-    if (scopedDriveId) return [];
-    return [{ ...row, pageTitle: null, driveId: null }];
+    if (scopedDriveId && !listedInAnyDrive) return [];
+    visible = { ...visible, pageTitle: null, driveId: null };
   }
 
-  // A `type: 'global'` conversation can be bound to a DRIVE-SCOPED agent
-  // session — any accepted drive member may create their own global
+  // An assistant conversation can be bound to a DRIVE-SCOPED agent
+  // session — any accepted drive member may create their own assistant
   // conversation inside another member's session (`decideAgentSessionAccess`
   // grants access by drive membership, not session ownership), so
   // `conversations.userId` and the joined `agent_workspaces.ownerId` can
   // legitimately differ. Conversation OWNERSHIP never lapses, but the
   // requester's membership in that session's drive can — the identical
   // "authored it once, current access unproven" gap already fixed above for
-  // pages, with the identical oracle risk: a drive-scoped `?driveId=X`
-  // request that still returns this row already confirms "this session
-  // currently belongs to drive X". Caught proactively (not yet a reviewer
-  // finding) by re-applying the exact fix this PR already established for
-  // pages, to the one other row shape with the same shared-resource shape.
-  if (row.type === 'global' && row.workspaceId !== null && row.driveId !== null && !canAccessSessionDrive(row.driveId)) {
-    // With `includeAssistant` every global row is listed whatever its drive, so
-    // its presence says nothing about the drive asked for and it is masked too.
-    if (scopedDriveId && !includeAssistant) return [];
-    // Masking (not dropping) is safe unscoped: the global-assistant message
+  // pages, with the identical oracle risk: a request scoped to the session's
+  // own drive that still returns this row already confirms "this session
+  // currently belongs to drive X".
+  if (row.isAssistant && row.workspaceId !== null && row.sessionDriveId !== null && !canAccessSessionDrive(row.sessionDriveId)) {
+    // A chat on the person's Imago page is in its page's drive too, and stays listed there.
+    if (scopedDriveId === row.sessionDriveId && !listedInAnyDrive) return [];
+    // Masking (not dropping) is safe otherwise: the assistant's message
     // GET gates purely on `conversations.userId` — never session or drive
     // membership (`/api/ai/global/[id]/messages` route) — so the
     // conversation's own content stays fully readable. Nulling the
     // session-derived fields just stops it from presenting as session-bound;
-    // `resolveNavigationTarget` then falls through to the ordinary
-    // `case 'global'` branch on its own, no extra signal needed.
-    return [{ ...row, workspaceId: null, driveId: null, sessionName: null, sessionEndedAt: null }];
+    // `resolveNavigationTarget` then falls through to the branch for its type
+    // on its own, no extra signal needed. A page row's `driveId` is the page's.
+    visible = {
+      ...visible,
+      workspaceId: null,
+      sessionName: null,
+      sessionEndedAt: null,
+      driveId: row.type === 'page' ? visible.driveId : null,
+    };
   }
 
-  return [row];
+  return [visible];
 }
 
 async function getBatchDriveMembership(actor: AccessActor, driveIds: string[]): Promise<Map<string, boolean>> {
@@ -142,8 +150,9 @@ async function fetchVisiblePage(
     const canViewPage = (agentPageId: string) => pagePermissions?.get(agentPageId)?.canView ?? false;
 
     const sessionDriveIds = result.conversations
-      .filter((c) => c.type === 'global' && c.workspaceId !== null && c.driveId !== null)
-      .map((c) => c.driveId as string);
+      .filter((c) => c.isAssistant && c.workspaceId !== null)
+      .map((c) => c.sessionDriveId)
+      .filter((id): id is string => id !== null);
     const driveMembership = sessionDriveIds.length > 0 ? await getBatchDriveMembership(actor, sessionDriveIds) : null;
     const canAccessSessionDrive = (driveId: string) => driveMembership?.get(driveId) ?? false;
 

@@ -35,6 +35,7 @@ import {
   decodeCursor,
   olderThanCursor,
 } from '@/lib/conversations/conversation-recency';
+import { isAssistantChat } from '@/lib/conversations/assistant-chat';
 // The row shape is declared ONCE, in the wire contract both ends import, so
 // the client cannot silently drift from what this file actually emits — see
 // that file's header for the bug that motivated it.
@@ -140,7 +141,7 @@ function membershipNodeRelation() {
  * the page adjacent to the cursor).
  */
 export async function listAllConversationsPaginated(
-  /** `includeAssistant` adds the owner's Global Assistant threads, which belong to no drive, to a drive's listing. */
+  /** `includeAssistant` adds the owner's assistant threads to any drive's listing: they are with the person, whatever drive is open. */
   filter: { ownerId: string; driveId?: string; includeAssistant?: boolean },
   options: ListAllConversationsPaginatedInput = {},
 ): Promise<PaginatedPastConversationsResult> {
@@ -161,13 +162,13 @@ export async function listAllConversationsPaginated(
 
   if (filter.driveId) {
     const driveId = filter.driveId;
-    // A driveless global-assistant conversation is shown in drive-scoped mode
-    // only when asked for — there is no drive for it to belong to.
+    // An assistant conversation that is not otherwise in this drive is shown in
+    // drive-scoped mode only when asked for.
     conditions.push(sql`(
       (${conversations.type} = 'page' AND ${pages.driveId} = ${driveId})
       OR (${isNotNull(membershipNode.rootId)} AND ${agentWorkspaces.driveId} = ${driveId})
       OR (${conversations.type} = 'client' AND ${conversations.contextId} = ${driveId})
-      ${filter.includeAssistant ? sql`OR ${conversations.type} = 'global'` : sql``}
+      ${filter.includeAssistant ? sql`OR ${isAssistantChat(filter.ownerId)}` : sql``}
     )`);
   }
 
@@ -201,6 +202,8 @@ export async function listAllConversationsPaginated(
       sessionEndedAt: agentWorkspaces.endedAt,
       pageTitle: pages.title,
       driveId: resolvedDriveIdExpr,
+      sessionDriveId: agentWorkspaces.driveId,
+      isAssistant: sql<boolean | null>`${isAssistantChat(filter.ownerId)}`,
     })
     .from(conversations)
     .leftJoin(membershipNode, eq(membershipNode.targetId, conversations.id))
@@ -230,6 +233,8 @@ export async function listAllConversationsPaginated(
       // Server-only; the route needs it to mint a cursor for a row IT
       // truncates after permission filtering, and `toWireRow` strips it.
       sortKeyValue: row.sortKeyValue,
+      sessionDriveId: row.sessionDriveId,
+      isAssistant: row.isAssistant === true,
     })),
     pagination: {
       hasMore,
