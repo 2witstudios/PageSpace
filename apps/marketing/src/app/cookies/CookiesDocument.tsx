@@ -96,10 +96,12 @@ export function CookiesDocument({ embed }: { embed: boolean }) {
             <p className="mb-4">
               To recognise this browser as the same device across sign-ins, we store a device
               identifier in your browser&#39;s local storage under the key{" "}
-              <code>browser_device_id</code>. It is a short one-way hash of general browser
-              characteristics (user agent, screen size, colour depth, timezone offset, language,
-              platform, and CPU-core count) and is not derived from your name, email, or any other
-              personal information. It is used to label the device in your account&#39;s device list
+              <code>browser_device_id</code>. It is a random value, not derived from your
+              browser, your name, your email, or any other personal information. A browser that was
+              given an identifier before we made them random keeps the one it has, which is a short
+              one-way hash of general browser characteristics (user agent, screen size, colour depth,
+              timezone offset, language, platform, and CPU-core count). The identifier is used to
+              label the device in your account&#39;s device list,
               to tie sign-in sessions to a device, and to register the device for push
               notifications, so it is strictly necessary. It is not sent with analytics events. It
               persists until you clear your browser storage, and the copy held in your device list is

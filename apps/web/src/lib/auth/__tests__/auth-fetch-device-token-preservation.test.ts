@@ -30,7 +30,7 @@ vi.mock('@/lib/auth/platform-storage', () => ({
 
 type RefreshInternals = {
   refreshDesktopSession: () => Promise<{ success: boolean; shouldLogout: boolean }>;
-  refreshWebSession: () => Promise<{ success: boolean; shouldLogout: boolean }>;
+  refreshWebSession: (wasLeft?: () => boolean) => Promise<{ success: boolean; shouldLogout: boolean }>;
 };
 
 describe('device token preservation on refresh (grace-clobber client fix)', () => {
@@ -170,5 +170,22 @@ describe('device token preservation on refresh (grace-clobber client fix)', () =
     await authFetch.refreshWebSession();
 
     expect(setItem).toHaveBeenCalledWith('deviceToken', 'new-device-token');
+  });
+
+  it('web: asks nothing when the person signed out while it waited for its turn', async () => {
+    let hasLeft = false;
+    const request = async (_name: string, _options: unknown, work: () => Promise<unknown>) => {
+      hasLeft = true;
+      return work();
+    };
+    Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+    try {
+      const { AuthFetch } = await import('../auth-fetch');
+      const authFetch = new AuthFetch() as unknown as RefreshInternals;
+      expect(await authFetch.refreshWebSession(() => hasLeft)).toEqual({ success: false, shouldLogout: false });
+      expect(mockFetch).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
+    }
   });
 });

@@ -1,0 +1,2 @@
+- **Your device list marks the device you are on, in the desktop and mobile apps too.** Settings now shows **This device** next to it there, as it already did in the browser.
+- **Opening PageSpace in two tabs at once keeps your browser signed in.** Both tabs could set the browser up at the same moment, and it could then be unable to renew its session later.
