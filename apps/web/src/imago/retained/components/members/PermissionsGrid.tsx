@@ -12,6 +12,7 @@ export interface PageNode {
   id: string;
   title: string;
   type: string;
+  isPrivate?: boolean;
   children: PageNode[];
   currentPermissions?: {
     canView: boolean;
@@ -29,6 +30,8 @@ interface PermissionsGridProps {
    *  Use in member management context where drive-level access is derived from membership role,
    *  not from the permissions JSONB. */
   readOnlyDriveRoot?: boolean;
+  /** For a page without settings of its own: what applies to it instead, shown beside its name. */
+  unlistedNote?: (page: PageNode) => string | null;
   /** Told the page tree once it loads, so a caller can name the pages it changed. */
   onTreeLoaded?: (pages: readonly PageNode[]) => void;
 }
@@ -43,7 +46,7 @@ export interface PermissionsGridRef {
 }
 
 export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridProps>(function PermissionsGrid(
-  { driveId, userId, permissions, onChange, readOnlyDriveRoot = false, onTreeLoaded },
+  { driveId, userId, permissions, onChange, readOnlyDriveRoot = false, unlistedNote, onTreeLoaded },
   ref
 ) {
   const [pages, setPages] = useState<PageNode[]>([]);
@@ -262,6 +265,7 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
     const perms = permissions.get(page.id) ?? NO_PERMISSIONS;
     const hasChildren = page.children && page.children.length > 0;
     const isExpanded = expandedNodes.has(page.id);
+    const note = unlistedNote?.(page);
 
     const row = (
       <div key={page.id} role="row" aria-level={depth + 1} className={permissionRowClass}>
@@ -281,6 +285,7 @@ export const PermissionsGrid = forwardRef<PermissionsGridRef, PermissionsGridPro
           )}
           <PageTypeIcon type={page.type as PageType} pageId={page.id} className="size-4 shrink-0" />
           <span className="truncate">{page.title}</span>
+          {note && <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
         </div>
         {checkboxCell(page, 'canView', 'View', false)}
         <div role="gridcell" className="flex justify-center">
