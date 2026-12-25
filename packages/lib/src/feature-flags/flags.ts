@@ -2,7 +2,7 @@
  * The feature flags PageSpace knows. A key not listed here is never read from the
  * database and never offered in Admin: the code decides what a flag can switch.
  */
-export const FEATURE_FLAG_KEYS = ['byok_model_key', 'first_conversation', 'skill_router'] as const;
+export const FEATURE_FLAG_KEYS = ['assistant_page_chats', 'byok_model_key', 'first_conversation', 'skill_router'] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
 
 export type FeatureFlagDefinition = {
@@ -13,6 +13,12 @@ export type FeatureFlagDefinition = {
 };
 
 export const FEATURE_FLAGS: Readonly<Record<FeatureFlagKey, FeatureFlagDefinition>> = {
+  assistant_page_chats: {
+    label: 'New Imago chats on the Imago page',
+    description:
+      "A new chat with Imago is made on the person's own Imago page, wherever they start it: it is paid from their Home and uses their account's model. Chats that already exist stay where they are. Turning it off applies to the next new chat.",
+    availableOnPrem: true,
+  },
   byok_model_key: {
     label: 'Bring your own OpenRouter key',
     description:

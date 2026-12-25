@@ -151,8 +151,8 @@ const NOTHING: TranscriptWriteResult = { saved: false, messageId: null, rev: 0 }
  *
  * The conversation may not exist yet: a call started from a fresh thread binds
  * to a client-minted cuid whose row is created by its first message, exactly
- * as typing into that thread would. That path yields a GLOBAL conversation,
- * because a client-minted id with no row is by construction not a page thread.
+ * as typing into that thread would: on the page a new assistant chat belongs
+ * on, or on none.
  *
  * A conversation that DOES exist decides its own shape:
  *   - `global` — the row carries the owner's `userId` on both sides, matching
@@ -185,7 +185,8 @@ export const persistVoiceTranscript = async (
     return { ...NOTHING, skipped: 'blank' };
   }
 
-  const existing = await deps.loadConversation(request.conversationId);
+  let existing = await deps.loadConversation(request.conversationId);
+  const isNew = !existing;
 
   if (!existing) {
     const created = await deps.createConversation(request.userId, request.conversationId);
@@ -197,7 +198,7 @@ export const persistVoiceTranscript = async (
       });
       return { ...NOTHING, skipped: 'create_failed' };
     }
-    return writeGlobal(deps, request, created, content, structured);
+    existing = created;
   }
 
   if (!existing.isActive) {
@@ -211,7 +212,8 @@ export const persistVoiceTranscript = async (
     return { ...NOTHING, skipped: 'history_deleted' };
   }
 
-  if (!(await deps.canAccess(request.userId, existing, request.authentication))) {
+  // Making the row has already checked whose it is.
+  if (!isNew && !(await deps.canAccess(request.userId, existing, request.authentication))) {
     deps.logger.warn('Voice transcript refused: caller cannot access the conversation', {
       callId: request.callId,
       userId: request.userId,

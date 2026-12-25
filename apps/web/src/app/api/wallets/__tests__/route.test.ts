@@ -17,7 +17,9 @@ vi.mock('@pagespace/lib/services/drive-wallet-service', () => ({
   setConversationSpend: vi.fn(),
   getDriveSpend: vi.fn(),
 }));
-vi.mock('@/lib/repositories/resolve-or-create-conversation', () => ({ resolveOrCreateConversation: vi.fn(), ConversationOwnershipError: class extends Error {}, ConversationHistoryDeletedError: class extends Error {} }));
+vi.mock('@/lib/conversations/new-assistant-chat', () => ({ pageForNewAssistantChat: vi.fn(async () => null) }));
+vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { getConversation: vi.fn(async () => null), createConversation: vi.fn() } }));
+vi.mock('@/lib/repositories/resolve-or-create-conversation', () => ({ isNewConversationId: () => true, resolveOrCreateConversation: vi.fn(), ConversationOwnershipError: class extends Error {}, ConversationHistoryDeletedError: class extends Error {} }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {

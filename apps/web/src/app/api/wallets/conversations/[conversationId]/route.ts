@@ -5,7 +5,11 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getConversationSpend, getDriveSpend, setConversationSpend } from '@pagespace/lib/services/drive-wallet-service';
 import { credentialRefusalFor } from '@pagespace/lib/permissions/wallet-access';
 import { actorFromAuth } from '@/lib/auth/request-actor';
-import { resolveOrCreateConversation, ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
+import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
+import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
+import { ownImagoPageOf } from '@/lib/ai/chat-pipeline/imago-page-turn';
+import { isNewConversationId, resolveOrCreateConversation, ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { callerOf, countCreated, countNotCreated } from '@/lib/monitoring/conversation-use';
 import { safeParseBody } from '@/lib/validation/parse-body';
@@ -43,6 +47,14 @@ const globalDriveIdOf = (request: Request): string | null => {
   return value && value.length <= 64 ? value : null;
 };
 
+/** The page a draft with no row yet belongs on, with its drive; null for a chat on no page, or one that has a row. */
+async function pageOfNewDraft(userId: string, conversationId: string): Promise<{ id: string; driveId: string } | null> {
+  if (!isNewConversationId(conversationId) || (await conversationRepository.getConversation(conversationId))) return null;
+  const id = await pageForNewAssistantChat(userId, 'wallet-choice');
+  const driveId = id === null ? null : await findOwnImagoHomeDriveId(userId, id);
+  return id !== null && driveId !== null ? { id, driveId } : null;
+}
+
 export async function GET(request: Request, context: RouteContext) {
   const { conversationId } = await context.params;
   const auth = await authenticateRequestWithOptions(request, WALLET_READ_AUTH);
@@ -77,25 +89,34 @@ export async function PUT(request: Request, context: RouteContext) {
     const credential = walletCredentialOf(auth);
     const driveId = globalDriveIdOf(request);
     let created = false;
-    if (parsed.data.createGlobalDraft) {
+    // A draft already made on the person's Imago page is a chat like any other, whose own drive the choice is checked in.
+    if (parsed.data.createGlobalDraft && !(await ownImagoPageOf(auth.userId, conversationId))) {
       // Drafts stay local while viewed. Only an explicit session choice may
       // create one, after validating its source; the insert carries the choice
       // atomically so the new row is never published with an intermediate default source.
       const refusal = credentialRefusalFor(credential, 'set_conversation_source');
       if (refusal) return walletErrorResponse({ ok: false, status: 403, ...refusal });
       if (!driveId) return walletErrorResponse({ ok: false, status: 400, code: 'invalid_request', message: 'A draft source choice requires a drive context' });
-      const preview = await getDriveSpend(actorFromAuth(auth), driveId);
+      // A chat on a page spends in that page's drive, so its source is chosen from that drive's wallets.
+      const page = await pageOfNewDraft(auth.userId, conversationId);
+      const preview = await getDriveSpend(actorFromAuth(auth), page?.driveId ?? driveId);
       if (!preview.ok) return walletErrorResponse(preview);
       if (parsed.data.walletId !== null && !preview.options.some((option) => option.walletId === parsed.data.walletId)) {
         return walletErrorResponse({ ok: false, status: 400, code: 'wallet_not_available', message: 'That wallet is not one you can spend from in this conversation' });
       }
-      try {
-        created = (await resolveOrCreateConversation(auth.userId, conversationId, undefined, { initialChosenWalletId: parsed.data.walletId })).isNew;
-      } catch (error) {
-        countNotCreated('wallet-choice', callerOf(request));
-        throw error;
+      if (page) {
+        created = (await conversationRepository.createConversation(conversationId, auth.userId, page.id, { initialChosenWalletId: parsed.data.walletId })) === 'created';
+        // The id was taken in between, or has another person's messages under it.
+        if (!created && !(await conversationRepository.getConversation(conversationId))?.isActive) throw new ConversationOwnershipError();
+      } else {
+        try {
+          created = (await resolveOrCreateConversation(auth.userId, conversationId, undefined, { initialChosenWalletId: parsed.data.walletId })).isNew;
+        } catch (error) {
+          countNotCreated('wallet-choice', callerOf(request));
+          throw error;
+        }
+        if (created) countCreated('wallet-choice', callerOf(request));
       }
-      if (created) countCreated('wallet-choice', callerOf(request));
     }
     const result = created
       ? await getConversationSpend(actorFromAuth(auth), conversationId, driveId)

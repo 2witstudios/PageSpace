@@ -1,0 +1,1 @@
+- **Making an assistant chat through `POST /api/ai/global` takes a title only.** A `type` other than `global`, or a `contextId`, is now refused with 400. To make a chat on an agent page, use that agent's own route.
