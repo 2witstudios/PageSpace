@@ -138,6 +138,9 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
     ],
     // `orgId` travels (Spec X-3): `organizations` is inserted before `drives`,
     // so an org drive arrives as an org drive rather than a personal one.
+    //
+    // `publishSubdomain` travels, but the exporter empties it for a Home drive: Homes share one family of names, so
+    // the tenant may have given the same one already, and a Home gets one there when it needs it.
     /**
      * Both point at `pages`, which is inserted AFTER `drives` (pages.driveId
      * points back the other way, so the two tables are mutually referential
@@ -145,6 +148,10 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
      * pages have landed.
      */
     deferredColumns: ['homePageId', 'not_found_page_id'],
+  },
+
+  imago_drive_access: {
+    columns: ['userId', 'driveId', 'enabled', 'createdAt', 'updatedAt'],
   },
 
   drive_roles: {
@@ -182,6 +189,13 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
       defaultEnvId:
         'Names a `drive_envs` row — the same PERSISTENT per-drive machine `agent_workspaces.envId` points at (see that exclusion, above) — and the bundle does not carry that table, so a carried value would reference a row the tenant has no INSERT for. Nullable; NULL is "no default" (ephemeral spawns), which is also the state a page with a dangling default correctly lands in on a substrate that holds no boxes. Same non-permanent status as the `agent_workspaces.envId` exclusion: revisit both together once `drive_envs` ships a writer.',
     },
+  },
+
+  // Carried only for an Imago page the bundle carries (./imago-page-selection.ts).
+  // `toolsVersion` travels: it is what keeps a tool the owner removed from being
+  // added to the page again.
+  user_builtin_agents: {
+    columns: ['id', 'userId', 'key', 'pageId', 'toolsVersion', 'createdAt', 'updatedAt'],
   },
 
   // The drive-scoped tag VOCABULARY (reclaimed from the never-written 0000
@@ -306,6 +320,21 @@ export const TENANT_EXPORT_COLUMNS: Readonly<Record<ExportTableName, TableColumn
     // were pinned here while they still existed; migration 0256 dropped them,
     // and membership travels as a chat-bound node in `agent_workspace_nodes`,
     // which IS carried. There is no second answer left to exclude.
+  },
+
+  // Travels with its chat: `movedAt` is what tells memory and dreams which of the
+  // chat's messages are new. The exporter nulls `previousChosenWalletId` when that
+  // wallet stays behind, as it does `conversations.chosenWalletId`.
+  conversation_moves: {
+    columns: [
+      'conversationId', 'userId', 'targetPageId', 'previousContextId', 'previousIsShared',
+      'previousChosenWalletId', 'runId', 'movedAt',
+    ],
+    excluded: {
+      previousSummary: 'Says which stored summary the chat had. Summaries stay behind (`conversation_compactions`, below), so in the tenant the default, `none`, is the true answer.',
+      wakeupIds: 'Names `agent_wakeups` rows, which the bundle does not carry; empty, the default, is the true answer in the tenant.',
+      deliveryIds: 'Names `agent_message_deliveries` rows, which the bundle does not carry; empty, the default, is the true answer in the tenant.',
+    },
   },
 
   messages: {

@@ -17,6 +17,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray, sql } from '@pagespace/db/operators';
 import { schema } from '@pagespace/db/schema';
 import { users } from '@pagespace/db/schema/auth';
+import { conversationMoves } from '@pagespace/db/schema/conversation-moves';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
@@ -105,6 +106,18 @@ describe('starting onboarding (Postgres)', () => {
       expect(await startOnboarding(me.userId, id), why).toEqual({ status: 'not_eligible' });
     }
     expect(await recorded(me.userId)).toBeNull();
+  });
+
+  it('given an older chat that was moved to their Imago, should not take it for a first conversation', async () => {
+    if (!dbAvailable) return;
+    const moved = await conversation(me.userId, { contextId: me.imagoPageId });
+    await db.insert(conversationMoves).values({
+      conversationId: moved, userId: me.userId, targetPageId: me.imagoPageId, previousIsShared: false, runId: 'run',
+    });
+    expect(await startOnboarding(me.userId, moved)).toEqual({ status: 'not_eligible' });
+    expect(await getOnboardingState(me.userId)).toEqual({ completed: false, conversationId: null });
+    const first = await conversation(me.userId, { contextId: me.imagoPageId });
+    expect(await startOnboarding(me.userId, first)).toEqual({ status: 'started', conversationId: first });
   });
 
   it('given onboarding already finished or skipped, should refuse and record nothing', async () => {

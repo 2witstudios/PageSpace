@@ -9,7 +9,7 @@ import { isFeatureEnabled } from '../feature-flags/feature-flag-repository'
 import { populateUserDrive } from './drive-setup'
 import { ensureHowToBuildPage } from './how-to-build-page'
 import { installStarterSkills } from '../commands/starter-skill-installer'
-import { provisionMemoryPages } from '../memory/memory-pages'
+import { ensureMemoryPages, provisionMemoryPages } from '../memory/memory-pages'
 import { provisionImagoAgents } from '../agents/provision-imago-agents'
 import { loggers } from '../logging/logger-config'
 
@@ -44,6 +44,11 @@ export interface ProvisionHomeDriveResult {
  * persistent provisioning failure inside the Home transaction rolled Home back
  * at every sign-in). The next sign-in retries, through the existing-Home branch.
  *
+ * Memory pages: an existing Home without them (one that came with an import) gets
+ * them here too, after its transaction and under the same rule: a failure is
+ * logged, and the next sign-in tries again. Someone whose profile is still text in
+ * the legacy columns is left to the backfill (`ensureMemoryPages`).
+ *
  * Contention: concurrent first sign-ins of different users share the publish
  * subdomain — a rival writing the same candidate waits on this transaction's
  * uncommitted entry — so allocating it is the Home transaction's last step,
@@ -56,7 +61,7 @@ export async function provisionHomeDriveIfNeeded(
 ): Promise<ProvisionHomeDriveResult> {
   // Read before the transaction, so it is not held for it. A failed read gives the usual folder.
   const firstConversation = await isFeatureEnabled('first_conversation', userId).catch(() => false);
-  const result = await db.transaction(async (tx: TransactionType) => {
+  const { homeExisted, ...result } = await db.transaction(async (tx: TransactionType) => {
     await tx.execute(sql`SELECT 1 FROM ${users} WHERE ${users.id} = ${userId} FOR UPDATE`);
 
     // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
@@ -66,7 +71,7 @@ export async function provisionHomeDriveIfNeeded(
     });
 
     const homeDrive = ownedDrives.find((d) => d.kind === 'HOME');
-    if (homeDrive) return { driveId: homeDrive.id, created: false };
+    if (homeDrive) return { driveId: homeDrive.id, created: false, homeExisted: true };
 
     const isExistingUser = ownedDrives.length > 0;
     const existingSlugs = ownedDrives.map((d) => d.slug);
@@ -119,8 +124,16 @@ export async function provisionHomeDriveIfNeeded(
     // Last: see "Contention" above.
     await allocatePublishSubdomain(newDrive.id, slug, tx);
 
-    return { driveId: newDrive.id, created: !isExistingUser };
+    return { driveId: newDrive.id, created: !isExistingUser, homeExisted: false };
   });
+
+  if (homeExisted) {
+    try {
+      await ensureMemoryPages(userId, result.driveId)
+    } catch (error) {
+      loggers.ai.error('Memory pages: provisioning failed; retried at next sign-in', error as Error, { userId })
+    }
+  }
 
   // The Imago agents install on BOTH branches, after Home has committed: they
   // are the user's assistants, not tutorial content, and never a reason to

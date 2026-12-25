@@ -99,7 +99,8 @@ export function conversationSelectionWhere(userInList: string, pageInList: strin
  * behind has no drive to live in on the other side, so it stays behind too and
  * its threads travel as plain history. That covers every global-assistant
  * session, because a bundle's drives come from `drive_members` and a Home drive
- * has no member row.
+ * has no member row. (A Home drive that travels for its Imago page brings no
+ * session either: `driveInList` is the member drives.)
  *
  * "Holding" is a NODE, not a column. This read `conversations."workspaceId" IS
  * NOT NULL` until that column was dropped; a thread is in a workspace exactly
@@ -221,6 +222,19 @@ export function buildInsert(
     onConflict,
     '',
   ].join('\n');
+}
+
+/**
+ * The records of moved chats, each inserted only when its chat is on a page in the target. A chat already there keeps
+ * its own row (`ON CONFLICT DO NOTHING`), so a later bundle can name as moved a chat that is not, and a row means the
+ * chat IS moved. One statement per row: only a plain SELECT list takes each column's type from the table.
+ */
+export function buildConversationMovesInsert(columns: readonly string[], rows: Record<string, unknown>[]): string {
+  return rows.map((row) =>
+    `INSERT INTO "conversation_moves" (${columns.map((c) => `"${c}"`).join(', ')})`
+    + ` SELECT ${columns.map((c) => escapeSqlValue(row[c])).join(', ')}`
+    + ` WHERE EXISTS (SELECT 1 FROM conversations WHERE id = ${escapeSqlValue(row.conversationId)} AND type = 'page')`
+    + ' ON CONFLICT DO NOTHING;\n').join('');
 }
 
 /**

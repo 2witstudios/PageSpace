@@ -11,6 +11,22 @@
  *     --database-url postgres://tenant-db:5432/pagespace \
  *     [--file-storage-path /data/files] \
  *     [--dry-run]
+ *
+ * People who already have a Home
+ * ------------------------------
+ * Import before anyone in the bundle signs in to the tenant: their first
+ * sign-in makes a Home drive and an Imago page there, and a person has one of
+ * each. If the bundle brings another for them, the import stops before its
+ * first insert and lists their user ids. It never removes or merges a Home.
+ *
+ * What to do, for each person listed:
+ *   1. Look at what their Home in the tenant holds, and ask them which to keep.
+ *   2. To bring the bundle's: back up the tenant database, move anything they
+ *      need out of the tenant's Home, delete that Home drive by hand, and
+ *      import again.
+ *   3. To keep the tenant's: export again without that person.
+ *
+ * `--dry-run` runs none of the bundle's SQL, so it does not make this check.
  */
 import { Pool } from 'pg';
 import { readFile, copyFile, mkdir } from 'fs/promises';

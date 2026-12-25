@@ -1,0 +1,1 @@
+- **Moving to a dedicated instance keeps your Imago chats together.** The migration bundle carries each person's Imago page along with their chats on it, so they open there as they did before.
