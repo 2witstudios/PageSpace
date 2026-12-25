@@ -9,7 +9,8 @@ import { conversationRepository } from '@/lib/repositories/conversation-reposito
 import { driveForNewAssistantChat, NewChatPlaceUnavailableError, pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { ownImagoPageOf } from '@/lib/ai/chat-pipeline/imago-page-turn';
-import { isNewConversationId, resolveOrCreateConversation, ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { isNewConversationId, ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
+import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { callerOf, countCreated, countNotCreated } from '@/lib/monitoring/conversation-use';
 import { safeParseBody } from '@/lib/validation/parse-body';

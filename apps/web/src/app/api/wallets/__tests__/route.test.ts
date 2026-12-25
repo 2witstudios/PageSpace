@@ -21,7 +21,8 @@ vi.mock('@/lib/conversations/new-assistant-chat', () => ({ NewChatPlaceUnavailab
 const homeDriveOf = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
 vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: homeDriveOf }));
 vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { getConversation: vi.fn(async () => null), createConversation: vi.fn() } }));
-vi.mock('@/lib/repositories/resolve-or-create-conversation', () => ({ isNewConversationId: () => true, resolveOrCreateConversation: vi.fn(), ConversationOwnershipError: class extends Error {}, ConversationHistoryDeletedError: class extends Error {} }));
+vi.mock('@/lib/repositories/resolve-or-create-conversation', () => ({ resolveOrCreateConversation: vi.fn() }));
+vi.mock('@/lib/repositories/conversation-id', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/repositories/conversation-id')>(), isNewConversationId: () => true }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {
@@ -45,7 +46,8 @@ import { listMyWallets, setPersonalDefaultSource, getConversationSpend, setConve
 import { authenticateRequestWithOptions, checkMCPDriveScope } from '@/lib/auth';
 
 import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
-import { resolveOrCreateConversation, ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
+import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 const session = (userId: string): SessionAuthResult => ({
   userId, tokenVersion: 0, tokenType: 'session', sessionId: 's-1', role: 'user', adminRoleVersion: 0,
 });

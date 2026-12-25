@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ContentBlockedError } from '@pagespace/lib/content-safety/policy';
-import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
 import { userMessageSaveRefusal } from '../user-message-save-refusal';
 
 describe('userMessageSaveRefusal', () => {

@@ -108,11 +108,8 @@ import {
   withSystemCacheBreakpoint,
 } from '@/lib/ai/core/prompt-assembly';
 import { readSummaryBeforeHistory, prepareHistoryForModel, finishModelRequest, agentLoopPrepareStep, cacheBoundaryFor } from '@/lib/ai/core/context-assembly';
-import {
-  resolveOrCreateConversation,
-  ConversationOwnershipError,
-  ConversationHistoryDeletedError,
-} from '@/lib/repositories/resolve-or-create-conversation';
+import { ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
+import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
 import { globalUrlConversationId } from './imago-page-turn';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';

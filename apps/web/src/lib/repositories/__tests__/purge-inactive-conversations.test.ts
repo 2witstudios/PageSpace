@@ -1,13 +1,13 @@
 /**
- * Global Conversation Hard Delete Tests
+ * Conversation purge tests
  *
  * - purgeInactiveConversations: bulk removal of soft-deleted conversations past retention
  *
  * The MESSAGE purge and hard-delete that used to be pinned here moved to
  * message-repository.ts with the message-table merge (epic "Agent-Session
  * Single Source of Truth", Phase 4 / D6, PR 12) and are pinned by
- * message-repository-last-message-recompute.test.ts. What is left here is what
- * this repository still owns: `conversations` ROWS.
+ * message-repository-last-message-recompute.test.ts. These cover the
+ * `conversations` rows.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -103,10 +103,10 @@ vi.mock('@paralleldrive/cuid2', () => ({
   init: vi.fn(() => vi.fn(() => 'test-cuid')),
 }));
 
-import { globalConversationRepository } from '../global-conversation-repository';
+import { conversationRepository } from '../conversation-repository';
 import { db } from '@pagespace/db/db';
 
-describe('globalConversationRepository hard-delete', () => {
+describe('conversationRepository purge', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockReturning.mockResolvedValue([]);
@@ -119,7 +119,7 @@ describe('globalConversationRepository hard-delete', () => {
       mockReturning.mockResolvedValue([{ id: 'conv-1' }, { id: 'conv-2' }]);
 
       const cutoff = new Date('2024-06-01');
-      const count = await globalConversationRepository.purgeInactiveConversations(cutoff);
+      const count = await conversationRepository.purgeInactiveConversations(cutoff);
 
       expect(db.delete).toHaveBeenCalled();
       expect(count).toBe(2);
@@ -128,7 +128,7 @@ describe('globalConversationRepository hard-delete', () => {
     it('should return 0 when no inactive conversations match', async () => {
       mockReturning.mockResolvedValue([]);
 
-      const count = await globalConversationRepository.purgeInactiveConversations(new Date());
+      const count = await conversationRepository.purgeInactiveConversations(new Date());
 
       expect(count).toBe(0);
     });

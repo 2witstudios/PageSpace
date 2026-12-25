@@ -89,7 +89,7 @@ import {
   derivedPageId,
   unifiedPageScope,
 } from '@/lib/repositories/unified-message-scope';
-import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
 import {
   bumpConversationRev,
   emitContextFromRow,

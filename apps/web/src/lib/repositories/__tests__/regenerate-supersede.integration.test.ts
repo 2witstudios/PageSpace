@@ -46,7 +46,7 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
 import { getState, upsertState } from '@/lib/ai/core/compaction/compaction-repository';
 import { messageRepository } from '@/lib/repositories/message-repository';
-import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
 import { broadcastAiMessageDeleted } from '@/lib/websocket/socket-utils';
 import { conversationEvents } from '@/lib/websocket/conversation-events';
 

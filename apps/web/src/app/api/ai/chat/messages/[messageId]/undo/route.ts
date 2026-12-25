@@ -6,7 +6,7 @@ import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskIdentifier } from '@/lib/logging/mask';
-import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { previewAiUndo, executeAiUndo, type AiUndoPreview } from '@/services/api';
 import { rollbackBusyResponse } from '@/services/api/rollback-slots';
 import { closeLostAccess } from '@/services/api/rollback/close-lost-access';
@@ -116,7 +116,7 @@ async function checkUndoPermissions(
     }
   } else {
     // Global Assistant chat - verify conversation ownership
-    const conversation = await globalConversationRepository.getConversationById(userId, preview.conversationId);
+    const conversation = await conversationRepository.getOwnActiveConversation(userId, preview.conversationId);
     if (!conversation) {
       loggers.api.warn(`Undo ${operationType} permission denied (Global)`, {
         userId: maskIdentifier(userId),

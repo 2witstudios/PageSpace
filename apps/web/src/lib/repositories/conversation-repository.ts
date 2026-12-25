@@ -5,7 +5,7 @@
  */
 
 import { db } from '@pagespace/db/db'
-import { eq, and, ne, sql, inArray, isNull, isNotNull, isDistinctFrom } from '@pagespace/db/operators'
+import { eq, and, ne, sql, lt, inArray, isNull, isNotNull, isDistinctFrom } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { userActivities } from '@pagespace/db/schema/monitoring'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -780,6 +780,24 @@ export const conversationRepository = {
       .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId), eq(conversations.isActive, true)))
       .limit(1);
     return row ?? null;
+  },
+
+  /**
+   * Purge soft-deleted conversations older than the cutoff date.
+   * Returns the number of rows removed.
+   */
+  async purgeInactiveConversations(olderThan: Date): Promise<number> {
+    const result = await db
+      .delete(conversations)
+      .where(
+        and(
+          eq(conversations.isActive, false),
+          lt(conversations.updatedAt, olderThan)
+        )
+      )
+      .returning({ id: conversations.id });
+
+    return result.length;
   },
 
   /** The conversations rows that exist among `conversationIds`, in no particular order. */

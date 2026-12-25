@@ -1,40 +1,8 @@
 import { db as defaultDb } from '@pagespace/db/db';
 import { eq, and } from '@pagespace/db/operators';
 import { conversations } from '@pagespace/db/schema/conversations';
+import { ConversationHistoryDeletedError, ConversationOwnershipError, isNewConversationId } from '@/lib/repositories/conversation-id';
 import { emitConversationLifecycle } from '@/lib/repositories/conversation-rev';
-
-export class ConversationOwnershipError extends Error {
-  constructor() {
-    super('Conversation belongs to a different user');
-    this.name = 'ConversationOwnershipError';
-  }
-}
-
-/**
- * The id resolves to a row, but it has been history-deleted
- * (`isActive: false`) — reachable via the concurrent-insert fallback below:
- * the initial SELECT filters `isActive: true` (so a history-deleted row
- * reads as "does not exist"), the INSERT then collides on the id's primary
- * key and is swallowed by `onConflictDoNothing`, and the fallback SELECT
- * that resolves "who won the race" has no `isActive` filter at all — so it
- * silently returns the STALE INACTIVE row, mislabeled `isNew: true`, and
- * the caller would persist a new message beneath a conversation excluded
- * from every session listing (same class of bug as the page-agent send
- * route's missing isActive check — review finding, chatgpt-codex-connector
- * on PR #2296).
- */
-export class ConversationHistoryDeletedError extends Error {
-  constructor() {
-    super('Conversation has been deleted from history');
-    this.name = 'ConversationHistoryDeletedError';
-  }
-}
-
-// CUID2 format: starts with lowercase letter, followed by 1–31 lowercase alphanumeric chars.
-const CUID2_RE = /^[a-z][a-z0-9]{1,31}$/;
-
-/** Whether a client's own id may become a new conversation's. */
-export const isNewConversationId = (id: string): boolean => CUID2_RE.test(id);
 
 type ConversationRow = typeof conversations.$inferSelect;
 type Db = typeof defaultDb;

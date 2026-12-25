@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { MESSAGE_SOURCE_AGENT, MESSAGE_SOURCE_WAKEUP } from '@pagespace/db/schema/conversations';
-import { ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
+import { ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
 import { contentBlockedResponseFor } from '@/lib/upload/content-blocked-response';
 
 /**

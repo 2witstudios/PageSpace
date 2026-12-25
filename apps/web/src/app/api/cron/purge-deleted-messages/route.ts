@@ -3,7 +3,7 @@ import { audit } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { messageRepository } from '@/lib/repositories/message-repository';
-import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { dmMessageRepository } from '@pagespace/lib/services/dm-message-repository';
 
 /**
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     // anything consuming them, and the merge is described here instead.
     const globalMessagesPurged = await messageRepository.purgeInactiveMessages(thirtyDaysAgo);
     const directMessagesPurged = await dmMessageRepository.purgeInactiveMessages(thirtyDaysAgo);
-    const conversationsPurged = await globalConversationRepository.purgeInactiveConversations(thirtyDaysAgo);
+    const conversationsPurged = await conversationRepository.purgeInactiveConversations(thirtyDaysAgo);
 
     console.log(
       `[Cron] Purged deleted messages: messages=${globalMessagesPurged}, direct=${directMessagesPurged}, conversations=${conversationsPurged}`

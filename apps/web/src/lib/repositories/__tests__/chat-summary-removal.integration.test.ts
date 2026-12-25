@@ -157,7 +157,7 @@ describe('a chat summary goes with its chat', () => {
     it.each<Kind>(['page', 'global'])('takes it when the purge removes a deleted %s chat', async (kind) => {
       const id = await summarised(kind, { isActive: false, updatedAt: LONG_AGO });
       const living = await summarised(kind, { updatedAt: LONG_AGO });
-      await globalConversationRepository.purgeInactiveConversations(new Date(Date.now() - 9 * YEAR_MS));
+      await conversationRepository.purgeInactiveConversations(new Date(Date.now() - 9 * YEAR_MS));
       await expectGone(id, kind);
       expect((await summaryOf(living))[0].summary).toBe(TEXT);
     });
