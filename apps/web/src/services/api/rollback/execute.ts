@@ -130,7 +130,7 @@ export async function executeRollback(
   }
 
   const resolvedContentSnapshot = await resolveActivityContentSnapshot(deps, activity);
-  const preview = await previewFromActivity(deps, action, activity, resolvedContentSnapshot, userId, { force, undoGroupActivityIds });
+  const preview = await previewFromActivity(deps, action, activity, resolvedContentSnapshot, actor, { force, undoGroupActivityIds });
 
   if (!preview.canExecute) {
     deps.logger.debug('[Rollback:Execute] Aborting - preview check failed', {
@@ -158,7 +158,7 @@ export async function executeRollback(
     await d.lockActorAccess(d.db, userId, activity);
     const { canRollback } = await checkRollbackAccess(actor, activity, context, { audit: true }, d.canUserRollback);
     if (!canRollback) throw new AccessEndedError();
-    const blocked = await findBlockedWrite(d, userId, activity);
+    const blocked = await findBlockedWrite(d, actor, activity);
     if (blocked) throw new Error(blocked);
     return run(d);
   };
