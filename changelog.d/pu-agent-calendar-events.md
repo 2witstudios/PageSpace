@@ -1,0 +1,1 @@
+- **Agents work in the calendars of their own drives.** A page agent now reads and changes calendar events in the drives it is a member of, as far as you can yourself, along with your personal events. To let an agent work with another drive's calendar, add it to that drive. Imago and agents with user-scoped access work across all your drives as before.

@@ -88,6 +88,9 @@ vi.mock('../actor-permissions', () => ({
   canActorEditPage: mockCanActorEditPage,
   canActorViewPage: vi.fn(async () => true),
   canActorManageDrive: mockCanActorManageDrive,
+  // What a page agent reaches is proven in calendar-agent-drives.integration.test.ts; here a person is acting.
+  resolveActingAgentId: vi.fn(async () => undefined),
+  drivesOfActingAgent: vi.fn(async (_ctx: unknown, driveIds: string[]) => driveIds),
   driveDeniedByAppToken: mockDriveDeniedByAppToken,
 }));
 vi.mock('@/lib/websocket/calendar-events', () => ({ broadcastCalendarEvent: mockBroadcastCalendarEvent }));

@@ -117,6 +117,18 @@ export async function hasAgentDriveMembership(agentPageId: string, driveId: stri
 }
 
 /**
+ * The drives among `driveIds` the agent belongs to now: its home drive, and any other its membership still opens under
+ * the drive's org policy (POL-9). The home drive counts without a membership row, as in listAgentDrives.
+ */
+export async function filterAgentDriveIds(agentPageId: string, driveIds: string[]): Promise<string[]> {
+  if (driveIds.length === 0) return [];
+  const [agent] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, agentPageId)).limit(1);
+  if (!agent) return [];
+  const belongs = await Promise.all(driveIds.map(async (id) => id === agent.driveId || (await hasAgentDriveMembership(agentPageId, id))));
+  return driveIds.filter((_, i) => belongs[i]);
+}
+
+/**
  * Whether an agent's membership in a drive carries an ADMINISTRATIVE role.
  *
  * Distinct from `hasAgentDriveMembership`, which answers only "is there a row"

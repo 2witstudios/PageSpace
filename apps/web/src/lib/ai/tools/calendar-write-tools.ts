@@ -22,7 +22,8 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorViewPage, isChatPageClosed, driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
+import { isChatPageClosed, driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
+import { agentIsInDrive, agentMayChangeEvent, agentMayLinkPage, canViewCalendarPage } from './calendar-agent-drives';
 import { normalizeTimezone, formatDateInTimezone, parseDateTime } from '../core/timestamp-utils';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { OrgLapsedError, checkCalendarVisibilityMayLoosen, checkDriveMayLoosen } from '@pagespace/lib/permissions/org-lapse-guard';
@@ -159,6 +160,7 @@ export const calendarWriteTools = {
 
         // Validate drive access if driveId is provided
         if (driveId) {
+          if (!(await agentIsInDrive(ctx as ToolExecutionContext, driveId))) return { success: false, error: 'Drive not found.' };
           if (await driveDeniedByAppToken(ctx as ToolExecutionContext, driveId, 'edit')) {
             return { success: false, error: 'This token does not have access to this drive.' };
           }
@@ -169,6 +171,10 @@ export const calendarWriteTools = {
               error: 'You do not have access to this drive.',
             };
           }
+        }
+
+        if (pageId && !(await agentMayLinkPage(ctx as ToolExecutionContext, pageId))) {
+          return { success: false, error: 'Page not found.' };
         }
 
         // Validate agent trigger if provided
@@ -187,7 +193,7 @@ export const calendarWriteTools = {
             .from(pages)
             .where(eq(pages.id, agentTrigger.agentPageId));
 
-          if (!agent || !(await canActorViewPage(ctx as ToolExecutionContext, agent.id))) return { success: false, error: 'Agent page not found. Use list_agents to find available agents.' };
+          if (!agent || !(await canViewCalendarPage(ctx as ToolExecutionContext, agent.id))) return { success: false, error: 'Agent page not found. Use list_agents to find available agents.' };
           if (agent.type !== 'AI_CHAT') return { success: false, error: `Page "${agent.id}" is not an AI agent. Only AI_CHAT pages can be triggered.` };
           if (agent.isTrashed) return { success: false, error: `Agent "${agent.id}" is in trash.` };
           if (!agent.driveId) return { success: false, error: 'Cannot trigger a personal agent page. Use a drive-based agent.' };
@@ -206,7 +212,7 @@ export const calendarWriteTools = {
               .select({ id: pages.id, isTrashed: pages.isTrashed, driveId: pages.driveId })
               .from(pages)
               .where(eq(pages.id, agentTrigger.instructionPageId));
-            if (!instrPage || !(await canActorViewPage(ctx as ToolExecutionContext, instrPage.id))) return { success: false, error: 'Instruction page not found.' };
+            if (!instrPage || !(await canViewCalendarPage(ctx as ToolExecutionContext, instrPage.id))) return { success: false, error: 'Instruction page not found.' };
             if (instrPage.isTrashed) return { success: false, error: 'Instruction page is in trash.' };
             if (!instrPage.driveId) return { success: false, error: 'Cannot use a personal page as instructions.' };
             if (instrPage.driveId !== driveId) {
@@ -225,7 +231,7 @@ export const calendarWriteTools = {
               .select({ id: pages.id, driveId: pages.driveId, isTrashed: pages.isTrashed })
               .from(pages)
               .where(inArray(pages.id, ctxIds));
-            const viewable = await Promise.all(ctxPages.map(p => canActorViewPage(ctx as ToolExecutionContext, p.id)));
+            const viewable = await Promise.all(ctxPages.map(p => canViewCalendarPage(ctx as ToolExecutionContext, p.id)));
             const foundIds = new Set(ctxPages.filter((_, i) => viewable[i]).map(p => p.id));
             const missingIds = ctxIds.filter(id => !foundIds.has(id));
             if (missingIds.length > 0) return { success: false, error: `Context page(s) not found: ${missingIds.join(', ')}` };
@@ -470,7 +476,7 @@ export const calendarWriteTools = {
           where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         });
 
-        if (!event) {
+        if (!event || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) {
           return {
             success: false,
             error: 'Event not found.',
@@ -495,6 +501,10 @@ export const calendarWriteTools = {
             success: false,
             error: editCheck.reason || 'You cannot edit this event.',
           };
+        }
+
+        if (pageId && !(await agentMayLinkPage(ctx as ToolExecutionContext, pageId))) {
+          return { success: false, error: 'Page not found.' };
         }
 
         // Parse dates if provided, using user timezone for correct interpretation
@@ -546,7 +556,7 @@ export const calendarWriteTools = {
             await validateCalendarAgentTrigger(db, {
               driveId: event.driveId,
               agentTrigger,
-              canViewPage: (id) => canActorViewPage(ctx as ToolExecutionContext, id),
+              canViewPage: (id) => canViewCalendarPage(ctx as ToolExecutionContext, id),
               isAgentClosed: (id) => isChatPageClosed(ctx as ToolExecutionContext, id),
               calendarEventId: eventId,
             });
@@ -703,7 +713,7 @@ export const calendarWriteTools = {
           where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         });
 
-        if (!event) {
+        if (!event || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) {
           return {
             success: false,
             error: 'Event not found.',
@@ -847,7 +857,7 @@ export const calendarWriteTools = {
           where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         });
 
-        if (!event) {
+        if (!event || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) {
           return {
             success: false,
             error: 'Event not found.',
@@ -948,7 +958,7 @@ export const calendarWriteTools = {
           where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         });
 
-        if (!event) {
+        if (!event || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) {
           return {
             success: false,
             error: 'Event not found.',
@@ -1104,7 +1114,7 @@ export const calendarWriteTools = {
           where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         });
 
-        if (!event) {
+        if (!event || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) {
           return {
             success: false,
             error: 'Event not found.',
@@ -1211,7 +1221,8 @@ export const calendarWriteTools = {
         where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         columns: { id: true, driveId: true },
       });
-      if (!event) return { success: false, error: 'Event not found.' };
+      if (!event || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) return { success: false, error: 'Event not found.' };
+      if (!(await agentIsInDrive(ctx as ToolExecutionContext, driveId))) return { success: false, error: 'Drive not found.' };
 
       if (context && event.driveId && await driveDeniedByAppToken(context, event.driveId, 'edit')) {
         return { success: false, error: 'Event is outside the scope of your access token.' };
@@ -1265,7 +1276,8 @@ export const calendarWriteTools = {
         where: and(eq(calendarEvents.id, eventId), eq(calendarEvents.isTrashed, false)),
         columns: { id: true, driveId: true },
       });
-      if (!event) return { success: false, error: 'Event not found.' };
+      if (!event || !(await agentMayChangeEvent(ctx as ToolExecutionContext, event))) return { success: false, error: 'Event not found.' };
+      if (!(await agentIsInDrive(ctx as ToolExecutionContext, driveId))) return { success: false, error: 'Drive not found.' };
 
       if (context && event.driveId && await driveDeniedByAppToken(context, event.driveId, 'edit')) {
         return { success: false, error: 'Event is outside the scope of your access token.' };

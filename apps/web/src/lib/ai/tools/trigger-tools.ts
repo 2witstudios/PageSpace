@@ -18,13 +18,14 @@ import {
 } from '@/lib/workflows/task-trigger-helpers';
 import { RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
 import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
-import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
+import { isDriveOwnerOrAdmin, isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import { broadcastTaskEvent } from '@/lib/websocket';
 import type { ToolExecutionContext } from '../core/types';
-import { canActorManageDrive, driveDeniedByAppToken, canActorEditPage, canActorViewPage, isChatPageClosed, toolActor } from './actor-permissions';
+import { canActorManageDrive, driveDeniedByAppToken, canActorEditPage, canActorViewPage, isChatPageClosed, resolveActingAgentId, toolActor } from './actor-permissions';
+import { agentIsInDrive, agentMayChangeEvent, canViewCalendarPage } from './calendar-agent-drives';
 import { parseDateTime, normalizeTimezone } from '../core/timestamp-utils';
 import type { CalendarTriggerMetadata } from '@pagespace/db/schema/calendar-triggers';
 
@@ -51,8 +52,9 @@ async function canManageEvent(
   event: typeof calendarEvents.$inferSelect,
 ): Promise<boolean> {
   if (event.createdById === userId) return true;
-  if (event.driveId) return canActorManageDrive(ctx, event.driveId);
-  return false;
+  if (!event.driveId || !(await canActorManageDrive(ctx, event.driveId))) return false;
+  // A page agent manages a drive by being its member; the person it acts for must be able to as well.
+  return !(await resolveActingAgentId(ctx)) || isDriveOwnerOrAdmin(toolActor(ctx), event.driveId);
 }
 
 /**
@@ -104,7 +106,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
         const event = await db.query.calendarEvents.findFirst({
           where: and(eq(calendarEvents.id, calendarEventId), eq(calendarEvents.isTrashed, false)),
         });
-        if (!event) return { success: false, error: 'Calendar event not found.' };
+        if (!event || !(await agentMayChangeEvent(ctx, event))) return { success: false, error: 'Calendar event not found.' };
 
         if (!event.driveId) {
           return { success: false, error: 'Agent triggers require a drive event. This event has no drive.' };
@@ -127,7 +129,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
             triggerAt: event.startAt,
             timezone: event.timezone ?? 'UTC',
             agentTrigger,
-            canViewPage: (id) => canActorViewPage(ctx, id),
+            canViewPage: (id) => canViewCalendarPage(ctx, id),
             isAgentClosed: (id) => isChatPageClosed(ctx, id),
             recurrenceRule: event.recurrenceRule,
             recurrenceExceptions: event.recurrenceExceptions ?? [],
@@ -148,6 +150,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
         return { success: false, error: 'Provide either calendarEventId (to attach to an existing event) or both triggerAt and driveId (to create a new scheduling event).' };
       }
 
+      if (!(await agentIsInDrive(ctx, driveId))) return { success: false, error: 'Drive not found.' };
       if (await driveDeniedByAppToken(ctx, driveId, 'edit')) {
         return { success: false, error: 'This token does not have access to the specified drive.' };
       }
@@ -166,7 +169,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
       const endAt = new Date(parsedAt.getTime() + 60 * 60 * 1000);
 
       try {
-        await validateCalendarAgentTrigger(db, { driveId, agentTrigger, canViewPage: (id) => canActorViewPage(ctx, id), isAgentClosed: (id) => isChatPageClosed(ctx, id) });
+        await validateCalendarAgentTrigger(db, { driveId, agentTrigger, canViewPage: (id) => canViewCalendarPage(ctx, id), isAgentClosed: (id) => isChatPageClosed(ctx, id) });
       } catch (err) {
         return triggerRefusal(err);
       }
@@ -237,7 +240,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
       const event = await db.query.calendarEvents.findFirst({
         where: and(eq(calendarEvents.id, calendarEventId), eq(calendarEvents.isTrashed, false)),
       });
-      if (!event) return { success: false, error: 'Calendar event not found.' };
+      if (!event || !(await agentMayChangeEvent(ctx, event))) return { success: false, error: 'Calendar event not found.' };
 
       if (event.driveId && await driveDeniedByAppToken(ctx, event.driveId, 'edit')) {
         return { success: false, error: 'This token does not have access to this event\'s drive.' };

@@ -36,7 +36,7 @@ vi.mock('@pagespace/db/operators', () => ({
 // Imports after mocks
 // ---------------------------------------------------------------------------
 
-import { getAgentAccessLevel, getAgentAccessiblePagesInDrive, hasAgentDriveMembership, hasAgentDriveAdminRole } from '../agent-permissions';
+import { filterAgentDriveIds, getAgentAccessLevel, getAgentAccessiblePagesInDrive, hasAgentDriveMembership, hasAgentDriveAdminRole } from '../agent-permissions';
 import { db } from '@pagespace/db/db';
 import { getDrivePolicies } from '../../organizations/policy-reader';
 import { eq } from '@pagespace/db/operators';
@@ -365,6 +365,14 @@ describe('cross-drive agent memberships follow the live org policy', () => {
     vi.mocked(db.select).mockReturnValueOnce(stubMembership([{ role: 'MEMBER', customRoleId: null }], DRIVE_ID));
     expect(await hasAgentDriveMembership(AGENT_PAGE_ID, DRIVE_ID)).toBe(true);
     expect(getDrivePolicies).not.toHaveBeenCalled();
+  });
+
+  it('POL-9 the agent\'s drives are its home, membership row or not, and those the org still opens to it', async () => {
+    vi.mocked(getDrivePolicies).mockResolvedValue(policies(false));
+    vi.mocked(db.select)
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ driveId: HOME }] }) }) } as never)
+      .mockReturnValueOnce(stubMembership([{ role: 'MEMBER', customRoleId: null }], HOME));
+    expect(await filterAgentDriveIds(AGENT_PAGE_ID, [HOME, DRIVE_ID])).toEqual([HOME]);
   });
 
   it('POL-9 a drive with no org (personal) is unrestricted', async () => {
