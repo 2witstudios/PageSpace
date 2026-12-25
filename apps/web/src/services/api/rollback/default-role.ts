@@ -9,7 +9,7 @@ import type { RoleRollbackPlan } from './rollback-plans';
 import type { ActivityLogForRollback } from './types';
 
 /** The default role that the logged change replaced. An undo keeps the first change's metadata inside its own. */
-function replacedDefaultRoleId(activity: ActivityLogForRollback): string | null {
+export function replacedDefaultRoleId(activity: { metadata?: unknown }): string | null {
   let metadata = activity.metadata as Record<string, unknown> | null | undefined;
   while (metadata) {
     if (typeof metadata.replacedDefaultRoleId === 'string') return metadata.replacedDefaultRoleId;

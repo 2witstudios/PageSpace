@@ -21,7 +21,7 @@ import { isSignInOperation } from '@pagespace/lib/permissions/rollback-permissio
 import type { ActivityActionPreview } from '@/types/activity-actions';
 import { ACTIVITY_NOT_FOUND } from './rollback/activity-not-found';
 import { checkRollbackAccess } from './rollback/rollback-access';
-import { withoutShortLivedRoles } from './rollback/short-lived-roles';
+import { formerDefaultNotes, withoutShortLivedRoles } from './rollback/short-lived-roles';
 import { lockOrgsOfDrivesForShare } from '@pagespace/lib/organizations/policy-reader';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -56,6 +56,8 @@ export interface RollbackToPointPreview {
   /** Changes from this point on that the person may not undo. Only their number is told, and any stops the rollback. */
   refusedCount: number;
   warnings: string[];
+  /** What this rollback leaves as it is, though the person might expect otherwise. */
+  notes?: string[];
 }
 
 /**
@@ -144,7 +146,8 @@ export async function previewRollbackToPoint(
       .orderBy(desc(activityLogs.timestamp), desc(activityLogs.chainSeq));
 
     // Signing in or out leaves nothing to undo. Every other row stays: one that is refused stops the whole rollback.
-    const activities = await withoutShortLivedRoles(logged.filter((activity) => !isSignInOperation(activity.operation)));
+    const changes = logged.filter((activity) => !isSignInOperation(activity.operation));
+    const activities = await withoutShortLivedRoles(changes);
 
     loggers.api.debug('[RollbackToPoint:Preview] Found activities', {
       activitiesCount: activities.length,
@@ -235,6 +238,8 @@ export async function previewRollbackToPoint(
     }
 
     if (refusedCount > 0) warnings.push(refusedChangesMessage(refusedCount));
+    // Only for the drive whose access was checked above: a dashboard rollback spans several
+    const notes = context === 'drive' && driveId ? await formerDefaultNotes(driveId, changes.filter((change) => change.resourceType === 'role' && !activities.includes(change))) : [];
 
     loggers.api.debug('[RollbackToPoint:Preview] Preview complete', {
       activitiesTotal: activitiesAffected.length,
@@ -251,6 +256,7 @@ export async function previewRollbackToPoint(
       activitiesAffected,
       refusedCount,
       warnings,
+      notes,
     };
   } catch (error) {
     loggers.api.error('[RollbackToPoint] Error previewing', {

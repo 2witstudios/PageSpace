@@ -187,6 +187,10 @@ export const RollbackToPointDialog: React.FC<RollbackToPointDialogProps> = ({
                     </div>
                   )}
 
+                  {preview.notes?.map((note) => (
+                    <p key={note} className="rounded-md border p-3 text-sm">{note}</p>
+                  ))}
+
                   {/* Cannot rollback warning */}
                   {cannotRollbackActivities.length > 0 && (
                     <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3">

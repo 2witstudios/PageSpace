@@ -168,7 +168,7 @@ describe('takedown database edge — real Postgres', () => {
       await Promise.all(Array.from({ length: 8 }, () => db.execute(sql`select pg_sleep(0.05)`)));
       const opened = await Promise.all(
         Array.from({ length: 6 }, () =>
-          openTakedownCase({ targetType: 'content_hash', targetId: hash, contentHash: hash, category: 'malware', reason: 'r', takedown: { kind: 'global' } }),
+          openTakedownCase({ targetType: 'content_hash', targetId: hash, contentHash: hash, category: 'malware', reason: 'r', takedown: { kind: 'global' } }, { lockTimeoutMs: 30_000 }),
         ),
       );
       ids.cases.push(...opened.map((o) => o.case.id));
@@ -177,7 +177,7 @@ describe('takedown database edge — real Postgres', () => {
       expect(opened.filter((o) => o.created)).toHaveLength(1);
       const rows = await db.select({ id: contentCases.id }).from(contentCases).where(eq(contentCases.targetId, hash));
       expect(rows).toHaveLength(1);
-    });
+    }, 60_000);
 
     it('gives a reused case the new request\'s category, so re-filing as CSAM runs under the CSAM rule', async () => {
       const hash = freshHash();

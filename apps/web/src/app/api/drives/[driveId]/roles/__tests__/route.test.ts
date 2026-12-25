@@ -543,6 +543,24 @@ describe('POST /api/drives/[driveId]/roles', () => {
       expect(await response.json()).toMatchObject({ code: 'org_policy', policy: 'openDriveRoleFloor' });
     });
 
+    it('should say to try again when Postgres ended the write to break a deadlock', async () => {
+      vi.mocked(checkDriveAccessForRoles).mockResolvedValue(createAccessFixture({
+        isOwner: true,
+        drive: createDriveFixture({ id: mockDriveId, name: 'Test' }),
+      }));
+      vi.mocked(createDriveRole).mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }));
+
+      const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles`, {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Test', permissions: {} }),
+      });
+      const response = await POST(request, createContext(mockDriveId));
+      const body = await response.json();
+
+      expect(response.status).toBe(503);
+      expect(body.error).toBe('Something else changed at the same time. Try again.');
+    });
+
     it('should return 500 for other database errors', async () => {
       vi.mocked(checkDriveAccessForRoles).mockResolvedValue(createAccessFixture({
         isOwner: true,

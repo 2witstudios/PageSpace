@@ -284,6 +284,18 @@ describe('DomainsSettingsPage — the 404 page a domain chose', () => {
   });
 });
 
+describe('DomainsSettingsPage — a chosen 404 page in the trash', () => {
+  it('should say so, and not that it can be published', async () => {
+    servePayload(() => {
+      const payload = domainsPayload(null, 'active');
+      return { ...payload, domains: payload.domains.map((domain) => ({ ...domain, notFoundPageWaiting: true, notFoundPageInTrash: true })) };
+    });
+    renderPage();
+    expect(await screen.findByText(/This page is in the trash/)).toBeInTheDocument();
+    expect(screen.queryByText(/Choose it again or publish it/)).not.toBeInTheDocument();
+  });
+});
+
 describe('DomainsSettingsPage — an organization that has not paid', () => {
   const typeDomain = async () => fireEvent.change(await screen.findByLabelText('Custom domain'), { target: { value: 'new.acme.com' } });
   const add = () => screen.getByRole('button', { name: /Add domain/ });

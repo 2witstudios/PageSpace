@@ -83,10 +83,10 @@ const undoRename = (by: Person, activityId: string) =>
 const titlesNow = async ({ driveId }: Person) =>
   (await db.select({ title: pages.title }).from(pages).where(eq(pages.driveId, driveId))).map(({ title }) => title);
 
-async function expectBusy(answer: Response) {
+async function expectBusy(answer: Response, text = 'Too many changes are being undone right now. Try again in a moment.') {
   expect(answer.status).toBe(503);
   expect(answer.headers.get('Retry-After')).toBe('5');
-  expect((await answer.json()).error).toBe('Too many changes are being undone right now. Try again in a moment.');
+  expect((await answer.json()).error).toBe(text);
 }
 
 it('should finish them all when there are more people than connections', async () => {
@@ -115,7 +115,7 @@ it('should run two of one person after each other and answer the third that it i
   expect((await titlesNow(person)).sort()).toEqual(['after', 'before']);
 }, 60_000);
 
-it('should answer that it is busy after a deadlock, change nothing, and work again afterwards', async () => {
+it('should say that something else changed after a deadlock, change nothing, and work again afterwards', async () => {
   const { userId } = person;
   const { activityId } = await rename(person);
   const conversationId = createId();
@@ -131,7 +131,7 @@ it('should answer that it is busy after a deadlock, change nothing, and work aga
     () => aiUndo(post(person, { mode: 'messages_and_changes' }), { params: Promise.resolve({ messageId }) }),
   ]) {
     vi.mocked(createPageVersion).mockRejectedValueOnce(deadlock);
-    await expectBusy(await undo());
+    await expectBusy(await undo(), 'Something else changed at the same time. Try again.');
     expect(await titlesNow(person)).toEqual(['after']);
   }
   expect((await db.select({ isActive: messages.isActive }).from(messages).where(eq(messages.id, messageId)))[0].isActive).toBe(true);

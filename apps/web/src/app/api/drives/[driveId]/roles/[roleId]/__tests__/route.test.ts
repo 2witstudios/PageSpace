@@ -691,6 +691,27 @@ describe('PATCH /api/drives/[driveId]/roles/[roleId]', () => {
       expect(await response.json()).toMatchObject({ code: 'org_policy', policy: 'openDriveRoleFloor' });
     });
 
+    it('should say to try again when Postgres ended the write to break a deadlock', async () => {
+      vi.mocked(checkDriveAccessForRoles).mockResolvedValue(createAccessFixture({
+        isOwner: true,
+        drive: createDriveFixture({ id: mockDriveId, name: 'Test' }),
+      }));
+      vi.mocked(getRoleById).mockResolvedValue(
+        createRoleFixture({ id: mockRoleId, name: 'Original', driveId: mockDriveId })
+      );
+      vi.mocked(updateDriveRole).mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }));
+
+      const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles/${mockRoleId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: 'Updated' }),
+      });
+      const response = await PATCH(request, createContext(mockDriveId, mockRoleId));
+      const body = await response.json();
+
+      expect(response.status).toBe(503);
+      expect(body.error).toBe('Something else changed at the same time. Try again.');
+    });
+
     it('should return 500 for other errors', async () => {
       vi.mocked(checkDriveAccessForRoles).mockResolvedValue(createAccessFixture({
         isOwner: true,
@@ -895,6 +916,26 @@ describe('DELETE /api/drives/[driveId]/roles/[roleId]', () => {
 
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: 'org_policy', policy: 'openDriveRoleFloor' });
+    });
+
+    it('should say to try again when Postgres ended the write to break a deadlock', async () => {
+      vi.mocked(checkDriveAccessForRoles).mockResolvedValue(createAccessFixture({
+        isOwner: true,
+        drive: createDriveFixture({ id: mockDriveId, name: 'Test' }),
+      }));
+      vi.mocked(getRoleById).mockResolvedValue(
+        createRoleFixture({ id: mockRoleId, name: 'ToDelete', driveId: mockDriveId })
+      );
+      vi.mocked(deleteDriveRole).mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }));
+
+      const request = new Request(`https://example.com/api/drives/${mockDriveId}/roles/${mockRoleId}`, {
+        method: 'DELETE',
+      });
+      const response = await DELETE(request, createContext(mockDriveId, mockRoleId));
+      const body = await response.json();
+
+      expect(response.status).toBe(503);
+      expect(body.error).toBe('Something else changed at the same time. Try again.');
     });
 
     it('should return 500 when delete fails', async () => {

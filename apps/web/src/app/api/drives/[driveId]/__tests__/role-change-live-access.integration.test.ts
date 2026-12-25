@@ -23,6 +23,7 @@ import { createFakeRealtime } from '@/test/fake-realtime';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
 import { DELETE as removePageRole, PUT as setPageRole } from '@/app/api/pages/[pageId]/role-permissions/route';
 import { pageSpaceTools } from '@/lib/ai/core/ai-tools';
+import { rolePermissionService } from '@/services/api';
 import { PATCH as changeMember } from '../members/[userId]/route';
 import { POST as createRole } from '../roles/route';
 import { DELETE as deleteRole, PATCH as changeRole } from '../roles/[roleId]/route';
@@ -204,6 +205,19 @@ describe('a custom role', () => {
     expect(kickedFrom(conversationRoom(conversationId))).toEqual([personId]);
     // One request, however many pages closed
     expect(realtime.rechecks).toEqual([driveId]);
+  });
+
+  it('should answer the share dialog to try again when Postgres ended the write to break a deadlock', async () => {
+    const deadlock = Object.assign(new Error('deadlock detected'), { code: '40P01' });
+    const failing = [
+      vi.spyOn(rolePermissionService, 'setRolePagePermission').mockRejectedValueOnce(deadlock),
+      vi.spyOn(rolePermissionService, 'removeRolePagePermission').mockRejectedValueOnce(deadlock),
+    ];
+    for (const answer of [await setPageRole(request('PUT', { roleId, canView: false }), onPage()), await removePageRole(request('DELETE', { roleId }), onPage())]) {
+      expect(answer.status).toBe(503);
+      expect((await answer.json()).error).toBe('Something else changed at the same time. Try again.');
+    }
+    for (const spy of failing) spy.mockRestore();
   });
 
   it('that is in use should close nothing when an AI tool or an undo would delete it', async () => {

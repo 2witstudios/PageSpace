@@ -20,7 +20,7 @@ import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { roleManagementTools } from '@/lib/ai/tools/role-management-tools';
 import { ensureTestDb } from '@/test/ensure-test-db';
-import { POST as rollbackToPoint } from '@/app/api/activities/[activityId]/rollback-to-point/route';
+import { GET as previewToPoint, POST as rollbackToPoint } from '@/app/api/activities/[activityId]/rollback-to-point/route';
 import { POST as undo } from '../route';
 
 // Page writes snapshot content to object storage (no credentials here): only the storage calls are stubbed.
@@ -161,6 +161,22 @@ describe('undoing what the AI did to roles', () => {
     const response = await rollbackToPoint(new Request('http://localhost/api/x', { method: 'POST', headers, body: JSON.stringify({ context: 'drive' }) }), { params: Promise.resolve({ activityId: first.id }) });
     expect(response.status).toBe(200);
     expect(await rolesNow()).toEqual([]);
+  });
+
+  it.each([[true, 1], [false, 0]])('should say before a rollback to a point that the default role is not set again, when a role that is gone replaced it: %s', async (replaced, count) => {
+    const former = await role();
+    const gone = createId();
+    const [made] = await db.insert(activityLogs).values((['create', 'delete'] as const).map((operation, i) => ({
+      userId: ownerId, actorEmail: 'actor@example.com', operation, resourceType: 'role' as const, resourceId: gone, driveId, timestamp: new Date(Date.now() - 2_000 + i * 1_000),
+      metadata: replaced && operation === 'create' ? { replacedDefaultRoleId: former } : null,
+    }))).returning({ id: activityLogs.id });
+    const notes = async () => {
+      const response = await previewToPoint(new Request('http://localhost/api/x?context=drive', { headers }), { params: Promise.resolve({ activityId: made.id }) });
+      return ((await response.json()) as { notes: string[] }).notes;
+    };
+    expect(await notes()).toEqual(Array(count).fill(expect.stringContaining('“Readers” was the default role before.')));
+    await db.update(driveRoles).set({ isDefault: true }).where(eq(driveRoles.id, former));
+    expect(await notes()).toEqual([]);
   });
 
   it('should bring back a role that was there before when it changed and deleted that', async () => {

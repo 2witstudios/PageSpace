@@ -110,7 +110,8 @@ export function RolesManager({ driveId }: RolesManagerProps) {
         return;
       }
       console.error('Error deleting role:', error);
-      toast.error('Failed to delete role');
+      // 503: another change ended this one, and the answer says to try again
+      toast.error(error instanceof ApiRequestError && error.status === 503 ? error.message : 'Failed to delete role');
       doneWith(roleId);
     } finally {
       setDeleting(false);

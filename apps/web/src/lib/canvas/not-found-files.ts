@@ -53,17 +53,21 @@ export async function chosenNotFoundPages(among: { pageIds: readonly string[] } 
     .where(and(asked, or(eq(drives.notFoundPageId, pages.id), eq(customDomains.publishNotFoundPageId, pages.id))));
 }
 
-/** The hosts of the drive that chose a 404 page of their own and serve another one: it waits to be chosen again or published. */
-export async function hostsWaitingForNotFoundPage(driveId: string): Promise<Set<string>> {
+/**
+ * The hosts of the drive that chose a 404 page of their own and serve another one: it waits to be chosen again or
+ * published. For each host, whether the chosen page is in the trash.
+ */
+export async function hostsWaitingForNotFoundPage(driveId: string): Promise<Map<string, { inTrash: boolean }>> {
   const rows = await db
-    .select({ hostname: customDomains.hostname })
+    .select({ hostname: customDomains.hostname, isTrashed: pages.isTrashed })
     .from(customDomains)
     .innerJoin(publishedNotFoundFiles, eq(publishedNotFoundFiles.prefix, customDomains.hostname))
+    .leftJoin(pages, eq(pages.id, customDomains.publishNotFoundPageId))
     .where(and(
       eq(customDomains.driveId, driveId),
       or(ne(publishedNotFoundFiles.pageId, customDomains.publishNotFoundPageId), and(isNull(publishedNotFoundFiles.pageId), isNotNull(customDomains.publishNotFoundPageId))),
     ));
-  return new Set(rows.map(({ hostname }) => hostname));
+  return new Map(rows.map(({ hostname, isTrashed }) => [hostname, { inTrash: isTrashed === true }]));
 }
 
 /**

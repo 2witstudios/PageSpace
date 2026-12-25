@@ -52,6 +52,8 @@ interface CustomDomain {
   publishNotFoundPageId: string | null;
   /** The domain serves another 404 page than `publishNotFoundPageId`, until that one is chosen again or published. */
   notFoundPageWaiting?: true;
+  /** That page is in the trash. */
+  notFoundPageInTrash?: true;
   /** What this domain routes to. null = the drive's static published site; a published_apps id = that app. */
   publishedAppId: string | null;
   /**
@@ -1259,7 +1261,9 @@ function DomainRow({
             />
             {domain.notFoundPageWaiting && (
               <p className="text-xs text-muted-foreground">
-                This page isn&apos;t online yet. Choose it again or publish it to show it on this domain.
+                {domain.notFoundPageInTrash
+                  ? 'This page is in the trash. Restore it and choose it again, or choose another page.'
+                  : "This page isn't online yet. Choose it again or publish it to show it on this domain."}
               </p>
             )}
             {domain.publishNotFoundPageId && (

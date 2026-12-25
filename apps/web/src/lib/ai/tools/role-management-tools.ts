@@ -23,6 +23,7 @@ import { getAiContextWithActor } from './task-helpers';
 import { toolActor } from '@/lib/ai/tools/actor-permissions';
 import { closingLostPages } from '@/services/api/close-role-access';
 import { logRoleCreated, logRoleDeleted, logRoleUpdated } from '@/services/api/log-role-change';
+import { deadlockMessage } from '@/services/api/rollback-slots';
 
 const driveIdSchema = z.string().regex(/^[a-z][a-z0-9]{1,31}$/, 'Invalid drive ID format');
 
@@ -64,6 +65,9 @@ async function announceRoleChange(driveId: string): Promise<void> {
     console.error('Failed to broadcast role change event for drive', driveId, broadcastError);
   }
 }
+
+const roleErrorText = (error: unknown, fallback: string): string =>
+  deadlockMessage(error) ?? (error instanceof Error ? error.message : fallback);
 
 /** Update a role, and close what its holders can no longer view. */
 async function changeRole(context: ToolExecutionContext, driveId: string, roleId: string, input: UpdateRoleInput): Promise<DriveRole> {
@@ -213,7 +217,7 @@ export const roleManagementTools = {
           ],
         };
       } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : 'Failed to create role' };
+        return { success: false, error: roleErrorText(error, 'Failed to create role') };
       }
     },
   }),
@@ -259,7 +263,7 @@ export const roleManagementTools = {
           nextSteps: ['Use get_drive_role to verify the changes'],
         };
       } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : 'Failed to update role' };
+        return { success: false, error: roleErrorText(error, 'Failed to update role') };
       }
     },
   }),
@@ -289,7 +293,7 @@ export const roleManagementTools = {
           nextSteps: ['Use list_drive_roles to see remaining roles'],
         };
       } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : 'Failed to delete role' };
+        return { success: false, error: roleErrorText(error, 'Failed to delete role') };
       }
     },
   }),
@@ -335,7 +339,7 @@ export const roleManagementTools = {
           nextSteps: ['Use get_drive_role to see the full permission map'],
         };
       } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : 'Failed to set page permissions' };
+        return { success: false, error: roleErrorText(error, 'Failed to set page permissions') };
       }
     },
   }),
@@ -372,7 +376,7 @@ export const roleManagementTools = {
           ],
         };
       } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : 'Failed to set drive-wide permissions' };
+        return { success: false, error: roleErrorText(error, 'Failed to set drive-wide permissions') };
       }
     },
   }),
@@ -418,7 +422,7 @@ export const roleManagementTools = {
           nextSteps: ['Use get_drive_role to see the remaining permission map'],
         };
       } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : 'Failed to remove page permissions' };
+        return { success: false, error: roleErrorText(error, 'Failed to remove page permissions') };
       }
     },
   }),

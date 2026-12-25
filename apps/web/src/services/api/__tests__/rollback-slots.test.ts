@@ -66,12 +66,17 @@ describe('createSlots', () => {
 });
 
 describe('rollbackBusyResponse', () => {
-  it('given a deadlock, wrapped or not, should answer as when it is busy', async () => {
+  it('given a deadlock, wrapped or not, should say that something else changed, and otherwise that it is busy', async () => {
     const deadlock = Object.assign(new Error('deadlock detected'), { code: '40P01' });
-    for (const error of [deadlock, new Error('Failed query', { cause: deadlock }), new RollbackBusyError()]) {
+    const changed = 'Something else changed at the same time. Try again.';
+    for (const [error, text] of [
+      [deadlock, changed],
+      [new Error('Failed query', { cause: deadlock }), changed],
+      [new RollbackBusyError(), 'Too many changes are being undone right now. Try again in a moment.'],
+    ] as const) {
       const response = rollbackBusyResponse(error);
       expect(response?.status).toBe(503);
-      expect((await response?.json()).error).toBe('Too many changes are being undone right now. Try again in a moment.');
+      expect((await response?.json()).error).toBe(text);
     }
   });
 
