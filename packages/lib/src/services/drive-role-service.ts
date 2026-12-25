@@ -249,7 +249,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * a row the other needs — a Postgres deadlock. Funneling every drive-wide
  * writer through this single id-ordered acquisition serializes them instead.
  */
-export async function lockDriveRolesInOrder(tx: Pick<Tx, 'select'>, driveId: string) {
+async function lockDriveRolesInOrder(tx: Tx, driveId: string) {
   return tx
     .select()
     .from(driveRoles)
@@ -264,7 +264,7 @@ export async function lockDriveRolesInOrder(tx: Pick<Tx, 'select'>, driveId: str
  * of rewriting every role in the drive. Callers must already hold the ordered
  * drive-wide lock (`lockDriveRolesInOrder`) before calling this.
  */
-async function unsetOtherDefaultRoles(tx: Pick<Tx, 'update'>, driveId: string) {
+async function unsetOtherDefaultRoles(tx: Tx, driveId: string) {
   await tx.update(driveRoles)
     .set({ isDefault: false })
     .where(and(
@@ -274,7 +274,7 @@ async function unsetOtherDefaultRoles(tx: Pick<Tx, 'update'>, driveId: string) {
 }
 
 /**
- * Create a new role for a drive. `replacedDefaultRoleId` names the role that was the default until now.
+ * Create a new role for a drive.
  *
  * Runs inside a transaction: when `isDefault` is set, the drive-wide "unset
  * other defaults" write takes the ordered drive-wide lock (see
@@ -284,7 +284,7 @@ async function unsetOtherDefaultRoles(tx: Pick<Tx, 'update'>, driveId: string) {
 export async function createDriveRole(
   driveId: string,
   input: CreateRoleInput
-): Promise<{ role: DriveRole; replacedDefaultRoleId: string | null }> {
+): Promise<DriveRole> {
   if (!validateDriveWidePermissions(input.driveWidePermissions)) {
     throw new Error('Invalid driveWidePermissions structure');
   }
@@ -322,7 +322,7 @@ export async function createDriveRole(
       updatedAt: new Date(),
     }).returning();
 
-    return { role: newRole as DriveRole, replacedDefaultRoleId: input.isDefault ? existingRoles.find((role) => role.isDefault)?.id ?? null : null };
+    return newRole as DriveRole;
   }));
 }
 
@@ -348,7 +348,7 @@ export async function updateDriveRole(
   driveId: string,
   roleId: string,
   input: UpdateRoleInput
-): Promise<{ role: DriveRole; previousRole: DriveRole; replacedDefaultRoleId: string | null; wasDefault: boolean }> {
+): Promise<{ role: DriveRole; previousRole: DriveRole; wasDefault: boolean }> {
   if (input.driveWidePermissions !== undefined && !validateDriveWidePermissions(input.driveWidePermissions)) {
     throw new Error('Invalid driveWidePermissions structure');
   }
@@ -361,13 +361,11 @@ export async function updateDriveRole(
   // drive's org is lapsed the write may not give a role's holders more (nor move them to a wider default).
   return guardDriveAccess(db, driveId, ROLE_WRITE_SCOPE, (tx) => guardOpenRoleFloor(tx, driveId, async () => {
     let existingRole: typeof driveRoles.$inferSelect | undefined;
-    let replacedDefaultRoleId: string | null = null;
     if (input.isDefault) {
       // Setting a default updates every role row in the drive, so acquire the
       // ordered drive-wide lock (see lockDriveRolesInOrder).
       const lockedRoles = await lockDriveRolesInOrder(tx, driveId);
       existingRole = lockedRoles.find((role) => role.id === roleId);
-      if (!existingRole?.isDefault) replacedDefaultRoleId = lockedRoles.find((role) => role.isDefault)?.id ?? null;
     } else {
       [existingRole] = await tx
         .select()
@@ -411,7 +409,6 @@ export async function updateDriveRole(
     return {
       role: updatedRole as DriveRole,
       previousRole: existingRole as DriveRole,
-      replacedDefaultRoleId,
       wasDefault: existingRole.isDefault,
     };
   }));
