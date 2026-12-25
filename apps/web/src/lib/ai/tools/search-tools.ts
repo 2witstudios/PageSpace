@@ -4,6 +4,7 @@ import { db } from '@pagespace/db/db'
 import { eq, and, ne, sql, inArray, asc } from '@pagespace/db/operators'
 import { ancestorTitles, displayPath, searchablePath } from '@pagespace/lib/content/ancestor-path';
 import { inIds } from '@pagespace/lib/db/in-ids';
+import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
@@ -598,7 +599,7 @@ export const searchTools = {
               pagesMatchPattern(accessiblePages.map(p => p.id), pgPattern, 'both')
             );
           } else {
-            const searchPattern = `%${searchQuery}%`;
+            const searchPattern = `%${escapeLikePattern(searchQuery)}%`;
             searchWhereConditions = and(
               eq(pages.driveId, drive.id),
               eq(pages.isTrashed, false),

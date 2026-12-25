@@ -1,1 +1,2 @@
 - A pattern search finds escaped punctuation such as `v1\.2` or `\(`, and `\b` marks a word boundary. It says so when a pattern uses a back-reference such as `\1`, which it does not support.
+- A text search across drives finds `\`, `%` and `_` as typed.

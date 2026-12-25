@@ -12,6 +12,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { buildSearchAuditDetails } from '@pagespace/lib/audit/search-audit-details';
 import { inIds } from '@pagespace/lib/db/in-ids';
+import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 import { viewablePageIdsInDrives } from '@/lib/auth/viewable-pages';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 
@@ -103,14 +104,16 @@ export async function GET(request: Request) {
     const driveIds = accessibleDrives.map((drive) => drive.id);
     // Named in the query, so the caps count only pages this principal can view.
     const viewablePageIds = await viewablePageIdsInDrives(auth, driveIds);
-    const regexPattern = toPostgresPattern(searchQuery);
-    const searchPattern = `%${searchQuery}%`;
+    // Only a pattern is read as one: a backslash in a text search is a backslash.
+    const match: { regex: string } | { ilike: string } = searchType === 'regex'
+      ? { regex: toPostgresPattern(searchQuery) }
+      : { ilike: `%${escapeLikePattern(searchQuery)}%` };
     // Sheets match on their rows as well as the column, which is empty for any
     // materialised sheet — without this every spreadsheet drops out of
     // cross-drive search by content.
-    const searchCondition = searchType === 'regex'
-      ? pagesMatchPattern(viewablePageIds, regexPattern, 'both')
-      : sql`(${pages.content} ILIKE ${searchPattern} OR ${pages.title} ILIKE ${searchPattern} OR ${sheetCellsMatchIlike(searchPattern)})`;
+    const searchCondition = 'regex' in match
+      ? pagesMatchPattern(viewablePageIds, match.regex, 'both')
+      : sql`(${pages.content} ILIKE ${match.ilike} OR ${pages.title} ILIKE ${match.ilike} OR ${sheetCellsMatchIlike(match.ilike)})`;
 
     const rankedMatches = db
       .select({
@@ -195,7 +198,7 @@ export async function GET(request: Request) {
       allSearchResults
         .filter(({ page }) => isSheetType(page.type as PageType))
         .map(({ page }) => page.id),
-      searchType === 'regex' ? { regex: regexPattern } : { ilike: searchPattern },
+      match,
       { limit: 3, maxChars: 150 },
       exec,
     ));

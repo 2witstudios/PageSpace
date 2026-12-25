@@ -239,6 +239,19 @@ describe('a pattern with a backslash', { timeout: 20_000 }, () => {
     }
   });
 
+  it.each(['text search across drives', "the AI's text search across drives"])('is plain text in: %s', async (name) => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ content: 'Files in C:\\2024, \\k<name> and 100%_done' }).where(eq(pages.id, w.mine));
+    const search = async (searchQuery: string) => (name === 'text search across drives'
+      ? json(await multiDriveSearch(url('/m', { searchQuery })))
+      : searchTools.multi_drive_search.execute!({ searchQuery, searchType: 'text', maxResultsPerDrive: 10 }, toolCall()));
+
+    for (const text of [String.raw`C:\2024`, String.raw`\k<name>`, '100%_done']) {
+      expect(await search(text), text).toMatchObject({ success: true, searchType: 'text', totalMatches: 1 });
+    }
+    expect(await search('100_%done')).toMatchObject({ totalMatches: 0 });
+  });
+
   it("gives the AI the matching line", async () => {
     if (!dbAvailable) return;
     await db.update(pages).set({ content: `first\n${TEXT}` }).where(eq(pages.id, w.mine));
