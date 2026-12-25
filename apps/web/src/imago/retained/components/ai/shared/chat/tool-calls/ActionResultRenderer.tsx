@@ -130,8 +130,8 @@ export const ActionResultRenderer: React.FC<ActionResultRendererProps> = memo(fu
 
       {/* Content */}
       <div className="p-3">
-        {/* Main action display */}
-        <div
+        {/* Main action display. A failure names its subject but never says the action was done. */}
+        {(success || title) && <div
           className={cn(
             "flex items-center gap-3",
             canNavigate && "cursor-pointer hover:bg-muted/50 -mx-2 px-2 py-1 rounded-md transition-colors group"
@@ -149,7 +149,7 @@ export const ActionResultRenderer: React.FC<ActionResultRendererProps> = memo(fu
           {/* Action details */}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm text-muted-foreground">{config.label}</span>
+              {success && <span className="text-sm text-muted-foreground">{config.label}</span>}
 
               {/* Page icon + title */}
               {title && (
@@ -189,12 +189,12 @@ export const ActionResultRenderer: React.FC<ActionResultRendererProps> = memo(fu
           {canNavigate && (
             <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
           )}
-        </div>
+        </div>}
 
         {/* Error message */}
         {!success && errorMessage && (
           <div
-            className="mt-2 text-xs text-red-600 dark:text-red-400 bg-red-500/5 px-2 py-1.5 rounded prose-xs prose-red max-w-none"
+            className={cn("text-xs text-red-600 dark:text-red-400 bg-red-500/5 px-2 py-1.5 rounded prose-xs prose-red max-w-none", title && "mt-2")}
             dangerouslySetInnerHTML={{
               __html: sanitizeHtmlAllowlist(markdownToHtml(errorMessage))
             }}

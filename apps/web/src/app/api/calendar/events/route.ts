@@ -610,6 +610,7 @@ export async function POST(request: Request) {
         const validated = await validateCalendarAgentTrigger(db, {
           driveId: data.driveId,
           agentTrigger: data.agentTrigger,
+          canViewPage: (id) => canPrincipalViewPage(auth, id),
         });
         agentPageId = validated.agentPageId;
       } catch (err) {

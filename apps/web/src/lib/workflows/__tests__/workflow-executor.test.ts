@@ -194,7 +194,9 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
   explainSignInRefusal: vi.fn().mockResolvedValue(null),
-  isUserDriveMember: vi.fn(),
+  canUserViewPage: async () => true,
+  getBatchPagePermissions: async (_actor: unknown, pageIds: string[]) =>
+    new Map(pageIds.map((id) => [id, { canView: true, canEdit: false, canShare: false, canDelete: false }])),
 }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({

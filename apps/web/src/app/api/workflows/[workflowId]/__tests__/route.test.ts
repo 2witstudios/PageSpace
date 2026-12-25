@@ -50,6 +50,7 @@ vi.mock('@/lib/auth', () => ({
   isAuthError: vi.fn(),
   checkMCPDriveScope: vi.fn(),
   isPrincipalDriveOwnerOrAdmin: vi.fn(),
+  canPrincipalViewPage: async () => true,
 }));
 
 vi.mock('@/lib/workflows/cron-utils', () => ({

@@ -21,7 +21,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import type { ToolExecutionContext } from '../core/types';
-import { driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
+import { canActorViewPage, driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
 import { normalizeTimezone, formatDateInTimezone, parseDateTime } from '../core/timestamp-utils';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { OrgLapsedError, checkCalendarVisibilityMayLoosen, checkDriveMayLoosen } from '@pagespace/lib/permissions/org-lapse-guard';
@@ -205,7 +205,7 @@ export const calendarWriteTools = {
               .select({ id: pages.id, isTrashed: pages.isTrashed, driveId: pages.driveId })
               .from(pages)
               .where(eq(pages.id, agentTrigger.instructionPageId));
-            if (!instrPage) return { success: false, error: 'Instruction page not found.' };
+            if (!instrPage || !(await canActorViewPage(ctx as ToolExecutionContext, instrPage.id))) return { success: false, error: 'Instruction page not found.' };
             if (instrPage.isTrashed) return { success: false, error: 'Instruction page is in trash.' };
             if (!instrPage.driveId) return { success: false, error: 'Cannot use a personal page as instructions.' };
             if (instrPage.driveId !== driveId) {
@@ -224,7 +224,8 @@ export const calendarWriteTools = {
               .select({ id: pages.id, driveId: pages.driveId, isTrashed: pages.isTrashed })
               .from(pages)
               .where(inArray(pages.id, ctxIds));
-            const foundIds = new Set(ctxPages.map(p => p.id));
+            const viewable = await Promise.all(ctxPages.map(p => canActorViewPage(ctx as ToolExecutionContext, p.id)));
+            const foundIds = new Set(ctxPages.filter((_, i) => viewable[i]).map(p => p.id));
             const missingIds = ctxIds.filter(id => !foundIds.has(id));
             if (missingIds.length > 0) return { success: false, error: `Context page(s) not found: ${missingIds.join(', ')}` };
             for (const cp of ctxPages) {
@@ -544,6 +545,7 @@ export const calendarWriteTools = {
             await validateCalendarAgentTrigger(db, {
               driveId: event.driveId,
               agentTrigger,
+              canViewPage: (id) => canActorViewPage(ctx as ToolExecutionContext, id),
             });
           } catch (err) {
             if (!(err instanceof AgentTriggerInputError)) throw err;

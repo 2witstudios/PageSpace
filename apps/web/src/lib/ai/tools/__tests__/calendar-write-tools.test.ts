@@ -83,6 +83,7 @@ vi.mock('@pagespace/db/schema/calendar-triggers', () => ({
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
   explainSignInRefusal: vi.fn().mockResolvedValue(null),
     isUserDriveMember: vi.fn(),
+    getUserAccessLevel: async () => ({ canView: true, canEdit: false, canShare: false, canDelete: false }),
 }));
 
 vi.mock('@pagespace/lib/services/drive-member-service', () => ({

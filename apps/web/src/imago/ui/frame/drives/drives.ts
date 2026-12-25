@@ -1,4 +1,4 @@
-import { hasScope, withAllDrives } from './section-scope';
+import { hasScope, withAllDrives, withChatsList } from './section-scope';
 import type { Stage } from '../stage/stage';
 
 /** apps/web's drive list (apps/web/src/app/api/drives/route.ts): the drives the viewer can reach. */
@@ -82,6 +82,8 @@ export const switchDriveHref = (stage: Stage, driveId: string): string => {
     case 'calendar':
       return `${drive}/calendar/view`;
     case 'chat':
+      // On a phone's list of chats the switch keeps the list.
+      return stage.chats === true ? withChatsList(drive) : drive;
     case 'account':
     case 'notifications':
       return drive;

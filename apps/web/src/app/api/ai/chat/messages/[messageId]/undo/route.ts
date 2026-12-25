@@ -11,16 +11,12 @@ import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
-import { canAccessConversation, type ConversationAccessRow } from '@pagespace/lib/permissions/conversation-access';
+import { conversationAccessRefusal } from '@/lib/auth/conversation-access-gate';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
-/**
- * The fail-closed stand-in when a message has no conversation row. The
- * predicate is `owner OR (isShared AND page access)`, so an empty owner matches
- * nobody and `isShared: false` stops there — "no row" denies, which is the rule
- * `conversation-access.ts` states for exactly this case.
- */
-const NO_CONVERSATION: ConversationAccessRow = { userId: '', isShared: false, type: 'page', contextId: null };
+/** One answer for a message that is not there and for one the caller may not open. */
+const undoNotFound = (): NextResponse =>
+  NextResponse.json({ error: 'Message not found or preview failed' }, { status: 404 });
 
 // Request body schema for POST /undo
 const undoBodySchema = z.object({
@@ -66,12 +62,10 @@ async function checkUndoPermissions(
     // they can see), and the PAGE decides whether they may mutate page state,
     // which undo does when it rolls activities back. Strictly narrower than
     // before — nothing that was allowed and legitimate becomes denied.
-    if (!(await canAccessConversation(actorFromAuth(auth), preview.conversationAccess ?? NO_CONVERSATION))) {
+    const refusal = await conversationAccessRefusal(auth, preview.conversationAccess, undoNotFound());
+    if (refusal) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'conversation_not_accessible', operationType, conversationId: preview.conversationId }, riskScore: 0.6 });
-      return deniedResponse(actorFromAuth(auth), preview.conversationAccess?.contextId, NextResponse.json(
-        { error: 'You do not have permission to undo messages in this chat' },
-        { status: 403 }
-      ));
+      return refusal;
     }
 
     if (!preview.pageId) {
@@ -124,10 +118,7 @@ async function checkUndoPermissions(
         conversationId: maskIdentifier(preview.conversationId)
       });
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'conversation_not_owned', operationType, conversationId: preview.conversationId }, riskScore: 0.5 });
-      return deniedResponse(actorFromAuth(auth), preview.conversationAccess?.contextId, NextResponse.json(
-        { error: 'You do not have permission to undo messages in this chat' },
-        { status: 403 }
-      ));
+      return undoNotFound();
     }
   }
   return null;
@@ -161,7 +152,7 @@ export async function GET(
     const preview = await previewAiUndo(messageId, actorFromAuth(auth));
 
     if (!preview) {
-      return NextResponse.json({ error: 'Message not found or preview failed' }, { status: 404 });
+      return undoNotFound();
     }
 
     // Check permissions
@@ -240,7 +231,7 @@ export async function POST(
     const preview = await previewAiUndo(messageId, actorFromAuth(auth));
 
     if (!preview) {
-      return NextResponse.json({ error: 'Message not found or preview failed' }, { status: 404 });
+      return undoNotFound();
     }
 
     // Check permissions

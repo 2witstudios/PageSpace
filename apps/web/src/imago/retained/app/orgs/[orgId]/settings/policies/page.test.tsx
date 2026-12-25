@@ -36,6 +36,7 @@ vi.mock('@/imago/retained/hooks/useOrgs', () => ({
 }));
 vi.mock('@/lib/orgs/org-api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/orgs/org-api')>()), patchOrgPolicies: mocks.patchOrgPolicies }));
 
+import { useEditingStore } from '@/stores/useEditingStore';
 import { useDriveStore } from '@/hooks/useDrive';
 import OrgPoliciesPage from './page';
 
@@ -107,6 +108,37 @@ describe('org Policies page', () => {
     await userEvent.type(input, '200');
     await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.patchOrgPolicies).toHaveBeenCalledWith('org_nw', { seatAllowanceCents: 2_000 }));
+  });
+
+  it('keeps an allowance typed but not saved when another policy changes, and follows the saved one after', async () => {
+    const { rerender } = render(<OrgPoliciesPage />);
+    const input = screen.getByLabelText('Seat allowance in credits a month') as HTMLInputElement;
+    const savedElsewhere = (patch: object) => {
+      mocks.policies = { ...mocks.policies, ...patch };
+      rerender(<OrgPoliciesPage />);
+    };
+    await userEvent.clear(input);
+    await userEvent.type(input, '200');
+    await userEvent.click(sw('Public share links'));
+    savedElsewhere({ publicShareLinks: true });
+    expect(input.value).toBe('200');
+    savedElsewhere({ seatAllowanceCents: 2_000 });
+    expect(input.value).toBe('200');
+    savedElsewhere({ seatAllowanceCents: 3_000 });
+    expect(input.value).toBe('300');
+  });
+
+  it('typing an allowance holds refreshes back until the field, or the page, is left', async () => {
+    const holds = () => useEditingStore.getState().isAnyEditing();
+    const { unmount } = render(<OrgPoliciesPage />);
+    const input = screen.getByLabelText('Seat allowance in credits a month');
+    await userEvent.click(input);
+    expect(holds()).toBe(true);
+    await userEvent.tab();
+    expect(holds()).toBe(false);
+    await userEvent.click(input);
+    unmount();
+    expect(holds()).toBe(false);
   });
 
   it('POL-6 (partial): raising the floor while an Open drive sits below it lists those drives', async () => {

@@ -98,10 +98,6 @@ const PENDING_RICH_RENDERERS = new Set<string>([
   // `move_pane(toParentId: null)` carried, which had no rich renderer either.
   'close_pane',
   'arrange_panes',
-  // sandbox file family (createSandboxTools); its `bash` shares the CLI renderer
-  'writeFile',
-  'readFile',
-  'editFile',
   // browser family (createBrowserTools, G6a). Their live view is the browser
   // pane the human-control work (G6b) builds; a per-call card before that pane
   // exists would be a second, weaker view of the same page. Screenshots reach
@@ -198,11 +194,12 @@ describe('DIFF_TOOL_NAMES <-> RichDiffRenderer cross-check', () => {
   // The page-edit cards (replace_lines, insert_content, copy_content) draw
   // their diff through one shared helper, which picks the compact `diff` or
   // the legacy oldContent/newContent pair (CHAT-5).
-  const DIFF_HELPER = 'renderPageEditDiff';
+  // File writes and edits share renderFileChange.
+  const DIFF_HELPERS = ['renderPageEditDiff', 'renderFileChange'];
 
-  it('the shared page-edit diff helper renders RichDiffRenderer', () => {
-    const start = registrySource.indexOf(`function ${DIFF_HELPER}(`);
-    expect(start, `${DIFF_HELPER} must be defined in registry.tsx`).toBeGreaterThan(-1);
+  it.each(DIFF_HELPERS)('the shared diff helper %s renders RichDiffRenderer', (helper) => {
+    const start = registrySource.indexOf(`function ${helper}(`);
+    expect(start, `${helper} must be defined in registry.tsx`).toBeGreaterThan(-1);
     const body = registrySource.slice(start, registrySource.indexOf('\n}\n', start));
     expect(body).toContain('<RichDiffRenderer');
   });
@@ -210,7 +207,7 @@ describe('DIFF_TOOL_NAMES <-> RichDiffRenderer cross-check', () => {
   it('every DIFF_TOOL_NAMES entry has a registry.tsx renderer that uses RichDiffRenderer', () => {
     const missing = [...DIFF_TOOL_NAMES].filter((name) => {
       const body = extractRendererBody(name);
-      return !body || !(body.includes('RichDiffRenderer') || body.includes(`${DIFF_HELPER}(`));
+      return !body || !(body.includes('RichDiffRenderer') || DIFF_HELPERS.some((helper) => body.includes(`${helper}(`)));
     });
     expect(
       missing,

@@ -7,7 +7,7 @@ import { executeWorkflow, type WorkflowExecutionInput } from './workflow-executo
 import { creditAdmission } from './workflow-credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
-import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload } from './agent-trigger-shared';
+import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload, type CanViewPage } from './agent-trigger-shared';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 
 export interface AgentTriggerInput extends AgentTriggerPayload {
@@ -21,6 +21,7 @@ export interface CreateTaskTriggerWorkflowParams {
   taskId: string;
   taskMetadata: Record<string, unknown> | null;
   agentTrigger: AgentTriggerInput;
+  canViewPage: CanViewPage;
   dueDate: Date | null;
   timezone: string;
 }
@@ -77,7 +78,7 @@ export async function recomputeTaskTriggerMetadata(
  * targets a known id rather than a returned excluded.workflowId.
  */
 export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflowParams): Promise<TaskTriggerWorkflowResult> {
-  const { database, driveId, userId, taskId, taskMetadata, agentTrigger, dueDate, timezone } = params;
+  const { database, driveId, userId, taskId, taskMetadata, agentTrigger, canViewPage, dueDate, timezone } = params;
   const triggerType = agentTrigger.triggerType;
 
   if (triggerType === 'due_date' && !dueDate) {
@@ -87,6 +88,7 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
   await validateAgentTrigger(database, {
     driveId,
     agentTrigger,
+    canViewPage,
     entityLabel: 'task list',
   });
 

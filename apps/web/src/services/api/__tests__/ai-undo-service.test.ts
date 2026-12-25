@@ -69,6 +69,7 @@ vi.mock('@pagespace/lib/organizations/policy-reader', async (importOriginal) => 
 }));
 
 // Mock the rollback service
+vi.mock('@pagespace/lib/permissions/rollback-permissions', () => ({ canUserRollback: vi.fn(async () => ({ canRollback: true })) }));
 vi.mock('../rollback-service', () => ({
   executeRollback: vi.fn(),
   previewRollback: vi.fn(),
@@ -99,6 +100,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 
 import { db } from '@pagespace/db/db';
 import { executeRollback, previewRollback } from '../rollback-service';
+import { canUserRollback } from '@pagespace/lib/permissions/rollback-permissions';
 import { logConversationUndo } from '@pagespace/lib/monitoring/activity-logger';
 import { lockOrgsOfDrivesForShare } from '@pagespace/lib/organizations/policy-reader';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -370,6 +372,39 @@ describe('ai-undo-service', () => {
 
       expect(result!.warnings.length).toBeGreaterThan(0);
       expect(result!.warnings[0]).toContain('Cannot undo');
+    });
+
+    it('given a change the person may not undo, should keep its place without describing it', async () => {
+      const mockMessage = createMockMessage();
+      const mockActivities = [
+        createMockActivity({ id: 'act_1', operation: 'create', resourceTitle: 'New Page', metadata: { note: 'marker' } }),
+      ];
+
+      mockDb.query.messages.findFirst.mockResolvedValue(mockMessage);
+      mockDb.query.pages.findFirst.mockResolvedValue({ driveId: mockDriveId });
+
+      let selectCallCount = 0;
+      mockDb.select.mockImplementation(() => ({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockImplementation(() => {
+            selectCallCount++;
+            if (selectCallCount === 1) {
+              return [{ id: 'msg_1' }];
+            }
+            return {
+              orderBy: vi.fn().mockResolvedValue(mockActivities),
+            };
+          }),
+        }),
+      }));
+
+      vi.mocked(canUserRollback).mockResolvedValueOnce({ canRollback: false, reason: 'Can only rollback your own changes in AI chat context' });
+
+      const result = await previewAiUndo(mockMessageId, credentialActor(mockUserId, null));
+
+      expect(mockPreviewRollback).not.toHaveBeenCalled();
+      expect(result!.activitiesAffected).toMatchObject([{ id: 'act_1', resourceTitle: null, metadata: null, preview: { canExecute: false, targetValues: null, changes: [], affectedResources: [] } }]);
+      expect(result!.warnings).toEqual(['Cannot undo create on page: Can only rollback your own changes in AI chat context']);
     });
 
     it('returns null on error', async () => {

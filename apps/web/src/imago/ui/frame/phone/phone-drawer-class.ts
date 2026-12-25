@@ -57,8 +57,17 @@ export const phoneDrawerRowLabelClass = 'min-w-0 flex-1 truncate';
 export const phoneDrawerCountClass =
   'flex h-spine-count min-w-spine-count flex-none items-center justify-center rounded-round bg-accent px-1 text-badge leading-none font-bold text-accent-ink';
 
-/** The selected section's list, on the page ground below the spine block. */
-export const phoneDrawerListClass = 'flex min-h-0 flex-1 flex-col';
+/** A row and, on Chat, the history button beside it. */
+export const phoneDrawerRowItemClass = 'flex items-center gap-1';
+
+/**
+ * Recent, then the selected section's list, below the spine block. They scroll as one: with both
+ * on a small phone, neither would have room to scroll alone. Each opening starts at the top.
+ */
+export const phoneDrawerListClass = 'flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-thin';
+
+/** The section's list at its full height. */
+export const phoneDrawerSectionListClass = 'flex flex-none flex-col';
 
 /** The footer: the account, Notifications and Drive settings, clear of the home indicator; no rule over it. */
 export const phoneDrawerFooterClass = 'flex flex-none items-center gap-1 px-3 py-2 phone-safe-bottom';

@@ -1,0 +1,4 @@
+- **On a phone, the sidebar always takes you there.** Tapping Chat, Pages, Messages, Tasks, Calendar or Console in Imago's sidebar now opens that section on the screen, ready to tap, and closes the sidebar. Before, the first tap only changed the list inside the sidebar and it took a second tap to go there. Chat opens your current chat, and the history button beside it opens your list of chats. A list comes back where you left it, and Back undoes the tap.
+- **Recent, in the phone sidebar.** The five pages, channels, direct messages and chats you used last sit at the top of the list in Imago's sidebar, so getting back to one takes two taps from any screen.
+- **On wider screens, the section you are in shows or hides its list.** Tap its icon to fold the list away and again to bring it back. The page you have open stays open.
+- **The sidebar opens on the Console.** On a phone, Open sidebar did nothing on the Console's own screen. It now opens there as everywhere else.
