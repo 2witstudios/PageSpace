@@ -35,6 +35,11 @@ vi.mock('@/lib/websocket/broadcast-triggered-by', () => ({
   resolveTriggeredBy: vi.fn().mockResolvedValue({ userId: 'user_123' }),
 }));
 
+// The shared predicate itself runs; only the org sign-in lookup beneath it is stubbed.
+vi.mock('@pagespace/lib/permissions/actor-authentication', () => ({
+  checkActorResourceAuthentication: vi.fn().mockResolvedValue({ allowed: true }),
+}));
+
 vi.mock('@/lib/logging/mask', () => ({
   maskIdentifier: vi.fn((id: string) => id),
 }));
@@ -44,6 +49,7 @@ vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
   checkMCPPageScope: vi.fn(),
+  canPrincipalViewPage: vi.fn().mockResolvedValue(true),
   canPrincipalEditPage: vi.fn(async (auth: { userId: string }, pageId: string) => {
     const { canUserEditPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserEditPage(credentialActor(auth.userId, null), pageId);
@@ -180,6 +186,7 @@ describe('PATCH /api/ai/page-agents/[agentId]/conversations/[conversationId]', (
 
     // Default: upsert returns the persisted title
     vi.mocked(conversationRepository.upsertConversationTitle).mockResolvedValue({
+      isShared: false,
       id: mockConversationId,
       title: 'My Custom Title',
     });
@@ -231,8 +238,9 @@ describe('PATCH /api/ai/page-agents/[agentId]/conversations/[conversationId]', (
   });
 
   describe('authorization', () => {
-    it('should return 403 when user lacks edit permission', async () => {
+    it("should return 403 for someone else's conversation when user lacks edit permission", async () => {
       vi.mocked(canUserEditPage).mockResolvedValue(false);
+      vi.mocked(conversationRepository.getConversation).mockResolvedValue(mockConversationRow({ userId: 'other_user' }));
 
       const request = createRequest(mockAgentId, mockConversationId, 'PATCH', { title: 'Updated' });
       const context = createContext(mockAgentId, mockConversationId);
@@ -283,6 +291,7 @@ describe('PATCH /api/ai/page-agents/[agentId]/conversations/[conversationId]', (
   describe('successful update', () => {
     it('should persist the title and return the saved result', async () => {
       vi.mocked(conversationRepository.upsertConversationTitle).mockResolvedValue({
+        isShared: false,
         id: mockConversationId,
         title: 'My Custom Title',
       });
@@ -365,7 +374,7 @@ describe('PATCH /api/ai/page-agents/[agentId]/conversations/[conversationId]', (
 
     it('should return 403 when non-owner tries to toggle isShared', async () => {
       vi.mocked(conversationRepository.getConversation).mockResolvedValue(
-        mockConversationRow({ userId: 'other_user' })
+        mockConversationRow({ userId: 'other_user', isShared: true })
       );
 
       const request = createRequest(mockAgentId, mockConversationId, 'PATCH', { isShared: true });
@@ -619,8 +628,9 @@ describe('DELETE /api/ai/page-agents/[agentId]/conversations/[conversationId]', 
   });
 
   describe('authorization', () => {
-    it('should return 403 when user lacks edit permission', async () => {
+    it("should return 403 for someone else's conversation when user lacks edit permission", async () => {
       vi.mocked(canUserEditPage).mockResolvedValue(false);
+      vi.mocked(conversationRepository.getConversation).mockResolvedValue(mockConversationRow({ userId: 'other_user' }));
 
       const request = createRequest(mockAgentId, mockConversationId, 'PATCH', { title: 'Updated' });
       const context = createContext(mockAgentId, mockConversationId);
@@ -671,6 +681,7 @@ describe('DELETE /api/ai/page-agents/[agentId]/conversations/[conversationId]', 
   describe('successful update', () => {
     it('should persist the title and return the saved result', async () => {
       vi.mocked(conversationRepository.upsertConversationTitle).mockResolvedValue({
+        isShared: false,
         id: mockConversationId,
         title: 'My Custom Title',
       });
@@ -753,7 +764,7 @@ describe('DELETE /api/ai/page-agents/[agentId]/conversations/[conversationId]', 
 
     it('should return 403 when non-owner tries to toggle isShared', async () => {
       vi.mocked(conversationRepository.getConversation).mockResolvedValue(
-        mockConversationRow({ userId: 'other_user' })
+        mockConversationRow({ userId: 'other_user', isShared: true })
       );
 
       const request = createRequest(mockAgentId, mockConversationId, 'PATCH', { isShared: true });
@@ -927,7 +938,7 @@ describe('DELETE /api/ai/page-agents/[agentId]/conversations/[conversationId]', 
     it('should return 403 when user is neither owner nor editor', async () => {
       vi.mocked(canUserEditPage).mockResolvedValue(false);
       vi.mocked(conversationRepository.getConversation).mockResolvedValue(
-        mockConversationRow({ userId: 'other_user' })
+        mockConversationRow({ userId: 'other_user', isShared: true })
       );
 
       const request = createRequest(mockAgentId, mockConversationId, 'DELETE');
@@ -969,6 +980,19 @@ describe('DELETE /api/ai/page-agents/[agentId]/conversations/[conversationId]', 
   });
 
   describe('ownership enforcement', () => {
+    it('answers an unshared conversation of someone else exactly as a missing one', async () => {
+      vi.mocked(conversationRepository.getConversation).mockResolvedValue(mockConversationRow({ userId: 'other_user' }));
+      const context = createContext(mockAgentId, mockConversationId);
+      const unshared = await DELETE(createRequest(mockAgentId, mockConversationId, 'DELETE'), context);
+
+      vi.mocked(conversationRepository.conversationExists).mockResolvedValue(false);
+      const missing = await DELETE(createRequest(mockAgentId, mockConversationId, 'DELETE'), context);
+
+      expect(unshared.status).toBe(404);
+      expect([unshared.status, await unshared.json()]).toEqual([missing.status, await missing.json()]);
+      expect(conversationRepository.softDeleteConversation).not.toHaveBeenCalled();
+    });
+
     it('should allow the conversation owner to delete even without page-edit permission', async () => {
       vi.mocked(canUserEditPage).mockResolvedValue(false);
       vi.mocked(conversationRepository.getConversation).mockResolvedValue(
@@ -988,7 +1012,7 @@ describe('DELETE /api/ai/page-agents/[agentId]/conversations/[conversationId]', 
     it('should return 403 when user is neither owner nor page editor', async () => {
       vi.mocked(canUserEditPage).mockResolvedValue(false);
       vi.mocked(conversationRepository.getConversation).mockResolvedValue(
-        mockConversationRow({ userId: 'other_user' })
+        mockConversationRow({ userId: 'other_user', isShared: true })
       );
 
       const request = createRequest(mockAgentId, mockConversationId, 'DELETE');
@@ -1001,10 +1025,10 @@ describe('DELETE /api/ai/page-agents/[agentId]/conversations/[conversationId]', 
       expect(body.error).toContain('Insufficient permissions');
     });
 
-    it('should allow page editor to delete any conversation', async () => {
+    it('should allow page editor to delete a shared conversation', async () => {
       vi.mocked(canUserEditPage).mockResolvedValue(true);
       vi.mocked(conversationRepository.getConversation).mockResolvedValue(
-        mockConversationRow({ userId: 'other_user' })
+        mockConversationRow({ userId: 'other_user', isShared: true })
       );
 
       const request = createRequest(mockAgentId, mockConversationId, 'DELETE');

@@ -930,8 +930,8 @@ describe('POST /api/v1/chat/completions', () => {
       should: 'call getMessagesForPage with the pageId and conversationId and return 200',
       actual: {
         status: response.status,
-        calledWithPageId: calls[0]?.[0],
-        calledWithConvId: calls[0]?.[1],
+        calledWithPageId: calls[0]?.[1],
+        calledWithConvId: calls[0]?.[2],
       },
       expected: {
         status: 200,
@@ -1172,7 +1172,7 @@ describe('POST /api/v1/chat/completions', () => {
     });
   });
 
-  test('conversation ownership: returns 403 when conversation belongs to a different user', async () => {
+  test('conversation ownership: returns 404 when conversation belongs to a different user', async () => {
     vi.mocked(conversationRepository.getConversation).mockResolvedValueOnce({
       id: 'conv-other',
       userId: 'other-user',
@@ -1190,9 +1190,9 @@ describe('POST /api/v1/chat/completions', () => {
     const response = await POST(makeRequest({ ...validBody, conversation_id: 'conv-other' }));
     assert({
       given: 'a conversation_id belonging to a different user',
-      should: 'return 403 before starting inference',
+      should: 'return 404 before starting inference',
       actual: response.status,
-      expected: 403,
+      expected: 404,
     });
   });
 
@@ -1298,7 +1298,7 @@ describe('POST /api/v1/chat/completions', () => {
     });
   });
 
-  test('client_manages_history: returns 403 when conversation belongs to a different user', async () => {
+  test('client_manages_history: returns 404 when conversation belongs to a different user', async () => {
     vi.mocked(conversationRepository.getConversation).mockResolvedValueOnce({
       id: 'conv-other',
       userId: 'other-user',
@@ -1320,9 +1320,9 @@ describe('POST /api/v1/chat/completions', () => {
     }));
     assert({
       given: 'client_manages_history=true but conversation_id belongs to a different user',
-      should: 'return 403',
+      should: 'return 404',
       actual: response.status,
-      expected: 403,
+      expected: 404,
     });
   });
 
@@ -1354,7 +1354,7 @@ describe('POST /api/v1/chat/completions', () => {
     });
   });
 
-  test('client_manages_history: returns 403 when TOCTOU race means create was won by another user', async () => {
+  test('client_manages_history: returns 404 when TOCTOU race means create was won by another user', async () => {
     // First read: null (our request sees no row)
     // After createConversation, second read: owned by a different user (race lost)
     vi.mocked(conversationRepository.getConversation)
@@ -1380,9 +1380,9 @@ describe('POST /api/v1/chat/completions', () => {
     }));
     assert({
       given: 'a TOCTOU race where another user\'s insert won before the ownership re-read',
-      should: 'return 403 rather than silently appending messages to the wrong conversation',
+      should: 'return 404 rather than silently appending messages to the wrong conversation',
       actual: response.status,
-      expected: 403,
+      expected: 404,
     });
   });
 

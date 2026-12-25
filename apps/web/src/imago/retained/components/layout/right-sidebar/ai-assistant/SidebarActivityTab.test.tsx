@@ -49,7 +49,7 @@ const preview = {
 beforeEach(() => {
   api.fetchJSON.mockImplementation(async (url: string) => {
     if (url.includes('/rollback-to-point?')) {
-      return { activityId: 'h1', context: 'page', pageId: 'page-1', driveId: null, timestamp: new Date(), warnings: [], activitiesAffected: [{ id: 'h1', preview }] };
+      return { activityId: 'h1', context: 'page', pageId: 'page-1', driveId: null, timestamp: new Date(), warnings: [], refusedCount: 0, activitiesAffected: [{ id: 'h1', preview }] };
     }
     if (url.includes('includeAiOnly=true')) {
       return { versions: versions.filter((row) => row.isAiGenerated), retentionDays: 30 };
@@ -118,6 +118,20 @@ describe('SidebarActivityTab (page history body)', () => {
 
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/activities/h1/rollback', { context: 'page', force: false }));
     await waitFor(() => expect(screen.queryByText('Changes to apply')).toBeNull());
+  });
+
+  it('says how many later changes cannot be undone and blocks rolling back to the point', async () => {
+    const respond = api.fetchJSON.getMockImplementation()!;
+    api.fetchJSON.mockImplementation(async (url: string) => {
+      const body = await respond(url);
+      return url.includes('/rollback-to-point?') ? { ...body, refusedCount: 3 } : body;
+    });
+    render(<SidebarActivityTab pageId="page-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Dana/ }));
+
+    expect(await screen.findByText(/There are 3 changes you cannot undo/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Rollback to this point' }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Undo this change' }) as HTMLButtonElement).disabled).toBe(false));
   });
 
   it('marks a rolled-back row and blocks undo on it', async () => {

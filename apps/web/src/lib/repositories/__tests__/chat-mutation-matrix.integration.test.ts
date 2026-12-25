@@ -68,7 +68,7 @@ import {
   deleteConversationsForDrive,
   deleteConversationsForPages,
 } from '@pagespace/lib/repositories/conversation-cleanup';
-import { pageRepository } from '@pagespace/lib/repositories/page-repository';
+import { purgeExpiredTrashedPages } from '@/services/api/page-permanent-delete';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { previewAiUndo, executeAiUndo } from '@/services/api/ai-undo-service';
@@ -772,7 +772,7 @@ describe('chat mutation matrix — one message table', () => {
       await db.update(pages).set({ isTrashed: true, trashedAt: longAgo })
         .where(eq(pages.id, parent.pageId));
 
-      const purged = await pageRepository.purgeExpiredTrashedPages(
+      const purged = await purgeExpiredTrashedPages(
         new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
       );
       expect(purged).toBeGreaterThanOrEqual(1);
@@ -804,7 +804,7 @@ describe('chat mutation matrix — one message table', () => {
 
       // `POST /api/v1/chat/completions` thread mode: the history load is
       // page-scoped, and this is what keeps it from returning nothing.
-      const history = await messageRepository.getMessagesForPage(t.pageId, t.conversationId);
+      const history = await messageRepository.getMessagesForPage(credentialActor(t.ownerId, null), t.pageId, t.conversationId);
       expect(history.map((m) => m.content)).toEqual(['api question', 'api answer']);
       // Its `contextId` is the DRIVE, and that must stay true — it is what a
       // drive-scoped MCP token is authorized against.
@@ -824,10 +824,10 @@ describe('chat mutation matrix — one message table', () => {
       if (!dbAvailable) return;
       const t = await seedClientThread();
       const otherPage = await factories.createPage(t.driveId, { type: 'AI_CHAT', title: 'Other agent' });
-      expect(await messageRepository.getMessagesForPage(otherPage.id, t.conversationId)).toEqual([]);
+      expect(await messageRepository.getMessagesForPage(credentialActor(t.ownerId, null), otherPage.id, t.conversationId)).toEqual([]);
 
       const unstamped = await seedClientThread({ stamp: false });
-      expect(await messageRepository.getMessagesForPage(unstamped.pageId, unstamped.conversationId)).toEqual([]);
+      expect(await messageRepository.getMessagesForPage(credentialActor(unstamped.ownerId, null), unstamped.pageId, unstamped.conversationId)).toEqual([]);
       expect((await messageRepository.getMessageById(unstamped.ids[0]))?.pageId).toBeNull();
     });
 

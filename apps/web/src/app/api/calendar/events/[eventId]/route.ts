@@ -5,7 +5,7 @@ import { eq, and } from '@pagespace/db/operators'
 import { calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, isPrincipalDriveOwnerOrAdmin, getPrincipalDriveIds, isScopedMCPAuth, type AuthResult } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, canPrincipalViewPage, isPrincipalDriveOwnerOrAdmin, getPrincipalDriveIds, isScopedMCPAuth, type AuthResult } from '@/lib/auth';
 import { isUserMemberOfAnyEventDrive, getAllDriveIdsForEvent } from '@pagespace/lib/services/calendar-event-drive-service';
 import { viewableByPrincipal } from '@/lib/auth/viewable-pages';
 import { hideEventLinks } from '@/lib/calendar/hide-event-links';
@@ -299,6 +299,8 @@ export async function PATCH(
         await validateCalendarAgentTrigger(db, {
           driveId: event.driveId,
           agentTrigger: data.agentTrigger,
+          canViewPage: (id) => canPrincipalViewPage(auth, id),
+          calendarEventId: eventId,
         });
       } catch (err) {
         if (!(err instanceof AgentTriggerInputError)) throw err;

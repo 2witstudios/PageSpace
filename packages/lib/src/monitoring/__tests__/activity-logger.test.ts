@@ -534,6 +534,21 @@ describe('activity-logger', () => {
       expect(broadcastHook).toHaveBeenCalledWith(expect.objectContaining({ operation: 'create', resourceId: 'page-1' }));
     });
 
+    it.each([
+      ['conversation', undefined, 0],
+      ['message', { conversationType: 'ai_chat' }, 0],
+      ['message', undefined, 0],
+      ['message', { sourceMetadata: { conversationType: 'ai_chat' } }, 0],
+      ['message', { conversationType: 'channel' }, 1],
+      ['message', { sourceMetadata: { conversationType: 'channel' } }, 1],
+    ] as const)('announces a %s row with metadata %j %i time(s), and stores it either way', async (resourceType, metadata, times) => {
+      const broadcastHook = vi.fn().mockResolvedValue(undefined);
+      setActivityBroadcastHook(broadcastHook);
+      await logActivity({ ...baseInput, resourceType, metadata });
+      expect(broadcastHook).toHaveBeenCalledTimes(times);
+      expect(capturedState.insertValues?.resourceType).toBe(resourceType);
+    });
+
     it('should call workflow hook when set', async () => {
       const workflowHook = vi.fn().mockResolvedValue(undefined);
       setWorkflowTriggerHook(workflowHook);

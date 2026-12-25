@@ -16,6 +16,7 @@ import {
   fireCompletionTrigger,
   createTaskTriggerWorkflow,
 } from '@/lib/workflows/task-trigger-helpers';
+import { RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
 import { agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
 import { applyPageMutation, PageRevisionMismatchError } from '@/services/api/page-mutation-service';
 import { compareByPagePosition } from '@/services/api/task-ordering';
@@ -235,6 +236,7 @@ Agent Triggers:
         const aiContextForTitle = trimmedTitle !== undefined
           ? await getAiContextWithActor(context as ToolExecutionContext)
           : null;
+        let nowRunsAsSaver = false;
         try {
           resultTask = await db.transaction(async (tx) => {
             let updatedTask: typeof taskItems.$inferSelect = existingTask;
@@ -249,16 +251,17 @@ Agent Triggers:
             // In the same transaction as the task, so a trigger that is refused saves nothing. Before the title: a
             // refused edit announces no rename, and the trigger is not checked while the activity chain is locked.
             if (agentTrigger && taskListDriveId) {
-              await createTaskTriggerWorkflow({
+              ({ nowRunsAsSaver } = await createTaskTriggerWorkflow({
                 database: tx,
                 driveId: taskListDriveId,
                 userId,
                 taskId,
                 taskMetadata: updatedTask.metadata as Record<string, unknown> | null,
                 agentTrigger,
+                canViewPage: (id) => canActorViewPage(context as ToolExecutionContext, id),
                 dueDate: updatedTask.dueDate,
                 timezone: taskTimezone,
-              });
+              }));
             }
 
             // Sync title to the linked page (single source of truth).
@@ -381,7 +384,7 @@ Agent Triggers:
           // Sourced from the linked page — the single ordering rail (#2143).
           resultTask: { ...resultTask, position: existingTask.page?.position ?? 0 },
           resultTitle,
-          message: `Updated task "${resultTitle}"`,
+          message: `Updated task "${resultTitle}"${nowRunsAsSaver ? `. Its agent trigger was changed. ${RUNS_AS_SAVER_NOTE}` : ''}`,
         });
       } catch (error) {
         logger.error('Error in update_task', errorLogFields(error));

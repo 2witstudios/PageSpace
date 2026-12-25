@@ -13,6 +13,7 @@ import {
   upsertCalendarTriggerWorkflowInTx,
   validateCalendarAgentTrigger,
 } from '@/lib/workflows/calendar-trigger-helpers';
+import { RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
 import { AgentTriggerInputError, agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
@@ -21,7 +22,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { broadcastCalendarEvent } from '@/lib/websocket/calendar-events';
 import type { ToolExecutionContext } from '../core/types';
-import { driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
+import { canActorViewPage, driveDeniedByAppToken, isMcpScoped, toolActor } from './actor-permissions';
 import { normalizeTimezone, formatDateInTimezone, parseDateTime } from '../core/timestamp-utils';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { OrgLapsedError, checkCalendarVisibilityMayLoosen, checkDriveMayLoosen } from '@pagespace/lib/permissions/org-lapse-guard';
@@ -186,9 +187,9 @@ export const calendarWriteTools = {
             .from(pages)
             .where(eq(pages.id, agentTrigger.agentPageId));
 
-          if (!agent) return { success: false, error: 'Agent page not found. Use list_agents to find available agents.' };
-          if (agent.type !== 'AI_CHAT') return { success: false, error: `Page "${agent.title}" is not an AI agent. Only AI_CHAT pages can be triggered.` };
-          if (agent.isTrashed) return { success: false, error: `Agent "${agent.title}" is in trash.` };
+          if (!agent || !(await canActorViewPage(ctx as ToolExecutionContext, agent.id))) return { success: false, error: 'Agent page not found. Use list_agents to find available agents.' };
+          if (agent.type !== 'AI_CHAT') return { success: false, error: `Page "${agent.id}" is not an AI agent. Only AI_CHAT pages can be triggered.` };
+          if (agent.isTrashed) return { success: false, error: `Agent "${agent.id}" is in trash.` };
           if (!agent.driveId) return { success: false, error: 'Cannot trigger a personal agent page. Use a drive-based agent.' };
           if (agent.driveId !== driveId) {
             if (await driveDeniedByAppToken(ctx as ToolExecutionContext, agent.driveId, 'view')) {
@@ -205,7 +206,7 @@ export const calendarWriteTools = {
               .select({ id: pages.id, isTrashed: pages.isTrashed, driveId: pages.driveId })
               .from(pages)
               .where(eq(pages.id, agentTrigger.instructionPageId));
-            if (!instrPage) return { success: false, error: 'Instruction page not found.' };
+            if (!instrPage || !(await canActorViewPage(ctx as ToolExecutionContext, instrPage.id))) return { success: false, error: 'Instruction page not found.' };
             if (instrPage.isTrashed) return { success: false, error: 'Instruction page is in trash.' };
             if (!instrPage.driveId) return { success: false, error: 'Cannot use a personal page as instructions.' };
             if (instrPage.driveId !== driveId) {
@@ -224,7 +225,8 @@ export const calendarWriteTools = {
               .select({ id: pages.id, driveId: pages.driveId, isTrashed: pages.isTrashed })
               .from(pages)
               .where(inArray(pages.id, ctxIds));
-            const foundIds = new Set(ctxPages.map(p => p.id));
+            const viewable = await Promise.all(ctxPages.map(p => canActorViewPage(ctx as ToolExecutionContext, p.id)));
+            const foundIds = new Set(ctxPages.filter((_, i) => viewable[i]).map(p => p.id));
             const missingIds = ctxIds.filter(id => !foundIds.has(id));
             if (missingIds.length > 0) return { success: false, error: `Context page(s) not found: ${missingIds.join(', ')}` };
             for (const cp of ctxPages) {
@@ -544,6 +546,8 @@ export const calendarWriteTools = {
             await validateCalendarAgentTrigger(db, {
               driveId: event.driveId,
               agentTrigger,
+              canViewPage: (id) => canActorViewPage(ctx as ToolExecutionContext, id),
+              calendarEventId: eventId,
             });
           } catch (err) {
             if (!(err instanceof AgentTriggerInputError)) throw err;
@@ -556,6 +560,7 @@ export const calendarWriteTools = {
         // All-or-nothing so a partial failure (e.g. trigger upsert hits a FK
         // surprise) rolls the event update back too.
         let removedAttendeesCount = 0;
+        let nowRunsAsSaver = false;
         const updatedEvent = await db.transaction(async (tx) => {
           // [D-OW-33] ruling: an org-drive event made more visible is refused while the drive's org is lapsed, judged
           // on the event row locked in this transaction (the same guard as PATCH /api/calendar/events/[eventId]).
@@ -585,7 +590,7 @@ export const calendarWriteTools = {
           if (agentTrigger === null) {
             await removeCalendarTrigger(tx, eventId);
           } else if (agentTrigger && event.driveId) {
-            await upsertCalendarTriggerWorkflowInTx(tx, {
+            ({ nowRunsAsSaver } = await upsertCalendarTriggerWorkflowInTx(tx, {
               driveId: event.driveId,
               scheduledById: userId,
               calendarEventId: eventId,
@@ -594,7 +599,7 @@ export const calendarWriteTools = {
               agentTrigger,
               recurrenceRule: effectiveRecurrenceRule,
               recurrenceExceptions: event.recurrenceExceptions ?? [],
-            });
+            }));
           } else if (agentTrigger === undefined && (parsedStartAt || recurrence !== undefined)) {
             // The times moved but the trigger wasn't sent: its waiting runs follow the event,
             // as they do in PATCH /api/calendar/events/[eventId].
@@ -655,7 +660,7 @@ export const calendarWriteTools = {
             color: updatedEvent.color,
             visibility: updatedEvent.visibility,
           },
-          summary: summaryParts.join(', '),
+          summary: `${summaryParts.join(', ')}${nowRunsAsSaver ? `. Its agent trigger was changed. ${RUNS_AS_SAVER_NOTE}` : ''}`,
           stats: {
             fieldsUpdated: Object.keys(updates).filter((k) => k !== 'updatedAt').length,
             ...(removedAttendeesCount > 0 && { attendeesRemoved: removedAttendeesCount }),

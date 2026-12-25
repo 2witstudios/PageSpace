@@ -592,6 +592,7 @@ export async function createTask(
         taskId: newTask.id,
         taskMetadata: newTask.metadata as Record<string, unknown> | null,
         agentTrigger,
+        canViewPage: (id) => canActorViewPage(context, id),
         dueDate: parsedDueDate,
         timezone: taskTimezone,
       });

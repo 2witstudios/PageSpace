@@ -46,7 +46,7 @@ import { checkOrgActive, checkOrgMayLoosen, type OrgLapsedRefusal } from '../org
 import { removeFormerLeadOwnerRow } from '../permissions/org-drive-membership';
 import { getActorInfo, logActivityWithTx } from '../monitoring/activity-logger';
 import { reattributeDriveStorageInTx, type StorageReattributionResult } from './storage-limits';
-import { transactionWithOrgAudit } from '../audit/org-audit';
+import { transactionWithOrgAudit, type StageOrgAudit } from '../audit/org-audit';
 import { releaseDedicatedHostingInTx } from './app-hosting/dedicated-release';
 import { rehomeDriveWalletInTx } from '../billing/drive-wallet-rehome';
 import type { CredentialRefusal, WalletCredential } from '../permissions/wallet-access';
@@ -362,6 +362,26 @@ export async function createOrgDrive(
 }
 
 /**
+ * The first half of lockDriveWithOrg: the org row, then these people's memberships in sorted order, without the drive.
+ * A write that locks other drive rows before changing the lead (an undo) takes these first, to keep the same order.
+ */
+export async function lockOrgRolesOfDrive(
+  tx: OrgDriveTx,
+  driveId: string,
+  userIds: readonly string[],
+  deps: Pick<OrgDriveServiceDeps, 'getOrgRole'>,
+): Promise<{ orgId: string | null; orgLocked: boolean; roles: Map<string, OrgRole | null> } | null> {
+  const [current] = await tx.select({ orgId: drives.orgId }).from(drives).where(eq(drives.id, driveId));
+  if (!current) return null;
+  const orgLocked = current.orgId !== null && (await lockOrg(tx, current.orgId));
+  const roles = new Map<string, OrgRole | null>();
+  if (orgLocked && current.orgId !== null) {
+    for (const userId of [...new Set(userIds)].sort()) roles.set(userId, await deps.getOrgRole(tx, current.orgId, userId));
+  }
+  return { orgId: current.orgId, orgLocked, roles };
+}
+
+/**
  * Org, sorted memberships, then drive: departures/removals hold a membership before
  * reassigning its led drives. Holding the drive while waiting for that membership
  * would invert that order. A changed org is refused using the locked drive facts.
@@ -373,15 +393,9 @@ async function lockDriveWithOrg(
   deps: OrgDriveServiceDeps,
   targetId?: string,
 ): Promise<{ drive: DriveRow; actorOrgRole: OrgRole | null; targetOrgRole: OrgRole | null } | null> {
-  const [current] = await tx.select({ orgId: drives.orgId }).from(drives).where(eq(drives.id, driveId));
+  const current = await lockOrgRolesOfDrive(tx, driveId, targetId === undefined ? [actorId] : [actorId, targetId], deps);
   if (!current) return null;
-  const orgLocked = current.orgId !== null && (await lockOrg(tx, current.orgId));
-  const roles = new Map<string, OrgRole | null>();
-  if (orgLocked && current.orgId !== null) {
-    for (const userId of [...new Set(targetId === undefined ? [actorId] : [actorId, targetId])].sort()) {
-      roles.set(userId, await deps.getOrgRole(tx, current.orgId, userId));
-    }
-  }
+  const { orgLocked, roles } = current;
   const drive = await lockDrive(tx, driveId);
   if (!drive) return null;
   const sameOrg = drive.orgId !== null && drive.orgId === current.orgId && orgLocked;
@@ -451,13 +465,69 @@ export type ChangeLeadResult =
   | OrgLapsedRefusal
   | DriveNotFound;
 
+type ChangeLeadInTxResult =
+  | (Extract<ChangeLeadResult, { ok: true }> & { publish: PublishAfterCommit })
+  | Extract<ChangeLeadResult, { ok: false }>;
+
 /**
  * Hand an org drive to a new lead (DRV-1, D-OW-7): the current lead or an org Owner/Admin names an
  * org member. In one transaction the former lead's OWNER row goes (demote) and drives.ownerId moves
  * (promote), then the org membership sync puts both people where their own membership puts them:
  * the new lead needs no row, the former lead keeps an Open drive through org membership and keeps a
- * direct row they hold, and otherwise loses access. An activity event names both people.
+ * direct row they hold, and otherwise loses access.
+ *
+ * Runs in the caller's transaction, for changeOrgDriveLead and for undoing or redoing a lead change. The caller
+ * records the activity, publishes what `audit` staged and runs `publish`, both only after its commit.
  */
+export async function changeOrgDriveLeadInTx(
+  tx: OrgDriveTx,
+  audit: StageOrgAudit,
+  actorId: string,
+  driveId: string,
+  input: { newLeadId: string; audienceBefore: readonly string[] },
+  deps: OrgDriveServiceDeps
+): Promise<ChangeLeadInTxResult> {
+  const locked = await lockDriveWithOrg(tx, driveId, actorId, deps, input.newLeadId);
+  if (!locked) return driveNotFound();
+  const { drive, actorOrgRole, targetOrgRole } = locked;
+
+  const verdict = decideChangeOrgDriveLead({ drive, actorId, actorOrgRole, targetId: input.newLeadId, targetOrgRole });
+  if (!verdict.ok) return verdict;
+  if (drive.orgId === null) throw new Error('Unreachable: a lead change was admitted for a drive with no org');
+  const { fromUserId, toUserId } = verdict;
+  if (!verdict.changed) return { ok: true, changed: false, drive, fromUserId, toUserId, publish: async () => {} };
+  // [D-OW-33] a new lead gains lead authority over the drive: refused while the org is lapsed, read under the org's
+  // share lock. A departing lead's drives still pass on (leave.ts reassignLedOrgDrives): billing never blocks that.
+  const lapsed = await checkOrgMayLoosen(tx, drive.orgId, true);
+  if (lapsed) return lapsed;
+
+  await removeFormerLeadOwnerRow(tx, driveId, fromUserId);
+  const [updated] = await tx
+    .update(drives)
+    .set({ ownerId: toUserId, updatedAt: new Date() })
+    .where(eq(drives.id, driveId))
+    .returning();
+  const publish = await deps.syncOrgMembership(tx, {
+    kind: 'lead-change',
+    driveId,
+    orgId: drive.orgId,
+    fromUserId,
+    toUserId,
+    audienceBefore: input.audienceBefore,
+  });
+  await audit({
+    orgId: drive.orgId,
+    driveId,
+    eventType: 'org.drive.lead_changed',
+    actorId,
+    resourceType: 'drive',
+    resourceId: driveId,
+    details: { fromUserId, toUserId, reason: 'lead_changed' },
+  });
+  return { ok: true, changed: true, drive: updated, fromUserId, toUserId, publish };
+}
+
+/** changeOrgDriveLeadInTx in a transaction of its own, with an activity event that names both people. */
 export async function changeOrgDriveLead(
   actorId: string,
   driveId: string,
@@ -467,27 +537,8 @@ export async function changeOrgDriveLead(
   // ARCH-2: the BEFORE audience, read before any lock or rewrite (see moveDriveToOrg).
   const audienceBefore = (await listDriveAudience(driveId)).map((member) => member.userId);
   const outcome = await retryOnDeadlock(() => transactionWithOrgAudit(async (tx, audit) => {
-    const locked = await lockDriveWithOrg(tx, driveId, actorId, deps, input.newLeadId);
-    if (!locked) return driveNotFound();
-    const { drive, actorOrgRole, targetOrgRole } = locked;
-
-    const verdict = decideChangeOrgDriveLead({ drive, actorId, actorOrgRole, targetId: input.newLeadId, targetOrgRole });
-    if (!verdict.ok) return verdict;
-    if (drive.orgId === null) throw new Error('Unreachable: a lead change was admitted for a drive with no org');
-    if (!verdict.changed) {
-      return { ok: true as const, changed: false, drive, fromUserId: verdict.fromUserId, toUserId: verdict.toUserId, publish: async () => {} };
-    }
-    // [D-OW-33] a new lead gains lead authority over the drive: refused while the org is lapsed, read under the org's
-    // share lock. A departing lead's drives still pass on (leave.ts reassignLedOrgDrives): billing never blocks that.
-    const lapsed = await checkOrgMayLoosen(tx, drive.orgId, true);
-    if (lapsed) return lapsed;
-
-    await removeFormerLeadOwnerRow(tx, driveId, verdict.fromUserId);
-    const [updated] = await tx
-      .update(drives)
-      .set({ ownerId: verdict.toUserId, updatedAt: new Date() })
-      .where(eq(drives.id, driveId))
-      .returning();
+    const result = await changeOrgDriveLeadInTx(tx, audit, actorId, driveId, { ...input, audienceBefore }, deps);
+    if (!result.ok || !result.changed) return result;
 
     const actor = await getActorInfo(actorId);
     await logActivityWithTx(
@@ -499,31 +550,13 @@ export async function changeOrgDriveLead(
         resourceType: 'drive',
         resourceId: driveId,
         driveId,
-        previousValues: { ownerId: verdict.fromUserId },
-        newValues: { ownerId: verdict.toUserId },
-        metadata: { orgId: drive.orgId, reason: 'lead_changed' },
+        previousValues: { ownerId: result.fromUserId },
+        newValues: { ownerId: result.toUserId },
+        metadata: { orgId: result.drive.orgId, reason: 'lead_changed' },
       },
       tx as unknown as typeof db,
     );
-
-    const publish = await deps.syncOrgMembership(tx, {
-      kind: 'lead-change',
-      driveId,
-      orgId: drive.orgId,
-      fromUserId: verdict.fromUserId,
-      toUserId: verdict.toUserId,
-      audienceBefore,
-    });
-    await audit({
-      orgId: drive.orgId,
-      driveId,
-      eventType: 'org.drive.lead_changed',
-      actorId,
-      resourceType: 'drive',
-      resourceId: driveId,
-      details: { fromUserId: verdict.fromUserId, toUserId: verdict.toUserId, reason: 'lead_changed' },
-    });
-    return { ok: true as const, changed: true, drive: updated, fromUserId: verdict.fromUserId, toUserId: verdict.toUserId, publish };
+    return result;
   }));
 
   if (!outcome.ok) return outcome;

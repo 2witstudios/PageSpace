@@ -9,8 +9,7 @@ import { parseCalendarState, withCalendarPatch, type CalendarPatch, type Calenda
 
 /**
  * The calendar's URL state, read by the pane and the middle alike. On the calendar's screen
- * `update` replaces the address; from the pane anywhere else (beside the chat, or in the phone
- * drawer over a page) a date picked or Event opens the screen. Given the pane's drive, "the
+ * `update` replaces the address; from the pane anywhere else (beside the chat) a date picked or Event opens the screen. Given the pane's drive, "the
  * calendar's screen" is that drive's alone, and the screen it opens is that drive's.
  */
 export function useCalendarState(driveId?: string, allDrives?: boolean): { readonly state: CalendarState; readonly update: (patch: CalendarPatch) => void } {

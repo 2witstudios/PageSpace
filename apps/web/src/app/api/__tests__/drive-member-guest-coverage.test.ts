@@ -57,6 +57,10 @@ const LEDGER = new Map<string, Entry>([
     reads: 1, decision: 'neutral',
     reason: "listSpriteEnvsInUserDrives builds the global assistant's CANDIDATE cloud environments; a GUEST row can make a candidate but grants nothing, because every candidate is put to the actor-aware canRunCode for its own drive (which reads a GUEST row as no edit access) before it is listed or reached.",
   }],
+  ['packages/lib/src/permissions/lock-actor-access.ts', {
+    reads: 1, decision: 'neutral',
+    reason: "lockActorAccess holds the person's own row, whatever its role, until a rollback's transaction ends. It returns nothing: the permission check right after it reads a GUEST row as none.",
+  }],
   ['packages/lib/src/permissions/org-lapse-guard.ts', {
     reads: 1, decision: 'neutral',
     reason: '[D-OW-33] snapshotDriveAccess compares a drive before and after a write; a GUEST row is compared as a GUEST (page grants only), so a guest made a member is a loosening and a member made a guest is not. It grants nothing.',
@@ -83,7 +87,7 @@ const LEDGER = new Map<string, Entry>([
   }],
   ['packages/lib/src/compliance/export/gdpr-export.ts', {
     reads: 1, decision: 'excludes',
-    reason: "A guest drive is not one of the subject's drives: every listed drive has ALL its pages exported.",
+    reason: "A guest drive is not one of the subject's drives: a listed drive has the pages the subject can open exported, and a guest is no member.",
   }],
   // ── the org-wallets resolver layer (the one role map) ─────────────────────
   ['packages/lib/src/permissions/org-drive-membership.ts', {

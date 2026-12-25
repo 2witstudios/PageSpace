@@ -16,6 +16,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { fetchJSON } from '@/lib/auth/auth-fetch';
 import { getHumanReadableCron } from '@/lib/workflows/cron-utils';
+import { sameRunDefinition } from '@/lib/workflows/core/run-definition';
+import { RunsAsSaverNotice } from '@/imago/retained/components/agent-triggers/RunsAsSaverNotice';
 import { WorkflowStepsEditor, isStepsValid, type WorkflowStep } from './WorkflowStepsEditor';
 
 export type { WorkflowStep } from './WorkflowStepsEditor';
@@ -46,6 +48,8 @@ interface WorkflowFormProps {
   driveId: string;
   initialData?: Partial<WorkflowFormData> & { id?: string };
   onSubmit: (data: WorkflowFormData) => Promise<void>;
+  /** The workflow being edited runs as another person: changing what it does moves it to the person saving. */
+  runsAsSomeoneElse?: boolean;
   /** When the form is opened from a page-scoped surface, the workflow is auto-anchored
    *  to that page (its id is added to contextPageIds on save). Setting these props
    *  surfaces that relationship so the user knows the field is not arbitrary. */
@@ -80,6 +84,7 @@ export function WorkflowForm({
   driveId,
   initialData,
   onSubmit,
+  runsAsSomeoneElse = false,
   anchorPageId,
   anchorPageTitle,
 }: WorkflowFormProps) {
@@ -155,6 +160,11 @@ export function WorkflowForm({
   })();
 
   const isValid = name.trim().length > 0 && isStepsValid(steps) && isTimezoneValid && !!cronExpression;
+
+  const definition = (data: Partial<WorkflowFormData>) => ({
+    agentPageId: null, prompt: '', instructionPageId: null, steps: data.steps ?? [], contextPageIds: data.contextPageIds ?? [],
+  });
+  const movesToSaver = runsAsSomeoneElse && !sameRunDefinition(definition(initialData ?? {}), definition({ steps, contextPageIds }));
 
   const extraContextPageIds = useMemo(
     () => (anchorPageId ? contextPageIds.filter((id) => id !== anchorPageId) : []),
@@ -293,6 +303,7 @@ export function WorkflowForm({
               <Label htmlFor="wf-enabled">Enabled</Label>
             </div>
 
+            {movesToSaver && <RunsAsSaverNotice />}
             {error && (
               <p className="text-sm text-destructive">{error}</p>
             )}

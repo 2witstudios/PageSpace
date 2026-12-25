@@ -108,10 +108,6 @@ const EXEMPT = new Map<string, Exemption>([
     reason: 'Collects every holder of a role being deleted so each can be revalidated — including pending rows is the fail-safe direction.',
   }],
   // ── packages/lib/src ────────────────────────────────────────────────────
-  ['packages/lib/src/compliance/export/gdpr-export.ts', {
-    ormReads: 1,
-    reason: 'GDPR subject-access export of the user\'s OWN membership rows; pending invitations are the subject\'s personal data.',
-  }],
   ['packages/lib/src/repositories/account-repository.ts', {
     ormReads: 2,
     reason: 'Account deletion counts every row to decide whether a drive is solo; counting pending rows makes deletion MORE conservative.',
@@ -135,6 +131,10 @@ const EXEMPT = new Map<string, Exemption>([
   ['packages/lib/src/permissions/guest-holds.ts', {
     ormReads: 2,
     reason: 'Both ungated reads find an outsider\'s rows (pending included, on purpose) to TAKE THEM OUT of the live tables: memberOutsiders lists the outsiders of an org\'s drives, and takeOutsider reads one person\'s row to snapshot it into org_guest_holds (parked, or queued for approval) before deleting it. Writers that REMOVE access, inside the transaction that changed the policy or brought the access in; they grant nothing. The admission read (admitReentry) and the page-move exemption in grantOutsiders are gated: only an accepted, non-GUEST row counts as an admitted guest.',
+  }],
+  ['packages/lib/src/permissions/lock-actor-access.ts', {
+    ormReads: 1,
+    reason: 'lockActorAccess holds the person\'s own row, pending or not, until a rollback\'s transaction ends. It returns nothing and grants nothing: the gated permission check right after it decides.',
   }],
   ['packages/lib/src/permissions/org-lapse-guard.ts', {
     ormReads: 1,

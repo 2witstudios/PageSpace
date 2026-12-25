@@ -308,6 +308,7 @@ export async function createDriveBackup(
           position: page.position,
           isTrashed: page.isTrashed,
           trashedAt: page.trashedAt,
+          isPrivate: page.isPrivate,
         });
       });
     }

@@ -91,7 +91,6 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
       'apps/web/src/lib/agent-auth/lifecycle-erasure.ts': 'abandoned-agent erasure (ADR 0008 D13): mints the erasure token for the agent\'s own account, reaches no drive',
       'apps/web/src/lib/agent-workspaces/agent-workspaces-runtime.ts': 'session-end teardown binds nothing: reaches no drive',
       'apps/web/src/lib/auth/google-avatar.ts': 'avatar import during sign-in: the user\'s own avatar, reaches no drive',
-      'apps/web/src/lib/canvas/publish-page.ts': 'published-site regeneration, confined to the published drive',
       'apps/web/src/lib/drive-envs/drive-envs-runtime.ts': 'a paired computer\'s token: the re-check that its owner still owns or administers its drive, confined to that drive',
       'apps/web/src/lib/integrations/zoom/process-webhook.ts': 'a Zoom recording filed into the connection\'s target drive',
       'apps/web/src/lib/wakeups/wakeup-engine.ts': 'a scheduled agent wakeup\'s fire-time re-check that its owner can still open the agent, confined to the agent\'s drive',
@@ -138,17 +137,25 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
         expect(body.indexOf('if (refused) return refused;')).toBeLessThan(body.indexOf('await ownConversation('));
       }
     }
-    // Wallet standing, and whether the TARGET of a drive transfer (not the caller) is a member of it.
+    // Wallet standing, whether the TARGET of a drive transfer (not the caller) is a member of it, and which drives and
+    // trashed pages belong in a person's account export: the operator's bundle presents no credential of theirs, and
+    // their own download asks the sign-in gate first (credentialExportGate).
     expect(importersOf('loadUserDriveRelationships', /drive-relationship-loader$/)).toEqual([
       'apps/web/src/app/api/account/handle-drive/route.ts',
+      'apps/web/src/services/api/rollback/drive-owner.ts',
+      'packages/lib/src/compliance/export/export-page-access.ts',
+      'packages/lib/src/compliance/export/gdpr-export.ts',
       'packages/lib/src/permissions/spend-standing.ts',
+      'packages/lib/src/services/personal-drive-transfer.ts',
     ]);
     // An admin viewing the grants a member holds: a fact about the member, not the admin opening content.
     expect(importersOf('getGrantedAccessLevel', /permissions\/permissions$/)).toEqual([
       'apps/web/src/app/api/drives/[driveId]/permissions-tree/route.ts',
     ]);
-    // Which stored notifications a person sees and is counted, device badges included, where no credential is presented.
+    // Which stored notifications a person sees and is counted, device badges included, where no credential is presented,
+    // and which pages their account export lists (as above).
     expect(importersOf('getGrantedViewablePages', /permissions\/permissions$/)).toEqual([
+      'packages/lib/src/compliance/export/export-page-access.ts',
       'packages/lib/src/notifications/closed-notices.ts',
     ]);
   });

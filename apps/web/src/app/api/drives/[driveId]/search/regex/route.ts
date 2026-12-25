@@ -108,9 +108,7 @@ export async function GET(
       {
         searchIn,
         maxResults,
-        authorizeView: tokenViewablePageIds
-          ? async (pageId: string) => tokenViewablePageIds.has(pageId)
-          : undefined,
+        viewablePageIds: tokenViewablePageIds ?? undefined,
       }
     );
 

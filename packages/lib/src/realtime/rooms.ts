@@ -227,6 +227,15 @@ export function isKnownRoomId(roomId: string): boolean {
  * same gap.
  */
 
+/**
+ * A room everyone who can open the drive may join (the drive room, its activity room). An event about one
+ * page is sent there only to the people who can view that page.
+ */
+export const isDriveWideRoom = (room: string): boolean => {
+  const driveId = /^(?:activity:)?drive:([^:]+)$/.exec(room)?.[1];
+  return driveId !== undefined && (room === driveRoom(driveId) || room === driveActivityRoom(driveId));
+};
+
 /** Every drive-scoped room a user must leave when their drive access is revoked. */
 export const roomsForDriveKick = (driveId: string): string[] => [
   driveRoom(driveId),

@@ -6,6 +6,8 @@
  */
 
 import { db } from '@pagespace/db/db'
+import { RollbackBusyError, withRollbackSlot } from '@/services/api/rollback-slots';
+import { shownRollbackError } from '@/services/api/rollback/shown-error';
 import { eq, and, gte, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -15,7 +17,10 @@ import {
   getActivityById,
   type RollbackContext,
 } from './rollback-service';
+import { isSignInOperation } from '@pagespace/lib/permissions/rollback-permissions';
 import type { ActivityActionPreview } from '@/types/activity-actions';
+import { ACTIVITY_NOT_FOUND } from './rollback/activity-not-found';
+import { checkRollbackAccess } from './rollback/rollback-access';
 import { lockOrgsOfDrivesForShare } from '@pagespace/lib/organizations/policy-reader';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -47,6 +52,8 @@ export interface RollbackToPointPreview {
     isAiGenerated: boolean;
     preview: ActivityActionPreview;
   }[];
+  /** Changes from this point on that the person may not undo. Only their number is told, and any stops the rollback. */
+  refusedCount: number;
   warnings: string[];
 }
 
@@ -59,25 +66,8 @@ export interface RollbackToPointResult {
   errors: string[];
 }
 
-/**
- * Create a fallback preview for activities that fail to preview
- */
-function fallbackPreview(reason: string): ActivityActionPreview {
-  return {
-    action: 'rollback',
-    canExecute: false,
-    reason,
-    warnings: [],
-    hasConflict: false,
-    conflictFields: [],
-    requiresForce: false,
-    isNoOp: false,
-    currentValues: null,
-    targetValues: null,
-    changes: [],
-    affectedResources: [],
-  };
-}
+const refusedChangesMessage = (count: number) =>
+  count === 1 ? 'There is 1 change you cannot undo' : `There are ${count} changes you cannot undo`;
 
 /**
  * Preview what will be rolled back if we rollback from a specific activity
@@ -99,6 +89,12 @@ export async function previewRollbackToPoint(
     const startActivity = await getActivityById(activityId);
     if (!startActivity) {
       loggers.api.warn('[RollbackToPoint] Activity not found', { activityId });
+      return null;
+    }
+
+    // Access is decided before anything else is read. Without it the answer is the one an unknown id gets.
+    if (!(await checkRollbackAccess(actor, startActivity, context)).canRollback) {
+      loggers.api.warn('[RollbackToPoint] Activity not available', { activityId, context });
       return null;
     }
 
@@ -140,11 +136,14 @@ export async function previewRollbackToPoint(
     }
 
     // Get all activities from this point forward
-    const activities = await db
+    const logged = await db
       .select()
       .from(activityLogs)
       .where(and(...conditions))
       .orderBy(desc(activityLogs.timestamp));
+
+    // Signing in or out leaves nothing to undo. Every other row stays: one that is refused stops the whole rollback.
+    const activities = logged.filter((activity) => !isSignInOperation(activity.operation));
 
     loggers.api.debug('[RollbackToPoint:Preview] Found activities', {
       activitiesCount: activities.length,
@@ -155,6 +154,7 @@ export async function previewRollbackToPoint(
 
     // Check rollback eligibility for each activity
     const activitiesAffected: RollbackToPointPreview['activitiesAffected'] = [];
+    let refusedCount = 0;
     const warnings: string[] = [];
 
     for (const activity of activities) {
@@ -172,19 +172,19 @@ export async function previewRollbackToPoint(
         rollbackContext,
       });
 
+      // Only a row the person may roll back is listed; any other is counted, and stops the whole rollback.
       let preview: ActivityActionPreview;
       try {
         preview = await previewRollback(activity.id, actor, rollbackContext, { undoGroupActivityIds });
-        if (!preview) {
-          preview = fallbackPreview('Preview failed');
-          warnings.push(`Could not preview rollback for activity ${activity.id}`);
-        }
-      } catch (error) {
-        preview = fallbackPreview('Preview failed');
-        warnings.push(
-          `Failed to preview ${activity.operation} on ${activity.resourceTitle || activity.resourceType}: ${error instanceof Error ? error.message : String(error)}`
-        );
+      } catch {
+        refusedCount += 1;
+        continue;
       }
+      if (preview.reason === ACTIVITY_NOT_FOUND) {
+        refusedCount += 1;
+        continue;
+      }
+      const { resourceTitle } = activity;
 
       loggers.api.debug('[RollbackToPoint:Preview] Activity eligibility result', {
         activityId: activity.id,
@@ -199,7 +199,7 @@ export async function previewRollbackToPoint(
         loggers.api.debug('[RollbackToPoint:Preview] Skipping no-op activity', {
           activityId: activity.id,
           operation: activity.operation,
-          resourceTitle: activity.resourceTitle,
+          resourceTitle,
         });
         continue;
       }
@@ -209,7 +209,7 @@ export async function previewRollbackToPoint(
         operation: activity.operation,
         resourceType: activity.resourceType,
         resourceId: activity.resourceId,
-        resourceTitle: activity.resourceTitle,
+        resourceTitle,
         pageId: activity.pageId,
         driveId: activity.driveId,
         timestamp: activity.timestamp,
@@ -222,12 +222,14 @@ export async function previewRollbackToPoint(
       // Collect warnings
       if (!preview.canExecute && preview.reason) {
         warnings.push(
-          `Cannot undo ${activity.operation} on ${activity.resourceTitle || activity.resourceType}: ${preview.reason}`
+          `Cannot undo ${activity.operation} on ${resourceTitle || activity.resourceType}: ${preview.reason}`
         );
       } else if (preview.warnings.length > 0) {
         warnings.push(...preview.warnings);
       }
     }
+
+    if (refusedCount > 0) warnings.push(refusedChangesMessage(refusedCount));
 
     loggers.api.debug('[RollbackToPoint:Preview] Preview complete', {
       activitiesTotal: activitiesAffected.length,
@@ -242,6 +244,7 @@ export async function previewRollbackToPoint(
       driveId,
       timestamp,
       activitiesAffected,
+      refusedCount,
       warnings,
     };
   } catch (error) {
@@ -292,6 +295,10 @@ export async function executeRollbackToPoint(
       activitiesAffected: preview.activitiesAffected.length,
     });
 
+    if (preview.refusedCount > 0) {
+      return { success: false, activitiesRolledBack: 0, errors: [refusedChangesMessage(preview.refusedCount)] };
+    }
+
     // Collect all activity IDs for undo group logic (skip conflict/no-op detection within group)
     const undoGroupActivityIds = preview.activitiesAffected.map(a => a.id);
 
@@ -300,7 +307,7 @@ export async function executeRollbackToPoint(
 
     const deferredTriggers: Array<() => void> = [];
 
-    await db.transaction(async (tx) => {
+    await withRollbackSlot(() => db.transaction(async (tx) => {
       // POL-2 (re-verify N6): the org rows of every drive these activities touch are share-locked BEFORE any of
       // them writes, so a re-entering grant's policy check cannot deadlock with a concurrent policy change.
       await lockOrgsOfDrivesForShare(tx, {
@@ -360,7 +367,7 @@ export async function executeRollbackToPoint(
       }
 
       loggers.api.debug('[RollbackToPoint:Execute] Transaction committing');
-    });
+    }));
 
     // Fire deferred workflow triggers after transaction commit
     for (const trigger of deferredTriggers) {
@@ -384,6 +391,7 @@ export async function executeRollbackToPoint(
       errors,
     };
   } catch (error) {
+    if (error instanceof RollbackBusyError) throw error;
     loggers.api.error('[RollbackToPoint] Error executing', {
       activityId,
       context,
@@ -393,7 +401,7 @@ export async function executeRollbackToPoint(
     return {
       success: false,
       activitiesRolledBack: 0,
-      errors: [...errors, error instanceof Error ? error.message : 'Unknown error'],
+      errors: [...errors, shownRollbackError(error)],
     };
   }
 }

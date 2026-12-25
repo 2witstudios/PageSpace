@@ -41,7 +41,9 @@ vi.mock('@/lib/logging/mask', () => ({
 
 // Import after mocks
 import {
+  broadcastActivityEvent,
   broadcastPageEvent,
+  broadcastPageTreeChanged,
   broadcastDriveEvent,
   broadcastDriveMemberEvent,
   broadcastDriveMemberEventToRecipients,
@@ -601,7 +603,7 @@ describe('socket-utils', () => {
         triggeredBy: { userId: 'user-1', displayName: 'Alice', browserSessionId: 'session-1' },
       };
 
-      await broadcastAiStreamStart(payload);
+      await broadcastAiStreamStart(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -620,7 +622,7 @@ describe('socket-utils', () => {
         conversationId: 'conv-1',
         startedAt: '2024-01-01T00:00:00.000Z',
         triggeredBy: { userId: 'user-1', displayName: 'Alice', browserSessionId: 'session-1' },
-      });
+      }, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -634,7 +636,7 @@ describe('socket-utils', () => {
         conversationId: 'conv-1',
         startedAt: '2024-01-01T00:00:00.000Z',
         triggeredBy: { userId: 'user-1', displayName: 'Alice', browserSessionId: 'session-1' },
-      })).resolves.not.toThrow();
+      }, 'page-1')).resolves.not.toThrow();
     });
   });
 
@@ -683,7 +685,7 @@ describe('socket-utils', () => {
         aborted: false,
       };
 
-      await broadcastAiStreamComplete(payload);
+      await broadcastAiStreamComplete(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -700,7 +702,7 @@ describe('socket-utils', () => {
         aborted: true,
       };
 
-      await broadcastAiStreamComplete(payload);
+      await broadcastAiStreamComplete(payload, 'page-1');
 
       const requestBody = JSON.parse(mockFetch.mock.calls[0][1].body);
       expect(requestBody.payload.aborted).toBe(true);
@@ -714,7 +716,7 @@ describe('socket-utils', () => {
         aborted: false,
       };
 
-      await broadcastAiStreamComplete(payload);
+      await broadcastAiStreamComplete(payload, 'page-1');
 
       const requestBody = JSON.parse(mockFetch.mock.calls[0][1].body);
       expect(requestBody.payload.conversationId).toBe('conv-xyz');
@@ -723,7 +725,7 @@ describe('socket-utils', () => {
     it('given no INTERNAL_REALTIME_URL, should not call fetch', async () => {
       process.env.INTERNAL_REALTIME_URL = '';
 
-      await broadcastAiStreamComplete({ messageId: 'msg-1', pageId: 'page-1' });
+      await broadcastAiStreamComplete({ messageId: 'msg-1', pageId: 'page-1' }, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -732,7 +734,7 @@ describe('socket-utils', () => {
       mockFetch.mockRejectedValue(new Error('Network error'));
 
       await expect(
-        broadcastAiStreamComplete({ messageId: 'msg-1', pageId: 'page-1' })
+        broadcastAiStreamComplete({ messageId: 'msg-1', pageId: 'page-1' }, 'page-1')
       ).resolves.not.toThrow();
     });
   });
@@ -782,7 +784,7 @@ describe('socket-utils', () => {
     };
 
     it('given a valid payload, should route to the {pageId} channel with chat:message_edited event', async () => {
-      await broadcastAiMessageEdited(payload);
+      await broadcastAiMessageEdited(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -795,7 +797,7 @@ describe('socket-utils', () => {
     it('given no INTERNAL_REALTIME_URL, should not call fetch', async () => {
       process.env.INTERNAL_REALTIME_URL = '';
 
-      await broadcastAiMessageEdited(payload);
+      await broadcastAiMessageEdited(payload, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -803,7 +805,7 @@ describe('socket-utils', () => {
     it('given fetch throws, should not throw', async () => {
       mockFetch.mockRejectedValue(new Error('Network error'));
 
-      await expect(broadcastAiMessageEdited(payload)).resolves.not.toThrow();
+      await expect(broadcastAiMessageEdited(payload, 'page-1')).resolves.not.toThrow();
     });
   });
 
@@ -816,7 +818,7 @@ describe('socket-utils', () => {
     };
 
     it('given a valid payload, should route to the {pageId} channel with chat:message_deleted event', async () => {
-      await broadcastAiMessageDeleted(payload);
+      await broadcastAiMessageDeleted(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -829,7 +831,7 @@ describe('socket-utils', () => {
     it('given no INTERNAL_REALTIME_URL, should not call fetch', async () => {
       process.env.INTERNAL_REALTIME_URL = '';
 
-      await broadcastAiMessageDeleted(payload);
+      await broadcastAiMessageDeleted(payload, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -837,7 +839,7 @@ describe('socket-utils', () => {
     it('given fetch throws, should not throw', async () => {
       mockFetch.mockRejectedValue(new Error('Network error'));
 
-      await expect(broadcastAiMessageDeleted(payload)).resolves.not.toThrow();
+      await expect(broadcastAiMessageDeleted(payload, 'page-1')).resolves.not.toThrow();
     });
   });
 
@@ -851,7 +853,7 @@ describe('socket-utils', () => {
     };
 
     it('given a valid payload, should route to the {pageId} channel with chat:undo_applied event', async () => {
-      await broadcastAiUndoApplied(payload);
+      await broadcastAiUndoApplied(payload, 'page-1');
 
       const fetchCall = mockFetch.mock.calls[0];
       const requestBody = JSON.parse(fetchCall[1].body);
@@ -864,7 +866,7 @@ describe('socket-utils', () => {
     it('given no INTERNAL_REALTIME_URL, should not call fetch', async () => {
       process.env.INTERNAL_REALTIME_URL = '';
 
-      await broadcastAiUndoApplied(payload);
+      await broadcastAiUndoApplied(payload, 'page-1');
 
       expect(mockFetch).not.toHaveBeenCalled();
     });
@@ -872,7 +874,7 @@ describe('socket-utils', () => {
     it('given fetch throws, should not throw', async () => {
       mockFetch.mockRejectedValue(new Error('Network error'));
 
-      await expect(broadcastAiUndoApplied(payload)).resolves.not.toThrow();
+      await expect(broadcastAiUndoApplied(payload, 'page-1')).resolves.not.toThrow();
     });
   });
 
@@ -971,6 +973,51 @@ describe('socket-utils', () => {
 
       const body = JSON.parse(mockFetch.mock.calls[0][1].body);
       expect(body.channelId).toBe('notifications:test-user');
+    });
+
+    it('given a page tree change, should tell each person in their own room and name no page', async () => {
+      await broadcastPageTreeChanged('drive-1', ['ana', 'ben']);
+
+      const bodies = mockFetch.mock.calls.map((call) => JSON.parse(call[1].body));
+      expect(bodies.map((body) => body.channelId)).toEqual(['user:ana:drives', 'user:ben:drives']);
+      for (const body of bodies) {
+        expect(body).toMatchObject({ event: 'page:updated', payload: { driveId: 'drive-1', operation: 'updated' } });
+        expect(body.payload).not.toHaveProperty('pageId');
+      }
+    });
+
+    it('given activity about a page that is gone, should tell the drive without naming the page', async () => {
+      vi.useFakeTimers();
+      try {
+        await broadcastActivityEvent({
+          activityId: 'activity-1', operation: 'delete', resourceType: 'page', resourceId: 'gone-page',
+          driveId: 'drive-1', pageId: null, userId: 'ana', timestamp: '2026-01-01T00:00:00.000Z',
+        });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(JSON.parse(mockFetch.mock.calls[0][1].body).payload).toMatchObject({ driveId: 'drive-1', operation: 'delete' });
+        expect(mockFetch.mock.calls[0][1].body).not.toContain('gone-page');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('given activity on two pages of a drive in one burst, should send one event per page to the drive', async () => {
+      vi.useFakeTimers();
+      try {
+        const activity = (pageId: string) => broadcastActivityEvent({
+          activityId: `activity-${pageId}`, operation: 'update', resourceType: 'page', resourceId: pageId,
+          driveId: 'drive-1', pageId, userId: 'ana', timestamp: '2026-01-01T00:00:00.000Z',
+        });
+        await activity('page-1');
+        await activity('page-1');
+        await activity('page-2');
+        await vi.advanceTimersByTimeAsync(1000);
+
+        const drive = mockFetch.mock.calls.map((call) => JSON.parse(call[1].body)).filter((body) => body.channelId === 'activity:drive:drive-1');
+        expect(drive.map((body) => body.payload.pageId)).toEqual(['page-1', 'page-2']);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

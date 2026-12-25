@@ -2,9 +2,9 @@ import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db';
 import { audit } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { pageRepository } from '@pagespace/lib/repositories/page-repository';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { reapOrphanedFiles } from '@/lib/storage/reap-orphaned-files';
+import { purgeExpiredTrashedPages } from '@/services/api/page-permanent-delete';
 
 /**
  * Cron endpoint to hard-delete pages that have been in the trash for 30+ days.
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     const now = new Date();
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    const pagesPurged = await pageRepository.purgeExpiredTrashedPages(thirtyDaysAgo);
+    const pagesPurged = await purgeExpiredTrashedPages(thirtyDaysAgo);
 
     // Purging the page rows orphans the files they backed. Reap inline so the
     // 30-day purge frees the uploader's storage cap immediately instead of

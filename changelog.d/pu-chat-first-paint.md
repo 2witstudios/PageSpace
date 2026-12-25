@@ -1,0 +1,1 @@
+- **Chats open with their messages showing.** On a slow connection, an Imago chat could open blank although its messages had loaded.

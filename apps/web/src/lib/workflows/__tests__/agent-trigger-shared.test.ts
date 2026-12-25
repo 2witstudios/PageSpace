@@ -35,6 +35,7 @@ describe('validateAgentTrigger', () => {
   it('returns the validated agent page id for a prompt-only trigger', async () => {
     const result = await validateAgentTrigger(db, {
       driveId: DRIVE,
+      canViewPage: async () => true,
       entityLabel: 'task list',
       agentTrigger: { agentPageId: 'agent-1', prompt: 'do the thing' },
     });
@@ -45,6 +46,7 @@ describe('validateAgentTrigger', () => {
     await expect(
       validateAgentTrigger(db, {
         driveId: DRIVE,
+        canViewPage: async () => true,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1' },
       }),
@@ -56,6 +58,7 @@ describe('validateAgentTrigger', () => {
     await expect(
       validateAgentTrigger(db, {
         driveId: DRIVE,
+        canViewPage: async () => true,
         entityLabel: 'event',
         agentTrigger: { agentPageId: 'missing', prompt: 'x' },
       }),
@@ -67,6 +70,7 @@ describe('validateAgentTrigger', () => {
     await expect(
       validateAgentTrigger(db, {
         driveId: DRIVE,
+        canViewPage: async () => true,
         entityLabel: 'event',
         agentTrigger: { agentPageId: 'agent-1', prompt: 'x' },
       }),
@@ -81,6 +85,7 @@ describe('validateAgentTrigger', () => {
     await expect(
       validateAgentTrigger(db, {
         driveId: DRIVE,
+        canViewPage: async () => true,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1', instructionPageId: 'instr-1' },
       }),
@@ -92,6 +97,7 @@ describe('validateAgentTrigger', () => {
     await expect(
       validateAgentTrigger(db, {
         driveId: DRIVE,
+        canViewPage: async () => true,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1', prompt: 'x', contextPageIds: ['ctx-1', 'ctx-2'] },
       }),
@@ -103,6 +109,7 @@ describe('validateAgentTrigger', () => {
     await expect(
       validateAgentTrigger(db, {
         driveId: DRIVE,
+        canViewPage: async () => true,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1', prompt: 'x', contextPageIds: ['ctx-1', 'ctx-1'] },
       }),
@@ -114,6 +121,7 @@ describe('validateAgentTrigger', () => {
     await expect(
       validateAgentTrigger(db, {
         driveId: DRIVE,
+        canViewPage: async () => true,
         entityLabel: 'task list',
         agentTrigger: { agentPageId: 'agent-1', prompt: 'x', contextPageIds: tooMany },
       }),

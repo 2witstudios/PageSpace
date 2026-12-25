@@ -178,6 +178,7 @@ export async function PATCH(
       });
     }
 
+    const publisher = actorFromAuth(auth);
     if (body.data.publishLandingPageId !== undefined || body.data.publishNotFoundPageId !== undefined) {
       [updated] = await db
         .update(customDomains)
@@ -199,7 +200,7 @@ export async function PATCH(
       try {
         // Choosing the domain's 404 page publishes it, as the person who chose it.
         const chosen = body.data.publishNotFoundPageId;
-        const publication = chosen ? { pageId: chosen, actor: actorFromAuth(auth) } : undefined;
+        const publication = chosen ? { pageId: chosen, actor: publisher } : undefined;
         await mirrorDriveToCustomHost(driveId, target.hostname, (params) => renderDomainNotFoundOverride(params, publication));
       } catch (err) {
         loggers.api.warn('Failed to re-mirror host after landing/404 override change', {

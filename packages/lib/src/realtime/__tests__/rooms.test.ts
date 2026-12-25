@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  isDriveWideRoom,
   isCUID2,
   pageRoom,
   notificationsRoom,
@@ -94,6 +95,20 @@ describe('isKnownRoomId', () => {
     expect(isKnownRoomId('conv:*')).toBe(false);
     expect(isKnownRoomId('drive:')).toBe(false);
     expect(isKnownRoomId(':')).toBe(false);
+  });
+});
+
+describe('isDriveWideRoom', () => {
+  it.each([
+    ['drive:d1', true],
+    ['activity:drive:d1', true],
+    ['drive:d1:calendar', false],
+    ['drive:d1:wallet', false],
+    ['activity:page:p1', false],
+    ['drive:', false],
+    ['p1', false],
+  ])('%s: %s', (room, expected) => {
+    expect(isDriveWideRoom(room)).toBe(expected);
   });
 });
 

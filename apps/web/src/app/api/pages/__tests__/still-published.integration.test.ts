@@ -15,6 +15,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
 import { customDomains } from '@pagespace/db/schema/custom-domains';
+import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import type { AuthResult } from '@/lib/auth';
@@ -255,7 +256,8 @@ describe('moving a page to the trash', () => {
   it('names only pages the caller can open, and offers no unpublish without edit access', async () => {
     if (!dbAvailable) return;
     await publish(w.root);
-    await publish(await page('Second', w.root, { isPrivate: true }));
+    // In the trash already: a live page the caller may not delete would refuse the whole.
+    await publish(await page('Second', w.root, { isPrivate: true, isTrashed: true, trashedAt: new Date() }));
     await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, w.root));
     await grant(w.root, { canDelete: true });
     caller.auth = session(w.member);
@@ -272,6 +274,34 @@ describe('moving a page to the trash', () => {
     const answer = await read(await bulkTrash(request('DELETE', { pageIds: [w.root, other], trashChildren: true })));
     expect(answer).toEqual({ success: true, trashedCount: 2, unpublished: true });
     expect(bucket.keys.size).toBe(0);
+  });
+
+  const ways: Array<[string, (pageId: string) => Promise<Response>]> = [
+    ['one page', (pageId) => trash(request('DELETE', { trash_children: true }), params({ pageId }))],
+    ['several pages', (pageId) => bulkTrash(request('DELETE', { pageIds: [pageId], trashChildren: true }))],
+  ];
+
+  it.each(ways)('takes pages two levels down off, and leaves a memory page that stays where it is (%s)', async (_name, remove) => {
+    if (!dbAvailable) return;
+    const child = await page('Child', w.root);
+    await publish(await page('Deep', child));
+    const kept = await publish(await page('About me', child));
+    await db.insert(userPersonalization).values({ userId: w.owner, bioPageId: kept });
+    expect((await remove(w.root)).status).toBe(200);
+    expect([...bucket.keys]).toEqual([keyOf(kept)]);
+    expect(await publishedCount()).toBe(1);
+  });
+
+  it.each(ways)('takes nothing off when a page below may not be deleted (%s)', async (_name, remove) => {
+    if (!dbAvailable) return;
+    const child = await publish(await page('Child', w.root, { isPrivate: true }));
+    await publish(w.root);
+    await db.update(pages).set({ isPrivate: true }).where(eq(pages.id, w.root));
+    await grant(w.root, { canDelete: true });
+    caller.auth = session(w.member);
+    expect((await remove(w.root)).status).toBe(403);
+    expect([...bucket.keys].sort()).toEqual([keyOf(child), keyOf(w.root)].sort());
+    expect(await publishedCount()).toBe(2);
   });
 
   it('works the same for a deleted task, whose page goes to the trash', async () => {

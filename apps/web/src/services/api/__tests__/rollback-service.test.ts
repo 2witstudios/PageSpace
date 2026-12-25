@@ -69,6 +69,7 @@ vi.mock('@pagespace/db/operators', () => ({
   gte: vi.fn((a, b) => ({ field: a, op: 'gte', value: b })),
   lte: vi.fn((a, b) => ({ field: a, op: 'lte', value: b })),
   count: vi.fn(() => 'count'),
+  isNotNull: vi.fn((a) => ({ field: a, op: 'isNotNull' })),
 }));
 vi.mock('@pagespace/db/schema/auth', () => ({
   users: { id: 'id', subscriptionTier: 'subscriptionTier' },
@@ -98,8 +99,14 @@ vi.mock('@pagespace/lib/permissions/org-lapse-guard', () => ({
 
 vi.mock('@pagespace/lib/permissions/rollback-permissions', () => ({
     canUserRollback: vi.fn(),
+    isActivityEligibleForRollback: vi.fn(() => true),
     isRollbackableOperation: vi.fn(),
 }));
+
+// Taking the person's access rows FOR UPDATE is proven against real Postgres in rollback-access.integration.test.ts.
+// The direct routes' rules are proven there too; nothing blocks these writes.
+vi.mock('../rollback/direct-rules', () => ({ findBlockedWrite: vi.fn(async () => null) }));
+vi.mock('@pagespace/lib/permissions/lock-actor-access', () => ({ lockActorAccess: vi.fn(async () => undefined) }));
 
 // Mock activity logger
 vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
@@ -217,6 +224,7 @@ const createMockActivity = (overrides: Partial<ActivityLogForRollback> = {}): Ac
 describe('rollback-service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanUserRollback.mockResolvedValue({ canRollback: true });
     // Grant and member rollbacks run in a transaction of their own when the caller passes none.
     mockDb.transaction.mockImplementation(async (fn: (tx: typeof mockDb) => Promise<unknown>) => fn(mockDb));
   });
@@ -365,7 +373,8 @@ describe('rollback-service', () => {
       const result = await previewRollback(mockActivityId, credentialActor(mockUserId, null), 'page');
 
       expect(result.canExecute).toBe(false);
-      expect(result.reason).toBe('You need edit permission');
+      expect(result.reason).toBe('Activity not found');
+      expect(result).toMatchObject({ targetValues: null, currentValues: null, changes: [], affectedResources: [] });
     });
 
     it('returns canExecute=true with preview data when eligible', async () => {

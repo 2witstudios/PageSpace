@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -12,9 +12,23 @@ import { broadcastAiConversationAdded, broadcastAiConversationRenamed, broadcast
 import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
 import { maskIdentifier } from '@/lib/logging/mask';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { conversationAccessRefusal } from '@/lib/auth/conversation-access-gate';
+import { chatEventRoom } from '@/lib/websocket/chat-event-room';
+import { scopeFromRow } from '@/lib/repositories/conversation-rev';
 
 // Auth options: PATCH and DELETE are write operations requiring CSRF protection
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
+
+/** The room this conversation's `chat:*` events go to. */
+const roomFor = (
+  agentId: string,
+  conversation: { userId: string; isShared: boolean; type: string; contextId: string | null },
+): string =>
+  chatEventRoom(agentId, {
+    ownerId: conversation.userId,
+    isShared: conversation.isShared,
+    scope: scopeFromRow(conversation),
+  });
 
 /**
  * PATCH /api/ai/page-agents/[agentId]/conversations/[conversationId]
@@ -52,15 +66,21 @@ export async function PATCH(
       return scopeError;
     }
 
-    // Check permissions (need edit to modify conversations)
+    // Changing a conversation needs page edit; its owner may rename it while they can view the page
+    const conversation = await conversationRepository.getConversation(conversationId);
     const canEdit = await canPrincipalEditPage(auth, agentId);
-    if (!canEdit) {
+    const ownerMayRename = !canEdit
+      && conversation?.userId === auth.userId
+      && conversation.contextId === agentId
+      && await canPrincipalViewPage(auth, agentId);
+    const refuseEdit = () => {
       auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'page_agent_conversation', resourceId: conversationId, details: { reason: 'no_edit_permission', agentId, method: 'PATCH' }, riskScore: 0.5 });
       return deniedResponse(actorFromAuth(auth), agentId, NextResponse.json(
         { error: 'Insufficient permissions to modify this conversation' },
         { status: 403 }
       ));
-    }
+    };
+    if (!canEdit && !ownerMayRename) return refuseEdit();
 
     // Parse request body
     const body = await request.json();
@@ -68,6 +88,8 @@ export async function PATCH(
 
     const hasTitle = typeof title === 'string';
     const hasIsShared = typeof isShared === 'boolean';
+
+    if (!canEdit && hasIsShared) return refuseEdit();
 
     if (!hasTitle && !hasIsShared) {
       return NextResponse.json(
@@ -100,10 +122,19 @@ export async function PATCH(
       );
     }
 
+    const refusal = await conversationAccessRefusal(
+      auth,
+      conversation,
+      NextResponse.json({ error: 'Conversation not found' }, { status: 404 }),
+    );
+    if (refusal || !conversation) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'page_agent_conversation', resourceId: conversationId, details: { reason: 'conversation_not_accessible', agentId, method: 'PATCH' }, riskScore: 0.5 });
+      return refusal ?? NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    }
+
     // isShared toggle: only the conversation owner may change sharing
     if (hasIsShared) {
-      const conversation = await conversationRepository.getConversation(conversationId);
-      if (conversation && conversation.userId !== auth.userId) {
+      if (conversation.userId !== auth.userId) {
         auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'page_agent_conversation', resourceId: conversationId, details: { reason: 'not_conversation_owner', agentId, method: 'PATCH' }, riskScore: 0.5 });
         return NextResponse.json(
           { error: 'Only the conversation owner can change sharing' },
@@ -113,7 +144,7 @@ export async function PATCH(
       await conversationRepository.setConversationShared(conversationId, isShared);
     }
 
-    let persisted: { id: string; title: string | null } = { id: conversationId, title: null };
+    let persisted: { id: string; title: string | null; isShared?: boolean } = { id: conversationId, title: null };
     if (hasTitle) {
       persisted = await conversationRepository.upsertConversationTitle(
         conversationId,
@@ -132,7 +163,10 @@ export async function PATCH(
       try {
         const triggeredBy = await resolveTriggeredBy(auth.userId, request);
         if (hasTitle) {
-          await broadcastAiConversationRenamed({ agentId, conversationId, title, triggeredBy });
+          await broadcastAiConversationRenamed(
+            { agentId, conversationId, title, triggeredBy },
+            roomFor(agentId, { ...conversation, isShared: persisted.isShared ?? false }),
+          );
         }
         if (hasIsShared && isShared) {
           await broadcastAiConversationAdded({
@@ -141,7 +175,8 @@ export async function PATCH(
             triggeredBy,
           });
         } else if (hasIsShared && !isShared) {
-          await broadcastAiConversationDeleted({ agentId, conversationId, triggeredBy });
+          // Announced to the people it was shared with until now.
+          await broadcastAiConversationDeleted({ agentId, conversationId, triggeredBy }, roomFor(agentId, conversation));
         }
       } catch (broadcastError) {
         loggers.ai.error('Failed to broadcast conversation update', broadcastError as Error, {
@@ -210,13 +245,20 @@ export async function DELETE(
       );
     }
 
-    // Owners may always delete their own conversations; editors may delete any
-    const [canEdit, conversationRow] = await Promise.all([
-      canPrincipalEditPage(auth, agentId),
-      conversationRepository.getConversation(conversationId),
-    ]);
-    const isOwner = conversationRow?.userId === auth.userId;
-    if (!isOwner && !canEdit) {
+    const conversation = await conversationRepository.getConversation(conversationId);
+    const refusal = await conversationAccessRefusal(
+      auth,
+      conversation,
+      NextResponse.json({ error: 'Conversation not found' }, { status: 404 }),
+    );
+    if (refusal || !conversation) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'page_agent_conversation', resourceId: conversationId, details: { reason: 'conversation_not_accessible', agentId, method: 'DELETE' }, riskScore: 0.5 });
+      return refusal ?? NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    }
+
+    // Owners may always delete their own conversations; editors may delete shared ones
+    const isOwner = conversation.userId === auth.userId;
+    if (!isOwner && !(await canPrincipalEditPage(auth, agentId))) {
       auditRequest(request, { eventType: 'authz.access.denied', userId: auth.userId, resourceType: 'page_agent_conversation', resourceId: conversationId, details: { reason: 'not_owner_or_editor', agentId, method: 'DELETE' }, riskScore: 0.5 });
       return NextResponse.json(
         { error: 'Insufficient permissions to delete this conversation' },
@@ -240,7 +282,7 @@ export async function DELETE(
     //
     // EVERY session-bound deletion takes the lock — not just open-listing
     // ones — and re-reads the row's live state once inside it, rather than
-    // branching on `conversationRow`'s pre-lock snapshot. An already-CLOSED
+    // branching on `conversation`'s pre-lock snapshot. An already-CLOSED
     // conversation still needs the lock: without it, this delete could
     // interleave with a concurrent reopen's own lock-held critical section
     // arbitrarily (they'd never even contend for the same lock), so a delete
@@ -312,7 +354,7 @@ export async function DELETE(
     void (async () => {
       try {
         const triggeredBy = await resolveTriggeredBy(auth.userId, request);
-        await broadcastAiConversationDeleted({ agentId, conversationId, triggeredBy });
+        await broadcastAiConversationDeleted({ agentId, conversationId, triggeredBy }, roomFor(agentId, conversation));
       } catch (broadcastError) {
         loggers.ai.error('Failed to broadcast chat conversation-deleted', broadcastError as Error, {
           agentId: maskIdentifier(agentId),

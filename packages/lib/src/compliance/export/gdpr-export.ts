@@ -1,4 +1,4 @@
-import { eq, inArray, or, and, ne, isNull, gte, gt, asc, sql } from 'drizzle-orm';
+import { eq, inArray, or, and, ne, isNull, isNotNull, gte, gt, asc, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { users } from '@pagespace/db/schema/auth';
 import { agentWakeups, type AgentWatchSpec } from '@pagespace/db/schema/agent-wakeups';
@@ -41,9 +41,12 @@ import { driveJoinRequests } from '@pagespace/db/schema/drive-join-requests';
 import { orgGuestHolds } from '@pagespace/db/schema/org-guest-holds';
 import { wallets, walletFundingLegs, driveSpendOverrides, walletConsumerCaps } from '@pagespace/db/schema/wallets';
 import { getClickHouseGdprClient } from '../../observability/clickhouse-client';
-import { isGuestRole } from '../../permissions/guest-role';
+import { driveMembershipRow } from '../../permissions/drive-member-role';
+import { loadUserDriveRelationships } from '../../permissions/drive-relationship-loader';
+import { getClosedNoticeIds } from '../../notifications/closed-notices';
 import type { OrgAuthenticationDenialCode } from '../../permissions/access-actor';
 import type { ExportSignInGate } from './export-sign-in-gate';
+import { chunkIds, openPagesInDrives, resolveExportPageAccess } from './export-page-access';
 import {
   collectChUserSystemLogs,
   collectChUserApiMetrics,
@@ -185,6 +188,7 @@ export interface UserActivityExport {
   resourceType: string;
   resourceId: string;
   timestamp: Date;
+  /** Null when there is none, and for an entry on a page the subject cannot open: it may name the page. */
   metadata: Record<string, unknown> | null;
 }
 
@@ -242,7 +246,9 @@ export interface UserAiUsageExport {
 
 export interface UserTaskExport {
   listId: string;
-  listTitle: string;
+  /** Null for a list on a page the subject cannot open: a list is named after its page. */
+  listTitle: string | null;
+  /** The list's tasks the subject can open. */
   items: Array<{
     id: string;
     title: string;
@@ -270,7 +276,8 @@ export interface UserNotificationExport {
   id: string;
   type: string;
   title: string;
-  message: string;
+  /** Null, like `metadata`, for a mention or assignment on a page the subject cannot open: both name the page. */
+  message: string | null;
   metadata: Record<string, unknown> | null;
   isRead: boolean;
   createdAt: Date;
@@ -751,27 +758,26 @@ export async function collectUserDrives(database: DB, userId: string): Promise<U
       id: drives.id,
       name: drives.name,
       slug: drives.slug,
+      ownerId: drives.ownerId,
       orgId: drives.orgId,
+      orgVisibility: drives.orgVisibility,
       role: driveMembers.role,
+      customRoleId: driveMembers.customRoleId,
+      source: driveMembers.source,
       createdAt: drives.createdAt,
     })
     .from(driveMembers)
     .innerJoin(drives, eq(driveMembers.driveId, drives.id))
-    .where(eq(driveMembers.userId, userId));
+    .where(and(eq(driveMembers.userId, userId), isNotNull(driveMembers.acceptedAt)));
 
-  // A GUEST row (redeemed page share link) is not a drive the subject belongs
-  // to: every drive listed here has its pages, sheets and tags exported below,
-  // and a guest was given single pages of it, not its content.
-  const members: UserDriveExport[] = memberDrives
-    .filter((d): d is typeof d & { role: UserDriveExport['role'] } => !isGuestRole(d.role))
-    .map(d => ({
-      id: d.id,
-      name: d.name,
-      slug: d.slug,
-      orgId: d.orgId,
-      role: d.role,
-      createdAt: d.createdAt,
-    }));
+  // The shared resolver decides what each accepted row is worth: a GUEST row (a redeemed page share link) and an org
+  // row that outlived the org membership are no membership, and an org admin's role is ADMIN.
+  const joined = memberDrives.filter(d => driveMembershipRow(d) !== null);
+  const relationships = await loadUserDriveRelationships(userId, joined, { audit: false });
+  const members: UserDriveExport[] = joined.flatMap((d) => {
+    const role = relationships.get(d.id)?.membership?.role;
+    return role ? [{ id: d.id, name: d.name, slug: d.slug, orgId: d.orgId, role, createdAt: d.createdAt }] : [];
+  });
 
   // Deduplicate (owner is also a member)
   const seen = new Set(owned.map(d => d.id));
@@ -785,31 +791,37 @@ export async function collectUserDrives(database: DB, userId: string): Promise<U
   return unique;
 }
 
+/** The pages of the subject's drives they can open: what the page, sheet and tag collectors read. */
+async function openPagesOfSubject(database: DB, userId: string): Promise<string[]> {
+  return openPagesInDrives(userId, (await collectUserDrives(database, userId)).map(d => d.id));
+}
+
+/** The pages of the subject's drives they can open. Which ones is decided before any title or content is read. */
 export async function collectUserPages(
   database: DB,
   userId: string,
-  preloadedDriveIds?: string[],
+  preloadedPageIds?: readonly string[],
 ): Promise<UserPageExport[]> {
-  const driveIds = preloadedDriveIds ?? (await collectUserDrives(database, userId)).map(d => d.id);
-
-  if (driveIds.length === 0) return [];
-
-  return database
-    .select({
-      id: pages.id,
-      title: pages.title,
-      type: pages.type,
-      content: pages.content,
-      driveId: pages.driveId,
-      createdAt: pages.createdAt,
-      updatedAt: pages.updatedAt,
-    })
-    .from(pages)
-    .where(inArray(pages.driveId, driveIds));
+  const out: UserPageExport[] = [];
+  for (const ids of chunkIds(preloadedPageIds ?? (await openPagesOfSubject(database, userId)))) {
+    out.push(...(await database
+      .select({
+        id: pages.id,
+        title: pages.title,
+        type: pages.type,
+        content: pages.content,
+        driveId: pages.driveId,
+        createdAt: pages.createdAt,
+        updatedAt: pages.updatedAt,
+      })
+      .from(pages)
+      .where(inArray(pages.id, ids))));
+  }
+  return out;
 }
 
 /**
- * Every sheet in the subject's drives, tab by tab.
+ * Every sheet the subject can open in their drives, tab by tab.
  *
  * Rows are read in pages rather than one query: a sheet is now allowed to hold
  * hundreds of thousands of rows, and an unbounded select over all of them would
@@ -819,12 +831,9 @@ export async function collectUserPages(
 export async function collectUserSheets(
   database: DB,
   userId: string,
-  preloadedDriveIds?: string[],
+  preloadedPageIds?: readonly string[],
 ): Promise<UserSheetExport[]> {
-  const driveIds = preloadedDriveIds ?? (await collectUserDrives(database, userId)).map(d => d.id);
-  if (driveIds.length === 0) return [];
-
-  const tabs = await database
+  const readTabs = (pageIds: string[]) => database
     .select({
       tabId: sheetTabs.id,
       pageId: sheetTabs.pageId,
@@ -843,7 +852,9 @@ export async function collectUserSheets(
     })
     .from(sheetTabs)
     .innerJoin(pages, eq(sheetTabs.pageId, pages.id))
-    .where(inArray(pages.driveId, driveIds));
+    .where(inArray(sheetTabs.pageId, pageIds));
+  const tabs: Awaited<ReturnType<typeof readTabs>> = [];
+  for (const ids of chunkIds(preloadedPageIds ?? (await openPagesOfSubject(database, userId)))) tabs.push(...(await readTabs(ids)));
 
   const PAGE_SIZE = 2000;
   const out: UserSheetExport[] = [];
@@ -1140,6 +1151,9 @@ export async function collectUserMessages(database: DB, userId: string): Promise
         and(
           inArray(directMessages.conversationId, conversationIds),
           ne(directMessages.senderId, userId),
+          // A message its sender deleted is no longer in the conversation the subject opens; their own deleted
+          // messages are carried above.
+          eq(directMessages.isActive, true),
         )
       );
 
@@ -1194,7 +1208,12 @@ export async function collectUserActivity(database: DB, userId: string): Promise
     .from(activityLogs)
     .where(eq(activityLogs.userId, userId));
 
-  return result;
+  const pageOf = (entry: CollectedActivity) => entry.pageId ?? (entry.resourceType === 'page' ? entry.resourceId : null);
+  const { closed } = await resolveExportPageAccess(userId, result.map(pageOf).filter((id): id is string => id !== null));
+  return result.map((entry) => {
+    const pageId = pageOf(entry);
+    return pageId !== null && closed.has(pageId) ? { ...entry, metadata: null } : entry;
+  });
 }
 
 export async function collectUserSystemLogs(database: DB, userId: string): Promise<UserSystemLogExport[]> {
@@ -1308,12 +1327,23 @@ export async function collectUserTasks(database: DB, userId: string): Promise<Co
   if (lists.length === 0) return [];
 
   const listPageIds = lists.map(l => l.pageId).filter((id): id is string => id != null);
+  const { closed: closedLists } = await resolveExportPageAccess(userId, listPageIds);
 
-  if (listPageIds.length === 0) {
-    return lists.map(list => ({ listId: list.id, listTitle: list.title, pageId: list.pageId ?? null, items: [] }));
+  const candidates: string[] = [];
+  for (const ids of chunkIds(listPageIds)) {
+    const rows = await database
+      .select({ pageId: taskItems.pageId })
+      .from(taskItems)
+      .innerJoin(pages, eq(pages.id, taskItems.pageId))
+      .where(and(
+        inArray(pages.parentId, ids),
+        eq(pages.isTrashed, false),
+      ));
+    candidates.push(...rows.map(row => row.pageId));
   }
 
-  const allItems = await database
+  // A task's title is its page's title, so a task is read only when its page opens.
+  const readItems = (pageIds: string[]) => database
     .select({
       id: taskItems.id,
       title: pages.title,
@@ -1324,10 +1354,9 @@ export async function collectUserTasks(database: DB, userId: string): Promise<Co
     })
     .from(taskItems)
     .innerJoin(pages, eq(pages.id, taskItems.pageId))
-    .where(and(
-      inArray(pages.parentId, listPageIds),
-      eq(pages.isTrashed, false),
-    ));
+    .where(inArray(taskItems.pageId, pageIds));
+  const allItems: Awaited<ReturnType<typeof readItems>> = [];
+  for (const ids of chunkIds((await resolveExportPageAccess(userId, candidates)).open)) allItems.push(...(await readItems(ids)));
 
   const itemsByListPageId = new Map<string, typeof allItems>();
   for (const item of allItems) {
@@ -1339,7 +1368,7 @@ export async function collectUserTasks(database: DB, userId: string): Promise<Co
 
   return lists.map(list => ({
     listId: list.id,
-    listTitle: list.title,
+    listTitle: list.pageId && closedLists.has(list.pageId) ? null : list.title,
     pageId: list.pageId ?? null,
     items: (itemsByListPageId.get(list.pageId ?? '') ?? []).map(item => ({
       id: item.id,
@@ -1385,10 +1414,13 @@ export async function collectUserNotifications(database: DB, userId: string): Pr
     .from(notifications)
     .where(eq(notifications.userId, userId));
 
-  return result.map(n => ({
-    ...n,
-    metadata: n.metadata as Record<string, unknown> | null,
+  // The same rule the notification list follows; the entry itself stays.
+  const closed = new Set(await getClosedNoticeIds(userId, {
+    readViewable: async (pageIds) => (await resolveExportPageAccess(userId, pageIds)).open,
   }));
+  return result.map(n => closed.has(n.id)
+    ? { ...n, message: null, metadata: null }
+    : { ...n, metadata: n.metadata as Record<string, unknown> | null });
 }
 
 export async function collectUserDisplayPreferences(database: DB, userId: string): Promise<UserDisplayPreferenceExport[]> {
@@ -1521,10 +1553,11 @@ export async function collectUserPersonalization(database: DB, userId: string): 
   const provenance = { memoryOrgIds: memoryOrgIds ?? [] };
   if (pageIds.length === 0) return { ...profile, ...provenance };
 
-  const memoryPages = await database
+  const { open } = await resolveExportPageAccess(userId, pageIds);
+  const memoryPages = open.size === 0 ? [] : await database
     .select({ id: pages.id, content: pages.content, isTrashed: pages.isTrashed })
     .from(pages)
-    .where(inArray(pages.id, pageIds));
+    .where(inArray(pages.id, [...open]));
 
   // A trashed page is content the subject deleted; report it as absent rather
   // than disclosing what they removed.
@@ -1868,10 +1901,10 @@ async function collectStreamFrames(
  * failure `gdpr-export-coverage.ts` exists to catch, and "nothing writes it
  * yet" is a state that expires quietly.
  *
- * SCOPED TO THE SUBJECT'S CURRENT DRIVES, not to `createdBy` alone — the same
- * boundary `collectUserPages` draws, and it has to be drawn here for the same
- * reason. Removing someone from a drive deletes their `drive_members` row and
- * nothing else, so their `content_tags.createdBy` values survive the removal.
+ * SCOPED TO THE PAGES THE SUBJECT CAN OPEN IN THEIR CURRENT DRIVES, not to
+ * `createdBy` alone — the same boundary `collectUserPages` draws, and it has to
+ * be drawn here for the same reason. Removing someone from a drive deletes
+ * their `drive_members` row and nothing else, so their `content_tags.createdBy` values survive the removal.
  * Filtering on `createdBy` by itself would therefore let a FORMER member pull
  * live page titles, the drive's shared tag names, and the verbatim text an
  * anchor quotes out of a drive they can no longer read, through their own
@@ -1883,23 +1916,18 @@ async function collectStreamFrames(
  * `pages`, `drives` and the rest of this file already draw, and a category that
  * drew a wider one would be the leak, not a courtesy.
  *
- * `leftJoin` on both sides deliberately. `tags.id` is a cascade FK so a row
- * cannot outlive its vocabulary entry, and `pageId` is notNull for the same
- * reason — but an inner join would silently DROP a row if either ever became
- * nullable, and silently dropping rows is the failure mode this whole file is
- * built against. A null `tagName` in the bundle is visible; a missing line is
+ * `leftJoin` on `tags` deliberately. `tags.id` is a cascade FK so a row cannot
+ * outlive its vocabulary entry — but an inner join would silently DROP a row if
+ * it ever became nullable, and silently dropping rows is the failure mode this
+ * whole file is built against. A null `tagName` in the bundle is visible; a missing line is
  * not.
  */
 export async function collectUserContentTags(
   database: DB,
   userId: string,
-  preloadedDriveIds?: string[],
+  preloadedPageIds?: readonly string[],
 ): Promise<UserContentTagExport[]> {
-  const driveIds = preloadedDriveIds ?? (await collectUserDrives(database, userId)).map(d => d.id);
-
-  if (driveIds.length === 0) return [];
-
-  return database
+  const readTags = (pageIds: string[]) => database
     .select({
       tagName: tags.name,
       pageId: contentTags.pageId,
@@ -1915,11 +1943,11 @@ export async function collectUserContentTags(
     })
     .from(contentTags)
     .leftJoin(tags, eq(tags.id, contentTags.tagId))
-    // innerJoin on `pages` here, unlike the `tags` join above: the drive filter
-    // is only enforceable through the page row, so a tag whose page is missing
-    // must not slip past the scope check on a NULL `driveId`.
     .innerJoin(pages, eq(pages.id, contentTags.pageId))
-    .where(and(eq(contentTags.createdBy, userId), inArray(pages.driveId, driveIds)));
+    .where(and(eq(contentTags.createdBy, userId), inArray(contentTags.pageId, pageIds)));
+  const out: UserContentTagExport[] = [];
+  for (const ids of chunkIds(preloadedPageIds ?? (await openPagesOfSubject(database, userId)))) out.push(...(await readTags(ids)));
+  return out;
 }
 
 /**
@@ -2001,8 +2029,23 @@ export async function collectUserAgentWakeups(database: DB, userId: string): Pro
     })
     .from(agentWakeups)
     .where(eq(agentWakeups.userId, userId));
+  const { closed } = await resolveExportPageAccess(userId, rows.flatMap((row) => watchTargets(row.watch)));
   // Ordered in JS for the same reason as `collectUserLocalEnvironments`.
-  return [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  return rows
+    .map((row) => ({ ...row, watch: row.watch ? nameOpenTargets(row.watch, closed) : row.watch }))
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+}
+
+/** The pages a watch observes, in the order of its `targetTitles`. */
+function watchTargets(watch: AgentWatchSpec | null): string[] {
+  return watch?.pageIds ?? watch?.folderIds ?? (watch?.taskListId ? [watch.taskListId] : []);
+}
+
+/** The watch with a target the subject cannot open named by its id instead of its title. */
+function nameOpenTargets(watch: AgentWatchSpec, closed: ReadonlySet<string>): AgentWatchSpec {
+  const targets = watchTargets(watch);
+  if (!watch.targetTitles || !targets.some((id) => closed.has(id))) return watch;
+  return { ...watch, targetTitles: targets.map((id, i) => closed.has(id) ? id : watch.targetTitles?.[i] ?? id) };
 }
 
 /**
@@ -2659,14 +2702,19 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
   // SEC-2/3: the content of an org drive whose sign-in policy refuses the requesting credential is left out (the drive
   // itself stays listed in drives.json); the manifest says so.
   const refusedDrives = await gate.refusedDrives(userDrives.map(d => d.id));
-  const driveIds = userDrives.map(d => d.id).filter(id => !refusedDrives.has(id));
+  // Which pages the subject can open is decided once, before any page, sheet or tag is read.
+  const pageIds = await openPagesInDrives(
+    userId,
+    userDrives.map(d => d.id).filter(id => !refusedDrives.has(id)),
+    { audit: gate.subjectOpensContent },
+  );
 
   // Positional: this destructuring order must exactly match the Promise.all array
   // order below (each collector returns a differently-shaped array, so TypeScript
   // cannot catch a reorder/insert mismatch here).
   const [collectedPages, userSheets, collectedMessages, collectedFiles, collectedActivity, userSystemLogs, userApiMetrics, userErrorLogs, aiUsage, collectedTasks, userSessions, userNotifications, userDisplayPreferences, userSettings, collectedPersonalization, collectedCandidates, collectedPulse, collectedDreams, userAgentWorkspaces, userAgentAccounts, userStreamState, userContentTags, userLocalEnvironments, userLocalEnvActivity, userLocalEnvApprovals, userOrganizations, userOrgMembership, userWallet, userAgentIdentity, userAgentWakeups, userSavedTools] = await Promise.all([
-    collectUserPages(database, userId, driveIds),
-    collectUserSheets(database, userId, driveIds),
+    collectUserPages(database, userId, pageIds),
+    collectUserSheets(database, userId, pageIds),
     collectUserMessages(database, userId),
     collectUserFiles(database, userId),
     collectUserActivity(database, userId),
@@ -2686,7 +2734,7 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     collectUserAgentWorkspaces(database, userId),
     collectUserAgentAccounts(database, userId),
     collectUserStreamState(database, userId),
-    collectUserContentTags(database, userId, driveIds),
+    collectUserContentTags(database, userId, pageIds),
     collectUserLocalEnvironments(database, userId),
     collectUserLocalEnvActivity(database, userId),
     collectUserLocalEnvApprovals(database, userId),
@@ -2739,7 +2787,14 @@ export async function collectAllUserData(database: DB, userId: string, gate: Exp
     });
   const userMessages = keepOutsideRefused(collectedMessages, messageDrive, 'orgDriveMessages');
   const userFiles = keepOutsideRefused(collectedFiles, f => f.driveId, 'orgDriveFiles');
-  const tasks: UserTaskExport[] = keepOutsideRefused(collectedTasks, taskDrive, 'orgDriveTasks')
+  const keptTasks = keepOutsideRefused(collectedTasks, taskDrive, 'orgDriveTasks');
+  if (gate.subjectOpensContent) {
+    // A list the subject made can be in a drive they hold no member row on, so `openPagesInDrives` did not see it. Its
+    // tasks may be other people's: recorded like any other content the subject opens (ORG-4).
+    const listPages = keptTasks.flatMap(list => list.pageId && list.items.length > 0 ? [list.pageId] : []);
+    await resolveExportPageAccess(userId, listPages, { audit: true });
+  }
+  const tasks: UserTaskExport[] = keptTasks
     .map(({ pageId: _pageId, ...list }) => list);
   const activity: UserActivityExport[] = keepOutsideRefused(collectedActivity, activityDrive, 'orgDriveActivity')
     .map(({ driveId: _driveId, pageId: _pageId, ...entry }) => entry);
@@ -2837,17 +2892,14 @@ async function keepAdmitted<Row extends { orgIds: string[] }>(
   return kept;
 }
 
-const EXPORT_ID_CHUNK = 500;
-
 /** The drive of each of `pageIds` (absent: no such page), one read per chunk. */
 async function driveOfPages(database: DB, pageIds: readonly string[]): Promise<Map<string, string>> {
-  const unique = [...new Set(pageIds)];
   const out = new Map<string, string>();
-  for (let i = 0; i < unique.length; i += EXPORT_ID_CHUNK) {
+  for (const ids of chunkIds(pageIds)) {
     const rows = await database
       .select({ id: pages.id, driveId: pages.driveId })
       .from(pages)
-      .where(inArray(pages.id, unique.slice(i, i + EXPORT_ID_CHUNK)));
+      .where(inArray(pages.id, ids));
     for (const row of rows) out.set(row.id, row.driveId);
   }
   return out;
@@ -2855,13 +2907,12 @@ async function driveOfPages(database: DB, pageIds: readonly string[]): Promise<M
 
 /** The org governing each of `driveIds` (null: a personal drive), one read per chunk. */
 async function orgOfDrives(database: DB, driveIds: readonly string[]): Promise<Map<string, string | null>> {
-  const unique = [...new Set(driveIds)];
   const out = new Map<string, string | null>();
-  for (let i = 0; i < unique.length; i += EXPORT_ID_CHUNK) {
+  for (const ids of chunkIds(driveIds)) {
     const rows = await database
       .select({ id: drives.id, orgId: drives.orgId })
       .from(drives)
-      .where(inArray(drives.id, unique.slice(i, i + EXPORT_ID_CHUNK)));
+      .where(inArray(drives.id, ids));
     for (const row of rows) out.set(row.id, row.orgId);
   }
   return out;

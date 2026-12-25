@@ -16,6 +16,7 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import type { ActivityAction, ActivityActionPreview } from '@/types/activity-actions';
 import type { ActivityResourceType } from '@pagespace/lib/monitoring/activity-logger';
 import type { RollbackContext } from '@pagespace/lib/permissions/rollback-permissions';
+import { findBlockedWrite } from './direct-rules';
 import { getConflictFields, classifyUndoGroupConflict, isNoOpChange } from './conflict';
 import {
   buildActionTargetValues,
@@ -26,7 +27,8 @@ import {
 import { REDO_ALLOW_MISSING_TARGET, ROLLBACK_ALLOW_MISSING_TARGET } from './operations';
 import { buildPreview, evaluateEligibility, evaluateCreateNoOp } from './preview-eligibility';
 import { pickConversationTable } from './page-mutation-plan';
-import { getActivityById } from './activity-repo';
+import { ACTIVITY_NOT_FOUND } from './activity-not-found';
+import { getPermittedActivity } from './permitted-activity';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import type { RollbackDeps } from './deps';
 import type { ActivityLogForRollback } from './types';
@@ -98,18 +100,17 @@ async function resolveConflictFields(
 }
 
 /**
- * Preview from an already-fetched activity and resolved content snapshot.
+ * Preview from an already-fetched activity and resolved content snapshot. The caller has already decided access:
+ * the activity comes from getPermittedActivity.
  */
 export async function previewFromActivity(
   deps: RollbackDeps,
   action: ActivityAction,
   activity: ActivityLogForRollback,
   resolvedContentSnapshot: string | null,
-  actor: AccessActor,
-  context: RollbackContext,
+  actorId: string,
   options?: { force?: boolean; undoGroupActivityIds?: string[] }
 ): Promise<ActivityActionPreview> {
-  const userId = actor.userId;
   const force = options?.force ?? false;
   const undoGroupActivityIds = options?.undoGroupActivityIds ?? [];
   const targetValues = buildActionTargetValues(activity, resolvedContentSnapshot);
@@ -161,25 +162,8 @@ export async function previewFromActivity(
     return basePreview({ reason: eligibility.reason });
   }
 
-  // Check permissions
-  deps.logger.debug('[Rollback:Preview] Checking permissions', {
-    userId,
-    context,
-    resourceType: activity.resourceType,
-  });
-
-  const permissionCheck = await deps.canUserRollback(actor, activity, context);
-
-  deps.logger.debug('[Rollback:Preview] Permission check result', {
-    canRollback: permissionCheck.canRollback,
-    reason: permissionCheck.reason,
-  });
-
-  if (!permissionCheck.canRollback) {
-    return basePreview({
-      reason: permissionCheck.reason,
-    });
-  }
+  const blocked = await findBlockedWrite(deps, actorId, activity, { beforeGroup: undoGroupActivityIds.length > 1 });
+  if (blocked) return basePreview({ reason: blocked });
 
   // Get current state and check for conflicts
   const warnings: string[] = [];
@@ -244,6 +228,7 @@ export async function previewFromActivity(
       parentId: currentPage[0].parentId,
       position: currentPage[0].position,
       isTrashed: currentPage[0].isTrashed,
+      isPrivate: currentPage[0].isPrivate,
     };
 
     // Check if create operation is a no-op (page already in desired state)
@@ -312,6 +297,7 @@ export async function previewFromActivity(
       isTrashed: currentDrive[0].isTrashed,
       drivePrompt: currentDrive[0].drivePrompt,
       ownerId: currentDrive[0].ownerId,
+      homePageId: currentDrive[0].homePageId,
     };
 
     if (effectiveOperation === 'create') {
@@ -834,8 +820,8 @@ export async function previewFromActivity(
 }
 
 /**
- * Preview what a rollback or redo would do — fetches the activity + snapshot,
- * then delegates to previewFromActivity.
+ * Preview what a rollback or redo would do — decides access, then fetches the
+ * snapshot and delegates to previewFromActivity.
  */
 export async function previewActivityAction(
   deps: RollbackDeps,
@@ -848,12 +834,11 @@ export async function previewActivityAction(
   const userId = actor.userId;
   deps.logger.debug('[Rollback:Preview] Starting preview', { action, activityId, userId, context, force: options?.force ?? false });
 
-  const activity = await getActivityById(deps, activityId);
+  const activity = await getPermittedActivity(deps, activityId, actor, context);
   if (!activity) {
-    deps.logger.debug('[Rollback:Preview] Activity not found', { activityId });
-    return buildPreview({ action, targetValues: null, changes: [], affectedResources: [] }, { reason: 'Activity not found' });
+    return buildPreview({ action, targetValues: null, changes: [], affectedResources: [] }, { reason: ACTIVITY_NOT_FOUND });
   }
 
   const resolvedContentSnapshot = await resolveActivityContentSnapshot(deps, activity);
-  return previewFromActivity(deps, action, activity, resolvedContentSnapshot, actor, context, options);
+  return previewFromActivity(deps, action, activity, resolvedContentSnapshot, userId, options);
 }

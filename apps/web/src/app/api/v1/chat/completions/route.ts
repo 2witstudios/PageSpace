@@ -189,11 +189,8 @@ export async function POST(request: Request): Promise<Response> {
     if (clientManagesHistory) {
       if (conv) {
         // Row exists — apply the same isActive + ownership checks as the normal path.
-        if (!conv.isActive) {
+        if (!conv.isActive || conv.userId !== authResult.userId) {
           return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-        }
-        if (conv.userId !== authResult.userId) {
-          return NextResponse.json({ error: 'Access denied' }, { status: 403 });
         }
         isConversationShared = conv.isShared === true;
       } else {
@@ -201,11 +198,8 @@ export async function POST(request: Request): Promise<Response> {
         // the unlikely TOCTOU case where two requests race on the same new UUID.
         await conversationRepository.createConversation(incomingConversationId, authResult.userId, pageId);
         const owned = await conversationRepository.getConversation(incomingConversationId);
-        if (!owned || !owned.isActive) {
+        if (!owned || !owned.isActive || owned.userId !== authResult.userId) {
           return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-        }
-        if (owned.userId !== authResult.userId) {
-          return NextResponse.json({ error: 'Access denied' }, { status: 403 });
         }
         // newly created rows are always isShared: false — isConversationShared stays false
       }
@@ -529,7 +523,7 @@ export async function POST(request: Request): Promise<Response> {
       // stops a caller pairing another page's conversationId with a page they
       // can reach. For a `type='client'` thread that scope resolves through
       // `conversations.agentPageId`, stamped above — see `unifiedPageScope`.
-      const dbMessages = await messageRepository.getMessagesForPage(pageId, conversationId);
+      const dbMessages = await messageRepository.getMessagesForPage(actorFromAuth(authResult), pageId, conversationId);
       inferenceMessages = [...await Promise.all(dbMessages.map(convertDbMessageToUIMessage)), userMessage];
     }
 

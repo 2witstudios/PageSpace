@@ -11,6 +11,7 @@ import type { db } from '@pagespace/db/db'
 import type { RollbackContext } from '@pagespace/lib/permissions/rollback-permissions'
 import type { ActivityActionPreview } from '@/types/activity-actions'
 import { defaultRollbackDeps } from './deps'
+import { withRollbackSlot } from '../rollback-slots'
 import type { ActivityLogForRollback } from './types'
 import {
   getActivityById as repoGetActivityById,
@@ -64,7 +65,9 @@ export async function executeRollback(
   context: RollbackContext,
   options?: { tx?: typeof db; force?: boolean; undoGroupActivityIds?: string[] }
 ): Promise<RollbackResult> {
-  return shellExecuteRollback(deps, activityId, actor, context, options)
+  const execute = () => shellExecuteRollback(deps, activityId, actor, context, options)
+  // A caller with a transaction already holds a slot around it.
+  return options?.tx ? execute() : withRollbackSlot(execute)
 }
 
 /** Get version history for a page */

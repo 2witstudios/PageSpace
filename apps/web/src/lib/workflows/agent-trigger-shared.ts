@@ -37,9 +37,20 @@ export const agentTriggerBaseSchema = z.object({
 
 export type AgentTriggerPayload = z.infer<typeof agentTriggerBaseSchema>;
 
+export type CanViewPage = (pageId: string) => Promise<boolean>;
+
+export interface KeptPages {
+  instructionPageId: string | null;
+  contextPageIds: string[] | null;
+}
+
 export interface ValidateAgentTriggerParams {
   driveId: string;
   agentTrigger: AgentTriggerPayload;
+  /** Whether whoever is saving can view a page, by their own credential. A page they can't view is refused as not found. */
+  canViewPage: CanViewPage;
+  /** The pages already saved on the trigger being edited. They are left to the run, which leaves out any its person can't view. */
+  kept?: KeptPages | null;
   /**
    * Names the host entity in error messages, e.g. "task list" or "event", so
    * the rejection reads naturally for the surface the user is on.
@@ -47,12 +58,34 @@ export interface ValidateAgentTriggerParams {
   entityLabel: string;
 }
 
+export const CONTEXT_PAGES_REFUSED = 'Some context pages were not found or are not in the same drive';
+
+/** Whether every context page is in the drive, not in trash, and one the person saving can view. */
+export async function contextPagesUsable(
+  database: typeof DbType,
+  driveId: string,
+  contextPageIds: readonly string[],
+  canViewPage: CanViewPage,
+): Promise<boolean> {
+  const ids = [...new Set(contextPageIds)];
+  if (ids.length === 0) return true;
+  const found = await database.query.pages.findMany({
+    where: and(inArray(pages.id, ids), eq(pages.driveId, driveId), eq(pages.isTrashed, false)),
+    columns: { id: true },
+    limit: ids.length,
+  });
+  if (found.length !== ids.length) return false;
+  for (const id of ids) if (!(await canViewPage(id))) return false;
+  return true;
+}
+
 /**
  * Pre-write validation shared by task, calendar, and cron trigger creation:
  *  - at least a prompt or an instruction page is provided,
  *  - the context list is within MAX_CONTEXT_PAGES,
- *  - the agent is an AI_CHAT page in the same drive and not trashed,
- *  - the instruction and context pages all live in the same drive and aren't trashed.
+ *  - the agent is an AI_CHAT page in the same drive, not trashed, and one the person saving can view,
+ *  - the instruction and context pages all live in the same drive, aren't trashed,
+ *    and are pages the person saving can view (pages already on the trigger being edited are not checked again).
  *
  * Returns the validated agent page id. Throws with a human-readable message on
  * the first failure.
@@ -61,7 +94,7 @@ export async function validateAgentTrigger(
   database: typeof DbType,
   params: ValidateAgentTriggerParams,
 ): Promise<{ agentPageId: string }> {
-  const { driveId, agentTrigger, entityLabel } = params;
+  const { driveId, agentTrigger, canViewPage, kept, entityLabel } = params;
   const promptText = agentTrigger.prompt?.trim() ?? '';
 
   if (!promptText && !agentTrigger.instructionPageId) {
@@ -77,30 +110,22 @@ export async function validateAgentTrigger(
     where: and(eq(pages.id, agentTrigger.agentPageId), eq(pages.type, 'AI_CHAT'), eq(pages.isTrashed, false)),
     columns: { id: true, driveId: true },
   });
-  if (!agent) throw new AgentTriggerInputError('Agent page not found or not an AI agent');
+  if (!agent || !(await canViewPage(agent.id))) throw new AgentTriggerInputError('Agent page not found or not an AI agent');
   if (agent.driveId !== driveId) throw new AgentTriggerInputError(`Agent must be in the same drive as the ${entityLabel}`);
 
-  if (agentTrigger.instructionPageId) {
+  if (agentTrigger.instructionPageId && agentTrigger.instructionPageId !== kept?.instructionPageId) {
     const instrPage = await database.query.pages.findFirst({
       where: and(eq(pages.id, agentTrigger.instructionPageId), eq(pages.driveId, driveId), eq(pages.isTrashed, false)),
       columns: { id: true },
     });
-    if (!instrPage) throw new AgentTriggerInputError('Instruction page not found or not in the same drive');
+    if (!instrPage || !(await canViewPage(instrPage.id))) {
+      throw new AgentTriggerInputError('Instruction page not found or not in the same drive');
+    }
   }
 
-  if (contextPageIds.length > 0) {
-    // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-    const validPages = await database.query.pages.findMany({
-      where: and(
-        inArray(pages.id, contextPageIds),
-        eq(pages.driveId, driveId),
-        eq(pages.isTrashed, false),
-      ),
-      columns: { id: true },
-    });
-    if (validPages.length !== new Set(contextPageIds).size) {
-      throw new AgentTriggerInputError('Some context pages were not found or are not in the same drive');
-    }
+  const added = contextPageIds.filter((id) => !kept?.contextPageIds?.includes(id));
+  if (!(await contextPagesUsable(database, driveId, added, canViewPage))) {
+    throw new AgentTriggerInputError(CONTEXT_PAGES_REFUSED);
   }
 
   return { agentPageId: agent.id };

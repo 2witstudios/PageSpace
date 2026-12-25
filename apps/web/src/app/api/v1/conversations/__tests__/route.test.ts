@@ -371,7 +371,7 @@ describe('GET /api/v1/conversations/[id]', () => {
     });
   });
 
-  test('returns 403 when conversation belongs to a different user', async () => {
+  test('returns 404 when conversation belongs to a different user', async () => {
     vi.mocked(conversationRepository.getConversation).mockResolvedValue({
       ...existingConversation,
       userId: 'other-user',
@@ -379,9 +379,9 @@ describe('GET /api/v1/conversations/[id]', () => {
     const response = await getById(makeGetRequest(), { params: Promise.resolve({ id: 'conv-1' }) });
     assert({
       given: 'a conversation owned by a different user',
-      should: 'return 403',
+      should: 'return 404',
       actual: response.status,
-      expected: 403,
+      expected: 404,
     });
   });
 
@@ -485,7 +485,7 @@ describe('DELETE /api/v1/conversations/[id]', () => {
     });
   });
 
-  test('returns 403 when conversation belongs to a different user', async () => {
+  test('returns 404 when conversation belongs to a different user', async () => {
     vi.mocked(conversationRepository.getConversation).mockResolvedValue({
       ...existingConversation,
       userId: 'other-user',
@@ -493,9 +493,9 @@ describe('DELETE /api/v1/conversations/[id]', () => {
     const response = await DELETE(makeDeleteRequest(), { params: Promise.resolve({ id: 'conv-1' }) });
     assert({
       given: 'a delete attempt on another user\'s conversation',
-      should: 'return 403',
+      should: 'return 404',
       actual: response.status,
-      expected: 403,
+      expected: 404,
     });
   });
 

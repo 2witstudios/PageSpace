@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { renderPaneHeader } from '../pane/pane-header';
+import { ListBody } from './list-body';
 import { listBodyClassFor, listPaneClass, type PaneVariant } from './list-pane-class';
 
 export type ListPaneRenderProps = {
@@ -41,7 +42,7 @@ export function renderListPane(props: ListPaneRenderProps): ReactNode {
           </span>
         ),
       })}
-      <div className={listBodyClassFor(variant)}>{children}</div>
+      <ListBody className={listBodyClassFor(variant)}>{children}</ListBody>
     </section>
   );
 }

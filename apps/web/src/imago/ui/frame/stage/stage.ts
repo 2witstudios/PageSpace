@@ -1,5 +1,5 @@
 import { IMAGO_FIXED_ROUTES } from '@pagespace/lib/imago/imago-routes';
-import { ALL_DRIVES_SCOPE, hasScope, SCOPE_PARAM } from '../drives/section-scope';
+import { ALL_DRIVES_SCOPE, CHATS_LIST, hasScope, LIST_PARAM, SCOPE_PARAM } from '../drives/section-scope';
 
 /**
  * The slot between the rail and the object. `list` is the wide stage-2 pane;
@@ -51,6 +51,8 @@ export type Stage = {
   readonly section: Section;
   readonly list: ListPane;
   readonly object: StageObject | null;
+  /** The chat's address asks for its list of chats, which a phone shows as a screen of its own. */
+  readonly chats?: true;
 };
 
 export type ChatDensity = 'roomy' | 'dense';
@@ -211,9 +213,11 @@ const stageForPath = (pathname: string): Stage => {
 
 export const stageFor = (address: string): Stage => {
   const [pathname, search] = address.split('#', 1)[0].split(/\?(.*)/s, 2);
-  const stage = stageForPath(pathname);
+  const params = new URLSearchParams(search);
+  const route = stageForPath(pathname);
+  const stage: Stage = route.section === 'chat' && params.get(LIST_PARAM) === CHATS_LIST ? { ...route, chats: true } : route;
   if (!hasScope(stage.section)) return stage;
-  const scope = new URLSearchParams(search).get(SCOPE_PARAM);
+  const scope = params.get(SCOPE_PARAM);
   if (scope === ALL_DRIVES_SCOPE && stage.driveId !== null) return { ...stage, scopeDriveId: null };
   if (stage.section === 'messages' && stage.driveId === null && scope?.startsWith('drive:')) {
     const driveId = scope.slice('drive:'.length);

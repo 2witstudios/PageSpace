@@ -759,6 +759,11 @@ export const conversationRepository = {
     return result[0] || null;
   },
 
+  /** The conversations rows that exist among `conversationIds`, in no particular order. */
+  async getConversations(conversationIds: string[]): Promise<(typeof conversations.$inferSelect)[]> {
+    return db.select().from(conversations).where(inArray(conversations.id, conversationIds)).limit(conversationIds.length);
+  },
+
   /**
    * Toggle sharing for a conversation. On UN-share, kicks every non-owner
    * socket out of the `conv:<id>` room (best-effort, alongside the existing
@@ -867,7 +872,7 @@ export const conversationRepository = {
     userId: string,
     agentId: string,
     title: string
-  ): Promise<{ id: string; title: string | null }> {
+  ): Promise<{ id: string; title: string | null; isShared: boolean }> {
     const [result] = await db
       .insert(conversations)
       .values({
@@ -893,7 +898,7 @@ export const conversationRepository = {
     if (result) {
       emitConversationLifecycle('updated', { ...result, rev: Number(result.rev) }, undefined, { title });
     }
-    return result ? { id: result.id, title: result.title } : result;
+    return result ? { id: result.id, title: result.title, isShared: result.isShared } : result;
   },
 
   /**

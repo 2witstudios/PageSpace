@@ -7,7 +7,9 @@ import { executeWorkflow, type WorkflowExecutionInput } from './workflow-executo
 import { creditAdmission } from './workflow-credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
-import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload } from './agent-trigger-shared';
+import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload, type CanViewPage } from './agent-trigger-shared';
+import { editTakesOver, lockWorkflowForEdit } from './run-definition';
+import { DEFAULT_TRIGGER_PROMPT } from './core/run-definition';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
 
 export interface AgentTriggerInput extends AgentTriggerPayload {
@@ -21,6 +23,7 @@ export interface CreateTaskTriggerWorkflowParams {
   taskId: string;
   taskMetadata: Record<string, unknown> | null;
   agentTrigger: AgentTriggerInput;
+  canViewPage: CanViewPage;
   dueDate: Date | null;
   timezone: string;
 }
@@ -31,6 +34,8 @@ export interface TaskTriggerWorkflowResult {
   triggerType: 'due_date' | 'completion';
   nextRunAt: Date | null;
   isEnabled: boolean;
+  /** Whether this edit moved the trigger from someone else to the person saving. */
+  nowRunsAsSaver: boolean;
 }
 
 const logger = loggers.api.child({ module: 'task-trigger-helpers' });
@@ -64,6 +69,16 @@ export async function recomputeTaskTriggerMetadata(
 }
 
 /**
+ * The trigger as a run claimed it. Editing a trigger re-arms it, so a run that was already going writes its outcome
+ * only while its own claim stands and never switches the edited trigger off.
+ */
+export function claimedTrigger(trigger: { id: string; lastFiredAt: Date | null }) {
+  return trigger.lastFiredAt
+    ? and(eq(taskTriggers.id, trigger.id), eq(taskTriggers.lastFiredAt, trigger.lastFiredAt))
+    : eq(taskTriggers.id, trigger.id);
+}
+
+/**
  * Create (or upsert) a task trigger.
  *
  * Validates agent page, instruction page, and context pages, then atomically
@@ -75,23 +90,32 @@ export async function recomputeTaskTriggerMetadata(
  * orphan the previously-linked workflows row when the workflowId changes,
  * and reusing the same workflowId across upserts means the workflow update
  * targets a known id rather than a returned excluded.workflowId.
+ *
+ * An edit that changes what the run does also makes `userId` the person it runs as (run-definition.ts).
  */
 export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflowParams): Promise<TaskTriggerWorkflowResult> {
-  const { database, driveId, userId, taskId, taskMetadata, agentTrigger, dueDate, timezone } = params;
+  const { database, driveId, userId, taskId, taskMetadata, agentTrigger, canViewPage, dueDate, timezone } = params;
   const triggerType = agentTrigger.triggerType;
 
   if (triggerType === 'due_date' && !dueDate) {
     throw new AgentTriggerInputError('Due date is required for due_date triggers');
   }
 
+  const [kept] = await database
+    .select({ instructionPageId: workflows.instructionPageId, contextPageIds: workflows.contextPageIds })
+    .from(taskTriggers)
+    .innerJoin(workflows, eq(workflows.id, taskTriggers.workflowId))
+    .where(and(eq(taskTriggers.taskItemId, taskId), eq(taskTriggers.triggerType, triggerType)));
   await validateAgentTrigger(database, {
     driveId,
     agentTrigger,
+    canViewPage,
+    kept,
     entityLabel: 'task list',
   });
 
   const contextPageIds = agentTrigger.contextPageIds ?? [];
-  const triggerPrompt = agentTrigger.prompt || 'Execute instructions from linked page.';
+  const triggerPrompt = agentTrigger.prompt || DEFAULT_TRIGGER_PROMPT;
   const nextRunAt = triggerType === 'due_date' && dueDate ? dueDate : null;
 
   const result = await database.transaction(async (tx) => {
@@ -107,14 +131,19 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
       const workflowId = existing[0].workflowId;
       // [D-OW-36] Editing the trigger of an owner-left workflow saves the edit but never switches it back
       // on: only an Owner or Admin's reassignment does.
-      const [current] = await tx.select({ ownerLeftAt: workflows.ownerLeftAt }).from(workflows).where(eq(workflows.id, workflowId));
+      const current = await lockWorkflowForEdit(tx, workflowId);
       const ownerLeft = Boolean(current?.ownerLeftAt);
-      await tx.update(workflows).set({
+      const definition = {
         agentPageId: agentTrigger.agentPageId,
         prompt: triggerPrompt,
         instructionPageId: agentTrigger.instructionPageId ?? null,
         contextPageIds,
+      };
+      const takesOver = current !== null && editTakesOver(current, definition);
+      await tx.update(workflows).set({
+        ...definition,
         timezone,
+        ...(takesOver ? { createdBy: userId } : {}),
         ...(ownerLeft ? {} : { isEnabled: true }),
       }).where(eq(workflows.id, workflowId));
 
@@ -128,7 +157,7 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
         eq(taskTriggers.triggerType, triggerType),
       ));
 
-      return { workflowId, triggerId: existing[0].id, ownerLeft };
+      return { workflowId, triggerId: existing[0].id, ownerLeft, nowRunsAsSaver: takesOver && current.createdBy !== userId };
     } else {
       const [createdWorkflow] = await tx.insert(workflows).values({
         driveId,
@@ -151,7 +180,7 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
         isEnabled: true,
       }).returning({ id: taskTriggers.id });
 
-      return { workflowId: createdWorkflow.id, triggerId: createdTrigger.id, ownerLeft: false };
+      return { workflowId: createdWorkflow.id, triggerId: createdTrigger.id, ownerLeft: false, nowRunsAsSaver: false };
     }
   });
 
@@ -261,7 +290,7 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
       await db.update(taskTriggers).set({
         isEnabled: false,
         lastFireError: 'Linked workflow not found',
-      }).where(eq(taskTriggers.id, completionTrigger.id));
+      }).where(claimedTrigger(claimed[0]));
       return;
     }
 
@@ -272,7 +301,7 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
       await db.update(taskTriggers).set({
         isEnabled: false,
         lastFireError: owner.error,
-      }).where(eq(taskTriggers.id, completionTrigger.id));
+      }).where(claimedTrigger(claimed[0]));
       return;
     }
 
@@ -313,12 +342,12 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
             lastFiredAt: null,
             nextRunAt: firedAt,
             lastFireError: result.error ?? null,
-          }).where(eq(taskTriggers.id, completionTrigger.id));
+          }).where(claimedTrigger(claimed[0]));
         } else {
           await db.update(taskTriggers).set({
             lastFireError: result.error || null,
             isEnabled: false,
-          }).where(eq(taskTriggers.id, completionTrigger.id));
+          }).where(claimedTrigger(claimed[0]));
         }
       } catch (dbErr) {
         logger.error('Failed to update task_trigger after execution', {
@@ -346,7 +375,7 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
         await db.update(taskTriggers).set({
           lastFireError: errorMsg,
           isEnabled: false,
-        }).where(eq(taskTriggers.id, completionTrigger.id));
+        }).where(claimedTrigger(claimed[0]));
       } catch (dbErr) {
         logger.error('Failed to update task_trigger error status', {
           triggerId: completionTrigger.id,

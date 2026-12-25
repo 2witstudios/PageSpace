@@ -412,6 +412,8 @@ export interface RollbackToPointPreview {
     isAiGenerated: boolean;
     preview: ActivityActionPreview;
   }[];
+  /** Changes from this point on that the person may not undo. Only their number is told, and any stops the rollback. */
+  refusedCount: number;
   warnings: string[];
 }
 // services/api/drive-backup-service.ts#DriveBackupSource

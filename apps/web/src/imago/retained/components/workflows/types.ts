@@ -42,3 +42,7 @@ export interface Workflow {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Whether a workflow runs, and as someone other than the person looking at it. */
+export const workflowRunsAsSomeoneElse = (workflow: Pick<Workflow, 'createdBy' | 'ownerLeftAt'>, userId: string | undefined): boolean =>
+  Boolean(userId && workflow.createdBy && !workflow.ownerLeftAt && workflow.createdBy !== userId);
