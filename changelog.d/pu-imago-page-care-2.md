@@ -1,1 +1,2 @@
-- **Imago returns to Home.** If Imago's page is in another drive, it moves back to your Home drive the next time you sign in. Pages that were under it stay in the drive they are in.
+- **Imago returns to Home.** If Imago's page is in another drive and you can edit it there, it moves back to your Home drive the next time you sign in, with its memory and dream journals. Other pages that were under it stay in the drive they are in. If you cannot edit it there, you get a new Imago in Home with your chats.
+- **Share links and Home.** Share links do not work for pages in a Home drive.

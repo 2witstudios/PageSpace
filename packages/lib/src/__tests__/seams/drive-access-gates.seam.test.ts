@@ -129,6 +129,7 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     setImagoDriveAccess: { ownerCompares: 1, reason: 'refuses disabling Imago on the caller-owned Home drive after credential-aware getUserDriveAccess; only narrows' },
   },
   'packages/lib/src/agents/provision-imago-agents.ts': {
+    findImagoPageOutsideHome: { ownerCompares: 1, reason: 'finds the caller-owned HOME drive to compare with; whether the page may move is getUserAccessLevel\u2019s answer' },
     provisionImagoAgents: { ownerCompares: 1, reason: 'provisions built-in agents only in the caller-owned HOME drive; owner inventory, no team-drive authority' },
   },
   'packages/lib/src/services/drive-transition-invalidation.ts': {

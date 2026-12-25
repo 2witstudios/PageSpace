@@ -13,6 +13,7 @@
 import { db } from '@pagespace/db/db';
 import { eq, and } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
+import { MEMORY_PAGE_TITLE } from '@pagespace/lib/agents/builtin-agents';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
@@ -22,7 +23,7 @@ import { AGENT_MEMORY_TOKEN_CAP } from '@/lib/dreams/dream-memory-policy';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-export const MEMORY_PAGE_TITLE = 'Agent Memory';
+export { MEMORY_PAGE_TITLE };
 
 // One budget with the dream that rewrites the page (SLP-3.3), so a dream never writes more than a turn injects.
 const MEMORY_TOKEN_CAP = AGENT_MEMORY_TOKEN_CAP;
