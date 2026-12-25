@@ -38,7 +38,7 @@ import { ensureTaskListForPage, syncTaskItemOnMove } from '@/services/api/task-s
 import { LineRangeError, projectLines, replaceLines, type LineEditResult } from '@/lib/editor/line-edit';
 import { describeContentModeMismatch, isRawTextPage } from '../core/page-serializer';
 import { insertAtAnchor } from '@/lib/editor/text-edit';
-import { computeCompactLineDiff } from '@/lib/editor/compact-line-diff';
+import { computeCompactLineDiff } from '@pagespace/lib/utils/compact-line-diff';
 import { resolveOrThrowPageId } from './page-context-defaults';
 import { resolveOrThrowDriveId } from './drive-context-defaults';
 import { toModelOutputForPageWrite } from './page-write-model-output';

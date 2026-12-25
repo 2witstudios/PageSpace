@@ -14,6 +14,8 @@ import {
 } from '@/lib/repositories/message-repository';
 import { getState, invalidate } from '@/lib/ai/core/compaction/compaction-repository';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { conversationAccessRefusal } from '@/lib/auth/conversation-access-gate';
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
@@ -80,6 +82,17 @@ export async function PATCH(
       return NextResponse.json({ error: 'Message not found' }, { status: 404 });
     }
     const messagePageId = message.pageId;
+
+    // The conversation decides who may touch the message; the page check below decides whether they may edit.
+    const refusal = await conversationAccessRefusal(
+      auth,
+      await conversationRepository.getConversation(message.conversationId),
+      NextResponse.json({ error: 'Message not found' }, { status: 404 }),
+    );
+    if (refusal) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'message', resourceId: messageId, details: { reason: 'conversation_not_accessible', method: 'PATCH', pageId: messagePageId }, riskScore: 0.5 });
+      return refusal;
+    }
 
     // Check MCP page scope
     const scopeError = await checkMCPPageScope(auth, messagePageId);
@@ -223,6 +236,17 @@ export async function DELETE(
       return NextResponse.json({ error: 'Message not found' }, { status: 404 });
     }
     const messagePageId = message.pageId;
+
+    // The conversation decides who may touch the message; the page check below decides whether they may edit.
+    const refusal = await conversationAccessRefusal(
+      auth,
+      await conversationRepository.getConversation(message.conversationId),
+      NextResponse.json({ error: 'Message not found' }, { status: 404 }),
+    );
+    if (refusal) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'message', resourceId: messageId, details: { reason: 'conversation_not_accessible', method: 'DELETE', pageId: messagePageId }, riskScore: 0.5 });
+      return refusal;
+    }
 
     // Check MCP page scope
     const scopeError = await checkMCPPageScope(auth, messagePageId);

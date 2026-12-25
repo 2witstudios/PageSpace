@@ -15,6 +15,7 @@ import {
   getActivityById,
   type RollbackContext,
 } from './rollback-service';
+import { canUserRollback } from '@pagespace/lib/permissions/rollback-permissions';
 import type { ActivityActionPreview } from '@/types/activity-actions';
 import { lockOrgsOfDrivesForShare } from '@pagespace/lib/organizations/policy-reader';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
@@ -102,6 +103,12 @@ export async function previewRollbackToPoint(
       return null;
     }
 
+    // Access is decided before anything else is read. Without it the answer is the one an unknown id gets.
+    if (!(await canUserRollback(actor, startActivity, context)).canRollback) {
+      loggers.api.warn('[RollbackToPoint] Activity not available', { activityId, context });
+      return null;
+    }
+
     const { timestamp, pageId, driveId } = startActivity;
     loggers.api.debug('[RollbackToPoint:Preview] Start activity resolved', {
       timestamp: timestamp.toISOString(),
@@ -140,11 +147,17 @@ export async function previewRollbackToPoint(
     }
 
     // Get all activities from this point forward
-    const activities = await db
+    const candidates = await db
       .select()
       .from(activityLogs)
       .where(and(...conditions))
       .orderBy(desc(activityLogs.timestamp));
+
+    // Each row passes the same check on its own
+    const activities: typeof candidates = [];
+    for (const candidate of candidates) {
+      if ((await canUserRollback(actor, candidate, context)).canRollback) activities.push(candidate);
+    }
 
     loggers.api.debug('[RollbackToPoint:Preview] Found activities', {
       activitiesCount: activities.length,
@@ -174,7 +187,11 @@ export async function previewRollbackToPoint(
 
       let preview: ActivityActionPreview;
       try {
-        preview = await previewRollback(activity.id, actor, rollbackContext, { undoGroupActivityIds });
+        // The person may see this row; an AI change by someone else still stops the rollback, with its reason.
+        const permission = await canUserRollback(actor, activity, rollbackContext);
+        preview = permission.canRollback
+          ? await previewRollback(activity.id, actor, rollbackContext, { undoGroupActivityIds })
+          : fallbackPreview(permission.reason ?? 'Preview failed');
         if (!preview) {
           preview = fallbackPreview('Preview failed');
           warnings.push(`Could not preview rollback for activity ${activity.id}`);

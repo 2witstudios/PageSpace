@@ -5,7 +5,11 @@ import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/imago/retained/lib/ai/tools/en
 import { ENVIRONMENT_CHANGE_TOOL_NAMES } from '@pagespace/lib/drive-envs/environment-change-wire';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { RichContentRenderer } from './RichContentRenderer';
+import { computeCompactLineDiff, computeFileDiff, countFileChanges, isLineChangeCounts, type CompactLineDiff } from '@pagespace/lib/utils/compact-line-diff';
+import { holdsSecrets } from '@pagespace/lib/services/sandbox/secret-file';
 import { RichDiffRenderer, isCompactLineDiff } from './RichDiffRenderer';
+import { SandboxFileReadRenderer } from './SandboxFileReadRenderer';
+import { SecretFileCard } from './SecretFileCard';
 import { PageTreeRenderer, type TreeItem } from './PageTreeRenderer';
 import { DriveListRenderer } from './DriveListRenderer';
 import { ActionResultRenderer } from './ActionResultRenderer';
@@ -318,7 +322,85 @@ function bashOutput(output: unknown, run: Record<string, unknown> | null | undef
     .join('\n');
 }
 
+/** Where a sandbox tool ran, as the server named it. */
+const environmentLabel = (parsedOutput: Record<string, unknown>): string | undefined => {
+  const label = (parsedOutput.environment as { label?: unknown } | undefined)?.label;
+  return typeof label === 'string' && label !== '' ? label : undefined;
+};
+
+const finalNewlineNote = ({ finalNewline }: CompactLineDiff): string | null =>
+  finalNewline ? `The newline at the end of the file was ${finalNewline}.` : null;
+
+/** The two texts an edit was given. They are pieces of a file, so a newline at the end of only one is a line break the edit made. */
+const diffFragments = (before: string, after: string): CompactLineDiff => {
+  const diff = computeFileDiff(before, after);
+  return diff.finalNewline ? computeCompactLineDiff(before, after) : diff;
+};
+
+/**
+ * The card for a file written or edited in an environment. The result carries
+ * the whole file's `diff`. Without one, an edit is drawn from the call, a new
+ * file as added lines, and any other write as the text it wrote: what was there
+ * before is not known then, so none of it may read as added. A file that holds
+ * secrets shows how much changed and nothing it says.
+ */
+function renderFileChange(parsedOutput: Record<string, unknown>, path: string, before: string | null, after: string): React.ReactElement {
+  const where = environmentLabel(parsedOutput);
+  const stored = isCompactLineDiff(parsedOutput.diff) ? parsedOutput.diff : null;
+  if (isLineChangeCounts(parsedOutput.changes) || holdsSecrets(path, before ?? '', after)) {
+    const counts = isLineChangeCounts(parsedOutput.changes) ? parsedOutput.changes : before === null ? null : countFileChanges(before, after);
+    return <SecretFileCard path={path} counts={counts} environment={where} />;
+  }
+  if (!stored && before === null) {
+    return (
+      <>
+        <RichContentRenderer title={path} content={after === '' ? 'The file is empty.' : after} plainText />
+        <p className="px-1 text-xs text-muted-foreground">{['What was written. There is no comparison with the file before.', where].filter(Boolean).join(' · ')}</p>
+      </>
+    );
+  }
+  const isNew = parsedOutput.created === true;
+  const diff = stored ?? (isNew ? computeFileDiff('', after) : diffFragments(before ?? '', after));
+  const unchanged = diff.addedCount === 0 && diff.removedCount === 0;
+  const note = finalNewlineNote(diff) ?? (unchanged ? (diff.newLineCount === 0 ? 'The file is empty.' : 'Nothing in the file changed.') : null);
+  return (
+    <RichDiffRenderer
+      title={path}
+      diff={diff}
+      plainText
+      showLineNumbers={stored !== null || isNew}
+      badge={isNew ? 'created' : unchanged && !diff.finalNewline ? 'unchanged' : 'edited'}
+      changeSummary={[note, where].filter(Boolean).join(' · ') || undefined}
+    />
+  );
+}
+
+/** The path a file tool was given, or the one it answered with. */
+const filePath = (parsedInput: Record<string, unknown> | null, parsedOutput: Record<string, unknown>): string => {
+  const path = parsedInput?.path ?? parsedOutput.path;
+  return typeof path === 'string' && path !== '' ? path : 'File';
+};
+
 export const toolRenderers: Record<string, ToolRenderer> = {
+  // === SANDBOX FILES ===
+  readFile: ({ parsedInput, parsedOutput }) => {
+    if (parsedOutput.success !== true) return null;
+    const path = filePath(parsedInput, parsedOutput);
+    const environment = environmentLabel(parsedOutput);
+    if (holdsSecrets(path, typeof parsedOutput.content === 'string' ? parsedOutput.content : '')) return <SecretFileCard path={path} environment={environment} />;
+    return <SandboxFileReadRenderer path={path} output={parsedOutput} environment={environment} />;
+  },
+
+  writeFile: ({ parsedInput, parsedOutput }) => {
+    if (parsedOutput.success !== true || typeof parsedInput?.content !== 'string') return null;
+    return renderFileChange(parsedOutput, filePath(parsedInput, parsedOutput), parsedOutput.created === true ? '' : null, parsedInput.content);
+  },
+
+  editFile: ({ parsedInput, parsedOutput }) => {
+    if (parsedOutput.success !== true || typeof parsedInput?.oldString !== 'string' || typeof parsedInput.newString !== 'string') return null;
+    return renderFileChange(parsedOutput, filePath(parsedInput, parsedOutput), parsedInput.oldString, parsedInput.newString);
+  },
+
   // === DRIVE TOOLS ===
   list_drives: ({ parsedOutput }) => {
     if (!parsedOutput.drives) return null;

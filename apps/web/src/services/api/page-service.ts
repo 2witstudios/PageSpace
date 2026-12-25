@@ -4,10 +4,9 @@ import { DEFAULT_PROVIDER, DEFAULT_MODEL } from '@/lib/ai/core/ai-providers-conf
 import { eq, and, asc, desc, isNull } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { pages, drives } from '@pagespace/db/schema/core';
-import { conversations, messages as unifiedMessages } from '@pagespace/db/schema/conversations';
-import { unifiedPageScope, derivedPageId } from '@/lib/repositories/unified-message-scope';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { canUserViewPage, canUserEditPage, canUserDeletePage, getBatchPagePermissions } from '@pagespace/lib/permissions/permissions'
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger'
 import { detectPageContentFormat } from '@pagespace/lib/content/page-content-format'
 import { hashWithPrefix } from '@pagespace/lib/utils/hash-utils'
@@ -95,23 +94,6 @@ function toPageData(dbPage: {
 export type PageType = PageTypeValue;
 
 /**
- * Message with user info for page details
- */
-export interface MessageWithUser {
-  id: string;
-  content: string;
-  createdAt: Date;
-  user: {
-    id: string;
-    name: string | null;
-    email: string;
-    image: string | null;
-    /** `agent` marks a self-named AI agent account wherever the name is shown (Phase 2b). */
-    accountType?: 'human' | 'agent';
-  } | null;
-}
-
-/**
  * Page data structure
  */
 export interface PageData {
@@ -137,12 +119,23 @@ export interface PageData {
   isPaginated: boolean | null;
 }
 
+/** A child page in its parent's details. The published SDK schema requires the three nulls; open the child for them. */
+export type ChildPageData = PageData & { content: null; systemPrompt: null; enabledTools: null };
+
+/** What a caller may do on each of these pages. Routes pass getPrincipalBatchPagePermissions with their own caller. */
+export type PagePermissionsLookup = (pageIds: string[]) => Promise<ReadonlyMap<string, { canView: boolean }>>;
+
 /**
- * Extended page data with children and messages
+ * Page data with its children
  */
 export interface PageWithDetails extends PageData {
-  children: PageData[];
-  messages: MessageWithUser[];
+  /** The child pages the page tree lists, in its order. */
+  children: ChildPageData[];
+  /**
+   * Always empty. The published SDK schema requires the field; a chat's
+   * messages load through the conversation routes, a page of them at a time.
+   */
+  messages: never[];
 }
 
 /**
@@ -273,6 +266,8 @@ export interface UpdatePageOptions {
   /** Edit-authorization predicate; defaults to the user-level check. Routes
    * serving scoped MCP tokens inject canPrincipalEditPage. */
   authorizeEdit?: (pageId: string) => Promise<boolean>;
+  /** Decides which children the answer lists. Without it, none. */
+  childPermissions?: PagePermissionsLookup;
 }
 
 type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -310,62 +305,27 @@ async function trashTree(
   return triggers;
 }
 
+/** A page's children as the page tree lists them, without their content. No lookup, no children. */
+async function listChildren(pageId: string, childPermissions: PagePermissionsLookup | undefined): Promise<ChildPageData[]> {
+  if (!childPermissions) return [];
+  // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
+  const listed = await db.query.pages.findMany({
+    columns: { content: false, systemPrompt: false, enabledTools: false },
+    where: and(eq(pages.parentId, pageId), eq(pages.isTrashed, false)),
+    orderBy: [asc(pages.position)],
+  });
+  if (listed.length === 0) return [];
+  const permissions = await childPermissions(listed.map((child) => child.id));
+  const omitted = { content: null, systemPrompt: null, enabledTools: null };
+  return listed
+    .filter((child) => permissions.get(child.id)?.canView === true)
+    .map((child) => ({ ...toPageData({ ...child, ...omitted }), ...omitted }));
+}
+
 /**
  * Page service - encapsulates all DB operations for page CRUD
  * This is the boundary seam that route tests should mock
  */
-/**
- * A page's chat messages for the page payload, author included.
- *
- * Reads the one `messages` table (epic "Agent-Session Single Source of
- * Truth", Phase 4 / D6). Page scope is `unifiedPageScope` - the join through
- * `conversations`, which is what `chat_messages.pageId` became.
- *
- * Deliberately keeps the legacy shape verbatim, including the ABSENCE of a
- * `status` filter (this payload has always included mid-flight 'streaming'
- * placeholders) and the nested `user` object the drizzle relational query
- * produced. Unbounded like its predecessor.
- */
-async function fetchPageChatMessages(pageId: string) {
-  const rows = await db
-    .select({
-      id: unifiedMessages.id,
-      pageId: derivedPageId(),
-      conversationId: unifiedMessages.conversationId,
-      userId: unifiedMessages.userId,
-      role: unifiedMessages.role,
-      content: unifiedMessages.content,
-      messageType: unifiedMessages.messageType,
-      isActive: unifiedMessages.isActive,
-      createdAt: unifiedMessages.createdAt,
-      editedAt: unifiedMessages.editedAt,
-      toolCalls: unifiedMessages.toolCalls,
-      toolResults: unifiedMessages.toolResults,
-      sourceAgentId: unifiedMessages.sourceAgentId,
-      status: unifiedMessages.status,
-      authorId: users.id,
-      authorName: users.name,
-      authorEmail: users.email,
-      authorImage: users.image,
-    })
-    .from(unifiedMessages)
-    .innerJoin(conversations, eq(conversations.id, unifiedMessages.conversationId))
-    .leftJoin(users, eq(users.id, unifiedMessages.userId))
-    .where(and(unifiedPageScope(pageId), eq(unifiedMessages.isActive, true)))
-    .orderBy(asc(unifiedMessages.createdAt));
-
-  return rows.map(({ authorId, authorName, authorEmail, authorImage, ...message }) => ({
-    ...message,
-    // The LEFT JOIN types every `users` column as nullable, but `authorId`
-    // being present means the row joined — `users.email` is NOT NULL in the
-    // schema, so the assertion restates a database guarantee rather than
-    // papering over an unknown.
-    user: authorId === null
-      ? null
-      : { id: authorId, name: authorName, email: authorEmail!, image: authorImage },
-  }));
-}
-
 export const pageService = {
   /**
    * Check if user can view a page
@@ -403,12 +363,12 @@ export const pageService = {
   },
 
   /**
-   * Get page with children and messages
+   * Get page with its children
    */
   async getPage(
     pageId: string,
     actor: AccessActor,
-    options?: { authorizeView?: (pageId: string) => Promise<boolean> },
+    options?: { authorizeView?: (pageId: string) => Promise<boolean>; childPermissions?: PagePermissionsLookup },
   ): Promise<GetPageResult> {
     // Check authorization — routes serving scoped MCP tokens inject
     // canPrincipalViewPage so the token's own role decides (see CreatePageOptions.authorizeEdit).
@@ -427,14 +387,7 @@ export const pageService = {
       return { success: false, error: 'Page not found', status: 404 };
     }
 
-    // Fetch related data in parallel
-    const [children, messages] = await Promise.all([
-      // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-      db.query.pages.findMany({
-        where: eq(pages.parentId, pageId)
-      }),
-      fetchPageChatMessages(pageId)
-    ]);
+    const children = await listChildren(pageId, options?.childPermissions);
 
     const pageData = toPageData(page);
 
@@ -455,8 +408,8 @@ export const pageService = {
       page: {
         ...pageData,
         content,
-        children: children.map(toPageData),
-        messages,
+        children,
+        messages: [],
       },
       driveId: page.driveId,
     };
@@ -624,15 +577,15 @@ export const pageService = {
     }
 
     // Related data may be fresh, but the acknowledged body and lock must agree.
-    const [updatedPage, children, messages] = await Promise.all([
+    const [updatedPage, children] = await Promise.all([
       committedPage ?? db.query.pages.findFirst({
         where: eq(pages.id, pageId),
       }),
-      // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-      db.query.pages.findMany({
-        where: eq(pages.parentId, pageId)
+      // The save is already stored: failing here would tell the caller it was not, so the list is left empty instead.
+      listChildren(pageId, options?.childPermissions).catch((error: unknown) => {
+        loggers.api.error(`Error listing the children of saved page ${pageId}:`, error as Error);
+        return [];
       }),
-      fetchPageChatMessages(pageId)
     ]);
 
     if (!updatedPage) {
@@ -655,8 +608,8 @@ export const pageService = {
       page: {
         ...pageData,
         content: responseContent,
-        children: children.map(toPageData),
-        messages,
+        children,
+        messages: [],
       },
       driveId: updatedPage.driveId,
       updatedFields,

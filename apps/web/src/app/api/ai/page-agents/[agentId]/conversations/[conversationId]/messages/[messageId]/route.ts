@@ -11,6 +11,8 @@ import {
 } from '@/lib/repositories/message-repository';
 import { getState, invalidate } from '@/lib/ai/core/compaction/compaction-repository';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+import { conversationAccessRefusal } from '@/lib/auth/conversation-access-gate';
+import { conversationRepository } from '@/lib/repositories/conversation-repository';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
@@ -77,7 +79,17 @@ export async function PATCH(
 
     // Verify message belongs to this agent and conversation
     if (message.pageId !== agentId || message.conversationId !== conversationId) {
-      return NextResponse.json({ error: 'Message not found in this conversation' }, { status: 404 });
+      return NextResponse.json({ error: 'Message not found' }, { status: 404 });
+    }
+
+    const refusal = await conversationAccessRefusal(
+      auth,
+      await conversationRepository.getConversation(conversationId),
+      NextResponse.json({ error: 'Message not found' }, { status: 404 }),
+    );
+    if (refusal) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'page_agent_message', resourceId: messageId, details: { reason: 'conversation_not_accessible', agentId, conversationId, method: 'PATCH' }, riskScore: 0.5 });
+      return refusal;
     }
 
     // Store original content for activity logging
@@ -212,7 +224,17 @@ export async function DELETE(
 
     // Verify message belongs to this agent and conversation
     if (message.pageId !== agentId || message.conversationId !== conversationId) {
-      return NextResponse.json({ error: 'Message not found in this conversation' }, { status: 404 });
+      return NextResponse.json({ error: 'Message not found' }, { status: 404 });
+    }
+
+    const refusal = await conversationAccessRefusal(
+      auth,
+      await conversationRepository.getConversation(conversationId),
+      NextResponse.json({ error: 'Message not found' }, { status: 404 }),
+    );
+    if (refusal) {
+      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'page_agent_message', resourceId: messageId, details: { reason: 'conversation_not_accessible', agentId, conversationId, method: 'DELETE' }, riskScore: 0.5 });
+      return refusal;
     }
 
     // Store content for audit trail before deletion

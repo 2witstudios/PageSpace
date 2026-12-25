@@ -26,7 +26,7 @@ import {
 import { REDO_ALLOW_MISSING_TARGET, ROLLBACK_ALLOW_MISSING_TARGET } from './operations';
 import { buildPreview, evaluateEligibility, evaluateCreateNoOp } from './preview-eligibility';
 import { pickConversationTable } from './page-mutation-plan';
-import { getActivityById } from './activity-repo';
+import { ACTIVITY_NOT_FOUND, getPermittedActivity } from './permitted-activity';
 import { resolveActivityContentSnapshot } from './content-snapshot';
 import type { RollbackDeps } from './deps';
 import type { ActivityLogForRollback } from './types';
@@ -98,18 +98,16 @@ async function resolveConflictFields(
 }
 
 /**
- * Preview from an already-fetched activity and resolved content snapshot.
+ * Preview from an already-fetched activity and resolved content snapshot. The caller has already decided access:
+ * the activity comes from getPermittedActivity.
  */
 export async function previewFromActivity(
   deps: RollbackDeps,
   action: ActivityAction,
   activity: ActivityLogForRollback,
   resolvedContentSnapshot: string | null,
-  actor: AccessActor,
-  context: RollbackContext,
   options?: { force?: boolean; undoGroupActivityIds?: string[] }
 ): Promise<ActivityActionPreview> {
-  const userId = actor.userId;
   const force = options?.force ?? false;
   const undoGroupActivityIds = options?.undoGroupActivityIds ?? [];
   const targetValues = buildActionTargetValues(activity, resolvedContentSnapshot);
@@ -159,26 +157,6 @@ export async function previewFromActivity(
   });
   if (eligibility.kind === 'reject') {
     return basePreview({ reason: eligibility.reason });
-  }
-
-  // Check permissions
-  deps.logger.debug('[Rollback:Preview] Checking permissions', {
-    userId,
-    context,
-    resourceType: activity.resourceType,
-  });
-
-  const permissionCheck = await deps.canUserRollback(actor, activity, context);
-
-  deps.logger.debug('[Rollback:Preview] Permission check result', {
-    canRollback: permissionCheck.canRollback,
-    reason: permissionCheck.reason,
-  });
-
-  if (!permissionCheck.canRollback) {
-    return basePreview({
-      reason: permissionCheck.reason,
-    });
   }
 
   // Get current state and check for conflicts
@@ -834,8 +812,8 @@ export async function previewFromActivity(
 }
 
 /**
- * Preview what a rollback or redo would do — fetches the activity + snapshot,
- * then delegates to previewFromActivity.
+ * Preview what a rollback or redo would do — decides access, then fetches the
+ * snapshot and delegates to previewFromActivity.
  */
 export async function previewActivityAction(
   deps: RollbackDeps,
@@ -848,12 +826,11 @@ export async function previewActivityAction(
   const userId = actor.userId;
   deps.logger.debug('[Rollback:Preview] Starting preview', { action, activityId, userId, context, force: options?.force ?? false });
 
-  const activity = await getActivityById(deps, activityId);
+  const activity = await getPermittedActivity(deps, activityId, actor, context);
   if (!activity) {
-    deps.logger.debug('[Rollback:Preview] Activity not found', { activityId });
-    return buildPreview({ action, targetValues: null, changes: [], affectedResources: [] }, { reason: 'Activity not found' });
+    return buildPreview({ action, targetValues: null, changes: [], affectedResources: [] }, { reason: ACTIVITY_NOT_FOUND });
   }
 
   const resolvedContentSnapshot = await resolveActivityContentSnapshot(deps, activity);
-  return previewFromActivity(deps, action, activity, resolvedContentSnapshot, actor, context, options);
+  return previewFromActivity(deps, action, activity, resolvedContentSnapshot, options);
 }

@@ -30,7 +30,8 @@ export interface AiUsageData {
 interface AiUsageLog {
   id: string;
   timestamp: Date;
-  userId: string;
+  /** Null, like the conversation, for a call in a conversation the viewer may not open. */
+  userId: string | null;
   provider: string;
   model: string;
   inputTokens: number | null;

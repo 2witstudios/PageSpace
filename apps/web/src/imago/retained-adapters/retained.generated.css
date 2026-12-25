@@ -4372,6 +4372,9 @@
     .whitespace-nowrap {
       white-space: nowrap;
     }
+    .whitespace-pre {
+      white-space: pre;
+    }
     .whitespace-pre-wrap {
       white-space: pre-wrap;
     }
@@ -4507,6 +4510,9 @@
     .text-green-800 {
       color: var(--color-green-800);
     }
+    .text-green-900 {
+      color: var(--color-green-900);
+    }
     .text-indigo-600 {
       color: var(--color-indigo-600);
     }
@@ -4608,6 +4614,9 @@
     }
     .text-red-800 {
       color: var(--color-red-800);
+    }
+    .text-red-900 {
+      color: var(--color-red-900);
     }
     .text-rose-600 {
       color: var(--color-rose-600);

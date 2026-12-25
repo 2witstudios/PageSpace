@@ -690,6 +690,7 @@ describe('materializeInterruptedStream — settling the session row', () => {
 describe('materializeInterruptedStream — broadcast', () => {
   it('broadcasts stream_complete with aborted:true after a successful materialization', async () => {
     await materialize(pageRow({ messageId: 'msg-3', channelId: 'page-xyz', conversationId: 'conv-3' }));
+    await vi.waitFor(() => expect(mockBroadcastAiStreamComplete).toHaveBeenCalled());
 
     assert({
       given: 'a materialized interrupted stream',
@@ -697,6 +698,18 @@ describe('materializeInterruptedStream — broadcast', () => {
       actual: mockBroadcastAiStreamComplete.mock.calls[0][0],
       expected: { messageId: 'msg-3', pageId: 'page-xyz', conversationId: 'conv-3', aborted: true },
     });
+  });
+
+  it.each([
+    ['shared', { userId: 'owner-1', isShared: true, type: 'page', contextId: 'page-xyz' }, 'page-xyz'],
+    ['not shared', { userId: 'owner-1', isShared: false, type: 'page', contextId: 'page-xyz' }, 'user:owner-1:sessions'],
+  ])('given a conversation that is %s, sends stream_complete to its own audience', async (_name, conversation, room) => {
+    mockGetConversation.mockResolvedValue(conversation);
+
+    await materialize(pageRow({ channelId: 'page-xyz' }));
+
+    await vi.waitFor(() => expect(mockBroadcastAiStreamComplete).toHaveBeenCalled());
+    expect(mockBroadcastAiStreamComplete.mock.calls[0][1]).toBe(room);
   });
 
   it('does not broadcast when the message write failed (nothing was actually materialized)', async () => {
@@ -734,20 +747,20 @@ describe('materializeInterruptedStream — broadcast', () => {
     mockBroadcastAiStreamComplete.mockRejectedValue(new Error('socket down'));
 
     await expect(materialize(pageRow())).resolves.toBe(true);
-    expect(mockLoggerWarn).toHaveBeenCalledWith(
+    await vi.waitFor(() => expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.stringContaining('broadcast failed'),
       expect.objectContaining({ error: 'socket down' }),
-    );
+    ));
   });
 
   it('logs a non-Error broadcast rejection without throwing', async () => {
     mockBroadcastAiStreamComplete.mockRejectedValue('a rejected string, not an Error instance');
 
     await expect(materialize(pageRow())).resolves.toBe(true);
-    expect(mockLoggerWarn).toHaveBeenCalledWith(
+    await vi.waitFor(() => expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.stringContaining('broadcast failed'),
       expect.objectContaining({ error: 'unknown' }),
-    );
+    ));
   });
 });
 
