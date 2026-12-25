@@ -17,8 +17,14 @@ const { mockActivityLogsFindMany, mockCountWhere, mockInArray } = vi.hoisted(() 
   mockInArray: vi.fn((...args: unknown[]) => ({ __op: 'inArray', args })),
 }));
 
-// The sign-in row filter has its own integration test (activity-sign-in-filter); here it leaves nothing out.
-vi.mock('@/lib/activities/activity-sign-in-filter', () => ({ activitySignInCondition: vi.fn(async () => undefined) }));
+vi.mock('@/lib/activities/count-activities', () => ({ countActivities: vi.fn(async () => 0) }));
+// Which rows a person may read has its own integration test (activity-access); here it leaves nothing out.
+vi.mock('@/lib/activities/activity-access', () => ({
+  activityAccess: vi.fn(async () => ({ rows: undefined, rowsById: undefined })),
+  ACTIVITY_FEED_COLUMNS: {},
+  toFeedEntry: (row: object) => row,
+  withoutDeletedChannelText: async (rows: object[]) => rows,
+}));
 vi.mock('@pagespace/db/db', () => ({
   db: {
     query: {

@@ -1,0 +1,1 @@
+- **Copying a page with its children copies the pages you can open.** The Copy dialog says so, and a private page stays private in the copy.

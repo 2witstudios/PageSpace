@@ -1,0 +1,1 @@
+- **Your own conversation when you mention an agent.** Mentioning an agent in a channel now continues a conversation of your own with that agent, which you can find in your history. If you delete it, your next mention starts a new one.

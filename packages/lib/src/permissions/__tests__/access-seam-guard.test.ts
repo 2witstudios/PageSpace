@@ -138,17 +138,23 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
         expect(body.indexOf('if (refused) return refused;')).toBeLessThan(body.indexOf('await ownConversation('));
       }
     }
-    // Wallet standing, and whether the TARGET of a drive transfer (not the caller) is a member of it.
+    // Wallet standing, whether the TARGET of a drive transfer (not the caller) is a member of it, and which drives and
+    // trashed pages belong in a person's account export: the operator's bundle presents no credential of theirs, and
+    // their own download asks the sign-in gate first (credentialExportGate).
     expect(importersOf('loadUserDriveRelationships', /drive-relationship-loader$/)).toEqual([
       'apps/web/src/app/api/account/handle-drive/route.ts',
+      'packages/lib/src/compliance/export/export-page-access.ts',
+      'packages/lib/src/compliance/export/gdpr-export.ts',
       'packages/lib/src/permissions/spend-standing.ts',
     ]);
     // An admin viewing the grants a member holds: a fact about the member, not the admin opening content.
     expect(importersOf('getGrantedAccessLevel', /permissions\/permissions$/)).toEqual([
       'apps/web/src/app/api/drives/[driveId]/permissions-tree/route.ts',
     ]);
-    // Which stored notifications a person sees and is counted, device badges included, where no credential is presented.
+    // Which stored notifications a person sees and is counted, device badges included, where no credential is presented,
+    // and which pages their account export lists (as above).
     expect(importersOf('getGrantedViewablePages', /permissions\/permissions$/)).toEqual([
+      'packages/lib/src/compliance/export/export-page-access.ts',
       'packages/lib/src/notifications/closed-notices.ts',
     ]);
   });

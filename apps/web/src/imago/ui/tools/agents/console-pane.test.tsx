@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
@@ -113,6 +114,24 @@ describe('ConsolePane', () => {
       should: 'close the drawer',
       actual: [reopened, getUiState().resources.phoneDrawerOpen],
       expected: [true, false],
+    });
+  });
+
+  test('a second pane, the phone drawer\u2019s over the Console\u2019s own screen', () => {
+    mount(<ConsolePane driveId="d1" allDrives close={null} />);
+    act(() => dispatch(transactions.openPhoneDrawer, undefined));
+    const container = document.createElement('div');
+    const drawer = createRoot(container);
+    act(() => drawer.render(<ConsolePane driveId="d1" allDrives variant="drawer" close={null} />));
+    const open = getUiState().resources.phoneDrawerOpen;
+    act(() => drawer.unmount());
+    const kept = useAgentSurfaceStore.getState().consolePath;
+    unmountAll();
+    assert({
+      given: 'the drawer\u2019s pane mounted over the screen\u2019s, then unmounted, then the screen left',
+      should: 'leave the drawer open, keep the route picks are written to, and let go of it with the last pane',
+      actual: [open, kept, useAgentSurfaceStore.getState().consolePath],
+      expected: [true, '/d1/agents', null],
     });
   });
 });

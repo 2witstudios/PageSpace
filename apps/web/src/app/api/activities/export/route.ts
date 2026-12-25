@@ -11,7 +11,7 @@ import { authenticateRequestWithOptions, isAuthError, checkMCPDriveScope, checkM
 import { format } from 'date-fns';
 import { optionalAbsoluteInstant, exclusiveEndBound } from '@/lib/validation/date-params';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
-import { activitySignInCondition } from '@/lib/activities/activity-sign-in-filter';
+import { activityAccess } from '@/lib/activities/activity-access';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 
@@ -193,14 +193,9 @@ export async function GET(request: Request) {
       filterConditions.push(eq(activityLogs.resourceType, params.resourceType as typeof activityLogs.resourceType._.data));
     }
 
-    // SEC-2/3 (D-OW-45, D-OW-62): rows the credential may not read (an org drive its sign-in policy refuses, a memory
-    // page a contributing org withholds) are left out in SQL, so pages and counts stay exact.
-    const signIn = await activitySignInCondition(actorFromAuth(auth), filterConditions.length > 0 ? and(...filterConditions) : undefined);
-    if (signIn) filterConditions.push(signIn);
-
-    const finalWhereCondition = filterConditions.length > 0
-      ? and(...filterConditions)
-      : undefined;
+    // Rows this request may not read are left out in SQL, so pages and counts stay exact.
+    const scope = and(...filterConditions);
+    const finalWhereCondition = and(scope, (await activityAccess(auth, scope)).rowsById);
 
     let filename = 'activity-export';
     if (params.startDate && params.endDate) {
@@ -243,6 +238,19 @@ export async function GET(request: Request) {
           let offset = 0;
           while (true) {
             const batch = await db.query.activityLogs.findMany({
+              columns: {
+                id: true,
+                timestamp: true,
+                actorDisplayName: true,
+                actorEmail: true,
+                operation: true,
+                resourceType: true,
+                resourceTitle: true,
+                isAiGenerated: true,
+                aiProvider: true,
+                aiModel: true,
+                updatedFields: true,
+              },
               where: finalWhereCondition,
               with: {
                 user: {

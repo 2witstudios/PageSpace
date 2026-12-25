@@ -41,6 +41,8 @@ export const pulseSummaries = pgTable('pulse_summaries', {
 
   // Context data used to generate the summary (for debugging/transparency)
   contextData: jsonb('contextData').$type<{
+    /** Whether this summary may be offered to the next one's prompt; absent on older rows, which are not. */
+    reusable?: boolean;
     // Workspace context - drives and projects
     workspace?: {
       drives: { name: string; description?: string }[];

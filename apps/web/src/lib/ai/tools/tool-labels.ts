@@ -64,6 +64,10 @@ export const TOOL_NAME_MAP: Record<string, string> = {
   'edit_sheet_cells': 'Edit Sheet',
   'format_sheet': 'Format Sheet',
   'set_conditional_format': 'Conditional Formatting',
+  // Sandbox files
+  'readFile': 'Read File',
+  'writeFile': 'Write File',
+  'editFile': 'Edit File',
   // Search tools
   'regex_search': 'Search',
   'glob_search': 'Find Pages',
@@ -114,6 +118,9 @@ export const TOOL_NAME_MAP: Record<string, string> = {
   'cancel_wakeup': 'Cancel Wakeup',
 };
 
+/** Words in tool names that title-casing gets wrong (`gh_pr_view` → "GitHub PR View"). */
+const WORDS: Record<string, string> = { gh: 'GitHub', pr: 'PR' };
+
 /**
  * A tool's display name: the curated label when there is one, otherwise the
  * name title-cased, which reads acceptably for everything not worth curating
@@ -123,7 +130,7 @@ export const formatToolName = (toolName: string): string =>
   TOOL_NAME_MAP[toolName] ??
   toolName
     .split('_')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .map((word) => WORDS[word] ?? word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 
 /**
@@ -132,8 +139,8 @@ export const formatToolName = (toolName: string): string =>
  *
  * ORDER IS BEHAVIOUR, not taste: a call carrying both `name` and `repo` is
  * labelled by its `name`, and this list is a faithful port of the sequence the
- * thread renderer already used. Only `query` is trimmed, because only `query`
- * is arbitrary user text — a long page title is still the page's title, and
+ * thread renderer already used. Only `query`, `command` and `url` are trimmed, because only
+ * they are arbitrary text — a long page title is still the page's title, and
  * clipping it would make the label wrong rather than tidy.
  */
 const SUBJECT_FIELDS: readonly { readonly field: string; readonly trim?: true }[] = [
@@ -144,6 +151,9 @@ const SUBJECT_FIELDS: readonly { readonly field: string; readonly trim?: true }[
   { field: 'driveSlug' },
   { field: 'channel' },
   { field: 'repo' },
+  { field: 'path' },
+  { field: 'command', trim: true },
+  { field: 'url', trim: true },
 ];
 
 /** Where `owner`/`repo` is tried, matching the renderer's original sequence. */

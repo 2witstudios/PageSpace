@@ -15,6 +15,7 @@ import { TaskRenderer } from './TaskRenderer';
 import { GeneratedImageRenderer } from './GeneratedImageRenderer';
 import { TASK_TOOL_NAMES } from '@/components/ai/shared/chat/useAggregatedTasks';
 import { renderToolContent } from './registry';
+import { reportedFailure } from './tool-failure';
 import { dispatchToolCall, resolveIntegrationToolLabel } from './tool-call-dispatch';
 import { TOOL_NAME_MAP, describeToolCall, formatToolName } from '@/lib/ai/tools/tool-labels';
 
@@ -126,7 +127,10 @@ export function useToolCallDisplay(part: ToolPart, toolName: string) {
     [toolName, parsedInput, parsedOutput, output, error]
   );
 
-  return { state, toolState, descriptiveTitle, richContent };
+  // A finished call whose result says it did not work is not shown as a success.
+  const shownState = toolState === 'output-available' && reportedFailure(parsedOutput) ? 'output-error' : toolState;
+
+  return { state, toolState: shownState, descriptiveTitle, richContent };
 }
 
 // Internal renderer component with hooks

@@ -45,7 +45,7 @@ import {
   type LineEditResult,
 } from '@/lib/editor/line-edit';
 import { insertAtAnchor } from '@/lib/editor/text-edit';
-import { computeCompactLineDiff } from '@/lib/editor/compact-line-diff';
+import { computeCompactLineDiff } from '@pagespace/lib/utils/compact-line-diff';
 import { isRawTextPage, describeContentModeMismatch } from '../core/page-serializer';
 import { looksLikeHtmlDocument } from '@/lib/editor/line-breaks';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
@@ -587,7 +587,7 @@ export function createCopyContentTools(deps: CopyContentDeps) {
     const page = await deps.findPage(pageId);
     if (!page) return refuse('Source page not found', `No page with ID "${pageId}".`);
     if (!(await deps.canViewPage(context, page.id))) {
-      return refuse('Insufficient permissions', `You do not have access to read "${page.title}".`);
+      return refuse('Insufficient permissions', `You do not have access to read page "${page.id}".`);
     }
 
     const wholeFile = from.lineStart === undefined && from.lineEnd === undefined;
