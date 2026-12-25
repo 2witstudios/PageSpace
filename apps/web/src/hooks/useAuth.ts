@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect, useCallback, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { takeDeviceTokenHandoff } from '@/lib/auth/device-token-handoff';
 import { useAuthStore, authStoreHelpers } from '@/stores/useAuthStore';
-import { purgePendingSetups } from '@/lib/orgs/pending-setup';
-import { forgetOpenTabs } from '@/lib/auth/session-end';
 import { useTokenRefresh } from './useTokenRefresh';
+import { purgePendingSetups } from '@/lib/orgs/pending-setup';
+import { leaveWithoutReturn, leftForSignin, signOutsStarted } from '@/lib/auth/resolve-signin-next';
+import { withinDeviceLimit } from '@/lib/auth/device-time-limit';
+import { forgetOpenTabs } from '@/lib/auth/session-end';
+import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { post, clearSessionCache } from '@/lib/auth/auth-fetch';
 import { setAppNavigator } from '@/lib/navigation/app-navigator';
 import { registerBrowserDevice } from '@/lib/auth/register-browser-device';
@@ -72,6 +75,8 @@ export function useAuth(): {
 
   // Logout function
   const logout = useCallback(async () => {
+    // First: from here on the session can end on screen at any moment.
+    leaveWithoutReturn();
     try {
       // SECURITY (M9): send the device context so the server can revoke the
       // long-lived (90-day) device token, not just the session. Otherwise
@@ -84,7 +89,7 @@ export function useAuth(): {
         const { getPlatformStorage } = await import('@/lib/auth/platform-storage');
         const storage = getPlatformStorage();
         logoutBody = { platform: storage.platform };
-        const stored = await storage.getStoredSession();
+        const stored = await withinDeviceLimit(storage.getStoredSession());
         logoutBody = {
           deviceToken: stored?.deviceToken ?? undefined,
           deviceId: stored?.deviceId ?? undefined,
@@ -99,7 +104,7 @@ export function useAuth(): {
     } finally {
       if (typeof window !== 'undefined' && window.electron?.isDesktop) {
         try {
-          await window.electron.auth.clearAuth();
+          await withinDeviceLimit(window.electron.auth.clearAuth());
         } catch (err) {
           console.error('Failed to clear desktop auth session', err);
         }
@@ -123,7 +128,7 @@ export function useAuth(): {
           const { hasNativeCapability } = await import('@/lib/capacitor-bridge');
           if (hasNativeCapability('secureStore')) {
             const { getPlatformStorage } = await import('@/lib/auth/platform-storage');
-            await getPlatformStorage().clearSession();
+            await withinDeviceLimit(getPlatformStorage().clearSession());
           }
         } catch (err) {
           console.error('Failed to clear native secure-storage session', err);
@@ -137,7 +142,6 @@ export function useAuth(): {
         } catch (err) {
           console.error('Failed to clear device token from localStorage', err);
         }
-        // The create-org setup plan is per person; the next account on this browser must not inherit it.
         purgePendingSetups();
       }
 
@@ -154,9 +158,11 @@ export function useAuth(): {
         // Non-critical — tabs will just show dashboard on next login
       }
 
+      useOrgReauthStore.getState().dismiss();
       endSession();
       forgetOpenTabs();
       router.push('/auth/signin');
+      leftForSignin();
     }
   }, [endSession, router]);
 
@@ -222,7 +228,9 @@ export function useAuth(): {
     if (localStorage.getItem('deviceToken') && !hasJustSignedIn) return;
 
     deviceRegistrationInFlight = true;
-    void registerBrowserDevice({ hasJustSignedIn })
+    // Kept only while the person stays signed in.
+    const signOutsBefore = signOutsStarted();
+    void registerBrowserDevice({ hasJustSignedIn, isStillWanted: () => signOutsStarted() === signOutsBefore })
       .catch((error: unknown) => console.warn('[AUTH_HOOK] Lazy device registration failed:', error))
       .finally(() => { deviceRegistrationInFlight = false; });
   }, [isAuthenticated, hasHydrated, hasJustSignedIn]);
@@ -242,7 +250,9 @@ export function useAuth(): {
       // Await loadSession to ensure isLoading is set before clearing OAuth flag
       const loadAndCleanup = async () => {
         try {
-          await authStoreHelpers.loadSession(isOAuthSuccess); // Force reload for OAuth success
+          // Many retained features mount together after an OAuth redirect. The first
+          // starts the forced revalidation; later mounts join its shared promise.
+          await authStoreHelpers.loadSession(isOAuthSuccess && !useAuthStore.getState()._authPromise);
         } catch (error) {
           console.error('[AUTH_HOOK] Failed to load session during initial auth check:', error);
         } finally {
@@ -250,8 +260,12 @@ export function useAuth(): {
           if (isOAuthSuccess && typeof window !== 'undefined') {
             console.log('[AUTH_HOOK] Cleaning up OAuth success parameter from URL');
             const newUrl = new URL(window.location.href);
-            newUrl.searchParams.delete('auth');
-            window.history.replaceState({}, '', newUrl.toString());
+            // A retained hook may finish while a native route transition is pending.
+            // Preserve Next's router state and let only the first hook clean the marker.
+            if (newUrl.searchParams.get('auth') === 'success') {
+              newUrl.searchParams.delete('auth');
+              window.history.replaceState(window.history.state, '', newUrl.toString());
+            }
             setIsOAuthSuccess(false); // Clear the flag to exit loading state
           }
         }
@@ -277,8 +291,8 @@ export function useAuth(): {
   }, []); // Empty dependency array ensures this runs only once
 
   // Hand the client router to the store's global auth:expired listener, which
-  // has no React context of its own. It must route rather than hard-navigate,
-  // or the iOS shell punts the signin page to Safari and blanks the WebView.
+  // has no React context of its own. This router loads /auth/* as a new page
+  // (window.location.replace) and routes everything else on the client.
   // Not cleared on unmount: useAuth has many concurrent instances, and one of
   // them unmounting must not strip the navigator out from under the others.
   useEffect(() => {

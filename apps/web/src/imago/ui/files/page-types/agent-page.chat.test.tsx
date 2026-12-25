@@ -47,7 +47,7 @@ vi.mock('@/lib/auth/auth-fetch', () => ({
 }));
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
 vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
-vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: { options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'w-d1' } }, isPending: false }),
   useDriveSpend: () => ({ spend: { options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'w-d1' } } }),
 }));

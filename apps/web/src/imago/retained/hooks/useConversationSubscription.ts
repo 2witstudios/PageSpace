@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { CONVERSATION_EVENTS } from '@pagespace/lib/realtime/conversation-event-names';
 import type { UIMessage } from 'ai';
 import { useSocket } from './useSocket';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useChannelStreamSocket, type UseChannelStreamSocketOptions } from './useChannelStreamSocket';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import {

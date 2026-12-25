@@ -10,7 +10,6 @@ vi.mock('next/navigation', async (original) => ({ ...(await original<object>()),
 import { useDriveStore } from '@/hooks/useDrive';
 import { useFavorites, useFavoritesSync } from '@/imago/retained/hooks/useFavorites';
 import { useTokenRefresh } from '@/hooks/useTokenRefresh';
-import { useTokenRefresh as useRetainedTokenRefresh } from '@/imago/retained/hooks/useTokenRefresh';
 import { useSidebarAgentStore } from '@/imago/retained/hooks/page-agents/usePageAgentSidebarState';
 import { signOut } from '@/imago/lib/auth/sign-out';
 import { onPersonChange, onSessionEnd, runPersonChange, runSessionEnd } from '@/lib/auth/session-end';
@@ -366,9 +365,9 @@ describe('when a different person signs in to the same page', () => {
     api.fetchWithAuth.mockImplementation(async (url: string) => ({ ok: true, json: async () => (url === '/api/auth/me' ? { id: 'u2', name: 'Second' } : []) }));
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'u2', name: 'Second' }) } as never);
   };
-  const refreshWith = (hook: typeof useTokenRefresh) => async () => {
+  const refreshToken = async () => {
     api.refreshAuthSession.mockResolvedValue({ success: true, shouldLogout: false });
-    const { result, unmount } = renderHook(() => hook());
+    const { result, unmount } = renderHook(() => useTokenRefresh());
     await act(async () => { await result.current.refreshToken(); });
     unmount();
   };
@@ -376,8 +375,7 @@ describe('when a different person signs in to the same page', () => {
   it.each([
     ['a session load', () => useAuthStore.getState().loadSession(true)],
     ['a session load after the session ended', () => { endSession(); return useAuthStore.getState().loadSession(true); }],
-    ['a token refresh', refreshWith(useTokenRefresh)],
-    ["Imago's token refresh", refreshWith(useRetainedTokenRefresh)],
+    ['a token refresh', refreshToken],
   ])('should also reset when another browser tab stored the new account first, and %s finds out', async (_name, find) => {
     changeInAnotherTab();
     await find();

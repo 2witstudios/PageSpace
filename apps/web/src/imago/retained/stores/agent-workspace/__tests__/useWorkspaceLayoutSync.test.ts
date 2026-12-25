@@ -54,7 +54,7 @@ const { socketRef, mockApplyRemoteUpdate, mockRefreshSnapshot } = vi.hoisted(() 
   mockRefreshSnapshot: vi.fn(),
 }));
 
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   // The hook subscribes to the socket OBJECT, not the stable accessor — the
   // selector shape is what makes a store-level swap reach it.
   useSocketStore: (selector: (state: { socket: unknown }) => unknown) =>

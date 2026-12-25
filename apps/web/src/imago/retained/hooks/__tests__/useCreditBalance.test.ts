@@ -13,7 +13,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 // Keep the module import side-effect-free: stub the heavy client deps.
 vi.mock('swr', () => ({ default: vi.fn(() => ({ data: undefined, error: undefined, isLoading: true, mutate: vi.fn() })) }));
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({ useSocketStore: vi.fn(() => undefined) }));
+vi.mock('@/stores/useSocketStore', () => ({ useSocketStore: vi.fn(() => undefined) }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth: vi.fn() }));
 
 import { applyCreditsPayload, CREDITS_PUSH_MUTATE_OPTIONS } from '@/imago/retained/hooks/useCreditBalance';

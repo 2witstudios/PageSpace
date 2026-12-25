@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { formatWholeCredits, includedCreditsPhraseForCents, topUpRatePhrase } from './credits';
+import { formatWholeCredits, includedCreditsPhraseForCents, topUpRatePhrase } from '@/lib/subscription/credits';
 
 describe('whole-credit account copy', () => {
   test('formatWholeCredits rounds to whole credits with thousands separators', () => {

@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { TASK_TOOL_NAMES } from '@/components/ai/shared/chat/useAggregatedTasks';
-import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@/imago/retained/lib/ai/tools/env-approval-tools';
+import { REQUEST_ENV_APPROVAL_TOOL_NAME } from '@pagespace/lib/env-bridge/approval-wire';
 import { ENVIRONMENT_CHANGE_TOOL_NAMES } from '@pagespace/lib/drive-envs/environment-change-wire';
 import { ASK_USER_TOOL_NAME } from '@/lib/ai/tools/ask-user-tools';
 import { RichContentRenderer } from './RichContentRenderer';

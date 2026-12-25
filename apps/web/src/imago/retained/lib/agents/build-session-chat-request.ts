@@ -9,7 +9,7 @@
  * the thread's SESSION (and therefore its sandbox) from the row's own
  * binding, so no session field ever rides the request.
  */
-import type { ContextRef } from '@/imago/retained/lib/ai/shared/buildContextRef';
+import type { ContextRef } from '@/imago/retained-adapters/build-context-ref';
 
 export interface BuildSessionChatRequestBodyParams {
   agentId: string;

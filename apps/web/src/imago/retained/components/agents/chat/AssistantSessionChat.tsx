@@ -14,7 +14,7 @@
  */
 import type { PresentationGrid } from '@pagespace/lib/client-safe';
 import { useAssistantSpendDrive } from '@/hooks/useAssistantSpendDrive';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useAssistantSettingsStore } from '@/stores/useAssistantSettingsStore';
 import { SessionChatView } from './SessionChat';
 import { useAssistantContextRef, useAssistantSessionChat } from './useAssistantSessionChat';

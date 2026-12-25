@@ -5,7 +5,7 @@ import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '../../test-support/dom';
 import { useChatErrorStore } from '@/stores/useChatErrorStore';
 import type { AIErrorCause } from '@/lib/ai/shared/aiErrorCause';
-import { monthlyCreditsPhrase } from '@/imago/retained/lib/subscription/credits';
+import { monthlyCreditsPhrase } from '@/lib/subscription/credits';
 import { OUT_OF_CREDITS_COPY, OutOfCreditsAlert, PLAN_HREF, UPGRADE_TO_PRO_LABEL } from './out-of-credits';
 
 const cause = (code: AIErrorCause['code'], message = ''): AIErrorCause => ({ code, httpStatus: null, message, retryable: false });

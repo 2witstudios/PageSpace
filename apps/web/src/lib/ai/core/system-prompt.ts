@@ -5,7 +5,8 @@
  * Replaces the complex 3-role system with simple, trust-the-model approach.
  */
 
-import { hasSandboxComputeTools, SESSION_FAMILY_TOOL_NAMES } from './tool-filtering';
+import { hasSandboxComputeTools } from './tool-filtering';
+import { SESSION_FAMILY_TOOL_NAMES } from './session-family-tool-names';
 import { ADDRESSED_SANDBOX_TOOL_NAMES, LIST_ENVIRONMENTS_TOOL_NAME } from '../tools/sandbox-tools';
 import { buildSelfExtensionPrompt } from './self-extension-prompt';
 import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';

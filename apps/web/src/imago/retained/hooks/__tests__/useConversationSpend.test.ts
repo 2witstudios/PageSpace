@@ -2,7 +2,7 @@
 import '@/imago/retained/test/setup';
 import { describe, it, expect } from 'vitest';
 
-import { conversationSpendKey } from '@/imago/retained/hooks/useConversationSpend';
+import { conversationSpendKey } from '@/hooks/useConversationSpend';
 import { driveWalletKey } from '@/imago/retained/hooks/useDriveWallet';
 
 describe('the spend source request keys', () => {

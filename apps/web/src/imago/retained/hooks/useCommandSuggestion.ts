@@ -17,7 +17,7 @@ import {
   type CommandSuggestionItem,
 } from '@/lib/commands/command-picker-core';
 import { resolvePickerKeyAction } from '@/lib/commands/picker-keyboard';
-import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/imago/retained/lib/tokens/message-tokens';
+import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/lib/tokens/message-tokens';
 import { createClientLogger } from '@/lib/logging/client-logger';
 
 const logger = createClientLogger({ namespace: 'commands', component: 'use-command-suggestion' });

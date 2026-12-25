@@ -16,8 +16,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/imago/retained/hooks/useOrgs', () => ({ useMyOrgs: mocks.useMyOrgs, useOrgRealtime: mocks.useOrgRealtime }));
 vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({ useBillingVisibility: () => ({ showBilling: mocks.showBilling }) }));
 vi.mock('@/lib/deployment-mode', () => ({ isBillingEnabled: () => mocks.billingEnabled }));
-vi.mock('@/imago/retained/lib/orgs/payment-routes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/imago/retained/lib/orgs/payment-routes')>()),
+vi.mock('@/lib/orgs/payment-routes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgs/payment-routes')>()),
   documentAllowsPaymentElement: () => mocks.paymentHere,
 }));
 vi.mock('@/imago/retained/components/orgs/CreateOrganizationDialog', () => ({

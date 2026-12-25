@@ -6,8 +6,8 @@ import { SWRConfig } from 'swr';
 import type { ReactNode } from 'react';
 const { fetchWithAuth, put } = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), put: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth, put }));
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({ useSocketStore: (select: (s: { socket: null }) => unknown) => select({ socket: null }) }));
-import { useConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+vi.mock('@/stores/useSocketStore', () => ({ useSocketStore: (select: (s: { socket: null }) => unknown) => select({ socket: null }) }));
+import { useConversationSpend } from '@/hooks/useConversationSpend';
 import { ComposerSpendStrip } from '@/imago/retained/components/wallets/ComposerSpendStrip';
 
 const choices = [

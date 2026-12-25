@@ -15,7 +15,7 @@ import { VoiceSessionBridge } from '@/imago/retained/components/ai/voice/realtim
 import { ChatAttachmentsProvider } from './chat-attachments';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useParams } from '@/imago/routing/navigation';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { DesktopMcpSync } from '@/imago/lib/native/desktop/desktop-mcp';
 import { DesktopNotifications } from '@/imago/lib/native/desktop/desktop-notifications';
 import { useUnsavedPagesWarning } from '@/imago/ui/frame/unsaved-warning/use-unsaved-warning';

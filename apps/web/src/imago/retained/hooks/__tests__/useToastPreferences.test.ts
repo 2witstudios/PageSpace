@@ -7,7 +7,7 @@ const mockUseSWR = vi.hoisted(() => vi.fn());
 const mockUseAuth = vi.hoisted(() => vi.fn());
 
 vi.mock('swr', () => ({ default: mockUseSWR }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: mockUseAuth }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: mockUseAuth }));
 vi.mock('@/lib/auth/auth-fetch', () => ({
   fetchWithAuth: vi.fn(),
   patch: vi.fn(),

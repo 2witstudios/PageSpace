@@ -56,7 +56,7 @@ vi.mock('@/hooks/useDrive', () => ({
     }),
 }));
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', role: 'user' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', role: 'user' } }) }));
 
 const org = vi.hoisted(() => ({ lapsed: false }));
 vi.mock('@/hooks/useOrgLapsed', () => ({ useOrgLapsed: () => org.lapsed, LAPSED_LOOSEN_NOTE: 'The organization has not paid.' }));

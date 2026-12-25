@@ -8,7 +8,7 @@ import { Toaster, toast } from 'sonner';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { useNotificationFeed } from '@/imago/retained/components/notifications/use-notification-feed';
 import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { fakeRealtime } from '@/imago/ui/test-support/fake-realtime';
 
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/d1/files' }));

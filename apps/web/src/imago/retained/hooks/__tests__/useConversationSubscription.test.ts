@@ -67,7 +67,7 @@ const {
 
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => mockSocket.current }));
 
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: vi.fn((selector: (s: { connectionStatus: string }) => unknown) =>
     selector({ connectionStatus: mockSocketStatus.current }),
   ),

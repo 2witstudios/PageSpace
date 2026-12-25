@@ -14,7 +14,7 @@ import {
   type EnvApprovalClickResponse,
   type EnvApprovalScope,
   type RequestEnvApprovalOutput,
-} from '@/imago/retained/lib/ai/tools/env-approval-tools';
+} from '@pagespace/lib/env-bridge/approval-wire';
 
 /**
  * The approval card (GA wave 2, leaf 5; LEN-3): the computer owner's click on

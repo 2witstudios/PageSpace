@@ -14,7 +14,7 @@ vi.mock('@/imago/retained/components/ui/dropdown-menu', () => {
   const wrapper = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return { DropdownMenu: wrapper, DropdownMenuContent: wrapper, DropdownMenuTrigger: wrapper, DropdownMenuItem: wrapper, DropdownMenuLabel: wrapper, DropdownMenuSeparator: () => null };
 });
-import { getPlan } from '@/imago/retained/lib/subscription/plans';
+import { getPlan } from '@/lib/subscription/plans';
 import { UpcomingInvoice } from '../UpcomingInvoice';
 import { InvoiceList } from '../InvoiceList';
 import { EmbeddedCheckoutForm } from '../EmbeddedCheckoutForm';

@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mutate } from 'swr';
-import { useRouter } from 'next/navigation';
+import { useSWRConfig } from 'swr';
+import { useRouter } from '@/imago/retained-adapters/navigation';
 import { post, fetchWithAuth, refreshAuthSession, clearSessionCache } from '@/lib/auth/auth-fetch';
 import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import { sessionGuard } from '@/lib/auth/session-end';
@@ -21,6 +21,7 @@ let globalRefreshTimeout: NodeJS.Timeout | null = null;
 let isRefreshScheduled = false;
 
 export function useTokenRefresh(options: TokenRefreshOptions = {}) {
+  const { mutate } = useSWRConfig();
   const {
     refreshBeforeExpiryMs = 3 * 60 * 1000, // 3 minutes (more buffer)
     retryAttempts = 5, // More retries for better network resilience

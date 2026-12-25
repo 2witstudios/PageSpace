@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useAiUsage, usePageAiUsage } from '@/imago/retained/hooks/useAiUsage';
 import { Progress } from '@/imago/retained/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Activity, DollarSign, Database, AlertCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import type { CreditsEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import { getUserFacingModelName } from '@/lib/ai/core/ai-providers-config';
 

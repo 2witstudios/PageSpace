@@ -15,8 +15,8 @@ vi.mock('@/imago/retained/components/orgs/OrgPaymentForm', () => ({ OrgPaymentFo
 vi.mock('@/imago/retained/components/shared/FeedbackDialog', () => ({
   FeedbackDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div>support dialog</div> : null),
 }));
-vi.mock('@/imago/retained/lib/orgs/payment-routes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/imago/retained/lib/orgs/payment-routes')>()),
+vi.mock('@/lib/orgs/payment-routes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgs/payment-routes')>()),
   documentAllowsPaymentElement: () => mocks.paymentHere,
 }));
 vi.mock('@/lib/orgs/org-api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/orgs/org-api')>()), startOrgSubscription: mocks.startOrgSubscription }));

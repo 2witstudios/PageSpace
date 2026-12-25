@@ -2,7 +2,7 @@
 
 import { signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
 import { useState, useEffect } from "react";
-import { useAuth } from "@/imago/retained/hooks/useAuth";
+import { useAuth } from "@/hooks/useAuth";
 import { useRouter, retainedRouterHref } from "@/imago/retained-adapters/navigation";
 import useSWR from "swr";
 import { Button } from "@/components/ui/button";

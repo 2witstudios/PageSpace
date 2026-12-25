@@ -21,12 +21,12 @@ const { mockUseAuth, mockConnect, mockDisconnect, mockGetSocket } = vi.hoisted((
 }));
 
 // Mock useAuth hook - use full path since test is in __tests__ subdirectory
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => mockUseAuth(),
 }));
 
 // Mock socket store with proper getState
-vi.mock('@/imago/retained/stores/useSocketStore', () => {
+vi.mock('@/stores/useSocketStore', () => {
   const mockState = {
     // The hook subscribes to `state.socket`; route it through the same mock the
     // tests already drive so their mockGetSocket.mockReturnValue setup keeps

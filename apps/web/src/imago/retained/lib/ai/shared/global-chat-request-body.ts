@@ -1,5 +1,5 @@
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
-import type { ContextRef } from './buildContextRef';
+import type { ContextRef } from '@/imago/retained-adapters/build-context-ref';
 
 /**
  * Pure builder for the Global Assistant (non-agent) chat request body.

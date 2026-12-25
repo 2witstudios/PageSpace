@@ -23,7 +23,7 @@ const fake = vi.hoisted(() => {
     },
   };
 });
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (select: (state: { socket: typeof fake.socket }) => unknown) => select({ socket: fake.socket }),
 }));
 vi.mock('@/hooks/useDrive', () => ({

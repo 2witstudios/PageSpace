@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React, { useRef, useState } from 'react';
 import { useCommandSuggestion } from '@/imago/retained/hooks/useCommandSuggestion';
-import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/imago/retained/lib/tokens/message-tokens';
+import { COMMAND_TOKEN_TYPE, type TrackedToken } from '@/lib/tokens/message-tokens';
 import type { CommandSuggestionItem } from '@/lib/commands/command-picker-core';
 
 const fetchMock = vi.hoisted(() => vi.fn());

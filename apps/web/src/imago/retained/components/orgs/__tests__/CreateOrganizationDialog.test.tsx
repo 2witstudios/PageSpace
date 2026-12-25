@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('sonner', () => ({ toast: { info: mocks.toastInfo, success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/imago/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u_me', email: 'jono@northwind.com' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u_me', email: 'jono@northwind.com' } }) }));
 vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: (select: (s: { drives: unknown[]; fetchDrives: () => void }) => unknown) => select({ drives: mocks.drives, fetchDrives: mocks.fetchDrives }),
 }));

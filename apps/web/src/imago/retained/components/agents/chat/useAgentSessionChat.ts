@@ -36,7 +36,7 @@ import {
   type AIErrorCause,
 } from '@/imago/retained/lib/ai/shared';
 import type { UseAnswerAskUserResult } from '@/imago/retained/lib/ai/shared/hooks/useAnswerAskUser';
-import { buildContextRef } from '@/imago/retained/lib/ai/shared/buildContextRef';
+import { buildContextRef } from '@/imago/retained-adapters/build-context-ref';
 import { buildSessionChatRequestBody } from '@/imago/retained/lib/agents/build-session-chat-request';
 import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
 import { rollbackOptimisticSendOnFailure } from '@/imago/retained/lib/ai/streams/rollbackOptimisticSendOnFailure';
@@ -56,7 +56,7 @@ import type { ConversationLoadStatus } from '@/imago/retained/stores/conversatio
 import { useAgentChannelMultiplayer } from '@/imago/retained/hooks/useAgentChannelMultiplayer';
 import { useActiveStream, useConversationActiveStream } from '@/hooks/useActiveStream';
 import { useStopStream } from '@/imago/retained/hooks/useStopStream';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useDesktopMcp, type McpComposerProps } from '@/imago/lib/native/desktop/desktop-mcp';
 import { useImagoPageId } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { useChatTurn } from '@/imago/ui/chat/chat-after-page';

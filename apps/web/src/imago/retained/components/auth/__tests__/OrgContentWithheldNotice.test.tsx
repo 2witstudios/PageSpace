@@ -12,7 +12,7 @@ vi.mock('swr', async (importOriginal) => ({
   useSWRConfig: () => ({ mutate: vi.fn() }),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('@/imago/retained/lib/auth/session-reauthentication', () => ({
+vi.mock('@/lib/auth/session-reauthentication', () => ({
   reauthenticateCurrentSession: vi.fn(),
   completeEmailedReauthentication: mocks.complete,
 }));

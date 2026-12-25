@@ -12,7 +12,7 @@ import {
   fakeCreateMediaStream,
   fakeStream,
   respondWith,
-} from './__tests__/webrtc-fakes';
+} from '@/lib/ai/realtime/__tests__/webrtc-fakes';
 
 const TARGET: VoiceTarget = { conversationId: 'conv-1', type: 'global' };
 

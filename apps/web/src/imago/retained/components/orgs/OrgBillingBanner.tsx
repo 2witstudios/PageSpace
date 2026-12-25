@@ -12,7 +12,7 @@ import { FeedbackDialog } from '@/imago/retained/components/shared/FeedbackDialo
 import { openOrgBillingPortal, startOrgSubscription } from '@/lib/orgs/org-api';
 import { ORG_ERROR_COPY, orgErrorCode, orgErrorMessage } from '@/lib/orgs/org-error-copy';
 import { cn } from '@/lib/utils';
-import { documentAllowsPaymentElement, paymentRouteFor } from '@/imago/retained/lib/orgs/payment-routes';
+import { documentAllowsPaymentElement, paymentRouteFor } from '@/lib/orgs/payment-routes';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { OrgPaymentForm } from './OrgPaymentForm';
 

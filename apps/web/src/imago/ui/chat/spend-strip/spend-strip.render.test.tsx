@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ConversationSpend } from '@/imago/retained/hooks/useConversationSpend';
+import type { ConversationSpend } from '@/hooks/useConversationSpend';
 import { SpendStrip } from './spend-strip';
 const state = vi.hoisted(() => ({ spend: null as ConversationSpend | null, error: undefined as Error | undefined }));
 vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => {} }));
-vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/hooks/useConversationSpend', () => ({
   useConversationSpend: (id: string | null) => ({ spend: id ? state.spend : null, canChoose: state.spend?.canChoose !== false, error: id ? state.error : undefined, choose: vi.fn(), refresh: vi.fn() }),
   useDriveSpend: (id: string | null) => ({ spend: id ? state.spend : null, error: id ? state.error : undefined, refresh: vi.fn() }),
 }));

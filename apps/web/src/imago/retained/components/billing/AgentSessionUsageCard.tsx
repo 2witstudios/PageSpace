@@ -4,8 +4,8 @@ import { useEffect } from 'react';
 import useSWR from 'swr';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
-import { formatWholeCredits } from '@/imago/retained/lib/subscription/credits';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { formatWholeCredits } from '@/lib/subscription/credits';
+import { useSocketStore } from '@/stores/useSocketStore';
 
 interface AgentSessionRow {
   pageId: string | null;

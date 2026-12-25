@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useMyOrgs, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
 import { isBillingEnabled } from '@/lib/deployment-mode';
-import { documentAllowsPaymentElement, paymentRouteFor } from '@/imago/retained/lib/orgs/payment-routes';
+import { documentAllowsPaymentElement, paymentRouteFor } from '@/lib/orgs/payment-routes';
 import { CreateOrganizationDialog } from './CreateOrganizationDialog';
 import { OrgMark } from '@/components/orgs/OrgMark';
 import { OrgRoleBadge } from '@/components/orgs/OrgBadge';

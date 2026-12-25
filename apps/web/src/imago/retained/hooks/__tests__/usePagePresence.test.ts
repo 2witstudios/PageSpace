@@ -17,7 +17,7 @@ const { mockUseAuth, mockGetSocket } = vi.hoisted(() => ({
   mockGetSocket: vi.fn<() => ReturnType<typeof createMockSocket> | null>(() => null),
 }));
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => mockUseAuth(),
 }));
 

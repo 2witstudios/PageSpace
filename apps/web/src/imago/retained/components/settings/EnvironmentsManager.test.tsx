@@ -17,7 +17,7 @@ import userEvent from '@testing-library/user-event';
 const mockUseDriveEnvs = vi.fn();
 vi.mock('@/imago/retained/hooks/drive-envs/useDriveEnvs', () => ({ useDriveEnvs: (...args: unknown[]) => mockUseDriveEnvs(...args) }));
 const mockUseAuth = vi.fn();
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => mockUseAuth() }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => mockUseAuth() }));
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 const mockPatch = vi.fn();
 const mockDel = vi.fn();

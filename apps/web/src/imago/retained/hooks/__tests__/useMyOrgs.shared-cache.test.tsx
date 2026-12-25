@@ -25,7 +25,7 @@ const socket = vi.hoisted(() => {
     emit: vi.fn(),
   };
 });
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({ useSocketStore: (select: (s: { socket: typeof socket; connect: () => void }) => unknown) => select({ socket, connect: () => undefined }) }));
+vi.mock('@/stores/useSocketStore', () => ({ useSocketStore: (select: (s: { socket: typeof socket; connect: () => void }) => unknown) => select({ socket, connect: () => undefined }) }));
 
 import { useMyOrganizations } from '@/hooks/useMyOrganizations';
 import { useMyOrgs, useOrgRealtime } from '@/imago/retained/hooks/useOrgs';

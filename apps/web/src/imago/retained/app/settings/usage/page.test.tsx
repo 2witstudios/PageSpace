@@ -34,7 +34,7 @@ vi.mock('@/imago/retained/hooks/useBillingVisibility', () => ({
   }),
 }));
 
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (selector: (s: { socket: null; connect: () => void }) => unknown) =>
     selector({ socket: null, connect: () => {} }),
 }));

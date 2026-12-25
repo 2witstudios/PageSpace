@@ -1,5 +1,5 @@
 import type { RenderedMessage } from './selectRenderedMessages';
-import { isPausingToolPartType } from '@/imago/retained/lib/ai/tools/pausing-tools';
+import { isPausingToolPartType } from '@/lib/ai/tools/pausing-tools';
 
 export interface AskUserAnswerabilityInput {
   /** Selector output (selectRenderedMessages) — the rendered list, never useChat's local array. */

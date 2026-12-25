@@ -852,9 +852,8 @@ export const authStoreHelpers = {
       // an expiry mid-session never reaches middleware as a page request, so nothing else
       // gets the chance to attach `next=`.
       //
-      // Deliberately NOT window.location: a hard navigation to /auth/signin is cancelled
-      // and punted to Safari by the iOS shell's navigation policy, blanking the WebView on
-      // session expiry (see lib/navigation/app-navigator.ts).
+      // The router useAuth registered loads /auth/* as a new page. The iOS shell keeps that load
+      // in the app, because its allowNavigation lists pagespace.ai (see lib/navigation/app-navigator.ts).
       navigateInApp(signinRouteFromHere());
     };
 

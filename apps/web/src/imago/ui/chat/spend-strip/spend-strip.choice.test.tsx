@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({ apiFetch: vi.fn(async () => ({})), mutate: vi.
 vi.mock('swr', () => ({ default: () => ({}), useSWRConfig: () => ({ mutate: state.mutate }) }));
 vi.mock('@/imago/api/swr-provider', () => ({ useApiClient: () => ({ apiFetch: state.apiFetch }) }));
 vi.mock('@/imago/realtime/realtime-provider', () => ({ useSocketEvent: () => {} }));
-vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/hooks/useConversationSpend', () => ({
   conversationSpendKey: (id: string) => `/api/wallets/conversations/${id}`,
   useConversationSpend: () => ({ spend: null, canChoose: true, choose: vi.fn() }),
   useDriveSpend: () => ({ spend: { driveId: 'd1', options: [

@@ -13,8 +13,8 @@ import {
 import { shouldRefreshOnReconnect } from '@/lib/ai/streams/shouldRefreshOnReconnect';
 import { shouldRefreshAfterUndo } from '@/lib/ai/streams/shouldRefreshAfterUndo';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useSocketStore } from '@/stores/useSocketStore';
+import { useAuth } from '@/hooks/useAuth';
 import { useChannelStreamSocket } from '@/imago/retained/hooks/useChannelStreamSocket';
 import type { ChatGlobalConversationAddedPayload } from '@/imago/retained-adapters/ui-contracts';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';

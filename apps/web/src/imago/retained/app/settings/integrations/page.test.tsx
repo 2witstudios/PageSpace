@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import IntegrationsSettingsPage from './page';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import {
   useAvailableBuiltins,
   useGoogleCalendarStatus,
@@ -10,7 +10,7 @@ import {
   useUserConnections,
 } from '@/hooks/useIntegrations';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: vi.fn() }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: vi.fn() }));
 
 vi.mock('@/imago/retained-adapters/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),

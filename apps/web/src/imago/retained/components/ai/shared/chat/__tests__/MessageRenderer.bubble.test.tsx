@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 
 const auth = vi.hoisted(() => ({ user: { id: 'user-1', name: 'Test User' } as { id: string; name: string } | null }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: auth.user }),
 }));
 

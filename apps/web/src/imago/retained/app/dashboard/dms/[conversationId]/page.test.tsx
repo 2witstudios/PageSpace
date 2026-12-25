@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 
+import { useAuthStore } from '@/stores/useAuthStore';
 import type { FileAttachment } from '@/hooks/useAttachmentUpload';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
@@ -19,7 +20,7 @@ const mockUser = {
   email: 'me@x.test',
   image: '/api/avatar/user-me/avatar.png?t=1',
 };
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 
@@ -255,6 +256,22 @@ describe('InboxDMPage — attachments', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('send-text-only')); });
     expect(mockPost).toHaveBeenCalledTimes(1);
     expect(lastChannelInputPropsRef.current!.value).toBe('failed text');
+  });
+
+  it('failedSend_afterSomeoneElseSignedIn_leavesTheFieldEmpty', async () => {
+    mockPost.mockImplementationOnce(async () => {
+      useAuthStore.setState({ user: { id: 'user-next', name: 'Next', email: 'next@x.test' } });
+      throw new Error('offline');
+    });
+    try {
+      await act(async () => { render(<InboxDMPage />); });
+      act(() => lastChannelInputPropsRef.current!.onChange('failed text'));
+      await act(async () => { fireEvent.click(screen.getByTestId('send-text-only')); });
+      expect(mockPost).toHaveBeenCalledTimes(1);
+      expect(lastChannelInputPropsRef.current!.value).toBe('');
+    } finally {
+      useAuthStore.setState({ user: null });
+    }
   });
 
   it('sendWithoutAttachment_postsBodyOmitsFileFields', async () => {

@@ -9,7 +9,7 @@ import { useChatErrorStore } from '@/stores/useChatErrorStore';
 import Link from '@/imago/retained-adapters/link';
 import { BuyCreditsButton } from '@/imago/retained/components/billing/BuyCreditsButton';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
-import { monthlyCreditsPhrase } from '@/imago/retained/lib/subscription/credits';
+import { monthlyCreditsPhrase } from '@/lib/subscription/credits';
 
 export const OUT_OF_CREDITS_COPY =
   "You're out of credits. Add credits, or more arrive with your next monthly allowance.";

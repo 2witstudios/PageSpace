@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useSocket } from './useSocket';
-import { useAuth } from './useAuth';
+import { useAuth } from '@/hooks/useAuth';
 
 /**
  * Hook that manages page presence - announces when the current user

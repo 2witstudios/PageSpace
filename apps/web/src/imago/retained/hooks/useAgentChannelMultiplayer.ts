@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { usePageSocketRoom } from './usePageSocketRoom';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import {
   shouldRefreshOnReconnect,
   type ConnectionStatus,

@@ -26,7 +26,6 @@ const ALLOWED: readonly (readonly [where: string, why: string])[] = [
   ['apps/web/src/lib/tabs/tab-navigation.ts', CLASSIC],
   ['apps/web/src/stores/useTabsStore.ts', CLASSIC],
   ['apps/web/src/lib/notifications/resolve-destination.ts', CLASSIC],
-  ['apps/web/src/lib/orgs/payment-routes.ts', CLASSIC],
   ['apps/web/src/imago/retained/', MAPPED],
   ['apps/web/src/imago/retained-adapters/', MAPPED],
   ['apps/web/src/lib/agents/agent-selection.ts', MAPPED],

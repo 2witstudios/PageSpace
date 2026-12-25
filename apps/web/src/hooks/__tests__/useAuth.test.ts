@@ -126,7 +126,7 @@ vi.mock('@/lib/auth/platform-storage', () => ({
   }),
 }));
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/imago/retained-adapters/navigation', () => ({
   useRouter: () => ({
     push: mockPush,
     replace: vi.fn(),

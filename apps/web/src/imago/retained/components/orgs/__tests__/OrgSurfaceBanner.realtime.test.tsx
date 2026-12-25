@@ -27,7 +27,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: v
 vi.mock('@/imago/retained/components/billing/StripeProvider', () => ({ StripeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/imago/retained/components/orgs/OrgPaymentForm', () => ({ OrgPaymentForm: () => null }));
 vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({ ...(await importOriginal<object>()), fetchJSON: mocks.fetchJSON }));
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (select: (s: { socket: typeof socket; connect: () => void }) => unknown) => select({ socket, connect: () => undefined }),
 }));
 vi.mock('@/hooks/useDrive', () => ({ useDriveStore: (select: (s: { drives: { id: string; orgId: string | null }[] }) => unknown) => select({ drives: [{ id: 'd_org', orgId: 'org_1' }] }) }));

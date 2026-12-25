@@ -75,6 +75,18 @@ describe('parseMessageTokens — mention parity', () => {
   });
 });
 
+describe('parseMessageTokens — links', () => {
+  it('starts no mention at a letter', () => {
+    const text = 'a[x](y:z)';
+    expect(parseMessageTokens(text)).toEqual({ displayText: text, tokens: [] });
+  });
+
+  it('leaves a Markdown link written straight after a word as it is', () => {
+    const text = 'read[docs](https://example.com)';
+    expect(parseMessageTokens(text)).toEqual({ displayText: text, tokens: [] });
+  });
+});
+
 describe('parseMessageTokens — command tokens', () => {
   it('given a command token, should display /trigger and track it as a command', () => {
     const result = parseMessageTokens('/[release-checklist](cmd123:command)');

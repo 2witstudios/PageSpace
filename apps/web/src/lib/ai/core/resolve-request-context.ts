@@ -78,7 +78,7 @@ async function resolveDriveContext(
 }
 
 /**
- * Server-side counterpart to `buildContextRef`: resolves the client's
+ * Server-side counterpart to the client's `ContextRef`: resolves its
  * synchronous route reference into the actual page/drive/breadcrumb data the
  * AI prompt needs — permission-checked here, at request time, because the
  * client's ref is a claim, not a fact. A contextRef pointing at a page/drive

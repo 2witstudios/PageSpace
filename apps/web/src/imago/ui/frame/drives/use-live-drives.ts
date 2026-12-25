@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useSWRConfig } from 'swr';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useDriveStore } from '@/hooks/useDrive';
 import { DRIVES } from './drives';
 

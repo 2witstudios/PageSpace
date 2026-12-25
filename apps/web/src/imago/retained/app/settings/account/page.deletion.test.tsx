@@ -8,7 +8,7 @@ type Dialog = { isOpen: boolean; onConfirm: (email: string) => Promise<void>; ap
 const spies = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), del: vi.fn(), endSession: vi.fn(), dialog: { current: null as unknown } }));
 
 vi.mock('@/lib/auth/auth-fetch', async (original) => ({ ...(await original<typeof import('@/lib/auth/auth-fetch')>()), fetchWithAuth: spies.fetchWithAuth, del: spies.del }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Ada', email: 'ada@example.com' }, isLoading: false, mutate: () => {} }),
 }));
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: () => {} }), retainedRouterHref: (href: string) => `#${href}` }));

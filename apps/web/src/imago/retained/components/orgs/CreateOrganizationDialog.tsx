@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { StripeProvider } from '@/imago/retained/components/billing/StripeProvider';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useDriveStore } from '@/hooks/useDrive';
 import { useMyOrgs } from '@/imago/retained/hooks/useOrgs';
 import { useEditingStore } from '@/stores/useEditingStore';

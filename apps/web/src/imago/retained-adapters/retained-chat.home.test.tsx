@@ -24,7 +24,7 @@ vi.mock('@/imago/retained/hooks/useHomeSignals', () => ({ useHomeSignals: () => 
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
 // JOURNEYS-2's first-send readiness reads the drive's spend preview; the shell fixtures test
 // the home chrome, so hand them the resolved preview (the normal state).
-vi.mock('@/imago/retained/hooks/useConversationSpend', () => ({
+vi.mock('@/hooks/useConversationSpend', () => ({
   useConversationSpend: () => ({ spend: null, isPending: false, error: null, isLoading: false, choose: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined) }),
   useDriveSpend: () => ({ spend: { driveId: 'd1', options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId: 'w-d1' } }, isPending: false, error: null, isLoading: false, refresh: vi.fn(async () => undefined) }),
 }));

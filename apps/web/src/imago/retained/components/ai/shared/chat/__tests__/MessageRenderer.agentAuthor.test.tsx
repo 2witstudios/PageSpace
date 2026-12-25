@@ -7,7 +7,7 @@ import { MessageRenderer } from '@/imago/retained/components/ai/shared/chat/Mess
 import { CompactMessageRenderer } from '@/imago/retained/components/ai/shared/chat/CompactMessageRenderer';
 import type { ConversationMessage } from '@/imago/retained/components/ai/shared/chat/message-types';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User', accountType: 'human' } }),
 }));
 

@@ -8,10 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, AlertCircle, Tag } from 'lucide-react';
-import type { PlanDefinition } from '@/imago/retained/lib/subscription/plans';
+import type { PlanDefinition } from '@/lib/subscription/plans';
 import { PromoCodeInput, type AppliedPromo } from '@/components/billing/PromoCodeInput';
 import { post } from '@/lib/auth/auth-fetch';
-import { centsFromDollars, dollarsFromCents } from '@/imago/retained/lib/subscription/credits';
+import { centsFromDollars, dollarsFromCents } from '@/lib/subscription/credits';
 
 interface ApplyPromoResponse {
   success: boolean;

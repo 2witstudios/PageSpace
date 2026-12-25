@@ -12,7 +12,7 @@ import {
   strongestRequirement,
   type OrgSignInDenialCode,
 } from '@/lib/auth/org-sign-in-denial';
-import { reauthenticateCurrentSession } from '@/imago/retained/lib/auth/session-reauthentication';
+import { reauthenticateCurrentSession } from '@/lib/auth/session-reauthentication';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { useDriveStore } from '@/hooks/useDrive';
 

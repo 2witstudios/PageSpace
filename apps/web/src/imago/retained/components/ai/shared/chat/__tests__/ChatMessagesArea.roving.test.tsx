@@ -5,7 +5,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { ChatMessagesArea } from '../ChatMessagesArea';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', name: 'Test User' } }) }));
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));
 
 const messages: UIMessage[] = [

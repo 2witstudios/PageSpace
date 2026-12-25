@@ -22,7 +22,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useSocket } from '@/imago/retained/hooks/useSocket';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import LocalTerminalApproval, { type LocalTerminalApprovalState } from './LocalTerminalApproval';
 import XtermTerminal from './XtermTerminal';
 

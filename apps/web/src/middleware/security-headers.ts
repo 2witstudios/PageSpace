@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { isPaymentElementRoute } from '@/lib/orgs/payment-routes';
 import { API_CONTRACT_VERSION } from '@pagespace/lib/api-contract-version';
 import { isDevPreviewEnabled, resolveDevPreviewApex } from '@pagespace/lib/services/sandbox/preview/dev-preview-env';
 import { storageCspSources } from '@pagespace/lib/security/storage-csp-sources';
@@ -388,7 +387,7 @@ export const shouldDisableCOEP = (pathname: string): boolean => {
   return (
     pathname.startsWith('/settings/plan') ||
     pathname.startsWith('/settings/billing') ||
-    isPaymentElementRoute(pathname) ||
+    pathname === '/settings' ||
     pathname === '/auth' ||
     pathname.startsWith('/auth/')
   );

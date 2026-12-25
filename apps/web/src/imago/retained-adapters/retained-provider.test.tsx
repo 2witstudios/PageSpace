@@ -16,7 +16,7 @@ const { passthrough, nothing } = vi.hoisted(() => ({
 }));
 
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => mocks.auth }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => mocks.auth }));
 vi.mock('@/imago/retained/hooks/useAppleTransactionObserver', () => ({ useAppleTransactionObserver: mocks.observer }));
 vi.mock('@/hooks/useDrive', () => ({
   useDriveStore: { getState: () => ({ fetchDrives: vi.fn(), setCurrentDrive: vi.fn() }) },

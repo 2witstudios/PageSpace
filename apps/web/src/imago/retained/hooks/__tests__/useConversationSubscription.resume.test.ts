@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ isAuthenticated: false, user: null }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isAuthenticated: false, user: null }) }));
 vi.mock('@/lib/ai/core/stream-join-client', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   consumeStreamJoin: vi.fn(() => new Promise(() => {})),
@@ -22,7 +22,7 @@ import { useAgentChannelMultiplayer } from '@/imago/retained/hooks/useAgentChann
 import { RESUME_SETTLE_MS, useConversationSubscription } from '@/imago/retained/hooks/useConversationSubscription';
 import { resetConversationWatches } from '@/imago/retained/lib/realtime/conversation-rev-sync';
 import { useConversationMessagesStore } from '@/imago/retained/stores/useConversationMessagesStore';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { openStreamSession, resetStreamSessionRegistry } from '@/lib/ai/streams/streamSessionRegistry';
 import { useEditingStore } from '@/stores/useEditingStore';
 

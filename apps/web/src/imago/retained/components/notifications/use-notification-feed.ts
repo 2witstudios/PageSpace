@@ -6,7 +6,7 @@ import { useSWRConfig } from 'swr';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
 import { patch } from '@/lib/auth/auth-fetch';
 import { useNotificationStore } from '@/imago/retained/stores/useNotificationStore';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import type { StoredNotification } from '@/imago/retained/lib/notifications/notification-groups';
 
 /** Every key the spine's SWR count and this feed read: revalidated after any change here. */

@@ -32,7 +32,6 @@ vi.mock('@pagespace/db/schema/core', () => ({
 }));
 
 import { resolveRequestContext } from '../resolve-request-context';
-import { buildContextRef } from '@/lib/ai/shared/buildContextRef';
 import { canPrincipalViewPage, isPrincipalDriveMember } from '@/lib/auth/principal-permissions';
 import { getPageBreadcrumbTrail } from '@/lib/pages/get-page-breadcrumb-trail';
 
@@ -179,18 +178,15 @@ describe('resolveRequestContext', () => {
     });
   });
 
-  // Composition with buildContextRef: drive SUB-routes (tasks, members, settings…)
-  // now resolve as routeType 'drive' rather than falling through to 'other'. They
-  // must inherit the same membership gate the bare drive route already passes
-  // through — widening the location must not widen access.
-  describe('drive sub-routes (composed with buildContextRef)', () => {
-    const DRIVES = [{ id: 'drive-1', slug: 'engineering', name: 'Engineering' }];
+  // A drive's own screens (files, tasks, members, settings…) are sent as routeType 'drive'
+  // and must pass the same membership gate.
+  describe('drive screens', () => {
 
-    it('given a member on /dashboard/drive-1/files, should resolve currentDrive', async () => {
+    it('given a member on a drive screen, should resolve currentDrive', async () => {
       vi.mocked(isPrincipalDriveMember).mockResolvedValue(true);
       dbLimitMock.mockResolvedValue([{ id: 'drive-1', name: 'Engineering', slug: 'engineering' }]);
 
-      const ref = buildContextRef('/dashboard/drive-1/files', DRIVES);
+      const ref: ContextRef = { routeType: 'drive', driveId: 'drive-1' };
 
       expect(await resolveRequestContext(AUTH, ref)).toEqual({
         currentPage: null,
@@ -199,11 +195,11 @@ describe('resolveRequestContext', () => {
       });
     });
 
-    it('given a NON-member on /dashboard/drive-1/files, should DENY and return null', async () => {
+    it('given a NON-member on a drive screen, should DENY and return null', async () => {
       vi.mocked(isPrincipalDriveMember).mockResolvedValue(false);
       const onAccessDenied = vi.fn();
 
-      const ref = buildContextRef('/dashboard/drive-1/files', DRIVES);
+      const ref: ContextRef = { routeType: 'drive', driveId: 'drive-1' };
 
       expect(await resolveRequestContext(AUTH, ref, onAccessDenied)).toBeNull();
       expect(onAccessDenied).toHaveBeenCalledWith({ routeType: 'drive', driveId: 'drive-1' });

@@ -93,7 +93,7 @@ vi.mock('@/imago/routing/navigation', () => ({
   usePathname: () => '/dashboard/drive-1/agents',
 }));
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Test User', email: 'test@example.com' } }),
 }));
 

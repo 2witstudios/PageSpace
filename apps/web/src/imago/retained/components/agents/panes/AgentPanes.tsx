@@ -67,7 +67,7 @@ import {
 } from '@/imago/retained/stores/agent-workspace/workspace-tree-view';
 import { findNode, type PaneNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import { usePageAgents } from '@/imago/retained/hooks/page-agents/usePageAgents';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useConversationActiveStream } from '@/hooks/useActiveStream';
 import { AISelector } from '@/imago/retained/components/ai/shared';
 import { useConversations } from '@/imago/retained/lib/ai/shared/hooks/useConversations';

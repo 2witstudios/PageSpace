@@ -18,7 +18,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MESSAGE_SOURCE_VOICE } from '@pagespace/db/schema/conversations';
 import type { ConversationMessage } from '@/imago/retained/components/ai/shared/chat/message-types';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Me' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Me' } }) }));
 
 import { CompactMessageRenderer } from '@/imago/retained/components/ai/shared/chat/CompactMessageRenderer';
 import { MessageRenderer } from '@/imago/retained/components/ai/shared/chat/MessageRenderer';

@@ -76,7 +76,7 @@ vi.mock('@/stores/useAuthStore', () => ({
 }));
 
 let mockConnectionStatus: 'disconnected' | 'connecting' | 'connected' | 'error' = 'disconnected';
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (selector: (s: { connectionStatus: string }) => unknown) =>
     selector({ connectionStatus: mockConnectionStatus }),
 }));

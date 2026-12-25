@@ -1289,6 +1289,7 @@ body.keyboard-open {
 @source "../../components/layout/middle-content/page-views/task-list/useTaskSubTasks.ts";
 @source "../../components/marks/Mark.tsx";
 @source "../../components/members/InviteJoinChoice.tsx";
+@source "../../components/mentions/MentionPicker.tsx";
 @source "../../components/messages/MessageDateSeparator.tsx";
 @source "../../components/notifications/NotificationToast.tsx";
 @source "../../components/notifications/notificationIcons.tsx";
@@ -1353,6 +1354,7 @@ body.keyboard-open {
 @source "../../hooks/useAppleProducts.ts";
 @source "../../hooks/useAssistantSpendDrive.ts";
 @source "../../hooks/useAttachmentUpload.ts";
+@source "../../hooks/useAuth.ts";
 @source "../../hooks/useBreadcrumbs.ts";
 @source "../../hooks/useBreakpoint.ts";
 @source "../../hooks/useCSRFToken.ts";
@@ -1384,10 +1386,10 @@ body.keyboard-open {
 @source "../../hooks/usePullToRefresh.ts";
 @source "../../hooks/useScrollToMessage.ts";
 @source "../../hooks/useSpeechRecognition.ts";
+@source "../../hooks/useTokenRefresh.ts";
 @source "../../hooks/useTouchDevice.ts";
 @source "../../hooks/voice/useAudioLevel.ts";
 @source "../../lib/account/post-deletion-destination.ts";
-@source "../../lib/agent-accounts/agent-accounts-config.ts";
 @source "../../lib/agents/agent-selection.ts";
 @source "../../lib/agents/builtin-agent-pointers.ts";
 @source "../../lib/ai/core/ai-providers-config.ts";
@@ -1399,6 +1401,7 @@ body.keyboard-open {
 @source "../../lib/ai/core/inline-reply.ts";
 @source "../../lib/ai/core/legacy-stream-start.ts";
 @source "../../lib/ai/core/provider-backend.ts";
+@source "../../lib/ai/core/session-family-tool-names.ts";
 @source "../../lib/ai/core/stream-abort-client.ts";
 @source "../../lib/ai/core/stream-horizons.ts";
 @source "../../lib/ai/core/stream-join-client.ts";
@@ -1416,6 +1419,7 @@ body.keyboard-open {
 @source "../../lib/ai/realtime/voice-rebind.ts";
 @source "../../lib/ai/realtime/voice-target.ts";
 @source "../../lib/ai/shared/aiErrorCause.ts";
+@source "../../lib/ai/shared/ask-user-client.ts";
 @source "../../lib/ai/shared/chat-types.ts";
 @source "../../lib/ai/shared/conversation-identity.ts";
 @source "../../lib/ai/shared/hooks/useAgentConfig.ts";
@@ -1462,7 +1466,9 @@ body.keyboard-open {
 @source "../../lib/ai/streams/streamSessionRegistry.ts";
 @source "../../lib/ai/streams/synthesizeAssistantMessage.ts";
 @source "../../lib/ai/tools/ask-user-tools.ts";
+@source "../../lib/ai/tools/finish-tool.ts";
 @source "../../lib/ai/tools/mask-secrets.ts";
+@source "../../lib/ai/tools/pausing-tools.ts";
 @source "../../lib/ai/tools/tool-labels.ts";
 @source "../../lib/analytics/client-tracker.ts";
 @source "../../lib/analytics/device-fingerprint.ts";
@@ -1488,6 +1494,7 @@ body.keyboard-open {
 @source "../../lib/auth/register-browser-device.ts";
 @source "../../lib/auth/resolve-signin-next.ts";
 @source "../../lib/auth/session-end.ts";
+@source "../../lib/auth/session-reauthentication.ts";
 @source "../../lib/auth/step-up-ceremony.ts";
 @source "../../lib/auth/url-utils.ts";
 @source "../../lib/auth/writer.ts";
@@ -1515,6 +1522,7 @@ body.keyboard-open {
 @source "../../lib/draft/left-drafts.ts";
 @source "../../lib/drives/drive-owner-choice.ts";
 @source "../../lib/drives/drive-publishes.ts";
+@source "../../lib/editor/client-schema.ts";
 @source "../../lib/editor/code-block/CodeBlockShikiExtension.ts";
 @source "../../lib/editor/code-block/LanguageSelector.tsx";
 @source "../../lib/editor/code-block/index.ts";
@@ -1528,6 +1536,7 @@ body.keyboard-open {
 @source "../../lib/editor/pagination/constants.ts";
 @source "../../lib/editor/pagination/index.ts";
 @source "../../lib/editor/pagination/utils.ts";
+@source "../../lib/editor/tiptap-mention-config.tsx";
 @source "../../lib/haptics.ts";
 @source "../../lib/hotkeys/binding.ts";
 @source "../../lib/hotkeys/registry.ts";
@@ -1571,6 +1580,9 @@ body.keyboard-open {
 @source "../../lib/realtime/conversation-room-membership.ts";
 @source "../../lib/remove-service-worker.ts";
 @source "../../lib/request-nonce.ts";
+@source "../../lib/stripe-config.ts";
+@source "../../lib/subscription/credits.ts";
+@source "../../lib/subscription/plans.ts";
 @source "../../lib/tabs/tab-navigation-utils.ts";
 @source "../../lib/tabs/tab-navigation.ts";
 @source "../../lib/tabs/tab-title.ts";
@@ -1580,6 +1592,7 @@ body.keyboard-open {
 @source "../../lib/tasks/task-write-errors.ts";
 @source "../../lib/tasks/task-write-machinery.ts";
 @source "../../lib/theme/css-color-resolution.ts";
+@source "../../lib/tokens/message-tokens.ts";
 @source "../../lib/tree/sortable-tree.ts";
 @source "../../lib/tree/tree-keyboard.ts";
 @source "../../lib/tree/tree-utils.ts";

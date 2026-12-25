@@ -4,7 +4,7 @@ import { SWRConfig } from 'swr';
 import { describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', name: 'Ada', email: 'ada@example.com' }, isLoading: false, mutate: () => {} }),
 }));
 vi.mock('@/imago/retained-adapters/navigation', () => ({ useRouter: () => ({ push: () => {} }), retainedRouterHref: (href: string) => href }));

@@ -9,7 +9,7 @@ import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { toast } from 'sonner';
 import { useImagoAgents } from '@/imago/ui/chat/use-chat-data/use-chat-data';
 import { imagoPageIdOf } from '@/imago/ui/chat/chat-agents/chat-agents';
-import { useAuth } from '@/imago/retained/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useSWRConfig } from 'swr';
 
 import {

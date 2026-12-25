@@ -12,7 +12,7 @@ vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
   useParams: () => ({ driveId: 'd1' }),
   useRouter: () => ({ push: vi.fn() }),
 }));
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', role: 'user' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', role: 'user' } }) }));
 vi.mock('@/imago/retained/components/common/PagePickerPopover', () => ({ PagePickerPopover: () => null }));
 vi.mock('swr', () => ({
   useSWRConfig: () => ({ mutate: vi.fn() }),

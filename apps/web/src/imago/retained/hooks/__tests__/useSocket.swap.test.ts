@@ -21,12 +21,12 @@ import type { Socket } from 'socket.io-client';
 
 // Unauthenticated, so the hook's effect calls disconnect() (a no-op on a null
 // socket) instead of connect(), which would try to open a real connection.
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ isAuthenticated: false, user: null }),
 }));
 
 import { useSocket } from '@/imago/retained/hooks/useSocket';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 
 describe('useSocket — socket swaps reach consumers', () => {
   afterEach(() => {

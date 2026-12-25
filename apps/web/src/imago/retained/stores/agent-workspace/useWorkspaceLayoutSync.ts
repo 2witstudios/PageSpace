@@ -22,7 +22,7 @@
  * and makes the healing unconditional.
  */
 import { useEffect } from 'react';
-import { useSocketStore } from '@/imago/retained/stores/useSocketStore';
+import { useSocketStore } from '@/stores/useSocketStore';
 import { useAgentWorkspaceStore, type WorkspaceNodesUpdatedEvent } from './useAgentWorkspaceStore';
 
 export function useWorkspaceLayoutSync(workspaceId: string, options?: { enabled?: boolean }): void {

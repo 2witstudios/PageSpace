@@ -63,6 +63,7 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { EnforcedAuthContext } from '@pagespace/lib/permissions/enforced-context';
 import { createDriveShareLink, createPageShareLink } from '@pagespace/lib/permissions/share-link-service';
 import { userEmailMatch } from '@pagespace/lib/auth/user-repository';
+import { retryOnDeadlock } from '@pagespace/lib/utils/pg-errors';
 import { generateLoginCSRFToken } from '@/lib/auth/login-csrf-utils';
 import { POST as inviteToDrive } from '@/app/api/drives/[driveId]/members/invite/route';
 import { POST as shareInvitePage } from '@/app/api/pages/[pageId]/share-invite/route';
@@ -148,10 +149,7 @@ beforeEach(async () => {
   };
 });
 
-afterEach(async () => {
-  mail.inviteUrls.clear();
-  mail.magicLinks.clear();
-  if (!dbAvailable) return;
+const deleteCreated = async (): Promise<void> => {
   // Accounts the sign-up route created are found by the addresses the tests used.
   if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds));
   if (created.orgIds.length) {
@@ -164,6 +162,14 @@ afterEach(async () => {
     await db.delete(drives).where(inArray(drives.ownerId, created.userIds));
     await db.delete(users).where(inArray(users.id, created.userIds));
   }
+};
+
+afterEach(async () => {
+  mail.inviteUrls.clear();
+  mail.magicLinks.clear();
+  if (!dbAvailable) return;
+  // A late background write of a route can deadlock with these deletes; running them again is safe.
+  await retryOnDeadlock(deleteCreated, 2);
   created.userIds = [];
   created.orgIds = [];
   created.driveIds = [];

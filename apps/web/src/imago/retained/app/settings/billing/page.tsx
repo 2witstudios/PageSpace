@@ -20,8 +20,8 @@ import { UpcomingInvoice } from '@/imago/retained/components/billing/UpcomingInv
 import { BillingAddressForm, type BillingAddress } from '@/imago/retained/components/billing/BillingAddressForm';
 import { BillingGuard } from '@/imago/retained/components/billing/BillingGuard';
 import { useBillingVisibility } from '@/imago/retained/hooks/useBillingVisibility';
-import { getPlan, getPlanFromPriceId, type SubscriptionTier } from '@/imago/retained/lib/subscription/plans';
-import { includedCreditsPhraseForCents, MONTHLY_CREDIT_CENTS, topUpRatePhrase } from '@/imago/retained/lib/subscription/credits';
+import { getPlan, getPlanFromPriceId, type SubscriptionTier } from '@/lib/subscription/plans';
+import { includedCreditsPhraseForCents, MONTHLY_CREDIT_CENTS, topUpRatePhrase } from '@/lib/subscription/credits';
 import { post } from '@/lib/auth/auth-fetch';
 import {
   SettingsGroup,

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { useAuth } from './useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { useOrgReauthStore } from '@/stores/useOrgReauthStore';
 import { DEVICE_STORE_TIMEOUT_MS } from '@/lib/auth/device-time-limit';
 import { arrivedAtSignin, signinRouteFromHere } from '@/lib/auth/resolve-signin-next';
@@ -12,7 +12,7 @@ vi.mock('@/stores/useAuthStore', () => {
   const state = { user: null, isLoading: false, get isAuthenticated() { return mocks.signedIn; }, isRefreshing: false, hasHydrated: true, setHydrated: vi.fn(), endSession: mocks.endSession, setLoading: vi.fn() };
   return { useAuthStore: Object.assign((select: (value: typeof state) => unknown) => select(state), { getState: () => state }), authStoreHelpers: { loadSession: vi.fn(), shouldLoadSession: () => false, initializeEventListeners: vi.fn(), getSessionDuration: () => 0 } };
 });
-vi.mock('./useTokenRefresh', () => ({ useTokenRefresh: () => ({ refreshToken: vi.fn(), startTokenRefresh: vi.fn(), stopTokenRefresh: vi.fn() }) }));
+vi.mock('@/hooks/useTokenRefresh', () => ({ useTokenRefresh: () => ({ refreshToken: vi.fn(), startTokenRefresh: vi.fn(), stopTokenRefresh: vi.fn() }) }));
 vi.mock('@/lib/auth/auth-fetch', () => ({ post: mocks.post, clearSessionCache: vi.fn() }));
 vi.mock('@/lib/auth/platform-storage', () => ({ getPlatformStorage: () => ({ platform: 'web', getStoredSession: () => mocks.native ? new Promise(() => {}) : Promise.resolve(null), clearSession: () => new Promise(() => {}) }) }));
 vi.mock('@/lib/capacitor-bridge', () => ({ hasNativeCapability: () => mocks.native, isCapacitorApp: () => false }));

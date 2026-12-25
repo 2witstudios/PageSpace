@@ -1,4 +1,4 @@
-import { findEditRegion } from '@/imago/retained/lib/tokens/message-tokens';
+import { findEditRegion } from '@/lib/tokens/message-tokens';
 
 /**
  * Pure state machine for the universal `/` command trigger (spec §1.1).

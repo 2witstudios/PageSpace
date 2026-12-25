@@ -7,7 +7,7 @@ import { fetchWithAuth, patch } from '@/lib/auth/auth-fetch';
 import { useToastPreferences } from '@/imago/retained/hooks/useToastPreferences';
 import type { ToastNotificationLevel } from '@/lib/notifications/toast-eligible-types';
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({
+vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'u1', email: 'jono@studio.example' }, isLoading: false }),
 }));
 

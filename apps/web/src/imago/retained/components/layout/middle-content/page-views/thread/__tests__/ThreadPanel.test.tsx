@@ -3,6 +3,7 @@ import '@/imago/retained/test/setup';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useAuthStore } from '@/stores/useAuthStore';
 import React from 'react';
 
 vi.mock('motion/react', () => {
@@ -124,7 +125,7 @@ const mockSocket = {
   }),
 };
 
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (selector: (s: { socket: typeof mockSocket; connectionStatus: string }) => unknown) =>
     selector({ socket: mockSocket, connectionStatus: 'connected' }),
 }));
@@ -544,6 +545,24 @@ describe('ThreadPanel', () => {
     await user.type(screen.getByTestId('chat-textarea'), 'failed reply{enter}');
     await waitFor(() => expect(screen.queryAllByTestId('thread-reply')).toHaveLength(0));
     expect(screen.getByTestId('chat-textarea')).toHaveValue('failed reply');
+  });
+
+  it('given a failed POST after someone else signed in, should leave the field empty', async () => {
+    const user = userEvent.setup();
+    postSpy.mockImplementationOnce(async () => {
+      useAuthStore.setState({ user: { id: 'user-next', name: 'Next', email: 'next@x.test' } });
+      throw new Error('offline');
+    });
+    try {
+      renderPanel({ fetcher: vi.fn(async () => ({ messages: [], hasMore: false, nextCursor: null })) });
+      await waitFor(() => expect(screen.getByTestId('chat-textarea')).toBeInTheDocument());
+      await user.type(screen.getByTestId('chat-textarea'), 'failed reply{enter}');
+      await waitFor(() => expect(postSpy).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryAllByTestId('thread-reply')).toHaveLength(0));
+      expect(screen.getByTestId('chat-textarea')).toHaveValue('');
+    } finally {
+      useAuthStore.setState({ user: null });
+    }
   });
 
   it('given a DM thread send, should accept POST responses wrapped as { message }', async () => {

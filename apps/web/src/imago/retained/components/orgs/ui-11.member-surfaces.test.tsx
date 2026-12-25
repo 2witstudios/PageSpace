@@ -39,7 +39,7 @@ vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({
   fetchWithAuth: mocks.fetchWithAuth,
   fetchJSON: mocks.fetchJSON,
 }));
-vi.mock('@/imago/retained/stores/useSocketStore', () => ({
+vi.mock('@/stores/useSocketStore', () => ({
   useSocketStore: (select: (s: { socket: null; connect: () => void }) => unknown) => select({ socket: null, connect: () => undefined }),
 }));
 vi.mock('@/imago/retained/hooks/useSocket', () => ({ useSocket: () => null }));

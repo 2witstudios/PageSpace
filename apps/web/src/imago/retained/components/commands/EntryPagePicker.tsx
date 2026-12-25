@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
-import { MentionPickerPanel } from '@/imago/retained/components/mentions/MentionPicker';
+import { MentionPickerPanel } from '@/components/mentions/MentionPicker';
 import type { MentionSuggestion, PageMentionData } from '@/types/mentions';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useDriveStore } from '@/hooks/useDrive';

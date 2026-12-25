@@ -18,7 +18,7 @@ vi.mock('@/imago/ui/tasks/task-list-view/task-list-view', async () => {
   };
 });
 
-vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u-1' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u-1' } }) }));
 
 afterEach(() => {
   unmountAll();
