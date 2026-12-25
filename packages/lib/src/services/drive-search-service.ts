@@ -14,6 +14,7 @@ import { readSheetDocument } from '../sheets/store';
 import { pages, drives, type PageTypeEnum } from '@pagespace/db/schema/core';
 import { getUserAccessLevel, getUserDriveAccess } from '../permissions/permissions';
 import type { AccessActor } from '../permissions/access-actor';
+import { ancestorTitles, displayPath, searchablePath } from '../content/ancestor-path';
 
 // ============================================================================
 // Types
@@ -112,6 +113,20 @@ const REGEX_QUERY_TIMEOUT_MS = '3000';
 const POSTGRES_STATEMENT_TIMEOUT_CODE = '57014';
 const REGEX_META_CHARS = /[\\^$.*+?()[\]{}|]/;
 
+/** The caller's view predicate, asked once per page: pages under one folder share their ancestors. */
+function viewOnce(
+  actor: AccessActor,
+  authorizeView: ((pageId: string) => Promise<boolean>) | undefined,
+): (pageId: string) => Promise<boolean> {
+  const ask = authorizeView ?? (async (pageId: string) => (await getUserAccessLevel(actor, pageId))?.canView ?? false);
+  const answers = new Map<string, Promise<boolean>>();
+  return (pageId) => {
+    const answer = answers.get(pageId) ?? ask(pageId);
+    answers.set(pageId, answer);
+    return answer;
+  };
+}
+
 // ============================================================================
 // Service Functions
 // ============================================================================
@@ -172,9 +187,7 @@ export async function globSearchPages(
   options: GlobSearchOptions = {}
 ): Promise<GlobSearchResponse> {
   const { includeTypes, maxResults = 100 } = options;
-  const authorizeView =
-    options.authorizeView ??
-    (async (pageId: string) => (await getUserAccessLevel(actor, pageId))?.canView ?? false);
+  const authorizeView = viewOnce(actor, options.authorizeView);
   const effectiveMaxResults = Math.min(maxResults, 200);
 
   // Build where conditions
@@ -205,27 +218,19 @@ export async function globSearchPages(
   }
 
   const pathRegex = globToRegex(pattern);
+  let viewablePages = 0;
 
   // Second pass: build paths and check pattern
   for (const page of allPages) {
     // Check permissions
     if (!(await authorizeView(page.id))) continue;
 
+    viewablePages += 1;
+
     // Build full path
-    const pathParts: string[] = [];
-    let currentPage: (typeof allPages)[0] | undefined = page;
-
-    while (currentPage) {
-      pathParts.unshift(currentPage.title);
-      if (currentPage.parentId) {
-        currentPage = pageMap.get(currentPage.parentId);
-      } else {
-        break;
-      }
-    }
-
-    const fullPath = pathParts.join('/');
-    const semanticPath = `/${driveSlug || driveId}/${fullPath}`;
+    const titles = await ancestorTitles(page, (id) => pageMap.get(id), (ancestor) => authorizeView(ancestor.id));
+    const fullPath = searchablePath(titles);
+    const semanticPath = `/${driveSlug || driveId}/${displayPath(titles)}`;
 
     // Check if path matches pattern
     if (pathRegex.test(fullPath) || pathRegex.test(page.title)) {
@@ -251,7 +256,7 @@ export async function globSearchPages(
     totalResults: results.length,
     summary: `Found ${results.length} page${results.length === 1 ? '' : 's'} matching pattern "${pattern}"`,
     stats: {
-      totalPagesScanned: allPages.length,
+      totalPagesScanned: viewablePages,
       matchingPages: results.length,
       documentTypes: [...new Set(results.map((r) => r.type))],
       matchTypes: {
@@ -273,6 +278,8 @@ export async function globSearchPages(
         ],
   };
 }
+
+type PathPage = { id: string; title: string; parentId: string | null; isTrashed: boolean };
 
 function isRegexQueryTimeoutError(error: unknown): boolean {
   if (!error || typeof error !== 'object') {
@@ -360,9 +367,7 @@ export async function regexSearchPages(
   options: RegexSearchOptions = {}
 ): Promise<RegexSearchResponse> {
   const { searchIn = 'content', maxResults = 50 } = options;
-  const authorizeView =
-    options.authorizeView ??
-    (async (pageId: string) => (await getUserAccessLevel(actor, pageId))?.canView ?? false);
+  const authorizeView = viewOnce(actor, options.authorizeView);
   const effectiveMaxResults = Math.min(maxResults, MAX_REGEX_RESULTS);
 
   // Validate and limit pattern length to prevent ReDoS
@@ -455,36 +460,26 @@ export async function regexSearchPages(
 
   // Filter by permissions and build results
   const results: RegexSearchResult[] = [];
+  const parents = new Map<string, PathPage | undefined>();
+  const findParent = async (id: string): Promise<PathPage | undefined> => {
+    if (!parents.has(id)) {
+      const [parent] = await db
+        .select({ id: pages.id, title: pages.title, parentId: pages.parentId, isTrashed: pages.isTrashed })
+        .from(pages)
+        .where(eq(pages.id, id));
+      parents.set(id, parent);
+    }
+    return parents.get(id);
+  };
   for (const page of matchingPages) {
     if (!(await authorizeView(page.id))) continue;
 
-    // Build semantic path
-    const pathParts = [driveSlug || driveId];
-    let currentPage: typeof page | null = page;
-    const parentChain: string[] = [];
-
-    // Build parent chain
-    while (currentPage?.parentId) {
-      const [parent] = await db
-        .select({
-          id: pages.id,
-          title: pages.title,
-          parentId: pages.parentId,
-          type: pages.type,
-          content: pages.content,
-        })
-        .from(pages)
-        .where(eq(pages.id, currentPage.parentId));
-
-      if (parent) {
-        parentChain.unshift(parent.title);
-        currentPage = parent;
-      } else {
-        break;
-      }
-    }
-
-    const semanticPath = `/${[...pathParts, ...parentChain, page.title].join('/')}`;
+    const titles = await ancestorTitles<PathPage>(
+      { id: page.id, title: page.title, parentId: page.parentId, isTrashed: false },
+      findParent,
+      async (ancestor) => !ancestor.isTrashed && (await authorizeView(ancestor.id)),
+    );
+    const semanticPath = `/${driveSlug || driveId}/${displayPath(titles)}`;
 
     // Extract matching lines if searching content.
     //
@@ -523,7 +518,7 @@ export async function regexSearchPages(
     totalResults: results.length,
     summary: `Found ${results.length} page${results.length === 1 ? '' : 's'} matching pattern "${pattern}"`,
     stats: {
-      pagesScanned: matchingPages.length,
+      pagesScanned: results.length,
       pagesWithAccess: results.length,
       documentTypes: [...new Set(results.map((r) => r.type))],
     },

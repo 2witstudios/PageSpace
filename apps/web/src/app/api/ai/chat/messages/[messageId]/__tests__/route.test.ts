@@ -31,11 +31,23 @@ vi.mock('@/lib/websocket/broadcast-triggered-by', () => ({
     .mockResolvedValue({ userId: 'user_123', displayName: 'Tester', browserSessionId: '' }),
 }));
 
+// The caller's own conversation; who may open one is covered against Postgres in
+// conversation-access-writes.integration.test.ts.
+vi.mock('@/lib/repositories/conversation-repository', () => ({
+  conversationRepository: {
+    getConversation: vi.fn().mockResolvedValue({ userId: 'user_123', isShared: false, type: 'page', contextId: 'page_123' }),
+  },
+}));
+vi.mock('@pagespace/lib/permissions/actor-authentication', () => ({
+  checkActorResourceAuthentication: vi.fn().mockResolvedValue({ allowed: true }),
+}));
+
 // Mock auth (boundary)
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn(),
   checkMCPPageScope: vi.fn(),
+  canPrincipalViewPage: vi.fn().mockResolvedValue(true),
   canPrincipalEditPage: vi.fn(async (auth: { userId: string }, pageId: string) => {
     const { canUserEditPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserEditPage(credentialActor(auth.userId, null), pageId);

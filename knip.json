@@ -413,6 +413,7 @@
         "src/content/page-content-format.ts",
         "src/content/page-type-validators.ts",
         "src/content/page-types.config.ts",
+        "src/content/ancestor-path.ts",
         "src/content/tree-utils.ts",
         "src/content/version-resolver.ts",
         "src/deployment-mode.ts",

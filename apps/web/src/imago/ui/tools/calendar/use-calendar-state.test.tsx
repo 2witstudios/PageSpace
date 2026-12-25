@@ -68,7 +68,7 @@ describe('useCalendarState() update', () => {
     expect(nav.replace).toHaveBeenCalledWith('/d1/calendar/view?scope=all&view=week&date=2026-10-21', { scroll: false });
   });
 
-  test('from the pane over another section (the phone drawer)', () => {
+  test('from the pane away from its own screen', () => {
     const pushed = ['/d1/files/p1', '/d1/tasks', '/d2/calendar/view'].map((pathname) => {
       nav.pathname = pathname;
       nav.push.mockReset();

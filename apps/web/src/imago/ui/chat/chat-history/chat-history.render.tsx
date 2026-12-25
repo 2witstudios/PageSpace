@@ -5,6 +5,7 @@ import { ObjectMenu } from '../../components/object-menu/object-menu';
 import { ObjectMenuRow } from '../../components/object-menu/object-menu-row';
 import { objectMenuLabel, type ObjectMenuGroups } from '../../components/object-menu/object-menu-model';
 import { renderListGroup } from '../../components/list-group/list-group.render';
+import { ListBody } from '../../frame/list-pane/list-body';
 import { listBodyClassFor, listPaneClass } from '../../frame/list-pane/list-pane-class';
 import { paneControlClass } from '../../frame/pane/pane-class';
 import { renderPaneHeader } from '../../frame/pane/pane-header';
@@ -32,8 +33,12 @@ export type ChatHistoryRenderProps = {
   readonly selectConversation: (conversationId: string) => void;
   /** Void action: opens an empty thread. */
   readonly startNewChat: () => void;
-  /** Void action: hides the history so the chat takes the frame. */
-  readonly hide: () => void;
+  /** Void action: hides the history so the chat takes the frame; none on a phone, whose list is a screen. */
+  readonly hide?: () => void;
+  /** Ahead of the title: the phone screen's Open sidebar. */
+  readonly leading?: ReactNode;
+  /** Last in the head: the phone screen's Ask. */
+  readonly trailing?: ReactNode;
   readonly loadMore: () => void;
   readonly retry: () => void;
   /** "Search chats": filters the loaded rows by title. */
@@ -41,7 +46,7 @@ export type ChatHistoryRenderProps = {
   readonly onFilter: (value: string) => void;
   /** A row's time beside its title: now, 9:40, Sun, Oct 8. */
   readonly timeOf: (iso: string) => string;
-  /** The list under the phone drawer's section rows: "Recent chats", with no Close sidebar. */
+  /** The list under the phone drawer's section rows, with no Close sidebar. */
   readonly drawer?: boolean;
   /** A row's menu (Rename, Delete; IMX-6.5); a row with no entries draws no ⋯. */
   readonly menuFor?: (conversation: { readonly id: string; readonly title: string }) => ObjectMenuGroups;
@@ -114,30 +119,32 @@ const renderRows = (props: ChatHistoryRenderProps): ReactNode => {
  * they were last active. A row switches the one chat beside every stage
  * rather than navigating, so it is a button and the open chat marks itself
  * current. Like every left pane it collapses with Close sidebar (SPEC v3.2); in the phone drawer,
- * on the Chat row, it is "Recent chats" and the drawer closes instead.
+ * under Recent, the drawer closes instead.
  */
 export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
   const drawer = props.drawer === true;
   return (
     <section className={listPaneClass(drawer ? 'drawer' : 'list')} aria-label="Chat history">
       {renderPaneHeader({
-        title: drawer ? 'Recent chats' : 'Chats',
+        title: 'Chats',
         drawer,
+        leading: props.leading,
         scope: props.scope,
         actions: (
           <>
             <button type="button" aria-label="New chat" className={paneControlClass} onClick={props.startNewChat}>
               <Plus {...icon} />
             </button>
-            {drawer ? null : (
+            {drawer || props.hide === undefined ? null : (
               <button type="button" aria-label="Close sidebar" title="Close sidebar" className={paneControlClass} onClick={props.hide}>
                 <PanelLeftClose {...icon} />
               </button>
             )}
+            {props.trailing}
           </>
         ),
       })}
-      <div className={listBodyClassFor(drawer ? 'drawer' : 'list')}>
+      <ListBody className={listBodyClassFor(drawer ? 'drawer' : 'list')}>
         <label className={chatHistoryFilterClass}>
           <Search {...icon} />
           <input
@@ -149,7 +156,7 @@ export function renderChatHistory(props: ChatHistoryRenderProps): ReactNode {
           />
         </label>
         {renderRows(props)}
-      </div>
+      </ListBody>
     </section>
   );
 }

@@ -194,7 +194,8 @@ describe('shells on a named environment', { timeout: 20_000 }, () => {
     await db.update(agentWorkspaces).set({ envId: machine.id }).where(eq(agentWorkspaces.id, own!.id));
     const store = await createDbSessionShellStore();
     const reserve = (name: string) => store.create({ workspaceId: own!.id, ownerId: owner.id, name, agentType: 'shell', command: null, now: new Date() });
-    const at = (ms: number) => new Date(Date.now() + ms);
+    const now = Date.now();
+    const at = (ms: number) => new Date(now + ms);
 
     // Before the column existed: nobody recorded, so the owner's.
     const old = await reserve('old');

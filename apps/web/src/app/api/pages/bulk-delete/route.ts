@@ -72,7 +72,8 @@ export async function DELETE(request: Request) {
       const canDelete = await canPrincipalDeletePage(auth, page.id);
       if (!canDelete) {
         return deniedResponse(actorFromAuth(auth), page.id, NextResponse.json(
-          { error: `You do not have permission to delete page: ${page.title}` },
+          // The id the caller sent: the title is only for someone who can open the page.
+          { error: `You do not have permission to delete page: ${page.id}` },
           { status: 403 }
         ));
       }

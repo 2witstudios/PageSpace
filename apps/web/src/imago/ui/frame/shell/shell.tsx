@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter, useSearchParams } from '@/imago/routing/navigation';
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { startTransition, useLayoutEffect, useOptimistic, useRef, useState, type ReactNode } from 'react';
 import useSWR, { SWRConfig } from 'swr';
 import { useUiState } from '../../store/store';
 import type { UiState } from '../../store/state';
@@ -26,6 +26,7 @@ import { HomeDriveProvider } from '../drives/home-drive-context';
 import { DRIVE_NOT_FOUND, renderNotFound } from '../not-found/not-found.render';
 import { renderPaneHeader } from '../pane/pane-header';
 import { ListPane } from '../list-pane/list-pane';
+import { ListScroll } from '../list-pane/list-body';
 import { SidebarControlsProvider } from '../list-pane/sidebar-controls';
 import { AskPill, ClosePage, CloseImago, CloseSidebar, CollapseImago, ShowSidebar } from '../controls/controls';
 import { EmptyMiddle } from '../empty-middle/empty-middle';
@@ -47,11 +48,12 @@ import { PhoneChatBack } from '../phone/phone-chat-back';
 import { PhoneDocHead } from '../phone/phone-doc-head';
 import { useKeyboardFrame } from '../viewport/use-keyboard-frame';
 import { OpenSidebar, PhoneCountsProvider, PhoneDrawer } from '../phone/phone-drawer';
-import { drawerStageFor } from '../phone/phone-drawer-model';
+import { drawerListStage } from '../phone/phone-drawer-model';
 import { phoneDocBodyClass } from '../phone/phone-doc-class';
 import type { PaneVariant } from '../list-pane/list-pane-class';
 import { useViewportTier } from '../viewport/use-viewport-tier';
 import { floatsOver, type ViewportTier } from '../viewport/viewport-tier';
+import { useFreshSlides } from '../pane/use-fresh-slides';
 import { ResizeHandle } from '../pane-resize/resize-handle';
 import { usePaneSizes } from '../pane-resize/use-pane-sizes';
 import { useRowWidth } from '../pane-resize/use-row-width';
@@ -74,6 +76,7 @@ import { useClosePageNavigation } from './use-close-page-navigation';
 import { dispatch, transactions } from '../../store/transactions';
 import { renderShell } from './shell.render';
 import { useHydrated } from './use-hydrated';
+import { followedPath } from './followed-path';
 import { useDesktopFrame } from './desktop-frame';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { CallBarElsewhere } from '@/imago/retained-adapters/running-call';
@@ -146,7 +149,7 @@ const headActionsFor = (stage: Stage, homeDriveId: string | null): ReactNode => 
 type PhoneHead = {
   readonly leading?: ReactNode;
   readonly trailing?: ReactNode;
-  /** Void action, in the drawer: a chat or New chat was picked from Chat history. */
+  /** Void action, on a phone: a chat or New chat was picked from the list of chats. */
   readonly onChatPick?: () => void;
 };
 
@@ -161,7 +164,7 @@ const listFor = (stage: Stage, list: ListPaneSlot | 'drawer', homeDriveId: strin
   const variant: PaneVariant = list;
   const scopeDriveId = scopeDriveOf(stage);
   const scope = hasScope(stage.section) ? <ScopeSwitch stage={stage} driveId={scopeDriveId} /> : null;
-  if (stage.section === 'chat') return <ChatHistory scope={scope} drawer={variant === 'drawer'} onPick={head.onChatPick} />;
+  if (stage.section === 'chat') return <ChatHistory scope={scope} drawer={variant === 'drawer'} onPick={head.onChatPick} leading={head.leading} trailing={head.trailing} />;
   const tool = toolOf(stage);
   if (tool !== null) {
     return stage.driveId === null ? null : (
@@ -213,6 +216,9 @@ const listFor = (stage: Stage, list: ListPaneSlot | 'drawer', homeDriveId: strin
   );
 };
 
+/** One list per section and drive choice: its state and its scroll position are kept by this. */
+const listKey = (stage: Stage): string => `${scopeDriveOf(stage) ?? 'all'}:${stage.section}`;
+
 /** Show sidebar, in whichever head comes first while the pane is closed. */
 const opener = (stage: Stage, columns: Columns, at: Columns['showSidebarIn']): ReactNode =>
   columns.showSidebarIn === at && isHideableSection(stage.section) ? <ShowSidebar section={stage.section} /> : null;
@@ -246,14 +252,22 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   // The Console's open session rides the query string; with none open, Imago holds its middle.
   const search = useSearchParams()?.toString() ?? '';
   const { closePage, opensImago: pageClosed } = useClosePageNavigation(pathname, search);
-  const address = addressWithSearch(pathname, search);
+  const current = addressWithSearch(pathname, search);
+  // A tapped section shows at once: the frame follows its address from the tap, in the router's own
+  // transition, so it lets go exactly when the route lands (or the navigation is given up).
+  const [going, setGoing] = useOptimistic<string | null>(null);
+  const go = (href: string) => startTransition(() => setGoing(href));
+  const address = going ?? current;
+  const [shownPath, shownSearch = ''] = address.split(/\?(.*)/s, 2);
+  // Another query is the same page: it stays mounted, with whatever is being written in it.
+  const arriving = shownPath !== pathname;
   const parsedStage = stageFor(address);
   // A DM's optional sidebar drive lives outside the route's drive access gate.
   const sidebarDriveId = scopeDriveOf(parsedStage);
   const unlistedDmScope = parsedStage.driveId === null && sidebarDriveId !== null
     && driveStatus(drives, sidebarDriveId) !== 'listed';
   const routeStage = unlistedDmScope ? { ...parsedStage, scopeDriveId: null } : parsedStage;
-  const selection = parseAgentSelection(search);
+  const selection = parseAgentSelection(shownSearch);
   const stage = consoleStage(routeStage, selection.sessionId !== null);
   // The Console's session bar reads the drives its pane lists: every drive when Console is switched to All drives.
   const consoleAllDrives = scopeDriveOf(stage) === null;
@@ -274,7 +288,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   // The Console opens by query, so its session and conversation count. The tier is unknown until
   // hydration.
   const opened = stage.object === null ? null
-    : isConsole(stage) ? `${pathname}?${selection.sessionId}&${selection.conversationId}` : pathname;
+    : isConsole(stage) ? `${shownPath}?${selection.sessionId}&${selection.conversationId}` : shownPath;
   const settled = useRef<{ readonly opened: string | null; readonly tier: ViewportTier } | null>(null);
   useLayoutEffect(() => {
     if (!hydrated) return;
@@ -314,6 +328,8 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     else if (columns.showSidebarIn !== null) dispatch(transactions.expandSection, stage.section);
   });
   const focus = useWorkspaceFocus(workspace);
+  // Where each pane sits, not how wide it is: a window being resized starts no slide of its own.
+  useFreshSlides(focus.frameRef, `${tier} ${Object.values(workspace.slots).map((slot) => slot.placement).join(' ')}`);
   const drive = drives?.find((entry) => entry.id === stage.driveId);
   const title = missing ? 'Not found' : stageTitle(stage);
   const desktopFrame = useDesktopFrame();
@@ -364,7 +380,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
         data-phone-doc-body={phoneDocument ? '' : undefined}
       >
         {missing ? renderNotFound({ ...DRIVE_NOT_FOUND, homeHref: homeHref(homeDriveId) }) : (
-          children
+          arriving ? <p role="status" className="p-4 text-ink-muted">Loading…</p> : children
         )}
       </div>
     </section>
@@ -386,17 +402,26 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
       trailing={phone || quiet ? null : columns.collapseImago ? <CollapseImago /> : columns.closeImago ? <CloseImago /> : null}
     />
   );
-  const onScopeChat = stage.section === 'chat' && stage.object === null && stage.driveId === phoneDrive;
+  const onScopeChat = stage.section === 'chat' && stage.object === null && stage.chats !== true && stage.driveId === phoneDrive;
   const onChatPick = () => {
     dispatch(transactions.closePhoneDrawer, undefined);
-    if (!onScopeChat && phoneChatHref !== null) router.push(phoneChatHref);
+    if (onScopeChat || phoneChatHref === null) return;
+    go(phoneChatHref);
+    router.push(phoneChatHref);
   };
+  const drawerList = drawerListStage(stage, phoneDrive);
   const drawer = phone ? (
     <PhoneDrawer
       stage={stage}
       driveId={phoneDrive}
       drive={drives?.find((entry) => entry.id === scopeDriveOf(stage))}
-      list={(section) => listFor(drawerStageFor(stage, section, phoneDrive), 'drawer', homeDriveId, { onChatPick })}
+      list={listFor(drawerList, 'drawer', homeDriveId, { onChatPick })}
+      onChatPick={onChatPick}
+      address={address}
+      onFollow={(path) => {
+        setAskedAt(null);
+        if (path !== null) go(path);
+      }}
     />
   ) : null;
   const frame = renderShell({
@@ -417,10 +442,12 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     // A row for what is already open, or for the same screen with another query, opens nothing new
     // for the effect above, so its click uncovers it here. Lists whose controls are buttons fold
     // Imago themselves: the address alone cannot tell their picks from a redirect.
-    onRowClickCapture: !workspace.chatOverlay ? undefined : (event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
-      const link = event.target.closest<HTMLAnchorElement>('[data-slot="list"] a[href]');
-      if (link && link.target !== '_blank' && link.origin === window.location.origin && link.pathname === window.location.pathname) dispatch(transactions.foldImago, undefined);
+    // Any other row shows where it goes at once, as a section does.
+    onRowClick: (event) => {
+      const path = event.target instanceof Element && event.target.closest('[data-slot="list"]') !== null ? followedPath(event) : null;
+      if (path === null) return;
+      if (workspace.chatOverlay && path.split('?', 1)[0] === pathname) dispatch(transactions.foldImago, undefined);
+      go(path);
     },
     hydrated,
     desktopFrame,
@@ -432,6 +459,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
         imagoOver={workspace.chatOverlay}
         homeDriveId={homeDriveId}
         quiet={quiet}
+        onGo={go}
         brand={
           <BrandChip currentId={scopeDriveOf(stage)} drives={drives} />
         }
@@ -441,9 +469,9 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     banner: <>{phone ? <PhoneInviteFailedBanner /> : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /><CallBarElsewhere /></RetainedSurface></>,
     tabBar: quiet ? null : <TabBar stage={stage} driveKey={tabDriveKey(stage)} homeHref={phoneChatHref} />,
     list: missing || stage.list === 'closed' ? null : (
-      <Fragment key={`${scopeDriveOf(stage) ?? 'all'}:${stage.section}`}>
-        {listFor(stage, stage.list, homeDriveId, phone ? { leading: phoneLeading, trailing: phoneAsk } : undefined)}
-      </Fragment>
+      <ListScroll key={listKey(stage)} id={listKey(stage)}>
+        {listFor(stage, stage.list, homeDriveId, phone ? { leading: phoneLeading, trailing: phoneAsk, onChatPick } : undefined)}
+      </ListScroll>
     ),
     object: objectColumn,
     chat: chatColumn,

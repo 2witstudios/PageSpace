@@ -1,0 +1,1 @@
+- **Moving a page to another drive needs edit access to every page below it,** pages in the trash included. Otherwise nothing moves, and the message says a drive admin can move them.

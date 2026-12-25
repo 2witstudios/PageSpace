@@ -81,7 +81,8 @@ export function FilesPane({ driveId, createDriveId, scope, selectedPageId, varia
           ))}
         </PaneGroup>
       )}
-      {recents.length === 0 ? null : (
+      {/* The phone sidebar has Recent over every section's list. */}
+      {recents.length === 0 || variant === 'drawer' ? null : (
         <PaneGroup label="Recents" stateKey={`${controlsKey}:Recents`}>
           {recents.map((page) => (
             <PaneRow

@@ -14,6 +14,7 @@ import { prepareHistoryForModel, finishModelRequest } from '@/lib/ai/core/contex
 import { PERSONAL_SPEND, spendDriveId, spendFallbackFromWalletId, type SpendTarget } from '@pagespace/lib/billing/spend-target';
 import { MODEL_ENTITLEMENT_MESSAGES, modelEntitlement } from '@/lib/ai/core/model-entitlement';
 import { runCompaction } from '@/lib/ai/core/compaction/compaction-service';
+import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterAgentDriveIdsByActorReach, filterDriveIdsByAppTokenScope, filterDriveIdsByMcpScope, isMcpScoped, resolveActingAgentId, toolActor } from './actor-permissions';
 import { listAgentDrives, getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
 import { listAccessibleDrives } from '@pagespace/lib/services/drive-service';
@@ -581,7 +582,7 @@ export async function executeAskAgent(
             success: false,
             error: 'Permission denied'
           });
-          throw new Error(`Insufficient permissions to consult agent "${targetAgent.title}"`);
+          throw new Error(`Insufficient permissions to consult agent "${agentId}"`);
         }
 
         // 3. Create or use existing conversation
@@ -590,11 +591,17 @@ export async function executeAskAgent(
         // Eagerly ensure a conversations row exists so this conversation is
         // listable via GET .../conversations (same fix as the consult route,
         // #1837 finding #1) — without it, chat_messages are persisted but the
-        // listing query's ownership join never matches. createConversation
-        // itself refuses to claim ownership of a supplied conversationId that
-        // already has messages from a different user (see its doc comment) —
-        // safe to call unconditionally.
-        await conversationRepository.createConversation(activeConversationId, userId, agentId).catch(() => {});
+        // listing query's ownership join never matches. A failure stops the
+        // consult: nothing below may run without knowing whose row this is.
+        const createOutcome = await conversationRepository.createConversation(activeConversationId, userId, agentId);
+        if (createOutcome !== 'created') {
+          // The id already names a conversation: continue it only if the actor may open it and it is this agent's.
+          // Every refusal reads the same, whatever the id names.
+          const existing = await conversationRepository.getConversation(activeConversationId);
+          const continues = existing?.type === 'page' && existing.contextId === agentId
+            && await canAccessConversation(toolActor(executionContext), existing);
+          if (!continues) throw new Error(`Conversation "${activeConversationId}" not found`);
+        }
 
         // 4. Load conversation history if continuing an existing conversation
         let messages: UIMessage[] = [];

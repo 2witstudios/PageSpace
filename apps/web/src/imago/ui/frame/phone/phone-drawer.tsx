@@ -1,6 +1,5 @@
 'use client';
 
-import { usePathname, useSearchParams } from '@/imago/routing/navigation';
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useMyOrganizations } from '@/hooks/useMyOrganizations';
 import { useUnreadBadges } from '../../messages/use-messages/use-messages';
@@ -13,6 +12,12 @@ import type { DriveSummary } from '../drives/drives';
 import { useDriveSwitcher } from '../drives/use-drive-switcher';
 import { useNotificationCount } from '../rail/notification-count';
 import type { Stage } from '../stage/stage';
+import { followedPath } from '../shell/followed-path';
+import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
+import { scopeDriveOf } from '../drives/section-scope';
+import { heldRecent, openRecentKey, pickRecent } from './recent/recent';
+import { renderRecent } from './recent/recent.render';
+import { useRecent, type Recent } from './recent/use-recent';
 import {
   drawerCounts,
   drawerHousekeeping,
@@ -20,7 +25,6 @@ import {
   drawerSectionFor,
   drawerUnread,
   type DrawerCounts,
-  type DrawerSection,
 } from './phone-drawer-model';
 import { renderOpenSidebar, renderPhoneDrawer } from './phone-drawer.render';
 
@@ -77,30 +81,42 @@ const trapFocus = (event: KeyboardEvent<HTMLDivElement>, panel: HTMLElement): vo
 };
 
 export type PhoneDrawerProps = {
-  /** The URL's stage: it picks the section the drawer opens on. */
+  /** The URL's stage: it alone picks the row marked and the list under the rows. */
   readonly stage: Stage;
   /** The drive the rows link into: the URL's, or Home on the driveless stages. */
   readonly driveId: string | null;
   /** That drive as the drive list has it, for the switcher's mark; undefined until listed. */
   readonly drive?: Pick<DriveSummary, 'name' | 'avatarUrl' | 'color' | 'orgId'>;
-  /** The section's list in the drawer variant: the shell's left pane for it. */
-  readonly list: (section: DrawerSection) => ReactNode;
+  /** The list under the rows: the shell's left pane for the stage, in the drawer variant. */
+  readonly list: ReactNode;
+  /**
+   * Void action: any row or link in the drawer was tapped, the open page's own included. `path` is
+   * where it goes, for the shell to show before the route arrives; null where it leaves the shell.
+   */
+  readonly onFollow?: (path: string | null) => void;
+  /** The address on the screen, from the tap on: a change closes the drawer. */
+  readonly address: string;
+  /** Void action, after a recent chat became the one Imago shows: the shell goes to the chat. */
+  readonly onChatPick?: () => void;
 };
 
-/** The open drawer: mounted only while open, so each opening starts on the URL's section. */
-function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & { readonly open: boolean }) {
+/** The open drawer: mounted only while open and while it slides away. */
+function DrawerPanel({ stage, driveId, drive, list, onFollow, onChatPick, open, recent }: PhoneDrawerProps & { readonly open: boolean; readonly recent: Recent }) {
   const counts = useContext(PhoneCountsContext);
   const { orgById } = useMyOrganizations();
-  const [picked, setPicked] = useState<DrawerSection | null>(null);
   const switcher = useDriveSwitcher();
   const settingsMenu = useDisclosure();
   const panel = useRef<HTMLDivElement>(null);
-  const [lastOpen, setLastOpen] = useState(open);
-  if (lastOpen !== open) {
-    setLastOpen(open);
-    if (open) setPicked(null);
-  }
-  const selected = picked ?? drawerSectionFor(stage);
+
+  // Recent is picked once per opening, so nothing moves under a finger. The server is asked again
+  // meanwhile: an item it no longer lists goes, and a new order waits for the next opening.
+  const [held, setHeld] = useState<readonly string[] | null>(null);
+  const [waited] = useState(!recent.ready);
+  if (held === null && recent.ready) setHeld(pickRecent(recent.items, openRecentKey(stage, recent.chatId)));
+  const { refresh } = recent;
+  useEffect(() => {
+    if (open) refresh();
+  }, [open, refresh]);
 
   // Focus moves into the drawer on open and back to Open sidebar on close: the button that
   // opened it, or the one the screen behind now shows after a navigation closed it.
@@ -119,9 +135,7 @@ function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & {
 
   return renderPhoneDrawer({
     open,
-    rows: drawerRows(driveId, selected, counts.sections, stage),
-    onSelect: setPicked,
-    onLand: close,
+    rows: drawerRows(driveId, drawerSectionFor(stage), counts.sections, stage),
     drive: drive === undefined ? { name: 'All drives' } : {
       name: drive.name,
       avatarUrl: drive.avatarUrl,
@@ -135,7 +149,18 @@ function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & {
       close();
       dispatch(transactions.openPalette, undefined);
     },
-    list: list(selected),
+    recent: renderRecent({
+      items: held === null ? null : heldRecent(recent.items, held),
+      held: waited,
+      now: new Date(),
+      onChat: (conversationId) => {
+        useRetainedChatSelection.getState().select(null);
+        dispatch(transactions.openConversation, conversationId);
+        close();
+        onChatPick?.();
+      },
+    }),
+    list,
     account: <AvatarMenu active={stage.section === 'account'} drawer />,
     notifications: { href: '/notifications', unread: counts.notifications, current: stage.section === 'notifications' },
     housekeeping: drawerHousekeeping(driveId, stage),
@@ -144,7 +169,13 @@ function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & {
     // Any link followed in the drawer closes it, the open page or screen included: tapping the
     // item already in view changes no URL, so the route effect alone would leave it up.
     onClickCapture: (event) => {
-      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) close();
+      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) {
+        close();
+      }
+    },
+    // After the row has had its say, so a press it swallowed goes nowhere.
+    onClick: (event) => {
+      if (event.target instanceof Element && panel.current?.contains(event.target) === true && event.target.closest('a[href]') !== null) onFollow?.(followedPath(event));
     },
     onKeyDown: (event) => {
       const element = panel.current;
@@ -162,16 +193,16 @@ function DrawerPanel({ stage, driveId, drive, list, open }: PhoneDrawerProps & {
 }
 
 /**
- * The phone's left drawer, bound to the store's open state and the URL: any navigation (a new
- * path, or a Console pick that rewrites the query) closes it.
+ * The phone's left drawer, bound to the store's open state: any navigation (a new path, or a
+ * Console pick that rewrites the query) closes it, once. Opened again while a tapped route is still
+ * on its way, it stays open as the route lands.
  */
 export function PhoneDrawer(props: PhoneDrawerProps) {
   const open = useUiState(selectOpen);
-  const pathname = usePathname();
-  const search = useSearchParams()?.toString() ?? '';
+  const recent = useRecent(scopeDriveOf(props.stage));
   useEffect(() => {
     close();
-  }, [pathname, search]);
+  }, [props.address]);
   const [present, setPresent] = useState(open);
   if (open && !present) setPresent(true);
   useEffect(() => {
@@ -180,7 +211,7 @@ export function PhoneDrawer(props: PhoneDrawerProps) {
     const timer = window.setTimeout(() => setPresent(false), duration);
     return () => window.clearTimeout(timer);
   }, [open, present]);
-  return open || present ? <DrawerPanel {...props} open={open} /> : null;
+  return open || present ? <DrawerPanel {...props} open={open} recent={recent} /> : null;
 }
 
 /** Open sidebar, bound to the store and to everything the drawer counts (messages, tasks, invites, mentions, notifications). */

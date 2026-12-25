@@ -12,6 +12,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, ne, desc } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { channelMessages } from '@pagespace/db/schema/chat';
+import { conversations } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { pagePermissions, driveMembers } from '@pagespace/db/schema/members';
 import { connections } from '@pagespace/db/schema/social';
@@ -107,6 +108,22 @@ describe('loadPagePayload (integration)', () => {
     // `pageId` is DERIVED from the conversation now — there is no per-row page
     // column left to read it from.
     expect(payload.context.chatMessages?.every((m) => m.pageId === chat.id)).toBe(true);
+  });
+
+  it('returns a member their own and shared conversations', async () => {
+    const owner = await factories.createUser();
+    const member = await factories.createUser();
+    const drive = await factories.createDrive(owner.id);
+    await factories.createDriveMember(drive.id, member.id);
+    const chat = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Shared agent' });
+    await factories.createChatMessage(chat.id, { content: 'private', userId: owner.id, createdAt: new Date('2026-01-01T10:00:00Z') });
+    const shared = await factories.createChatMessage(chat.id, { content: 'shared', userId: owner.id, createdAt: new Date('2026-01-01T11:00:00Z') });
+    await db.update(conversations).set({ isShared: true }).where(eq(conversations.id, shared.conversationId));
+    await factories.createChatMessage(chat.id, { content: 'own', userId: member.id, createdAt: new Date('2026-01-01T12:00:00Z') });
+
+    const payload = await loadPagePayload(credentialActor(member.id, null), chat.id);
+
+    expect(payload.context.chatMessages?.map((m) => m.content)).toEqual(['shared', 'own']);
   });
 
   it('returns FILE context with metadata for FILE pages', async () => {

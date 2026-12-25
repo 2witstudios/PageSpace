@@ -53,6 +53,8 @@ import { users } from '@pagespace/db/schema/auth';
 import { userProfiles } from '@pagespace/db/schema/members';
 import { authorDisplayName, messageAuthorsById } from './message-authors';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
+import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { decryptFieldValuesOnce } from '@pagespace/lib/encryption/field-crypto';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
@@ -67,6 +69,7 @@ import {
   type ToolCall,
   type ToolResult,
 } from '@/lib/ai/core/message-utils';
+import { chatEventRoom } from '@/lib/websocket/chat-event-room';
 import {
   conversationEvents,
   SERVER_TRIGGERED_BROWSER_SESSION,
@@ -711,13 +714,13 @@ async function emitMessageDeleted(args: {
   legacyChannelId: string;
   triggeredBy: TriggeredBy;
 }): Promise<void> {
+  const ctx = contextForMutation(args.row, args.conversationId, args.scope, args.triggeredBy);
   await broadcastAiMessageDeleted({
     messageId: args.messageId,
     pageId: args.legacyChannelId,
     conversationId: args.conversationId,
     triggeredBy: args.triggeredBy,
-  });
-  const ctx = contextForMutation(args.row, args.conversationId, args.scope, args.triggeredBy);
+  }, chatEventRoom(args.legacyChannelId, ctx));
   await conversationEvents.messageDeleted(ctx, args.messageId, args.row?.lastMessageAt ?? null, {
     skipDirectory: args.row === null,
   });
@@ -1134,6 +1137,7 @@ export const messageRepository = {
       const updated = await messageRepository.getMessageById(args.messageId);
       if (!updated) return;
       const uiMessage = await convertDbMessageToUIMessage(updated);
+      const ctx = contextForMutation(row, args.conversationId, { kind: 'page', pageId: args.pageId }, args.legacyTriggeredBy);
       await broadcastAiMessageEdited({
         messageId: args.messageId,
         pageId: args.pageId,
@@ -1141,8 +1145,7 @@ export const messageRepository = {
         parts: uiMessage.parts,
         editedAt: (updated.editedAt ?? new Date()).toISOString(),
         triggeredBy: args.legacyTriggeredBy,
-      });
-      const ctx = contextForMutation(row, args.conversationId, { kind: 'page', pageId: args.pageId }, args.legacyTriggeredBy);
+      }, chatEventRoom(args.pageId, ctx));
       await conversationEvents.messageUpdated(
         ctx,
         { ...uiMessage, id: args.messageId } as UIMessage,
@@ -1215,6 +1218,12 @@ export const messageRepository = {
       const updated = await messageRepository.getMessageInConversation(args.conversationId, args.messageId);
       if (!updated) return;
       const uiMessage = await convertGlobalAssistantMessageToUIMessage(updated);
+      const ctx = contextForMutation(
+        row,
+        args.conversationId,
+        { kind: 'global', ownerId: args.ownerUserId },
+        args.legacyTriggeredBy,
+      );
       await broadcastAiMessageEdited({
         messageId: args.messageId,
         pageId: globalChannelId(args.ownerUserId),
@@ -1222,13 +1231,7 @@ export const messageRepository = {
         parts: uiMessage.parts,
         editedAt: (updated.editedAt ?? new Date()).toISOString(),
         triggeredBy: args.legacyTriggeredBy,
-      });
-      const ctx = contextForMutation(
-        row,
-        args.conversationId,
-        { kind: 'global', ownerId: args.ownerUserId },
-        args.legacyTriggeredBy,
-      );
+      }, chatEventRoom(globalChannelId(args.ownerUserId), ctx));
       await conversationEvents.messageUpdated(
         ctx,
         // Spread like the page twin, not buildEventMessage: the event replaces
@@ -1493,14 +1496,14 @@ export const messageRepository = {
     legacyTriggeredBy: TriggeredBy;
   }): void {
     void (async () => {
+      const ctx = contextForMutation(args.bumped, args.conversationId, args.scope, args.legacyTriggeredBy);
       await broadcastAiUndoApplied({
         conversationId: args.conversationId,
         pageId: args.legacyChannelId,
         mode: args.mode,
         affectedMessageIds: args.affectedMessageIds,
         triggeredBy: args.legacyTriggeredBy,
-      });
-      const ctx = contextForMutation(args.bumped, args.conversationId, args.scope, args.legacyTriggeredBy);
+      }, chatEventRoom(args.legacyChannelId, ctx));
       await conversationEvents.undoApplied(
         ctx,
         { mode: args.mode, affectedMessageIds: args.affectedMessageIds },
@@ -1557,8 +1560,12 @@ export const messageRepository = {
    * pairs a caller-supplied conversationId with a page the caller has already
    * been authorized for, and it is that pairing which stops a supplied id from
    * another page's thread reading through.
+   *
+   * Only conversations `actor` may open are read (`accessibleConversations`);
+   * any other id reads like one that does not exist.
    */
   async getMessagesForPage(
+    actor: AccessActor,
     pageId: string,
     conversationId?: string,
     includeStreaming = false,
@@ -1577,9 +1584,10 @@ export const messageRepository = {
       .leftJoin(users, eq(messages.userId, users.id))
       .leftJoin(userProfiles, eq(userProfiles.userId, messages.userId))
       .where(and(
-        unifiedPageScope(pageId),
+        await accessibleConversations(actor, conversationId
+          ? and(unifiedPageScope(pageId), eq(conversations.id, conversationId))!
+          : unifiedPageScope(pageId)),
         eq(messages.isActive, true),
-        ...(conversationId ? [eq(messages.conversationId, conversationId)] : []),
         ...(includeStreaming ? [] : [ne(messages.status, 'streaming')]),
       ))
       .orderBy(asc(messages.createdAt), asc(messages.id));
