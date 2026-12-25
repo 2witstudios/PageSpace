@@ -19,6 +19,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { calendarVisibilityWidens, closedPages, driveAccessWidens, type DriveAccessSnapshot, type DriveMemberRoleName, type GrantFlags, type RoleGrant } from '../organizations/loosening-core';
+import { grantRuns } from './page-grant-end';
 import { checkOrgMayLoosen, ORG_LAPSED_CODE, ORG_LAPSED_MESSAGE, type OrgLapsedRefusal } from '../organizations/status';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -80,7 +81,7 @@ export interface DriveAccessScope {
   users?: readonly string[];
   /** Read member rows (default true). */
   members?: boolean;
-  /** Read page grants (default true). */
+  /** Read page grants that still run (default true). */
   grants?: boolean;
   /** Read agent memberships (default true). */
   agents?: boolean;
@@ -139,7 +140,7 @@ export async function snapshotDriveAccess(
       .select({ pageId: pagePermissions.pageId, userId: pagePermissions.userId, canView: pagePermissions.canView, canEdit: pagePermissions.canEdit, canShare: pagePermissions.canShare, canDelete: pagePermissions.canDelete })
       .from(pagePermissions)
       .innerJoin(pages, eq(pages.id, pagePermissions.pageId))
-      .where(users === null ? eq(pages.driveId, driveId) : and(eq(pages.driveId, driveId), inArray(pagePermissions.userId, users)));
+      .where(and(eq(pages.driveId, driveId), grantRuns(), users === null ? undefined : inArray(pagePermissions.userId, users)));
     const rows = lock ? await query.for('update', { of: pagePermissions }) : await query;
     for (const g of rows) grants[`${g.pageId}:${g.userId}`] = { canView: g.canView, canEdit: g.canEdit, canShare: g.canShare, canDelete: g.canDelete };
   }

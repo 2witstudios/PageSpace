@@ -18,6 +18,7 @@ const { mockDb } = vi.hoisted(() => {
     select: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
+    delete: () => ({ where: async () => undefined }),
     transaction: vi.fn(),
     query: {
       drives: { findFirst: vi.fn() },
@@ -37,6 +38,7 @@ vi.mock('@pagespace/db/operators', () => ({
   or: vi.fn((...args) => ({ op: 'or', args })),
   isNull: vi.fn((a) => ({ op: 'isNull', a })),
   gt: vi.fn((a, b) => ({ op: 'gt', a, b })),
+  lte: vi.fn((a, b) => ({ op: 'lte', a, b })),
   isNotNull: vi.fn((a) => ({ op: 'isNotNull', a })),
   sql: vi.fn((s) => s),
 }));

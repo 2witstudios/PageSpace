@@ -56,10 +56,12 @@ function select(table: unknown) {
 const tx = {
   select: mocks.select,
   insert: mocks.insert,
+  delete: vi.fn(() => ({ where: async () => [] })),
 };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  tx.delete.mockImplementation(() => ({ where: async () => [] }));
   originalExists = true;
   currentOrg = ORG;
   lockOrder.length = 0;

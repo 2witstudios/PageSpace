@@ -18,6 +18,7 @@ import { isDriveLead } from '../permissions/drive-relationship';
 import { listDriveAudience } from '../permissions/drive-audience';
 import { isGuestRole } from '../permissions/guest-role';
 import { guardDriveAccess } from '../permissions/org-lapse-guard';
+import { grantHasEnded, grantRuns } from '../permissions/page-grant-end';
 import type { AccessActor } from '../permissions/access-actor';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -364,7 +365,7 @@ export async function getDriveMemberDetails(
 }
 
 /**
- * Get permissions for a member in a drive
+ * Get the page permissions a member has in a drive now: one that has ended is not among them
  */
 export async function getMemberPermissions(
   driveId: string,
@@ -379,7 +380,7 @@ export async function getMemberPermissions(
     })
     .from(pagePermissions)
     .innerJoin(pages, eq(pagePermissions.pageId, pages.id))
-    .where(and(eq(pagePermissions.userId, targetUserId), eq(pages.driveId, driveId)));
+    .where(and(eq(pagePermissions.userId, targetUserId), eq(pages.driveId, driveId), grantRuns()));
 
   return permissions;
 }
@@ -422,7 +423,8 @@ export async function updateMemberRole(
 }
 
 /**
- * Update member's page permissions (replaces all existing permissions). Reached through updateMemberAccess.
+ * Update member's page permissions (replaces all existing permissions, a page kept in the
+ * list keeping the end date it has). Reached through updateMemberAccess.
  */
 export async function updateMemberPermissions(
   driveId: string,
@@ -438,10 +440,11 @@ export async function updateMemberPermissions(
 
   // Get existing permissions for this user in this drive
   const existingPermissions = await executor
-    .select({ pageId: pagePermissions.pageId })
+    .select({ pageId: pagePermissions.pageId, expiresAt: pagePermissions.expiresAt })
     .from(pagePermissions)
     .innerJoin(pages, eq(pagePermissions.pageId, pages.id))
     .where(and(eq(pagePermissions.userId, targetUserId), eq(pages.driveId, driveId)));
+  const endDates = new Map(existingPermissions.filter((p) => !grantHasEnded(p.expiresAt)).map((p) => [p.pageId, p.expiresAt]));
 
   // Delete existing permissions
   for (const perm of existingPermissions) {
@@ -462,6 +465,7 @@ export async function updateMemberPermissions(
       canShare: p.canShare || false,
       grantedBy,
       grantedAt: new Date(),
+      expiresAt: endDates.get(p.pageId) ?? null,
     }));
 
   if (newPermissions.length > 0) {

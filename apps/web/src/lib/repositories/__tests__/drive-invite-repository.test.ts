@@ -660,9 +660,9 @@ describe('driveInviteRepository.createAcceptedMemberWithPermissions and the gues
   };
   const setupTx = () => {
     const memberValues = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'mem_1' }]) });
-    const grantValues = vi.fn().mockResolvedValue(undefined);
+    const grantValues = vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) });
     const insert = vi.fn().mockReturnValueOnce({ values: memberValues }).mockReturnValueOnce({ values: grantValues });
-    const tx = { insert };
+    const tx = { insert, delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) };
     mockTransaction.mockImplementation(async (cb: (t: unknown) => Promise<unknown>) => cb(tx));
     return { tx, insert };
   };
@@ -742,20 +742,18 @@ describe('driveInviteRepository [D-OW-33] a lapsed org only restricts', () => {
       ],
       grantedBy: 'admin', validPageIds: new Set(['page_1']),
     };
-    const setupGuardTx = (existingGrant: { id: string } | null) => {
+    const setupGuardTx = () => {
       const updateWhere = vi.fn().mockResolvedValue(undefined);
       const updateSet = vi.fn().mockReturnValue({ where: updateWhere });
       const update = vi.fn().mockReturnValue({ set: updateSet });
-      const insertValues = vi.fn().mockResolvedValue(undefined);
+      const insertValues = vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) });
       const insert = vi.fn().mockReturnValue({ values: insertValues });
-      const limit = vi.fn().mockResolvedValue(existingGrant ? [existingGrant] : []);
-      const select = vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit }) }) });
-      guardTx.current = { update, insert, select };
+      guardTx.current = { update, insert, delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) };
       return { update, updateSet, insert, insertValues };
     };
 
     it('SEAT-9 (partial) [D-OW-33] sets the role and writes each valid grant inside guardDriveAccess, scoped to the person', async () => {
-      const { updateSet, insertValues } = setupGuardTx(null);
+      const { updateSet, insertValues } = setupGuardTx();
 
       expect(await driveInviteRepository.upgradeMemberWithPermissions(input)).toEqual({ permissionsGranted: 1, skippedPageIds: ['page_gone'], staged: [] });
       expect(updateSet).toHaveBeenCalledWith({ role: 'MEMBER', customRoleId: null });
@@ -765,7 +763,7 @@ describe('driveInviteRepository [D-OW-33] a lapsed org only restricts', () => {
     });
 
     it('SEAT-9 (partial) [D-OW-33] the guard refusing (it gave a lapsed org\'s member more) surfaces as OrgLapsedError', async () => {
-      setupGuardTx({ id: 'perm_1' });
+      setupGuardTx();
       guardRefuses.current = true;
 
       await expect(driveInviteRepository.upgradeMemberWithPermissions(input)).rejects.toMatchObject({ code: 'org_lapsed' });

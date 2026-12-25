@@ -1,0 +1,1 @@
+- **Sharing a page again after its end date.** When someone's access to a page ended on a set day, sharing the page with them again now gives them access like the first time, without an end date. Access that is still running keeps its end date when you change it, also in a member's settings. You can undo and redo both.

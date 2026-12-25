@@ -63,6 +63,9 @@ vi.mock('@pagespace/db/operators', () => {
   return {
     eq: vi.fn((a, b) => ({ op: 'eq', a, b })),
     and: vi.fn((...args: unknown[]) => ({ op: 'and', args })),
+    or: vi.fn((...args: unknown[]) => ({ op: 'or', args })),
+    gt: vi.fn((a, b) => ({ op: 'gt', a, b })),
+    isNull: vi.fn((a) => ({ op: 'isNull', a })),
     isNotNull: vi.fn((a) => ({ op: 'isNotNull', a })),
     sql: sqlFn,
   };
@@ -414,7 +417,7 @@ describe('drive-member-service', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             innerJoin: vi.fn().mockReturnThis(),
-            where: vi.fn().mockResolvedValue([{ pageId: 'p-1' }]),
+            where: vi.fn().mockResolvedValue([{ pageId: 'p-1', expiresAt: null }]),
           }),
         });
 

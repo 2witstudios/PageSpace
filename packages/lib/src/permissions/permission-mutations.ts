@@ -22,6 +22,7 @@ import { kickForPagePermissionRevocation } from './revocation-kick';
 import { loadEffectiveDriveMembership } from './org-drive-membership';
 import { decideOrgDriveAdmission } from './guest-admission';
 import { requestGuestApproval } from './guest-holds';
+import { dropEndedGrant, grantHasEnded } from './page-grant-end';
 import { GUESTS_HELD_MESSAGE, GUESTS_OFF_MESSAGE, pageGrantWidensAccess } from '../organizations/sharing-decisions';
 import { ORG_LAPSED_MESSAGE } from '../organizations/status-core';
 import { checkDriveMayLoosen } from './org-lapse-guard';
@@ -52,6 +53,7 @@ export type PermissionMutationError =
 // Result Types
 // ============================================================================
 
+/** `isUpdate`: the person still had a grant, which this one changed. */
 export type GrantResult =
   | { ok: true; data: { permissionId: string; isUpdate: boolean } }
   | { ok: false; error: PermissionMutationError };
@@ -224,6 +226,9 @@ async function checkUserExists(userId: string): Promise<boolean> {
  * - ctx.userId is used as grantedBy (cannot be spoofed)
  * - Authorization check happens at point of mutation
  * - Returns Result type (authorization failures are expected, not exceptional)
+ *
+ * A grant that has ended counts as none, for the org's rules too: the new one is a first grant, without an end date.
+ * One that still runs keeps its end date.
  */
 export async function grantPagePermission(
   ctx: EnforcedAuthContext,
@@ -286,12 +291,21 @@ export async function grantPagePermission(
     // POL-2, at the moment the grant would be written: a grant that gives an outsider more than they hold admits
     // them to the org drive's content, so the org's guests policy decides it. Off writes nothing; approve queues
     // exactly this grant for an Owner or Admin and writes nothing. Narrowing a grant is never asked.
-    const [current] = await tx
-      .select({ canView: pagePermissions.canView, canEdit: pagePermissions.canEdit, canShare: pagePermissions.canShare, canDelete: pagePermissions.canDelete })
+    const [previous] = await tx
+      .select({
+        canView: pagePermissions.canView,
+        canEdit: pagePermissions.canEdit,
+        canShare: pagePermissions.canShare,
+        canDelete: pagePermissions.canDelete,
+        grantedBy: pagePermissions.grantedBy,
+        note: pagePermissions.note,
+        expiresAt: pagePermissions.expiresAt,
+      })
       .from(pagePermissions)
       .where(and(eq(pagePermissions.pageId, pageId), eq(pagePermissions.userId, targetUserId)))
       .limit(1);
-    if (pageGrantWidensAccess(current ?? null, permissions)) {
+    const ended = previous !== undefined && grantHasEnded(previous.expiresAt);
+    if (pageGrantWidensAccess(ended ? null : previous ?? null, permissions)) {
       const admission = await decideOrgDriveAdmission({ driveId: page.driveId, userId: targetUserId }, tx);
       if (admission.decision === 'refuse' && admission.refusal === 'org_lapsed') return { kind: 'lapsed' } as const;
       if (admission.decision === 'refuse') return { kind: 'refused' } as const;
@@ -320,6 +334,8 @@ export async function grantPagePermission(
       if (await checkDriveMayLoosen(tx, page.driveId, true)) return { kind: 'lapsed' } as const;
     }
 
+    if (ended) await dropEndedGrant(tx, pageId, targetUserId);
+
     const newId = createId();
 
     // Attempt insert first - onConflictDoNothing handles race conditions
@@ -339,11 +355,11 @@ export async function grantPagePermission(
       .onConflictDoNothing({
         target: [pagePermissions.pageId, pagePermissions.userId],
       })
-      .returning({ id: pagePermissions.id });
+      .returning({ id: pagePermissions.id, expiresAt: pagePermissions.expiresAt });
 
     if (inserted.length > 0) {
       // Insert succeeded - new permission created
-      return { kind: 'granted', permissionId: inserted[0].id, isUpdate: false } as const;
+      return { kind: 'granted', permissionId: inserted[0].id, isUpdate: false, previous, expiresAt: inserted[0].expiresAt } as const;
     }
 
     // Conflict occurred - update existing permission
@@ -363,9 +379,9 @@ export async function grantPagePermission(
           eq(pagePermissions.userId, targetUserId)
         )
       )
-      .returning({ id: pagePermissions.id });
+      .returning({ id: pagePermissions.id, expiresAt: pagePermissions.expiresAt });
 
-    return { kind: 'granted', permissionId: updated.id, isUpdate: true } as const;
+    return { kind: 'granted', permissionId: updated.id, isUpdate: true, previous, expiresAt: updated.expiresAt } as const;
   });
 
   if (outcome.kind === 'refused') return { ok: false, error: { code: 'GUEST_POLICY_OFF', message: GUESTS_OFF_MESSAGE } };
@@ -374,21 +390,24 @@ export async function grantPagePermission(
     return { ok: false, error: { code: 'GUEST_APPROVAL_PENDING', holdId: outcome.holdId, message: GUESTS_HELD_MESSAGE } };
   }
   const result = { permissionId: outcome.permissionId, isUpdate: outcome.isUpdate };
+  const { previous, expiresAt } = outcome;
 
-  // 7. Audit log (fire-and-forget)
+  // 7. Audit log (fire-and-forget). A row that was there is recorded with its end date, ended or not, so that an undo
+  // puts it back as it was.
   getActorInfo(ctx.userId).then((actorInfo) => {
     logPermissionActivity(
       ctx.userId,
-      result.isUpdate ? 'permission_update' : 'permission_grant',
+      result.isUpdate || previous ? 'permission_update' : 'permission_grant',
       {
         pageId,
         driveId: page.driveId,
         targetUserId,
-        permissions,
+        permissions: previous ? { ...permissions, expiresAt } : permissions,
       },
       {
         actorEmail: actorInfo.actorEmail,
         actorDisplayName: actorInfo.actorDisplayName,
+        ...(previous && { previousValues: previous }),
       }
     );
   });

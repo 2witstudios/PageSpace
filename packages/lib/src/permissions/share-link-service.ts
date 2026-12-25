@@ -19,6 +19,7 @@ import { publishOrgAuditEvents, stageOrgAuditEvents, type OrgAuditEvent, type St
 import { shareLinkCreationDecision, shareLinkUsable } from '../organizations/sharing-decisions';
 import { lockApprovedGuestDriveScope } from './approved-guest-scope';
 import { checkDriveMayLoosen } from './org-lapse-guard';
+import { dropEndedGrant, grantRuns } from './page-grant-end';
 
 // ============================================================================
 // Result types
@@ -199,6 +200,7 @@ async function insertPageLinkGuest(
   const canShare  = link.permissions.includes('SHARE');
   const canDelete = link.permissions.includes('DELETE');
 
+  await dropEndedGrant(tx, link.pageId, userId);
   await tx
     .insert(pagePermissions)
     .values({
@@ -561,7 +563,7 @@ export async function redeemPageShareLink(
   const existingPerms = await db
     .select({ canView: pagePermissions.canView })
     .from(pagePermissions)
-    .where(and(eq(pagePermissions.pageId, link.pageId), eq(pagePermissions.userId, ctx.userId)))
+    .where(and(eq(pagePermissions.pageId, link.pageId), eq(pagePermissions.userId, ctx.userId), grantRuns()))
     .limit(1);
   const alreadyHasAccess = existingPerms.length > 0 && existingPerms[0].canView;
 
