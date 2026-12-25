@@ -34,6 +34,7 @@
     "./onboarding/switch-notice": "./dist/onboarding/switch-notice.js",
     "./db/bounded-query": "./dist/db/bounded-query.js",
     "./db/like-pattern": "./dist/db/like-pattern.js",
+    "./db/in-ids": "./dist/db/in-ids.js",
     "./ai/model-context-windows": "./dist/ai/model-context-windows.js",
     "./ai/normalize-parts": "./dist/ai/normalize-parts.js",
     "./ai/context-window": "./dist/ai/context-window.js",

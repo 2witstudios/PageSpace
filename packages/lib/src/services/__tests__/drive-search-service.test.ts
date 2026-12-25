@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockTransaction = vi.hoisted(() => vi.fn());
-const mockGetUserAccessLevel = vi.hoisted(() => vi.fn());
+const mockGetUserAccessiblePagesInDrive = vi.hoisted(() => vi.fn());
 
 vi.mock('@pagespace/db/db', () => ({
   db: {
@@ -32,14 +32,14 @@ vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((a, b) => ({ op: 'eq', a, b })),
   and: vi.fn((...args) => ({ op: 'and', args })),
   inArray: vi.fn((a, b) => ({ op: 'inArray', a, b })),
-  sql: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
+  sql: Object.assign(vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
     strings: Array.from(strings),
     values,
-  })),
+  })), { param: (value: unknown) => ({ param: value }) }),
 }));
 
 vi.mock('../../permissions/permissions', () => ({
-  getUserAccessLevel: mockGetUserAccessLevel,
+  getUserAccessiblePagesInDrive: mockGetUserAccessiblePagesInDrive,
   getUserDriveAccess: vi.fn(),
 }));
 
@@ -71,7 +71,7 @@ function setupTransactionResult(rows: SearchRow[]) {
 describe('regexSearchPages security behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetUserAccessLevel.mockResolvedValue({ canView: true });
+    mockGetUserAccessiblePagesInDrive.mockResolvedValue(['page-1']);
   });
 
   it('returns line previews for literal patterns without compiling user regex', async () => {

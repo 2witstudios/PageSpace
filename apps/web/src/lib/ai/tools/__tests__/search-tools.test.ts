@@ -37,9 +37,9 @@ vi.mock('@pagespace/db/operators', () => ({
   and: vi.fn((...conds) => ({ op: 'and', conds })),
   ne: vi.fn((field, value) => ({ op: 'ne', field, value })),
   inArray: vi.fn((field, values) => ({ op: 'inArray', field, values })),
-  sql: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
+  sql: Object.assign(vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
     op: 'sql', strings: Array.from(strings), values,
-  })),
+  })), { param: (value: unknown) => ({ param: value }) }),
   asc: vi.fn((field) => ({ op: 'asc', field })),
 }));
 vi.mock('../actor-permissions', () => ({

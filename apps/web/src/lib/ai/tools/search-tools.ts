@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '@pagespace/db/db'
 import { eq, and, ne, sql, inArray, asc } from '@pagespace/db/operators'
 import { ancestorTitles, displayPath, searchablePath } from '@pagespace/lib/content/ancestor-path';
+import { inIds } from '@pagespace/lib/db/in-ids';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchRegex, sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
@@ -59,6 +60,11 @@ export const searchTools = {
           .from(drives)
           .where(eq(drives.id, driveId));
 
+        // Named in the query, so its LIMIT counts only pages the actor can view.
+        const accessiblePages = await getActorAccessiblePagesInDrive(context as ToolExecutionContext, driveId);
+        const pageMap = new Map(accessiblePages.map(p => [p.id, p]));
+        const isAccessible = inIds(pages.id, pageMap.keys());
+
         // Create regex for PostgreSQL - escape backslashes but preserve regex shortcuts
         const pgPattern = pattern.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
 
@@ -69,6 +75,7 @@ export const searchTools = {
             eq(pages.driveId, driveId),
             eq(pages.isTrashed, false),
             eq(pages.excludeFromSearch, false),
+            isAccessible,
             // A sheet's text is in its rows; `pages.content` is empty for a
             // materialised one, so matching the column alone made every
             // spreadsheet invisible to an agent's search.
@@ -79,6 +86,7 @@ export const searchTools = {
             eq(pages.driveId, driveId),
             eq(pages.isTrashed, false),
             eq(pages.excludeFromSearch, false),
+            isAccessible,
             sql`${pages.title} ~ ${pgPattern}`
           );
         } else {
@@ -86,6 +94,7 @@ export const searchTools = {
             eq(pages.driveId, driveId),
             eq(pages.isTrashed, false),
             eq(pages.excludeFromSearch, false),
+            isAccessible,
             sql`(${pages.content} ~ ${pgPattern} OR ${pages.title} ~ ${pgPattern} OR ${sheetCellsMatchRegex(pgPattern)})`
           );
         }
@@ -103,11 +112,6 @@ export const searchTools = {
           .where(whereConditions);
 
         const matchingPages = await query.limit(maxResults);
-
-        // Get all accessible pages upfront to avoid N+1 queries
-        const accessiblePages = await getActorAccessiblePagesInDrive(context as ToolExecutionContext, driveId);
-        const accessiblePageIds = new Set(accessiblePages.map(p => p.id));
-        const pageMap = new Map(accessiblePages.map(p => [p.id, p]));
 
         const results: Array<{
           pageId: string;
@@ -128,7 +132,7 @@ export const searchTools = {
           ? new Map<string, MatchingRowText[]>()
           : await sheetMatchingRowsByPage(
               matchingPages
-                .filter(page => isSheetType(page.type as PageType) && accessiblePageIds.has(page.id))
+                .filter(page => isSheetType(page.type as PageType))
                 .map(page => page.id),
               { regex: pgPattern },
               // Bounded at 50 rather than the 5 the list shows, so
@@ -141,66 +145,63 @@ export const searchTools = {
         // Search documents if requested
         if (contentTypes.includes('documents')) {
           for (const page of matchingPages) {
-            // O(1) permission check using Set
-            if (accessiblePageIds.has(page.id)) {
-              // Build semantic path using in-memory page map
-              const pathParts = [drive.slug || driveId];
-              const parentChain: string[] = [];
+            // Build semantic path using in-memory page map
+            const pathParts = [drive.slug || driveId];
+            const parentChain: string[] = [];
 
-              // Build parent chain using in-memory map (no DB queries)
-              let currentPageId = page.parentId;
-              while (currentPageId) {
-                const parentPage = pageMap.get(currentPageId);
-                if (parentPage) {
-                  parentChain.unshift(parentPage.title);
-                  currentPageId = parentPage.parentId;
-                } else {
-                  break;
-                }
+            // Build parent chain using in-memory map (no DB queries)
+            let currentPageId = page.parentId;
+            while (currentPageId) {
+              const parentPage = pageMap.get(currentPageId);
+              if (parentPage) {
+                parentChain.unshift(parentPage.title);
+                currentPageId = parentPage.parentId;
+              } else {
+                break;
               }
-
-              const semanticPath = `/${[...pathParts, ...parentChain, page.title].join('/')}`;
-
-              // Extract matching lines if searching content
-              const matchingLines: Array<{ lineNumber: number; content: string }> = [];
-              if (searchIn !== 'title') {
-                if (isSheetType(page.type as PageType)) {
-                  // Quote the rows that MATCHED, found by the same predicate
-                  // that made the page a hit.
-                  //
-                  // A sheet's text is in its rows, so `page.content` is empty
-                  // and a spreadsheet came back as a hit with a blank excerpt.
-                  // A bounded preview does not fix that either: a match at row
-                  // 5,000, on a later tab, or past the character cap falls
-                  // outside the preview, and the result still reports zero
-                  // matching lines for a page the database says matched.
-                  for (const row of sheetExcerpts.get(page.id) ?? []) {
-                    // The spreadsheet row number, not an offset into a preview.
-                    matchingLines.push({ lineNumber: row.rowIndex + 1, content: row.text });
-                  }
-                } else {
-                  const lines = page.content.split('\n');
-                  // Use pre-validated jsRegex without /g flag to avoid lastIndex persistence bug
-                  lines.forEach((line, index) => {
-                    if (jsRegex.test(line)) {
-                      matchingLines.push({
-                        lineNumber: index + 1,
-                        content: line.substring(0, 200), // Truncate long lines
-                      });
-                    }
-                  });
-                }
-              }
-
-              results.push({
-                pageId: page.id,
-                title: page.title,
-                type: page.type,
-                semanticPath,
-                matchingLines: matchingLines.slice(0, 5), // Limit to first 5 matches
-                totalMatches: matchingLines.length,
-              });
             }
+
+            const semanticPath = `/${[...pathParts, ...parentChain, page.title].join('/')}`;
+
+            // Extract matching lines if searching content
+            const matchingLines: Array<{ lineNumber: number; content: string }> = [];
+            if (searchIn !== 'title') {
+              if (isSheetType(page.type as PageType)) {
+                // Quote the rows that MATCHED, found by the same predicate
+                // that made the page a hit.
+                //
+                // A sheet's text is in its rows, so `page.content` is empty
+                // and a spreadsheet came back as a hit with a blank excerpt.
+                // A bounded preview does not fix that either: a match at row
+                // 5,000, on a later tab, or past the character cap falls
+                // outside the preview, and the result still reports zero
+                // matching lines for a page the database says matched.
+                for (const row of sheetExcerpts.get(page.id) ?? []) {
+                  // The spreadsheet row number, not an offset into a preview.
+                  matchingLines.push({ lineNumber: row.rowIndex + 1, content: row.text });
+                }
+              } else {
+                const lines = page.content.split('\n');
+                // Use pre-validated jsRegex without /g flag to avoid lastIndex persistence bug
+                lines.forEach((line, index) => {
+                  if (jsRegex.test(line)) {
+                    matchingLines.push({
+                      lineNumber: index + 1,
+                      content: line.substring(0, 200), // Truncate long lines
+                    });
+                  }
+                });
+              }
+            }
+
+            results.push({
+              pageId: page.id,
+              title: page.title,
+              type: page.type,
+              semanticPath,
+              matchingLines: matchingLines.slice(0, 5), // Limit to first 5 matches
+              totalMatches: matchingLines.length,
+            });
           }
         }
 
@@ -384,7 +385,7 @@ export const searchTools = {
             ? `Found ${truncatedResults.length} result${truncatedResults.length === 1 ? '' : 's'} matching pattern "${pattern}" (truncated from ${totalBeforeTruncation})`
             : `Found ${truncatedResults.length} result${truncatedResults.length === 1 ? '' : 's'} matching pattern "${pattern}"`,
           stats: {
-            pagesScanned: matchingPages.filter(p => accessiblePageIds.has(p.id)).length,
+            pagesScanned: matchingPages.length,
             documentsFound: truncatedResults.filter(r => r.type !== 'AI_CHAT').length,
             conversationsFound: truncatedResults.filter(r => r.type === 'AI_CHAT').length,
             documentTypes: [...new Set(truncatedResults.map(r => r.type))],
@@ -582,9 +583,16 @@ export const searchTools = {
           .where(eq(drives.isTrashed, false));
 
         const results = [];
+        let drivesSearched = 0;
 
         for (const drive of userDrives) {
           if (!await canActorAccessDrive(context as ToolExecutionContext, drive.id)) continue;
+
+          drivesSearched += 1;
+
+          // Named in the query, so its LIMIT counts only pages the actor can view.
+          const accessiblePages = await getActorAccessiblePagesInDrive(context as ToolExecutionContext, drive.id);
+          const isAccessible = inIds(pages.id, accessiblePages.map(p => p.id));
 
           // Build search conditions
           let searchWhereConditions;
@@ -594,6 +602,7 @@ export const searchTools = {
               eq(pages.driveId, drive.id),
               eq(pages.isTrashed, false),
               eq(pages.excludeFromSearch, false),
+              isAccessible,
               sql`(${pages.content} ~ ${pgPattern} OR ${pages.title} ~ ${pgPattern} OR ${sheetCellsMatchRegex(pgPattern)})`
             );
           } else {
@@ -602,6 +611,7 @@ export const searchTools = {
               eq(pages.driveId, drive.id),
               eq(pages.isTrashed, false),
               eq(pages.excludeFromSearch, false),
+              isAccessible,
               sql`(${pages.content} ILIKE ${searchPattern} OR ${pages.title} ILIKE ${searchPattern} OR ${sheetCellsMatchIlike(searchPattern)})`
             );
           }
@@ -619,22 +629,12 @@ export const searchTools = {
 
           const drivePages = await driveQuery.limit(maxResultsPerDrive);
 
-          // Get all accessible pages upfront to avoid N+1 queries
-          const accessiblePages = await getActorAccessiblePagesInDrive(context as ToolExecutionContext, drive.id);
-          const accessiblePageIds = new Set(accessiblePages.map(p => p.id));
-
-          // Filter by permissions using O(1) Set lookup
-          const driveResults = [];
-          for (const page of drivePages) {
-            if (accessiblePageIds.has(page.id)) {
-              driveResults.push({
-                pageId: page.id,
-                title: page.title,
-                type: page.type,
-                excerpt: page.content.substring(0, 150) + '...',
-              });
-            }
-          }
+          const driveResults = drivePages.map((page) => ({
+            pageId: page.id,
+            title: page.title,
+            type: page.type,
+            excerpt: page.content.substring(0, 150) + '...',
+          }));
 
           if (driveResults.length > 0) {
             results.push({
@@ -656,7 +656,7 @@ export const searchTools = {
           totalMatches: results.reduce((sum, r) => sum + r.count, 0),
           summary: `Found ${results.reduce((sum, r) => sum + r.count, 0)} matches across ${results.length} drive${results.length === 1 ? '' : 's'}`,
           stats: {
-            drivesSearched: userDrives.length,
+            drivesSearched,
             drivesWithResults: results.length,
             totalMatches: results.reduce((sum, r) => sum + r.count, 0),
           },
