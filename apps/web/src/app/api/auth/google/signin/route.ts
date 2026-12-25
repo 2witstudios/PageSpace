@@ -21,6 +21,9 @@ const googleSigninSchema = z.object({
   deviceId: z.string().min(1).max(128).optional(),
   deviceName: z.string().max(255).optional(),
   inviteToken: z.string().min(1).max(INVITE_TOKEN_MAX_LENGTH).optional(),
+  // The desktop app's single-use auth-exchange state (see oauth-state schema).
+  // Carried through the signed state and echoed in the return deep link.
+  exchangeState: z.string().min(1).max(128).optional(),
 });
 
 export async function POST(req: Request) {
@@ -45,7 +48,7 @@ export async function POST(req: Request) {
       return Response.json({ errors: validation.error.flatten().fieldErrors }, { status: 400 });
     }
 
-    const { returnUrl, platform, deviceId, deviceName, inviteToken, shell } = validation.data;
+    const { returnUrl, platform, deviceId, deviceName, inviteToken, shell, exchangeState } = validation.data;
 
     // SECURITY: Validate returnUrl to prevent open redirect attacks
     // An attacker could set returnUrl to an external domain and capture the deviceToken
@@ -112,6 +115,7 @@ export async function POST(req: Request) {
         ...(deviceName && { deviceName }),
         ...(inviteToken && { inviteToken }),
         ...(loginNonce && { nonce: loginNonce }),
+        ...(exchangeState && { exchangeState }),
       },
       process.env.OAUTH_STATE_SECRET!
     );

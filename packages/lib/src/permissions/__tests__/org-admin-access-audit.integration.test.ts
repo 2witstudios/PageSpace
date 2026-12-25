@@ -10,6 +10,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { createId } from '@paralleldrive/cuid2';
 import { db, pool } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
+import { pages } from '@pagespace/db/schema/core';
 import { rateLimitBuckets } from '@pagespace/db/schema/rate-limit-buckets';
 import { orgAuditOutbox } from '@pagespace/db/schema/organizations';
 import { drainOrgAuditOutbox } from '../../audit/org-audit';
@@ -29,6 +30,8 @@ import { loadPagePayload } from '../../services/page-payload-service';
 import { accessiblePageIds } from '../accessible-page-ids';
 import { cleanupNorthwind, northwind } from './fixtures/northwind-org-drives';
 import { credentialActor } from '../access-actor';
+import { collectAllUserData } from '../../compliance/export/gdpr-export';
+import { credentialExportGate, OPERATOR_EXPORT_GATE } from '../../compliance/export/export-sign-in-gate';
 
 
 /** Rows read through the audit service, so the query follows the same binding as the write. */
@@ -84,6 +87,49 @@ describe('ORG-4 (partial) audit dedupe (integration)', () => {
     }
     resetAuditBinding();
     await pool.end();
+  });
+
+  describe('account export', () => {
+    /** Priya, an org admin with a member row on the PRIVATE Finance drive, which holds several pages. */
+    async function joinedFinance() {
+      const f = await northwind();
+      const priya = f.people.priya.id;
+      const finance = f.drives.finance.id;
+      const own = (userId = priya) => collectAllUserData(db, userId, credentialExportGate(credentialActor(userId, null)));
+      const pagesOf = (data: Awaited<ReturnType<typeof own>>) => data?.pages.filter((p) => p.driveId === finance) ?? [];
+      return { f, priya, finance, own, pagesOf };
+    }
+
+    it('ORG-4 (partial) an org admin\'s own export writes one access event per PRIVATE drive, the one opening a page writes', async () => {
+      const { f, priya, finance, own, pagesOf } = await joinedFinance();
+      expect(pagesOf(await own()).length).toBeGreaterThan(1);
+      expect(await settledCount(priya, finance, 1)).toBe(1);
+      const [event] = await accessRows(priya, finance);
+      expect(event).toMatchObject({ resourceType: 'drive', details: { via: 'org_admin', orgRole: 'ADMIN', orgVisibility: 'PRIVATE' } });
+
+      // Opening a page in the same window finds the record already there.
+      expect(await canUserViewPage(credentialActor(priya, null), f.pages.financePage.id)).toBe(true);
+      expect(await settledCount(priya, finance, 1)).toBe(1);
+    });
+
+    it('ORG-4 (partial) an export whose only pages of the drive are in the trash writes the event too', async () => {
+      const { priya, finance, own, pagesOf } = await joinedFinance();
+      await db.update(pages).set({ isTrashed: true }).where(eq(pages.driveId, finance));
+      expect(pagesOf(await own()).length).toBeGreaterThan(1);
+      expect(await settledCount(priya, finance, 1)).toBe(1);
+    });
+
+    it('ORG-4 (partial) an admin of the drive itself writes no event: their membership opens it, not org power', async () => {
+      const { f, finance, own, pagesOf } = await joinedFinance();
+      expect(pagesOf(await own(f.people.omar.id)).length).toBeGreaterThan(1);
+      expect(await settledCount(f.people.omar.id, finance, 0)).toBe(0);
+    });
+
+    it('ORG-4 (partial) the operator bundle records no access by the subject, who opened nothing', async () => {
+      const { priya, finance, pagesOf } = await joinedFinance();
+      expect(pagesOf(await collectAllUserData(db, priya, OPERATOR_EXPORT_GATE)).length).toBeGreaterThan(1);
+      expect(await settledCount(priya, finance, 0)).toBe(0);
+    });
   });
 
   it('ORG-4 (partial) five resolver calls in one window write one audit row, whether they come as page views, realtime re-checks, AI tool checks, search hits or batch checks; a call in the next window writes a second', async () => {
