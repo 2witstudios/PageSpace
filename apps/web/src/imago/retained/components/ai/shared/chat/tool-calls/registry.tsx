@@ -1737,7 +1737,7 @@ const SHOWN_ON_ACTION_CARD = ['success', 'title', 'name', 'message', 'error'];
  * as an integration's `browser_fill_form`, is treated the same way.
  */
 const hidesTypedText = (toolName: string): boolean =>
-  /(^|_)(browser_type|send_shell)$/.test(toolName) || (toolRenderers[toolName] === undefined && /(^|_)browser_|_shell$/.test(toolName));
+  /(^|_)(browser_type|send_shell)$/.test(toolName) || (toolRenderers[toolName] === undefined && (/(^|_)browser_/.test(toolName) || /_shell$/.test(toolName)));
 
 /**
  * Resolve the rich content for a tool call. Applies the error short-circuit and
