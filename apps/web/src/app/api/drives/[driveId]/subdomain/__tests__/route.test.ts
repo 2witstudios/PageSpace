@@ -73,6 +73,7 @@ vi.mock('@/lib/auth', () => ({
 
 import { db } from '@pagespace/db/db';
 import { getPlan } from '@/lib/subscription/plans';
+import { PublishHeldError } from '@pagespace/lib/organizations/published-visibility';
 import { changePublishSubdomain } from '@/lib/canvas/publish-page';
 import { authenticateRequestWithOptions, isAuthError, isPrincipalDriveOwnerOrAdmin } from '@/lib/auth';
 
@@ -198,9 +199,19 @@ describe('PATCH /api/drives/[driveId]/subdomain', () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(changePublishSubdomain).toHaveBeenCalledWith(mockDriveId, 'new-name', expect.objectContaining({ userId: mockUserId }));
+    expect(changePublishSubdomain).toHaveBeenCalledWith(mockDriveId, 'new-name');
     expect(body.subdomain).toBe('new-name');
     expect(body.url).toBe('https://new-name.pagespace.site');
+  });
+
+  it('answers 403 for a site on hold', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(mockSelectChain([{ tier: 'pro' }]) as never);
+    vi.mocked(getPlan).mockReturnValue({ limits: { canChooseSubdomain: true } } as ReturnType<typeof getPlan>);
+    vi.mocked(changePublishSubdomain).mockRejectedValue(new PublishHeldError('old-name'));
+    const request = new Request(`https://example.com/api/drives/${mockDriveId}/subdomain`, { method: 'PATCH', body: JSON.stringify({ subdomain: 'new-name' }) });
+    const response = await PATCH(request, createContext(mockDriveId));
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toBe('Publishing is not available for this site.');
   });
 
   it('maps a PublishError from the service to its status code', async () => {

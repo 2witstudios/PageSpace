@@ -45,7 +45,12 @@ vi.mock('@pagespace/lib/permissions/permissions', () => ({
 // taken / malformed candidates to a unique slug instead of erroring.
 const allocatePublishSubdomain = vi.fn();
 vi.mock('@pagespace/lib/services/drive-service', () => ({
-  allocatePublishSubdomain: (...args: unknown[]) => allocatePublishSubdomain(...args),
+  allocatePublishSubdomain: async (...args: unknown[]) => {
+    const subdomain: unknown = await allocatePublishSubdomain(...args);
+    // Written to the drive, as the real one does.
+    findFirstDrive.mockResolvedValue({ ...(await findFirstDrive()), publishSubdomain: subdomain });
+    return subdomain;
+  },
 }));
 
 vi.mock('@pagespace/lib/utils/utils', () => ({
@@ -58,6 +63,9 @@ const putPublishedArtifact = vi.fn();
 const deletePublishedArtifact = vi.fn();
 const isPublishConfigured = vi.fn();
 const getPublishAssetBaseUrl = vi.fn();
+// Taking turns is covered on real Postgres (site-address-change.integration.test.ts).
+vi.mock('@/lib/canvas/site-lock', () => ({ withSiteLock: (_driveId: string, fn: (signal: AbortSignal) => unknown) => fn(new AbortController().signal) }));
+
 vi.mock('@/lib/canvas/published-storage', () => ({
   buildPublishedKey: (...args: unknown[]) => buildPublishedKey(...args),
   putPublishedArtifact: (...args: unknown[]) => putPublishedArtifact(...args),
