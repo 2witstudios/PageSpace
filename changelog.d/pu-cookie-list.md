@@ -1,0 +1,1 @@
+- **The Cookie Policy lists every cookie we set.** Each one is named, with what it is for and how long it lasts.

@@ -243,7 +243,7 @@ describe('notification-email-service', () => {
   });
 
   it('SLP-2.1 agentMessagePath: a Global Assistant conversation (no agent page) opens on it', () => {
-    expect(agentMessagePath({ conversationId: 'conv-1', messageId: 'msg-1', agentPageId: null })).toBe('/c/conv-1');
+    expect(agentMessagePath({ conversationId: 'conv-1', messageId: 'msg-1', agentPageId: null })).toBe('/c/conv-1?messageId=msg-1');
   });
 
   it('should send CONNECTION_REQUEST email', async () => {

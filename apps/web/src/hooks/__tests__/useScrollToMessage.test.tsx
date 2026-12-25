@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { useScrollToMessage, REVEAL_MESSAGE_EVENT } from '../useScrollToMessage';
+import { revealMessage, useAnswerRevealMessage, useScrollToMessage, REVEAL_MESSAGE_EVENT } from '../useScrollToMessage';
 
 describe('useScrollToMessage (SLP-2.1 deep link to the message)', () => {
   let scrolled: string[];
@@ -60,6 +60,33 @@ describe('useScrollToMessage (SLP-2.1 deep link to the message)', () => {
     renderHook(() => useScrollToMessage(null, onDone));
     expect(scrolled).toEqual([]);
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('given no component, should still find a message that is drawn later, and ask no longer than that', async () => {
+    const asked = vi.fn();
+    window.addEventListener(REVEAL_MESSAGE_EVENT, asked);
+    revealMessage('m-3');
+    document.body.append(row('m-3'));
+    await vi.waitFor(() => expect(scrolled).toContain('m-3'));
+    const times = asked.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(asked).toHaveBeenCalledTimes(times);
+    window.removeEventListener(REVEAL_MESSAGE_EVENT, asked);
+  });
+
+  it('a virtualized list scrolls to the message asked for, and a plain one leaves it to the page', () => {
+    const scrollTo = vi.fn();
+    const { rerender, unmount } = renderHook(({ on }) => useAnswerRevealMessage([{ id: 'a' }, { id: 'b' }], on, scrollTo), { initialProps: { on: false } });
+    const ask = (messageId: string) => window.dispatchEvent(new CustomEvent(REVEAL_MESSAGE_EVENT, { detail: { messageId } }));
+    ask('b');
+    expect(scrollTo).not.toHaveBeenCalled();
+    rerender({ on: true });
+    ask('b');
+    ask('elsewhere');
+    expect(scrollTo.mock.calls).toEqual([[1]]);
+    unmount();
+    ask('b');
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 
   it('given an id with quote characters, should not break the selector', () => {
