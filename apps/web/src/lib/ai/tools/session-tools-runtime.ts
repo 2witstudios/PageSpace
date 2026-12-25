@@ -127,6 +127,7 @@ import { OWN_SANDBOX_LABEL, sessionEnvironmentLabel } from '@pagespace/lib/servi
 import { DENIAL_MESSAGES, localRefusalToToolDenial, nameEnvironmentOnResult, type SandboxActorContext, type SandboxEnvironmentTarget } from '@pagespace/lib/services/sandbox/tool-runners';
 import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
 import { derivedCredentialEvidence, type AccessActor } from '@pagespace/lib/permissions/access-actor';
+import { AGENT_CALLER } from '@/lib/monitoring/conversation-use';
 
 // ---------------------------------------------------------------------------
 // Worker dispatch through the standard chat pipeline
@@ -1464,6 +1465,7 @@ export function buildSessionToolsDeps(): SessionToolsDeps {
           // P2: the old path reported the name in the tool response and then
           // discarded it).
           title: name,
+          countAs: { at: 'agent-tool', caller: AGENT_CALLER },
         });
       } catch (error) {
         if (unwind) {

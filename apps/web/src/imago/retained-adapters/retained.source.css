@@ -1428,10 +1428,11 @@ body.keyboard-open {
 @source "../../lib/ai/shared/hooks/useModelSettings.ts";
 @source "../../lib/ai/shared/hooks/useSendHandoff.ts";
 @source "../../lib/ai/shared/hooks/useStreamingRegistration.ts";
+@source "../../lib/ai/shared/page-outdated.ts";
 @source "../../lib/ai/shared/parseLegacyErrorMessage.ts";
 @source "../../lib/ai/shared/queued-by.ts";
 @source "../../lib/ai/shared/resolveLocationContext.ts";
-@source "../../lib/ai/shared/restoreDraftOnBodyTooLarge.ts";
+@source "../../lib/ai/shared/restoreRefusedDraft.ts";
 @source "../../lib/ai/shared/spend-fallback-notice.ts";
 @source "../../lib/ai/shared/toErrorCause.ts";
 @source "../../lib/ai/shared/turn-error.ts";
@@ -1475,6 +1476,7 @@ body.keyboard-open {
 @source "../../lib/auth/desktop-shell.ts";
 @source "../../lib/auth/device-time-limit.ts";
 @source "../../lib/auth/device-token-handoff.ts";
+@source "../../lib/auth/device-token-lock.ts";
 @source "../../lib/auth/invite-error.ts";
 @source "../../lib/auth/org-sign-in-denial.ts";
 @source "../../lib/auth/platform-storage/android-storage.ts";
@@ -1483,6 +1485,7 @@ body.keyboard-open {
 @source "../../lib/auth/platform-storage/ios-storage.ts";
 @source "../../lib/auth/platform-storage/types.ts";
 @source "../../lib/auth/platform-storage/web-storage.ts";
+@source "../../lib/auth/register-browser-device.ts";
 @source "../../lib/auth/resolve-signin-next.ts";
 @source "../../lib/auth/session-end.ts";
 @source "../../lib/auth/step-up-ceremony.ts";

@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { notePageOutdated } from '@/lib/ai/shared/page-outdated';
 import type { UIMessage } from 'ai';
 import type { ChatTurn } from '@/imago/ui/chat/chat-after-page';
 import { fetchAgentConversationMessages } from '@/imago/retained/lib/ai/shared/agent-conversations';
@@ -65,6 +66,7 @@ export const loadGlobalConversationMessages = async (conversationId: string, tur
     );
     if (!conversationMessagesActions.isLoadCurrent(conversationId, generation)) return;
     if (!res.ok) {
+      notePageOutdated(res.status);
       console.warn('[conversationMessagesLoaders] global load failed', conversationId, res.status);
       conversationMessagesActions.failLoad(conversationId, generation);
       return;
@@ -101,6 +103,7 @@ export const loadOlderGlobalConversationMessages = async (conversationId: string
       `/api/ai/global/${conversationId}/messages?limit=50&direction=before${cursor}`,
     );
     if (!res.ok) {
+      notePageOutdated(res.status);
       console.warn('[conversationMessagesLoaders] loadOlder global failed', conversationId, res.status);
       conversationMessagesActions.failLoadingOlder(conversationId, generation);
       return;
@@ -202,6 +205,7 @@ const doRefreshConversationSnapshot = async (
       `/api/ai/global/${conversationId}/messages?limit=50&includeStreaming=1`,
     );
     if (!res.ok) {
+      notePageOutdated(res.status);
       console.warn('[conversationMessagesLoaders] snapshot refresh failed', conversationId, res.status);
       return isInaccessible(res.status) ? 'inaccessible' : undefined;
     }

@@ -78,6 +78,7 @@ import type { UIMessage } from 'ai';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
 import { toErrorCause } from '@/lib/ai/shared/toErrorCause';
+import { notePageOutdated } from '@/lib/ai/shared/page-outdated';
 import { askUserAnswersComplete } from '@/imago/retained/lib/ai/shared/ask-user-client';
 import { readLegacyStreamStart } from '@/lib/ai/core/legacy-stream-start';
 import { readInlineReply } from '@/lib/ai/core/inline-reply';
@@ -309,6 +310,7 @@ export const useChatSession = ({
         if (!response.ok) {
           // Read the body ONCE, here, where the status and the real JSON are both in hand,
           // and throw a typed cause rather than a bare Error built from a re-read.
+          notePageOutdated(response.status);
           const payload = await response.clone().json().catch(() => undefined);
           const cause = toErrorCause(response.status, payload);
           throw new Error(cause.message, { cause });

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 import type { StartFailure } from '@/imago/retained-adapters/retained-chat';
 import { Button } from '@/components/ui/button';
 import { renderIcon } from '../../components/icon/icon.render';
@@ -34,6 +35,9 @@ export function renderHello(props: HelloRenderProps): ReactNode {
         <p className={helloLineClass}>{props.line}</p>
         {props.failed === 'source' ? (
           <p role="alert" className={helloFailedClass}><strong>I couldn’t set which credits to use.</strong> Nothing was sent. Choose again before you send.</p>
+        ) : null}
+        {props.failed === 'outdated' ? (
+          <p role="alert" className={helloFailedClass}><strong>{PAGE_OUTDATED_MESSAGE}</strong> Your request is still here.</p>
         ) : null}
         {props.failed === 'send' ? (
           <div role="alert" className={helloFailedClass}>

@@ -7,6 +7,7 @@ import { credentialRefusalFor } from '@pagespace/lib/permissions/wallet-access';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { resolveOrCreateConversation, ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { callerOf, countCreated, countNotCreated } from '@/lib/monitoring/conversation-use';
 import { safeParseBody } from '@/lib/validation/parse-body';
 import { WALLET_READ_AUTH, WALLET_WRITE_AUTH, refuseScopedTokenForAccountRead, walletCredentialOf, walletErrorResponse } from '@/lib/wallets/wallet-route';
 
@@ -88,7 +89,13 @@ export async function PUT(request: Request, context: RouteContext) {
       if (parsed.data.walletId !== null && !preview.options.some((option) => option.walletId === parsed.data.walletId)) {
         return walletErrorResponse({ ok: false, status: 400, code: 'wallet_not_available', message: 'That wallet is not one you can spend from in this conversation' });
       }
-      created = (await resolveOrCreateConversation(auth.userId, conversationId, undefined, { initialChosenWalletId: parsed.data.walletId })).isNew;
+      try {
+        created = (await resolveOrCreateConversation(auth.userId, conversationId, undefined, { initialChosenWalletId: parsed.data.walletId })).isNew;
+      } catch (error) {
+        countNotCreated('wallet-choice', callerOf(request));
+        throw error;
+      }
+      if (created) countCreated('wallet-choice', callerOf(request));
     }
     const result = created
       ? await getConversationSpend(actorFromAuth(auth), conversationId, driveId)

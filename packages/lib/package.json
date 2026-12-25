@@ -183,6 +183,7 @@
     "./logging/logger-config": "./dist/logging/logger-config.js",
     "./logging/error-cause": "./dist/logging/error-cause.js",
     "./logging/logger-database": "./dist/logging/logger-database.js",
+    "./logging/conversation-use": "./dist/logging/conversation-use.js",
     "./logging/logger-browser": "./dist/logging/logger-browser.js",
     "./logging/ai-usage-purge": "./dist/logging/ai-usage-purge.js",
     "./memory/memory-pages": "./dist/memory/memory-pages.js",
@@ -887,6 +888,9 @@
       ],
       "logging/logger-database": [
         "./dist/logging/logger-database.d.ts"
+      ],
+      "logging/conversation-use": [
+        "./dist/logging/conversation-use.d.ts"
       ],
       "logging/logger-browser": [
         "./dist/logging/logger-browser.d.ts"

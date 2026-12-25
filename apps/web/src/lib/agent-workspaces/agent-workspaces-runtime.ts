@@ -120,6 +120,7 @@ import {
   type ClaimConversationInSessionDeps,
 } from '@/lib/agent-workspaces/claim-conversation-in-workspace';
 import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
+import { countCreated, countNotCreated, type Caller, type CreationPoint } from '@/lib/monitoring/conversation-use';
 
 export { isCodeExecutionEnabled };
 
@@ -516,7 +517,11 @@ export async function createConversationInSession(input: {
   excludeTargetId?: string;
   /** The pane a human picked into — see `AdmitConversationInput.activeNodeId`. */
   activeNodeId?: string;
+  /** Who asked, for the daily counts of new assistant conversations. */
+  countAs?: { at: CreationPoint; caller: Caller };
 }): Promise<void> {
+  const { countAs, ...creation } = input;
+  let isNewAssistantConversation = false;
   // The row is inserted inside the membership write's transaction, so its `created` event waits for that commit:
   // emitted earlier, a sidebar re-reads the listing before the thread is in it and stays stale until its poll.
   const afterCommit: Array<() => void> = [];
@@ -540,6 +545,7 @@ export async function createConversationInSession(input: {
           ...(initialChosenWalletId !== undefined && { initialChosenWalletId }),
         });
         if (initialChosenWalletId !== undefined && !created.isNew) throw new ConversationUnavailableError();
+        isNewAssistantConversation = created.isNew;
       },
       findConversationIn: async (conversationId, tx) => {
         const [row] = await tx
@@ -554,9 +560,13 @@ export async function createConversationInSession(input: {
         return row ?? null;
       },
     },
-    { ...input, userId: input.actor.userId },
-  );
+    { ...creation, userId: input.actor.userId },
+  ).catch((error: unknown) => {
+    if (countAs && input.agentPageId === null) countNotCreated(countAs.at, countAs.caller);
+    throw error;
+  });
   for (const emit of afterCommit) emit();
+  if (countAs && isNewAssistantConversation) countCreated(countAs.at, countAs.caller);
 }
 
 /**

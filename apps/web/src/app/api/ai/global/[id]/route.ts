@@ -9,6 +9,7 @@ import {
   findWorkspaceOfConversation,
 } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { countRoute } from '@/lib/monitoring/conversation-use';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
@@ -16,7 +17,7 @@ const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 /**
  * GET - Get a specific conversation with its messages
  */
-export async function GET(
+async function getConversation(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -54,7 +55,7 @@ export async function GET(
 /**
  * PATCH - Update conversation (e.g., title)
  */
-export async function PATCH(
+async function updateConversation(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -98,7 +99,7 @@ export async function PATCH(
 /**
  * DELETE - Delete a conversation
  */
-export async function DELETE(
+async function deleteConversation(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -180,4 +181,16 @@ export async function DELETE(
       error: 'Failed to delete conversation'
     }, { status: 500 });
   }
+}
+
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+  return countRoute(request, '/api/ai/global/[id]', () => getConversation(request, context));
+}
+
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  return countRoute(request, '/api/ai/global/[id]', () => updateConversation(request, context));
+}
+
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
+  return countRoute(request, '/api/ai/global/[id]', () => deleteConversation(request, context));
 }
