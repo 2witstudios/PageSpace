@@ -249,7 +249,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * a row the other needs — a Postgres deadlock. Funneling every drive-wide
  * writer through this single id-ordered acquisition serializes them instead.
  */
-async function lockDriveRolesInOrder(tx: Tx, driveId: string) {
+async function lockDriveRolesInOrder(tx: Pick<Tx, 'select'>, driveId: string) {
   return tx
     .select()
     .from(driveRoles)
@@ -264,13 +264,19 @@ async function lockDriveRolesInOrder(tx: Tx, driveId: string) {
  * of rewriting every role in the drive. Callers must already hold the ordered
  * drive-wide lock (`lockDriveRolesInOrder`) before calling this.
  */
-async function unsetOtherDefaultRoles(tx: Tx, driveId: string) {
+async function unsetOtherDefaultRoles(tx: Pick<Tx, 'update'>, driveId: string) {
   await tx.update(driveRoles)
     .set({ isDefault: false })
     .where(and(
       eq(driveRoles.driveId, driveId),
       eq(driveRoles.isDefault, true)
     ));
+}
+
+/** Make room for another default role, in the transaction that is about to write it. */
+export async function clearDefaultRole(tx: Pick<Tx, 'select' | 'update'>, driveId: string): Promise<void> {
+  await lockDriveRolesInOrder(tx, driveId);
+  await unsetOtherDefaultRoles(tx, driveId);
 }
 
 /**

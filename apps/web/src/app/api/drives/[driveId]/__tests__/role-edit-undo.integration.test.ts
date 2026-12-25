@@ -96,7 +96,8 @@ describe('undoing a change that the role route logged', () => {
     const roleId = await role({ driveWidePermissions: VIEW });
     expect((await deleteRole(request('DELETE'), onRole(roleId))).status).toBe(200);
     expect((await undo(await logged(roleId, 'delete'))).status).toBe(200);
-    expect(await roleNow(roleId)).toMatchObject({ driveWide: VIEW, permissions: { [pageId]: VIEW } });
+    // Its own name too, which this test's roles take from their id
+    expect(await roleNow(roleId)).toEqual({ name: roleId, driveWide: VIEW, permissions: { [pageId]: VIEW } });
   });
 
   it('should delete a created role, and a redo should bring it back with its permissions', async () => {
@@ -108,13 +109,27 @@ describe('undoing a change that the role route logged', () => {
     expect(await roleNow(roleId)).toMatchObject({ name: 'Readers', driveWide: EDIT, permissions: { [pageId]: VIEW } });
   });
 
-  it('should not touch the permissions when only the name changed', async () => {
-    const roleId = await role();
+  it('should restore only the name when only that changed, and a redo should too', async () => {
+    const roleId = await role({ name: 'Readers' });
     expect((await changeRole(request('PATCH', { name: 'Others' }), onRole(roleId))).status).toBe(200);
-    const id = await logged(roleId, 'update');
     await db.update(driveRoles).set({ permissions: { [pageId]: EDIT } }).where(eq(driveRoles.id, roleId));
-    expect((await undo(id, { force: true })).status).toBe(400);
-    expect((await roleNow(roleId)).permissions).toEqual({ [pageId]: EDIT });
+    expect((await undo(await logged(roleId, 'update'))).status).toBe(200);
+    expect(await roleNow(roleId)).toMatchObject({ name: 'Readers', permissions: { [pageId]: EDIT } });
+    await db.update(driveRoles).set({ permissions: {} }).where(eq(driveRoles.id, roleId));
+    expect((await undo(await logged(roleId, 'rollback'))).status).toBe(200);
+    expect(await roleNow(roleId)).toMatchObject({ name: 'Others', permissions: {} });
+  });
+
+  it.each<[string, (roleId: string) => Promise<Response>, 'update' | 'delete']>([
+    ['no longer the default', (roleId) => changeRole(request('PATCH', { isDefault: false }), onRole(roleId)), 'update'],
+    ['deleted', (roleId) => deleteRole(request('DELETE'), onRole(roleId)), 'delete'],
+  ])('should make a role that was %s the only default again', async (_what, change, operation) => {
+    const roleId = await role({ isDefault: true });
+    expect((await change(roleId)).status).toBe(200);
+    await role({ isDefault: true });
+    expect((await undo(await logged(roleId, operation))).status).toBe(200);
+    const defaults = await db.select({ id: driveRoles.id }).from(driveRoles).where(and(eq(driveRoles.driveId, driveId), eq(driveRoles.isDefault, true)));
+    expect(defaults).toEqual([{ id: roleId }]);
   });
 });
 

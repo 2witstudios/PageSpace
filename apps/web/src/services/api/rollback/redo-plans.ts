@@ -282,7 +282,12 @@ export function planRoleRedo(
       if (!targetValues) {
         throw new Error('No role values to apply');
       }
-      const set = restoreFields(['name', 'description', 'color', 'isDefault', 'permissions', 'driveWidePermissions', 'position'], targetValues);
+      // The entry holds the whole role as it was; only what the undo set is put back
+      const undone = activity.newValues;
+      const set = restoreFields(
+        ['name', 'description', 'color', 'isDefault', 'permissions', 'driveWidePermissions', 'position'].filter((field) => !undone || field in undone),
+        targetValues,
+      );
       if (Object.keys(set).length === 0) {
         throw new Error('No role values to apply');
       }
