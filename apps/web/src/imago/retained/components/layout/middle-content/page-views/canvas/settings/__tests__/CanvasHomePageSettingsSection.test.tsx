@@ -7,7 +7,7 @@ import { assert } from '@/test/riteway';
 
 // ============================================================================
 // Regression test for a Codex-flagged bug: a canvas page's published URL
-// depends on whether it's the drive's home page (served at the root vs its
+// depends on whether it's the drive's front page (served at the root vs its
 // slug — see the publish GET route). Toggling home-page assignment updated
 // only the drive store, leaving `usePublishStatusStore`'s cached url/isHomePage
 // stale — the header could keep displaying (and letting Copy link copy) a
@@ -45,10 +45,10 @@ beforeEach(() => {
 });
 
 describe('CanvasHomePageSettingsSection — publish status refresh', () => {
-  it('given a successful "Set as home page", should refetch this page\'s publish status', async () => {
+  it('given a successful "Set as front page", should refetch this page\'s publish status', async () => {
     render(<CanvasHomePageSettingsSection pageId="page_1" />);
 
-    const setHomeButton = await screen.findByRole('button', { name: 'Set as home page' });
+    const setHomeButton = await screen.findByRole('button', { name: 'Set as front page' });
     await userEvent.click(setHomeButton);
 
     assert({

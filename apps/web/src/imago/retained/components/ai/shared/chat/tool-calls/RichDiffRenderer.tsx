@@ -4,57 +4,10 @@ import React, { memo, useMemo } from 'react';
 import { usePageNavigation } from '@/imago/retained/hooks/usePageNavigation';
 import { FileEdit, ExternalLink, Plus, Minus, MoreHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isCompactLineDiff, type CompactLineDiff } from '@pagespace/lib/utils/compact-line-diff';
 import { stripLineNumbers, markdownToHtml, sanitizeHtmlAllowlist, DIFF_STYLES } from '@/components/ai/shared/chat/tool-calls/content-utils';
 
-/**
- * The compact capped diff a page-edit tool result stores (replace_lines,
- * insert_content, copy_content — CHAT-5), as the server builds it in
- * apps/web/src/lib/editor/compact-line-diff.ts. Mirrored here because the
- * retained tree does not import from apps/web; the server's shape is the
- * contract, and `isCompactLineDiff` checks it before anything is drawn.
- */
-export interface CompactLineDiff {
-  /** 1-indexed line the first shown line sits on (same in old and new). */
-  startLine: number;
-  /** Unchanged lines above the hunk that are not shown. */
-  unchangedBefore: number;
-  before: string[];
-  /** Removed lines shown (the leading ones, capped). */
-  removed: string[];
-  /** Added lines shown (the leading ones, capped). */
-  added: string[];
-  after: string[];
-  /** Unchanged lines below the hunk that are not shown. */
-  unchangedAfter: number;
-  removedCount: number;
-  addedCount: number;
-  oldLineCount: number;
-  newLineCount: number;
-}
-
-const isStringArray = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === 'string');
-
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
-/** Whether a stored tool-result field is a CompactLineDiff (renderers read untyped JSON). */
-export function isCompactLineDiff(value: unknown): value is CompactLineDiff {
-  if (value === null || typeof value !== 'object') return false;
-  const diff = value as Record<string, unknown>;
-  return (
-    isStringArray(diff.before) &&
-    isStringArray(diff.removed) &&
-    isStringArray(diff.added) &&
-    isStringArray(diff.after) &&
-    isCount(diff.startLine) &&
-    isCount(diff.unchangedBefore) &&
-    isCount(diff.unchangedAfter) &&
-    isCount(diff.removedCount) &&
-    isCount(diff.addedCount) &&
-    isCount(diff.oldLineCount) &&
-    isCount(diff.newLineCount)
-  );
-}
+export { isCompactLineDiff, type CompactLineDiff };
 
 interface LineDiff {
   type: 'add' | 'remove' | 'unchanged';
@@ -93,6 +46,15 @@ type RichDiffRendererProps = DiffSource & {
   className?: string;
   /** Number of context lines to show around changes (default: 3) */
   contextLines?: number;
+  /**
+   * Draw the lines exactly as they are, in monospace with +/- signs. For a file:
+   * page text is rendered as rich text, but code must never be read as markdown.
+   */
+  plainText?: boolean;
+  /** Plain text only. Off when the diff is of a fragment, whose place in the file is not known. */
+  showLineNumbers?: boolean;
+  /** What happened, beside the title. */
+  badge?: string;
 };
 
 // Maximum lines for LCS matrix to prevent UI freezing
@@ -249,9 +211,24 @@ function regionsFromCompactDiff(diff: CompactLineDiff): ContextualRegion[] {
   const regions: ContextualRegion[] = [];
   if (diff.unchangedBefore > 0) regions.push({ type: 'collapsed', skippedCount: diff.unchangedBefore });
 
-  const unchanged = (content: string): LineDiff => ({ type: 'unchanged', content });
-  const changed = [...diff.before.map(unchanged), ...computeLinesDiff(diff.removed, diff.added)];
-  const after = diff.after.map(unchanged);
+  const unchangedFrom = (oldStart: number, newStart: number) => (content: string, i: number): LineDiff => ({
+    type: 'unchanged',
+    oldLineNum: oldStart + i,
+    newLineNum: newStart + i,
+    content,
+  });
+  // Everything above the change is the same on both sides, so both count from the same line.
+  const shift = diff.startLine + diff.before.length - 1;
+  const changed = [
+    ...diff.before.map(unchangedFrom(diff.startLine, diff.startLine)),
+    ...computeLinesDiff(diff.removed, diff.added).map((line) => ({
+      ...line,
+      ...(line.oldLineNum !== undefined && { oldLineNum: line.oldLineNum + shift }),
+      ...(line.newLineNum !== undefined && { newLineNum: line.newLineNum + shift }),
+    })),
+  ];
+  const below = diff.unchangedAfter + diff.after.length;
+  const after = diff.after.map(unchangedFrom(diff.oldLineCount - below + 1, diff.newLineCount - below + 1));
   const omittedRemoved = diff.removedCount - diff.removed.length;
   const omittedAdded = diff.addedCount - diff.added.length;
 
@@ -268,6 +245,23 @@ function regionsFromCompactDiff(diff: CompactLineDiff): ContextualRegion[] {
   if (diff.unchangedAfter > 0) regions.push({ type: 'collapsed', skippedCount: diff.unchangedAfter });
   return regions;
 }
+
+/**
+ * How many lines a compact diff's card draws as added and removed (a line both
+ * sides share is unchanged), plus the lines capped away at tool time.
+ */
+function countDrawnLines(diff: CompactLineDiff, regions: ContextualRegion[]) {
+  let additions = diff.addedCount - diff.added.length;
+  let deletions = diff.removedCount - diff.removed.length;
+  for (const line of regions.flatMap((region) => region.lines ?? [])) {
+    if (line.type === 'add') additions++;
+    if (line.type === 'remove') deletions++;
+  }
+  return { additions, deletions };
+}
+
+/** The same counts for a one-line summary, so it agrees with the card. */
+export const compactDiffStats = (diff: CompactLineDiff) => countDrawnLines(diff, regionsFromCompactDiff(diff));
 
 /**
  * RichDiffRenderer - Shows beautiful visual diffs of content changes
@@ -288,7 +282,10 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
   changeSummary,
   maxHeight = 400,
   className,
-  contextLines = 3
+  contextLines = 3,
+  plainText = false,
+  showLineNumbers = true,
+  badge = 'edited'
 }) {
   const { navigateToPage } = usePageNavigation();
 
@@ -296,15 +293,7 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
   const { regions, stats } = useMemo(() => {
     if (diff) {
       const compactRegions = regionsFromCompactDiff(diff);
-      // Count what the body draws (a line both sides share is unchanged), plus
-      // the lines capped away at tool time, so the header and body agree.
-      let additions = diff.addedCount - diff.added.length;
-      let deletions = diff.removedCount - diff.removed.length;
-      for (const line of compactRegions.flatMap((region) => region.lines ?? [])) {
-        if (line.type === 'add') additions++;
-        if (line.type === 'remove') deletions++;
-      }
-      return { regions: compactRegions, stats: { additions, deletions } };
+      return { regions: compactRegions, stats: countDrawnLines(diff, compactRegions) };
     }
 
     // Strip line numbers if present
@@ -359,6 +348,34 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
     >
       <MoreHorizontal className="h-3 w-3" />
       <span>{skippedCount} more {side} {skippedCount === 1 ? 'line' : 'lines'} not shown</span>
+    </div>
+  );
+
+  // A file's lines, as they are: one row each, numbered as in the new file
+  // (a removed line as in the old one).
+  const renderCodeHunk = (lines: LineDiff[], key: string) => (
+    <div key={key} className="min-w-max font-mono text-xs leading-5">
+      {lines.map((line, i) => (
+        <div
+          key={`${key}-${i}`}
+          data-diff-line={line.type}
+          className={cn(
+            'flex whitespace-pre pr-3',
+            line.type === 'add' && 'bg-green-100 text-green-900 dark:bg-green-900/40 dark:text-green-200',
+            line.type === 'remove' && 'bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-200'
+          )}
+        >
+          {showLineNumbers && (
+            <span className="w-12 shrink-0 select-none pr-2 text-right text-muted-foreground">
+              {line.type === 'remove' ? line.oldLineNum : line.newLineNum}
+            </span>
+          )}
+          <span className="w-5 shrink-0 select-none text-center">
+            {line.type === 'add' ? '+' : line.type === 'remove' ? '-' : ' '}
+          </span>
+          <span>{line.content}</span>
+        </div>
+      ))}
     </div>
   );
 
@@ -425,9 +442,14 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
       >
         <div className="flex items-center gap-2 overflow-hidden">
           <FileEdit className="h-4 w-4 text-muted-foreground shrink-0" />
-          <span className="text-sm font-medium truncate" title={title}>{title}</span>
+          {plainText ? (
+            // A long path is cut at its start, so the file's name stays readable.
+            <span dir="rtl" className="text-sm font-medium truncate" title={title}><bdi dir="ltr">{title}</bdi></span>
+          ) : (
+            <span className="text-sm font-medium truncate" title={title}>{title}</span>
+          )}
           <span className="text-xs text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded">
-            edited
+            {badge}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -473,6 +495,7 @@ export const RichDiffRenderer: React.FC<RichDiffRendererProps> = memo(function R
               return renderOmitted(region.skippedCount, region.side, `omitted-${idx}`);
             }
             if (region.type === 'hunk' && region.lines) {
+              if (plainText) return renderCodeHunk(region.lines, `hunk-${idx}`);
               return (
                 <div key={`hunk-${idx}`} className="px-3 py-2">
                   {renderHunk(region.lines, `hunk-${idx}`)}

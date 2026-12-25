@@ -18,6 +18,7 @@ import { findBlockedUploads } from '@pagespace/lib/content-safety/upload-gate';
 import { findBlockedHashes } from '@pagespace/lib/content-safety/blocklist';
 import { VOICE_UNHEARD_MESSAGE_SOURCE } from '@/lib/ai/realtime/message-source';
 import { toStoredToolOutput } from '@/lib/ai/core/persisted-tool-output';
+import { withoutStoredDiff } from '@/lib/ai/core/sandbox-file-output';
 
 /** Parse a `data:<mediaType>;base64,<data>` URL into its raw bytes and media type. */
 function decodeDataUrl(dataUrl: string): { buffer: Buffer; mediaType: string } | null {
@@ -769,6 +770,7 @@ const isUnheardNote = (message: UIMessage): boolean => (message as ExtendedUIMes
  *   fields can be a security risk..."), which floods logs inside agent retry loops.
  * - Drops the line that says a call could not be written down: it is for the reader, and nobody said it.
  * - Filters out tool parts without results to prevent "input-available" state errors.
+ * - Leaves out the line diff an edit stores for its card, whether or not its tool is loaded this turn.
  */
 export function sanitizeMessagesForModel(msgs: UIMessage[]): UIMessage[] {
   return msgs.filter(message => message.role !== 'system' && !isUnheardNote(message)).map(message => ({
@@ -788,6 +790,10 @@ export function sanitizeMessagesForModel(msgs: UIMessage[]): UIMessage[] {
 
       // Keep other part types (step-start, etc.)
       return true;
+    }).map(part => {
+      if (!('output' in part)) return part;
+      const output = withoutStoredDiff(part.output);
+      return output === part.output ? part : { ...part, output } as typeof part;
     }) || []
   }));
 }

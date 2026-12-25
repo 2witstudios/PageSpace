@@ -1,6 +1,6 @@
 /**
- * A compact, capped line diff of one edit: what a page-write tool result
- * stores instead of the full before/after document (CHAT-5).
+ * A compact, capped line diff of one edit: what a page-write or sandbox
+ * file-write tool result stores instead of the full before/after text (CHAT-5).
  *
  * `replace_lines`, `insert_content` and `copy_content` used to return the
  * whole document twice (`oldContent` and `newContent`) so the chat card could
@@ -52,6 +52,8 @@ export interface CompactLineDiff {
   addedCount: number;
   oldLineCount: number;
   newLineCount: number;
+  /** Files only: the newline at the very end was added or removed. It is no line of its own, so no count includes it. */
+  finalNewline?: 'added' | 'removed';
 }
 
 /** Characters kept before the first difference when a long changed line is windowed. */
@@ -100,8 +102,49 @@ function capSide(side: string[], other: string[]): string[] {
 }
 
 export function computeCompactLineDiff(oldText: string, newText: string): CompactLineDiff {
-  const oldLines = oldText.split('\n');
-  const newLines = newText.split('\n');
+  return diffLineLists(oldText.split('\n'), newText.split('\n'));
+}
+
+/**
+ * The diff of a whole FILE. Unlike a page, an empty (or new) file has no lines
+ * at all, and the newline that ends its last line is not one more, blank line:
+ * `finalNewline` says when only one side has it. Pass '' for a file that did not exist.
+ */
+export function computeFileDiff(oldText: string, newText: string): CompactLineDiff {
+  const diff = diffLineLists(fileLines(oldText), fileLines(newText));
+  const [had, has] = [oldText.endsWith('\n'), newText.endsWith('\n')];
+  return oldText === '' || newText === '' || had === has ? diff : { ...diff, finalNewline: has ? 'added' : 'removed' };
+}
+
+function fileLines(text: string): string[] {
+  return text === '' ? [] : (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n');
+}
+
+/** How many lines changed, and nothing about what they say: all that is kept of a change to a secret file. */
+export interface LineChangeCounts {
+  added: number;
+  removed: number;
+}
+
+export function countFileChanges(oldText: string, newText: string): LineChangeCounts {
+  const [oldLines, newLines] = [fileLines(oldText), fileLines(newText)];
+  const unmatched = new Map<string, number>();
+  for (const line of oldLines) unmatched.set(line, (unmatched.get(line) ?? 0) + 1);
+  let kept = 0;
+  for (const line of newLines) {
+    const left = unmatched.get(line) ?? 0;
+    if (left === 0) continue;
+    unmatched.set(line, left - 1);
+    kept += 1;
+  }
+  return { added: newLines.length - kept, removed: oldLines.length - kept };
+}
+
+export function isLineChangeCounts(value: unknown): value is LineChangeCounts {
+  return value !== null && typeof value === 'object' && isCount((value as LineChangeCounts).added) && isCount((value as LineChangeCounts).removed);
+}
+
+function diffLineLists(oldLines: string[], newLines: string[]): CompactLineDiff {
   const m = oldLines.length;
   const n = newLines.length;
 

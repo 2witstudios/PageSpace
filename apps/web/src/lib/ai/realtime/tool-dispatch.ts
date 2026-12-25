@@ -61,6 +61,7 @@
  * to ask again for less.
  */
 
+import { withoutStoredDiff } from '@/lib/ai/core/sandbox-file-output';
 import { parseVerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
 import type { Tool, ToolSet } from 'ai';
 import type { ToolExecutionContext } from '../core/types';
@@ -195,7 +196,8 @@ const firstBalancedObject = (text: string): string | undefined => {
  * produced no answer.
  */
 export const formatToolResult = (value: unknown): string => {
-  const text = typeof value === 'string' ? value : safeStringify(value);
+  // A voice call has no `toModelOutput`: what is only for a card is dropped here.
+  const text = typeof value === 'string' ? value : safeStringify(withoutStoredDiff(value));
   const trimmed = text.trim();
   if (trimmed.length === 0) return 'Done.';
   if (trimmed.length <= MAX_RESULT_CHARS) return trimmed;

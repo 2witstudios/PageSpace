@@ -488,8 +488,9 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
       execute: async ({ environmentId, path, content }, options) => {
         const opened = await openAt(environmentId, options);
         if (!opened.ok) return opened.error;
-        return named(opened.ctx, await writeSandboxFile({ path, content, ctx: opened.ctx, deps: runDeps(opened.actor) }));
+        return named(opened.ctx, await writeSandboxFile({ path, content, forCard: true, ctx: opened.ctx, deps: runDeps(opened.actor) }));
       },
+      toModelOutput: ({ output }) => toModelOutputForSandboxFile(output),
     }),
 
     readFile: tool({
@@ -520,6 +521,7 @@ export function createSandboxTools({ runDeps, resolveContext, gate, gateDiscover
         if (!opened.ok) return opened.error;
         return named(opened.ctx, await editSandboxFile({ path, oldString, newString, replaceAll, ctx: opened.ctx, deps: runDeps(opened.actor) }));
       },
+      toModelOutput: ({ output }) => toModelOutputForSandboxFile(output),
     }),
   };
 }
