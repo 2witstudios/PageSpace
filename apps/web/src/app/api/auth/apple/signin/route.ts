@@ -20,6 +20,9 @@ const appleSigninSchema = z.object({
   deviceId: z.string().min(1).max(128).optional(),
   deviceName: z.string().max(255).optional(),
   inviteToken: z.string().min(1).max(INVITE_TOKEN_MAX_LENGTH).optional(),
+  // The desktop app's single-use auth-exchange state (see oauth-state schema).
+  // Carried through the signed state and echoed in the return deep link.
+  exchangeState: z.string().min(1).max(128).optional(),
 });
 
 export async function POST(req: Request) {
@@ -48,7 +51,7 @@ export async function POST(req: Request) {
       return Response.json({ errors: validation.error.flatten().fieldErrors }, { status: 400 });
     }
 
-    const { returnUrl, platform, deviceId, deviceName, inviteToken, shell } = validation.data;
+    const { returnUrl, platform, deviceId, deviceName, inviteToken, shell, exchangeState } = validation.data;
 
     // SECURITY: Validate returnUrl to prevent open redirect attacks
     if (!isSafeReturnUrl(returnUrl)) {
@@ -88,19 +91,24 @@ export async function POST(req: Request) {
 
     const platformValue = platform || 'web';
 
-    // Sign in with Apple finishes on the web callback, which completes browser
-    // sign-ins only. Refuse native-app platforms here with a clear message
-    // rather than sending the person through Apple first and failing at the end.
-    if (!usesWebSessionNonce(platformValue)) {
-      loggers.auth.warn('Apple sign-in refused for a non-browser platform', { platform: platformValue });
+    // Sign in with Apple finishes on the web callback. The browser platforms
+    // (web, android) complete there directly; the desktop app completes through
+    // a one-time exchange code it opened in the system browser. The iOS app
+    // signs in with Apple natively and never drives this web flow, so refuse it
+    // here with a clear message rather than failing the return.
+    if (platformValue === 'ios') {
+      loggers.auth.warn('Apple sign-in refused for a native platform', { platform: platformValue });
       return Response.json(
         { error: 'Sign in with Apple is not available in this app.' },
         { status: 400 }
       );
     }
 
-    // Every platform that reaches here is a browser sign-in (native ones were
-    // refused above), so it carries the browser-binding nonce.
+    // Every sign-in carries a nonce the callback requires the ID token to echo,
+    // tying the returned token to the sign-in that started it. Browser sign-ins
+    // also bind it to a cookie (set below); the desktop app, whose callback runs
+    // in the system browser with no such cookie, binds through the signed state.
+    const isBrowserSignIn = usesWebSessionNonce(platformValue);
     const loginNonce = createLoginNonce();
 
     // Sign state with HMAC-SHA256 + auto-attached timestamp via the shared
@@ -115,6 +123,7 @@ export async function POST(req: Request) {
         ...(deviceName && { deviceName }),
         ...(inviteToken && { inviteToken }),
         ...(loginNonce && { nonce: loginNonce }),
+        ...(exchangeState && { exchangeState }),
       },
       process.env.OAUTH_STATE_SECRET!
     );
@@ -137,9 +146,12 @@ export async function POST(req: Request) {
     const oauthUrl = `https://appleid.apple.com/auth/authorize?${params.toString()}`;
 
     // Apple's callback is a cross-site form_post (POST), so the nonce cookie
-    // needs SameSite=None (with Secure, https only) to be sent back.
+    // needs SameSite=None (with Secure, https only) to be sent back. Only browser
+    // sign-ins get it: the desktop app's callback runs in the system browser,
+    // which holds no cookie from this request, so it binds through the signed
+    // state instead.
     const headers = new Headers();
-    if (loginNonce) {
+    if (isBrowserSignIn) {
       appendLoginNonceCookie(headers, req, 'apple', loginNonce);
     }
     return Response.json({ url: oauthUrl }, { headers });
