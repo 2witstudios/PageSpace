@@ -9,6 +9,8 @@ import { computeCompactLineDiff, computeFileDiff, countFileChanges, isLineChange
 import { holdsSecrets } from '@pagespace/lib/services/sandbox/secret-file';
 import { RichDiffRenderer, isCompactLineDiff } from './RichDiffRenderer';
 import { ToolDetails } from './ToolDetails';
+import { sessionToolRenderers } from './session-tool-renderers';
+import { browserToolRenderers } from './browser-tool-renderers';
 import { CommandResultRenderer, isCommandResult } from './CommandResultRenderer';
 import { maskSecrets, maskSecretsInText } from '@/lib/ai/tools/mask-secrets';
 import { SandboxFileReadRenderer } from './SandboxFileReadRenderer';
@@ -414,6 +416,9 @@ function withInputText(node: React.ReactNode, toolName: string, parsedInput: Rec
 }
 
 export const toolRenderers: Record<string, ToolRenderer> = {
+  ...sessionToolRenderers,
+  ...browserToolRenderers,
+
   // === SANDBOX FILES ===
   readFile: ({ parsedInput, parsedOutput }) => {
     if (parsedOutput.success !== true) return null;
@@ -1726,11 +1731,13 @@ export const toolRenderers: Record<string, ToolRenderer> = {
 const SHOWN_ON_ACTION_CARD = ['success', 'title', 'name', 'message', 'error'];
 
 /**
- * Tools whose details wait for cards of their own. What `browser_type` typed
- * and `send_shell` sent can be a password with nothing in the field's name to
- * say so, and what they answer can repeat it, so the generic card shows none of it.
+ * What these typed can be a password with nothing to say so, and what they
+ * answer can repeat it. Their cards say that text was typed; when one fails, the
+ * generic card shows only the error. A browser or shell tool from elsewhere, such
+ * as an integration's `browser_fill_form`, is treated the same way.
  */
-const isPlainCardOnly = (toolName: string): boolean => /(^|_)browser_/.test(toolName) || /_(sessions?|shell|panes?)$/.test(toolName);
+const hidesTypedText = (toolName: string): boolean =>
+  /(^|_)(browser_type|send_shell)$/.test(toolName) || (toolRenderers[toolName] === undefined && (/(^|_)browser_/.test(toolName) || /_shell$/.test(toolName)));
 
 /**
  * Resolve the rich content for a tool call. Applies the error short-circuit and
@@ -1796,7 +1803,7 @@ export function renderToolContent(ctx: {
     return <CommandResultRenderer toolName={toolName} input={parsedInput} output={parsedOutput} />;
   }
 
-  const plainCardOnly = isPlainCardOnly(toolName);
+  const plainCardOnly = hidesTypedText(toolName);
   const details = plainCardOnly ? null : <ToolDetails title="Input" values={parsedInput} />;
 
   // Generic success/failure for any tool exposing a boolean `success`, with what

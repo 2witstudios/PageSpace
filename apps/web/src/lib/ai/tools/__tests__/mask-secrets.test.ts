@@ -24,10 +24,14 @@ describe('maskSecretsInText hides', () => {
     // private keys that are indented, quoted, joined or in a diff
     keyLines('      '), keyLines('+        '), keyLines('\t\t\t\t\t'), keyLines('', '  '), keyLines('  "', '\\n" +'), keyLines("    '", "',"), keyLines('> '), keyLines('-'), keyLines('', '\r'),
     ...['# ', '// ', ' * ', '; '].flatMap((mark) => [keyLines(mark), `-----BEGIN PRIVATE KEY-----\n${mark}${BODY}\n${mark}${BODY}`]), keyLines('', ';'), keyLines('').replaceAll('\n', ''), keyLines('').replaceAll('\n', '\\n'), keyLines('').replaceAll('\n', '\\\\n'), `['-----BEGIN PRIVATE KEY-----', '${BODY}', '${BODY}']`, `-----BEGIN PRIVATE KEY-----${BODY}`, `-----BEGIN PRIVATE KEY-----\\\\n${BODY}\\\\n${BODY}`,
+    "const apiKey = process.env.API_KEY || 'REST'", 'token = process.env["X"] ?? "REST and more"', 'API_KEY=os.environ.get("X", "REST")', 'api_key = os.getenv("X", "REST")',
+    keyLines('').split('\n').slice(0, 3).map((line, i) => `     ${i + 1}\t${line}`).join('\n'), keyLines('').split('\n').slice(0, 3).map((line, i) => `certs/k.pem:${i + 1}:${line}`).join('\n'), `-----BEGIN PRIVATE KEY-----\n${BODY}\n${BODY}…`, `-----BEGIN PRIVATE KEY-----\n${BODY}...`,
+    ...['timeout 5', 'xargs', 'nohup', 'ssh host', 'sudo -u root', 'if', 'cd a; then', 'sudo /usr/bin/', 'A=b'].map((before) => `${before}${before.endsWith('/') ? '' : ' '}docker login -p correcthorse`), 'kubectl exec x -- redis-cli -a correcthorse',
+    `pwd = os.environ.get('PW') or 'REST'`, `pwd = os.environ['T'] or 'REST'`, "password: process.env.A || process.env.B || 'REST'", "password = process.env.PW! || 'REST'", "secret = (process.env.S || 'REST')",
     // a fallback in a reference, more commands, names run together
     'TOKEN=process.env.X||"REST"', 'API_KEY=os.environ.get("X","REST")', `curl -d '{\n "a": 1\n}' -u me:${S}`, `curl x 2>&1 -u me:${S}`, `curl --cert c.pem:${S} x.dev`, `mongosh -p ${S}`, 'docker login -p correcthorse', 'docker login -u me -p correcthorse', 'git config credential.password REST', 'gh secret set FOO --body REST',
     ...['DBPASS', 'SSHPASS', 'SECRETKEY', 'secretkey', 'accesskey', 'encryptionkey'].map((name) => `${name}=REST`), ':password => "REST"', `password: ${'x'.repeat(600)}REST`, `password="${'x '.repeat(600)}REST"`,
-    'https://me:123/REST@x.dev/@scope', 'https://me:12/REST@10.0.0.1/a',
+    'https://me:123/REST@x.dev/@scope', 'https://me:1234/REST7Zr9Lm2X@x.dev/a', 'https://me:12/REST@10.0.0.1/a',
     // passwords with @ and / in an address
     'postgres://me:p@REST@db:5432/app', 'https://me@corp.com:REST@host', 'https://me:12/REST@host', 'https://me:p@a/REST@db', 'https://me:a?REST@x.dev/a',
     // names with something after the secret word
@@ -87,7 +91,7 @@ describe('maskSecretsInText leaves alone', () => {
     'https://x.dev/a?page=3&sort=name', 'https://x.dev/?code=typescript', 'Key: the thing to remember', 'Key points: speed and cost', 'https://x.dev/?id=1b4e28ba-2fa1-11d2-883f-0016d3cca427', `https://x.dev/?sha=${'a1b2'.repeat(10)}`, 'https://registry.dev:4873/@scope/pkg', 'ssh://git@github.com/a/b.git',
     'Please set password rules for the team', 'Password: required', 'Forgot password: yes', 'Basic e2e-tests', 'Auth: OAuth2 and passkeys', 'Authorization: basic checks only', 'hf_model_7b_instruct_v2', 'npm_lifecycle_event_2024', 'Passwords:\nReset',
     'https://x.dev/?q=how-to-reset-the-team-calendar-in-2024', 'https://x.dev/?utm_campaign=spring_launch_newsletter_for_teams_v2', 'http://localhost:4873/react@18.2.0', 'https://x.dev:8080/a?email=a@b.dev', 'https://medium.com/@ann/post', 'curl -u $USER:$PASS https://x.dev', 'apiKey: process.env.API_KEY',
-    'if (key === "Enter") go()', 'if (key == 1) go()', 'items.map(key => key.id)', 'Use docker login -p for passwords', 'mysql -port 3306', 'git commit -m "Fix docker login -p flag; update docs"', 'http://web:3000/u/ann@corp.com', 'http://db:5432/a@b', 'BYPASS=on', 'git config user.name Ann',
+    'if (key === "Enter") go()', 'if (key == 1) go()', 'items.map(key => key.id)', 'Use docker login -p for passwords', 'Then you can docker login -p for passwords', "const apiKey = process.env.API_KEY || ''", 'const key = process.env.API_KEY || fallback()', 'mysql -port 3306', 'git commit -m "Fix docker login -p flag; update docs"', 'http://web:3000/u/ann@corp.com', 'http://db:5432/a@b', 'http://web:3000/ann@corp.com', 'http://npm:4873/lodash4@latest', 'http://npm:4873/lodash4@4.17.21', 'BYPASS=on', 'git config user.name Ann',
     'docker run -u 1000:1000 img', 'docker run -p 8080:80 img', 'mkdir -p src/app', 'max_tokens=4000', 'PASSWORD=$DB_PASSWORD', 'token: ${{ secrets.TOKEN }}', 'path: src/token.ts', 'git commit -m "add auth"', 'a@b.dev', 'set the token aside',
   ])('%s', (text) => expect(maskSecretsInText(text)).toBe(text));
 
@@ -106,7 +110,7 @@ describe('maskSecretsInText leaves alone', () => {
 });
 
 it('stays quick on long hostile text', () => {
-  const units = ['a="', 'token=', '--a ', '--token "', 'https://a:', '-----BEGIN PRIVATE KEY-----', '-----BEGIN PRIVATE KEY-----\n+', 'x-', '?a=b', 'cookie:', 'curl ', 'mysql ', 'docker login ', 'set a ', "password: |\n ", "'", '\\"', 'A_KEY=', 'authorization: a ', 'mcp_', 'ps_at_', 'sk-', 'ghp_', 'eyJa.', 'curl "', 'mysql -p" ', "curl '\\\n", 'docker login -p ', '-----BEGIN PRIVATE KEY-----\n  ', '"curl -u a:', 'https://a:b@', 'config set key ', 'key:', 'token:', '&key=[redacted]', 'key=process.env.', '"authorization: a ', 'key:"', "curl '\n", 'curl "\n', 'git config a.b ', '-----BEGIN PRIVATE KEY-----\n-----END', 'curl 2>&1 ', 'https://a:1@b/@', 'x-key ', 'password   ', 'QwEr'];
+  const units = ['a="', 'token=', '--a ', '--token "', 'https://a:', '-----BEGIN PRIVATE KEY-----', '-----BEGIN PRIVATE KEY-----\n+', 'x-', '?a=b', 'cookie:', 'curl ', 'mysql ', 'docker login ', 'set a ', "password: |\n ", "'", '\\"', 'A_KEY=', 'authorization: a ', 'mcp_', 'ps_at_', 'sk-', 'ghp_', 'eyJa.', 'curl "', 'mysql -p" ', "curl '\\\n", 'docker login -p ', '-----BEGIN PRIVATE KEY-----\n  ', '"curl -u a:', 'https://a:b@', 'config set key ', 'key=process.env.X || "', 'a key=process.env.X ||', 'ssh a curl ', '-----BEGIN PRIVATE KEY-----\n1:', '-----BEGIN PRIVATE KEY-----\naaaa',  'key:', 'token:', '&key=[redacted]', 'key=process.env.', '"authorization: a ', 'key:"', "curl '\n", 'curl "\n', 'git config a.b ', '-----BEGIN PRIVATE KEY-----\n-----END', 'curl 2>&1 ', 'https://a:1@b/@', 'x-key ', 'password   ', 'QwEr'];
   for (const unit of units) {
     const text = unit.repeat(200_000 / unit.length);
     const started = Date.now();
@@ -123,7 +127,7 @@ describe('maskSecrets', () => {
   });
 
   it.each([
-    [{ name: 'Authorization', value: S }], [{ Name: 'Authorization', Value: S }], [{ key: 'DB_PASSWORD', val: S }], [{ field: 'password', value: S }], [{ variable: 'STRIPE_KEY', content: S }],
+    [{ name: 'Authorization', value: S }], [{ Name: 'Authorization', Value: S }], [{ key: 'DB_PASSWORD', val: S }], [{ name: 'API key', value: S }], [{ name: 'API_KEY', content: S }], [{ field: 'password', value: S }], [{ variable: 'STRIPE_KEY', content: S }],
     [['mysql', `-p${S}`]], [{ type: 'password', value: S }], [{ name: 'password', defaultValue: S }],
     [['Authorization', S]], [['deploy', '--api-key', S]], [['curl', '-u', `me:${S}`]], [['sshpass', '-p', S, 'ssh']], [{ apiKeys: [S] }], [{ [GH]: 1 }],
     [JSON.stringify({ token: S, note: 'x' })], [{ body: JSON.stringify({ nested: { password: S } }) }],
@@ -134,7 +138,7 @@ describe('maskSecrets', () => {
   });
 
   it('keeps ordinary lists and records', () => {
-    for (const value of [['run', '-u', '1000:1000', '-p', '80:80'], { name: 'color', value: 'red' }, { key: 'theme', value: 'dark' }, { id: 7, title: 'Secret: a story' }]) expect(maskSecrets(value)).toEqual(value);
+    for (const value of [['run', '-u', '1000:1000', '-p', '80:80'], { name: 'color', value: 'red' }, { key: 'theme', value: 'dark' }, { name: 'API keys guide', content: 'Hello' }, { id: 7, title: 'Secret: a story' }]) expect(maskSecrets(value)).toEqual(value);
   });
 
   it('leaves the original alone, and JSON text with no secret as it was written', () => {
