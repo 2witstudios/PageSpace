@@ -5,19 +5,25 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
-import { users } from '@pagespace/db/schema/auth';
+import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
+import { generateToken } from '@pagespace/lib/auth/token-utils';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { driveTools } from '@/lib/ai/tools/drive-tools';
 import { ROLE_CHANGE_AS_DRIVE_MESSAGE } from '@/services/api/rollback/preview-eligibility';
+import { defaultRollbackDeps } from '@/services/api/rollback/deps';
+import { rollbackDriveChange } from '@/services/api/rollback/rollback-executors';
+import type { ActivityLogForRollback } from '@/services/api/rollback/types';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { NextRequest } from 'next/server';
 import { POST as createDrive } from '@/app/api/drives/route';
+import { POST as createDriveOverMcp } from '@/app/api/mcp/drives/route';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
 import { POST as rollbackToPoint } from '@/app/api/activities/[activityId]/rollback-to-point/route';
 import { POST as aiUndo } from '../route';
@@ -112,6 +118,27 @@ describe.each(routes)('%s', (_name, undo) => {
   });
 });
 
+describe('the write itself, without a preview before it', () => {
+  const write = async (row: Partial<typeof activityLogs.$inferInsert>) => {
+    await db.update(drives).set({ createdAt: new Date(Date.now() - 3_600_000) }).where(eq(drives.id, driveId));
+    const [activity] = await db.select().from(activityLogs).where(eq(activityLogs.id, await entry(row)));
+    const deps = defaultRollbackDeps();
+    return db.transaction((tx) => rollbackDriveChange({ ...deps, db: tx as unknown as typeof db }, activity as unknown as ActivityLogForRollback, {
+      userId: ownerId, changeGroupId: createId(), changeGroupType: 'user', source: 'restore', metadata: {},
+    }));
+  };
+
+  it.each(['A drive — role "Readers"', null])('should leave the drive alone for a role change (title: %s)', async (resourceTitle) => {
+    await expect(write({ resourceTitle })).rejects.toThrow(ROLE_CHANGE_AS_DRIVE_MESSAGE);
+    expect(await inTrash()).toEqual({ drive: false, page: false });
+  });
+
+  it('should still move a drive to the trash that the AI created', async () => {
+    await write({ timestamp: new Date(Date.now() - 3_590_000) });
+    expect(await inTrash()).toEqual({ drive: true, page: true });
+  });
+});
+
 it('should still put back a drive that such an undo moved to the trash', async () => {
   await db.update(drives).set({ isTrashed: true, trashedAt: new Date() }).where(eq(drives.id, driveId));
   await db.update(pages).set({ isTrashed: true, trashedAt: new Date() }).where(eq(pages.id, pageId));
@@ -126,6 +153,14 @@ it.each<[string, () => Promise<unknown>]>([
     { toolCallId: createId(), messages: [], experimental_context: { userId: ownerId, accessActor: credentialActor(ownerId, null), conversationId } },
   )],
   ['the drive route', () => createDrive(post({ name: 'A new drive' }))],
+  ['the MCP route', async () => {
+    const { token, hash, tokenPrefix } = generateToken('mcp');
+    await db.insert(mcpTokens).values({ userId: ownerId, tokenHash: hash, tokenPrefix, name: 'Key' });
+    const response = await createDriveOverMcp(new NextRequest('http://localhost/api/mcp/drives', {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'A new drive' }),
+    }));
+    expect(response.status).toBe(201);
+  }],
 ])('should still undo the creation of a drive by %s', async (_by, create) => {
   await create();
   const [row] = await vi.waitFor(async () => {
