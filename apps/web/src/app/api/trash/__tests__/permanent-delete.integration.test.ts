@@ -188,7 +188,7 @@ describe('deleting a page for good', () => {
     };
     const goneFile = await withFile(gone);
     await withFile(live);
-    const approval = await approvePermanentDelete(root, async () => true);
+    const approval = await approvePermanentDelete(root, async (ids) => new Map(ids.map((id) => [id, { canDelete: true }])));
     const { fileIds } = await db.transaction((tx) => erasePageTree(tx, approval, { userId: w.owner, actorEmail: 'owner@example.com' }));
     expect(fileIds).toEqual([goneFile]);
   });
@@ -210,7 +210,7 @@ describe('deleting a page for good', () => {
     const context = { userId: w.owner, actorEmail: 'owner@example.com' };
     const root = await trash('Root', null, { type: 'FOLDER' });
     const child = await trash('Child', root);
-    const approval = await approvePermanentDelete(root, async () => true);
+    const approval = await approvePermanentDelete(root, async (ids) => new Map(ids.map((id) => [id, { canDelete: true }])));
 
     const late = await trash('Late', root);
     await expect(db.transaction((tx) => erasePageTree(tx, approval, context))).rejects.toThrow('can only be deleted by a drive admin');

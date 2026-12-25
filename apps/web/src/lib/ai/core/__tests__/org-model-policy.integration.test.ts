@@ -279,7 +279,7 @@ describe('POL-8 the org model and provider allowlists govern every model use in 
       targetDriveId: w.orgDrive,
       targetParentId: null,
       userId: w.owner,
-      authorize: { isDriveInScope: async () => true, canAdministerDrive: async () => true, canEditPage: async () => true, canDeletePage: async () => true },
+      authorize: { isDriveInScope: async () => true, canAdministerDrive: async () => true, canEditPage: async () => true, canDeletePage: async () => true, treePermissions: async (ids: string[]) => new Map(ids.map((id) => [id, { canEdit: true, canDelete: true }])) },
     });
     const driveOf = async () => (await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, outsideAgent)))[0]?.driveId;
 

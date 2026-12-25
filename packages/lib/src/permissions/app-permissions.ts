@@ -9,6 +9,7 @@ import {
   getUserDrivePermissions,
   isUserDriveMember,
   getUserAccessiblePagesInDriveWithDetails,
+  type BatchPermissionOptions,
 } from './permissions';
 import { fetchCustomRolePermissions, resolveCustomRolePermissions, type CustomRolePerms, type PagePerm } from './membership-queries';
 import type { PermissionLevel, PageWithPermissions } from './permissions';
@@ -195,6 +196,18 @@ export async function getAppBatchPagePermissions(
   tokenId: string,
   driveIds: string[],
   pageIds: string[],
+  options: BatchPermissionOptions = {},
+): Promise<Map<string, PermissionLevel>> {
+  return batchNarrowedByRole(actor, driveIds, pageIds, (driveId) => fetchAppMembershipContext(actor, tokenId, driveId), options);
+}
+
+/** The owner's access to each page in `driveIds`, narrowed by the role `rowFor` finds for the page's drive. */
+async function batchNarrowedByRole(
+  owner: AccessActor,
+  driveIds: string[],
+  pageIds: string[],
+  rowFor: (driveId: string) => Promise<Pick<AppMembershipContext, 'role' | 'customRoleId'> | null>,
+  options: BatchPermissionOptions,
 ): Promise<Map<string, PermissionLevel>> {
   const results = new Map<string, PermissionLevel>();
   if (driveIds.length === 0 || pageIds.length === 0) return results;
@@ -205,7 +218,7 @@ export async function getAppBatchPagePermissions(
     .where(and(inArray(pages.id, pageIds), inArray(pages.driveId, driveIds)));
   const targetDriveIds = [...new Set(targets.map(({ driveId }) => driveId))];
   const driveAccess = new Map(await Promise.all(targetDriveIds.map(async (driveId) => {
-    const membership = await fetchAppMembershipContext(actor, tokenId, driveId);
+    const membership = await rowFor(driveId);
     if (!membership) return [driveId, null] as const;
     const customRole = membership.role !== null && membership.customRoleId
       ? await fetchCustomRolePermissions(membership.customRoleId, driveId)
@@ -215,13 +228,13 @@ export async function getAppBatchPagePermissions(
 
   const scopedTargets = targets.filter(({ driveId }) => driveAccess.get(driveId));
   const expectedDriveByPage = new Map(scopedTargets.map(({ id, driveId }) => [id, driveId]));
-  const ownerPermissions = await getBatchPagePermissions(actor, [...expectedDriveByPage.keys()], expectedDriveByPage);
+  const ownerPermissions = await getBatchPagePermissions(owner, [...expectedDriveByPage.keys()], expectedDriveByPage, options);
   for (const target of scopedTargets) {
     const access = driveAccess.get(target.driveId);
-    const owner = ownerPermissions.get(target.id);
-    if (!access || !owner) continue;
+    const held = ownerPermissions.get(target.id);
+    if (!access || !held) continue;
     const { membership, customRole } = access;
-    const permissions = membership.role === null ? owner : intersectPermissionLevels(
+    const permissions = membership.role === null ? held : intersectPermissionLevels(
       resolveExplicitAppRoleAccess({
         role: membership.role,
         customRole,
@@ -231,7 +244,7 @@ export async function getAppBatchPagePermissions(
         isPrivate: target.isPrivate ?? false,
         isDriveRoot: false,
       }),
-      owner,
+      held,
     );
     if (permissions) results.set(target.id, { ...permissions });
   }
@@ -532,6 +545,18 @@ export async function getScopedAccessLevel(
       isDriveRoot: target.isDriveRoot,
     }),
     await getUserAccessLevel(owner, targetPageId),
+  );
+}
+
+/** getScopedAccessLevel for many pages at once. A page it leaves out is one the scope gives no access to. */
+export async function getScopedBatchPagePermissions(
+  driveScopes: DriveScopeRow[],
+  owner: AccessActor,
+  pageIds: string[],
+  options: BatchPermissionOptions = {},
+): Promise<Map<string, PermissionLevel>> {
+  return batchNarrowedByRole(
+    owner, driveScopes.map((row) => row.driveId), pageIds, async (driveId) => findScopeRow(driveScopes, driveId), options,
   );
 }
 

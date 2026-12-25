@@ -162,7 +162,18 @@ const makeAuthorizer = (overrides: Record<string, unknown> = {}) => ({
   canAdministerDrive: vi.fn().mockResolvedValue(true),
   canEditPage: vi.fn().mockResolvedValue(true),
   canDeletePage: vi.fn().mockResolvedValue(true),
+  treePermissions: vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, { canEdit: true, canDelete: true }]))),
   ...overrides,
+});
+
+/** Which pages are below which, for the tree walk, which reads a level at a time and walks the tree twice. */
+const pagesBelow = (childrenOf: (id: string) => string[]) =>
+  txQueryPagesFindMany.mockImplementation(async ({ where }: { where: { values: string[] } }) =>
+    where.values.flatMap(childrenOf).map((id) => ({ id })));
+const below = (children: Record<string, string[]>) => pagesBelow((id) => children[id] ?? []);
+const chain = (length: number) => pagesBelow((id) => {
+  const next = id.startsWith('deep-') ? Number(id.slice('deep-'.length)) + 1 : 0;
+  return next < length ? [`deep-${next}`] : [];
 });
 
 const run = (
@@ -403,9 +414,7 @@ describe('movePagesToDrive', () => {
     });
 
     it('clears defaultEnvId on every descendant rewritten by the cascade', async () => {
-      txQueryPagesFindMany
-        .mockResolvedValueOnce([{ id: 'child-1' }, { id: 'child-2' }])
-        .mockResolvedValue([]);
+      below({ 'page-1': ['child-1', 'child-2'] });
 
       await run();
 
@@ -418,27 +427,41 @@ describe('movePagesToDrive', () => {
   // ── Descendant cascade ────────────────────────────────────────────────
 
   describe('descendant cascade', () => {
-    it('asks for edit on every page below the moved one, and refuses the whole move without it', async () => {
-      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'child-1' }]).mockResolvedValueOnce([{ id: 'grandchild-1' }]).mockResolvedValue([]);
+    const refused = {
+      success: false, code: 'DESCENDANT_FORBIDDEN', status: 403, message: 'Some pages below this one can only be moved by a drive admin',
+    };
+    const editable = (...ids: string[]) => new Map(ids.map((id) => [id, { canEdit: true, canDelete: false }]));
+
+    it('refuses the whole move before it writes anything when one page below may not be edited', async () => {
+      below({ 'page-1': ['child-1'], 'child-1': ['grandchild-1'] });
+      const authorize = makeAuthorizer({ treePermissions: vi.fn().mockResolvedValue(editable('child-1')) });
+
+      expect(await run({}, authorize)).toEqual(refused);
+
+      expect(authorize.treePermissions.mock.calls).toEqual([[['child-1', 'grandchild-1']]]);
+      expect(authorize.canEditPage.mock.calls).toEqual([['page-1']]);
+      expect(txUpdate).not.toHaveBeenCalled();
+      expect(logPageActivity).not.toHaveBeenCalled();
+    });
+
+    it('asks once more for the pages it moved, and refuses one that arrived meanwhile', async () => {
+      let arrived = false;
+      pagesBelow((id) => (id === 'page-1' ? ['child-1', ...(arrived ? ['late'] : [])] : []));
       const authorize = makeAuthorizer({
-        editablePages: vi.fn().mockResolvedValue(new Set(['child-1'])),
-        canEditPage: vi.fn(async (id: string) => id === 'page-1'),
+        treePermissions: vi.fn(async () => {
+          arrived = true;
+          return editable('child-1');
+        }),
       });
 
-      const result = await run({}, authorize);
+      expect(await run({}, authorize)).toEqual(refused);
 
-      expect(authorize.canEditPage.mock.calls).toEqual([['page-1'], ['grandchild-1']]);
-      expect(result).toEqual({
-        success: false, code: 'DESCENDANT_FORBIDDEN', status: 403, message: 'Some pages below this one can only be moved by a drive admin',
-      });
+      expect(authorize.treePermissions.mock.calls).toEqual([[['child-1']], [['child-1', 'late']]]);
       expect(logPageActivity).not.toHaveBeenCalled();
     });
 
     it('rewrites each level in a single batched update and counts descendants', async () => {
-      txQueryPagesFindMany
-        .mockResolvedValueOnce([{ id: 'child-1' }, { id: 'child-2' }])
-        .mockResolvedValueOnce([{ id: 'grandchild-1' }])
-        .mockResolvedValue([]);
+      below({ 'page-1': ['child-1', 'child-2'], 'child-1': ['grandchild-1'] });
 
       const result = await run();
 
@@ -449,10 +472,7 @@ describe('movePagesToDrive', () => {
 
     it('terminates on a parentId cycle, updating each node exactly once', async () => {
       // page-1 → child-1 → page-1 (a cycle the old recursive walk would follow forever)
-      txQueryPagesFindMany
-        .mockResolvedValueOnce([{ id: 'child-1' }])
-        .mockResolvedValueOnce([{ id: 'page-1' }])
-        .mockResolvedValue([]);
+      below({ 'page-1': ['child-1'], 'child-1': ['page-1'] });
 
       const result = await run();
 
@@ -463,8 +483,7 @@ describe('movePagesToDrive', () => {
 
     it('returns SUBTREE_TOO_DEEP as a result rather than throwing out of the transaction', async () => {
       // Every level yields one fresh node, so the walk only stops at the depth cap.
-      let counter = 0;
-      txQueryPagesFindMany.mockImplementation(async () => [{ id: `deep-${counter++}` }]);
+      chain(Infinity);
 
       const result = await run();
 
@@ -476,10 +495,7 @@ describe('movePagesToDrive', () => {
     // trees. Firing it one level early would roll back a move in which every
     // node had already been rewritten — the worst possible moment to abort.
     it('migrates a subtree exactly MAX_SUBTREE_DEPTH levels deep in full', async () => {
-      let level = 0;
-      txQueryPagesFindMany.mockImplementation(async () =>
-        level < MAX_SUBTREE_DEPTH ? [{ id: `deep-${level++}` }] : [],
-      );
+      chain(MAX_SUBTREE_DEPTH);
 
       const result = await run();
 
@@ -487,10 +503,7 @@ describe('movePagesToDrive', () => {
     });
 
     it('rejects one level deeper than the cap', async () => {
-      let level = 0;
-      txQueryPagesFindMany.mockImplementation(async () =>
-        level < MAX_SUBTREE_DEPTH + 1 ? [{ id: `deep-${level++}` }] : [],
-      );
+      chain(MAX_SUBTREE_DEPTH + 1);
 
       const result = await run();
 
@@ -515,7 +528,7 @@ describe('movePagesToDrive', () => {
         sourcePage({ id: 'child-page' }),
       ] as never);
       // The first cascade level returns a page that is itself a move root.
-      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'child-page' }]).mockResolvedValue([]);
+      below({ 'parent-page': ['child-page'] });
 
       const result = await run({ pageIds: ['parent-page', 'child-page'] });
 
@@ -525,7 +538,7 @@ describe('movePagesToDrive', () => {
     });
 
     it('includes trashed descendants (no isTrashed predicate on the walk)', async () => {
-      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'trashed-child' }]).mockResolvedValue([]);
+      below({ 'page-1': ['trashed-child'] });
 
       await run();
 
@@ -538,10 +551,7 @@ describe('movePagesToDrive', () => {
     // Nothing previously asserted this wiring, so removing the call would have
     // reverted the behavior with the suite still green.
     it('scrubs the moved roots AND every cascaded descendant', async () => {
-      txQueryPagesFindMany
-        .mockResolvedValueOnce([{ id: 'child-1' }])
-        .mockResolvedValueOnce([{ id: 'grandchild-1' }])
-        .mockResolvedValue([]);
+      below({ 'page-1': ['child-1'], 'child-1': ['grandchild-1'] });
 
       await run();
 
@@ -578,7 +588,7 @@ describe('movePagesToDrive', () => {
 
     it('clears homePageId when the home page leaves as a DESCENDANT of the moved subtree', async () => {
       // The home page is not a move root — it goes along with the cascade.
-      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'home-child' }]).mockResolvedValue([]);
+      below({ 'page-1': ['home-child'] });
       txQueryDrivesFindFirst.mockResolvedValue({ homePageId: 'home-child' });
       txQueryPagesFindFirst.mockResolvedValue(undefined);
 
@@ -612,7 +622,7 @@ describe('movePagesToDrive', () => {
     });
 
     it('looks for rows of every crossed page — descendants included — not under the destination drive', async () => {
-      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'child-1' }]).mockResolvedValue([]);
+      below({ 'page-1': ['child-1'] });
 
       await run();
 
@@ -624,7 +634,7 @@ describe('movePagesToDrive', () => {
     });
 
     it('unpublishes a published DESCENDANT of the moved subtree', async () => {
-      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'child-1' }]).mockResolvedValue([]);
+      below({ 'page-1': ['child-1'] });
       vi.mocked(db.query.publishedPages.findMany).mockResolvedValue([{ pageId: 'child-1' }] as never);
 
       const result = await run();
@@ -649,7 +659,7 @@ describe('movePagesToDrive', () => {
     });
 
     it('rebuilds each old drive\'s site files once, however many of its pages were unpublished', async () => {
-      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'child-1' }, { id: 'child-2' }]).mockResolvedValue([]);
+      below({ 'page-1': ['child-1', 'child-2'] });
       vi.mocked(db.query.publishedPages.findMany).mockResolvedValue(
         [{ pageId: 'page-1' }, { pageId: 'child-1' }, { pageId: 'child-2' }] as never,
       );
@@ -701,7 +711,7 @@ describe('movePagesToDrive', () => {
     });
 
     it('still reports the move as done when an unpublish fails, and goes on to the next page', async () => {
-      txQueryPagesFindMany.mockResolvedValueOnce([{ id: 'child-1' }]).mockResolvedValue([]);
+      below({ 'page-1': ['child-1'] });
       vi.mocked(db.query.publishedPages.findMany).mockResolvedValue([{ pageId: 'page-1' }, { pageId: 'child-1' }] as never);
       unpublishPage.mockRejectedValueOnce(new Error('storage down'));
 

@@ -1014,6 +1014,7 @@ export {
   getPrincipalDriveIds,
   getPrincipalAccessiblePagesInDrive,
   getPrincipalBatchPagePermissions,
+  getPrincipalTreePermissions,
   getPrincipalDriveAccessLevel,
   getPrincipalDriveMembership,
 } from './principal-permissions';

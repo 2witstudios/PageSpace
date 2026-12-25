@@ -200,7 +200,7 @@ describe('getAppBatchPagePermissions', () => {
 
     expect(started).toBe(3);
     expect(getBatchPagePermissions).toHaveBeenCalledWith(
-      OWNER, [PAGE_ID, deniedPageId], new Map([[PAGE_ID, DRIVE_ID], [deniedPageId, DRIVE_ID]]),
+      OWNER, [PAGE_ID, deniedPageId], new Map([[PAGE_ID, DRIVE_ID], [deniedPageId, DRIVE_ID]]), {},
     );
     expect(result.get(PAGE_ID)).toEqual(VIEW_ONLY);
     expect(result.get(deniedPageId)?.canView ?? false).toBe(false);

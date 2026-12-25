@@ -7,7 +7,7 @@ import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { trackPageOperation } from '@pagespace/lib/monitoring/activity-tracker';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, canPrincipalDeletePage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, isMCPAuthResult, checkMCPPageScope, canPrincipalDeletePage, getPrincipalTreePermissions } from '@/lib/auth';
 import { canRestorePage } from './restore-authorization';
 import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
 import { createChangeGroupId, inferChangeGroupType } from '@pagespace/lib/monitoring/change-group';
@@ -61,7 +61,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
 
     const { leftInTrash } = await restorePageTree({
       pageId,
-      mayDelete: (id) => canPrincipalDeletePage(auth, id),
+      treePermissions: (ids) => getPrincipalTreePermissions(auth, ids),
       context: {
         userId: auth.userId,
         actorEmail: actorInfo.actorEmail,

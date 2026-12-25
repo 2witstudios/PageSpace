@@ -42,6 +42,7 @@ import { pages } from '@pagespace/db/schema/core';
 import {
   getAppAccessLevel,
   getAppBatchPagePermissions,
+  getScopedBatchPagePermissions,
   getAppDriveAccessLevel,
   getAppDriveMembership,
   getAppAccessiblePagesInDrive,
@@ -386,6 +387,27 @@ export async function getPrincipalAccessiblePagesInDrive(
     return getScopedAccessiblePagesInDrive(auth.driveScopes, actorFromAuth(auth), driveId);
   }
   return getUserAccessiblePagesInDriveWithDetails(actorFromAuth(auth), driveId);
+}
+
+/**
+ * What the principal may do on each page of a tree, the trash included: for every page the answer canPrincipalEditPage
+ * and canPrincipalDeletePage give, in a number of queries that depends on the drives, not on the pages. A page it
+ * leaves out gets no access. Listings use getPrincipalBatchPagePermissions, which says no for a page in the trash.
+ */
+export async function getPrincipalTreePermissions(
+  auth: AuthResult,
+  pageIds: string[],
+): Promise<ReadonlyMap<string, PermissionLevel>> {
+  auth = resolveDispatchedPrincipal(auth);
+  if (isManageKeysOnly(auth)) return new Map();
+  const actor = actorFromAuth(auth);
+  if (isScopedMCPAuth(auth)) {
+    return getAppBatchPagePermissions(actor, auth.tokenId, auth.allowedDriveIds, pageIds, { trashedToo: true });
+  }
+  if (isScopedOAuthAuth(auth)) {
+    return getScopedBatchPagePermissions(auth.driveScopes, actor, pageIds, { trashedToo: true });
+  }
+  return getBatchPagePermissions(actor, pageIds, undefined, { trashedToo: true });
 }
 
 /**
