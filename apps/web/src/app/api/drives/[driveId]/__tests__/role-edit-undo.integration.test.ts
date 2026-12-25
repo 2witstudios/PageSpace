@@ -346,6 +346,15 @@ describe('a name that another role has now', () => {
     }
     expect(await roleNow(roleId)).toEqual(before);
   });
+
+  it('should also refuse a second role without a recorded name', async () => {
+    const roleId = await role();
+    expect((await deleteRole(request('DELETE'), onRole(roleId))).status).toBe(200);
+    const entry = await logged(roleId, 'delete');
+    await db.update(activityLogs).set({ previousValues: { permissions: {}, driveWidePermissions: null } }).where(eq(activityLogs.id, entry));
+    await role({ name: 'Restored Role' });
+    expect((await undo(entry)).body.error).toBe(ROLE_NAME_TAKEN_MESSAGE);
+  });
 });
 
 describe('an older entry that does not hold the permissions in full', () => {
