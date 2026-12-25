@@ -257,11 +257,16 @@ export async function publishedArtifactExists(key: string): Promise<boolean> {
   }
 }
 
-/** A published page's HTML by its storage key. Throws when there is no such object. */
-export async function readPublishedArtifact(key: string): Promise<string> {
-  const { Body } = await getPublishClient().send(new GetObjectCommand({ Bucket: getPublishBucket(), Key: key }));
-  if (!Body) throw new Error('Published artifact has no body');
-  return Body.transformToString('utf-8');
+/** A published page's HTML by its storage key; null when there is no such object. Any other failure throws. */
+export async function readPublishedArtifact(key: string): Promise<string | null> {
+  try {
+    const { Body } = await getPublishClient().send(new GetObjectCommand({ Bucket: getPublishBucket(), Key: key }));
+    if (!Body) throw new Error('Published artifact has no body');
+    return await Body.transformToString('utf-8');
+  } catch (err) {
+    if (isS3NotFound(err)) return null;
+    throw err;
+  }
 }
 
 /**

@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock all external deps before importing
+// Taking turns is covered on real Postgres (site-address-change.integration.test.ts).
+vi.mock('../site-lock', () => ({ withSiteLock: (_driveId: string, fn: (signal: AbortSignal) => unknown) => fn(new AbortController().signal) }));
+
 vi.mock('@pagespace/db/db', () => ({
   db: {
     query: {
@@ -286,9 +289,11 @@ describe('publishCanvasPage', () => {
     vi.mocked(db.query.pages.findFirst).mockResolvedValue(pageRow({
       id: 'page-1', type: 'CANVAS', title: 'Welcome', content: '<div>hi</div>', driveId: 'drive-1',
     }));
-    vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({
+    vi.mocked(db.query.drives.findFirst).mockResolvedValueOnce(driveRow({
       id: 'drive-1', slug: 'my-drive', publishSubdomain: null, kind: 'STANDARD', homePageId: null,
     }));
+    // Read again once the subdomain has been allocated.
+    vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({ publishSubdomain: 'chosen-sub' }));
     vi.mocked(db.query.publishedPages.findFirst).mockResolvedValue(undefined);
 
     const result = await publishCanvasPage({
@@ -305,9 +310,11 @@ describe('publishCanvasPage', () => {
     vi.mocked(db.query.pages.findFirst).mockResolvedValue(pageRow({
       id: 'page-1', type: 'CANVAS', title: 'Welcome', content: '<div>hi</div>', driveId: 'drive-1',
     }));
-    vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({
+    vi.mocked(db.query.drives.findFirst).mockResolvedValueOnce(driveRow({
       id: 'drive-1', slug: 'pagespace', publishSubdomain: null, kind: 'STANDARD', homePageId: null,
     }));
+    // Read again once the subdomain has been allocated.
+    vi.mocked(db.query.drives.findFirst).mockResolvedValue(driveRow({ publishSubdomain: 'pagespace-2' }));
     vi.mocked(db.query.publishedPages.findFirst).mockResolvedValue(undefined);
     // The allocator resolves the reserved slug to a suffixed, unique subdomain.
     vi.mocked(allocatePublishSubdomain).mockResolvedValueOnce('pagespace-2');
@@ -781,8 +788,8 @@ describe('publishHomePageAtRoot', () => {
     vi.mocked(db.query.drives.findFirst)
       // First call: resolve homePageId in publishHomePageAtRoot
       .mockResolvedValueOnce(driveRow({ id: 'drive-1', homePageId: 'page-1' }))
-      // Second call: drive load inside publishCanvasPage
-      .mockResolvedValueOnce(driveRow({
+      // Then: drive loads inside publishCanvasPage
+      .mockResolvedValue(driveRow({
         id: 'drive-1', slug: 'my-drive', publishSubdomain: 'sub', kind: 'STANDARD', homePageId: 'page-1',
       }));
     vi.mocked(db.query.pages.findFirst).mockResolvedValue(pageRow({

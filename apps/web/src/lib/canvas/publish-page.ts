@@ -6,6 +6,7 @@ import { allocatePublishSubdomain } from '@pagespace/lib/services/drive-service'
 import { slugify } from '@pagespace/lib/utils/utils';
 import { validatePublishSubdomain, normalizeSubdomain } from '@pagespace/lib/validators/subdomain';
 import { db } from '@pagespace/db/db';
+import { throwIfLockLost } from '@pagespace/db/advisory-lock';
 import { eq, and, ne, inArray, isNotNull } from '@pagespace/db/operators';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
@@ -30,7 +31,9 @@ import {
   isPublishConfigured,
   getPublishAssetBaseUrl,
 } from './published-storage';
+import { PublishError } from './publish-error';
 import { readdressArtifact } from './readdress-artifact';
+import { withSiteLock } from './site-lock';
 import { rewriteCanvasAssets, rewriteInterPageLinksForDrive, extractAndStripOgMeta, type OgMeta } from './asset-pipeline';
 import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags } from '@pagespace/lib/canvas/site-files';
 import { PUBLISH_HOST, resolvePrimaryPublishedHost } from '@pagespace/lib/canvas/primary-host';
@@ -43,20 +46,7 @@ import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 export { PUBLISH_HOST };
 const FAVICON_BASE_URL = 'https://pagespace.ai';
 
-/**
- * Error carrying an HTTP status so route handlers can map publish failures
- * (invalid/taken subdomain, path collision, non-canvas page, …) back to the
- * actionable 4xx response they had before this logic was extracted, instead of
- * collapsing every expected failure into a 500.
- */
-export class PublishError extends Error {
-  statusCode: number;
-  constructor(message: string, statusCode: number = 500) {
-    super(message);
-    this.name = 'PublishError';
-    this.statusCode = statusCode;
-  }
-}
+export { PublishError };
 
 /**
  * SEAT-9 and POL-4: publishing from an org drive is an org-only capability, and the org may turn it off. A lapsed org's drive
@@ -265,6 +255,24 @@ async function preparePublishContent(params: {
  * Auth and permission checks are the caller's responsibility.
  */
 export async function publishCanvasPage(input: PublishCanvasPageInput): Promise<PublishCanvasPageResult> {
+  // The page is rendered for the site's address, which may change before it is written: then it is rendered again.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const result = await publishAtCurrentAddress(input);
+    if (result !== 'address-changed') return result;
+  }
+  throw new PublishError('This site is being updated. Try again in a moment.', 409);
+}
+
+/** The addresses a rendered page carries; null before the drive has a subdomain. */
+async function siteAddress(driveId: string): Promise<{ subdomain: string; primaryHost: string } | null> {
+  const drive = await db.query.drives.findFirst({ where: eq(drives.id, driveId), columns: { publishSubdomain: true } });
+  if (!drive?.publishSubdomain) return null;
+  const subdomain = drive.publishSubdomain;
+  const activeDomains = await getActiveDomainRecords(driveId);
+  return { subdomain, primaryHost: resolvePrimaryPublishedHost({ subdomain, publishHost: PUBLISH_HOST, activeDomains }) };
+}
+
+async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<PublishCanvasPageResult | 'address-changed'> {
   const { pageId, driveId, actor } = input;
   const userId = actor.userId;
 
@@ -447,120 +455,127 @@ export async function publishCanvasPage(input: PublishCanvasPageInput): Promise<
   });
   const key = buildPublishedKey(subdomain, path);
 
-  // ------------------------------------------------------------------
-  // 6. Upsert published_pages row
-  // ------------------------------------------------------------------
-  // Reserve the (driveId, path) row + artifact key BEFORE the upload so a path
-  // collision is detected before any storage write. The SEO overrides are NOT
-  // written here: they are committed in step 9 only after the artifact upload
-  // succeeds, so a failed upload never leaves the DB advertising metadata the
-  // live artifact doesn't yet carry. (On first insert the override columns take
-  // their defaults — null / noindex=false — until step 9 sets the real values.)
-  try {
-    await db
-      .insert(publishedPages)
-      .values({
-        driveId: page.driveId,
-        pageId,
-        path,
-        artifactKey: key,
-        publishedBy: userId,
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: publishedPages.pageId,
-        set: {
+  // Written in turn with the drive's other publishes and address changes.
+  return withSiteLock(driveId, async (signal) => {
+    const current = await siteAddress(driveId);
+    if (current?.subdomain !== subdomain || current.primaryHost !== primaryHost) return 'address-changed';
+    throwIfLockLost(signal, 'publishing a page');
+
+    // ------------------------------------------------------------------
+    // 6. Upsert published_pages row
+    // ------------------------------------------------------------------
+    // Reserve the (driveId, path) row + artifact key BEFORE the upload so a path
+    // collision is detected before any storage write. The SEO overrides are NOT
+    // written here: they are committed in step 9 only after the artifact upload
+    // succeeds, so a failed upload never leaves the DB advertising metadata the
+    // live artifact doesn't yet carry. (On first insert the override columns take
+    // their defaults — null / noindex=false — until step 9 sets the real values.)
+    try {
+      await db
+        .insert(publishedPages)
+        .values({
+          driveId: page.driveId,
+          pageId,
           path,
           artifactKey: key,
           publishedBy: userId,
-        },
-      });
-  } catch (err) {
-    if (isUniqueViolation(err)) {
-      throw new PublishError('Another page is already published at that path; choose a different path', 409);
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: publishedPages.pageId,
+          set: {
+            path,
+            artifactKey: key,
+            publishedBy: userId,
+          },
+        });
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new PublishError('Another page is already published at that path; choose a different path', 409);
+      }
+      throw err;
     }
-    throw err;
-  }
 
-  // ------------------------------------------------------------------
-  // 7. Upload artifact (slug path)
-  // ------------------------------------------------------------------
-  await putPublishedArtifact({ subdomain, path, html });
+    // ------------------------------------------------------------------
+    // 7. Upload artifact (slug path)
+    // ------------------------------------------------------------------
+    await putPublishedArtifact({ subdomain, path, html });
 
-  // ------------------------------------------------------------------
-  // 8. Mirror the home page to the subdomain root
-  // ------------------------------------------------------------------
-  // The drive's home page is its "index": serve it at `<sub>.pagespace.site/`
-  // in addition to its slug path. The root artifact key is stable
-  // (`published/<sub>/index.html`), so a later home-page publish overwrites it
-  // in place; it is removed when the home page is unpublished.
-  if (isHomePage) {
-    await putPublishedArtifact({ subdomain, path: '', html });
-  }
+    // ------------------------------------------------------------------
+    // 8. Mirror the home page to the subdomain root
+    // ------------------------------------------------------------------
+    // The drive's home page is its "index": serve it at `<sub>.pagespace.site/`
+    // in addition to its slug path. The root artifact key is stable
+    // (`published/<sub>/index.html`), so a later home-page publish overwrites it
+    // in place; it is removed when the home page is unpublished.
+    if (isHomePage) {
+      await putPublishedArtifact({ subdomain, path: '', html });
+    }
 
-  // ------------------------------------------------------------------
-  // 9. Commit SEO overrides + advance updatedAt + cleanup stale artifact
-  // ------------------------------------------------------------------
-  // The artifact carrying this metadata is now live, so persist the resolved
-  // SEO overrides together with the updatedAt advance. Doing it here (post-upload)
-  // keeps the DB consistent with what is actually served: a failed upload above
-  // returns before this line, leaving the row's previous overrides intact.
-  await db
-    .update(publishedPages)
-    .set({
-      publishTitle: effectiveTitle,
-      publishDescription: effectiveDescription,
-      publishOgImageUrl: effectiveOgImageUrl,
+    // ------------------------------------------------------------------
+    // 9. Commit SEO overrides + advance updatedAt + cleanup stale artifact
+    // ------------------------------------------------------------------
+    // The artifact carrying this metadata is now live, so persist the resolved
+    // SEO overrides together with the updatedAt advance. Doing it here (post-upload)
+    // keeps the DB consistent with what is actually served: a failed upload above
+    // returns before this line, leaving the row's previous overrides intact.
+    await db
+      .update(publishedPages)
+      .set({
+        publishTitle: effectiveTitle,
+        publishDescription: effectiveDescription,
+        publishOgImageUrl: effectiveOgImageUrl,
+        noindex: effectiveNoindex,
+        themeBridgeEnabled: effectiveThemeBridgeEnabled,
+        updatedAt: new Date(),
+      })
+      .where(eq(publishedPages.pageId, pageId));
+
+    if (existing?.artifactKey && existing.artifactKey !== key) {
+      try {
+        await deletePublishedArtifact(existing.artifactKey);
+      } catch (cleanupError) {
+        loggers.api.warn('Failed to delete stale published artifact', {
+          artifactKey: existing.artifactKey,
+          error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        });
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // 10. Regenerate the drive's site-level files (robots / sitemap / 404)
+    // ------------------------------------------------------------------
+    // The published page is already live and the DB is committed, so a failure to
+    // refresh the crawl files must not roll back the publish — log and move on.
+    // The next publish/unpublish regenerates them.
+    await regeneratePublishedSiteFiles(driveId, { pageId, actor });
+
+    // ------------------------------------------------------------------
+    // 11. Mirror artifacts to active custom-domain host prefixes (best-effort)
+    // ------------------------------------------------------------------
+    // For every active custom domain on this drive, copy the newly-written
+    // subdomain artifacts (slug + root when home page) to the matching host
+    // prefix so Caddy can serve them there immediately.
+    await mirrorPublishedPageToHosts({ driveId, subdomain, path, pageId, homePageId: drive.homePageId });
+
+    // Return the PRIMARY host URL (custom domain when one is active/selected,
+    // otherwise the pagespace.site subdomain) so the publish control displays and
+    // copies the branded link visitors should land on. This is the same canonical
+    // host baked into the rendered HTML above — `rootUrl`/`publishedUrl`.
+    const responseUrl = isHomePage ? rootUrl : publishedUrl;
+    return {
+      url: responseUrl,
+      subdomain,
+      path,
+      isHomePage,
+      title: effectiveTitle,
+      description: effectiveDescription,
+      ogImageUrl: effectiveOgImageUrl,
       noindex: effectiveNoindex,
       themeBridgeEnabled: effectiveThemeBridgeEnabled,
-      updatedAt: new Date(),
-    })
-    .where(eq(publishedPages.pageId, pageId));
-
-  if (existing?.artifactKey && existing.artifactKey !== key) {
-    try {
-      await deletePublishedArtifact(existing.artifactKey);
-    } catch (cleanupError) {
-      loggers.api.warn('Failed to delete stale published artifact', {
-        artifactKey: existing.artifactKey,
-        error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
-      });
-    }
-  }
-
-  // ------------------------------------------------------------------
-  // 10. Regenerate the drive's site-level files (robots / sitemap / 404)
-  // ------------------------------------------------------------------
-  // The published page is already live and the DB is committed, so a failure to
-  // refresh the crawl files must not roll back the publish — log and move on.
-  // The next publish/unpublish regenerates them.
-  await regeneratePublishedSiteFiles(driveId, { pageId, actor });
-
-  // ------------------------------------------------------------------
-  // 11. Mirror artifacts to active custom-domain host prefixes (best-effort)
-  // ------------------------------------------------------------------
-  // For every active custom domain on this drive, copy the newly-written
-  // subdomain artifacts (slug + root when home page) to the matching host
-  // prefix so Caddy can serve them there immediately.
-  await mirrorPublishedPageToHosts({ driveId, subdomain, path, pageId, homePageId: drive.homePageId });
-
-  // Return the PRIMARY host URL (custom domain when one is active/selected,
-  // otherwise the pagespace.site subdomain) so the publish control displays and
-  // copies the branded link visitors should land on. This is the same canonical
-  // host baked into the rendered HTML above — `rootUrl`/`publishedUrl`.
-  const responseUrl = isHomePage ? rootUrl : publishedUrl;
-  return {
-    url: responseUrl,
-    subdomain,
-    path,
-    isHomePage,
-    title: effectiveTitle,
-    description: effectiveDescription,
-    ogImageUrl: effectiveOgImageUrl,
-    noindex: effectiveNoindex,
-    themeBridgeEnabled: effectiveThemeBridgeEnabled,
-    heldAssets: prepared.heldAssets,
-  };
+      heldAssets: prepared.heldAssets,
+    };
+  });
 }
 
 /**
@@ -575,84 +590,118 @@ export async function publishCanvasPage(input: PublishCanvasPageInput): Promise<
  */
 export async function republishDriveCanonical(driveId: string): Promise<number> {
   if (!isPublishConfigured()) return 0;
+  return withSiteLock(driveId, async (signal) => {
+    const site = await loadPublishedSite(driveId);
+    if (!site) return 0;
 
+    let refreshed = 0;
+    for (const row of site.rows) {
+      try {
+        await assertOrgMayPublish(site.orgId);
+        throwIfLockLost(signal, 'updating a published page');
+        if (!(await copyToAddress(site, row))) throw new Error('The published page has no stored file');
+        await finishAtAddress(site, row, await pointRowAtAddress(db, site, row));
+        refreshed += 1;
+      } catch (err) {
+        loggers.api.warn('Failed to bring published page to the current address', {
+          driveId,
+          pageId: row.pageId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    if (refreshed > 0) await regeneratePublishedSiteFiles(driveId);
+    return refreshed;
+  });
+}
+
+type PublishedRow = Pick<typeof publishedPages.$inferSelect, 'pageId' | 'path' | 'artifactKey' | 'updatedAt'>;
+
+interface PublishedSite {
+  driveId: string;
+  orgId: string | null;
+  subdomain: string;
+  primaryHost: string;
+  homePageId: string | null;
+  rows: PublishedRow[];
+}
+
+/** A drive's published pages and its CURRENT address; null while it has no subdomain. */
+async function loadPublishedSite(driveId: string): Promise<PublishedSite | null> {
   const drive = await db.query.drives.findFirst({
     where: eq(drives.id, driveId),
     columns: { publishSubdomain: true, homePageId: true, orgId: true },
   });
-  const subdomain = drive?.publishSubdomain;
-  if (!drive || !subdomain) return 0;
-
+  const address = await siteAddress(driveId);
+  if (!drive || !address) return null;
   // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-  const published = await db.query.publishedPages.findMany({
+  const rows = await db.query.publishedPages.findMany({
     where: eq(publishedPages.driveId, driveId),
     columns: { pageId: true, path: true, artifactKey: true, updatedAt: true },
   });
-  const activeDomains = await getActiveDomainRecords(driveId);
-  const primaryHost = resolvePrimaryPublishedHost({ subdomain, publishHost: PUBLISH_HOST, activeDomains });
-
-  let refreshed = 0;
-  for (const row of published) {
-    try {
-      await assertOrgMayPublish(drive.orgId);
-      await readdressPublishedPage({ driveId, subdomain, primaryHost, homePageId: drive.homePageId, row });
-      refreshed += 1;
-    } catch (err) {
-      loggers.api.warn('Failed to bring published page to the current address', {
-        driveId,
-        pageId: row.pageId,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-  if (refreshed > 0) await regeneratePublishedSiteFiles(driveId);
-  return refreshed;
+  return { driveId, orgId: drive.orgId, homePageId: drive.homePageId, ...address, rows };
 }
 
-async function readdressPublishedPage(params: {
-  driveId: string;
-  subdomain: string;
-  primaryHost: string;
-  homePageId: string | null;
-  row: Pick<typeof publishedPages.$inferSelect, 'pageId' | 'path' | 'artifactKey' | 'updatedAt'>;
-}): Promise<void> {
-  const { driveId, subdomain, primaryHost, homePageId, row } = params;
-  const { pageId, path } = row;
-  const isHomePage = homePageId === pageId;
+/** The keys a page is stored at under a site's address: its path, and the root when it is the home page. */
+const keysAtAddress = (site: PublishedSite, row: PublishedRow): string[] => [
+  buildPublishedKey(site.subdomain, row.path),
+  ...(site.homePageId === row.pageId ? [buildPublishedKey(site.subdomain, '')] : []),
+];
+
+/**
+ * Write a published page's stored document at the site's address. The file it came from, and its row, stay as they
+ * are. False when the page has no stored file, so there is nothing to write.
+ */
+async function copyToAddress(site: PublishedSite, row: PublishedRow): Promise<boolean> {
+  const { subdomain, primaryHost, homePageId } = site;
+  const stored = await readPublishedArtifact(row.artifactKey);
+  if (stored === null) return false;
+  const isHomePage = homePageId === row.pageId;
   // `published/<subdomain>/...`: the subdomain it was published under.
   const publishedUnder = row.artifactKey.split('/')[1];
-  const html = readdressArtifact(await readPublishedArtifact(row.artifactKey), {
-    canonicalUrl: isHomePage ? `https://${primaryHost}/` : `https://${primaryHost}/${path}`,
+  const html = readdressArtifact(stored, {
+    canonicalUrl: isHomePage ? `https://${primaryHost}/` : `https://${primaryHost}/${row.path}`,
     from: `https://${publishedUnder}.${PUBLISH_HOST}`,
     to: `https://${subdomain}.${PUBLISH_HOST}`,
   });
+  await putPublishedArtifact({ subdomain, path: row.path, html });
+  if (isHomePage) await putPublishedArtifact({ subdomain, path: '', html });
+  return true;
+}
 
-  const key = buildPublishedKey(subdomain, path);
-  await putPublishedArtifact({ subdomain, path, html });
+/** Point a page's row at its copy under the site's address. False when the row is gone. */
+async function pointRowAtAddress(executor: Pick<typeof db, 'update'>, site: PublishedSite, row: PublishedRow): Promise<boolean> {
   // `updatedAt` is written back as it was: this is not a new publish, and staleness is measured from it.
-  const [still] = await db
+  const updated = await executor
     .update(publishedPages)
-    .set({ artifactKey: key, updatedAt: row.updatedAt })
-    .where(eq(publishedPages.pageId, pageId))
+    .set({ artifactKey: buildPublishedKey(site.subdomain, row.path), updatedAt: row.updatedAt })
+    .where(eq(publishedPages.pageId, row.pageId))
     .returning({ pageId: publishedPages.pageId });
-  if (!still) {
-    // Unpublished since the row was read: take down the copy just written.
-    await deletePublishedArtifact(key);
+  return updated.length > 0;
+}
+
+/** Once a page's row points at its copy: remove the old copy and update the custom hosts. */
+async function finishAtAddress(site: PublishedSite, row: PublishedRow, stillPublished: boolean): Promise<void> {
+  const { driveId, subdomain, homePageId } = site;
+  const { pageId, path } = row;
+  if (!stillPublished) {
+    // The page was deleted since the row was read: take down the copy just written.
+    for (const written of keysAtAddress(site, row)) await deletePublishedArtifact(written);
     return;
   }
-
-  if (isHomePage) await putPublishedArtifact({ subdomain, path: '', html });
-  if (row.artifactKey !== key) {
-    try {
-      await deletePublishedArtifact(row.artifactKey);
-    } catch (cleanupError) {
-      loggers.api.warn('Failed to delete stale published artifact', {
-        artifactKey: row.artifactKey,
-        error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
-      });
-    }
-  }
+  if (row.artifactKey !== buildPublishedKey(subdomain, path)) await deleteQuietly(row.artifactKey);
   await mirrorPublishedPageToHosts({ driveId, subdomain, path, pageId, homePageId });
+}
+
+async function deleteQuietly(artifactKey: string): Promise<void> {
+  try {
+    await deletePublishedArtifact(artifactKey);
+  } catch (cleanupError) {
+    loggers.api.warn('Failed to delete stale published artifact', {
+      artifactKey,
+      error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+    });
+  }
 }
 
 /**
@@ -673,14 +722,26 @@ async function readdressPublishedPage(params: {
 /**
  * Change a drive's publish subdomain and migrate all published artifacts.
  *
- * Validates the new subdomain, checks global uniqueness, updates the DB, then
- * brings every published page to the new prefix as it was published and
- * regenerates site files. Old artifacts are deleted last (best-effort). The caller is responsible
- * for auth and tier-gating.
+ * Validates the new subdomain, checks global uniqueness and claims it, then copies every published page to the new
+ * prefix as it was published. Until all of them are there the old files and the rows are untouched, so a failure
+ * only removes the new copies and gives the old subdomain back. After that the rows move over and the old files go.
+ *
+ * A page with no stored file (its upload failed) has nothing to move and does not stop the others: it is served
+ * again from its next publish.
+ *
+ * The caller is responsible for auth and tier-gating.
  */
 export async function changePublishSubdomain(
   driveId: string,
   candidate: string,
+): Promise<{ oldSubdomain: string | null; newSubdomain: string }> {
+  return withSiteLock(driveId, (signal) => changeSubdomainInTurn(driveId, candidate, signal));
+}
+
+async function changeSubdomainInTurn(
+  driveId: string,
+  candidate: string,
+  signal: AbortSignal,
 ): Promise<{ oldSubdomain: string | null; newSubdomain: string }> {
   const drive = await db.query.drives.findFirst({
     where: eq(drives.id, driveId),
@@ -719,27 +780,38 @@ export async function changePublishSubdomain(
     throw err;
   }
 
+  const site = isPublishConfigured() ? await loadPublishedSite(driveId) : null;
+  const written: string[] = [];
+  const stillPublished = new Set<string>();
   try {
-    // Bring all published pages to the new subdomain prefix.
-    // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-    const publishedRows = await db.query.publishedPages.findMany({
-      where: eq(publishedPages.driveId, driveId),
-      columns: { pageId: true },
-    });
-    if (oldSubdomain) await carryNotFoundPages(driveId, drive.notFoundPageId, oldSubdomain, normalized);
-    const refreshedCount = await republishDriveCanonical(driveId);
-    if (refreshedCount !== publishedRows.length) {
-      throw new PublishError(
-        `Subdomain migration incomplete: refreshed ${refreshedCount}/${publishedRows.length} published pages`,
-        500,
-      );
+    if (site) {
+      for (const row of site.rows) {
+        throwIfLockLost(signal, 'moving a published page');
+        written.push(...keysAtAddress(site, row));
+        if (await copyToAddress(site, row)) continue;
+        loggers.api.warn('Published page has no stored file to move', { driveId, pageId: row.pageId });
+        // A subdomain another drive used before may still hold that drive's page here.
+        for (const key of keysAtAddress(site, row)) await deletePublishedArtifact(key);
+      }
     }
-
-    // Regenerate robots/sitemap/404 under the new prefix.
-    await regeneratePublishedSiteFiles(driveId);
+    if (site && oldSubdomain && drive.notFoundPageId) {
+      written.push(buildSiteFileKey(normalized, '404.html'));
+      await carryNotFoundPage(oldSubdomain, normalized, oldSubdomain, normalized);
+    }
+    throwIfLockLost(signal, 'moving a published site');
+    if (site) {
+      await db.transaction(async (tx) => {
+        for (const row of site.rows) if (await pointRowAtAddress(tx, site, row)) stillPublished.add(row.pageId);
+      });
+    }
   } catch (err) {
-    // Roll back subdomain pointer so the drive keeps serving from the previous
-    // host when migration doesn't fully complete.
+    // Nothing has left the old address yet. Clear the new one while the drive still holds it, then give the old
+    // subdomain back.
+    loggers.api.error('Failed to move a published site to a new subdomain', {
+      driveId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    for (const key of written) await deleteQuietly(key);
     try {
       await db.update(drives).set({ publishSubdomain: oldSubdomain }).where(eq(drives.id, driveId));
     } catch (rollbackErr) {
@@ -750,10 +822,27 @@ export async function changePublishSubdomain(
         error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
       });
     }
-
     if (err instanceof PublishError) throw err;
     throw new PublishError('Failed to migrate published artifacts to new subdomain', 500);
   }
+
+  // The site is at the new address. What follows is cleanup: a step that fails is logged.
+  if (site) {
+    for (const row of site.rows) {
+      try {
+        await finishAtAddress(site, row, stillPublished.has(row.pageId));
+      } catch (err) {
+        loggers.api.error('Failed to finish moving a published page', {
+          driveId,
+          pageId: row.pageId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
+  if (site && oldSubdomain) await updateDomainNotFoundPages(driveId, oldSubdomain, normalized);
+  // Regenerate robots/sitemap/404 under the new prefix.
+  await regeneratePublishedSiteFiles(driveId);
 
   // Do not clear the old prefix here. Once the DB pointer changes, the old
   // subdomain can be claimed by another drive; prefix-wide deletion could remove
@@ -761,27 +850,32 @@ export async function changePublishSubdomain(
   return { oldSubdomain, newSubdomain: normalized };
 }
 
-/** Bring the drive's published custom 404 page, and its domains' own, to a new subdomain as they are. */
-async function carryNotFoundPages(driveId: string, notFoundPageId: string | null, from: string, to: string): Promise<void> {
-  const carry = async (fromPrefix: string, toPrefix: string) => {
-    const key = buildSiteFileKey(fromPrefix, '404.html');
-    if (!(await publishedArtifactExists(key))) return false;
-    const body = readdressArtifact(await readPublishedArtifact(key), {
-      from: `https://${from}.${PUBLISH_HOST}`,
-      to: `https://${to}.${PUBLISH_HOST}`,
+/** Write a published custom 404 page under another prefix (or the same one), its links to the site updated. */
+async function carryNotFoundPage(fromPrefix: string, toPrefix: string, from: string, to: string): Promise<void> {
+  const stored = await readPublishedArtifact(buildSiteFileKey(fromPrefix, '404.html'));
+  if (stored === null) {
+    // A subdomain another drive used before may still hold that drive's file.
+    if (fromPrefix !== toPrefix) await deletePublishedArtifact(buildSiteFileKey(toPrefix, '404.html'));
+    return;
+  }
+  const body = readdressArtifact(stored, { from: `https://${from}.${PUBLISH_HOST}`, to: `https://${to}.${PUBLISH_HOST}` });
+  await putPublishedSiteFile({ prefix: toPrefix, file: '404.html', body });
+}
+
+/** Point the links of the domains' own 404 pages at the new subdomain. Best-effort, once the site has moved. */
+async function updateDomainNotFoundPages(driveId: string, from: string, to: string): Promise<void> {
+  try {
+    const domains = await db
+      .select({ hostname: customDomains.hostname })
+      .from(customDomains)
+      .where(and(eq(customDomains.driveId, driveId), isNotNull(customDomains.publishNotFoundPageId)));
+    for (const { hostname } of domains) await carryNotFoundPage(hostname, hostname, from, to);
+  } catch (err) {
+    loggers.api.warn('Failed to update the links of a domain 404 page', {
+      driveId,
+      error: err instanceof Error ? err.message : String(err),
     });
-    await putPublishedSiteFile({ prefix: toPrefix, file: '404.html', body });
-    return true;
-  };
-
-  // A subdomain another drive used before may still hold that drive's file.
-  if (notFoundPageId && !(await carry(from, to))) await deletePublishedArtifact(buildSiteFileKey(to, '404.html'));
-
-  const domains = await db
-    .select({ hostname: customDomains.hostname })
-    .from(customDomains)
-    .where(and(eq(customDomains.driveId, driveId), isNotNull(customDomains.publishNotFoundPageId)));
-  for (const { hostname } of domains) await carry(hostname, hostname);
+  }
 }
 
 /** Someone publishing a page: it is rendered as it is now, and its files are checked as this person. */
@@ -1106,49 +1200,52 @@ export async function publishHomePageAtRoot(
 export async function syncPublishedHomeRoot(driveId: string): Promise<void> {
   try {
     if (!isPublishConfigured()) return;
-
-    const drive = await db.query.drives.findFirst({
-      where: eq(drives.id, driveId),
-      columns: { publishSubdomain: true, homePageId: true },
-    });
-    const subdomain = drive?.publishSubdomain;
-    if (!subdomain) return;
-
-    const rootKey = buildPublishedKey(subdomain, '');
-
-    if (!drive.homePageId) {
-      await deletePublishedArtifact(rootKey);
-      // Regenerate so the sitemap stops advertising the now-dead `/` route.
-      await regeneratePublishedSiteFiles(driveId);
-      return;
-    }
-
-    const publishedRow = await db.query.publishedPages.findFirst({
-      where: eq(publishedPages.pageId, drive.homePageId),
-      columns: { artifactKey: true },
-    });
-
-    if (!publishedRow) {
-      // Home page designated but not yet published — clear any stale root mirror
-      // so `/` never serves content that is no longer the intended home page.
-      await deletePublishedArtifact(rootKey);
-      // Regenerate so the sitemap stops advertising the now-dead `/` route.
-      await regeneratePublishedSiteFiles(driveId);
-      return;
-    }
-
-    // Home page is already published at its slug — copy those live bytes to the
-    // root key. This is a storage-layer copy (no re-render), so only content
-    // that was deliberately published ever reaches the root.
-    await copyPublishedArtifact(publishedRow.artifactKey, rootKey);
-    // Regenerate site files so the sitemap advertises `/` for the home page.
-    await regeneratePublishedSiteFiles(driveId);
+    await withSiteLock(driveId, () => syncHomeRootInTurn(driveId));
   } catch (err) {
     loggers.api.warn('Failed to sync published home-page root mirror', {
       driveId,
       error: err instanceof Error ? err.message : String(err),
     });
   }
+}
+
+async function syncHomeRootInTurn(driveId: string): Promise<void> {
+  const drive = await db.query.drives.findFirst({
+    where: eq(drives.id, driveId),
+    columns: { publishSubdomain: true, homePageId: true },
+  });
+  const subdomain = drive?.publishSubdomain;
+  if (!subdomain) return;
+
+  const rootKey = buildPublishedKey(subdomain, '');
+
+  if (!drive.homePageId) {
+    await deletePublishedArtifact(rootKey);
+    // Regenerate so the sitemap stops advertising the now-dead `/` route.
+    await regeneratePublishedSiteFiles(driveId);
+    return;
+  }
+
+  const publishedRow = await db.query.publishedPages.findFirst({
+    where: eq(publishedPages.pageId, drive.homePageId),
+    columns: { artifactKey: true },
+  });
+
+  if (!publishedRow) {
+    // Home page designated but not yet published — clear any stale root mirror
+    // so `/` never serves content that is no longer the intended home page.
+    await deletePublishedArtifact(rootKey);
+    // Regenerate so the sitemap stops advertising the now-dead `/` route.
+    await regeneratePublishedSiteFiles(driveId);
+    return;
+  }
+
+  // Home page is already published at its slug — copy those live bytes to the
+  // root key. This is a storage-layer copy (no re-render), so only content
+  // that was deliberately published ever reaches the root.
+  await copyPublishedArtifact(publishedRow.artifactKey, rootKey);
+  // Regenerate site files so the sitemap advertises `/` for the home page.
+  await regeneratePublishedSiteFiles(driveId);
 }
 
 /**

@@ -17,7 +17,7 @@ import { customDomains } from '@pagespace/db/schema/custom-domains';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
-const bucket = vi.hoisted(() => ({ objects: new Map<string, string>(), afterRead: null as null | (() => Promise<void>) }));
+const bucket = vi.hoisted(() => ({ objects: new Map<string, string>(), afterRead: null as null | (() => Promise<void>), failPut: null as null | ((key: string) => boolean) }));
 
 vi.mock('../published-storage', () => {
   const keyOf = (prefix: string, path: string) => (path ? `published/${prefix}/${path}/index.html` : `published/${prefix}/index.html`);
@@ -33,6 +33,7 @@ vi.mock('../published-storage', () => {
     buildPublishedKey: keyOf,
     buildSiteFileKey: (prefix: string, file: string) => `published/${prefix}/${file}`,
     putPublishedArtifact: async (p: { subdomain: string; path: string; html: string }) => {
+      if (bucket.failPut?.(keyOf(p.subdomain, p.path))) throw new Error('storage is down');
       bucket.objects.set(keyOf(p.subdomain, p.path), p.html);
     },
     putPublishedSiteFile: async (p: { prefix: string; file: string; body: string }) => {
@@ -40,7 +41,7 @@ vi.mock('../published-storage', () => {
     },
     readPublishedArtifact: async (key: string) => {
       const body = bucket.objects.get(key);
-      if (body === undefined) throw new Error(`no object ${key}`);
+      if (body === undefined) return null;
       await bucket.afterRead?.();
       return body;
     },
@@ -59,6 +60,7 @@ vi.mock('@/lib/content-safety/publish-gate-service', () => ({ gateAssetForPublis
 
 import { changePublishSubdomain, publishCanvasPage, regeneratePublishedSiteFiles, renderDomainNotFoundOverride, republishDriveCanonical } from '../publish-page';
 import { mirrorDriveToCustomHost } from '../custom-domain-mirror';
+import { unpublishPage } from '../unpublish-page';
 
 let dbAvailable = false;
 const created = { userIds: [] as string[], driveIds: [] as string[] };
@@ -77,6 +79,7 @@ beforeEach(async () => {
   if (!dbAvailable) return;
   bucket.objects.clear();
   bucket.afterRead = null;
+  bucket.failPut = null;
   const owner = (await factories.createUser()).id;
   created.userIds.push(owner);
   const tag = createId().slice(0, 10);
@@ -139,6 +142,72 @@ describe('a new subdomain', () => {
     await changePublishSubdomain(w.drive, w.to);
 
     expect([...bucket.objects].filter(([key, body]) => key.startsWith(`published/${w.to}/`) && /Published (home|about)/.test(body))).toEqual([]);
+  });
+});
+
+describe('a change that cannot be completed', () => {
+  it('moves the other pages when one has no stored file', async () => {
+    bucket.objects.delete(`published/${w.from}/about/index.html`);
+    // Left by a drive that used the subdomain before.
+    bucket.objects.set(`published/${w.to}/about/index.html`, 'Another site');
+    await changePublishSubdomain(w.drive, w.to);
+
+    expect(at(w.to, 'home')).toContain('Published home');
+    expect(at(w.to, 'about')).toBeUndefined();
+    await publishCanvasPage({ pageId: w.about, driveId: w.drive, actor: credentialActor(w.owner, null), path: 'about' });
+    expect(at(w.to, 'about')).toContain('Draft');
+  });
+
+  it('leaves the site as it was when the storage fails part-way, its domain 404 page included', async () => {
+    const hostname = `${createId()}.example.com`;
+    const lost = (await factories.createPage(w.drive, { title: 'Lost', type: 'CANVAS', content: `<a href="/dashboard/${w.drive}/${w.about}">About</a>` })).id;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishNotFoundPageId: lost });
+    await mirrorDriveToCustomHost(w.drive, hostname, (params) =>
+      renderDomainNotFoundOverride(params, { pageId: lost, actor: credentialActor(w.owner, null) }));
+    const before = new Map(bucket.objects);
+    const rows = [await row(w.home), await row(w.about)];
+    let puts = 0;
+    bucket.failPut = (key) => key.startsWith(`published/${w.to}/`) && (puts += 1) > 2;
+
+    await expect(changePublishSubdomain(w.drive, w.to)).rejects.toThrow('Failed to migrate');
+
+    expect(puts).toBeGreaterThan(2);
+    expect(bucket.objects).toEqual(before);
+    expect([await row(w.home), await row(w.about)]).toEqual(rows);
+    expect((await db.select().from(drives).where(eq(drives.id, w.drive)))[0].publishSubdomain).toBe(w.from);
+  });
+});
+
+describe('publishing while the address changes', () => {
+  it('keeps the newer publish, at the new address', async () => {
+    let publish: Promise<unknown> = Promise.resolve();
+    bucket.afterRead = async () => {
+      bucket.afterRead = null;
+      publish = publishCanvasPage({ pageId: w.about, driveId: w.drive, actor: credentialActor(w.owner, null), path: 'about' });
+      // Long enough for the publish to finish, if nothing made it wait.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    };
+    await changePublishSubdomain(w.drive, w.to);
+    await publish;
+
+    expect(at(w.to, 'about')).toContain('Draft');
+    expect(at(w.to, 'about')).toContain(`<link rel="canonical" href="https://${w.to}.pagespace.site/about">`);
+    expect(at(w.from, 'about')).toBeUndefined();
+    expect((await row(w.about)).artifactKey).toBe(`published/${w.to}/about/index.html`);
+  });
+
+  it('unpublishes a page that is moving', async () => {
+    let unpublish: Promise<unknown> = Promise.resolve();
+    bucket.afterRead = async () => {
+      bucket.afterRead = null;
+      unpublish = unpublishPage(w.about);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    };
+    await changePublishSubdomain(w.drive, w.to);
+    await unpublish;
+
+    expect(await row(w.about)).toBeUndefined();
+    expect([...bucket.objects.values()].some((body) => body.includes('Published about'))).toBe(false);
   });
 });
 
