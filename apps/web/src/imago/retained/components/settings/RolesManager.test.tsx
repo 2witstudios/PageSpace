@@ -233,4 +233,25 @@ describe('RolesManager', () => {
       expected: { calls: 1, asked: true },
     });
   });
+
+  test('an answer about one role never confirms another', async () => {
+    let refuse = (_error: Error) => {};
+    vi.mocked(del).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    const container = mount(<RolesManager driveId="d1" />);
+    await deleteReviewer(container);
+    click(byText(dialog()!, 'Cancel')!);
+    await flush();
+    click(container.querySelector('[aria-label="Delete Editor"]')!);
+    await act(async () => { refuse(new ApiRequestError('In use', 409, { code: 'role_in_use', holders: { people: 2 } })); });
+    await flush();
+    const text = dialog()?.textContent;
+    click(byText(dialog()!, 'Delete')!);
+    await flush();
+    assert({
+      given: 'a refusal for Reviewer that arrives while the dialog asks about Editor',
+      should: 'not name its holders there, and delete Editor without a confirmation nobody gave',
+      actual: { named: text?.includes('2 people'), calls: vi.mocked(del).mock.calls.map(([url]) => url) },
+      expected: { named: false, calls: ['/api/drives/d1/roles/r2', '/api/drives/d1/roles/r1'] },
+    });
+  });
 });

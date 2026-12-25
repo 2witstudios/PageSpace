@@ -47,8 +47,9 @@ export function RolesManager({ driveId }: RolesManagerProps) {
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [deletingRoleId, setDeletingRoleId] = useState<string | null>(null);
-  /** Who holds the role about to be deleted, once the server said it is in use. */
-  const [heldBy, setHeldBy] = useState<string | null>(null);
+  /** Who holds a role, once the server refused to delete it for that. The dialog may be about another role by then. */
+  const [inUse, setInUse] = useState<{ roleId: string; who: string } | null>(null);
+  const heldBy = inUse !== null && inUse.roleId === deletingRoleId ? inUse.who : null;
   const [deleting, setDeleting] = useState(false);
   const socket = useSocket();
 
@@ -87,15 +88,17 @@ export function RolesManager({ driveId }: RolesManagerProps) {
   }, [socket, handleDriveUpdated]);
 
   const askToDelete = (roleId: string | null) => {
-    setHeldBy(null);
+    setInUse(null);
     setDeletingRoleId(roleId);
   };
+  /** Close the dialog, unless it asks about another role by now. */
+  const doneWith = (roleId: string) => setDeletingRoleId((current) => (current === roleId ? null : current));
 
   const handleDeleteRole = async (roleId: string) => {
     setDeleting(true);
     try {
       await del(`/api/drives/${driveId}/roles/${roleId}${heldBy ? '?confirmed=true' : ''}`);
-      askToDelete(null);
+      doneWith(roleId);
       toast.success('Role deleted successfully');
       if (editingRole?.id === roleId) setEditingRole(null);
       fetchRoles();
@@ -103,12 +106,12 @@ export function RolesManager({ driveId }: RolesManagerProps) {
       const holders = error instanceof ApiRequestError ? roleHoldersOf(error.body) : null;
       const who = holders && describeRoleHolders(holders);
       if (who) {
-        setHeldBy(who);
+        setInUse({ roleId, who });
         return;
       }
       console.error('Error deleting role:', error);
       toast.error('Failed to delete role');
-      askToDelete(null);
+      doneWith(roleId);
     } finally {
       setDeleting(false);
     }
