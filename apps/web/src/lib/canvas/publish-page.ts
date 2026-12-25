@@ -40,6 +40,7 @@ import { buildRobotsTxt, buildSitemapXml, buildNotFoundHtml, resolveFaviconTags 
 import { PUBLISH_HOST, resolvePrimaryPublishedHost } from '@pagespace/lib/canvas/primary-host';
 import { mirrorPublishedPageToHosts, mirror404ToHosts, getActiveDomainRecords, deletePageFromCustomHosts } from './custom-domain-mirror';
 import { checkOrgActive } from '@pagespace/lib/organizations/status';
+import { PUBLISH_CLOSING, isDriveClosing } from '@pagespace/lib/organizations/published-visibility';
 import { getOrgPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { publishingDecision } from '@pagespace/lib/organizations/sharing-decisions';
 import {
@@ -326,6 +327,8 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
   }
 
   await assertOrgMayPublish(drive.orgId);
+  // Every write into the site refuses this too; asked here first, before a publish record is made.
+  if (await isDriveClosing(drive.id)) throw new PublishError(PUBLISH_CLOSING, 403);
 
   // Resolve the drive's publish subdomain. The subdomain is a property of the
   // DRIVE, never of an individual publish request: once allocated it is always

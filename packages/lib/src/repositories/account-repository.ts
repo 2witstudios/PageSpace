@@ -11,6 +11,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveMembers } from '@pagespace/db/schema/members';
 import { organizations } from '@pagespace/db/schema/organizations';
+import { lockUnpublishedDrives } from './still-published';
 import { deleteConversationsForDrive } from './conversation-cleanup';
 import { decryptUserRow } from '../auth/user-repository';
 import { LeaveOrganizationRefusedError, computeReattributionAuditEvents, leaveAllOrganizations, reassignLedOrgDrives, type ComputeReattribution } from '../organizations/leave';
@@ -106,7 +107,7 @@ export const accountRepository = {
   },
 
   /**
-   * Delete a drive by ID.
+   * Delete a drive by ID. Refused with DriveStillPublishedError while the drive has published pages.
    *
    * Takes the drive's chat history with it, explicitly and first: the drive
    * cascade reaches `pages` and `drive_members` but NOT `conversations`, whose
@@ -115,6 +116,7 @@ export const accountRepository = {
    */
   deleteDrive: async (driveId: string): Promise<void> => {
     await db.transaction(async (tx) => {
+      await lockUnpublishedDrives(tx, [driveId]);
       await deleteConversationsForDrive(tx, driveId);
       await tx.delete(drives).where(eq(drives.id, driveId));
     });
@@ -128,6 +130,8 @@ export const accountRepository = {
    * An org Owner is refused (LeaveOrganizationRefusedError) and nothing changes: ownership
    * transfers first (ORG-6). The audit actor is the anonymized address, since this runs after
    * the erasure has anonymized the user's activity.
+   *
+   * Refused with DriveStillPublishedError while a drive that would go along has published pages.
    */
   deleteUser: async (userId: string): Promise<void> => {
     await transactionWithOrgAudit(async (tx, audit) => {
@@ -142,6 +146,7 @@ export const accountRepository = {
         collectOwnerLeft: ownerLeft,
       };
       const orgsLeft = await leaveAllOrganizations(userId, tx, options);
+      await lockUnpublishedDrives(tx, await personalDriveIds(tx, userId));
       // A lead who is somehow no longer a member of the drive's org still must not take it.
       await reassignLedOrgDrives(userId, tx, options);
       // [D-OW-36] Every org drive's automation they made (in orgs they had already left, or as a guest
@@ -164,50 +169,55 @@ export const accountRepository = {
   },
 
   /**
-   * Atomically check owned drives and delete solo ones inside a transaction.
-   * Returns multi-member drive names if any exist (caller should abort).
+   * Delete the solo drives the user owns, or none of them: with a multi-member drive among them nothing is deleted
+   * and its name is returned (caller should abort).
+   *
+   * `removeSites` removes one drive's public files. That can take long, so it runs outside the transaction, once all
+   * drives may be deleted. The members are counted again under lock before anything is deleted, so a drive someone
+   * joined meanwhile stays. When `removeSites` throws, no drive is deleted.
    */
-  checkAndDeleteSoloDrives: async (userId: string): Promise<{ multiMemberDriveNames: string[] }> => {
+  checkAndDeleteSoloDrives: async (
+    userId: string,
+    removeSites: (driveId: string) => Promise<void>,
+  ): Promise<{ multiMemberDriveNames: string[] }> => {
+    const before = await splitOwnedDrives(db, userId);
+    if (before.multiMemberDriveNames.length > 0) return { multiMemberDriveNames: before.multiMemberDriveNames };
+    for (const driveId of before.soloDriveIds) await removeSites(driveId);
+
     return db.transaction(async (tx) => {
-      const ownedDrives = await tx.query.drives.findMany({
-        where: and(eq(drives.ownerId, userId), isNull(drives.orgId)),
-        columns: { id: true, name: true },
-      });
+      await lockUnpublishedDrives(tx, await personalDriveIds(tx, userId));
+      const { multiMemberDriveNames, soloDriveIds } = await splitOwnedDrives(tx, userId);
+      if (multiMemberDriveNames.length > 0) return { multiMemberDriveNames };
 
-      if (ownedDrives.length === 0) return { multiMemberDriveNames: [] };
-
-      const multiMemberNames: string[] = [];
-      const soloDriveIds: string[] = [];
-
-      for (const drive of ownedDrives) {
-        // GUEST rows are not members (see getDriveMemberCount).
-        const [{ count }] = await tx
-          .select({ count: sql<number>`count(*) filter (where ${driveMembers.role} <> 'GUEST')` })
-          .from(driveMembers)
-          .where(eq(driveMembers.driveId, drive.id));
-
-        if (Number(count) > 1) {
-          multiMemberNames.push(drive.name);
-        } else {
-          soloDriveIds.push(drive.id);
-        }
-      }
-
-      if (multiMemberNames.length > 0) {
-        return { multiMemberDriveNames: multiMemberNames };
-      }
-
-      // Safe to delete — no multi-member drives. Chat history first, while the
-      // drive's pages still exist to trace the page-scoped threads through
-      // (the drive cascade does not reach `conversations`).
+      // Chat history first, while the drive's pages still exist to trace the page-scoped threads through (the drive
+      // cascade does not reach `conversations`).
       for (const driveId of soloDriveIds) {
         await deleteConversationsForDrive(tx, driveId);
         await tx.delete(drives).where(eq(drives.id, driveId));
       }
-
       return { multiMemberDriveNames: [] };
     });
   },
 };
+
+async function personalDriveIds(executor: Pick<typeof db, 'select'>, userId: string): Promise<string[]> {
+  const rows = await executor.select({ id: drives.id }).from(drives).where(and(eq(drives.ownerId, userId), isNull(drives.orgId)));
+  return rows.map((row) => row.id);
+}
+
+/** The user's personal drives, split by whether anyone else is a member. GUEST rows are not (see getDriveMemberCount). */
+async function splitOwnedDrives(executor: Pick<typeof db, 'select'>, userId: string): Promise<{ multiMemberDriveNames: string[]; soloDriveIds: string[] }> {
+  const rows = await executor
+    .select({ id: drives.id, name: drives.name, members: sql<number>`count(${driveMembers.id}) filter (where ${driveMembers.role} <> 'GUEST')` })
+    .from(drives)
+    .leftJoin(driveMembers, eq(driveMembers.driveId, drives.id))
+    .where(and(eq(drives.ownerId, userId), isNull(drives.orgId)))
+    .groupBy(drives.id);
+  const shared = (row: { members: number }) => Number(row.members) > 1;
+  return {
+    multiMemberDriveNames: rows.filter(shared).map((row) => row.name),
+    soloDriveIds: rows.filter((row) => !shared(row)).map((row) => row.id),
+  };
+}
 
 export type AccountRepository = typeof accountRepository;

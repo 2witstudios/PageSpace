@@ -105,7 +105,12 @@ interface ServingDomainRecord extends DomainOverrideRecord {
  * canonical/primary host must never point at a not-yet-live host.
  */
 async function getServingDriveDomains(driveId: string): Promise<ServingDomainRecord[]> {
-  const rows = await db
+  return (await getDriveDomains(driveId)).filter((domain) => isServingStatus(domain.status));
+}
+
+/** Every custom domain of a drive, whatever its status. */
+async function getDriveDomains(driveId: string) {
+  return db
     .select({
       hostname: customDomains.hostname,
       status: customDomains.status,
@@ -114,14 +119,6 @@ async function getServingDriveDomains(driveId: string): Promise<ServingDomainRec
     })
     .from(customDomains)
     .where(eq(customDomains.driveId, driveId));
-
-  return rows
-    .filter((r) => isServingStatus(r.status))
-    .map((r) => ({
-      hostname: r.hostname,
-      publishLandingPageId: r.publishLandingPageId,
-      publishNotFoundPageId: r.publishNotFoundPageId,
-    }));
 }
 
 /**
@@ -290,22 +287,25 @@ export async function mirror404ToHosts(
  * host's own `publishLandingPageId` override — so no host is left serving a
  * stale root for a page that no longer exists. Called during unpublish.
  *
- * Best-effort: individual delete failures are logged but never thrown.
+ * Best-effort: individual delete failures are logged but never thrown, unless
+ * `required` is set. Then every host the drive has is covered, whatever its
+ * status, and a failure is thrown once every delete has been tried.
  */
 export async function deletePageFromCustomHosts(params: {
   driveId: string;
   pageId: string;
   path: string;
   isHomePage: boolean;
+  required?: boolean;
   /** The page moved to another path: only its copies at `path` go. */
   keepRoots?: boolean;
 }): Promise<void> {
-  const { driveId, pageId, path, isHomePage, keepRoots = false } = params;
+  const { driveId, pageId, path, isHomePage, required = false, keepRoots = false } = params;
 
   try {
     if (!isPublishConfigured()) return;
 
-    const domains = await getServingDriveDomains(driveId);
+    const domains = required ? await getDriveDomains(driveId) : await getServingDriveDomains(driveId);
     if (domains.length === 0) return;
 
     const deleteOps: Array<() => Promise<void>> = [];
@@ -317,7 +317,7 @@ export async function deletePageFromCustomHosts(params: {
       }
     }
 
-    await Promise.allSettled(
+    const results = await Promise.allSettled(
       deleteOps.map((op) =>
         op().catch((err) => {
           loggers.api.warn('Failed to delete page artifact from custom host', {
@@ -325,14 +325,18 @@ export async function deletePageFromCustomHosts(params: {
             path,
             error: err instanceof Error ? err.message : String(err),
           });
+          throw err;
         }),
       ),
     );
+    const failure = results.find((result) => result.status === 'rejected');
+    if (required && failure) throw failure.reason;
   } catch (err) {
     loggers.api.warn('Failed to delete page from custom hosts', {
       driveId,
       error: err instanceof Error ? err.message : String(err),
     });
+    if (required) throw err;
   }
 }
 

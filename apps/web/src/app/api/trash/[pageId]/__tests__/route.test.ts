@@ -54,6 +54,9 @@ vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({
   getActorInfo: vi.fn(async () => ({ actorEmail: 'a@x.test', actorDisplayName: 'A' })),
   logPageActivity: vi.fn(),
 }));
+// Covered against a real database in lib/canvas/__tests__/remove-published-files.integration.test.ts.
+vi.mock('@/lib/canvas/remove-published-files', () => ({ removePublishedFiles: vi.fn(async () => ({ failedPageIds: [], driveIds: [] })) }));
+vi.mock('@/lib/canvas/publish-page', () => ({ regeneratePublishedSiteFiles: vi.fn() }));
 vi.mock('@/lib/storage/reap-orphaned-files', () => ({
   reapOrphanedFiles: (...args: unknown[]) => mockReapOrphanedFiles(...args),
 }));
