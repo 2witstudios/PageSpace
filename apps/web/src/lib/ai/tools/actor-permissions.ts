@@ -82,6 +82,14 @@ export async function driveReadableByModel(context: ModelRunFields, driveId: str
   return !(await driveDeniedByModelPolicy(context, driveId));
 }
 
+/**
+ * The same call for a list that asks the model rules itself (`drivesForModel`) and says what they left out: every other
+ * check applies, and the list does not fail when only those rules cannot be read. Never for reading content.
+ */
+export function withoutModelRules(context: ToolExecutionContext): ToolExecutionContext {
+  return { ...context, runsModel: undefined, aiProvider: undefined, aiModel: undefined, modelKeySource: undefined };
+}
+
 /** `driveReadableByModel` for many drives, in one read. Throws when the rules cannot be read. */
 export async function drivesReadableByModel(context: ModelRunFields, driveIds: readonly string[]): Promise<ReadonlySet<string>> {
   if (driveIds.length === 0 || !judgesModel(context)) return new Set(driveIds);

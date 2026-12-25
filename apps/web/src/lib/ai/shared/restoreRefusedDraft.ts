@@ -1,10 +1,11 @@
 import { isAIErrorCause, type AIErrorCause } from './aiErrorCause';
 
-/** The refusals the person can only act on with their message still in front of them: trim it, or reload and send it. */
-const KEEPS_DRAFT: ReadonlySet<AIErrorCause['code']> = new Set(['body_too_large', 'client_outdated']);
+/** The refusals the person can only act on with their message still in front of them: trim it, reload and send it, or send it again. */
+const KEEPS_DRAFT: ReadonlySet<AIErrorCause['code']> = new Set(['body_too_large', 'client_outdated', 'new_chat_unavailable']);
 
 /**
- * CHAT-4 — keep the composer's draft when a send is refused for its size, or because this page is outdated.
+ * CHAT-4 — keep the composer's draft when a send is refused for its size, because this page is outdated, or because its chat
+ * could not be started.
  *
  * Every attachment-capable composer clears its text and attachments the moment Send is pressed
  * (typing during the round trip must not merge into the old draft). That is right for a send that

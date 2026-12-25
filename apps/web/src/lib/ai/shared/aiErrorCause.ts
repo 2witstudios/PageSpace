@@ -18,6 +18,8 @@ export interface AIErrorCause {
     | 'queued_by_another_account'
     /** The route is gone for the code this page was loaded with (410): only a reload helps. */
     | 'client_outdated'
+    /** Where a message's chat belongs could not be settled, so nothing ran (503). */
+    | 'new_chat_unavailable'
     | 'unknown';
   /** The HTTP status, when known from a real response. null for the legacy string path. */
   httpStatus: number | null;
@@ -61,6 +63,7 @@ const AI_ERROR_CODES: ReadonlySet<AIErrorCause['code']> = new Set([
   'body_too_large',
   'queued_by_another_account',
   'client_outdated',
+  'new_chat_unavailable',
   'unknown',
 ]);
 

@@ -13,7 +13,7 @@ import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-s
 import { listAgentDrives } from '@pagespace/lib/services/drive-agent-service';
 import type { ToolExecutionContext } from '../core/types';
 import { drivesForModel } from '../core/drive-model-reach';
-import { resolveActingAgentId, filterDriveIdsByAppTokenScope, filterAgentDriveIdsByActorReach, filterDriveIdsByMcpScope, filterDriveIdsForActor, drivesOfActingAgent, driveDeniedByAppToken, isMcpScoped, canActorManageDrive, toolActor } from './actor-permissions';
+import { resolveActingAgentId, filterDriveIdsByAppTokenScope, filterAgentDriveIdsByActorReach, driveDeniedByAppToken, withoutModelRules, isMcpScoped, canActorManageDrive, toolActor } from './actor-permissions';
 import { syncPublishedHomeRoot } from '@/lib/canvas/publish-page';
 import { loadDriveLeadAuthority } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { derivedCredentialEvidence } from '@pagespace/lib/permissions/access-actor';
@@ -37,16 +37,6 @@ async function getAiContextWithActor(context: ToolExecutionContext) {
     aiConversationId: context.conversationId,
     metadata: Object.keys(chainMetadata).length > 0 ? chainMetadata : undefined,
   };
-}
-
-/**
- * The line for a list of drives some of which the run's model may not be shown (the reach filters below drop them). It
- * speaks only of drives within the run's own reach: one closed to it for another reason is not hinted at.
- */
-async function modelNote(context: ToolExecutionContext, drives: Array<{ id: string; orgId?: string | null }>): Promise<string | null> {
-  const scoped = filterDriveIdsByMcpScope(context, drives.map((drive) => drive.id));
-  const reach = new Set(await drivesOfActingAgent(context, await filterDriveIdsForActor(context, scoped)));
-  return (await drivesForModel(drives.filter((drive) => reach.has(drive.id)), context)).note;
 }
 
 export const driveTools = {
@@ -74,10 +64,14 @@ export const driveTools = {
           // Ceiling a scoped MCP token to its allowed drives + its own role's
           // view access, and an Imago agent to the user's drives (no-op otherwise).
           const scopedIds = new Set(
-            await filterAgentDriveIdsByActorReach(context as ToolExecutionContext, allAgentDrives.map((d) => d.driveId)),
+            await filterAgentDriveIdsByActorReach(withoutModelRules(context as ToolExecutionContext), allAgentDrives.map((d) => d.driveId)),
           );
-          const agentDrives = allAgentDrives.filter((d) => scopedIds.has(d.driveId));
-          const note = await modelNote(context as ToolExecutionContext, allAgentDrives.map((d) => ({ id: d.driveId })));
+          // The model rules come last, so the note speaks only of drives within the run's own reach: one closed to it for
+          // another reason is not hinted at.
+          const { drives: agentDrives, note } = await drivesForModel(
+            allAgentDrives.filter((d) => scopedIds.has(d.driveId)).map((d) => ({ ...d, id: d.driveId })),
+            context as ToolExecutionContext,
+          );
           return {
             success: true,
             drives: agentDrives.map((d) => ({
@@ -113,12 +107,15 @@ export const driveTools = {
         // view access (no-op otherwise).
         const scopedIds = new Set(
           await filterDriveIdsByAppTokenScope(
-            context as ToolExecutionContext,
+            withoutModelRules(context as ToolExecutionContext),
             accessibleDrives.map(d => d.id),
           ),
         );
-        const uniqueDrives = accessibleDrives.filter(d => scopedIds.has(d.id));
-        const note = await modelNote(context as ToolExecutionContext, accessibleDrives);
+        // As above: the model rules come last.
+        const { drives: uniqueDrives, note } = await drivesForModel(
+          accessibleDrives.filter(d => scopedIds.has(d.id)),
+          context as ToolExecutionContext,
+        );
 
         return {
           success: true,

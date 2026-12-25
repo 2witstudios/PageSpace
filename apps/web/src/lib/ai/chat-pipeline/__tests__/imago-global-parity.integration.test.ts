@@ -875,7 +875,7 @@ describe('a new assistant chat, with the setting on', () => {
     try {
       const response = await send(id);
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({ code: 'new_chat_unavailable' });
+      expect(await response.json()).toMatchObject({ error: 'new_chat_unavailable' });
       expect(await rowOf(id)).toBeUndefined();
       expect(await messagesOf(id)).toEqual([]);
     } finally {

@@ -161,6 +161,15 @@ describe('toErrorCause', () => {
     });
   });
 
+  it('given a chat that could not be started, should say in our own words that nothing was charged', () => {
+    expect(toErrorCause(503, { error: 'new_chat_unavailable', message: 'whatever the route said' })).toEqual({
+      code: 'new_chat_unavailable',
+      httpStatus: 503,
+      message: "Your message couldn't be sent just now. Nothing was charged. Try again.",
+      retryable: true,
+    });
+  });
+
   it('given a queued message refused because someone else is signed in, should say so', () => {
     const cause = toErrorCause(409, { error: 'queued_by_another_account' });
     expect(cause).toMatchObject({ code: 'queued_by_another_account', retryable: false });

@@ -48,12 +48,14 @@ const globalDriveIdOf = (request: Request): string | null => {
   return value && value.length <= 64 ? value : null;
 };
 
-/** The page a draft with no row yet belongs on, with its drive; null for a chat on no page, or one that has a row. */
+/** The page a draft with no row yet belongs on, with its drive; null for a chat on no page, or one that has a row. Throws when the drive is not found: the one in view could be the wrong one. */
 async function pageOfNewDraft(userId: string, conversationId: string): Promise<{ id: string; driveId: string } | null> {
   if (!isNewConversationId(conversationId) || (await conversationRepository.getConversation(conversationId))) return null;
   const id = await pageForNewAssistantChat(userId, 'wallet-choice');
-  const driveId = id === null ? null : await findOwnImagoHomeDriveId(userId, id);
-  return id !== null && driveId !== null ? { id, driveId } : null;
+  if (id === null) return null;
+  const driveId = await findOwnImagoHomeDriveId(userId, id);
+  if (driveId === null) throw new NewChatPlaceUnavailableError();
+  return { id, driveId };
 }
 
 export async function GET(request: Request, context: RouteContext) {

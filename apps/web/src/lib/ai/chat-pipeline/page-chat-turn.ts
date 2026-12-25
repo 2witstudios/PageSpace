@@ -96,7 +96,7 @@ import {
   type CommandExecutionPlan,
 } from '@/lib/ai/core/command-processor';
 import { toolModelContext } from '@/lib/ai/core/tool-model-context';
-import { chatForModel, closedDriveInView } from '@/lib/ai/core/drive-model-reach';
+import { chatForModel, closedDriveInView, drivesForModel } from '@/lib/ai/core/drive-model-reach';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { respondWithHelpAnswer } from '@/lib/ai/core/help-responder';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
@@ -637,28 +637,20 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // agent's home drive can't pull another member drive's prompt through
     // this path (the tool layer enforces the same ceiling for actor-driven
     // reads; this is the equivalent for a value the route reads directly).
-    let memberDriveContextPrefix = '';
-    // BYOK (ADR 0009 I6): the drives whose prompts reach the model, so an org's drive keeps the turn on PageSpace's key.
-    let memberContextDriveIds: string[] = [];
+    // Which of them the turn's model may be shown is settled once that model is resolved.
+    let memberContextDrives: Awaited<ReturnType<typeof getAgentContextDrives>> = [];
     try {
       const allowedDriveIds = getAllowedDriveIds(authResult);
       const allContextDrives = await getAgentContextDrives(chatId);
-      const contextDrives = allowedDriveIds.length > 0
+      memberContextDrives = allowedDriveIds.length > 0
         ? allContextDrives.filter((d) => allowedDriveIds.includes(d.driveId))
         : allContextDrives;
-      memberContextDriveIds = contextDrives.map((d) => d.driveId);
-      if (contextDrives.length > 0) {
-        memberDriveContextPrefix = contextDrives
-          .map((d) => `## DRIVE CONTEXT: ${d.driveName}\n\n${d.drivePrompt}\n\n---\n\n`)
-          .join('');
-        loggers.ai.debug('AI Page Chat API: Including member-drive context', {
-          driveCount: contextDrives.length,
-        });
-      }
     } catch (error) {
       loggers.ai.error('AI Page Chat API: Failed to fetch member-drive context', error as Error);
       // Continue without member-drive context on error
     }
+    // BYOK (ADR 0009 I6): the drives whose prompts may reach the model, so an org's drive keeps the turn on PageSpace's key.
+    const memberContextDriveIds = memberContextDrives.map((d) => d.driveId);
     turnTimer.mark('member_drive_context_loaded');
 
 
@@ -1355,6 +1347,12 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       gateCommandPlansForAgent(commandPlans, agentSkills),
       toolModelContext(providerResult),
     ));
+    // So do the instructions of the agent's other drives.
+    const shownContext = await drivesForModel(memberContextDrives.map((d) => ({ ...d, id: d.driveId })), toolModelContext(providerResult));
+    const memberDriveContextPrefix = shownContext.drives
+      .map((d) => `## DRIVE CONTEXT: ${d.driveName}\n\n${d.drivePrompt}\n\n---\n\n`)
+      .join('');
+    loggers.ai.debug('AI Page Chat API: Member-drive context', { driveCount: shownContext.drives.length });
     // Imago may not use the drive in view when its owner keeps it out, or when the model that will run may not be
     // shown it (POL-8). The turn still runs: nothing of that drive reaches it, and its location block says so.
     const imagoDriveClosed = imagoContext
@@ -1941,7 +1939,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       })
     ));
     // Imago reads drives of any org, and an earlier turn may have run on another model than this one.
-    const chat = imagoContext ? await chatForModel(storedHistory, turnActor, toolModelContext(providerResult)) : null;
+    const chat = imagoContext ? await chatForModel(storedHistory, { id: chatId, userScopedAccess: true }, turnActor, toolModelContext(providerResult)) : null;
     const conversationHistory = chat?.history ?? storedHistory;
     turnTimer.mark('history_converted');
     const turnSkills = startTurnSkills({

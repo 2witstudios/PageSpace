@@ -18,6 +18,8 @@ vi.mock('@pagespace/lib/services/drive-wallet-service', () => ({
   getDriveSpend: vi.fn(),
 }));
 vi.mock('@/lib/conversations/new-assistant-chat', () => ({ NewChatPlaceUnavailableError: class extends Error {}, pageForNewAssistantChat: vi.fn(async () => null), driveForNewAssistantChat: vi.fn(async () => null) }));
+const homeDriveOf = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
+vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: homeDriveOf }));
 vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { getConversation: vi.fn(async () => null), createConversation: vi.fn() } }));
 vi.mock('@/lib/repositories/resolve-or-create-conversation', () => ({ isNewConversationId: () => true, resolveOrCreateConversation: vi.fn(), ConversationOwnershipError: class extends Error {}, ConversationHistoryDeletedError: class extends Error {} }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
@@ -42,6 +44,7 @@ import { GET as GET_DRIVE_SOURCE } from '../drives/[driveId]/route';
 import { listMyWallets, setPersonalDefaultSource, getConversationSpend, setConversationSpend, getDriveSpend } from '@pagespace/lib/services/drive-wallet-service';
 import { authenticateRequestWithOptions, checkMCPDriveScope } from '@/lib/auth';
 
+import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { resolveOrCreateConversation, ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/resolve-or-create-conversation';
 const session = (userId: string): SessionAuthResult => ({
   userId, tokenVersion: 0, tokenType: 'session', sessionId: 's-1', role: 'user', adminRoleVersion: 0,
@@ -239,6 +242,15 @@ describe('SPEND-2/3 global draft source choice', () => {
     expect(getDriveSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-marcus', via: 'credential' }), 'd-product');
     expect(setConversationSpend).not.toHaveBeenCalled();
     expect(await response.json()).toMatchObject({ chosenWalletId: 'w-own' });
+  });
+
+  it('Given a page whose drive is not found, should choose nothing from the drive in view and ask to try again', async () => {
+    vi.mocked(pageForNewAssistantChat).mockResolvedValueOnce('p-imago');
+    const response = await chooseDraft();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'new_chat_unavailable' });
+    expect(getDriveSpend).not.toHaveBeenCalled();
+    expect(resolveOrCreateConversation).not.toHaveBeenCalled();
   });
 
   it('Given an invalid wallet or inaccessible drive, should create nothing', async () => {

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { isAIErrorCause } from '../aiErrorCause';
 import { restoreRefusedDraft } from '../restoreRefusedDraft';
 import { toErrorCause } from '../toErrorCause';
 
@@ -26,6 +27,17 @@ describe('restoreRefusedDraft', () => {
     await expect(
       restoreRefusedDraft(Promise.reject(new Error(cause.message, { cause })), restore),
     ).rejects.toThrow('PageSpace has been updated. Reload to continue.');
+    expect(restore).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a send refused because the chat could not be started, should restore the draft to try again with', async () => {
+    const restore = vi.fn();
+    const cause = toErrorCause(503, { error: 'new_chat_unavailable' });
+    expect(isAIErrorCause(cause)).toBe(true);
+
+    await expect(
+      restoreRefusedDraft(Promise.reject(new Error(cause.message, { cause })), restore),
+    ).rejects.toThrow(/Nothing was charged/);
     expect(restore).toHaveBeenCalledTimes(1);
   });
 

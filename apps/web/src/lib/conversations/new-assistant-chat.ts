@@ -20,7 +20,7 @@ const SETTING = 'assistant_page_chats';
  */
 export class NewChatPlaceUnavailableError extends Error {
   constructor() {
-    super("Your new chat couldn't be started just now. Nothing was charged. Please try again.");
+    super("Your new chat couldn't be started just now. Nothing was charged. Try again.");
     this.name = 'NewChatPlaceUnavailableError';
   }
 }
@@ -66,11 +66,12 @@ export async function pageForNewAssistantChat(userId: string, at: CreationPoint)
 /**
  * The drive `userId`'s next new chat will spend in when it goes on the Imago page, for showing before there is a chat;
  * null when it goes on no page. Makes nothing: a page still to be made will be in Home. Throws when the setting cannot
- * be read: naming the drive in view could name the wrong one.
+ * be read, or the drive of its page is not found: naming the drive in view could name the wrong one.
  */
 export async function driveForNewAssistantChat(userId: string): Promise<string | null> {
   if (!(await isFeatureEnabled(SETTING, userId))) return null;
   const live = await liveImagoPage(userId);
-  const driveId = live && (await findOwnImagoHomeDriveId(userId, live));
-  return driveId || ((await getHomeDrive(userId))?.id ?? null);
+  const driveId = (live && (await findOwnImagoHomeDriveId(userId, live))) || ((await getHomeDrive(userId))?.id ?? null);
+  if (live && !driveId) throw new NewChatPlaceUnavailableError();
+  return driveId;
 }

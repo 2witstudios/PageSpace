@@ -32,7 +32,7 @@ import type { ModelKeySource } from '@/lib/ai/core/model-key-source';
 import { BYOK_KEY_MISMATCH_MESSAGE } from '@/lib/ai/core/byok-responses';
 import { recordFailedOwnKeyCall } from '@/lib/ai/core/own-key-failed-call';
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
-import { chatForModel, closedDriveInView } from '../core/drive-model-reach';
+import { chatForModel, closedDriveInView, drivesForModel } from '../core/drive-model-reach';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { createId } from '@paralleldrive/cuid2';
 import { buildSessionTools } from './session-tools-runtime';
@@ -712,22 +712,17 @@ export async function executeAskAgent(
         // responder, which invokes this same execute — gets the same drive
         // context uniformly. Scope-filtered so a scoped MCP caller can't pull
         // a member drive's prompt outside its own token scope.
-        // BYOK (ADR 0009 I6): the drives whose prompts reach the model, part of the key decision below.
-        let contextDriveIds: string[] = [];
+        // Which of them the agent's model may be shown is settled below, once that model is resolved.
+        let contextDrives: Awaited<ReturnType<typeof getAgentContextDrives>> = [];
         try {
           const allContextDrives = await getAgentContextDrives(agentId);
           const allowedIds = new Set(filterDriveIdsByMcpScope(executionContext, allContextDrives.map((d) => d.driveId)));
-          const contextDrives = allContextDrives.filter((d) => allowedIds.has(d.driveId));
-          contextDriveIds = contextDrives.map((d) => d.driveId);
-          if (contextDrives.length > 0) {
-            const memberDriveContextPrefix = contextDrives
-              .map((d) => `## DRIVE CONTEXT: ${d.driveName}\n\n${d.drivePrompt}\n\n---\n\n`)
-              .join('');
-            systemPrompt = memberDriveContextPrefix + systemPrompt;
-          }
+          contextDrives = allContextDrives.filter((d) => allowedIds.has(d.driveId));
         } catch (error) {
           loggers.ai.error('ask_agent: Failed to fetch member-drive context', error as Error);
         }
+        // BYOK (ADR 0009 I6): every drive whose prompt may reach the model takes part in the key decision below.
+        const contextDriveIds = contextDrives.map((d) => d.driveId);
 
         // Add timestamp context (using user's timezone from execution context)
         systemPrompt += '\n\n' + buildTimestampSystemPrompt(executionContext?.timezone);
@@ -747,6 +742,11 @@ export async function executeAskAgent(
           parentKeySource: upstreamKeySource(executionContext),
         });
         const { model, provider: resolvedProvider, modelName: resolvedModelName } = providerResult;
+
+        const shownContext = await drivesForModel(contextDrives.map((d) => ({ ...d, id: d.driveId })), toolModelContext(providerResult));
+        systemPrompt = shownContext.drives
+          .map((d) => `## DRIVE CONTEXT: ${d.driveName}\n\n${d.drivePrompt}\n\n---\n\n`)
+          .join('') + systemPrompt;
 
         // Add location context if available (drive and page awareness), when the CONSULTED agent's model may be shown it
         // (POL-8): the caller may run on another model.
@@ -827,7 +827,7 @@ export async function executeAskAgent(
             actor: toolActor(executionContext),
             driveId: targetAgent.driveId,
             currentTools: agentTools,
-            contextDriveId: executionContext.locationContext?.currentDrive?.id ?? null,
+            contextDriveId: loc?.currentDrive?.id ?? null,
             allowedDriveIds: executionContext.mcpAllowedDriveIds ?? [],
           });
         } catch (error) {
@@ -911,9 +911,9 @@ export async function executeAskAgent(
         // chunk-aligned elision treatment, not just compaction. The seam re-sanitizes
         // internally, which is idempotent over sanitizedMessages.
         //
-        // An earlier consult may have run on another model than this one: its results and the summary follow the rule of a
-        // chat on the own Imago page (POL-8).
-        const chat = await chatForModel(sanitizedMessages, toolActor(executionContext), toolModelContext(providerResult));
+        // An earlier consult may have run on another model than this one: this model is shown the results and the summary
+        // it may be shown (POL-8).
+        const chat = await chatForModel(sanitizedMessages, targetAgent, toolActor(executionContext), toolModelContext(providerResult));
         const prepared = await prepareHistoryForModel({
           history: chat.history,
           turnModelOnly: true,

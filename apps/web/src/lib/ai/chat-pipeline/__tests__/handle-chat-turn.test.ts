@@ -140,9 +140,21 @@ describe('handleChatTurn — one entry, conversation-keyed strategy', () => {
       expect(runPageChatTurn).not.toHaveBeenCalled();
     });
 
-    it('leaves a failed lookup, and a body with the retired location field, to the global strategy', async () => {
-      getConversation.mockRejectedValueOnce(new Error('connection reset'));
-      expect(await (await send()).text()).toBe('global');
+    it.each([
+      ['the chat', () => { getConversation.mockRejectedValueOnce(new Error('connection reset')); }],
+      ['its page', () => { getConversation.mockResolvedValue(MINE); findOwnImagoHomeDriveId.mockRejectedValueOnce(new Error('connection reset')); }],
+    ])('runs nothing, and asks to try again, when %s cannot be looked up', async (_label, given) => {
+      given();
+      const refused = await send();
+      expect(refused.status).toBe(503);
+      const body = await refused.json();
+      expect(body).toMatchObject({ error: 'new_chat_unavailable' });
+      expect(JSON.stringify(body)).not.toContain('connection reset');
+      expect(runGlobalChatTurn).not.toHaveBeenCalled();
+      expect(runPageChatTurn).not.toHaveBeenCalled();
+    });
+
+    it('leaves a body with the retired location field to the global strategy', async () => {
       getConversation.mockResolvedValue(MINE);
       expect(await (await send({ locationContext: {} })).text()).toBe('global');
       expect(runPageChatTurn).not.toHaveBeenCalled();
