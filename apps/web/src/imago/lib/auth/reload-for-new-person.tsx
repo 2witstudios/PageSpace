@@ -1,7 +1,7 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { namedPersonId, onPersonNamed, pageHasChangedHands, rememberPageViewer } from '@/lib/auth/session-end';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { namedPersonId, onPersonNamed, pageHasChangedHands, pageIsSomeoneElses, rememberPageViewer } from '@/lib/auth/session-end';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { SignInAgain } from './sign-in-again';
 
@@ -51,13 +51,16 @@ export function ReloadForNewPerson({ viewerId, reload = reloadPage, children }: 
 }) {
   // The first one: a refresh of the layout can name the new person while the page still holds what the first one typed.
   const [loadedFor] = useState(viewerId);
-  const [shows, setShows] = useState<'page' | 'nothing' | 'sign-in'>('page');
+  // Read as it renders, and followed as a store: the page is gone in the same commit that would show it to someone else,
+  // or never mounts. In an effect it would be too late: those of the page inside run first.
+  const isSomeoneElses = useSyncExternalStore(onPersonNamed, () => pageIsSomeoneElses(loadedFor), () => false);
+  const [then, setThen] = useState<'reload' | 'sign-in' | null>(null);
   const isLeaving = useRef(false);
   useEffect(() => {
     rememberPageViewer(loadedFor, useAuthStore.getState().user?.id ?? null);
     const leave = () => {
       isLeaving.current = true;
-      setShows('nothing');
+      setThen('reload');
     };
     // Compared with whom the page is for, not with whom the browser remembers: that can be the new person already.
     const compare = () => {
@@ -65,13 +68,12 @@ export function ReloadForNewPerson({ viewerId, reload = reloadPage, children }: 
       queueMicrotask(() => {
         if (isLeaving.current) return;
         const named = namedPersonId();
-        const isSomeoneElses = named !== null && named !== loadedFor;
+        const isAnother = named !== null && named !== loadedFor;
         if (named === loadedFor) forgetReload();
         // It was loaded for the first person again: their page is not shown to the one signed in.
-        if (isSomeoneElses && !mayReload(loadedFor, named)) setShows('sign-in');
+        if (isAnother && !mayReload(loadedFor, named)) setThen('sign-in');
         // Or it is the right person's, in a document where someone else had things open: signing in need not load a new one.
-        else if (isSomeoneElses || pageHasChangedHands()) leave();
-        else if (named !== null) setShows('page');
+        else if (isAnother || pageHasChangedHands()) leave();
       });
     };
     compare();
@@ -79,12 +81,11 @@ export function ReloadForNewPerson({ viewerId, reload = reloadPage, children }: 
   }, [loadedFor]);
   // Once nothing is shown any more, so nobody can go on using it, and nothing in it holds up the reload.
   useEffect(() => {
-    if (shows === 'nothing') reload();
-  }, [shows, reload]);
+    if (then === 'reload') reload();
+  }, [then, reload]);
   return (
     <PageViewer.Provider value={loadedFor}>
-      {shows === 'sign-in' && <SignInAgain />}
-      {shows === 'page' && children}
+      {!isSomeoneElses ? children : then === 'sign-in' && <SignInAgain />}
     </PageViewer.Provider>
   );
 }

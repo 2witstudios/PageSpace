@@ -76,6 +76,13 @@ export function onPagePersonChange(reset: () => void): () => void {
 /** Whether what this page holds in memory can be someone else's than who uses it now, so it has to be loaded anew. */
 export const pageHasChangedHands = (): boolean => hasChangedHands;
 
+/**
+ * Whether a page loaded for `viewerId` may not be shown here: what is in memory is someone else's, or the session named
+ * someone else. Known without an effect, so nothing that reads that memory has to render to find out.
+ */
+export const pageIsSomeoneElses = (viewerId: string): boolean =>
+  hasChangedHands || (namedUserId ?? heldForUserId ?? viewerId) !== viewerId;
+
 /** Whom the session has named on this page. The auth store can hold somebody else before that, restored from storage. */
 export const namedPersonId = (): string | null => namedUserId;
 

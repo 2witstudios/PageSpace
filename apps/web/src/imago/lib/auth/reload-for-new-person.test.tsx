@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@/imago/retained/test/setup';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 
@@ -16,6 +16,7 @@ const loadDocument = async () => {
     reload,
     page,
     useTypedTextWarning,
+    useAuthStore,
     show: (viewerId: string) => act(async () => void render(page(viewerId))),
     signIn: (id: string) => act(async () => useAuthStore.getState().setUser({ id, name: id, email: null })),
     endSession: () => act(async () => useAuthStore.getState().endSession()),
@@ -90,5 +91,47 @@ describe('ReloadForNewPerson', () => {
     await show('ben');
     expect(reload).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('what is open')).toBeNull();
+  });
+
+  /** Stands for whatever reads what is in memory: notes each render and each effect, with who the auth store names. */
+  const watcher = (useAuthStore: Awaited<ReturnType<typeof loadDocument>>['useAuthStore']) => {
+    const seen: string[] = [];
+    const Watcher = () => {
+      const user = useAuthStore((state) => state.user?.id ?? 'nobody');
+      seen.push(`render as ${user}`);
+      useEffect(() => void seen.push(`effect as ${user}`), [user]);
+      return null;
+    };
+    return { seen, Watcher };
+  };
+
+  it.each(['before the session names them', 'after it'])('should never mount the page for someone who signed in without a page load, %s', async (when) => {
+    const { reload, page, useAuthStore, show, signIn, endSession } = await loadDocument();
+    await show('ada');
+    await signIn('ada');
+    await endSession();
+    cleanup();
+    if (when === 'after it') await signIn('ben');
+    const { seen, Watcher } = watcher(useAuthStore);
+    await act(async () => void render(page('ben', <Watcher />)));
+    expect(seen).toEqual([]);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('should never render the open page again once the session names someone else', async () => {
+    const { reload, page, useAuthStore, signIn } = await loadDocument();
+    await signIn('ada');
+    const { seen, Watcher } = watcher(useAuthStore);
+    render(page('ada', <Watcher />));
+    seen.length = 0;
+    // Not in act(), which would put every update in one commit whatever its priority.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    try {
+      useAuthStore.getState().setUser({ id: 'ben', name: 'ben', email: null });
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen).toEqual([]);
   });
 });
