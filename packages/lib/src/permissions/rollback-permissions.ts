@@ -112,7 +112,7 @@ async function holdsPresentAccess(actor: AccessActor, activity: ActivityForPermi
 
 /**
  * Edit on the page, and on top of it: share to change who can see it (isPrivate), the drive's owner to change an agent's
- * userScopedAccess, delete to put it in the trash. A person may always undo creating a page, see mayUndoOwnCreate.
+ * userScopedAccess, delete to put it in the trash or take it out. A person may always undo creating a page, see mayUndoOwnCreate.
  */
 async function mayWritePage(actor: AccessActor, activity: ActivityForPermissionCheck, pageId: string): Promise<boolean> {
   const [page] = await db
@@ -134,8 +134,7 @@ async function mayWritePage(actor: AccessActor, activity: ActivityForPermissionC
   if (changes('userScopedAccess') && !(await checkDriveAccess(page.driveId, actor)).isOwner) return false;
 
   const canEdit = await canUserEditPage(actor, pageId);
-  const trashes = changes('isTrashed') && writes.isTrashed === true;
-  if (canEdit && (!trashes || (await canUserDeletePage(actor, pageId)))) return true;
+  if (canEdit && (!changes('isTrashed') || (await canUserDeletePage(actor, pageId)))) return true;
   return mayUndoOwnCreate(actor, activity, pageId, page.parentId ?? page.driveId, canEdit);
 }
 

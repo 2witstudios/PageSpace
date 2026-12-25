@@ -97,6 +97,8 @@ describe('rollback-permissions', () => {
       ['a visibility write that changes nothing', { writes: { isPrivate: false } }, { ...none, edit: true }, true],
       ['putting a page in the trash', { writes: { isTrashed: true } }, { ...none, edit: true, remove: true }, true],
       ['putting a page in the trash without delete', { writes: { isTrashed: true } }, { ...all, remove: false }, false],
+      ['taking a page out of the trash without delete', { operation: 'trash', writes: { isTrashed: false }, inTrash: true }, { ...all, remove: false }, false],
+      ['taking a page out of the trash', { operation: 'trash', writes: { isTrashed: false }, inTrash: true }, { ...none, edit: true, remove: true }, true],
       ['their own new page, by edit', { operation: 'create', writes: { isTrashed: true } }, { ...none, edit: true }, true],
       ['their own new page without view or edit', { operation: 'create', writes: { isTrashed: true } }, none, false],
       ['an agent change', { resourceType: 'agent' }, { ...none, edit: true }, true],
@@ -118,9 +120,10 @@ describe('rollback-permissions', () => {
       ['their own channel message', channel, { ...none, edit: true }, true],
       ['their own channel message without edit on the channel', channel, { ...all, edit: false }, false],
       ['a type with no rule', { resourceType: 'user' }, all, false],
-    ] satisfies [string, Partial<ActivityForPermissionCheck>, typeof none, boolean][])(
+    ] satisfies [string, Partial<ActivityForPermissionCheck> & { inTrash?: boolean }, typeof none, boolean][])(
       'given their own change, %s, should answer from the access held now',
-      async (_what, activity, access, expected) => {
+      async (_what, { inTrash = false, ...activity }: Partial<ActivityForPermissionCheck> & { inTrash?: boolean }, access, expected) => {
+        row.isTrashed = inTrash;
         (canUserEditPage as Mock).mockResolvedValue(access.edit);
         (canUserSharePage as Mock).mockResolvedValue(access.share);
         (canUserDeletePage as Mock).mockResolvedValue(access.remove);

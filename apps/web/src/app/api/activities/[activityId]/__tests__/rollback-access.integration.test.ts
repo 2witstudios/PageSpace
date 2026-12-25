@@ -421,6 +421,19 @@ describe('a rollback needs the access its change needs', () => {
     });
   });
 
+  it.each(undoAndRedo('trash', 'create', { updatedFields: ['isTrashed'], previousValues: { isTrashed: false }, newValues: { isTrashed: true } }))(
+    '%s should need delete to take a page out of the trash',
+    async (_kind, row) => {
+      await db.update(pages).set({ isTrashed: true, trashedAt: new Date() }).where(eq(pages.id, pageId));
+      const id = await change(row);
+      await expectRefused(editor, id, 'page');
+      expect((await pageNow(pageId)).isTrashed).toBe(true);
+      await db.update(pagePermissions).set({ canDelete: true }).where(eq(pagePermissions.userId, editor.id));
+      await expectApplied(editor, id, 'page');
+      expect((await pageNow(pageId)).isTrashed).toBe(false);
+    },
+  );
+
   describe.each(undoAndRedo('trash', 'create', { resourceType: 'drive', pageId: null, updatedFields: ['isTrashed'], previousValues: { isTrashed: false }, newValues: { isTrashed: true } }))('drive restore, %s', (_kind, row) => {
     it('should need the authority a restore needs', async () => {
       await db.update(drives).set({ isTrashed: true, trashedAt: new Date() }).where(eq(drives.id, driveId));
@@ -564,6 +577,17 @@ describe('undoing your own new page', () => {
     await expectRefused(member, id, 'user_dashboard');
     await expectRefused(member, undoOfIt, 'user_dashboard');
   });
+});
+
+describe('many rollbacks at once', () => {
+  it('should all finish, though there are more of them than database connections', async () => {
+    const ids = await Promise.all(Array.from({ length: 20 }, async (_, n) => {
+      const page = await factories.createPage(driveId, { title: `after-${n}` });
+      return change({ pageId: page.id, resourceId: page.id, previousValues: { title: `before-${n}` }, newValues: { title: `after-${n}` } });
+    }));
+    const answers = await Promise.all(ids.map((id) => run(owner, id, 'page')));
+    expect(answers.map(({ status }) => status)).toEqual(ids.map(() => 200));
+  }, 60_000);
 });
 
 describe('access that has ended', () => {

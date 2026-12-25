@@ -6,6 +6,7 @@
  */
 
 import { db } from '@pagespace/db/db'
+import { withRollbackSlot } from '@/services/api/rollback-slots';
 import { eq, and, gte, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -315,7 +316,7 @@ export async function executeRollbackToPoint(
 
     const deferredTriggers: Array<() => void> = [];
 
-    await db.transaction(async (tx) => {
+    await withRollbackSlot(() => db.transaction(async (tx) => {
       // POL-2 (re-verify N6): the org rows of every drive these activities touch are share-locked BEFORE any of
       // them writes, so a re-entering grant's policy check cannot deadlock with a concurrent policy change.
       await lockOrgsOfDrivesForShare(tx, {
@@ -375,7 +376,7 @@ export async function executeRollbackToPoint(
       }
 
       loggers.api.debug('[RollbackToPoint:Execute] Transaction committing');
-    });
+    }));
 
     // Fire deferred workflow triggers after transaction commit
     for (const trigger of deferredTriggers) {

@@ -8,6 +8,7 @@
  */
 
 import { db } from '@pagespace/db/db'
+import { withRollbackSlot } from '@/services/api/rollback-slots';
 import { eq, and, gte, lt, ne, desc } from '@pagespace/db/operators'
 import { activityLogs } from '@pagespace/db/schema/monitoring'
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -516,7 +517,7 @@ export async function executeAiUndo(
     const deferredTriggers: Array<() => void> = [];
     let bumpedConversation: BumpedConversationRow | null = null;
 
-    await db.transaction(async (tx) => {
+    await withRollbackSlot(() => db.transaction(async (tx) => {
       // Take the conversation row lock FIRST, before any rollback touches a
       // table. `softDeleteUndoRange` below needs it (it recomputes
       // `lastMessageAt` from the surviving messages and must not race a
@@ -630,7 +631,7 @@ export async function executeAiUndo(
       });
 
       loggers.api.debug('[AiUndo:Execute] Transaction committing');
-    });
+    }));
 
     // Fire deferred workflow triggers after transaction commit
     for (const trigger of deferredTriggers) {

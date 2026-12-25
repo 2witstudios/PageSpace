@@ -19,6 +19,7 @@ import {
   kickForPagePermissionRevocation,
 } from '@pagespace/lib/permissions/revocation-kick';
 import { db } from '@pagespace/db/db';
+import { withRollbackSlot } from '@/services/api/rollback-slots';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { actorFromAuth } from '@/lib/auth/request-actor';
@@ -98,9 +99,9 @@ export async function POST(
 
   // Fix 9: Execute rollback within transaction for atomicity
   loggers.api.debug('[Rollback:Route] Executing rollback in transaction');
-  const result = await db.transaction(async (tx) => {
+  const result = await withRollbackSlot(() => db.transaction(async (tx) => {
     return executeRollback(activityId, actorFromAuth(auth), rollbackContext as RollbackContext, { tx, force });
-  });
+  }));
 
   // Fire deferred workflow trigger after transaction commit
   result.deferredWorkflowTrigger?.();
