@@ -759,17 +759,25 @@ async function clearLeftDrive(pageId: string, left: LeftCopy): Promise<void> {
           and(eq(publishedPages.driveId, left.driveId), or(eq(publishedPages.path, left.path), eq(publishedPages.pageId, pageId))),
           eq(publishedPages.artifactKey, left.artifactKey),
         ));
+      const site = await db.query.drives.findFirst({
+        where: eq(drives.id, left.driveId),
+        columns: { publishSubdomain: true, homePageId: true },
+      });
       throwIfLockLost(signal, 'clearing a page from the drive it left');
 
       const there = since.filter((row) => row.driveId === left.driveId);
+      const isBack = there.some((row) => row.pageId === pageId);
+      // The move took the page away as that drive's home page. Without a home page, a drive serves nothing at its root.
+      const hadRoot = !site?.homePageId || site.homePageId === pageId;
       if (!since.some((row) => row.artifactKey === left.artifactKey)) await deleteQuietly(left.artifactKey);
+      if (hadRoot && !isBack && site?.publishSubdomain) await deleteQuietly(buildPublishedKey(site.publishSubdomain, ''));
       await deletePageFromCustomHosts({
         driveId: left.driveId,
         pageId,
         path: left.path,
-        isHomePage: false,
+        isHomePage: hadRoot,
         keepPath: there.some((row) => row.path === left.path),
-        keepRoots: there.some((row) => row.pageId === pageId),
+        keepRoots: isBack,
       });
       await regenerateSiteFilesInTurn(left.driveId);
     });
