@@ -1,1 +1,1 @@
-- **Restoring a drive backup keeps private pages private.** If an older backup doesn't say whether a page was private, a page the restore brings back is private until you open it up.
+- **Restoring a drive backup keeps private pages private.** If an older backup doesn't say whether a page was private, a page the restore brings back is private until you open it up. Backups made before this version don't record which pages were private, so check page privacy after restoring one over existing pages.
