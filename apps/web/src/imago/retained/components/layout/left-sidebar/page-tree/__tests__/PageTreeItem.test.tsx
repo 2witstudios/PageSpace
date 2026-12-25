@@ -2,6 +2,7 @@
 import '@/imago/retained/test/setup';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiRequestError } from '@/lib/auth/auth-fetch';
 import type { TreePage } from '@/hooks/usePageTree';
 import { PageTreeItem, type PageTreeItemProps } from '@/imago/retained/components/layout/left-sidebar/page-tree/PageTreeItem';
 
@@ -23,6 +24,15 @@ vi.mock('@/imago/retained/components/dialogs/RenameDialog', () => ({
 vi.mock('@/imago/retained/components/dialogs/DeletePageDialog', () => ({
   DeletePageDialog: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>Trash dialog</p> : null),
 }));
+const { postMock, delMock, toastSuccess, toastError } = vi.hoisted(() => ({
+  postMock: vi.fn(), delMock: vi.fn(), toastSuccess: vi.fn(), toastError: vi.fn(),
+}));
+vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/auth-fetch')>()),
+  post: postMock,
+  del: delMock,
+}));
+vi.mock('sonner', () => ({ toast: { loading: () => 'toast-1', success: toastSuccess, error: toastError } }));
 
 afterEach(cleanup);
 
@@ -126,5 +136,32 @@ describe('PageTreeItem keyboard (IMX-6.7)', () => {
     show({ isActive: true });
     fireEvent.keyDown(link('Roadmap'), { key: 'F2' });
     expect(screen.queryByText('Rename dialog')).toBeNull();
+  });
+});
+
+describe('PageTreeItem in the trash', () => {
+  it('shows what the server says about the restore', async () => {
+    const message = 'Page restored successfully. 2 pages below it stayed in the trash.';
+    postMock.mockResolvedValue({ message });
+    show({ isTrashView: true });
+    fireEvent.keyDown(link('Roadmap'), { key: 'F10', shiftKey: true });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Restore' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(message, { id: 'toast-1' }));
+    expect(postMock).toHaveBeenCalledWith('/api/pages/page-1/restore');
+  });
+
+  it('shows the message of the server after Delete forever, and its reason when it refuses', async () => {
+    const message = "Page permanently deleted. 1 page below it wasn't deleted and moved up.";
+    const deleteForever = () => {
+      fireEvent.keyDown(link('Roadmap'), { key: 'F10', shiftKey: true });
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete Permanently' }));
+    };
+    show({ isTrashView: true });
+    delMock.mockResolvedValueOnce({ message });
+    deleteForever();
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(message, { id: 'toast-1' }));
+    delMock.mockRejectedValueOnce(new ApiRequestError('Memory pages stay.', 403));
+    deleteForever();
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Memory pages stay.', { id: 'toast-1' }));
   });
 });

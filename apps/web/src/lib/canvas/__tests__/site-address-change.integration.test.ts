@@ -252,6 +252,23 @@ describe('a site on hold', () => {
     expect(at(w.to, 'about')).toContain('Published about');
   });
 
+  it('stays as it is when the main domain changes', async () => {
+    await hold();
+    // One page still has a file outside the paused site, so there is something to read.
+    const elsewhere = `published/earlier-${w.from}/about/index.html`;
+    await db.update(publishedPages).set({ artifactKey: elsewhere }).where(eq(publishedPages.pageId, w.about));
+    bucket.objects.set(elsewhere, 'Published about');
+    const before = new Map(bucket.objects);
+    const rows = [await row(w.home), await row(w.about)];
+    const read = vi.fn(async () => undefined);
+    bucket.afterRead = read;
+
+    expect(await republishDriveCanonical(w.drive)).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(bucket.objects).toEqual(before);
+    expect([await row(w.home), await row(w.about)]).toEqual(rows);
+  });
+
   it('is back at its old address, on hold, when the hold comes during a change', async () => {
     bucket.afterRead = async () => { bucket.afterRead = null; await hold(); };
     await expect(changePublishSubdomain(w.drive, w.to)).rejects.toBeInstanceOf(PublishHeldError);
@@ -334,6 +351,23 @@ describe('publishing one page twice at once', () => {
     expect(files(w.from)).toEqual([path]);
     expect(files(hostname)).toEqual([path]);
     expect(at(hostname)).toBe(at(hostname, path));
+  });
+});
+
+describe('publishing a page that is now in another drive', () => {
+  it('serves it there only, at the same path', async () => {
+    const hostname = `${createId()}.example.com`;
+    await db.insert(customDomains).values({ driveId: w.drive, hostname, status: 'active', publishLandingPageId: w.about });
+    await mirrorDriveToCustomHost(w.drive, hostname);
+    expect(at(hostname, 'about')).toBeDefined();
+    const other = (await factories.createDrive(w.owner, { publishSubdomain: w.to })).id;
+    created.driveIds.push(other);
+    await db.update(pages).set({ driveId: other }).where(eq(pages.id, w.about));
+
+    await publishCanvasPage({ pageId: w.about, driveId: other, actor: credentialActor(w.owner, null), path: 'about' });
+    expect(at(w.to, 'about')).toBeDefined();
+    expect([at(w.from, 'about'), at(hostname, 'about'), at(hostname)]).toEqual([undefined, undefined, undefined]);
+    expect(at(hostname, 'home')).toContain('Published home');
   });
 });
 

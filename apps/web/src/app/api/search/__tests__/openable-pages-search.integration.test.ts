@@ -9,12 +9,13 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { eq, inArray, sql } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
+import { messages } from '@pagespace/db/schema/conversations';
 import { driveAgentMembers, mcpTokenDrives } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -145,10 +146,49 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe('a member who can open one page of a drive', () => {
+// The AI's searches across drives look at every drive in the database, so they get longer than the default 5 seconds.
+describe('a member who can open one page of a drive', { timeout: 20_000 }, () => {
   it.each(Object.keys(SEARCHES))('%s finds it, whatever the other pages say', async (name) => {
     if (!dbAvailable) return;
     await expectOwnAnswer(SEARCHES[name]);
+  });
+
+  it("the AI's text search finds the caller's conversation in a page they can open", async () => {
+    if (!dbAvailable) return;
+    const [open] = await insertPages(w.drive, 1, { title: 'Chat', type: 'AI_CHAT' });
+    const [closed] = await insertPages(w.drive, 1, { title: 'Chat', type: 'AI_CHAT', isPrivate: true });
+    await factories.createChatMessage(closed, { userId: w.owner, content: 'a zebra' });
+    await factories.createChatMessage(open, { userId: w.member, content: 'a zebra' });
+
+    const { results } = await searchTools.regex_search.execute!(
+      { driveId: w.drive, pattern: 'z.bra', searchIn: 'content', maxResults: 1, contentTypes: ['conversations'] }, toolCall()) as { results: unknown[] };
+
+    expect(results).toEqual([expect.objectContaining({ pageId: open, totalMatches: 1 })]);
+  });
+
+  it("the AI's text search runs a slow pattern on the conversations the caller can open only", async () => {
+    if (!dbAvailable) return;
+    const [chat] = await insertPages(w.drive, 1, { title: 'Chat', type: 'AI_CHAT' });
+    // Many seconds of work for the pattern below, in the owner's own conversation on a page both can open.
+    const longText = sql<string>`(SELECT 'zebra ' || translate(string_agg(md5(i::text), ''), '0123456789cdef', 'abababababbaab') || 'c' FROM generate_series(1, 400000) i)`;
+    const others = await factories.createChatMessage(chat, { userId: w.owner, content: 'a walrus' });
+    await db.update(messages).set({ content: longText }).where(eq(messages.id, others.id));
+    const mine = await factories.createChatMessage(chat, { userId: w.member, content: 'a walrus' });
+
+    const answer = await searchTools.regex_search.execute!(
+      { driveId: w.drive, pattern: 'zebra .*(a.{100}b.{100}|b.{90}a.{120})cc|walrus', searchIn: 'content', maxResults: 10, contentTypes: ['conversations'] }, toolCall());
+
+    expect(answer).toMatchObject({ results: [{ pageId: chat, conversationId: mine.conversationId, totalMatches: 1 }] });
+  }, 30_000);
+
+  it("the AI's text search gives a page's matching lines, for a repeating pattern on a long line too", async () => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ content: `first\n${'a'.repeat(5_000)}b\n  aaa` }).where(eq(pages.id, w.mine));
+
+    const { results } = await searchTools.regex_search.execute!(
+      { driveId: w.drive, pattern: '(a+)+$', searchIn: 'content', maxResults: 10, contentTypes: ['documents'] }, toolCall()) as { results: unknown[] };
+
+    expect(results).toEqual([expect.objectContaining({ pageId: w.mine, matchingLines: [{ lineNumber: 3, content: '  aaa' }], totalMatches: 1 })]);
   });
 
   it('the owner still finds every page, up to the limit', async () => {
@@ -157,6 +197,82 @@ describe('a member who can open one page of a drive', () => {
 
     expect((await json(await regexSearch(url('/r', { pattern: 'zebra' }), inDrive()))).results).toHaveLength(50);
     expect((await json(await multiDriveSearch(url('/m', { searchQuery: 'zebra' })))).totalMatches).toBe(20);
+  });
+});
+
+/** Each place a pattern can be typed, with everything it answers as one text. */
+const PATTERN_SEARCHES: Record<string, (pattern: string) => Promise<unknown>> = {
+  "the drive's text search": async (pattern) => json(await regexSearch(url('/r', { pattern, searchIn: 'content' }), inDrive())),
+  'the search across drives': async (pattern) => json(await multiDriveSearch(url('/m', { searchQuery: pattern, searchType: 'regex' }))),
+  "the AI's text search": async (pattern) => searchTools.regex_search.execute!({ driveId: w.drive, pattern, searchIn: 'content', maxResults: 10, contentTypes: ['documents'] }, toolCall()),
+  "the AI's search across drives": async (pattern) => searchTools.multi_drive_search.execute!({ searchQuery: pattern, searchType: 'regex', maxResultsPerDrive: 10 }, toolCall()),
+};
+
+describe('a path search that takes too long', () => {
+  it.each(['path search in a drive', "the AI's path search"])('%s says so', async (name) => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ title: 'a'.repeat(1_000_000) }).where(eq(pages.id, w.mine));
+    const pattern = `*${'a'.repeat(498)}b`;
+
+    const answer = name === 'path search in a drive'
+      ? await json(await globSearch(url('/g', { pattern }), inDrive()))
+      : await searchTools.glob_search.execute!({ driveId: w.drive, pattern, maxResults: 10 }, toolCall());
+
+    expect(answer).toMatchObject({ success: true, results: [], summary: 'Path search timed out. Try a simpler pattern.' });
+  }, 20_000);
+});
+
+describe('a pattern with a backslash', { timeout: 20_000 }, () => {
+  const TEXT = 'Release v1.2 (beta) costs $5.00 [net] at C:\\temp, plan b';
+
+  it.each(Object.keys(PATTERN_SEARCHES))('means in %s what it means in a regular expression', async (name) => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ content: TEXT }).where(eq(pages.id, w.mine));
+    const finds = async (pattern: string) => JSON.stringify((await PATTERN_SEARCHES[name](pattern) as { results: unknown }).results).includes(w.mine);
+
+    const all = [
+      String.raw`v1\.2`, String.raw`\(beta`, String.raw`\bplan\b`, String.raw`v1\.3`, String.raw`\(beta\)`, String.raw`\$5\.\d+`, String.raw`\[net\]`, String.raw`C:\\temp`, String.raw`[\(\[]net`,
+      String.raw`pla\Bn`, String.raw`\d+\s\(`,
+      // These do not match the text.
+      String.raw`v\.1`, String.raw`\bpla\b`, String.raw`\Bplan`, String.raw`[\b]`, String.raw`\\d`,
+    ];
+    // This one reads every drive in the database for each pattern, so it gets the first few.
+    const patterns = name === "the AI's search across drives" ? all.slice(0, 4) : all;
+    const found: string[] = [];
+    for (const pattern of patterns) if (await finds(pattern)) found.push(pattern);
+
+    expect(found).toEqual(patterns.filter((pattern) => new RegExp(pattern).test(TEXT)));
+  });
+
+  it.each(Object.keys(PATTERN_SEARCHES))('says in %s that a back-reference is not supported', async (name) => {
+    if (!dbAvailable) return;
+    for (const pattern of [String.raw`(\w)\1`, String.raw`(?<c>\w)\k<c>`]) {
+      expect(await PATTERN_SEARCHES[name](pattern)).toMatchObject({
+        success: true, results: [], summary: expect.stringContaining("aren't supported"), nextSteps: expect.arrayContaining([expect.stringContaining('repeated text')]),
+      });
+    }
+  });
+
+  it.each(['text search across drives', "the AI's text search across drives"])('is plain text in: %s', async (name) => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ content: 'Files in C:\\2024, \\k<name> and 100%_done' }).where(eq(pages.id, w.mine));
+    const search = async (searchQuery: string) => (name === 'text search across drives'
+      ? json(await multiDriveSearch(url('/m', { searchQuery })))
+      : searchTools.multi_drive_search.execute!({ searchQuery, searchType: 'text', maxResultsPerDrive: 10 }, toolCall()));
+
+    for (const text of [String.raw`C:\2024`, String.raw`\k<name>`, '100%_done']) {
+      expect(await search(text), text).toMatchObject({ success: true, searchType: 'text', totalMatches: 1 });
+    }
+    expect(await search('100_%done')).toMatchObject({ totalMatches: 0 });
+  });
+
+  it("gives the AI the matching line", async () => {
+    if (!dbAvailable) return;
+    await db.update(pages).set({ content: `first\n${TEXT}` }).where(eq(pages.id, w.mine));
+
+    expect(await PATTERN_SEARCHES["the AI's text search"](String.raw`v1\.2 \(beta\)`)).toMatchObject({
+      results: [{ pageId: w.mine, matchingLines: [{ lineNumber: 2, content: TEXT }], totalMatches: 1 }],
+    });
   });
 });
 

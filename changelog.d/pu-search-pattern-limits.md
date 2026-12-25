@@ -1,0 +1,1 @@
+- A pattern search of pages that takes too long now stops after 3 seconds and says to try a simpler pattern.

@@ -1,0 +1,1 @@
+- A path search that takes too long stops and says to try a simpler pattern.

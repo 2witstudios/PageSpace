@@ -3,18 +3,45 @@ import { authenticateRequestWithOptions, isAuthError, getPrincipalDriveIds } fro
 import { db } from '@pagespace/db/db'
 import { eq, and, sql, inArray } from '@pagespace/db/operators'
 import { pages, drives } from '@pagespace/db/schema/core';
-import { sheetCellsMatchRegex, sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
+import { sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage } from '@pagespace/lib/sheets/store';
+import { PatternSearchError, pagesMatchPattern, toPostgresPattern, withPatternTimeout } from '@pagespace/lib/services/page-pattern-search';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { buildSearchAuditDetails } from '@pagespace/lib/audit/search-audit-details';
 import { inIds } from '@pagespace/lib/db/in-ids';
+import { escapeLikePattern } from '@pagespace/lib/db/like-pattern';
 import { viewablePageIdsInDrives } from '@/lib/auth/viewable-pages';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const };
+
+const NO_DRIVES = {
+  message: 'Found 0 matches across 0 drives',
+  nextSteps: [
+    'Try a different search query',
+    'Check if you have access to the expected drives',
+    'Use list_drives to see available workspaces',
+  ],
+};
+
+const emptyAnswer = (searchQuery: string | null, searchType: string, { message, nextSteps } = NO_DRIVES) => ({
+  success: true,
+  searchQuery,
+  searchType,
+  results: [],
+  totalDrives: 0,
+  totalMatches: 0,
+  summary: message,
+  stats: {
+    drivesSearched: 0,
+    drivesWithResults: 0,
+    totalMatches: 0,
+  },
+  nextSteps,
+});
 
 /**
  * GET /api/search/multi-drive
@@ -53,25 +80,7 @@ export async function GET(request: Request) {
     // (already scoped for MCP tokens).
     const scopedDriveIds = await getPrincipalDriveIds(auth);
     if (scopedDriveIds.length === 0) {
-      return NextResponse.json({
-        success: true,
-        searchQuery,
-        searchType,
-        results: [],
-        totalDrives: 0,
-        totalMatches: 0,
-        summary: 'Found 0 matches across 0 drives',
-        stats: {
-          drivesSearched: 0,
-          drivesWithResults: 0,
-          totalMatches: 0,
-        },
-        nextSteps: [
-          'Try a different search query',
-          'Check if you have access to the expected drives',
-          'Use list_drives to see available workspaces',
-        ],
-      });
+      return NextResponse.json(emptyAnswer(searchQuery, searchType));
     }
 
     const accessibleDrives = await db
@@ -87,25 +96,7 @@ export async function GET(request: Request) {
       ));
 
     if (accessibleDrives.length === 0) {
-      return NextResponse.json({
-        success: true,
-        searchQuery,
-        searchType,
-        results: [],
-        totalDrives: 0,
-        totalMatches: 0,
-        summary: 'Found 0 matches across 0 drives',
-        stats: {
-          drivesSearched: 0,
-          drivesWithResults: 0,
-          totalMatches: 0,
-        },
-        nextSteps: [
-          'Try a different search query',
-          'Check if you have access to the expected drives',
-          'Use list_drives to see available workspaces',
-        ],
-      });
+      return NextResponse.json(emptyAnswer(searchQuery, searchType));
     }
 
     // Run one ranked query across all accessible drives, enforcing per-drive caps
@@ -113,14 +104,16 @@ export async function GET(request: Request) {
     const driveIds = accessibleDrives.map((drive) => drive.id);
     // Named in the query, so the caps count only pages this principal can view.
     const viewablePageIds = await viewablePageIdsInDrives(auth, driveIds);
-    const regexPattern = searchQuery.replace(/\\(?![dDwWsSbBntrvfAZzGQE])/g, '\\\\');
-    const searchPattern = `%${searchQuery}%`;
+    // Only a pattern is read as one: a backslash in a text search is a backslash.
+    const match: { regex: string } | { ilike: string } = searchType === 'regex'
+      ? { regex: toPostgresPattern(searchQuery) }
+      : { ilike: `%${escapeLikePattern(searchQuery)}%` };
     // Sheets match on their rows as well as the column, which is empty for any
     // materialised sheet — without this every spreadsheet drops out of
     // cross-drive search by content.
-    const searchCondition = searchType === 'regex'
-      ? sql`(${pages.content} ~ ${regexPattern} OR ${pages.title} ~ ${regexPattern} OR ${sheetCellsMatchRegex(regexPattern)})`
-      : sql`(${pages.content} ILIKE ${searchPattern} OR ${pages.title} ILIKE ${searchPattern} OR ${sheetCellsMatchIlike(searchPattern)})`;
+    const searchCondition = 'regex' in match
+      ? pagesMatchPattern(viewablePageIds, match.regex, 'both')
+      : sql`(${pages.content} ILIKE ${match.ilike} OR ${pages.title} ILIKE ${match.ilike} OR ${sheetCellsMatchIlike(match.ilike)})`;
 
     const rankedMatches = db
       .select({
@@ -141,7 +134,9 @@ export async function GET(request: Request) {
       ))
       .as('ranked_matches');
 
-    const rankedResults = await db
+    // A pattern has a time limit; plain text needs none.
+    const read = <T>(run: (exec: typeof db) => Promise<T>) => (searchType === 'regex' ? withPatternTimeout(run) : run(db));
+    const rankedResults = await read(async (exec) => exec
       .select({
         id: rankedMatches.id,
         title: rankedMatches.title,
@@ -150,7 +145,7 @@ export async function GET(request: Request) {
         driveId: rankedMatches.driveId,
       })
       .from(rankedMatches)
-      .where(sql`${rankedMatches.rowNumber} <= ${maxResultsPerDrive}`);
+      .where(sql`${rankedMatches.rowNumber} <= ${maxResultsPerDrive}`));
 
     const driveMap = new Map(accessibleDrives.map((drive) => [drive.id, drive]));
 
@@ -199,13 +194,14 @@ export async function GET(request: Request) {
     // One query for every matching sheet's excerpt, not one per sheet — this
     // endpoint returns up to 50 results PER accessible drive, so a per-page
     // call made latency grow linearly with the number of matching spreadsheets.
-    const sheetExcerpts = await sheetMatchingRowsByPage(
+    const sheetExcerpts = await read((exec) => sheetMatchingRowsByPage(
       allSearchResults
         .filter(({ page }) => isSheetType(page.type as PageType))
         .map(({ page }) => page.id),
-      searchType === 'regex' ? { regex: regexPattern } : { ilike: searchPattern },
+      match,
       { limit: 3, maxChars: 150 },
-    );
+      exec,
+    ));
 
     // Group results by drive
     const driveResultsMap = new Map<string, Array<{
@@ -289,6 +285,10 @@ export async function GET(request: Request) {
     });
 
   } catch (error) {
+    // Answered as the drive's own search answers it: nothing found, and why.
+    if (error instanceof PatternSearchError) {
+      return NextResponse.json(emptyAnswer(new URL(request.url).searchParams.get('searchQuery'), 'regex', error));
+    }
     loggers.api.error('Error in multi-drive search:', error as Error);
     return NextResponse.json(
       { error: 'Multi-drive search failed' },
