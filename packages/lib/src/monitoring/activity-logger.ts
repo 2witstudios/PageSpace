@@ -404,6 +404,41 @@ export function setActivityBroadcastHook(hook: ActivityBroadcastHook | null): vo
   hookSlots.broadcast = hook;
 }
 
+type AnnouncedActivity = Omit<Parameters<ActivityBroadcastHook>[0], 'activityId' | 'timestamp' | 'driveId' | 'pageId'> & {
+  id: string;
+  timestamp: Date;
+  driveId?: string | null;
+  pageId?: string | null;
+  metadata?: Record<string, unknown> | null;
+};
+
+/** A row about an AI chat: a conversation, or a message that is not a channel message. */
+const isChatActivity = ({ resourceType, metadata }: AnnouncedActivity): boolean => {
+  if (resourceType === 'conversation') return true;
+  const source = metadata?.sourceMetadata as { conversationType?: unknown } | null | undefined;
+  return resourceType === 'message' && (metadata?.conversationType ?? source?.conversationType) !== 'channel';
+};
+
+/**
+ * Tell live activity feeds about a stored row, fire and forget. A row about an AI chat is not announced:
+ * its readers are the chat's, not the page's, and the feed loads it on the next read.
+ */
+function announceActivity(values: AnnouncedActivity): void {
+  if (!hookSlots.broadcast || isChatActivity(values)) return;
+  hookSlots.broadcast({
+    activityId: values.id,
+    operation: values.operation,
+    resourceType: values.resourceType,
+    resourceId: values.resourceId,
+    driveId: values.driveId ?? null,
+    pageId: values.pageId ?? null,
+    userId: values.userId,
+    timestamp: values.timestamp.toISOString(),
+  }).catch(() => {
+    // Broadcast failure shouldn't break anything
+  });
+}
+
 /**
  * Workflow trigger hook for event-triggered workflows.
  * Set by the web app to route activity events to the workflow engine.
@@ -592,21 +627,7 @@ export async function logActivity(input: ActivityLogInput): Promise<void> {
 
     // Broadcast and workflow triggers fire OUTSIDE the transaction
     // so they don't hold the advisory lock or risk emitting events for rolled-back writes
-    const broadcast = hookSlots.broadcast;
-    if (broadcast) {
-      broadcast({
-        activityId: values.id,
-        operation: values.operation,
-        resourceType: values.resourceType,
-        resourceId: values.resourceId,
-        driveId: values.driveId ?? null,
-        pageId: values.pageId ?? null,
-        userId: values.userId,
-        timestamp: values.timestamp.toISOString(),
-      }).catch(() => {
-        // Broadcast failure shouldn't break anything
-      });
-    }
+    announceActivity(values);
 
     fireWorkflowTrigger(values);
   };
@@ -683,21 +704,7 @@ export async function logActivityWithTx(
   });
 
   // Broadcast for real-time updates (fire and forget, debounced)
-  const broadcast = hookSlots.broadcast;
-  if (broadcast) {
-    broadcast({
-      activityId: values.id,
-      operation: values.operation,
-      resourceType: values.resourceType,
-      resourceId: values.resourceId,
-      driveId: values.driveId ?? null,
-      pageId: values.pageId ?? null,
-      userId: values.userId,
-      timestamp: values.timestamp.toISOString(),
-    }).catch(() => {
-      // Broadcast failure shouldn't break anything
-    });
-  }
+  announceActivity(values);
 
   // Return a deferred trigger so the caller can fire it after the transaction commits.
   // Firing inside the transaction risks emitting events for rolled-back writes.

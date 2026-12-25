@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from "zod/v4";
-import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
+import { broadcastPageEvent, broadcastPageTreeChanged, createPageEventPayload } from '@/lib/websocket';
 import { kickForPagePermissionRevocation } from '@pagespace/lib/permissions/revocation-kick';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -181,6 +181,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ pageId
           kickForPagePermissionRevocation({ userId: memberId, pageId, reason: 'page_private' })
         )
       );
+      await broadcastPageTreeChanged(result.driveId, membersLosingAccess);
     }
 
     // Broadcast privacy change so connected clients revalidate their tree
