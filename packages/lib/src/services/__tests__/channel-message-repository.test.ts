@@ -1319,6 +1319,7 @@ describe('channelMessageRepository surface', () => {
         'listChannelThreadReplies',
         'loadChannelMessageWithRelations',
         'loadChannelReactionWithUser',
+        'markChannelUnread',
         'removeChannelReaction',
         'removeChannelThreadFollower',
         'restoreChannelMessage',

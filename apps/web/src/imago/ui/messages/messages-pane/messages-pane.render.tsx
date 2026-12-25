@@ -62,7 +62,7 @@ export type MessagesGroupView = {
   readonly notes: MessagesGroupNotes;
 };
 
-/** A row's menu entries (Open, Mark as read, Favorite, Report, Block). */
+/** A row's menu entries (Open, Mark as read or unread, Favorite, Report, Block). */
 export type MessageMenuFor = (row: MessageRowView) => ObjectMenuGroups;
 
 export type MessagesPaneRenderProps = {

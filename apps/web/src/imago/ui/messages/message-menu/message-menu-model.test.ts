@@ -14,6 +14,7 @@ const state = (overrides: Partial<MessageMenuState> = {}): MessageMenuState => (
   isFavorite: false,
   canBlock: false,
   markRead: noop,
+  markUnread: noop,
   toggleFavorite: noop,
   report: noop,
   block: noop,
@@ -33,9 +34,9 @@ describe('messageMenuGroups() (IMX-6.4)', () => {
   test('a read channel', () => {
     assert({
       given: 'a channel with nothing unread',
-      should: 'offer Open, Open in new tab | Favorite, and no Mark as read',
+      should: 'offer Open, Open in new tab | Mark as unread | Favorite',
       actual: shapeOf(messageMenuGroups(state())),
-      expected: [['Open → /d1/messages/general', 'Open in new tab ↗ /d1/messages/general'], [], ['Favorite'], []],
+      expected: [['Open → /d1/messages/general', 'Open in new tab ↗ /d1/messages/general'], ['Mark as unread'], ['Favorite'], []],
     });
   });
 
@@ -51,9 +52,18 @@ describe('messageMenuGroups() (IMX-6.4)', () => {
   test('a DM with someone the viewer can block', () => {
     assert({
       given: 'an unread DM with Dana',
-      should: 'offer Open, new tab | Mark as read | Report Dana, Block Dana (danger), and no Favorite',
+      should: 'offer Open, new tab | Mark as read | Favorite | Report Dana, Block Dana (danger)',
       actual: shapeOf(messageMenuGroups(state({ kind: 'dm', name: 'Dana', href: '/dm/c1', unreadCount: 1, canBlock: true }))),
-      expected: [['Open → /dm/c1', 'Open in new tab ↗ /dm/c1'], ['Mark as read'], [], ['Report Dana', 'Block Dana !']],
+      expected: [['Open → /dm/c1', 'Open in new tab ↗ /dm/c1'], ['Mark as read'], ['Favorite'], ['Report Dana', 'Block Dana !']],
+    });
+  });
+
+  test('a read, favorited DM', () => {
+    assert({
+      given: 'a favorited DM with nothing unread',
+      should: 'offer Mark as unread | Unfavorite',
+      actual: shapeOf(messageMenuGroups(state({ kind: 'dm', isFavorite: true }))).slice(1, 3),
+      expected: [['Mark as unread'], ['Unfavorite']],
     });
   });
 

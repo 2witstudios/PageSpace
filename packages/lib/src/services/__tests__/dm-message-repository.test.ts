@@ -126,6 +126,56 @@ describe('dmMessageRepository.softDeleteMessage', () => {
   });
 });
 
+describe('dmMessageRepository.markLatestMessageUnread', () => {
+  const readAt = new Date('2026-05-01T10:00:00Z');
+  const row = (id: string, minute: number, overrides: Record<string, unknown> = {}) => ({
+    id, conversationId: 'conv-1', senderId: 'u-other', isActive: true, isRead: true, readAt, parentId: null,
+    createdAt: new Date(Date.UTC(2026, 4, 1, 9, minute)), ...overrides,
+  });
+
+  it('makes only the other participant\'s newest top-level active message unread, keeping when it was read', async () => {
+    testDbState.seed('directMessages', [
+      row('older', 1),
+      row('newest', 2),
+      row('reply', 3, { parentId: 'older' }),
+      row('deleted', 4, { isActive: false }),
+      row('own', 5, { senderId: 'u-self' }),
+    ]);
+
+    const count = await dmMessageRepository.markLatestMessageUnread({ conversationId: 'conv-1', otherUserId: 'u-other' });
+
+    const rows = testDbState.rows('directMessages');
+    assert({
+      given: 'a read conversation with newer replies, deleted messages and messages of the caller\'s own',
+      should: 'flip just that message, leave readAt, and count one unread',
+      actual: { count, unread: rows.filter((r) => !r.isRead).map((r) => r.id), readAt: rows.find((r) => r.id === 'newest')?.readAt },
+      expected: { count: 1, unread: ['newest'], readAt },
+    });
+  });
+
+  it('counts an unread thread reply too, as the conversation list does', async () => {
+    testDbState.seed('directMessages', [row('top', 1), row('reply', 2, { parentId: 'top', isRead: false, readAt: null })]);
+
+    assert({
+      given: 'a read message with an unread reply under it',
+      should: 'count both once the message is unread again',
+      actual: await dmMessageRepository.markLatestMessageUnread({ conversationId: 'conv-1', otherUserId: 'u-other' }),
+      expected: 2,
+    });
+  });
+
+  it('returns 0 when the other participant has sent nothing', async () => {
+    testDbState.seed('directMessages', [row('own', 1, { senderId: 'u-self' })]);
+
+    assert({
+      given: 'a conversation holding only the caller\'s own messages',
+      should: 'report nothing to mark',
+      actual: await dmMessageRepository.markLatestMessageUnread({ conversationId: 'conv-1', otherUserId: 'u-other' }),
+      expected: 0,
+    });
+  });
+});
+
 describe('dmMessageRepository.markActiveMessagesRead', () => {
   it('flips unread active rows from the other participant and returns the count flipped (AC1)', async () => {
     testDbState.seed('directMessages', [

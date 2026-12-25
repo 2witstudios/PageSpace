@@ -4,20 +4,24 @@ import { useState, type ReactNode } from 'react';
 import { useRouter } from '@/imago/routing/navigation';
 import useSWR, { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
+import { ApiError } from '@/imago/api/errors';
 import { useApiClient } from '@/imago/api/swr-provider';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { UserSafetyDialogs, type UserSafetyDialog } from '@/imago/retained/components/moderation/UserSafetyMenu';
 import { isNativeApp } from '@/lib/capacitor-bridge';
-import { FAVORITES, favoritesOf } from '../../files/favorites/favorites';
-import { addFavorite, removeFavorite } from '../../files/page-actions/page-actions-api';
+import { FAVORITES } from '../../files/favorites/favorites';
+import { addFavorite, favoriteIdOf, removeFavorite, type FavoriteTarget } from '../../files/page-actions/page-actions-api';
 import { withScope } from '../../frame/drives/section-scope';
-import { markChannelRead, markDmRead } from './message-menu-api';
+import { markChannelRead, markChannelUnread, markDmRead, markDmUnread } from './message-menu-api';
 import type { MessageMenuFor, MessageRowView } from '../messages-pane/messages-pane.render';
 import { messageMenuGroups } from './message-menu-model';
 
 /** The messages lists' SWR entries (use-messages): a drive's channels, every drive's, the DMs. */
 const isThreadList = (key: unknown): boolean =>
   Array.isArray(key) && ['imago:drive-channels', 'imago:channels', 'imago:direct-threads'].includes(String(key[0]));
+
+/** A channel is favorited as the page it is. */
+const favoriteTarget = (row: MessageRowView): FavoriteTarget => (row.kind === 'dm' ? 'dm' : 'page');
 
 /** The retained Report and Block dialogs for one DM row; mounted only while one is open. */
 function SafetyDialogs({
@@ -64,7 +68,7 @@ export type MessageMenu = {
 
 /**
  * The channel and DM rows' menus (IMX-6.4): Open, Open in new tab, Mark as read (POST
- * /api/channels/[id]/read, PATCH /api/messages/[id]), Favorite for a channel (a page) and, for a
+ * /api/channels/[id]/read, PATCH /api/messages/[id]) or unread (POST …/unread), Favorite and, for a
  * DM, the retained Report and Block dialogs. Opening a DM after blocking it goes back to /dm.
  */
 export function useMessageMenu({
@@ -76,7 +80,7 @@ export function useMessageMenu({
 }): MessageMenu {
   const client = useApiClient();
   const { mutate } = useSWRConfig();
-  const favorites = favoritesOf(useSWR<unknown>(FAVORITES).data, null);
+  const favorites = useSWR<unknown>(FAVORITES).data;
   const [safety, setSafety] = useState<SafetyTarget | null>(null);
 
   const refreshLists = () => void mutate(isThreadList);
@@ -91,10 +95,21 @@ export function useMessageMenu({
     }
   };
 
+  const markUnread = async (row: MessageRowView) => {
+    try {
+      if (row.kind === 'channel') await markChannelUnread(client, row.id);
+      else await markDmUnread(client, row.id);
+      refreshLists();
+    } catch (error) {
+      const nothingToMark = error instanceof ApiError && error.status === 409;
+      toast.error(nothingToMark ? 'There is nothing to mark as unread.' : 'Could not mark it as unread.');
+    }
+  };
+
   const toggleFavorite = async (row: MessageRowView, isFavorite: boolean) => {
     try {
-      if (isFavorite) await removeFavorite(client, row.id);
-      else await addFavorite(client, row.id);
+      if (isFavorite) await removeFavorite(client, row.id, favoriteTarget(row));
+      else await addFavorite(client, row.id, favoriteTarget(row));
       await mutate(FAVORITES);
       toast.success(isFavorite ? 'Removed from favorites.' : 'Added to favorites.');
     } catch {
@@ -103,7 +118,7 @@ export function useMessageMenu({
   };
 
   const menuFor: MessageMenuFor = (row) => {
-    const isFavorite = favorites.some((favorite) => favorite.id === row.id);
+    const isFavorite = favoriteIdOf(favorites, row.id, favoriteTarget(row)) !== undefined;
     return messageMenuGroups({
       kind: row.kind,
       name: row.name,
@@ -113,6 +128,7 @@ export function useMessageMenu({
       isFavorite,
       canBlock: row.kind === 'dm' && typeof row.otherUserId === 'string',
       markRead: () => void markRead(row),
+      markUnread: () => void markUnread(row),
       toggleFavorite: () => void toggleFavorite(row, isFavorite),
       report: () => setSafety({ row, dialog: 'report' }),
       block: () => setSafety({ row, dialog: 'block' }),
