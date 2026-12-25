@@ -9,6 +9,7 @@ import { isAgentWorkspacesKey } from '@/components/agents/panes/workspace-conver
 import { imagoHref } from '@/imago/retained-adapters/navigation';
 import type { ConversationAgent } from '@/imago/lib/own-conversation';
 import { useRouter } from '@/imago/routing/navigation';
+import { useImagoPageId } from '../../chat/use-chat-data/use-chat-data';
 import { renderButton } from '../../components/button/button.render';
 import { useBrowsingScope } from '../../frame/drives/browsing-scope';
 import { withScope } from '../../frame/drives/section-scope';
@@ -31,6 +32,7 @@ export function OpenConversation({ homeDriveId, conversationId, agent, messageId
 }): ReactNode {
   const router = useRouter();
   const scope = useBrowsingScope() ?? null;
+  const imagoPageId = useImagoPageId();
   const { mutate } = useSWRConfig();
   const [defaultDown, setDefaultDown] = useState(false);
   // A claim can take seconds. A viewer who has gone elsewhere meanwhile stays there.
@@ -55,14 +57,16 @@ export function OpenConversation({ homeDriveId, conversationId, agent, messageId
         return setDefaultDown(true);
       case 'refused': {
         const href = openWithoutSession(
-          agent === null ? { kind: 'global', conversationId, driveId: null } : { kind: 'page', conversationId, ...agent },
+          agent === null || agent.pageId === imagoPageId
+            ? { kind: 'imago', conversationId, agentId: agent?.pageId ?? null, driveId: null }
+            : { kind: 'page', conversationId, ...agent },
           outcome.refusal,
         );
         if (messageId !== null && href !== null) revealMessage(messageId);
         return router.replace(href === null ? otherwise : imagoHref(href));
       }
     }
-  }, [agent, conversationId, homeDriveId, messageId, mutate, otherwise, router, scope]);
+  }, [agent, conversationId, homeDriveId, imagoPageId, messageId, mutate, otherwise, router, scope]);
 
   // Once per visit: a second claim would race the first for the same conversation.
   const asked = useRef(false);

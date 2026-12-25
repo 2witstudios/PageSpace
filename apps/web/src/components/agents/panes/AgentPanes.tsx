@@ -444,6 +444,8 @@ export default function AgentPanes({
   //    notices the delete independently.
   const historyDeleteGenerations = useRef(new Map<string, number>());
 
+  const imagoPageId = useImagoPageId();
+
   // The picker's agent list. A drive workspace offers only that drive's agents;
   // a global-assistant workspace (driveId null) has no home drive to filter by,
   // so it offers every agent the caller can access.
@@ -1036,13 +1038,16 @@ export default function AgentPanes({
         // first in grid order rather than the one under the user's cursor. The
         // agent would appear in a pane they did not pick and theirs would stay
         // empty. Naming the pane makes the server's placement the user's choice.
+        let usedPageId = agentPageId;
         if (agentPageId === null) {
           // The ASSISTANT: no agent page, so the workspace-centric creator is
-          // the path (page-agents has no page to hang this on).
-          await post(`/api/agent-workspaces/${encodeURIComponent(sessionId)}/conversations`, {
+          // the path (page-agents has no page to hang this on). It answers with
+          // the page the chat is on, when it is on one.
+          const created = await post<{ agentPageId?: string | null }>(`/api/agent-workspaces/${encodeURIComponent(sessionId)}/conversations`, {
             conversationId,
             activeNodeId: nodeId,
           });
+          usedPageId = created.agentPageId ?? null;
         } else {
           await post(`/api/ai/page-agents/${encodeURIComponent(agentPageId)}/conversations`, {
             conversationId,
@@ -1067,9 +1072,9 @@ export default function AgentPanes({
           activeNodeId: nodeId,
           ...(liveConversationIds === undefined ? {} : { liveConversationIds }),
         });
-        syncConsoleSelection(conversationId, agentPageId);
+        syncConsoleSelection(conversationId, usedPageId);
         if (priorConversationId !== null) {
-          void closeReplacedConversation(priorConversationId, conversationId, agentPageId);
+          void closeReplacedConversation(priorConversationId, conversationId, usedPageId);
         }
         // `openConversation` above already placed the node, and the node IS the
         // membership — so this component's own decisions see the mint the
@@ -1398,7 +1403,9 @@ export default function AgentPanes({
       // workspace never joins. With one match — the overwhelmingly common
       // case — recency picks nothing, so the switch stays instant. With two or
       // more it is the whole decision, so re-read first.
-      if (candidates.filter((candidate) => candidate.agentPageId === nextAgentPageId).length > 1) {
+      const isPicked = (agentPageId: string | null) =>
+        agentPageId === nextAgentPageId || (nextAgentPageId === null && agentPageId === imagoPageId);
+      if (candidates.filter((candidate) => isPicked(candidate.agentPageId)).length > 1) {
         await useAgentWorkspaceStore.getState().refreshWorkspaceSnapshot(sessionId);
         const refreshed = conversationDirectoryOf(useAgentWorkspaceStore.getState().workspaces[sessionId]);
         // A failed re-read is not a reason to refuse the switch: the stale
@@ -1416,6 +1423,7 @@ export default function AgentPanes({
         sessionConversations: candidates,
         selectedAgentPageId: nextAgentPageId,
         currentAgentPageId,
+        imagoPageId,
       });
       if (decision.action === 'noop') return;
       if (decision.action === 'focus-existing') {
@@ -1436,9 +1444,9 @@ export default function AgentPanes({
           activeNodeId: nodeId,
           ...(liveConversationIds === undefined ? {} : { liveConversationIds }),
         });
-        syncConsoleSelection(decision.conversationId, nextAgentPageId);
+        syncConsoleSelection(decision.conversationId, decision.agentPageId);
         if (oldTargetId !== null && oldTargetId !== decision.conversationId) {
-          void closeReplacedConversation(oldTargetId, decision.conversationId, nextAgentPageId);
+          void closeReplacedConversation(oldTargetId, decision.conversationId, decision.agentPageId);
         }
         return;
       }
@@ -1454,6 +1462,7 @@ export default function AgentPanes({
       syncConsoleSelection,
       beginPaneAssign,
       peekPaneAssign,
+      imagoPageId,
     ],
   );
 

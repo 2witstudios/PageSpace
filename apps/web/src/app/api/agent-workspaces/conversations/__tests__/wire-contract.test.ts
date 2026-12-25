@@ -175,7 +175,7 @@ describe('past-conversations wire contract', () => {
 
     // No re-typing, no fixture: the object the browser would receive, handed
     // to the function the click handler calls.
-    expect(resolveNavigationTarget(bound, undefined)).toEqual({
+    expect(resolveNavigationTarget(bound, undefined, null)).toEqual({
       kind: 'pane',
       sessionId: 'workspace-1',
       conversationId: 'conv-bound',
@@ -186,12 +186,12 @@ describe('past-conversations wire contract', () => {
   it('a real wire row for an unbound conversation still resolves to a claim', async () => {
     const [, unbound] = await fetchRows();
 
-    expect(resolveNavigationTarget(unbound, 'drive-current')).toEqual({
+    expect(resolveNavigationTarget(unbound, 'drive-current', null)).toEqual({
       kind: 'claimable',
       conversationId: 'conv-global',
       agentPageId: null,
       driveId: 'drive-current',
-      fallback: { kind: 'global', conversationId: 'conv-global', driveId: 'drive-current' },
+      fallback: { kind: 'imago', conversationId: 'conv-global', agentId: null, driveId: 'drive-current' },
     });
   });
 

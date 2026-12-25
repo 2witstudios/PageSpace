@@ -151,6 +151,7 @@ import {
   useAgentWorkspaceStore,
   __resetWorkspaceQueuesForTests,
 } from '@/stores/agent-workspace/useAgentWorkspaceStore';
+import { useAgentSurfaceStore } from '@/stores/agents/useAgentSurfaceStore';
 import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
 import type { PaneTarget, WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import type { WorkspaceNodeTarget } from '@pagespace/lib/agent-workspaces/workspace-node-wire';
@@ -1297,6 +1298,28 @@ describe('AgentPanes — the pane bar', () => {
     // The mint lands, and nothing tore it down on the way.
     await waitFor(() => expect(nodeShowingChat('new-id-1')).toBeDefined());
     expect(conversationDeletes()).not.toContain('/api/agent-workspaces/ses-1/conversations/new-id-1');
+  });
+
+  it('picking Imago shows the chat open on its page, and otherwise selects the page the new chat is on', async () => {
+    mockImagoPageId.mockReturnValue('imago-page');
+    mockPost.mockResolvedValue({ conversationId: 'new-id-1', agentPageId: 'imago-page' });
+    mockDel.mockResolvedValue({});
+    for (const [open, shown, posts] of [['conv-imago', 'conv-imago', 0], [null, 'new-id-1', 1]] as const) {
+      mockPost.mockClear();
+      seat(
+        [rootNode, chatNode('n1', WS, 0, 'conv-1'), ...(open === null ? [] : [chatNode('n2', WS, 1, open)])],
+        [CONV_1_TARGET, ...(open === null ? [] : [{ id: open, kind: 'chat' as const, title: 'Open', lastMessageAt: null, agentPageId: 'imago-page' }])],
+      );
+      const user = userEvent.setup();
+      const view = renderPanes({ initialConversation: null });
+      (await findEnabledSelector(/Researcher/)).focus();
+      await user.keyboard('{Enter}');
+      await user.click(await screen.findByRole('menuitem', { name: /Imago/ }));
+      await waitFor(() => expect(useAgentSurfaceStore.getState()).toMatchObject({ selectedConversationId: shown, selectedAgentId: 'imago-page' }));
+      expect(mockPost.mock.calls.filter(([url]) => url === '/api/agent-workspaces/ses-1/conversations')).toHaveLength(posts);
+      view.unmount();
+    }
+    mockImagoPageId.mockReturnValue(null);
   });
 
   it('switching to an agent with no thread here mints one', async () => {

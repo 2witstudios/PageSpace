@@ -388,7 +388,7 @@ describe('POST /api/agent-workspaces — spawn', () => {
   beforeEach(() => {
     mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
     mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
-    mockCreateConversationInSession.mockResolvedValue(undefined);
+    mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
     mockEndSession.mockResolvedValue({ ok: true, spriteTornDown: false });
     mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Agent', type: 'AI_CHAT', driveId: 'drive-1' });
     mockCanPrincipalViewPage.mockResolvedValue(true);
@@ -533,7 +533,7 @@ describe("POST /api/agent-workspaces — firstThing: 'shell'", () => {
     });
     mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Agent', type: 'AI_CHAT', driveId: 'drive-1' });
     mockCanPrincipalViewPage.mockResolvedValue(true);
-    mockCreateConversationInSession.mockResolvedValue(undefined);
+    mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
   });
 
   it("given firstThing: 'shell', should provision the sandbox then spawn a shell — NOT a conversation — and respond { session, shellId, shellName }", async () => {
@@ -933,7 +933,7 @@ describe('POST /api/agent-workspaces — spawn agent validation (review M6)', ()
   beforeEach(() => {
     mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
     mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
-    mockCreateConversationInSession.mockResolvedValue(undefined);
+    mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
     mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Agent', type: 'AI_CHAT', driveId: 'drive-1' });
     mockCanPrincipalViewPage.mockResolvedValue(true);
     mockCountActiveSessionsForOwner.mockResolvedValue(0);
@@ -986,7 +986,7 @@ describe('POST /api/agent-workspaces — blank name auto-generates a unique one'
   beforeEach(() => {
     mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
     mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
-    mockCreateConversationInSession.mockResolvedValue(undefined);
+    mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
     mockEndSession.mockResolvedValue({ ok: true, spriteTornDown: false });
     mockGetAiAgent.mockResolvedValue({ id: 'agent-1', title: 'Research Bot', type: 'AI_CHAT', driveId: 'drive-1' });
     mockCanPrincipalViewPage.mockResolvedValue(true);
@@ -1180,7 +1180,7 @@ describe('POST /api/agent-workspaces — spawn ceiling (review M6/F4)', () => {
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockCountActiveSessionsForOwner.mockResolvedValue(0);
       mockListSessions.mockResolvedValue([]);
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
       mockSpawnSession.mockResolvedValue({ ok: true, session: { id: 'ses-new' } });
     });
 

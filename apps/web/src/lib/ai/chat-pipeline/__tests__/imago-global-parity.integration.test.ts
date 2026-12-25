@@ -130,6 +130,10 @@ import { GET as getApiChats } from '@/app/api/v1/conversations/route';
 import { GET as getPageMessages } from '@/app/api/ai/chat/messages/route';
 import { GET as getAgentMessages } from '@/app/api/ai/page-agents/[agentId]/conversations/[conversationId]/messages/route';
 import * as apiChat from '@/app/api/v1/conversations/[id]/route';
+import * as undo from '@/app/api/ai/chat/messages/[messageId]/undo/route';
+import { GET as joinStream } from '@/app/api/ai/chat/stream-join/[messageId]/route';
+import { aiStreamSessions } from '@pagespace/db/schema/ai-streams';
+import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { persistVoiceTranscript } from '@/lib/ai/realtime/transcript-persistence';
 import { voiceTranscriptDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { POST as postDispatch } from '@/app/api/internal/agent-dispatch/route';
@@ -723,6 +727,7 @@ describe('every kind of chat, on every assistant route, with every credential', 
   const SESSION_ONLY = { 'account key': [401, 401, 401, 401], 'Home key': [401, 401, 401, 401] } as const;
   const KEYS_ONLY = { session: [401, 401, 401, 401], 'account key': [200, 200, 404, 200], 'Home key': [403, 403, 404, 403] } as const;
   const own = { session: [200, 200, 404, 200], ...SESSION_ONLY } as const;
+  const UNDO = { session: [200, 200, 404, 200], 'account key': [200, 200, 404, 200], 'Home key': [403, 403, 404, 403] } as const;
 
   /** What each route answers for the four chats, in the order of `CHATS`. */
   const ROUTES: [string, (chat: Chat, as: Credential) => Promise<Response>, Answers][] = [
@@ -739,6 +744,16 @@ describe('every kind of chat, on every assistant route, with every credential', 
       { session: [200, 200, 404, 404], ...SESSION_ONLY }],
     ['send without naming a page', (chat, as) => postPageChat(request(as, 'POST', turnBody(chat))),
       { session: [200, 200, 400, 400], 'account key': [401, 401, 400, 400], 'Home key': [401, 401, 400, 400] }],
+    ['preview undoing a message', (chat, as) => undo.GET(request(as, 'GET'), params({ messageId: chat.messageId })), UNDO],
+    ['undo a message', (chat, as) => undo.POST(request(as, 'POST', { mode: 'messages_only' }), params({ messageId: chat.messageId })), UNDO],
+    ['join its stream', async (chat, as) => {
+      const messageId = createId();
+      const userId = chat.pageId === other.imagoPageId ? other.userId : world.userId;
+      await db.insert(aiStreamSessions).values({
+        messageId, conversationId: chat.id, userId, channelId: chat.pageId ?? globalChannelId(userId), displayName: 'Person', browserSessionId: 'tab', status: 'complete',
+      });
+      return joinStream(request(as, 'GET'), params({ messageId }));
+    }, { session: [200, 200, 403, 200], ...SESSION_ONLY }],
     ['read by the API', (chat, as) => apiChat.GET(request(as, 'GET'), params({ id: chat.id })), KEYS_ONLY],
     ['delete by the API', (chat, as) => apiChat.DELETE(request(as, 'DELETE'), params({ id: chat.id })), KEYS_ONLY],
   ];

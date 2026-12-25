@@ -38,6 +38,12 @@ const mockToastError = vi.hoisted(() => vi.fn());
 const mockToastInfo = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: mockToastError, info: mockToastInfo } }));
 
+const mockImagoPageId = vi.hoisted(() => vi.fn<() => string | null>(() => null));
+vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/imago/ui/chat/use-chat-data/use-chat-data')>()),
+  useImagoPageId: mockImagoPageId,
+}));
+
 import AgentsPastConversationsList from './AgentsPastConversationsList';
 import { useAgentSurfaceStore } from '@/stores/agents/useAgentSurfaceStore';
 import { useRetainedChatSelection } from '@/imago/retained-adapters/session-selection';
@@ -127,6 +133,7 @@ beforeEach(() => {
   setUiState(createInitialState());
   window.history.replaceState({}, '', '/');
   vi.clearAllMocks();
+  mockImagoPageId.mockReturnValue(null);
   useAgentSurfaceStore.setState({
     driveId: null,
     consolePath: null,
@@ -316,6 +323,22 @@ describe('AgentsPastConversationsList', () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
     expect(useRetainedChatSelection.getState().selection).toMatchObject({ conversationId: 'conv-global', agentId: null, sessionId: null });
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test('a chat on the own Imago page reads and opens as any other Imago chat', async () => {
+    mockImagoPageId.mockReturnValue('imago-page');
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([
+      { ...PAGE_ROW, title: null, agentPageId: 'imago-page', pageTitle: 'My helper', driveId: 'home' },
+    ]));
+    mockPost.mockRejectedValue(new ApiRequestError('Too many sessions', 429));
+    renderList();
+
+    const row = await screen.findByText('Imago chat');
+    expect(screen.queryByText(/My helper/)).toBeNull();
+    await userEvent.setup().click(row);
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
+    expect(useRetainedChatSelection.getState().selection).toMatchObject({ conversationId: 'conv-page', agentId: 'imago-page', sessionId: null });
   });
 
   test('a claim that lands after the viewer has left does not pull them back', async () => {

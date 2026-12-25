@@ -67,7 +67,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockAuthenticateRequest.mockResolvedValue(AUTH_USER);
   mockCheckSessionAccess.mockResolvedValue({ allowed: true });
-  mockCreateConversationInSession.mockResolvedValue(undefined);
+  mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
   mockGetAiAgent.mockResolvedValue({ id: 'agent-1' });
   mockCanPrincipalViewPage.mockResolvedValue(true);
 });

@@ -352,7 +352,7 @@ describe('createWorkerSession — placement', () => {
 
   test('workspace omitted: resolves the caller\'s own session and creates the worker there', async () => {
     mockFindSessionForConversation.mockResolvedValue({ id: 'ses-caller', ownerId: 'user-1', endedAt: null });
-    mockCreateConversationInSession.mockResolvedValue(undefined);
+    mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
     const deps = buildSessionToolsDeps();
     const result = await deps.createWorkerSession(baseInput);
@@ -385,7 +385,7 @@ describe('createWorkerSession — placement', () => {
     test('with freshSandbox (sandbox: "new"), mints it EPHEMERAL — an isolated machine, even for the assistant whose default is Home', async () => {
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       await deps.createWorkerSession({ ...baseInput, workspace: 'new', freshSandbox: true });
@@ -397,7 +397,7 @@ describe('createWorkerSession — placement', () => {
       mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'drive-1', title: 'Builder', defaultEnvId: 'env-default', sandboxEnabled: true });
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       await deps.createWorkerSession({ ...baseInput, agentPageId: 'agent-1', workspace: 'new', freshSandbox: true });
@@ -408,7 +408,7 @@ describe('createWorkerSession — placement', () => {
     test('mints an isolated workspace and creates the worker in it', async () => {
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       const result = await deps.createWorkerSession({ ...baseInput, workspace: 'new' });
@@ -432,7 +432,7 @@ describe('createWorkerSession — placement', () => {
     test('never mints a NAMELESS workspace: a global spawn is auto-labelled', async () => {
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       await deps.createWorkerSession({ ...baseInput, workspace: 'new' });
@@ -446,7 +446,7 @@ describe('createWorkerSession — placement', () => {
       mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'drive-1', title: 'Release Bot' });
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       await deps.createWorkerSession({ ...baseInput, agentPageId: 'agent-1', workspace: 'new' });
@@ -460,7 +460,7 @@ describe('createWorkerSession — placement', () => {
       mockListSessions.mockResolvedValue([{ name: 'Imago' }, { name: 'Imago 2' }]);
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       await deps.createWorkerSession({ ...baseInput, workspace: 'new' });
@@ -477,7 +477,7 @@ describe('createWorkerSession — placement', () => {
       mockListSessions.mockRejectedValue(new Error('database unavailable'));
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       const result = await deps.createWorkerSession({ ...baseInput, workspace: 'new' });
@@ -491,7 +491,7 @@ describe('createWorkerSession — placement', () => {
     test("the model's own workspaceName wins, trimmed", async () => {
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       await deps.createWorkerSession({ ...baseInput, workspace: 'new', workspaceName: '  Migration run  ' });
@@ -506,7 +506,7 @@ describe('createWorkerSession — placement', () => {
     test('bounds an over-long workspaceName rather than refusing the spawn', async () => {
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       await deps.createWorkerSession({ ...baseInput, workspace: 'new', workspaceName: 'x'.repeat(500) });
@@ -532,7 +532,7 @@ describe('createWorkerSession — placement', () => {
       mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'drive-1', defaultEnvId: 'env-default', sandboxEnabled: true });
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       await deps.createWorkerSession({ ...baseInput, agentPageId: 'agent-1', workspace: 'new' });
@@ -546,7 +546,7 @@ describe('createWorkerSession — placement', () => {
       mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'drive-1', defaultEnvId: 'env-default', sandboxEnabled: false });
       mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       await deps.createWorkerSession({ ...baseInput, agentPageId: 'agent-1', workspace: 'new' });
@@ -617,7 +617,7 @@ describe('createWorkerSession — placement', () => {
   describe('workspace: an explicit workspaceId', () => {
     test('creates the worker directly in the named workspace when the caller may use it', async () => {
       mockCheckSessionAccess.mockResolvedValue({ allowed: true });
-      mockCreateConversationInSession.mockResolvedValue(undefined);
+      mockCreateConversationInSession.mockResolvedValue({ agentPageId: null });
 
       const deps = buildSessionToolsDeps();
       const result = await deps.createWorkerSession({ ...baseInput, workspace: 'ses-target' });

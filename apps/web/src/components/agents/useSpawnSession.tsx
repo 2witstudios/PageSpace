@@ -205,7 +205,7 @@ export function useSpawnSession(
           useAgentWorkspaceStore.getState().openShell(created.session.workspaceId, created.shellId);
           return;
         }
-        const created = await post<{ session: { workspaceId: string }; conversationId: string }>(
+        const created = await post<{ session: { workspaceId: string }; conversationId: string; agentPageId?: string | null }>(
           '/api/agent-workspaces',
           { driveId: input.driveId, ...envField, agentPageId: input.agentPageId, name: input.name, ...(input.useHomeForSession && { useHomeForSession: true }) },
         );
@@ -217,7 +217,7 @@ export function useSpawnSession(
         selectConversation({
           sessionId: created.session.workspaceId,
           conversationId: created.conversationId,
-          agentId: input.agentPageId,
+          agentId: created.agentPageId ?? input.agentPageId,
         });
       } catch (error) {
         if (error instanceof ApiRequestError && isAssistantDefaultUnavailable(error.body)) {

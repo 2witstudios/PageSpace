@@ -90,6 +90,7 @@ import { requestDevPreviewWatch } from '@/lib/dev-preview/detection-trigger';
 import { broadcastSessionUpdated } from '@/lib/websocket/agent-workspace-events';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { emitConversationLifecycle, type BumpedConversationRow } from '@/lib/repositories/conversation-rev';
+import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { countOpenConversations } from '@/lib/agent-workspaces/conversation-cap';
 import { ConversationUnavailableError, createConversationInSessionWith } from '@/lib/agent-workspaces/create-conversation-in-workspace';
@@ -400,13 +401,7 @@ function buildClaimDeps(actor: AccessActor): ClaimConversationInSessionDeps<DbEx
         hostsAgentsFromAnyDrive: sessionHostsAgentsFromAnyDrive({ session: row, drive }),
       };
     },
-    mayHostOwnImago: async (workspaceId, agentPageId) => {
-      const row = await findSessionRecord(workspaceId);
-      if (row?.ownerId !== actor.userId || !row.envId) return false;
-      if (!await findOwnImagoHomeDriveId(actor.userId, agentPageId)) return false;
-      const { resolveAssistantWorkspaceAccess } = await import('@/lib/drive-envs/assistant-environment-policy');
-      return (await resolveAssistantWorkspaceAccess(actor, row)).ok;
-    },
+    isOwnImagoPage: async (agentPageId) => (await findOwnImagoHomeDriveId(actor.userId, agentPageId)) !== null,
     admitConversation: (input) => admitConversationNode({ ...input, actor }),
   };
 }
@@ -496,6 +491,9 @@ export async function claimConversationInSession(input: {
  * executor for exactly this kind of caller; what is new is that this one
  * supplies it.
  *
+ * Answers the agent page the conversation is on: the one asked for, or, asked
+ * for none, the page a new assistant chat belongs on. Null is a chat on no page.
+ *
  * Throws `ConversationUnavailableError` (message `conversation_unavailable`)
  * when the id cannot be admitted with this binding — foreign owner, legacy
  * message-owner conflict, an existing row whose anchor disagrees, or a thread
@@ -505,7 +503,7 @@ export async function createConversationInSession(input: {
   conversationId: string;
   /** The caller's credential; its user owns the conversation created. */
   actor: AccessActor;
-  /** null = a global-assistant conversation. */
+  /** null = a chat with the assistant; the person's setting decides whether it goes on their Imago page. */
   agentPageId: string | null;
   workspaceId: string;
   /** Display label written at birth (a spawned worker's name). */
@@ -521,8 +519,10 @@ export async function createConversationInSession(input: {
   activeNodeId?: string;
   /** Who asked, for the daily counts of new assistant conversations. */
   countAs?: { at: CreationPoint; caller: Caller };
-}): Promise<void> {
+}): Promise<{ agentPageId: string | null }> {
   const { countAs, ...creation } = input;
+  const agentPageId = input.agentPageId
+    ?? (await pageOfAssistantChat(input.actor.userId, input.conversationId, countAs?.at ?? 'workspace'));
   let isNewAssistantConversation = false;
   // The row is inserted inside the membership write's transaction, so its `created` event waits for that commit:
   // emitted earlier, a sidebar re-reads the listing before the thread is in it and stays stale until its poll.
@@ -562,13 +562,25 @@ export async function createConversationInSession(input: {
         return row ?? null;
       },
     },
-    { ...creation, userId: input.actor.userId },
+    { ...creation, agentPageId, userId: input.actor.userId },
   ).catch((error: unknown) => {
-    if (countAs && input.agentPageId === null) countNotCreated(countAs.at, countAs.caller);
+    if (countAs && agentPageId === null) countNotCreated(countAs.at, countAs.caller);
     throw error;
   });
   for (const emit of afterCommit) emit();
   if (countAs && isNewAssistantConversation) countCreated(countAs.at, countAs.caller);
+  return { agentPageId };
+}
+
+/**
+ * The page a chat asked for without an agent is on, or null for a chat on no page. A chat that exists stays where its row
+ * says, so asking twice for one id gets the same chat even if the setting changed in between.
+ */
+async function pageOfAssistantChat(userId: string, conversationId: string, at: CreationPoint): Promise<string | null> {
+  const existing = await conversationRepository.getConversation(conversationId);
+  if (existing === null) return pageForNewAssistantChat(userId, at);
+  const pageId = conversationPageId(existing);
+  return pageId !== null && (await findOwnImagoHomeDriveId(userId, pageId)) !== null ? pageId : null;
 }
 
 /**

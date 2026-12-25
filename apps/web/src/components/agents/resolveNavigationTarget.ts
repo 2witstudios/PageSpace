@@ -31,7 +31,8 @@ export type ClaimableFallback =
   // unconditionally null and read by nothing — dead weight that, after the
   // `workspaceId` rename, read as though a fallback could name a workspace.
   | { kind: 'page'; driveId: string; pageId: string; conversationId: string }
-  | { kind: 'global'; conversationId: string; driveId: string | null }
+  /** In Imago's own chat, on the drive in view. `agentId` is the person's own Imago page, or null for a chat on no page. */
+  | { kind: 'imago'; conversationId: string; agentId: string | null; driveId: string | null }
   | { kind: 'unavailable' };
 
 export type NavigationTarget =
@@ -49,7 +50,7 @@ export type NavigationTarget =
    * `claim-conversation-in-workspace.ts`), landing it in the pane grid with a
    * real sandbox, rather than opening it read-only outside any session.
    * `fallback` carries exactly what this row would have resolved to before
-   * claiming existed — the old `page`/`global` target — so a failed claim
+   * claiming existed — the old `page`/`imago` target — so a failed claim
    * (quota, a permission edge) degrades to today's exact behavior instead of
    * a dead end. A claim refused because the conversation ALREADY has a
    * workspace is NOT one of those cases — that refusal names the workspace
@@ -88,6 +89,8 @@ export type NavigationTarget =
 export function resolveNavigationTarget(
   row: PastConversationRow,
   currentDriveId: string | undefined,
+  /** The person's own Imago page: a chat on it opens as an Imago chat, never as a page of another drive. */
+  imagoPageId: string | null,
 ): NavigationTarget {
   if (row.type === 'page' && !row.driveId) {
     return { kind: 'unavailable' };
@@ -105,12 +108,9 @@ export function resolveNavigationTarget(
         conversationId: row.conversationId,
         agentPageId: row.agentPageId,
         driveId: row.driveId,
-        fallback: {
-          kind: 'page',
-          driveId: row.driveId,
-          pageId: row.agentPageId,
-          conversationId: row.conversationId,
-        },
+        fallback: row.agentPageId === imagoPageId
+          ? { kind: 'imago', conversationId: row.conversationId, agentId: imagoPageId, driveId: currentDriveId ?? null }
+          : { kind: 'page', driveId: row.driveId, pageId: row.agentPageId, conversationId: row.conversationId },
       };
     }
     // API-managed (POST /api/v1/conversations) — never bound to a workspace
@@ -125,7 +125,7 @@ export function resolveNavigationTarget(
         conversationId: row.conversationId,
         agentPageId: null,
         driveId: currentDriveId ?? null,
-        fallback: { kind: 'global', conversationId: row.conversationId, driveId: currentDriveId ?? null },
+        fallback: { kind: 'imago', conversationId: row.conversationId, agentId: null, driveId: currentDriveId ?? null },
       };
     default: {
       // Exhaustiveness guard: adding a new `ConversationKind` value fails to

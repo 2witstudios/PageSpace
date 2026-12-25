@@ -32,6 +32,7 @@ describe('resolveNavigationTarget', () => {
     const target = resolveNavigationTarget(
       row({ type: 'page', workspaceId: 'ses-1', agentPageId: 'agent-1', driveId: 'drive-1' }),
       undefined,
+      null,
     );
     expect(target).toEqual({ kind: 'pane', sessionId: 'ses-1', conversationId: 'conv-1', agentId: 'agent-1' });
   });
@@ -45,6 +46,7 @@ describe('resolveNavigationTarget', () => {
     const target = resolveNavigationTarget(
       row({ type: 'page', workspaceId: 'ses-1', agentPageId: 'agent-1', driveId: null }),
       undefined,
+      null,
     );
     expect(target).toEqual({ kind: 'unavailable' });
   });
@@ -53,6 +55,7 @@ describe('resolveNavigationTarget', () => {
     const target = resolveNavigationTarget(
       row({ type: 'page', agentPageId: 'agent-1', driveId: 'drive-1' }),
       undefined,
+      null,
     );
     expect(target).toEqual({
       kind: 'claimable',
@@ -73,34 +76,34 @@ describe('resolveNavigationTarget', () => {
     // conversation's content lives in `chat_messages`, which that loader can
     // never populate — routing there silently opened a blank, dead thread
     // (review finding). "Nowhere to go" must be honest, not a fake target.
-    const target = resolveNavigationTarget(row({ type: 'page', agentPageId: null, driveId: null }), 'drive-current');
+    const target = resolveNavigationTarget(row({ type: 'page', agentPageId: null, driveId: null }), 'drive-current', null);
     expect(target).toEqual({ kind: 'unavailable' });
   });
 
   it('a client (API-managed) conversation is always unavailable — no in-app viewer exists for it', () => {
-    const target = resolveNavigationTarget(row({ type: 'client', driveId: 'drive-9' }), undefined);
+    const target = resolveNavigationTarget(row({ type: 'client', driveId: 'drive-9' }), undefined, null);
     expect(target).toEqual({ kind: 'unavailable' });
   });
 
   it('an unbound global conversation is claimable — its fallback is wherever the global assistant currently lives', () => {
-    const target = resolveNavigationTarget(row({ type: 'global' }), 'drive-current');
+    const target = resolveNavigationTarget(row({ type: 'global' }), 'drive-current', null);
     expect(target).toEqual({
       kind: 'claimable',
       conversationId: 'conv-1',
       agentPageId: null,
       driveId: 'drive-current',
-      fallback: { kind: 'global', conversationId: 'conv-1', driveId: 'drive-current' },
+      fallback: { kind: 'imago', conversationId: 'conv-1', agentId: null, driveId: 'drive-current' },
     });
   });
 
   it('an unbound global conversation with no current drive scope falls back to the dashboard home', () => {
-    const target = resolveNavigationTarget(row({ type: 'global' }), undefined);
+    const target = resolveNavigationTarget(row({ type: 'global' }), undefined, null);
     expect(target).toEqual({
       kind: 'claimable',
       conversationId: 'conv-1',
       agentPageId: null,
       driveId: null,
-      fallback: { kind: 'global', conversationId: 'conv-1', driveId: null },
+      fallback: { kind: 'imago', conversationId: 'conv-1', agentId: null, driveId: null },
     });
   });
 
@@ -108,7 +111,19 @@ describe('resolveNavigationTarget', () => {
     const target = resolveNavigationTarget(
       row({ type: 'global', workspaceId: 'ses-1' }),
       'drive-current',
+      null,
     );
     expect(target).toEqual({ kind: 'pane', sessionId: 'ses-1', conversationId: 'conv-1', agentId: null });
+  });
+
+  it("an unbound chat on the person's own Imago page falls back to Imago's chat, on the drive in view", () => {
+    const imagoChat = row({ type: 'page', agentPageId: 'imago-page', driveId: 'home' });
+    expect(resolveNavigationTarget(imagoChat, 'drive-current', 'imago-page')).toEqual({
+      kind: 'claimable',
+      conversationId: 'conv-1',
+      agentPageId: 'imago-page',
+      driveId: 'home',
+      fallback: { kind: 'imago', conversationId: 'conv-1', agentId: 'imago-page', driveId: 'drive-current' },
+    });
   });
 });
