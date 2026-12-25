@@ -42,12 +42,10 @@ const ADDRESSES: Readonly<Record<string, readonly string[]>> = {
   // Stripe
   'apps/web/src/app/api/stripe/create-credit-topup/route.ts': [...stripe('classic', 'credits'), ...stripe('imago', 'credits')],
   'apps/web/src/app/api/stripe/return/route.ts': [...stripe('classic', 'plan'), ...stripe('imago', 'plan'), ...stripe('classic', 'credits'), ...stripe('imago', 'credits')],
-  'apps/web/src/components/billing/EmbeddedCheckoutForm.tsx': stripe('classic', 'plan'),
   'apps/web/src/imago/retained/components/billing/EmbeddedCheckoutForm.tsx': stripe('imago', 'plan'),
   'apps/web/src/app/api/stripe/portal/route.ts': ['/account/billing'],
   'apps/web/src/app/api/orgs/[orgId]/billing/portal/route.ts': ['/orgs/o1/settings/billing'],
   'apps/web/src/lib/org-billing/org-subscription.ts': ['/orgs/o1/settings/billing'],
-  'apps/web/src/components/orgs/OrgPaymentForm.tsx': orgPayment,
   'apps/web/src/imago/retained/components/orgs/OrgPaymentForm.tsx': orgPayment,
   'apps/control-plane/src/routes/billing.ts': ['/'],
   // Google and Apple sign-in, and the emailed links that sign in or confirm a session

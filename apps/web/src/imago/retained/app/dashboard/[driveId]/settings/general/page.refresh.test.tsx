@@ -191,3 +191,17 @@ test('a list read sent before a rename was saved', async () => {
     expected: { reads: 2, shown: 'Brand' },
   });
 });
+
+test.each([['can publish', {}, true], ['cannot publish', { canPublish: false }, false], ['is a Home drive', { kind: 'HOME' as const }, false]])(
+  'the site front page setting, in a drive that %s',
+  (_name, of, isShown) => {
+    useDriveStore.setState({ drives: [{ ...drive, ...of }], lastFetched: Date.now() });
+    const root = mount(<GeneralSettingsPage />);
+    assert({
+      given: 'the General settings',
+      should: isShown ? 'offer it' : 'leave it out',
+      actual: root.textContent?.includes('Site front page'),
+      expected: isShown,
+    });
+  },
+);

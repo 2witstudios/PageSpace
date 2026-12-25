@@ -69,7 +69,7 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { PERSONAL_ROOT_NOT_YET_CREATED } from '@pagespace/lib/billing/spend-target';
 import { ensureTestDb } from '@/test/ensure-test-db';
-import { userMessageTurnRequest } from '@/lib/ai/shared/chat-turn-request';
+import { userMessageTurnRequest } from '@/imago/retained/lib/ai/shared/chat-turn-request';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { assistantLocationKey } from '@/hooks/useAssistantSpendDrive';
 import { conversationSpendKey, driveSpendKey } from '@/hooks/useConversationSpend';

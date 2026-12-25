@@ -1,4 +1,5 @@
 import { readMessageText } from '@/lib/ai/core/message-utils';
+import { withoutStoredDiff } from '@/lib/ai/core/sandbox-file-output';
 
 // Types
 
@@ -220,7 +221,8 @@ export function serializeMessageRowToMessages(
           ? tr.errorText
           : typeof tr.output === 'string'
             ? tr.output
-            : JSON.stringify(tr.output ?? null),
+            // This client sends the history back, as text nothing can strip later.
+            : JSON.stringify(withoutStoredDiff(tr.output) ?? null),
         created_at: Math.floor(row.createdAt.getTime() / 1000),
       });
     }

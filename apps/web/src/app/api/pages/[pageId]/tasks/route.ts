@@ -657,6 +657,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
         taskId: newTask.id,
         taskMetadata: newTask.metadata as Record<string, unknown> | null,
         agentTrigger,
+        canViewPage: (id) => canPrincipalViewPage(auth, id),
         dueDate: parsedDueDate,
         timezone: resolvedTimezone,
       });

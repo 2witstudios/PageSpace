@@ -1,0 +1,1 @@
+- **Chats catch up when you come back to the app.** In Imago, a chat with the assistant or an agent now checks for anything it missed when you return after five seconds or more away, even if the connection never dropped. It leaves the chat alone while you are editing or a reply is arriving.

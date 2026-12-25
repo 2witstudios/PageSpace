@@ -1,0 +1,1 @@
+- **Activity follows page and chat access.** The activity feed, its export, and page and drive history list changes on pages you can view, and AI chat changes in conversations you can open.

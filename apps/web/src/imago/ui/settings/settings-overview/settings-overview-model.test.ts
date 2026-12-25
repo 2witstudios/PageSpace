@@ -178,5 +178,5 @@ describe('overviewGroups', () => {
 test('General tells drive managers where to change appearance', () => {
   const groups = overviewGroups({ driveId: 'd1', canManage: true, isOwner: false, hints: {} });
   const general = groups.flatMap(({ rows }) => rows).find(({ id }) => id === 'general');
-  expect(general?.description).toBe('Drive name, appearance, home page and members');
+  expect(general?.description).toBe('Drive name, appearance, site front page and members');
 });

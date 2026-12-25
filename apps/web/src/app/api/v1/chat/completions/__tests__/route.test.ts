@@ -930,8 +930,8 @@ describe('POST /api/v1/chat/completions', () => {
       should: 'call getMessagesForPage with the pageId and conversationId and return 200',
       actual: {
         status: response.status,
-        calledWithPageId: calls[0]?.[0],
-        calledWithConvId: calls[0]?.[1],
+        calledWithPageId: calls[0]?.[1],
+        calledWithConvId: calls[0]?.[2],
       },
       expected: {
         status: 200,

@@ -1,0 +1,1 @@
+- The marketing site no longer shows a Google sign-in prompt; use Sign in.

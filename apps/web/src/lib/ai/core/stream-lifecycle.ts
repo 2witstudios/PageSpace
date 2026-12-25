@@ -5,6 +5,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { STREAM_MAX_LIFETIME_MS } from '@/lib/ai/core/stream-horizons';
 import { ensureStreamAbortWatcher } from '@/lib/ai/core/stream-abort-watcher';
 import { broadcastAiStreamStart, broadcastAiStreamComplete } from '@/lib/websocket';
+import { chatEventRoom } from '@/lib/websocket/chat-event-room';
 import { conversationEvents } from '@/lib/websocket/conversation-events';
 import type { UIMessageChunk } from 'ai';
 import {
@@ -373,7 +374,14 @@ export const createStreamLifecycle = async (
       ...(isAgentAccount(accountType) ? { accountType: 'agent' as const } : {}),
     },
   };
-  broadcastAiStreamStart(streamStartPayload).catch(() => {});
+  // The room is settled once, at start: whoever was told the stream began is told it ended. An
+  // unshared conversation's sender is its owner (`authorizePageConversation`).
+  const streamEventRoom = chatEventRoom(channelId, {
+    ownerId: userId,
+    isShared: isShared === true,
+    scope: { kind: 'page', pageId: channelId },
+  });
+  broadcastAiStreamStart(streamStartPayload, streamEventRoom).catch(() => {});
   // Transitional conv-room mirror (Agent-Session SSoT epic, Phase 2): the
   // same event also reaches `conv:<conversationId>` subscribers, whose room
   // membership already encodes the isShared/owner authz the page-room leg
@@ -706,7 +714,7 @@ export const createStreamLifecycle = async (
       conversationId,
       aborted,
     };
-    broadcastAiStreamComplete(streamCompletePayload).catch(() => {});
+    broadcastAiStreamComplete(streamCompletePayload, streamEventRoom).catch(() => {});
     // Transitional conv-room mirror — see the stream_start emission above.
     conversationEvents
       .streamLifecycleMirror(conversationId, 'chat:stream_complete', streamCompletePayload)

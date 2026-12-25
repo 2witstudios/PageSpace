@@ -247,6 +247,7 @@ const RichEditor = ({ value, onChange, onEditorChange, readOnly = false, isPagin
           }}
           role="toolbar"
           aria-label="Selection"
+          data-keeps-typing=""
           className="flex items-center gap-1 p-2 border rounded-md bg-card shadow-lg"
         >
           <button type="button" aria-label="Bold" aria-pressed={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} className={`p-2 rounded ${editor.isActive('bold') ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}><Bold size={16} /></button>
@@ -274,6 +275,7 @@ const RichEditor = ({ value, onChange, onEditorChange, readOnly = false, isPagin
             // show the floating menu when the user types `/`
             return editor.state.doc.textBetween(from - 1, from) === '/';
           }}
+          data-keeps-typing=""
           className="flex flex-col gap-1 p-2 border rounded-md bg-card shadow-lg"
         >
           <button onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={`flex items-center gap-2 p-2 rounded ${editor.isActive('heading', { level: 1 }) ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}><Heading1 size={16} /><span>Heading 1</span></button>

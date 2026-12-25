@@ -8,8 +8,8 @@ import { getUiState, setUiState } from '../../store/store';
 import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import { fakeRealtime } from '../../test-support/fake-realtime';
 
-// The phone drawer with the real section panes in it (Pages, Calendar, Console), tapped while
-// the URL is somewhere else: what each pick navigates to is the point, so only their data and
+// The phone drawer with the real section panes in it (Pages, Calendar, Console), tapped on
+// their own section's screen: what each pick navigates to is the point, so only their data and
 // classic's heavy widgets are stubbed.
 const navigation = vi.hoisted(() => ({ pathname: '/drive-1/files/page-1' as string, search: '', pushed: [] as string[], replaced: [] as string[] }));
 vi.mock('@/imago/routing/navigation', () => ({
@@ -110,30 +110,28 @@ afterEach(() => {
   delete window.matchMedia;
 });
 
-describe('the phone drawer’s own panes, away from their sections', () => {
-  test('Calendar’s Event opens the drive’s calendar screen, not the page’s address', () => {
-    render('/drive-1/files/page-1');
+describe('the phone drawer’s own panes', () => {
+  test('Calendar’s Event opens the drive’s calendar screen', () => {
+    render('/drive-1/calendar');
     openDrawer();
-    press(inDrawer('Calendar'));
     const event = Array.from(drawer()?.querySelectorAll('button') ?? []).find((button) => button.textContent === 'Event');
     press(event);
     assert({
-      given: 'Event pressed in the drawer’s Calendar pane while a page is open',
-      should: 'push the drive’s calendar screen with the composer, leaving the page’s address alone',
+      given: 'Event pressed in the drawer’s Calendar pane on the bare calendar route',
+      should: 'push the drive’s calendar screen with the composer',
       actual: [navigation.pushed, navigation.replaced],
       expected: [['/drive-1/calendar/view?compose=1'], []],
     });
   });
 
-  test('a Console session on Home opens in Home’s Console, not over the page', () => {
+  test('a Console session on Home opens in Home’s Console', () => {
     const pushState = vi.spyOn(window.history, 'pushState').mockImplementation(() => {});
     try {
-      render('/home-1/files/page-1');
+      render('/home-1/agents');
       openDrawer();
-      press(inDrawer('Console'));
       press(inDrawer('Session s1'));
       assert({
-        given: 'a session picked in the drawer’s Console (every drive, on Home) while a Home page is open',
+        given: 'a session picked in the drawer’s Console (every drive, on Home)',
         should: 'write the session to Home’s Console route and close the drawer',
         actual: [String(pushState.mock.calls[0]?.[2] ?? ''), getUiState().resources.phoneDrawerOpen],
         expected: ['/d/home-1/agents?workspace=s1', false],

@@ -1,0 +1,1 @@
+- **A page you can open sits in the same place for everyone.** Above it, breadcrumbs, the drive tree, search results and the AI's page context show "…" for a page you can't open.

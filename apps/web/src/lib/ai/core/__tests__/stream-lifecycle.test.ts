@@ -321,7 +321,22 @@ describe('createStreamLifecycle', () => {
         // co-member's PRIVATE conversation, without firing a doomed join at the server.
         isShared: false,
         triggeredBy: { userId: 'user-1', displayName: 'Alice', browserSessionId: 'session-1' },
-      });
+      }, 'user:user-1:sessions');
+    });
+
+    it('given a shared conversation, should tell the page room the stream started and ended', async () => {
+      const lifecycle = await createStreamLifecycle(params({ isShared: true }));
+      lifecycle.finish(false);
+      await flushMicrotasks();
+
+      expect(mockBroadcastStart.mock.calls[0][1]).toBe('page-1');
+      expect(mockBroadcastComplete.mock.calls[0][1]).toBe('page-1');
+    });
+
+    it('given a global-assistant channel, should keep that channel as the room', async () => {
+      await createStreamLifecycle(params({ channelId: 'user:user-1:global' }));
+
+      expect(mockBroadcastStart.mock.calls[0][1]).toBe('user:user-1:global');
     });
 
     it('given an agent account generating, should mark it on triggeredBy (Agent Signup Phase 2c)', async () => {
@@ -334,7 +349,7 @@ describe('createStreamLifecycle', () => {
           browserSessionId: 'session-1',
           accountType: 'agent',
         },
-      }));
+      }), 'user:user-1:sessions');
     });
 
     it('given a human account generating, should leave triggeredBy byte-identical (no accountType key)', async () => {
@@ -772,7 +787,7 @@ describe('createStreamLifecycle', () => {
         pageId: 'page-1',
         conversationId: 'conv-1',
         aborted: false,
-      });
+      }, 'user:user-1:sessions');
     });
 
     it('given finish(true), should UPDATE the row to status=aborted and broadcast complete with aborted=true', async () => {
@@ -792,7 +807,7 @@ describe('createStreamLifecycle', () => {
         pageId: 'page-1',
         conversationId: 'conv-1',
         aborted: true,
-      });
+      }, 'user:user-1:sessions');
     });
   });
 
@@ -835,7 +850,7 @@ describe('createStreamLifecycle', () => {
       await flushMicrotasks();
 
       expect(mockBroadcastComplete).toHaveBeenCalledTimes(1);
-      expect(mockBroadcastComplete).toHaveBeenCalledWith(expect.objectContaining({ aborted: true }));
+      expect(mockBroadcastComplete).toHaveBeenCalledWith(expect.objectContaining({ aborted: true }), 'user:user-1:sessions');
     });
   });
 

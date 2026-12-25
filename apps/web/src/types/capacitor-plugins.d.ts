@@ -6,27 +6,6 @@
  * resolves them at load time.
  */
 
-declare module "@capacitor/keyboard" {
-  interface KeyboardInfo {
-    keyboardHeight: number;
-  }
-
-  interface PluginListenerHandle {
-    remove: () => Promise<void>;
-  }
-
-  export const Keyboard: {
-    addListener(
-      event: "keyboardWillShow",
-      cb: (info: KeyboardInfo) => void
-    ): Promise<PluginListenerHandle>;
-    addListener(
-      event: "keyboardWillHide",
-      cb: () => void
-    ): Promise<PluginListenerHandle>;
-  };
-}
-
 declare module "@capacitor/browser" {
   export const Browser: {
     open(options: { url: string }): Promise<void>;

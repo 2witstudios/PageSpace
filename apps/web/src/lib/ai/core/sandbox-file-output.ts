@@ -13,6 +13,8 @@ import {
   isModelImageMediaType,
   type ModelImageMediaType,
 } from '@pagespace/lib/services/sandbox/file-content';
+import { capMarkerForProjection, isCapMarkerKey } from '../tools/model-output-cap-marker';
+import { isCompactLineDiff } from '@pagespace/lib/utils/compact-line-diff';
 import { classifyApprovedRead, describeApprovedRead, isShowableApprovedImage } from '@pagespace/lib/env-bridge/approved-read';
 
 type ToolResultOutput = Awaited<ReturnType<NonNullable<Tool['toModelOutput']>>>;
@@ -67,9 +69,34 @@ const imageContent = (about: object, data: string, mediaType: string): ToolResul
 const defaultOutput = (output: unknown): ToolResultOutput =>
   (typeof output === 'string' ? { type: 'text', value: output } : { type: 'json', value: output ?? null }) as ToolResultOutput;
 
-/** `toModelOutput` for readFile and execute_tool: an image as an image part, everything else as the SDK would. */
+/**
+ * A file or page write without its diff, which is for the person's card: the
+ * model just wrote that text itself. A diff the history cap already cut no
+ * longer has the diff's shape, so what marks a write is its counts.
+ */
+function withoutDiff(output: unknown): unknown {
+  if (typeof output !== 'object' || output === null || !('diff' in output)) return output;
+  const isFileWrite = 'bytesWritten' in output || 'replacements' in output;
+  if (!isFileWrite && !isCompactLineDiff(output.diff)) return output;
+  const lean = Object.fromEntries(Object.entries(output).filter(([key]) => key !== 'diff' && !isCapMarkerKey(key)));
+  return { ...lean, ...capMarkerForProjection(output as Record<string, unknown>, ['diff']) };
+}
+
+/**
+ * A replayed result without the line diff stored for its card. `toModelOutput`
+ * does this only while the tool is loaded: with the file or page-write tools
+ * off, nothing would convert the row, and the diff would go to the model and be
+ * counted and summarized with it.
+ */
+export function withoutStoredDiff(output: unknown): unknown {
+  if (typeof output !== 'object' || output === null || !('diff' in output) || !isCompactLineDiff(output.diff)) return output;
+  const { diff: _diff, ...lean } = output;
+  return lean;
+}
+
+/** `toModelOutput` for the sandbox file tools and execute_tool: an image as an image part, no diff, everything else as the SDK would. */
 export function toModelOutputForSandboxFile(output: unknown): ToolResultOutput {
-  if (!isSandboxImageOutput(output)) return defaultOutput(output);
+  if (!isSandboxImageOutput(output)) return defaultOutput(withoutDiff(output));
   const { imageBase64, ...about } = output;
   return imageContent(about, imageBase64, output.mediaType);
 }

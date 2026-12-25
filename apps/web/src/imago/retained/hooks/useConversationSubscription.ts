@@ -21,6 +21,7 @@ import {
   healConversationToRev,
   registerConversationWatch,
   syncWatchedConversationRevs,
+  syncWatchedConversationRevsOnResume,
   unregisterConversationWatch,
 } from '@/imago/retained/lib/realtime/conversation-rev-sync';
 import {
@@ -28,6 +29,10 @@ import {
   releaseConversationRoom,
 } from '@/lib/realtime/conversation-room-membership';
 import { shouldRefreshOnReconnect, type ConnectionStatus } from '@/lib/ai/streams/shouldRefreshOnReconnect';
+import { canResumeRecovery } from '@/lib/ai/streams/canResumeRecovery';
+import { useAppStateRecovery } from '@/hooks/useAppStateRecovery';
+import { useEditingStore } from '@/stores/useEditingStore';
+import { usePendingStreamsStore } from '@/stores/usePendingStreamsStore';
 import type {
   ConversationMessagePayload,
   ConversationMessageDeletedPayload,
@@ -88,6 +93,14 @@ import type {
  * - No `useChat` transport writes. Never replace a transport array from a socket
  *   handler; the surfaces re-seed it only at the actions that need it.
  */
+
+/** How long a resume waits for a dropped connection to show itself and reconnect. */
+export const RESUME_SETTLE_MS = 1000;
+/** A reconnect this recent already refreshed everything a resume would. */
+const RECENT_RECONNECT_MS = 5000;
+
+const isReplyArriving = (conversationId: string): boolean =>
+  [...usePendingStreamsStore.getState().streams.values()].some((stream) => stream.conversationId === conversationId);
 
 export interface ConversationSubscriptionContext {
   /**
@@ -257,6 +270,7 @@ export function useConversationSubscription(
   const connectionStatus = useSocketStore((s) => s.connectionStatus);
   const prevConnectionStatusRef = useRef<ConnectionStatus | null>(null);
   const hasInitialConnectRef = useRef(false);
+  const reconnectedAtRef = useRef(0);
   useEffect(() => {
     if (!conversationId) return;
     const prev = prevConnectionStatusRef.current;
@@ -265,6 +279,7 @@ export function useConversationSubscription(
     // that is why the registry is module-level. Co-mounted subscriptions all
     // observe this same transition and join the one in-flight request.
     if (shouldRefreshOnReconnect(prev, connectionStatus, hasInitialConnectRef.current)) {
+      reconnectedAtRef.current = Date.now();
       void syncWatchedConversationRevs();
     }
     if (prev !== 'connected' && connectionStatus === 'connected') {
@@ -300,6 +315,26 @@ export function useConversationSubscription(
     cacheHandlers,
     conversationId ?? null,
   );
+
+  // ── Resume: back from the background on a connection that never dropped ────
+  // A dropped one reconnects, and everything above runs again. This covers the rest: a phone can
+  // sleep through events, or lose a reply's stream, while its socket still looks connected.
+  const mayResume = () =>
+    canResumeRecovery(conversationId ?? null, useEditingStore.getState().isAnyEditing());
+  useAppStateRecovery({
+    enabled: mayResume,
+    settleTime: RESUME_SETTLE_MS,
+    onResume: async () => {
+      const resumedAt = Date.now() - RESUME_SETTLE_MS;
+      if (!mayResume()) return;
+      if (useSocketStore.getState().connectionStatus !== 'connected') return;
+      if (reconnectedAtRef.current > resumedAt - RECENT_RECONNECT_MS) return;
+      // Finds replies started or ended while away. It loads no messages and leaves a live reply
+      // alone; one that ended unseen is reported as ended, which refreshes its chat.
+      rejoinActiveStreams();
+      await syncWatchedConversationRevsOnResume(isReplyArriving);
+    },
+  });
 
   return { rejoinActiveStreams };
 }

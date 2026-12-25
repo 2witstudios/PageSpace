@@ -25,11 +25,6 @@ export interface TrackedToken {
   type: TokenType;
 }
 
-/** A tracked token that is a mention (the pre-command tracker's public shape). */
-export interface TrackedMention extends Omit<TrackedToken, 'type'> {
-  type: MentionType;
-}
-
 /** Sigil shown in the textarea before the label: '@' for mentions, '/' for commands. */
 export function tokenSigil(type: TokenType): '@' | '/' {
   return type === COMMAND_TOKEN_TYPE ? '/' : '@';

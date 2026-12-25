@@ -20,7 +20,7 @@
 import { create } from 'zustand';
 
 /**
- * 'shell' is a live PTY (`components/agents/shell/XtermTerminal.tsx`). It is
+ * 'shell' is a live PTY (`imago/retained/components/agents/shell/XtermTerminal.tsx`). It is
  * NOT in `isAnyEditing()`'s set below — an open shell must defer auth refresh
  * (via `isAnyActive()`, which counts every session regardless of type) but
  * must NOT pause SWR revalidation, or a surface polling `isAnyEditing()`
@@ -69,7 +69,6 @@ interface EditingState {
 
   // Cleanup
   clearAllSessions: () => void;
-  clearStaleSessions: () => void;
 }
 
 export const useEditingStore = create<EditingState>((set, get) => ({
@@ -186,26 +185,6 @@ export const useEditingStore = create<EditingState>((set, get) => ({
       console.log('[EDITING] Clearing all sessions');
     }
     set({ activeSessions: new Map(), pendingSends: new Set() });
-  },
-
-  clearStaleSessions: () => {
-    const MAX_SESSION_AGE = 5 * 60 * 1000; // 5 minutes
-    const now = Date.now();
-    set((state) => {
-      const newSessions = new Map(state.activeSessions);
-      let cleaned = 0;
-      for (const [id, session] of newSessions) {
-        if (now - session.startedAt > MAX_SESSION_AGE) {
-          newSessions.delete(id);
-          cleaned++;
-        }
-      }
-      if (cleaned > 0) {
-        console.warn(`[EDITING] Cleared ${cleaned} stale sessions`);
-        return { activeSessions: newSessions };
-      }
-      return state;
-    });
   },
 }));
 

@@ -342,14 +342,15 @@ describe('DELETE /api/pages/bulk-delete', () => {
       expect(body.error).toMatch(/permission.*delete.*page/i);
     });
 
-    it('includes page title in permission error', async () => {
+    it('names the page by the id the caller sent in the permission error', async () => {
       vi.mocked(canUserDeletePage).mockResolvedValue(false);
       vi.mocked(db.query.pages.findMany).mockResolvedValue([mockPage({ title: 'Private Doc' })] as never);
 
       const response = await DELETE(createRequest(validBody));
       const body = await response.json();
 
-      expect(body.error).toContain('Private Doc');
+      expect(body.error).toContain('page-1');
+      expect(body.error).not.toContain('Private Doc');
     });
   });
 

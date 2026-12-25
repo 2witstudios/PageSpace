@@ -2,12 +2,14 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { db } from '@pagespace/db/db'
 import { eq, and, ne, sql, inArray, asc } from '@pagespace/db/operators'
+import { ancestorTitles, displayPath, searchablePath } from '@pagespace/lib/content/ancestor-path';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { sheetCellsMatchRegex, sheetCellsMatchIlike } from '@pagespace/lib/sheets/search-sql';
 import { sheetMatchingRowsByPage, type MatchingRowText } from '@pagespace/lib/sheets/store';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
-import { getActorAccessiblePagesInDrive, canActorAccessDrive } from './actor-permissions';
+import { getActorAccessiblePagesInDrive, canActorAccessDrive, toolActor } from './actor-permissions';
+import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import type { ToolExecutionContext } from '../core/types';
 import { resolveDriveScope } from './drive-context-defaults';
 import { PageType } from '@pagespace/lib/utils/enums';
@@ -231,8 +233,11 @@ export const searchTools = {
               .from(messages)
               .innerJoin(conversations, eq(conversations.id, messages.conversationId))
               .where(and(
-                eq(conversations.type, 'page'),
-                inArray(conversations.contextId, aiChatPageIds),
+                // In the query, so the limit and every count cover only conversations the actor may open.
+                await accessibleConversations(toolActor(context as ToolExecutionContext), and(
+                  eq(conversations.type, 'page'),
+                  inArray(conversations.contextId, aiChatPageIds),
+                )!),
                 eq(messages.isActive, true),
                 sql`${messages.content} ~ ${pgPattern}`
               ))
@@ -472,7 +477,7 @@ export const searchTools = {
         const accessiblePageIds = new Set(accessiblePages.map(p => p.id));
 
         // Build page hierarchy with paths
-        const pageMap = new Map();
+        const pageMap = new Map<string, (typeof allPages)[number]>();
         const results = [];
 
         // First pass: build page map
@@ -497,20 +502,9 @@ export const searchTools = {
           if (!accessiblePageIds.has(page.id)) continue;
 
           // Build full path
-          const pathParts = [];
-          let currentPage = page;
-          
-          while (currentPage) {
-            pathParts.unshift(currentPage.title);
-            if (currentPage.parentId) {
-              currentPage = pageMap.get(currentPage.parentId);
-            } else {
-              break;
-            }
-          }
-
-          const fullPath = pathParts.join('/');
-          const semanticPath = `/${drive.slug || driveId}/${fullPath}`;
+          const titles = await ancestorTitles(page, (id) => pageMap.get(id), (ancestor) => accessiblePageIds.has(ancestor.id));
+          const fullPath = searchablePath(titles);
+          const semanticPath = `/${drive.slug || driveId}/${displayPath(titles)}`;
 
           // Check if path matches pattern
           if (pathRegex.test(fullPath) || pathRegex.test(page.title)) {

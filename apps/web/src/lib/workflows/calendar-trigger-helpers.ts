@@ -4,7 +4,7 @@ import { workflows } from '@pagespace/db/schema/workflows';
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { expandOccurrences, type RecurrenceRule } from './recurrence-utils';
-import { validateAgentTrigger, type AgentTriggerPayload } from './agent-trigger-shared';
+import { validateAgentTrigger, type AgentTriggerPayload, type CanViewPage } from './agent-trigger-shared';
 
 const TRIGGER_HORIZON_DAYS = 180;
 
@@ -102,6 +102,7 @@ export async function bulkCreateOccurrenceTriggerRows(
 export interface ValidateCalendarAgentTriggerParams {
   driveId: string;
   agentTrigger: CalendarAgentTriggerInput;
+  canViewPage: CanViewPage;
 }
 
 /**
@@ -116,6 +117,7 @@ export async function validateCalendarAgentTrigger(
   return validateAgentTrigger(database, {
     driveId: params.driveId,
     agentTrigger: params.agentTrigger,
+    canViewPage: params.canViewPage,
     entityLabel: 'event',
   });
 }
@@ -337,11 +339,12 @@ export async function upsertCalendarTriggerWorkflowInTx(
  */
 export async function upsertCalendarTriggerWorkflow(
   database: typeof DbType,
-  params: UpsertCalendarTriggerWorkflowParams,
+  params: UpsertCalendarTriggerWorkflowParams & { canViewPage: CanViewPage },
 ): Promise<{ workflowId: string; triggerId: string }> {
   await validateCalendarAgentTrigger(database, {
     driveId: params.driveId,
     agentTrigger: params.agentTrigger,
+    canViewPage: params.canViewPage,
   });
 
   return database.transaction((tx) => upsertCalendarTriggerWorkflowInTx(tx, params));

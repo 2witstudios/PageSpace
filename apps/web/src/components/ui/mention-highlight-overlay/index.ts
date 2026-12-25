@@ -1,1 +1,0 @@
-export { MentionHighlightOverlay } from './MentionHighlightOverlay';

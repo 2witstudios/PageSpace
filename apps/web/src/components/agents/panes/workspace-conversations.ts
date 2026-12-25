@@ -41,16 +41,6 @@ export interface SessionListEntry {
 }
 
 /**
- * The `/api/agent-workspaces**` SWR key for a given drive scope — shared so
- * every reader/writer of this cache (the grid's own hook, an optimistic
- * local insert from elsewhere) targets the identical key. A hand-recomputed
- * copy that drifts from this would silently target the wrong cache entry.
- */
-export function agentWorkspacesKey(driveId: string | null): string {
-  return driveId !== null ? `/api/agent-workspaces?driveId=${encodeURIComponent(driveId)}` : '/api/agent-workspaces';
-}
-
-/**
  * The listing most recently active, treating never-messaged as older than
  * any messaged one. Shared by both deciders' "which one do I focus/rebind
  * to next" choice — each had reimplemented this reduce independently before

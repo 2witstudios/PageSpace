@@ -61,6 +61,7 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskEmail } from '@pagespace/lib/audit/mask-email';
 import { trackAuthEvent } from '@pagespace/lib/monitoring/activity-tracker';
 import { verifyOAuthIdToken, createOrLinkOAuthUser } from '@pagespace/lib/auth/oauth-utils';
+import { classifyGoogleAzp } from '@/lib/auth/google-azp';
 import { OAuthProvider } from '@pagespace/lib/auth/oauth-types';
 import type { MobileOAuthResponse } from '@pagespace/lib/auth/oauth-types';
 import { getClientIP } from '@/lib/auth';
@@ -195,6 +196,16 @@ export async function POST(req: Request) {
     loggers.auth.info('Google ID token verified', {
       email: maskEmail(userInfo.email),
       provider: userInfo.provider,
+    });
+
+    // Observability only (no behaviour change): which client actually requested
+    // this token, by azp category. Never logs the token, id or email. Lets us
+    // confirm from live traffic which azp real native sign-ins carry (and
+    // whether anything still reaches this legacy endpoint) before any rule.
+    loggers.auth.info('oauth.google.native.azp', {
+      endpoint: 'mobile-oauth-google-exchange',
+      platform,
+      azpCategory: classifyGoogleAzp(verificationResult.authorizedParty),
     });
 
     // Rate limiting by email

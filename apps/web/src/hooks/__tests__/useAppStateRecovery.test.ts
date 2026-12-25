@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
 vi.mock('@/lib/capacitor-bridge', async (importOriginal) => ({
@@ -105,6 +105,62 @@ describe('useAppStateRecovery', () => {
 
       await backgroundThenResume();
 
+      expect(onResume).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('leaving again before the last return is dealt with', () => {
+    const visibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const away = async (ms: number) => { visibility('hidden'); await pass(ms); visibility('visible'); };
+
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('given a second absence during the wait, should refresh once, after a full wait of its own', async () => {
+      const onResume = vi.fn();
+      renderHook(() => useAppStateRecovery({ onResume, settleTime: 1000 }));
+      await away(6000);
+      await pass(500);
+      await away(700);
+      await pass(999);
+      expect(onResume).not.toHaveBeenCalled();
+      await pass(1);
+      expect(onResume).toHaveBeenCalledTimes(1);
+      await pass(5000);
+      expect(onResume).toHaveBeenCalledTimes(1);
+    });
+
+    it('given an absence that starts while a refresh runs, should refresh again on return', async () => {
+      const onResume = vi.fn(() => new Promise<void>((resolve) => { setTimeout(resolve, 200); }));
+      renderHook(() => useAppStateRecovery({ onResume }));
+      await away(6000);
+      await pass(100);
+      await away(60_000);
+      expect(onResume).toHaveBeenCalledTimes(2);
+    });
+
+    it('given returns while a refresh hangs, should refresh once it ends, however short the last absence', async () => {
+      const onResume = vi.fn(() => new Promise<void>((resolve) => { setTimeout(resolve, 20_000); }));
+      renderHook(() => useAppStateRecovery({ onResume }));
+      await away(6000);
+      await away(8000);
+      await pass(100);
+      await away(500);
+      expect(onResume).toHaveBeenCalledTimes(1);
+      await pass(20_000);
+      expect(onResume).toHaveBeenCalledTimes(2);
+    });
+
+    it('given an unmount during the wait, should not refresh', async () => {
+      const onResume = vi.fn();
+      const { unmount } = renderHook(() => useAppStateRecovery({ onResume, settleTime: 1000 }));
+      await away(6000);
+      unmount();
+      await pass(5000);
       expect(onResume).not.toHaveBeenCalled();
     });
   });

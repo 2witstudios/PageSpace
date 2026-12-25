@@ -529,7 +529,7 @@ export async function POST(request: Request): Promise<Response> {
       // stops a caller pairing another page's conversationId with a page they
       // can reach. For a `type='client'` thread that scope resolves through
       // `conversations.agentPageId`, stamped above — see `unifiedPageScope`.
-      const dbMessages = await messageRepository.getMessagesForPage(pageId, conversationId);
+      const dbMessages = await messageRepository.getMessagesForPage(actorFromAuth(authResult), pageId, conversationId);
       inferenceMessages = [...await Promise.all(dbMessages.map(convertDbMessageToUIMessage)), userMessage];
     }
 

@@ -4,7 +4,6 @@
  * and updateContentFromServer conflict detection.
  */
 
-import type { ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 
@@ -32,10 +31,6 @@ vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1' } }),
 }));
 
-vi.mock('@/hooks/useSocket', () => ({
-  useSocket: () => ({ id: 'socket-1' }),
-}));
-
 vi.mock('@/stores/useEditingStore', () => ({
   useEditingStore: Object.assign(
     vi.fn((selector: (state: Record<string, unknown>) => unknown) =>
@@ -43,14 +38,6 @@ vi.mock('@/stores/useEditingStore', () => ({
     ),
     { getState: () => ({ startEditing: vi.fn(), endEditing: vi.fn() }) }
   ),
-}));
-
-vi.mock('@/components/canvas/CanvasFrame', () => ({
-  CanvasFrame: () => null,
-}));
-
-vi.mock('@/components/ai/shared', () => ({
-  ErrorBoundary: ({ children }: { children: ReactNode }) => children,
 }));
 
 vi.mock('@/lib/websocket', () => ({}));

@@ -13,7 +13,8 @@ classic dashboard. Current master remains the PR target.
 
 Copies are being folded back into their originals (IMX-3). A copy that matched its original, and
 whose imports all did too, is gone: Imago imports the original through `@/`. The table below still
-names each feature's classic path, whether or not a copy of it remains. `bun run styles:retained`
+names each feature's classic path, whether or not a copy of it remains. Classic's own components were
+deleted once nothing loaded them (IMX-4.3), so for most rows the copy is now the only version. `bun run styles:retained`
 follows Imago's imports and scans every original it reaches, so a folded component keeps its
 classes in the scoped stylesheet.
 
@@ -69,23 +70,14 @@ classes in the scoped stylesheet.
 ## Approval card parity (LEN-40)
 
 The local-environment approval card (`components/ai/shared/chat/env-approval/EnvApprovalCard.tsx`)
-stays a retained copy for now. Both cards use the same Button, Badge and auth fetch; what still
-differs is the ask-user context and the tools module, of which Imago has its own copies. Its wire contract is
-not copied. The tool name, schemas, scopes, output bounds, click response and route messages live
-once in `@pagespace/lib/env-bridge/approval-wire`. Both apps' `lib/ai/tools/env-approval-tools.ts`
-re-export it, and the retained one is a pure re-export, a maintained adapter with no `tool()`
-binding, because Imago runs no model.
+now exists only in Imago: classic's card and its test were removed with the other unused classic
+components (IMX-4.3). Its wire contract is not copied. The tool name, schemas, scopes, output bounds,
+click response and route messages live once in `@pagespace/lib/env-bridge/approval-wire`. The server's
+`lib/ai/tools/env-approval-tools.ts` and Imago's module of the same name both re-export it; Imago's is a
+pure re-export with no `tool()` binding, because Imago runs no model.
 
-`env-approval/retained-parity.test.ts` fails when the retained card differs from classic's in
-anything but how a copy imports (`@/imago/retained/` for modules that still have a copy, and the
-`next/navigation`, `next/link` and `next-themes` adapters), or when either `env-approval-tools.ts` declares a
-schema of its own. Change both cards together (or the shared module, for a schema). The two
-`EnvApprovalCard.test.tsx` files are not copies: classic's tests the card, and the retained one
-tests it inside the retained chat session.
-
-Owner: the Imago epic (IMG). End condition: delete the copy and its guard when Imago replaces
-classic's chat, or when the card moves to a shared, injected-I/O component like
-`@pagespace/lib/env-bridge/access-level-row`.
+`env-approval/retained-parity.test.ts` fails when either `env-approval-tools.ts` declares a schema of
+its own. Change the shared module instead.
 
 Drive **Environments** and account **Claimed agents** (IMX-4.5) add retained copies, an exception to
 ADR 0013 §8: they were the only two classic pages with no Imago screen, and classic is no longer

@@ -185,6 +185,7 @@ export async function PUT(request: Request, context: { params: Promise<{ taskId:
         contextPageIds: parsed.data.contextPageIds ?? [],
         triggerType: parsed.data.triggerType,
       },
+      canViewPage: (id) => canPrincipalViewPage(auth, id),
       dueDate: ctx.task.dueDate,
       timezone,
     });
