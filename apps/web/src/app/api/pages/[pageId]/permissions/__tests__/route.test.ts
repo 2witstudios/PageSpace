@@ -85,11 +85,14 @@ vi.mock('@pagespace/db/schema/core', () => ({
 // this route's kick behavior delegates to.
 vi.mock('@/lib/websocket', () => ({
   broadcastPageEvent: vi.fn().mockResolvedValue(undefined),
+  broadcastPageTreeChanged: vi.fn().mockResolvedValue(undefined),
   createPageEventPayload: vi.fn((driveId, pageId, operation) => ({ driveId, pageId, operation })),
 }));
 
 import { permissionManagementService } from '@/services/api';
 import { authenticateRequestWithOptions, authenticateWithEnforcedContext } from '@/lib/auth';
+import { db } from '@pagespace/db/db';
+import { broadcastPageTreeChanged } from '@/lib/websocket';
 import { createPermissionNotification } from '@pagespace/lib/notifications/notifications';
 import { grantPagePermission, revokePagePermission } from '@pagespace/lib/permissions/permission-mutations';
 
@@ -420,6 +423,16 @@ describe('POST /api/pages/[pageId]/permissions', () => {
         { canView: true, canEdit: false, canShare: false, canDelete: false },
         mockUserId
       );
+    });
+
+    it.each([[false, 1], [true, 0]])('with canView %s, asks the person to reload the drive\'s page tree %i time(s)', async (canView, times) => {
+      vi.mocked(broadcastPageTreeChanged).mockClear();
+      // @ts-expect-error - partial mock: only the drive is read
+      vi.mocked(db.query.pages.findFirst).mockResolvedValue({ driveId: 'drive_1' });
+
+      await POST(createRequest({ userId: mockTargetUserId, canView }), { params: mockParams });
+
+      expect(vi.mocked(broadcastPageTreeChanged).mock.calls).toEqual(Array(times).fill(['drive_1', [mockTargetUserId]]));
     });
 
     it('does NOT send notification when authorization fails', async () => {

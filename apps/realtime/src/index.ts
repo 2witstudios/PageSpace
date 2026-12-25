@@ -141,6 +141,7 @@ import { socketRegistry } from './socket-registry';
 import { handleKickRequest } from './kick-handler';
 import { authorizeBroadcastAudience } from './broadcast-audience';
 import { presenceTracker, type PresenceViewer } from './presence-tracker';
+import { emitToPageViewers, pageOfDriveEvent } from './page-audience';
 import { withPerEventAuth, type AuthSocket } from './per-event-auth';
 import { isOrgActive, isOrgLapsedForDrive } from '@pagespace/lib/organizations/status';
 
@@ -798,7 +799,9 @@ const requestListener = (req: IncomingMessage, res: ServerResponse) => {
                 }
 
                 const { channelId, event, payload } = parsed;
-                io.to(channelId).emit(event, payload);
+                const aboutPage = pageOfDriveEvent(channelId, payload);
+                if (aboutPage === null) io.to(channelId).emit(event, payload);
+                else void emitToPageViewers(io, channelId, event, aboutPage, () => payload);
                 // SEC-2/3: an org's policy changed — EVERY socket here re-decides its org rooms now, not at the next
                 // timer (a tightened sign-in rule evicts at once), guests and non-members included.
                 const orgChange = payload as { orgId?: unknown; change?: unknown };
@@ -1201,6 +1204,13 @@ io.use(async (socket: AuthSocket, next) => {
   loggers.realtime.warn('Socket.IO: Unknown token format', { tokenPrefix: token.substring(0, 8) });
   return next(new Error('Authentication error: Invalid token format.'));
 });
+
+/** Who is on a page, for the people in the drive's room who can view it. */
+const emitDrivePresence = (pageId: string, driveId: string): Promise<void> =>
+  emitToPageViewers(io, driveRoom(driveId), 'presence:page_viewers', pageId, () => ({
+    pageId,
+    viewers: presenceTracker.getUniqueViewers(pageId),
+  }));
 
 io.on('connection', (socket: AuthSocket) => {
   loggers.realtime.info('User connected', { socketId: socket.id });
@@ -1711,11 +1721,8 @@ io.on('connection', (socket: AuthSocket) => {
         viewers: uniqueViewers,
       });
 
-      // Broadcast to the drive room (for the sidebar page tree)
-      io.to(driveRoom(driveId)).emit('presence:page_viewers', {
-        pageId,
-        viewers: uniqueViewers,
-      });
+      // Tell the people in the drive who can view the page (for the sidebar page tree)
+      void emitDrivePresence(pageId, driveId);
 
       loggers.realtime.debug('User joined page presence', {
         userId: user.id,
@@ -1748,12 +1755,9 @@ io.on('connection', (socket: AuthSocket) => {
       viewers: uniqueViewers,
     });
 
-    // Broadcast to drive room if we know the driveId
+    // Tell the drive's page viewers if we know the driveId
     if (driveId) {
-      io.to(driveRoom(driveId)).emit('presence:page_viewers', {
-        pageId,
-        viewers: uniqueViewers,
-      });
+      void emitDrivePresence(pageId, driveId);
     }
 
     loggers.realtime.debug('User left page presence', {
@@ -1849,10 +1853,7 @@ io.on('connection', (socket: AuthSocket) => {
       });
 
       if (driveId) {
-        io.to(driveRoom(driveId)).emit('presence:page_viewers', {
-          pageId,
-          viewers: uniqueViewers,
-        });
+        void emitDrivePresence(pageId, driveId);
       }
     }
 
