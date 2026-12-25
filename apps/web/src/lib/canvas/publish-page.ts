@@ -596,11 +596,13 @@ async function publishAtCurrentAddress(input: PublishCanvasPageInput): Promise<P
  *
  * Per-page failures are logged, not thrown — a partial refresh beats none, and the next publish of a failed page
  * picks up the current address. No-op when publishing is unconfigured. Returns the number of pages now at the
- * current address, counting one that was unpublished meanwhile.
+ * current address, counting one that was unpublished meanwhile; 0 for a site that is on hold.
  */
 export async function republishDriveCanonical(driveId: string): Promise<number> {
   if (!isPublishConfigured()) return 0;
   return withSiteLock(driveId, async (signal) => {
+    // A site that is on hold stays as it is.
+    if (await isDriveSiteHeld(driveId)) return 0;
     const site = await loadPublishedSite(driveId);
     if (!site) return 0;
 

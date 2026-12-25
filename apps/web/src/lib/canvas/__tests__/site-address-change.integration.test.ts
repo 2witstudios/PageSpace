@@ -252,6 +252,23 @@ describe('a site on hold', () => {
     expect(at(w.to, 'about')).toContain('Published about');
   });
 
+  it('stays as it is when the main domain changes', async () => {
+    await hold();
+    // One page still has a file outside the paused site, so there is something to read.
+    const elsewhere = `published/earlier-${w.from}/about/index.html`;
+    await db.update(publishedPages).set({ artifactKey: elsewhere }).where(eq(publishedPages.pageId, w.about));
+    bucket.objects.set(elsewhere, 'Published about');
+    const before = new Map(bucket.objects);
+    const rows = [await row(w.home), await row(w.about)];
+    const read = vi.fn(async () => undefined);
+    bucket.afterRead = read;
+
+    expect(await republishDriveCanonical(w.drive)).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(bucket.objects).toEqual(before);
+    expect([await row(w.home), await row(w.about)]).toEqual(rows);
+  });
+
   it('is back at its old address, on hold, when the hold comes during a change', async () => {
     bucket.afterRead = async () => { bucket.afterRead = null; await hold(); };
     await expect(changePublishSubdomain(w.drive, w.to)).rejects.toBeInstanceOf(PublishHeldError);
