@@ -95,6 +95,7 @@ export const ORG_ERROR_COPY: Record<OrgApiErrorCode, string> = {
   home_drive_unfunded: 'Your Home drive cannot be funded. Its wallet can only be run down, paused or deleted.',
   drive_wallet_calls_in_flight: "This drive's wallet has AI calls in progress. Try moving the drive again in a minute, once they finish.",
   wallet_not_available: 'That wallet is not available to you.',
+  new_chat_unavailable: "Your choice couldn't be saved just now. Nothing was charged. Try again.",
   invalid_amount: 'Enter a whole number of credits within the allowed range for this action.',
   nothing_to_change: 'Nothing changed.',
   same_wallet: 'You cannot move credits from a wallet into itself.',

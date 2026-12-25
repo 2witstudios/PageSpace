@@ -100,6 +100,8 @@ export const WALLET_ERROR_CODES = [
   // [D-OW-60] a drive move refused while AI calls are in flight on the drive's wallet.
   'drive_wallet_calls_in_flight',
   'wallet_not_available',
+  // a new chat's wallet was chosen, but where that chat belongs could not be settled (503): nothing was made or charged.
+  'new_chat_unavailable',
   'invalid_amount',
   'nothing_to_change',
   'same_wallet',

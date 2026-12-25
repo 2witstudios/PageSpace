@@ -45,6 +45,10 @@ describe('orgErrorMessage', () => {
     expect(orgErrorMessage(refusal('new_owner_no_drive_access'), 'fallback')).toMatch(/cannot reach this automation's drive/);
   });
 
+  it('says what to do when the wallet of a new chat could not be chosen', () => {
+    expect(orgErrorMessage(new ApiRequestError('raw', 503, { error: 'raw', code: 'new_chat_unavailable' }), 'fallback')).toBe("Your choice couldn't be saved just now. Nothing was charged. Try again.");
+  });
+
   it('uses the fallback for an unknown code', () => {
     expect(orgErrorMessage(refusal('something_new'), 'Could not save')).toBe('Could not save');
   });
