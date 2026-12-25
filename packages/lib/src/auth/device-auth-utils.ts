@@ -5,6 +5,7 @@ import { eq, and, isNull, lt, gt, sql, or } from '@pagespace/db/operators';
 import { deviceTokens, users } from '@pagespace/db/schema/auth';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { hashToken, getTokenPrefix } from './token-utils';
+import { isSharedDeviceId } from './token-lifecycle-policy';
 import { generateOpaqueToken, isValidTokenFormat, getTokenType } from './opaque-tokens';
 
 export type DeviceToken = typeof deviceTokens.$inferSelect;
@@ -256,6 +257,9 @@ const ROTATED_TOKEN_SIGN_OUT_MS = 5 * 60 * 1000;
  * token's row lock. A refresh that got there first has committed by the time the updates run, so the token and the
  * session it made are ended here; one that comes later finds the token revoked. The updates are separate statements
  * on purpose: each sees what was committed while the lock was waited for.
+ *
+ * An id several devices may share (`isSharedDeviceId`) says nothing about which one is meant: then only the token
+ * held is revoked, or the one that replaced it, and naming such an id alone does nothing.
  */
 export async function signOutDevice(target: DeviceToSignOut): Promise<{ tokens: number; sessions: number }> {
   return db.transaction(async (tx) => {
@@ -271,8 +275,18 @@ export async function signOutDevice(target: DeviceToSignOut): Promise<{ tokens: 
       const isJustRotated = held.revokedReason === 'rotated' && held.revokedAt !== null
         && Date.now() - held.revokedAt.getTime() < ROTATED_TOKEN_SIGN_OUT_MS;
       if (held.revokedAt && !isJustRotated) return { tokens: 0, sessions: 0 };
+      if (isSharedDeviceId(held.deviceId)) {
+        const tokenId = isJustRotated ? held.replacedByTokenId : held.id;
+        if (!tokenId) return { tokens: 0, sessions: 0 };
+        const revoked = await tx
+          .update(deviceTokens)
+          .set({ revokedAt: new Date(), revokedReason: 'logout' })
+          .where(and(eq(deviceTokens.id, tokenId), isNull(deviceTokens.revokedAt)));
+        return { tokens: revoked.rowCount ?? 0, sessions: 0 };
+      }
       device = held;
     } else {
+      if (isSharedDeviceId(target.deviceId)) return { tokens: 0, sessions: 0 };
       device = target;
     }
 

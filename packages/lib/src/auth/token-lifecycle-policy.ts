@@ -29,6 +29,15 @@ export function isDevicePlatform(value: unknown): value is DevicePlatform {
 // L4 — device/refresh rebind guard
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether a device id names no single device: missing, the legacy `'unknown'`, or the placeholder the
+ * browser helper answers outside a browser. Any number of a person's devices may carry one.
+ */
+export function isSharedDeviceId(deviceId: string | null | undefined): boolean {
+  const id = deviceId?.trim() ?? '';
+  return id === '' || id === 'unknown' || id === 'server-side-render';
+}
+
 /** Minimal shape of a device-token record needed to decide a refresh. */
 export interface DeviceRefreshRecord {
   deviceId: string | null | undefined;
@@ -190,9 +199,8 @@ export function planLogoutDeviceRevocation(input: LogoutRevocationInput): Logout
     return { strategy: 'by-device', userId, deviceId, platform: input.platform };
   }
 
-  // 'unknown' is the legacy sentinel, shared by many devices.
   const sessionDeviceId = input.sessionDeviceId?.trim() ?? '';
-  if (userId.length > 0 && sessionDeviceId.length > 0 && sessionDeviceId !== 'unknown') {
+  if (userId.length > 0 && !isSharedDeviceId(sessionDeviceId)) {
     return { strategy: 'by-device', userId, deviceId: sessionDeviceId };
   }
 

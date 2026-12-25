@@ -27,8 +27,7 @@ afterAll(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-const device = async (platform: 'web' | 'ios' = 'ios') => {
-  const deviceId = createId();
+const device = async (platform: 'web' | 'ios' = 'ios', deviceId: string = createId()) => {
   return { deviceId, ...(await createDeviceTokenRecord(userId, deviceId, platform, 0, { authentication: null })) };
 };
 const refresh = (deviceId: string, tokenId: string) =>
@@ -128,6 +127,25 @@ describe('a device signed out while its session is refreshed', () => {
     expect(await live(phone.deviceId)).toEqual({ tokens: 1, sessions: 0 });
     expect((await signOutDevice({ userId, deviceId: phone.deviceId })).tokens).toBe(1);
     expect(await live(browser.deviceId)).toEqual({ tokens: 1, sessions: 1 });
+  });
+
+  it.each(['unknown', '', ' ', 'server-side-render'])('ends only the token held where the id is one that devices share (%j)', async (shared) => {
+    const session = () => sessionService.createSession({ authentication: null, userId, type: 'user', scopes: ['*'], expiresInMs: DAY, deviceId: shared });
+    const phone = await device('ios', shared);
+    const browser = await device('web', shared);
+    await Promise.all([session(), session()]);
+
+    expect(await signOutDevice({ userId, deviceId: shared })).toEqual(NOTHING);
+    expect(await signOutDevice({ userId, deviceId: shared, platform: 'ios' })).toEqual(NOTHING);
+    expect(await live(shared)).toEqual({ tokens: 2, sessions: 2 });
+
+    const rotation = await rotate(phone.token);
+    expect(await signOutDevice({ deviceToken: phone.token })).toEqual({ tokens: 1, sessions: 0 });
+    expect(await sessionService.createSessionForDevice({ authentication: null, userId, type: 'user', scopes: ['*'], expiresInMs: DAY, deviceId: shared }, rotation.deviceTokenId!)).toBeNull();
+    expect(await live(shared)).toEqual({ tokens: 1, sessions: 2 });
+
+    expect(await signOutDevice({ deviceToken: browser.token })).toEqual({ tokens: 1, sessions: 0 });
+    expect(await live(shared)).toEqual({ tokens: 0, sessions: 2 });
   });
 
   it('refuses a token that has expired or belongs to an earlier sign-out everywhere', async () => {
