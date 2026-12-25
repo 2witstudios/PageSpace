@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { createId } from '@paralleldrive/cuid2';
 import { useEditingSession } from '@/stores/useEditingSession';
@@ -16,6 +16,9 @@ export interface FileAttachment {
   mimeType: string;
   contentHash: string;
 }
+
+/** How long one file may hold refreshes back. An upload has no timeout of its own, and what is attached or typed does not depend on this. */
+const UPLOAD_HOLDS_REFRESHES_MS = 5 * 60_000;
 
 interface UseAttachmentUploadOptions {
   uploadUrl: string | null | undefined;
@@ -47,8 +50,11 @@ export function useAttachmentUpload({
   attachmentsRef.current = attachments;
   const [isUploading, setIsUploading] = useState(false);
   const isUploadingRef = useRef(false);
-  // Held by this composer, not by the request: closing it lets refreshes go on even if the upload never settles.
-  useEditingSession(`attachment-upload-${useId()}`, isUploading, 'form', { componentName: 'useAttachmentUpload' });
+  // Ends when the composer closes, and after a limit: an upload that never settles would hold refreshes back for good.
+  const [holdsRefreshes, setHoldsRefreshes] = useState(false);
+  const holdLimitRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(holdLimitRef.current), []);
+  useEditingSession(`attachment-upload-${useId()}`, holdsRefreshes, 'form', { componentName: 'useAttachmentUpload' });
   const onUploadedRef = useRef(onUploaded);
   onUploadedRef.current = onUploaded;
 
@@ -80,6 +86,9 @@ export function useAttachmentUpload({
         // Direct-to-S3: each file goes presign → PUT(Tigris) → complete. Serial so
         // the per-user upload semaphore isn't contended by one message's batch.
         for (const file of accepted) {
+          setHoldsRefreshes(true);
+          clearTimeout(holdLimitRef.current);
+          holdLimitRef.current = setTimeout(() => setHoldsRefreshes(false), UPLOAD_HOLDS_REFRESHES_MS);
           const result = await uploadAttachment(uploadUrl, file);
           if (result.ok) {
             const attachment: FileAttachment = {
@@ -106,6 +115,8 @@ export function useAttachmentUpload({
       } finally {
         isUploadingRef.current = false;
         setIsUploading(false);
+        clearTimeout(holdLimitRef.current);
+        setHoldsRefreshes(false);
       }
     },
     [uploadUrl]

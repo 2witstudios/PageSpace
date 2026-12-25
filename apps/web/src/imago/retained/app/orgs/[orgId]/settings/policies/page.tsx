@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { useOrgAdminRead } from '@/imago/retained/hooks/useOrgs';
 import { useEditingSession } from '@/stores/useEditingSession';
-import { useEditingStore } from '@/stores/useEditingStore';
+import { useDriveStore } from '@/hooks/useDrive';
 import { OrgSettingsShell, PausedWhileUnpaid, type OrgSettingsContext } from '@/imago/retained/components/orgs/OrgSettingsShell';
 import { AI_PROVIDERS } from '@/lib/ai/core/ai-providers-config';
 import { ApiRequestError, fetchJSON } from '@/lib/auth/auth-fetch';
@@ -69,20 +69,28 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
+const centsIn = (text: string): number | null => {
+  const typed = parseCreditsInput(text);
+  return typed.ok ? typed.cents : null;
+};
+
 function PoliciesBody({ orgId, orgName, role, lapsed }: OrgSettingsContext) {
   const { mutate } = useSWRConfig();
   const policies = useOrgAdminRead<{ policies: OrgPolicies }>(orgReadKeys.policies(orgId), role).data?.policies;
   const integrations = useSWR<{ providers: { slug: string; name: string }[] }>('/api/integrations/providers', (url: string) => fetchJSON(url), { revalidateOnFocus: false }).data?.providers;
   const [saving, setSaving] = useState<string | null>(null);
   const [floorDrives, setFloorDrives] = useState<{ id: string; name: string }[] | null>(null);
-  const [allowance, setAllowance] = useState('');
+  /** An allowance typed but not saved, and the organization it is for; null while the field shows the saved one. */
+  const [draft, setDraft] = useState<{ orgId: string; text: string } | null>(null);
   const [allowanceFocused, setAllowanceFocused] = useState(false);
   useEditingSession('org-seat-allowance', allowanceFocused, 'form');
   const [pickModels, setPickModels] = useState(false);
 
   useEffect(() => {
-    if (policies && !useEditingStore.getState().isAnyEditing()) setAllowance(formatCreditCount(policies.seatAllowanceCents));
-    if (policies) setPickModels(policies.modelAllowlist !== null);
+    if (!policies) return;
+    // What was typed is saved now: the field follows the policies again.
+    setDraft((typed) => (typed && centsIn(typed.text) === policies.seatAllowanceCents ? null : typed));
+    setPickModels(policies.modelAllowlist !== null);
   }, [policies]);
 
   const integrationSlugs = useMemo(() => (integrations ?? []).map((p) => p.slug), [integrations]);
@@ -104,6 +112,8 @@ function PoliciesBody({ orgId, orgName, role, lapsed }: OrgSettingsContext) {
       const result = (await patchOrgPolicies(orgId, patch as Record<string, unknown>)) as PatchResult;
       toast.success(policyChangeSummary({ suspended: result.suspended ?? {}, restored: result.restored ?? {}, blocked: result.blocked ?? {} }));
       void mutate((k) => isOrgKey(orgId, k));
+      // Each drive in the list says whether it can publish.
+      if (patch.publishWeb !== undefined) void useDriveStore.getState().refreshDrives();
     } catch (error) {
       const body = error instanceof ApiRequestError ? (error.body as { policy?: string; drives?: { id: string; name: string }[] } | undefined) : undefined;
       if (orgErrorCode(error) === 'org_policy' && body?.policy === 'openDriveRoleFloor' && body.drives) setFloorDrives(body.drives);
@@ -149,8 +159,9 @@ function PoliciesBody({ orgId, orgName, role, lapsed }: OrgSettingsContext) {
     </Select>
   );
 
+  const allowance = draft?.orgId === orgId ? draft.text : formatCreditCount(policies.seatAllowanceCents);
   const allowanceInput = parseCreditsInput(allowance);
-  const allowanceCents = allowanceInput.ok && allowanceInput.cents !== null ? allowanceInput.cents : null;
+  const allowanceCents = centsIn(allowance);
   const allowanceChanged = allowanceCents !== null && allowanceCents !== policies.seatAllowanceCents;
   const share = toggle('publicShareLinks');
   const publish = toggle('publishWeb');
@@ -247,7 +258,7 @@ function PoliciesBody({ orgId, orgName, role, lapsed }: OrgSettingsContext) {
               value={allowance}
               onFocus={() => setAllowanceFocused(true)}
               onBlur={() => setAllowanceFocused(false)}
-              onChange={(e) => setAllowance(e.target.value)}
+              onChange={(e) => setDraft({ orgId, text: e.target.value })}
             />
             <span className="whitespace-nowrap text-xs text-muted-foreground">credits a month</span>
             <Button

@@ -25,7 +25,7 @@ export const isRichContentEmpty = (html: string | null): boolean => {
 /** How long one save may hold refreshes back. It can outlive its editor, and a request that never settles has no owner to end it. */
 const SAVE_HOLDS_REFRESHES_MS = 60_000;
 
-/** Holds refreshes back while a save is out. The text itself never depends on this: the editor, or the kept text, has it. */
+/** Holds refreshes back while a save is out. This decides only when others refresh: whether the text is stored is up to the request. */
 const holdRefreshesForSave = (pageId: string): (() => void) => {
   const id = `page-save-${createId()}`;
   const release = () => {

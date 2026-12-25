@@ -37,6 +37,7 @@ vi.mock('@/imago/retained/hooks/useOrgs', () => ({
 vi.mock('@/lib/orgs/org-api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/orgs/org-api')>()), patchOrgPolicies: mocks.patchOrgPolicies }));
 
 import { useEditingStore } from '@/stores/useEditingStore';
+import { useDriveStore } from '@/hooks/useDrive';
 import OrgPoliciesPage from './page';
 
 afterEach(cleanup);
@@ -80,6 +81,17 @@ describe('org Policies page', () => {
     await waitFor(() => expect(mocks.patchOrgPolicies).toHaveBeenCalledWith('org_nw', { persistentEnvironments: true }));
   });
 
+  it('reads the drives again after a change to web publishing only, as each says whether it can publish', async () => {
+    const refreshDrives = vi.fn(async () => {});
+    useDriveStore.setState({ refreshDrives });
+    render(<OrgPoliciesPage />);
+    await userEvent.click(sw('Public share links'));
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledTimes(1));
+    expect(refreshDrives).not.toHaveBeenCalled();
+    await userEvent.click(sw('Publish pages to the web'));
+    await waitFor(() => expect(refreshDrives).toHaveBeenCalledTimes(1));
+  });
+
   it('POL-8 (partial): unchecking a provider from Unrestricted allows every other provider explicitly', async () => {
     render(<OrgPoliciesPage />);
     await userEvent.click(screen.getByRole('checkbox', { name: 'xAI (Grok)' }));
@@ -96,6 +108,24 @@ describe('org Policies page', () => {
     await userEvent.type(input, '200');
     await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.patchOrgPolicies).toHaveBeenCalledWith('org_nw', { seatAllowanceCents: 2_000 }));
+  });
+
+  it('keeps an allowance typed but not saved when another policy changes, and follows the saved one after', async () => {
+    const { rerender } = render(<OrgPoliciesPage />);
+    const input = screen.getByLabelText('Seat allowance in credits a month') as HTMLInputElement;
+    const savedElsewhere = (patch: object) => {
+      mocks.policies = { ...mocks.policies, ...patch };
+      rerender(<OrgPoliciesPage />);
+    };
+    await userEvent.clear(input);
+    await userEvent.type(input, '200');
+    await userEvent.click(sw('Public share links'));
+    savedElsewhere({ publicShareLinks: true });
+    expect(input.value).toBe('200');
+    savedElsewhere({ seatAllowanceCents: 2_000 });
+    expect(input.value).toBe('200');
+    savedElsewhere({ seatAllowanceCents: 3_000 });
+    expect(input.value).toBe('300');
   });
 
   it('typing an allowance holds refreshes back until the field, or the page, is left', async () => {

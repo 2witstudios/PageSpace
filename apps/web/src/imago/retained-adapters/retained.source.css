@@ -1508,6 +1508,7 @@ body.keyboard-open {
 @source "../../lib/draft/draft.ts";
 @source "../../lib/draft/left-drafts.ts";
 @source "../../lib/drives/drive-owner-choice.ts";
+@source "../../lib/drives/drive-publishes.ts";
 @source "../../lib/editor/code-block/CodeBlockShikiExtension.ts";
 @source "../../lib/editor/code-block/LanguageSelector.tsx";
 @source "../../lib/editor/code-block/index.ts";
@@ -1535,6 +1536,7 @@ body.keyboard-open {
 @source "../../lib/native-google-auth.ts";
 @source "../../lib/navigation/app-navigation.ts";
 @source "../../lib/navigation/app-navigator.ts";
+@source "../../lib/navigation/deep-links.ts";
 @source "../../lib/navigation/oauth-redirect.ts";
 @source "../../lib/notifications/toast-eligible-types.ts";
 @source "../../lib/orgs/create-org-flow.ts";

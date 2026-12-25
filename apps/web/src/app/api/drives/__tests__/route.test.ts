@@ -238,6 +238,18 @@ describe('GET /api/drives', () => {
       });
     });
 
+    it('says whether a drive can publish to the app only, not to a key', async () => {
+      vi.stubEnv('PUBLISH_BUCKET', 'bucket');
+      const fixture = createDriveFixture({ id: 'drive_1', name: 'My Drive', isOwned: true, role: 'OWNER' });
+      vi.mocked(listAccessibleDrives).mockResolvedValue([fixture]);
+      const list = async () => (await GET(new Request('https://example.com/api/drives'))).json();
+
+      expect((await list())[0]).toHaveProperty('canPublish', true);
+      vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ ...mockWebAuth('user_123'), tokenType: 'oauth' } as never);
+      expect((await list())[0]).not.toHaveProperty('canPublish');
+      vi.unstubAllEnvs();
+    });
+
     it('should include all drive fields in response', async () => {
       const drive = createDriveFixture({
         id: 'drive_full',

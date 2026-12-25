@@ -77,6 +77,21 @@ describe('a mark whose editor is gone', () => {
     expect(holdsRefreshes()).toBe(false);
   });
 
+  it('stops counting while the composer stays open, once an upload has stalled, and counts for the next file', async () => {
+    let finishFirst = (_: unknown) => {};
+    uploadAttachment.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; })).mockImplementation(never);
+    const { result, unmount } = renderHook(() => useAttachmentUpload({ uploadUrl: '/upload' }));
+    act(() => void result.current.uploadFiles([file(), file()]));
+    act(() => void vi.advanceTimersByTime(4 * 60_000));
+    await act(async () => finishFirst({ ok: false, errorMessage: 'too big' }));
+    act(() => void vi.advanceTimersByTime(4 * 60_000));
+    expect(holdsRefreshes()).toBe(true);
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(holdsRefreshes()).toBe(false);
+    expect(result.current.isUploading).toBe(true);
+    unmount();
+  });
+
   it.each(['while the save is out', 'before the save goes out'])('lets go a minute after the editor closed %s, if it never settles', async (when) => {
     fetchWithAuth.mockImplementation(never);
     const { result, unmount } = renderHook(() => usePageContent({ pageId: 'p', initialContent: '' }));
