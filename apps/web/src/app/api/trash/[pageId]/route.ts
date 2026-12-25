@@ -1,4 +1,4 @@
-import { canPrincipalDeletePage } from '@/lib/auth/principal-permissions';
+import { canPrincipalDeletePage, getPrincipalTreePermissions } from '@/lib/auth/principal-permissions';
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
@@ -44,7 +44,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ pageI
     const pageTitle = page.title;
     const driveId = page.driveId;
 
-    const approval = await approvePermanentDelete(pageId, (id) => canPrincipalDeletePage(auth, id));
+    const approval = await approvePermanentDelete(pageId, (ids) => getPrincipalTreePermissions(auth, ids));
     const actorInfo = await getActorInfo(userId);
 
     // The public files of exactly the pages that go, and only once they may: the rows that say where they are go along.

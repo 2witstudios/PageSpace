@@ -80,18 +80,18 @@ export interface CrossDriveMoveAuthorizer {
   isDriveInScope(driveId: string): boolean | Promise<boolean>;
   /** Owner/admin on the DESTINATION drive. Never asked about a source drive. */
   canAdministerDrive(driveId: string): Promise<boolean>;
-  /** Edit access on ONE page: each source page, in order, then the pages below them that change drive too. */
+  /** Edit access on ONE source page, asked in order. */
   canEditPage(pageId: string): Promise<boolean>;
   /**
-   * Which of these pages below the moved ones the caller may edit, in one read. Any page it leaves out (it may not
-   * see the trash) is asked of `canEditPage`, so a caller without a batch read can omit it.
-   */
-  editablePages?(pageIds: string[]): Promise<ReadonlySet<string>>;
-  /**
-   * Delete access on ONE page. Asked of a channel that leaves its drive, moved itself or below a moved page: every
-   * member may edit an open channel, so they can post in it, and that is not enough to take it elsewhere.
+   * Delete access on ONE source page that is a channel and leaves its drive: every member may edit an open channel,
+   * so they can post in it, and that is not enough to take it elsewhere.
    */
   canDeletePage(pageId: string): Promise<boolean>;
+  /**
+   * The same two answers for all the pages below the moved ones at once, those in the trash included. A page it
+   * leaves out may not be moved.
+   */
+  treePermissions(pageIds: string[]): Promise<ReadonlyMap<string, { canEdit: boolean; canDelete: boolean }>>;
 }
 
 export interface CrossDriveMoveActivity {
@@ -171,20 +171,17 @@ class PageSubtreeTooDeepError extends Error {}
 class DescendantForbiddenError extends Error {}
 
 /**
- * The pages below a moved page change drive with it, trash included, so the caller needs edit on each. Asked inside
- * the transaction, of the pages it moved: the authorizer reads on another connection, which still sees them in their
- * old drive, so a page moved in, or one whose access changed, before this point counts. A channel needs delete.
+ * The pages below a moved page change drive with it, trash included, so the caller needs edit on each, and delete on a
+ * channel. Asked twice inside the transaction: before the first write, so a refused move locks no page, and again of
+ * the pages it moved. The authorizer reads on another connection, which still sees them in their old drive, so a page
+ * moved in, or one whose access changed, before this point counts.
  */
 async function assertMayMoveDescendants(tx: Tx, authorize: CrossDriveMoveAuthorizer, pageIds: string[]): Promise<void> {
   if (pageIds.length === 0) return;
-  const editable = await authorize.editablePages?.(pageIds);
-  for (const id of pageIds) {
-    if (!editable?.has(id) && !(await authorize.canEditPage(id))) throw new DescendantForbiddenError();
-  }
+  const permissions = await authorize.treePermissions(pageIds);
+  if (pageIds.some((id) => !permissions.get(id)?.canEdit)) throw new DescendantForbiddenError();
   const channels = await tx.select({ id: pages.id }).from(pages).where(and(inArray(pages.id, pageIds), eq(pages.type, PageType.CHANNEL)));
-  for (const { id } of channels) {
-    if (!(await authorize.canDeletePage(id))) throw new DescendantForbiddenError();
-  }
+  if (channels.some(({ id }) => !permissions.get(id)?.canDelete)) throw new DescendantForbiddenError();
 }
 
 function fail(
@@ -196,7 +193,7 @@ function fail(
 }
 
 /**
- * Rewrite `driveId` on every descendant of `rootIds`, level by level.
+ * Every descendant of `rootIds`, level by level, handing each level to `onLevel` before the walk reads the next.
  *
  * Iterative with a visited set and a depth cap, NOT recursive: `pages.parentId`
  * carries no self-FK, so a cycle is representable — and the previous recursive
@@ -207,14 +204,14 @@ function fail(
  * Trashed descendants are deliberately included: a trashed child left behind
  * would restore into a drive its parent has already left.
  */
-async function cascadeDriveIdToDescendants(
+async function walkDescendants(
   tx: Tx,
   rootIds: string[],
-  newDriveId: string,
+  onLevel?: (pageIds: string[]) => Promise<unknown>,
 ): Promise<string[]> {
   const visited = new Set(rootIds);
   let frontier = rootIds;
-  const moved: string[] = [];
+  const found: string[] = [];
 
   for (let depth = 0; frontier.length > 0; depth++) {
     // eslint-disable-next-line no-restricted-syntax -- level-wise tree walk, bounded by MAX_SUBTREE_DEPTH; a LIMIT would silently drop descendants and split the subtree across drives
@@ -240,16 +237,12 @@ async function cascadeDriveIdToDescendants(
     }
 
     next.forEach((id) => visited.add(id));
-    // defaultEnvId is drive-scoped (FK'd to that drive's own drive_envs row) —
-    // carrying it across a drive move would point a descendant AI_CHAT agent
-    // at an environment it can no longer reach, silently 404ing every spawn
-    // that relies on the default until someone notices and resets it by hand.
-    await tx.update(pages).set({ driveId: newDriveId, defaultEnvId: null }).where(inArray(pages.id, next));
-    moved.push(...next);
+    await onLevel?.(next);
+    found.push(...next);
     frontier = next;
   }
 
-  return moved;
+  return found;
 }
 
 export async function movePagesToDrive(
@@ -377,7 +370,8 @@ export async function movePagesToDrive(
       for (const sourceDriveId of new Set(sourcePages.map((p) => p.driveId))) {
         if (sourceDriveId !== targetDriveId && (await checkDriveMayLoosen(tx, sourceDriveId, true))) throw new OrgLapsedError();
       }
-      const cascadeRoots: string[] = [];
+      const cascadeRoots = sourcePages.filter((page) => page.driveId !== targetDriveId).map((page) => page.id);
+      if (cascadeRoots.length > 0) await assertMayMoveDescendants(tx, authorize, await walkDescendants(tx, cascadeRoots));
 
       for (const page of sourcePages) {
         affectedDriveIds.add(page.driveId);
@@ -395,10 +389,6 @@ export async function movePagesToDrive(
             ...(page.driveId !== targetDriveId ? { defaultEnvId: null } : {}),
           })
           .where(eq(pages.id, page.id));
-
-        if (page.driveId !== targetDriveId) {
-          cascadeRoots.push(page.id);
-        }
 
         await syncTaskItemOnMove(tx, {
           movedPageId: page.id,
@@ -421,7 +411,12 @@ export async function movePagesToDrive(
 
       let movedDescendants: string[] = [];
       if (cascadeRoots.length > 0) {
-        movedDescendants = await cascadeDriveIdToDescendants(tx, cascadeRoots, targetDriveId);
+        // defaultEnvId is drive-scoped (FK'd to that drive's own drive_envs row) —
+        // carrying it across a drive move would point a descendant AI_CHAT agent
+        // at an environment it can no longer reach, silently 404ing every spawn
+        // that relies on the default until someone notices and resets it by hand.
+        movedDescendants = await walkDescendants(tx, cascadeRoots, (pageIds) =>
+          tx.update(pages).set({ driveId: targetDriveId, defaultEnvId: null }).where(inArray(pages.id, pageIds)));
         descendantCount = movedDescendants.length;
         await assertMayMoveDescendants(tx, authorize, movedDescendants);
 

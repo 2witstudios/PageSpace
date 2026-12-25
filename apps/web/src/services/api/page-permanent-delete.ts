@@ -74,7 +74,7 @@ const columns = {
 /** Delete on every page in the trash below the root, or the whole is refused. The caller has checked the root itself. */
 export async function approvePermanentDelete(
   rootId: string,
-  mayDelete: (pageId: string) => Promise<boolean>,
+  treePermissions: (pageIds: string[]) => Promise<ReadonlyMap<string, { canDelete: boolean }>>,
 ): Promise<PermanentDeleteApproval> {
   const protectedIds = new Set<string>();
   const { erase } = await splitTree(
@@ -86,8 +86,10 @@ export async function approvePermanentDelete(
       return found;
     },
   );
-  for (const id of erase) {
-    if (id !== rootId && !(await mayDelete(id))) throw new PermanentDeleteForbiddenError();
+  const below = [...erase].filter((id) => id !== rootId);
+  if (below.length > 0) {
+    const permissions = await treePermissions(below);
+    if (below.some((id) => !permissions.get(id)?.canDelete)) throw new PermanentDeleteForbiddenError();
   }
   return { rootId, erase, protectedIds };
 }

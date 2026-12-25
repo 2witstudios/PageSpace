@@ -2,7 +2,7 @@ import { recordOrgPowerDriveAction } from '@pagespace/lib/permissions/drive-rela
 import { bringRestoredDriveSitesBack, takeTrashedDriveSitesOffline } from '@/lib/drives/drive-trash-sites';
 import { tool } from 'ai';
 import { z } from 'zod';
-import { canActorEditPage, canActorViewPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, driveOutsideMcpScope } from './actor-permissions';
+import { canActorEditPage, canActorViewPage, canActorDeletePage, canActorManageDrive, canActorAdministerDrive, driveDeniedByAppToken, getActorTreePermissions, driveOutsideMcpScope } from './actor-permissions';
 import { validatePageMove } from '@pagespace/lib/pages/circular-reference-guard';
 import { approveTrashTree, trashPageOnly, trashTree } from '@/services/api/page-trash-tree';
 import { leftInTrashText, restorePageTree } from '@/services/api/page-restore-tree';
@@ -394,7 +394,7 @@ async function restorePage(
 
   const { leftInTrash } = await restorePageTree({
     pageId: trashedPage.id,
-    mayDelete: (id) => canActorDeletePage(context, id),
+    treePermissions: (ids) => getActorTreePermissions(context, ids),
     context: mutationContext,
   });
 
@@ -608,6 +608,7 @@ async function moveAcrossDrives(params: {
       canAdministerDrive: (driveId) => canActorAdministerDrive(context, driveId),
       canEditPage: (movedPageId) => canActorEditPage(context, movedPageId),
       canDeletePage: (movedPageId) => canActorDeletePage(context, movedPageId),
+      treePermissions: (ids) => getActorTreePermissions(context, ids),
     },
     activity: {
       isAiGenerated: true,
