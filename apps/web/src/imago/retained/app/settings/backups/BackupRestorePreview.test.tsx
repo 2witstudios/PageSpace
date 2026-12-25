@@ -56,9 +56,9 @@ describe('BackupRestorePreview roles', () => {
     });
   });
 
-  test('says what people have in an open organization drive after the restore', async () => {
+  test('says that members of the organization keep the default role in an open drive', async () => {
     const roles = [{ name: 'Readers', holders: { people: 1 } }];
-    const said = async (id: string, open: boolean) => (await restoreWith(id, roles, open)).text.includes('In this Open drive they then have the access everyone in the organization has.');
+    const said = async (id: string, open: boolean) => (await restoreWith(id, roles, open)).text.includes('open to the whole organization');
     assert({
       given: 'a role that goes, in an open organization drive and in another drive',
       should: 'say it only for the open one',

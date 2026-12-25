@@ -1,2 +1,2 @@
 - **Deleting a custom role that is in use asks again.** The drive settings say who holds the role (people, agents, API keys, open invites and share links) and that they become normal members, who can open every page that isn't private. The AI and Undo leave a role in use alone, and the API answers with who holds it.
-- After restoring a drive backup, the backups page names the people who did not get their membership back. For a drive that is open to the whole organization, the preview says that they then have the access everyone in the organization has.
+- After restoring a drive backup, the backups page names the people who did not get their membership back. For a drive that is open to the whole organization, the preview says that its members keep the default role.

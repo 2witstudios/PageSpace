@@ -93,8 +93,13 @@ function RemovedRoles({ roles, openToOrg }: { readonly roles: readonly HeldRole[
       <p>
         Agents and API keys with one of these roles leave the drive, and their invites and share links are closed. People get their
         membership from the backup back only if it gives them no more access than they have now.
-        {openToOrg && ' In this Open drive they then have the access everyone in the organization has.'}
       </p>
+      {openToOrg && (
+        <p>
+          This drive is open to the whole organization. Its members always have the default role here, or can open every page that
+          isn’t private when the backup has no default role. For some of them that can be more than they have now.
+        </p>
+      )}
     </div>
   );
 }
