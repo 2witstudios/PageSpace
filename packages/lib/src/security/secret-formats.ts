@@ -20,8 +20,8 @@ const WORDY = 'A-Za-z0-9_-';
 const FORMATS: readonly string[] = [
   // PageSpace: `mcp_`, and `ps_at_`, `ps_refresh_`, `ps_device_` … (auth/token-utils `generateToken`)
   `(?:mcp|ps_[a-z]{1,12})_[${ALNUM}]{24,}`,
-  // OpenAI, Anthropic, Stripe and others in their style
-  `(?:sk|pk|rk)[-_]${run(WORDY, 16)}`,
+  // OpenAI, Anthropic, Stripe and others in their style. `pk_` keys are public by design.
+  `(?:sk|rk)[-_]${run(WORDY, 16)}`,
   // GitHub, GitLab
   `(?:ghp|gho|ghu|ghs|ghr)_[${ALNUM}]{20,}`,
   `github_pat_[A-Za-z0-9_]{20,}`,
@@ -52,12 +52,20 @@ const FORMATS: readonly string[] = [
 const FORMATS_RE = new RegExp(`(?<![${ALNUM}])(?:${FORMATS.join('|')})`, 'g');
 const PRIVATE_KEY_HEADER_RE = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----/;
 
+/** `summer-sale-2024`, `utm_spring_v2`, `sk-fading-circle-dot-10`: words and small numbers joined up, not a token. */
+export function isJoinedWords(value: string): boolean {
+  const parts = value.split(/[-_+.]|%20/);
+  return parts.length > 1 && parts.every((part) => /^([A-Za-z]?[a-z]*|[A-Z]+|\d{1,4}|v\d{1,3})$/.test(part));
+}
+
 /** Whether a text holds a key or token of a known format, or a private key. */
 export function holdsKnownSecret(text: string): boolean {
-  return PRIVATE_KEY_HEADER_RE.test(text) || text.search(FORMATS_RE) !== -1;
+  if (PRIVATE_KEY_HEADER_RE.test(text)) return true;
+  for (const [found] of text.matchAll(FORMATS_RE)) if (!isJoinedWords(found)) return true;
+  return false;
 }
 
 /** The text with every key and token of a known format replaced. Private keys span lines and are the caller's. */
 export function replaceKnownTokens(text: string, replacement: string): string {
-  return text.replace(FORMATS_RE, () => replacement);
+  return text.replace(FORMATS_RE, (found) => (isJoinedWords(found) ? found : replacement));
 }

@@ -19,9 +19,9 @@ const fieldLabel = (key: string): string => {
 
 /** A call's fields, with secrets masked, for a tool no richer card knows. Renders nothing when there are none. */
 export const ToolDetails: React.FC<ToolDetailsProps> = ({ title, values, hide = [] }) => {
-  const rows = Object.entries(values ?? {})
-    .filter(([key, value]) => !hide.includes(key) && !isEmpty(value))
-    .map(([key, value]) => [key, maskSecrets(value, key)] as const);
+  // Masked as a whole: in { name: 'DB_PASSWORD', value: '…' } one field says what the other is.
+  const masked = maskSecrets(values ?? {}) as Record<string, unknown>;
+  const rows = Object.entries(masked).filter(([key, value]) => !hide.includes(key) && !isEmpty(value));
   if (rows.length === 0) return null;
   return (
     <div className="rounded-lg border bg-card overflow-hidden my-2 shadow-sm">

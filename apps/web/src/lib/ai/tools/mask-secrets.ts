@@ -12,14 +12,16 @@
  * not recognised.
  */
 import { REDACTED_VALUE } from '@pagespace/lib/agent-accounts/redact-known-values';
-import { replaceKnownTokens } from '@pagespace/lib/security/secret-formats';
+import { isJoinedWords, replaceKnownTokens } from '@pagespace/lib/security/secret-formats';
 
 // ── Names ───────────────────────────────────────────────────────────────────
 
 /** A name with one of these as a whole part of it holds a secret: `DB_PASS`, `apiKey`, `X-Auth-Token`, `sentryDsn`. */
 const SECRET_PARTS = new Set(['pass', 'password', 'passwd', 'passphrase', 'passcode', 'pwd', 'secret', 'token', 'key', 'credential', 'auth', 'authorization', 'cookie', 'dsn', 'apikey', 'jwt', 'otp', 'totp', 'pin']);
 /** The same run together: `PGPASSWORD`, `authtoken`. */
-const SECRET_ENDING_RE = /(password|passwd|passphrase|secret|token|apikey|credential|authorization)$/;
+const SECRET_ENDING_RE = /(password|passwd|passphrase|secret|token|apikey|(?:secret|access|private|encryption|signing|master)key|credential|authorization)$/;
+/** `DBPASS`, `SSHPASS`, but not `BYPASS`. */
+const RUN_TOGETHER_PASS_RE = /(?<![A-Za-z])(?!(?:BY|COM|TRES|OVER|UNDER|SUR)PASS)[A-Z0-9]+PASS(?![A-Za-z])/;
 /** Parts that are everyday words. `Secret: a story` is a sentence, so alone before a colon these need a value that looks like a token. */
 const EVERYDAY_WORDS = new Set(['pass', 'auth', 'cookie', 'pin', 'secret', 'token', 'key', 'credential', 'authorization']);
 
@@ -31,7 +33,7 @@ const partsOf = (name: string): string[] =>
 const isSecretPart = (part: string): boolean => SECRET_PARTS.has(part) || SECRET_ENDING_RE.test(part);
 
 /** Whether a field, variable, flag or header with this name holds a secret. */
-export const isSecretName = (name: string): boolean => partsOf(name).some(isSecretPart);
+export const isSecretName = (name: string): boolean => partsOf(name).some(isSecretPart) || RUN_TOGETHER_PASS_RE.test(name);
 
 const isEverydayName = (name: string): boolean => {
   const parts = partsOf(name);
@@ -55,11 +57,6 @@ const STATE_RE = /^["']?(yes|no|none|null|nil|undefined|true|false|required|opti
 
 /** `OAuth2`, `sha256`: technical words that end in a digit. */
 const TECH_WORD_RE = /^(o?auth|sha|md|utf|base|ipv|http|saml|es|rs|hs|fido|web)-?\d+[.,;:]?$/i;
-/** `summer-sale-2024`, `utm_spring_v2`: words and small numbers joined up. */
-const isJoinedWords = (value: string): boolean => {
-  const parts = value.split(/[-_+.]|%20/);
-  return parts.length > 1 && parts.every((part) => /^([A-Za-z]?[a-z]*|[A-Z]+|\d{1,4}|v\d{1,3})$/.test(part));
-};
 /** `QwErTyUiOpAsDfGh`: letters only, but the case changes far more often than in `someLongName`. */
 const isMixedCase = (value: string): boolean =>
   value.length >= 16 && /^[A-Za-z]+$/.test(value) && (value.match(/[a-z][A-Z]/g)?.length ?? 0) >= value.length / 5;
@@ -82,31 +79,40 @@ const URL_RE = /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s"'<>`]+/gi;
 /** Addresses whose path is itself the credential: Slack, Discord and Telegram. */
 const SECRET_PATH_RE = /(hooks\.slack\.com\/(?:services|workflows|triggers)\/|discord(?:app)?\.com\/api\/(?:v\d{1,3}\/)?webhooks\/\d+\/|api\.telegram\.org\/(?:file\/)?bot)[^\s?#"']+/gi;
 
+/** `pkg@1.2.0`: a version after the `@`, not a host. */
+const VERSION_RE = /^v?\d+(\.\d+){0,2}(?![\w.:])/;
+
 /**
  * Where the login of an address ends: the index of its last `@`, or -1. The
- * password may itself hold `@`, `/` and `?`. Not a login: `host:4873/@scope/pkg`
- * and `localhost:4873/pkg@1.2.0`, where a port follows the colon.
+ * password may itself hold `@`, `/` and `?`. Not a login: `host:4873/@scope/pkg`,
+ * `localhost:4873/pkg@1.2.0` and `http://web:3000/u/ann@x.dev`, where a port
+ * follows the colon.
  */
-function endOfLogin(address: string): number {
+function endOfLogin(scheme: string, address: string): number {
   const authority = /^[^/?#]*/.exec(address)?.[0] ?? '';
   if (authority.startsWith('[')) return -1;
   const at = authority.lastIndexOf('@');
   const [host, port] = authority.slice(at + 1).split(/:(.*)/s);
   if (port !== undefined && !/^\d{0,5}$/.test(port)) return address.lastIndexOf('@');
+  if (/^(https?|wss?)$/i.test(scheme) && port !== undefined && /^(80|443|\d{4,5})$/.test(port)) return at;
   const mayBeName = !host.includes('.') && host !== 'localhost' && (port !== undefined || authority.slice(0, Math.max(at, 0)).includes(':'));
   if (!mayBeName) return at;
   const path = /^[^?#]*/.exec(address)?.[0] ?? '';
-  const last = path.lastIndexOf('@');
-  return last > at && path[last - 1] !== '/' && !/\d/.test(path[last + 1] ?? '') ? last : at;
+  for (let last = path.lastIndexOf('@'); last > at; last = path.lastIndexOf('@', last - 1)) {
+    if (path[last - 1] !== '/' && !VERSION_RE.test(path.slice(last + 1, last + 40))) return last;
+  }
+  return at;
 }
 
 const KEY_HEADER_RE = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----/g;
-/** What may stand between two lines of a key: indentation, diff and quote marks, `" +` joins, line breaks as such or as `\n`. */
-const KEY_GLUE_RE = /(?:[ \t"'`+>|,]|-(?!----)|\\[rnt]|\\(?=\r?\n)|\r?\n)+/y;
-const KEY_LINE_RE = /(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset):[^\n\\]{0,200}|[A-Za-z0-9+/=]+)(?=["'`]|[ \t,+]{0,40}(?:\r?\n|\\[rn]|-----|$))/y;
+/** What may stand between two lines of a key: indentation, diff, comment and quote marks, `" +` joins, line breaks as such or as `\n`. */
+const KEY_GLUE_RE = /(?:[ \t"'`+>|,;#*[\]]|\/(?=[/* ])|-(?!----)|\\{1,4}[rnt]|\\(?=\r?\n)|\r?\n)+/y;
+const KEY_LINE_RE = /(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset):[^\n\\]{0,200}|[A-Za-z0-9+/=]+)(?=["'`;]|[ \t,+]{0,40}(?:\r?\n|\\{1,4}[rn]|-----|$))/y;
 /** A key with its line breaks lost: long runs with a space between. */
-const KEY_RUN_RE = /[A-Za-z0-9+/=]{16,}(?= |$)/y;
-const KEY_FOOTER_RE = /-?-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----/y;
+const KEY_RUN_RE = /[A-Za-z0-9+/=]{16,}(?=["'`; ]|-----|$)/y;
+const KEY_FOOTER_RE = /-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----/g;
+/** Further than this from its BEGIN, an END line belongs to something else. A 16384-bit key is 13 KB. */
+const MAX_KEY_CHARS = 20_000;
 
 const matchAt = (pattern: RegExp, text: string, index: number): string => {
   pattern.lastIndex = index;
@@ -114,29 +120,36 @@ const matchAt = (pattern: RegExp, text: string, index: number): string => {
 };
 
 /**
- * A private key: from its BEGIN line, the lines after it that are nothing but
- * key material, however they are indented, quoted or joined. Source code that
- * only mentions the header keeps what follows.
+ * A private key: everything up to its END line, however it is wrapped. Without
+ * one (cut short, or source code that only mentions the header) the lines that
+ * are nothing but key material, and what follows them stays.
  */
 function maskPrivateKeys(text: string): string {
+  const headers = [...text.matchAll(KEY_HEADER_RE)];
+  if (headers.length === 0) return text;
+  const footers = [...text.matchAll(KEY_FOOTER_RE)];
   let out = '';
   let done = 0;
-  KEY_HEADER_RE.lastIndex = 0;
-  for (let header = KEY_HEADER_RE.exec(text); header !== null; header = KEY_HEADER_RE.exec(text)) {
+  let nextFooter = 0;
+  headers.forEach((header, i) => {
+    if (header.index < done) return;
     let end = header.index + header[0].length;
-    for (;;) {
-      const glue = matchAt(KEY_GLUE_RE, text, end);
-      const from = end + glue.length;
-      const footer = matchAt(KEY_FOOTER_RE, text, from);
-      if (footer !== '') { end = from + footer.length; break; }
-      const line = glue === '' ? '' : matchAt(/\n|\\[rn]/.test(glue) ? KEY_LINE_RE : KEY_RUN_RE, text, from);
-      if (line === '') break;
-      end = from + line.length;
+    while (nextFooter < footers.length && footers[nextFooter].index < end) nextFooter += 1;
+    const footer = footers[nextFooter];
+    const limit = Math.min(end + MAX_KEY_CHARS, headers[i + 1]?.index ?? text.length);
+    if (footer !== undefined && footer.index < limit) {
+      end = footer.index + footer[0].length;
+    } else {
+      for (;;) {
+        const glue = matchAt(KEY_GLUE_RE, text, end);
+        const line = matchAt(/\n|\\[rn]/.test(glue) ? KEY_LINE_RE : KEY_RUN_RE, text, end + glue.length);
+        if (line === '') break;
+        end += glue.length + line.length;
+      }
     }
     out += text.slice(done, header.index) + REDACTED_VALUE;
     done = end;
-    KEY_HEADER_RE.lastIndex = end;
-  }
+  });
   return out + text.slice(done);
 }
 
@@ -148,7 +161,7 @@ function maskUrl(url: string): string {
   // Edited as text, so an address that will not parse is masked too and the rest of it stays as it was.
   const start = url.indexOf('://') + 3;
   const address = url.slice(start);
-  const at = endOfLogin(address);
+  const at = endOfLogin(url.slice(0, start - 3), address);
   const login = address.slice(0, Math.max(at, 0));
   const withoutLogin = login.includes(':') || looksLikeToken(login) ? `${url.slice(0, start)}${REDACTED_VALUE}${address.slice(at)}` : url;
   return withoutLogin.replace(/([?&#;])([^=&#;?]+)=([^&#;]+)/g, (match, mark: string, name: string, value: string) => {
@@ -164,7 +177,7 @@ const maskAnywhere = (text: string): string =>
 // ── Text: assignments, flags and headers ────────────────────────────────────
 
 /** A name and what joins it to its value: `X=`, `"x": `, `--x `, `API key: `. */
-const NAMED_RE = /(?<![\w.-])((?:api|access|secret|private|auth|client) (?:key|token|secret)|-{0,2}[A-Za-z_][\w.-]{0,80})(?:(\\?["']?)([ \t]{0,60}(?:=>|:=|[:=])[ \t]{0,60}(?:\r?\n[ \t]{0,60})?)|((?:\s|\\\r?\n){1,60}))/gi;
+const NAMED_RE = /(?<![\w.-])((?:api|access|secret|private|auth|client) (?:key|token|secret)|-{0,2}[A-Za-z_][\w.-]{0,80})(?:(\\?["']?)([ \t]{0,60}(?:=>|:=|[:=](?!=))[ \t]{0,60}(?:\r?\n[ \t]{0,60})?)|((?:\s|\\\r?\n){1,60}))/gi;
 const HEADER_NAME_RE = /^((proxy-)?authorization|(set-)?cookie)$/i;
 /** A scheme with its one credential, or with `name=value` pairs. `basic checks only` is a phrase. */
 const AUTH_SCHEME_RE = /^(bearer|basic|digest|token|apikey|api-key|negotiate|aws4-[\w-]+|hmac|signature)\s+(\S+$|[^\n]{0,200}=)/i;
@@ -173,9 +186,9 @@ const X_HEADER_RE = /^x-[\w-]*(key|token|secret)$/i;
 /**
  * `$TOKEN`, `${TOKEN}`, `${{ secrets.X }}`, `process.env.TOKEN`: where the secret
  * is, not what it is. Single quotes make `$x` a plain text, `$ecret99` is no
- * variable name, and `${TOKEN:-abc}` holds a value.
+ * variable name, and `${TOKEN:-abc}` and `process.env.X || 'abc'` hold a value.
  */
-const REFERENCE_RE = /^(?:"?\$(?:[A-Z_][A-Z0-9_]*|[a-z_]+(?:[A-Z][a-z]+)*|\d|\{[A-Za-z_]\w*\}|\{\{[^}'"]*\}\})"?|(?:process\.env|import\.meta\.env|os\.environ|os\.getenv)[.[(].*)[,;]?$/;
+const REFERENCE_RE = /^(?:"?\$(?:[A-Z_][A-Z0-9_]*|[a-z_]+(?:[A-Z][a-z]+)*|\d|\{[A-Za-z_]\w*\}|\{\{[^}'"]*\}\})"?|(?:(?:process|import\.meta)\.env(?:\.\w+|\[["']?\w+["']?\])|os\.environ(?:\[["']\w+["']\]|\.get\(["']\w+["']\))|os\.getenv\(["']\w+["']\))[^"'`|?]*)[,;]?$/;
 
 /**
  * Where a value that starts at `from` ends. `open` is the quote the whole
@@ -251,17 +264,15 @@ function endOfBlock(text: string, from: number, lineStart: number): number {
 const isValueNotProse = (name: string, value: string, endsLine: boolean): boolean =>
   /^["'\\]/.test(value) || looksLikeToken(value) || (endsLine && !isEverydayName(name) && !STATE_RE.test(value));
 
-/** Longest header value looked at to tell a header from a sentence. */
-const HEADER_PEEK_CHARS = 2_000;
+/**
+ * How much of a value is read to judge it. Only a value that will be hidden is
+ * read to its end, and the search goes on after it, so text full of names is
+ * read once and not once for each name.
+ */
+const PEEK_CHARS = 500;
 
 function maskNamed(text: string): string {
   const openQuoteAt = quoteTracker(text);
-  // Remembered, so a long line full of names is not searched to its end for each.
-  let lineEnd = -1;
-  const lineEndAt = (index: number): number => {
-    if (index > lineEnd) lineEnd = endOfLine(text, index);
-    return lineEnd;
-  };
   const isLastOnLine = (index: number): boolean => /^[ \t]{0,40}(\n|$)/.test(text.slice(index, index + 41));
   let out = '';
   let done = 0;
@@ -275,34 +286,48 @@ function maskNamed(text: string): string {
     // `--token x`: only a flag is followed by its value after a mere space.
     if (separator === '' && !(gap !== '' && text[from] !== '-' && (name.startsWith('--') || X_HEADER_RE.test(name)))) continue;
 
-    const open = openQuoteAt(match.index);
     const start = text[from];
-    let end: number;
     if (start === undefined) break;
-    if (separator !== '' && HEADER_NAME_RE.test(name) && nameQuote === '' && !/["'`]/.test(start)) {
-      const close = open === '' ? -1 : endOfQuoteFrom(text, from, open);
-      end = close === -1 ? lineEndAt(from) : close;
-      const value = text.slice(from, Math.min(end, from + HEADER_PEEK_CHARS)).trim();
-      const isHeader = /cookie/i.test(name) ? value.includes('=') : AUTH_SCHEME_RE.test(value) || !/\s/.test(value);
-      if (!isHeader && !value.split(/\s+/).some(looksLikeToken)) continue;
-    } else if (separator.includes(':') && /^[|>][+-]?[ \t]*(\n|$)/.test(text.slice(from, from + 40))) {
-      const lineStart = text.lastIndexOf('\n', match.index) + 1;
-      end = endOfBlock(text, from, lineStart);
-    } else {
-      end = endOfValue(text, from, nameQuote === '' ? open : '', nameQuote === '' && !separator.includes(':'));
-    }
-    const value = text.slice(from, end);
-    // A parameter `maskUrl` has already hidden: what follows it is the rest of the address.
-    if (/[?&#;]/.test(text[match.index - 1] ?? '') && value.startsWith(REDACTED_VALUE)) continue;
-    if (value.trim() === '' || REFERENCE_RE.test(value) || isCount(name, value.replace(/[,;.]$/, ''))) continue;
-    if (value.replace(/^\\?["'`]|\\?["'`]$/g, '') === REDACTED_VALUE) {
-      out += text.slice(done, end);
-      done = end;
-      continue;
-    }
-    if (separator.includes(':') && nameQuote === '' && !HEADER_NAME_RE.test(name) && !value.includes('\n') && !isValueNotProse(name, value, !separator.includes('\n') && (text[end] === open || isLastOnLine(end)))) continue;
-    if (separator === '' && !name.startsWith('--') && !looksLikeToken(value)) continue;
+    // `key => key.id` is a function; `:password => "x"` gives a value.
+    if (separator.includes('=>') && !/["']/.test(start)) continue;
+    const open = openQuoteAt(match.index);
+    const peek = text.slice(from, from + PEEK_CHARS);
+    const isCut = from + PEEK_CHARS < text.length;
 
+    let endIn: (source: string, at: number) => number;
+    let isBlock = false;
+    let isProse = false;
+    if (separator !== '' && HEADER_NAME_RE.test(name) && nameQuote === '' && !/["'`]/.test(start)) {
+      endIn = (source, at) => {
+        const close = open === '' ? -1 : endOfQuoteFrom(source, at, open);
+        return close === -1 ? endOfLine(source, at) : close;
+      };
+      const value = peek.slice(0, endIn(peek, 0)).trim();
+      const isHeader = /cookie/i.test(name) ? value.includes('=') : AUTH_SCHEME_RE.test(value) || !/\s/.test(value);
+      isProse = !isHeader && !value.split(/\s+/).some(looksLikeToken);
+    } else if (separator.includes(':') && /^[|>][+-]?[ \t]*(\n|$)/.test(peek.slice(0, 40))) {
+      isBlock = true;
+      endIn = (source, at) => endOfBlock(source, at, source.lastIndexOf('\n', match.index) + 1);
+    } else {
+      endIn = (source, at) => endOfValue(source, at, nameQuote === '' ? open : '', nameQuote === '' && !separator.includes(':'));
+      const end = endIn(peek, 0);
+      const seen = peek.slice(0, end);
+      // No word is this long, so what reaches the end of the peek is a value.
+      const isOverlong = isCut && end >= peek.length;
+      const endsLine = !separator.includes('\n') && (text[from + end] === open || isLastOnLine(from + end));
+      isProse = isOverlong ? false : separator === '' ? !name.startsWith('--') && !looksLikeToken(seen) : separator.includes(':') && nameQuote === '' && !isValueNotProse(name, seen, endsLine);
+    }
+    if (isProse) continue;
+    if (!isBlock) {
+      const seen = peek.slice(0, endIn(peek, 0));
+      // A parameter `maskUrl` has already hidden: what follows it is the rest of the address.
+      if (/[?&#;]/.test(text[match.index - 1] ?? '') && seen.startsWith(REDACTED_VALUE)) continue;
+      if (seen === '' || REFERENCE_RE.test(seen) || isCount(name, seen.replace(/[,;.]$/, ''))) continue;
+    }
+
+    const end = endIn(text, from);
+    const value = text.slice(from, end);
+    if (value.trim() === '') continue;
     const quote = /^\\?["'`]/.exec(value)?.[0] ?? '';
     const closes = quote !== '' && value.length >= 2 * quote.length && value.endsWith(quote);
     out += `${text.slice(done, from)}${closes ? `${quote}${REDACTED_VALUE}${quote}` : REDACTED_VALUE}`;
@@ -322,28 +347,39 @@ function endOfQuoteFrom(text: string, from: number, open: string): number {
 }
 
 /** Commands that take a password in a flag whose name does not say so. */
-const COMMAND_RE = /(?<![\w.-])(?:curl|wget|https?(?=\s)|mysql\w{0,12}|mariadb[\w-]{0,12}|sshpass|docker|podman|nerdctl|helm|oc|az|redis-cli)(?![\w.-])/g;
-const COMMAND_WORD_RE = /^(?:\S{0,200}\/)?(curl|wget|https?|mysql|mariadb|sshpass|docker|podman|nerdctl|helm|oc|az|redis-cli)(?:[\w-]{0,12})$/;
+const COMMAND_RE = /(?<![\w.-])(?:curl|wget|https?(?=\s)|mysql\w{0,12}|mariadb[\w-]{0,12}|sshpass|docker|podman|nerdctl|helm|oc|az|redis-cli|mongo(?:sh|dump|restore)?|gh)(?![\w.-])/g;
+const COMMAND_WORD_RE = /^(?:\S{0,200}\/)?(curl|wget|https?|mysql|mariadb|sshpass|docker|podman|nerdctl|helm|oc|az|redis-cli|mongo|gh)(?:[\w-]{0,12})$/;
 const REGISTRIES = ['docker', 'podman', 'nerdctl', 'helm', 'oc', 'az'];
 
-/** Reads a command word by word. Answers from which character on a word is a password, or -1. */
-function commandReader(): (word: string) => number {
+/** `mysql -port 3306`: a mistyped long flag, not a password. */
+const LONG_P_FLAG_RE = /^-(port|protocol|password|print|pretty)$/;
+
+/**
+ * Reads a command word by word. Answers from which character on a word is a
+ * password, or -1. When the command is only mentioned in a sentence
+ * (`use docker login -p for passwords`), a plain word is not one.
+ */
+function commandReader(isMention = false): (word: string) => number {
   const seen = new Set<string>();
   let before = '';
+  let hadFlag = false;
   const saw = (...names: string[]): boolean => names.some((name) => seen.has(name));
   return (word) => {
     const flag = before;
     before = word;
     if (saw('curl', 'wget', 'http', 'https')) {
-      const login = /^(-[A-Za-z]{0,8}[uU]|--user|--proxy-user)$/.test(flag) || (flag === '-a' && saw('http', 'https')) ? 0
-        : /^(?:--(?:proxy-)?user=|-[a-z]{0,3}[uU](?=[^:]+:))/.exec(word)?.[0].length ?? -1;
+      const login = /^(-[A-Za-z]{0,8}[uU]|--user|--proxy-user|--cert|--proxy-cert|-E)$/.test(flag) || (flag === '-a' && saw('http', 'https')) ? 0
+        : /^(?:--(?:proxy-)?(?:user|cert)=|-[a-z]{0,3}[uU](?=[^:]+:))/.exec(word)?.[0].length ?? -1;
       const colon = login === -1 ? -1 : word.indexOf(':', login);
       if (colon !== -1) return colon + 1;
     }
     const takesP = saw('sshpass') || (saw('login') && saw(...REGISTRIES));
-    if ((flag === '-p' && takesP) || (flag === '-a' && saw('redis-cli'))) return 0;
-    if (/^-p./.test(word) && (takesP || saw('mysql', 'mariadb'))) return 2;
-    const command = word === 'login' ? word : COMMAND_WORD_RE.exec(word)?.[1];
+    if ((flag === '-p' && (takesP || saw('mongo'))) || (flag === '-a' && saw('redis-cli'))) return isMention && !hadFlag && !looksLikeToken(word) ? -1 : 0;
+    if (/^-p./.test(word) && !LONG_P_FLAG_RE.test(word) && (takesP || saw('mysql', 'mariadb'))) return 2;
+    if (saw('gh') && saw('secret') && /^(-b|--body)$/.test(flag)) return 0;
+    if (saw('gh') && saw('secret') && word.startsWith('--body=')) return 7;
+    if (/^-/.test(word) && word !== '-p' && word !== '-a') hadFlag = true;
+    const command = word === 'login' || word === 'secret' ? word : COMMAND_WORD_RE.exec(word)?.[1];
     if (command !== undefined) seen.add(command);
     return -1;
   };
@@ -352,12 +388,31 @@ function commandReader(): (word: string) => number {
 /** Commands inside a quoted argument are read too, this deep: `ssh host "mysql -p…"`. */
 const MAX_COMMAND_DEPTH = 3;
 
+/** A space or a separator. The `&` in `2>&1` and `&>file` is neither. */
+const isWordEnd = (text: string, i: number): boolean => /[\s|;]/.test(text[i]) || (text[i] === '&' && text[i - 1] !== '>' && text[i + 1] !== '>');
+
+/** An argument in quotes may run over several lines, such as a JSON body. This far is looked for its end. */
+const MAX_QUOTED_ARGUMENT = 4_000;
+const endOfLongQuote = (text: string, from: number): number => {
+  const quote = text[from];
+  const limit = Math.min(text.length, from + MAX_QUOTED_ARGUMENT);
+  for (let i = from + 1; i < limit; i++) {
+    if (text[i] === '\\' && quote === '"') i += 1;
+    else if (text[i] === quote) return i;
+  }
+  return endOfQuote(text, from);
+};
+
+/** Whether a command stands where one is typed: at the start of a line or a quote, or after a separator, `$`, `sudo` or a variable. */
+const isTyped = (text: string, index: number): boolean =>
+  /(?:^|[\n"'`;|&($>])[ \t]{0,40}(?:(?:sudo|exec|time|env|RUN|run:|-)[ \t]{1,4}|\w{1,60}=\S{0,200}[ \t]{1,4}){0,4}(?:[\w./-]{0,200}\/)?$/.test(text.slice(Math.max(0, index - 300), index));
+
 /** Where a shell word that starts at `from` ends. */
 function endOfWord(text: string, from: number, open: string): number {
   let i = from;
-  while (i < text.length && text[i] !== open && !/[\s|;&]/.test(text[i])) {
+  while (i < text.length && text[i] !== open && !isWordEnd(text, i)) {
     if (text[i] === '"' || text[i] === "'") {
-      const close = endOfQuote(text, i);
+      const close = i === from ? endOfLongQuote(text, i) : endOfQuote(text, i);
       i = close === -1 ? endOfLine(text, i) : close + 1;
     } else i += text[i] === '\\' && text[i + 1] !== '\n' && text[i + 1] !== '\r' ? 2 : 1;
   }
@@ -371,7 +426,7 @@ function maskCommands(text: string, depth = 0): string {
   COMMAND_RE.lastIndex = 0;
   for (let match = COMMAND_RE.exec(text); match !== null; match = COMMAND_RE.exec(text)) {
     const open = openQuoteAt(match.index);
-    const read = commandReader();
+    const read = commandReader(!isTyped(text, match.index));
     let at = match.index;
     for (;;) {
       const end = endOfWord(text, at, open);
@@ -394,7 +449,7 @@ function maskCommands(text: string, depth = 0): string {
       // On to the next word, over a line break the shell joins.
       const gap = matchAt(/(?:[ \t]|\\\r?\n)+/y, text, end);
       at = end + gap.length;
-      if (gap === '' || at >= text.length || text[at] === open || /[\s|;&]/.test(text[at])) break;
+      if (gap === '' || at >= text.length || text[at] === open || isWordEnd(text, at)) break;
     }
     COMMAND_RE.lastIndex = Math.max(at, match.index + 1);
   }
@@ -404,13 +459,18 @@ function maskCommands(text: string, depth = 0): string {
 /** `aws configure set aws_secret_access_key x`, `npm config set //registry/:_authToken x` */
 const SET_RE = /(\b(?:configure|config|npm)\s{1,4}set\s{1,4}(?:--?[\w-]{1,40}\s{1,4}){0,4}([^\s=]{1,200})\s{1,4})("[^"\n]{1,2000}"|'[^'\n]{1,2000}'|[^\s]{1,2000})/g;
 
+/** `git config credential.password x` */
+const GIT_CONFIG_RE = /(\bgit\s{1,4}config\s{1,4}(?:--?[\w-]{1,40}\s{1,4}){0,4}([\w-]{1,80}\.[^\s=]{1,200})[ \t]{1,4})("[^"\n]{1,2000}"|'[^'\n]{1,2000}'|[^\s]{1,2000})/g;
+
 /** Free text a person or the model wrote. Ordinary sentences stay as they are. */
 export function maskSecretsInText(text: string): string {
   let out = maskCommands(maskAnywhere(text));
-  out = out.replace(SET_RE, (match, before: string, name: string) => {
-    const last = name.split(/[:/.]/).pop() ?? '';
-    return isSecretName(last) && !isEverydayName(last) ? `${before}${REDACTED_VALUE}` : match;
-  });
+  for (const pattern of [SET_RE, GIT_CONFIG_RE]) {
+    out = out.replace(pattern, (match, before: string, name: string, value: string) => {
+      const last = name.split(/[:/.]/).pop() ?? '';
+      return isSecretName(last) && !isEverydayName(last) && !REFERENCE_RE.test(value) ? `${before}${REDACTED_VALUE}` : match;
+    });
+  }
   return maskNamed(out);
 }
 
@@ -432,7 +492,7 @@ const isNamedConstant = (name: string, separator: string, value: string): boolea
  */
 export function maskSecretsInOutput(text: string): string {
   return maskAnywhere(text).replace(ENV_LINE_RE, (match, lead: string, name: string, separator: string, value: string) =>
-    isSecretName(name) && !isCount(name, value) && !REFERENCE_RE.test(value) && !CALL_RE.test(value) && !isNamedConstant(name, separator, value) ? `${lead}${name}${separator}${REDACTED_VALUE}` : match);
+    isSecretName(name) && !isCount(name, value) && !REFERENCE_RE.test(value) && !(/^\s+=\s+$/.test(separator) && CALL_RE.test(value)) && !isNamedConstant(name, separator, value) ? `${lead}${name}${separator}${REDACTED_VALUE}` : match);
 }
 
 // ── Values ──────────────────────────────────────────────────────────────────

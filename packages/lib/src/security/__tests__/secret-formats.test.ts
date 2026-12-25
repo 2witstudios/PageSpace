@@ -23,7 +23,7 @@ describe('known secret formats', () => {
 
   it('knows a private key', () => expect(holdsKnownSecret('-----BEGIN OPENSSH PRIVATE KEY-----\n')).toBe(true));
 
-  it.each(['sk-learn-something-very-long-name', 'mcp_server_v2_configuration', 'ps_session_storage', 'npm_config_registry', 'task-list-item-with-a-long-name', 'hf_dataset', 'hf_model_7b_instruct_v2', 'npm_lifecycle_event_2024', 'risk-assessment-2024-report', 'a1b2c3d4'])(
+  it.each(['sk-learn-something-very-long-name', 'mcp_server_v2_configuration', 'ps_session_storage', 'npm_config_registry', 'task-list-item-with-a-long-name', 'hf_dataset', '.sk-fading-circle-dot-10 { color: red }', `pk_live_${LONG}`, 'hf_model_7b_instruct_v2', 'npm_lifecycle_event_2024', 'risk-assessment-2024-report', 'a1b2c3d4'])(
     'does not take %s for one', (text) => expect(holdsKnownSecret(text)).toBe(false));
 
   it('stays quick on long hostile text', () => {

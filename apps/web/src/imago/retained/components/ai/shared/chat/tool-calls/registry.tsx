@@ -1730,7 +1730,7 @@ const SHOWN_ON_ACTION_CARD = ['success', 'title', 'name', 'message', 'error'];
  * and `send_shell` sent can be a password with nothing in the field's name to
  * say so, and what they answer can repeat it, so the generic card shows none of it.
  */
-const PLAIN_CARD_ONLY = /(^|_)browser_|_(sessions?|shell|panes?)$/;
+const isPlainCardOnly = (toolName: string): boolean => /(^|_)browser_/.test(toolName) || /_(sessions?|shell|panes?)$/.test(toolName);
 
 /**
  * Resolve the rich content for a tool call. Applies the error short-circuit and
@@ -1796,7 +1796,7 @@ export function renderToolContent(ctx: {
     return <CommandResultRenderer toolName={toolName} input={parsedInput} output={parsedOutput} />;
   }
 
-  const plainCardOnly = PLAIN_CARD_ONLY.test(toolName);
+  const plainCardOnly = isPlainCardOnly(toolName);
   const details = plainCardOnly ? null : <ToolDetails title="Input" values={parsedInput} />;
 
   // Generic success/failure for any tool exposing a boolean `success`, with what

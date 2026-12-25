@@ -97,6 +97,20 @@ describe('git and gh', () => {
   });
 });
 
+describe('a name and its value in two fields', () => {
+  it.each([['git_config', 'key', 'http.proxyPassword'], ['some_tool', 'name', 'DB_PASSWORD']])('%s hides the value and keeps the name', (toolName, field, name) => {
+    const { text } = show(toolName, { [field]: name, value: 'correcthorse' }, { success: true, stdout: '', stderr: '', exitCode: 0, [field]: name, value: 'correcthorse' });
+    expect(text).toContain(name);
+    expect(text).not.toContain('correcthorse');
+  });
+
+  it('keeps an ordinary pair', () => {
+    const { text } = show('git_config', { key: 'user.name', value: 'Ann' }, { success: true, stdout: '', stderr: '', exitCode: 0 });
+    expect(text).toContain('user.name');
+    expect(text).toContain('Ann');
+  });
+});
+
 describe('a tool with no card of its own', () => {
   it('shows what it was asked and what it returned, not only that it worked', () => {
     const { text } = show('some_new_tool', { targetId: 'abc' }, { success: true, message: 'ok', itemsChanged: 3 });
