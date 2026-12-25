@@ -134,7 +134,7 @@ export interface PermissionInsertValues {
   grantedBy: string | null;
   note: string | null;
   /** Only when the entry recorded one. */
-  expiresAt?: Date;
+  expiresAt?: Date | null;
 }
 
 export type PermissionRollbackPlan =

@@ -83,7 +83,7 @@ const check = async (over: object = {}) => {
 const toolMove = () => pageWriteTools.move_page.execute!(
   { title: 'Root', pageId: w.root, targetDriveId: w.home, position: 1 },
   { toolCallId: 'call', messages: [], experimental_context: { userId: w.owner, accessActor: credentialActor(w.owner, null) } as ToolExecutionContext },
-) as Promise<{ message: string }>;
+) as unknown as Promise<{ message: string }>;
 
 const invite = (pageId: string, over: Partial<typeof pendingPageInvites.$inferInsert> = {}) =>
   db.insert(pendingPageInvites).values({ tokenHash: createId(), email: `${createId()}@example.test`, invitedBy: w.owner, pageId, permissions: ['VIEW'], ...over });
