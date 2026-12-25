@@ -1,5 +1,6 @@
 import type { RollbackToPointResult } from '@/services/api/rollback-to-point-service';
 import { rollbackBusyResponse } from '@/services/api/rollback-slots';
+import { shownRollbackError } from '@/services/api/rollback/shown-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
@@ -82,7 +83,7 @@ export async function GET(
       error: error instanceof Error ? error.message : String(error),
     });
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Preview failed' },
+      { error: shownRollbackError(error) },
       { status: 400 }
     );
   }
