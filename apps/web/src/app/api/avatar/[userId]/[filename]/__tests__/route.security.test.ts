@@ -8,7 +8,6 @@ import { GET } from '../route';
  * Tests cover path traversal vulnerabilities (OWASP A01: Broken Access Control)
  * ensuring malicious paths cannot escape the avatars directory.
  *
- * Note: Core path validation logic is thoroughly tested in safe-path.test.ts (33 tests).
  * These tests verify the route returns proper HTTP responses for malicious inputs.
  *
  * Tests for valid requests (serving actual files) require integration tests

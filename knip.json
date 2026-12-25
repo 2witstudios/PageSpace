@@ -57,9 +57,7 @@
         "eslint-plugin-better-tailwindcss",
         "postcss",
         "tailwindcss",
-        "tw-animate-css",
-        "@radix-ui/react-navigation-menu",
-        "@radix-ui/react-slider"
+        "tw-animate-css"
       ]
     },
     "apps/admin": {
@@ -764,9 +762,6 @@
   "ignoreExportsUsedInFile": true,
   "includeEntryExports": false,
   "ignoreIssues": {
-    "apps/web/src/components/{BackupDiffPreview,tasks/TaskFilterSheet}.tsx": [
-      "exports"
-    ],
     "apps/web/src/imago/retained-adapters/{ui-contracts,tool-metadata}.ts": [
       "exports",
       "types"

@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { notPutBackByRestore, removedByRestore, sourceLabel, statusVariant } from './utils';
+import { buildDiffSummary, notPutBackByRestore, removedByRestore, sourceLabel, statusVariant } from './utils';
 
 describe('what a restore took out of the drive', () => {
   test('removedByRestore names each role with who held it', () => {
@@ -49,6 +49,28 @@ describe('backup source and status pills', () => {
       should: 'give ready the default pill, failed the destructive one and pending the secondary one',
       actual: ['ready', 'failed', 'pending'].map(statusVariant),
       expected: ['default', 'destructive', 'secondary'],
+    });
+  });
+});
+
+describe('what a restore would change', () => {
+  test('buildDiffSummary counts it', () => {
+    assert({
+      given: 'a diff with one page of each kind, and an empty one',
+      should: 'add created and overwritten pages, and count the others',
+      actual: [
+        {
+          toCreate: [{ pageId: 'a', title: 'A', type: 'document' }],
+          toOverwrite: [{ pageId: 'b', title: 'B', type: 'document', currentHash: null, backupHash: 'h' }],
+          toOrphan: [{ pageId: 'c', title: 'C' }],
+          unchanged: [{ pageId: 'd' }],
+        },
+        { toCreate: [], toOverwrite: [], toOrphan: [], unchanged: [] },
+      ].map(buildDiffSummary),
+      expected: [
+        { total: 2, orphanCount: 1, unchangedCount: 1 },
+        { total: 0, orphanCount: 0, unchangedCount: 0 },
+      ],
     });
   });
 });

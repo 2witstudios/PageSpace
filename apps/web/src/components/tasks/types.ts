@@ -11,8 +11,6 @@ export type TaskPriority = SharedTaskPriority;
 export type { TaskAssigneeData, TaskStatusConfig };
 export type { TaskStatusGroup };
 
-export type StatusConfigsByTaskList = Record<string, TaskStatusConfig[]>;
-
 export interface TaskUser {
   id: string;
   name: string | null;

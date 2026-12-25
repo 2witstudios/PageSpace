@@ -5,9 +5,8 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { RestoreDiff } from '@/imago/retained-adapters/ui-contracts';
-import { buildDiffSummary } from '@/components/BackupDiffPreview';
 import { describeRoleHolders, type HeldRole } from '@pagespace/lib/permissions/role-holders-core';
-import type { SerializedBackup } from './utils';
+import { buildDiffSummary, type SerializedBackup } from './utils';
 
 interface RestorePreview {
   diff: RestoreDiff;
