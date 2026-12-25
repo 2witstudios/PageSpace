@@ -117,6 +117,7 @@ import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
+import { callerOf, countCreated, countNotCreated, SERVICE_CALLER } from '@/lib/monitoring/conversation-use';
 
 
 /**
@@ -533,9 +534,12 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // must not happen for a request the gate is about to refuse.
     let conversation: typeof conversations.$inferSelect;
     let conversationIsNew = false;
+    const caller = auth.tokenType === 'service' ? SERVICE_CALLER : callerOf(request);
     try {
       ({ conversation, isNew: conversationIsNew } = await resolveOrCreateConversation(userId, conversationId));
+      if (conversationIsNew) countCreated('first-message', caller);
     } catch (e) {
+      countNotCreated('first-message', caller);
       if (e instanceof ConversationOwnershipError || e instanceof ConversationHistoryDeletedError) {
         return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
       }

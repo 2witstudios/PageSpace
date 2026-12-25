@@ -3,6 +3,7 @@ import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
+import { countRoute } from '@/lib/monitoring/conversation-use';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: false };
 
@@ -10,7 +11,7 @@ const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: false };
  * GET - Get any active global conversation for the authenticated user
  * Returns the most recent conversation (by creation time) or null if none exists
  */
-export async function GET(request: Request) {
+async function getActiveConversation(request: Request) {
   try {
     const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS);
     if (isAuthError(auth)) {
@@ -32,4 +33,8 @@ export async function GET(request: Request) {
       error: 'Failed to fetch global conversation'
     }, { status: 500 });
   }
+}
+
+export async function GET(request: Request) {
+  return countRoute(request, '/api/ai/global/active', () => getActiveConversation(request));
 }

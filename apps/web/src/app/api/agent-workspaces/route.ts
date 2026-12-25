@@ -76,6 +76,7 @@ import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/li
 import { sandboxTierIneligibleMessage } from '@pagespace/lib/billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status-core';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { callerOf } from '@/lib/monitoring/conversation-use';
 
 /** C1: how a LOCAL env's typed bind refusal maps to a status. Policy ⇒ 403, machine state ⇒ 409. */
 const LOCAL_BIND_REFUSAL_STATUS = {
@@ -852,6 +853,7 @@ export async function POST(request: Request) {
       actor,
       agentPageId,
       workspaceId: spawned.session.id,
+      countAs: { at: 'new-workspace', caller: callerOf(request) },
     });
   } catch (error) {
     // The session row exists but its first conversation failed: end it rather

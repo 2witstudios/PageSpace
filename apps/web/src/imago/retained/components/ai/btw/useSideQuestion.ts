@@ -6,6 +6,7 @@ import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useStreamingRegistration } from '@/imago/retained/lib/ai/shared';
 import { isAIErrorCause, type AIErrorCause } from '@/lib/ai/shared/aiErrorCause';
 import { toErrorCause } from '@/lib/ai/shared/toErrorCause';
+import { notePageOutdated } from '@/lib/ai/shared/page-outdated';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 
 /**
@@ -115,6 +116,7 @@ export function useSideQuestion(conversationId: string) {
       });
       if (!response.ok) {
         // As a typed message says it: which source was refused, why, and what else can pay.
+        notePageOutdated(response.status);
         const refusal = toErrorCause(response.status, await response.json().catch(() => null));
         throw new Error('Side question failed', refusal.code === 'unknown' ? undefined : { cause: refusal });
       }

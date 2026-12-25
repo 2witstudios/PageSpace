@@ -1,26 +1,29 @@
-import { isAIErrorCause } from './aiErrorCause';
+import { isAIErrorCause, type AIErrorCause } from './aiErrorCause';
+
+/** The refusals the person can only act on with their message still in front of them: trim it, or reload and send it. */
+const KEEPS_DRAFT: ReadonlySet<AIErrorCause['code']> = new Set(['body_too_large', 'client_outdated']);
 
 /**
- * CHAT-4 — keep the composer's draft when a send is refused for size.
+ * CHAT-4 — keep the composer's draft when a send is refused for its size, or because this page is outdated.
  *
  * Every attachment-capable composer clears its text and attachments the moment Send is pressed
  * (typing during the round trip must not merge into the old draft). That is right for a send that
  * goes through, and wrong for one the server refuses as too large: "remove some attachments" is
- * only advice the user can follow if the attachments are still there. So on the typed 413
- * (`body_too_large`) the caller's `restore` runs — the text back if the composer is still empty,
+ * only advice the user can follow if the attachments are still there. So on those refusals
+ * the caller's `restore` runs — the text back if the composer is still empty,
  * the attachments back — and the rejection still propagates, so the error banner shows and the
  * optimistic bubble rollback still runs.
  *
  * Takes the send's result as `rollbackOptimisticSendOnFailure` returns it: a promise, or
  * `undefined` when `wrapSend` had no conversation and sent nothing.
  */
-export const restoreDraftOnBodyTooLarge = <T>(
+export const restoreRefusedDraft = <T>(
   send: Promise<T> | T | undefined,
   restore: () => void,
 ): Promise<T> | T | undefined => {
   if (!(send instanceof Promise)) return send;
   return send.catch((error: unknown) => {
-    if (error instanceof Error && isAIErrorCause(error.cause) && error.cause.code === 'body_too_large') {
+    if (error instanceof Error && isAIErrorCause(error.cause) && KEEPS_DRAFT.has(error.cause.code)) {
       restore();
     }
     throw error;

@@ -1432,10 +1432,11 @@ body.keyboard-open {
 @source "../../lib/ai/shared/hooks/useModelSettings.ts";
 @source "../../lib/ai/shared/hooks/useSendHandoff.ts";
 @source "../../lib/ai/shared/hooks/useStreamingRegistration.ts";
+@source "../../lib/ai/shared/page-outdated.ts";
 @source "../../lib/ai/shared/parseLegacyErrorMessage.ts";
 @source "../../lib/ai/shared/queued-by.ts";
 @source "../../lib/ai/shared/resolveLocationContext.ts";
-@source "../../lib/ai/shared/restoreDraftOnBodyTooLarge.ts";
+@source "../../lib/ai/shared/restoreRefusedDraft.ts";
 @source "../../lib/ai/shared/spend-fallback-notice.ts";
 @source "../../lib/ai/shared/toErrorCause.ts";
 @source "../../lib/ai/shared/turn-error.ts";

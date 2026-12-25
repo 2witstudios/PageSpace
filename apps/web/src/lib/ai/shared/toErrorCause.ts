@@ -1,4 +1,5 @@
 import { isAISpendRefusal, type AIErrorCause } from './aiErrorCause';
+import { PAGE_OUTDATED_MESSAGE, PAGE_OUTDATED_STATUS } from './page-outdated';
 
 export const DEFAULT_ERROR_MESSAGES: Record<AIErrorCause['code'], string> = {
   auth: 'Authentication failed. Please refresh the page and try again.',
@@ -9,6 +10,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<AIErrorCause['code'], string> = {
   rate_limit: 'The AI service is busy right now. Please try again in a few seconds.',
   body_too_large: 'This message is too large to send. Remove some attachments and try again.',
   queued_by_another_account: "This message wasn't sent: someone else is signed in now. Reload the page to see who.",
+  client_outdated: PAGE_OUTDATED_MESSAGE,
   unknown: 'Something went wrong. Please try again.',
 };
 
@@ -21,6 +23,7 @@ export const RETRYABLE_BY_CODE: Record<AIErrorCause['code'], boolean> = {
   rate_limit: true,
   body_too_large: false,
   queued_by_another_account: false,
+  client_outdated: false,
   unknown: false,
 };
 
@@ -83,6 +86,8 @@ export const toErrorCause = (httpStatus: number, body: unknown): AIErrorCause =>
   // front of them. Local copy, never the body: the fix is the user's (fewer attachments), and the
   // composer keeps their draft so they can make it.
   if (httpStatus === 413) return buildErrorCause('body_too_large', httpStatus, undefined, false);
+  // Local copy here too: the person needs to know what to do, whatever the route said.
+  if (httpStatus === PAGE_OUTDATED_STATUS) return buildErrorCause('client_outdated', httpStatus, undefined, false);
   if (httpStatus === 429) return buildErrorCause('rate_limit', httpStatus, undefined, true);
   // 5xx with no recognizable code is a transient server failure — retryable.
   if (httpStatus >= 500) return buildErrorCause('unknown', httpStatus, undefined, true);

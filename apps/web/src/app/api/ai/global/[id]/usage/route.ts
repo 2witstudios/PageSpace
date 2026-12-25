@@ -7,13 +7,14 @@ import {
   globalConversationRepository,
   calculateUsageSummary,
 } from '@/lib/repositories/global-conversation-repository';
+import { countRoute } from '@/lib/monitoring/conversation-use';
 
 const AUTH_OPTIONS = { allow: ['session'] as const };
 
 /**
  * GET - Get AI usage statistics for a specific conversation
  */
-export async function GET(
+async function getUsage(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -62,4 +63,8 @@ export async function GET(
       error: 'Failed to fetch AI usage'
     }, { status: 500 });
   }
+}
+
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+  return countRoute(request, '/api/ai/global/[id]/usage', () => getUsage(request, context));
 }

@@ -6,6 +6,10 @@ import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { calendarEventDrives, calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
+import { conversations } from '@pagespace/db/schema/conversations';
+import { pages } from '@pagespace/db/schema/core';
+import { driveAgentMembers } from '@pagespace/db/schema/members';
+import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { factories } from '@pagespace/db/test/factories';
@@ -114,6 +118,57 @@ describe('the drives an event is in', () => {
     expect(await read(member)).toContain('Drive name');
     expect(await read(member)).not.toContain('Other drive');
     expect(await read(invitee)).not.toMatch(/Drive name|Other drive/);
+  });
+});
+
+describe('the drives a calendar tool names to an agent', () => {
+  const askAs = (agentPageId: string, tool: 'list_calendar_events' | 'get_calendar_event' | 'list_event_drives', conversationId?: string) => {
+    const options = toolOptions(owner);
+    options.experimental_context.conversationId = conversationId;
+    options.experimental_context.chatSource = { type: 'page', agentPageId };
+    const answer = {
+      list_calendar_events: () => pageSpaceTools.list_calendar_events.execute!({ startDate: START, endDate: END, context: 'user' }, options),
+      get_calendar_event: () => pageSpaceTools.get_calendar_event.execute!({ eventId }, options),
+      list_event_drives: () => pageSpaceTools.list_event_drives.execute!({ eventId }, options),
+    };
+    return answer[tool]().then((result: unknown) => JSON.stringify(result));
+  };
+  let agentDriveId: string;
+  let agentPageId: string;
+
+  // The owner is in both drives and the event is in both; the agent is only in its own.
+  beforeEach(async () => {
+    agentDriveId = (await factories.createDrive(owner.id, { name: 'Agent drive' })).id;
+    agentPageId = (await factories.createPage(agentDriveId, { type: 'AI_CHAT' })).id;
+    await db.insert(driveAgentMembers).values({ driveId: agentDriveId, agentPageId, role: 'MEMBER' });
+    await db.insert(calendarEventDrives).values({ eventId, driveId: agentDriveId, sharedBy: owner.id });
+  });
+
+  it('list_event_drives should name only the page agent\'s own drives', async () => {
+    const answer = await askAs(agentPageId, 'list_event_drives');
+    expect(answer).toContain('Agent drive');
+    expect(answer).not.toContain('Drive name');
+  });
+
+  const EVENT_TOOLS = ['list_calendar_events', 'get_calendar_event'] as const;
+  it.each(EVENT_TOOLS)('%s should name the event\'s drive to a page agent only once it is a member', async (tool) => {
+    const before = await askAs(agentPageId, tool);
+    expect(before).toContain('"title":"Event"');
+    expect(before).not.toContain('Drive name');
+
+    await db.insert(driveAgentMembers).values({ driveId, agentPageId, role: 'MEMBER' });
+    expect(await askAs(agentPageId, tool)).toContain('Drive name');
+  });
+
+  it.each([...EVENT_TOOLS, 'list_event_drives'] as const)('%s should name the user\'s drives to an agent with user-scoped access', async (tool) => {
+    await db.update(pages).set({ userScopedAccess: true }).where(eq(pages.id, agentPageId));
+    expect(await askAs(agentPageId, tool)).toContain('Drive name');
+  });
+
+  it.each([...EVENT_TOOLS, 'list_event_drives'] as const)('%s should name the owner\'s drives to their Imago agent', async (tool) => {
+    await db.insert(userBuiltinAgents).values({ userId: owner.id, key: 'imago', pageId: agentPageId });
+    const [chat] = await db.insert(conversations).values({ userId: owner.id, type: 'page', contextId: agentPageId }).returning();
+    expect(await askAs(agentPageId, tool, chat.id)).toContain('Drive name');
   });
 });
 

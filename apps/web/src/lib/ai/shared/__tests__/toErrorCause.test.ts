@@ -152,6 +152,15 @@ describe('toErrorCause', () => {
     expect(toErrorCause(413, undefined).code).toBe('body_too_large');
   });
 
+  it('given a 410, should ask for a reload whatever the route said', () => {
+    expect(toErrorCause(410, { error: 'gone' })).toEqual({
+      code: 'client_outdated',
+      httpStatus: 410,
+      message: 'PageSpace has been updated. Reload to continue.',
+      retryable: false,
+    });
+  });
+
   it('given a queued message refused because someone else is signed in, should say so', () => {
     const cause = toErrorCause(409, { error: 'queued_by_another_account' });
     expect(cause).toMatchObject({ code: 'queued_by_another_account', retryable: false });

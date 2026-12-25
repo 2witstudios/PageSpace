@@ -61,6 +61,7 @@ import type {
 import type { RealtimeToolDispatchDeps } from './tool-dispatch';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { voiceBridgeActor } from './tool-dispatch';
+import { countCreated, countNotCreated, SERVICE_CALLER } from '@/lib/monitoring/conversation-use';
 
 /**
  * The subset of a `conversations` row both consumers need. Narrowed here rather
@@ -273,9 +274,11 @@ export const voiceTranscriptDeps: TranscriptPersistenceDeps = {
   loadConversation,
   createConversation: async (userId, conversationId) => {
     try {
-      const { conversation } = await resolveOrCreateConversation(userId, conversationId);
+      const { conversation, isNew } = await resolveOrCreateConversation(userId, conversationId);
+      if (isNew) countCreated('voice', SERVICE_CALLER);
       return narrow(conversation);
     } catch (error) {
+      countNotCreated('voice', SERVICE_CALLER);
       // Both are refusals with a name on them, not crashes: an id belonging to
       // someone else, and an id whose thread was deleted from history. Either
       // way the turn has nowhere to go, and the caller reports that.

@@ -8,6 +8,10 @@ import { patch, del } from '@/lib/auth/auth-fetch';
 import { toast } from 'sonner';
 import type { UIMessage } from 'ai';
 import { getBrowserSessionId } from '@/lib/ai/core/browser-session-id';
+import { notePageOutdated, PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
+
+const isRefusedAsOutdated = (error: unknown): boolean =>
+  error instanceof Error && 'status' in error && typeof error.status === 'number' && notePageOutdated(error.status);
 
 const browserSessionHeaders = (): Record<string, string> => ({
   'X-Browser-Session-Id': getBrowserSessionId(),
@@ -126,7 +130,7 @@ export function useMessageActions({
         // `useCacheMessageActions` happens only after this resolves, so a failure leaves the
         // rendered content untouched — which is what the rollback was arranging for.
         console.error('Failed to edit message:', error);
-        toast.error('Failed to save edit. Your local changes may not persist.');
+        toast.error(isRefusedAsOutdated(error) ? PAGE_OUTDATED_MESSAGE : 'Failed to save edit. Your local changes may not persist.');
         throw error;
       }
     },
@@ -163,7 +167,7 @@ export function useMessageActions({
         // No local rollback, for the same reason as handleEdit: the rendered removal is the
         // cache write in `useCacheMessageActions`, which only runs once this resolves.
         console.error('Failed to delete message:', error);
-        toast.error('Failed to delete message');
+        toast.error(isRefusedAsOutdated(error) ? PAGE_OUTDATED_MESSAGE : 'Failed to delete message');
         throw error;
       }
     },

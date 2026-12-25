@@ -83,6 +83,7 @@ describe('POST /api/agent-workspaces/[workspaceId]/conversations', () => {
       actor: expect.objectContaining({ userId: 'user-1' }),
       agentPageId: 'agent-1',
       workspaceId: SESSION_ID,
+      countAs: { at: 'workspace', caller: expect.any(Object) },
     });
   });
 

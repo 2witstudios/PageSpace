@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { restoreDraftOnBodyTooLarge } from '../restoreDraftOnBodyTooLarge';
+import { restoreRefusedDraft } from '../restoreRefusedDraft';
 import { toErrorCause } from '../toErrorCause';
 
 // CHAT-4: "message too large" is only actionable if the message is still there to trim. A send
@@ -10,12 +10,22 @@ const tooLarge = () => {
   return new Error(cause.message, { cause });
 };
 
-describe('restoreDraftOnBodyTooLarge', () => {
+describe('restoreRefusedDraft', () => {
   it('given a send refused as too large, should restore the draft and still reject', async () => {
     const restore = vi.fn();
     const send = Promise.reject(tooLarge());
 
-    await expect(restoreDraftOnBodyTooLarge(send, restore)).rejects.toThrow(/too large/i);
+    await expect(restoreRefusedDraft(send, restore)).rejects.toThrow(/too large/i);
+    expect(restore).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a send refused because the page is outdated, should restore the draft and still reject', async () => {
+    const restore = vi.fn();
+    const cause = toErrorCause(410, { error: 'gone' });
+
+    await expect(
+      restoreRefusedDraft(Promise.reject(new Error(cause.message, { cause })), restore),
+    ).rejects.toThrow('PageSpace has been updated. Reload to continue.');
     expect(restore).toHaveBeenCalledTimes(1);
   });
 
@@ -24,7 +34,7 @@ describe('restoreDraftOnBodyTooLarge', () => {
     const cause = toErrorCause(402, { error: 'out_of_credits' });
 
     await expect(
-      restoreDraftOnBodyTooLarge(Promise.reject(new Error(cause.message, { cause })), restore),
+      restoreRefusedDraft(Promise.reject(new Error(cause.message, { cause })), restore),
     ).rejects.toThrow();
     expect(restore).not.toHaveBeenCalled();
   });
@@ -32,12 +42,12 @@ describe('restoreDraftOnBodyTooLarge', () => {
   it('given a send that succeeded, should restore nothing and resolve with its value', async () => {
     const restore = vi.fn();
 
-    await expect(restoreDraftOnBodyTooLarge(Promise.resolve('ok'), restore)).resolves.toBe('ok');
+    await expect(restoreRefusedDraft(Promise.resolve('ok'), restore)).resolves.toBe('ok');
     expect(restore).not.toHaveBeenCalled();
   });
 
   it('given no send at all (wrapSend had no conversation), should pass it through', () => {
     const restore = vi.fn();
-    expect(restoreDraftOnBodyTooLarge(undefined, restore)).toBeUndefined();
+    expect(restoreRefusedDraft(undefined, restore)).toBeUndefined();
   });
 });

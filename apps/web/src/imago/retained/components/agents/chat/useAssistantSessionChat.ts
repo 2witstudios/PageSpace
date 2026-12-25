@@ -42,7 +42,7 @@ import {
 import { buildContextRef, type ContextRef } from '@/imago/retained-adapters/build-context-ref';
 import { buildUserMessage } from '@/lib/ai/streams/buildUserMessage';
 import { rollbackOptimisticSendOnFailure } from '@/imago/retained/lib/ai/streams/rollbackOptimisticSendOnFailure';
-import { restoreDraftOnBodyTooLarge } from '@/lib/ai/shared/restoreDraftOnBodyTooLarge';
+import { restoreRefusedDraft } from '@/lib/ai/shared/restoreRefusedDraft';
 import { conversationMessagesActions } from '@/imago/retained/hooks/conversationMessagesActions';
 import { getOutboundMessages } from '@/imago/retained/hooks/outboundMessages';
 import {
@@ -279,7 +279,7 @@ export function useAssistantSessionChat({
   });
 
   const handleSend = useCallback(
-    async (text: string, files?: FileUIPart[], onTooLarge?: () => void) => {
+    async (text: string, files?: FileUIPart[], onRefused?: () => void) => {
       const trimmed = text.trim();
       if ((!trimmed && !files?.length) || !conversationId) return false;
 
@@ -289,9 +289,9 @@ export function useAssistantSessionChat({
       // workstream exists to delete.
       const sent = dispatchUserMessage(buildUserMessage({ id: createId(), text: trimmed || undefined, files }) as UIMessage);
       // CHAT-4: the send resolves at dispatch, before the server answers, so a refusal for size
-      // reaches the composer through `onTooLarge` — which puts the draft back to be trimmed.
-      if (onTooLarge) {
-        const guarded = restoreDraftOnBodyTooLarge(sent, onTooLarge);
+      // (or because this page is outdated) reaches the composer through `onRefused` — which puts the draft back.
+      if (onRefused) {
+        const guarded = restoreRefusedDraft(sent, onRefused);
         if (guarded instanceof Promise) guarded.catch(() => {});
       }
       return true;

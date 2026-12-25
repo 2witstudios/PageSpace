@@ -39,6 +39,7 @@ import { sessionConversationLimitExceeded } from '@/lib/agent-workspaces/quota-r
 import { workspaceNotFoundOrDenied } from '@/lib/agent-workspaces/workspace-unavailable-response';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { actorFromAuth } from '@/lib/auth/request-actor';
+import { callerOf } from '@/lib/monitoring/conversation-use';
 
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
@@ -113,6 +114,7 @@ export async function POST(request: Request, context: RouteContext) {
       agentPageId,
       workspaceId,
       ...(activeNodeId === null ? {} : { activeNodeId }),
+      countAs: { at: 'workspace', caller: callerOf(request) },
     });
   } catch (error) {
     if (error instanceof SessionFullError) {

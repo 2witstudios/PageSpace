@@ -8,6 +8,7 @@ import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { broadcastGlobalConversationAdded } from '@/lib/websocket/socket-utils';
 import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
+import { callerOf, countCreated, countNotCreated, countRoute } from '@/lib/monitoring/conversation-use';
 
 // Allow streaming responses up to 5 minutes
 export const maxDuration = 300;
@@ -36,7 +37,7 @@ const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
  * conversation of every type — see `isGlobalAssistantThread` for why that was
  * invisible until the message-table merge.
  */
-export async function GET(request: Request) {
+async function listConversations(request: Request) {
   try {
     const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS_READ);
     if (isAuthError(auth)) {
@@ -90,7 +91,7 @@ export async function GET(request: Request) {
 /**
  * POST - Create a new conversation
  */
-export async function POST(request: Request) {
+async function createConversation(request: Request) {
   try {
     const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS_WRITE);
     if (isAuthError(auth)) {
@@ -102,11 +103,14 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { title, type = 'global', contextId } = body;
 
-    const newConversation = await globalConversationRepository.createConversation(userId, {
-      title,
-      type,
-      contextId,
-    });
+    const newConversation = await globalConversationRepository
+      .createConversation(userId, { title, type, contextId })
+      .catch((error: unknown) => {
+        countNotCreated('conversation-route', callerOf(request));
+        throw error;
+      });
+    // This route also makes other types when asked to; those only show as a call that answered 200.
+    if (newConversation.type === 'global') countCreated('conversation-route', callerOf(request));
 
     auditRequest(request, { eventType: 'data.write', userId, resourceType: 'global_chat', resourceId: newConversation.id, details: {
       action: 'create_conversation',
@@ -131,4 +135,12 @@ export async function POST(request: Request) {
       error: 'Failed to create conversation'
     }, { status: 500 });
   }
+}
+
+export async function GET(request: Request) {
+  return countRoute(request, '/api/ai/global', () => listConversations(request));
+}
+
+export async function POST(request: Request) {
+  return countRoute(request, '/api/ai/global', () => createConversation(request));
 }
