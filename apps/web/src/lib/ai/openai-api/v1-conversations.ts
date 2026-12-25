@@ -122,15 +122,13 @@ export function buildConversationListQuery(
   return { ok: true, data: { userId, limit, offset, driveId } };
 }
 
+/** Someone else's conversation answers like one that does not exist. */
 export function validateConversationAccess(
   conversation: ConversationRow | null,
   userId: string,
 ): ConversationAccessResult {
-  if (!conversation || !conversation.isActive) {
+  if (!conversation || !conversation.isActive || conversation.userId !== userId) {
     return { ok: false, status: 404, message: 'Conversation not found' };
-  }
-  if (conversation.userId !== userId) {
-    return { ok: false, status: 403, message: 'Access denied' };
   }
   return { ok: true };
 }
