@@ -118,7 +118,8 @@ for (const width of [390, 1280]) {
     await open('files');
     await expect(chip(page, 'all drives')).toBeVisible();
     await list(page).getByRole('button', { name: alpha.name, exact: true }).click();
-    await expect(list(page).getByRole('link', { name: /^Alpha plan/ })).toBeVisible();
+    // In the drive's own tree: the page is in Recents too once an earlier test has opened it.
+    await expect(list(page).getByRole('group', { name: alpha.name, exact: true }).getByRole('link', { name: /^Alpha plan/ })).toBeVisible();
     await shot('Pages, a drive open');
     await list(page).getByRole('button', { name: 'Choose a drive', exact: true }).click();
     await expect(page.getByRole('dialog').getByText(beta.name).first()).toBeVisible();
