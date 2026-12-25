@@ -1,0 +1,1 @@
+- **Undoing a change needs access today.** To undo your own or an AI change you need edit access to the page, share access for a sharing change, or an admin role for drive, member and role changes. Rolling back to a point stops as a whole if one change in it cannot be undone.

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, checkMCPDriveScope, canPrincipalViewPage, isPrincipalDriveMember } from '@/lib/auth';
 import { getActivityById, previewRollback } from '@/services/api';
+import { ACTIVITY_NOT_FOUND } from '@/services/api/rollback/activity-not-found';
 import type { RollbackContext } from '@pagespace/lib/permissions/rollback-permissions';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
@@ -91,6 +92,9 @@ export async function GET(
 
   // Get rollback preview to determine eligibility
   const preview = await previewRollback(activityId, actorFromAuth(auth), rollbackContext);
+
+  // The person can open this activity, so a refusal here says that it cannot be undone, not that it is missing.
+  if (preview.reason === ACTIVITY_NOT_FOUND) preview.reason = 'You cannot undo this change';
 
   return NextResponse.json({
     activity,

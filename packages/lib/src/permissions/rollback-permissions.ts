@@ -5,7 +5,7 @@
  * Follows RBAC principle: if you can edit something, you can rollback changes to it.
  */
 
-import { canUserEditPage, isDriveOwnerOrAdmin } from './permissions';
+import { canUserEditPage, canUserSharePage, isDriveOwnerOrAdmin } from './permissions';
 import type { ActivityResourceType } from '../monitoring/activity-logger';
 import { browserLoggers } from '../logging/logger-browser';
 import type { AccessActor } from './access-actor';
@@ -50,8 +50,47 @@ export interface RollbackPermissionResult {
  * - drive: Drive owner/admin can rollback anyone's changes in the drive
  * - ai_tool: Only the user's own AI-generated changes
  * - user_dashboard: User can rollback all their own changes
+ *
+ * In every context the change also needs present access to what it touches (holdsPresentAccess): having made it once is
+ * not enough.
  */
 export async function canUserRollback(
+  actor: AccessActor,
+  activity: ActivityForPermissionCheck,
+  context: RollbackContext
+): Promise<RollbackPermissionResult> {
+  const permission = await checkRollbackContext(actor, activity, context);
+  if (!permission.canRollback || (await holdsPresentAccess(actor, activity))) return permission;
+  return { canRollback: false, reason: 'You no longer have the access this change needs' };
+}
+
+/**
+ * The access a rollback of this resource needs today: share on the page for a sharing change, edit on the page for
+ * anything else on a page, and owner or admin for the drive, its members and its roles. A page change whose page is
+ * gone falls back to its drive. A global assistant message has neither, and stays with the context's own rule.
+ */
+async function holdsPresentAccess(actor: AccessActor, activity: ActivityForPermissionCheck): Promise<boolean> {
+  const { resourceType, pageId, driveId } = activity;
+  const administersDrive = async () => driveId !== null && isDriveOwnerOrAdmin(actor, driveId);
+  switch (resourceType) {
+    case 'permission':
+      return pageId ? canUserSharePage(actor, pageId) : administersDrive();
+    case 'page':
+    case 'agent':
+      return pageId ? canUserEditPage(actor, pageId) : administersDrive();
+    case 'message':
+      if (pageId) return canUserEditPage(actor, pageId);
+      return driveId === null || administersDrive();
+    case 'drive':
+    case 'member':
+    case 'role':
+      return administersDrive();
+    default:
+      return true;
+  }
+}
+
+async function checkRollbackContext(
   actor: AccessActor,
   activity: ActivityForPermissionCheck,
   context: RollbackContext
@@ -65,9 +104,7 @@ export async function canUserRollback(
     resourceType: activity.resourceType,
   });
 
-  // Can't rollback operations that don't have previousValues to restore
-  const nonRollbackableOperations = ['signup', 'login', 'logout'];
-  if (nonRollbackableOperations.includes(activity.operation)) {
+  if (isSignInOperation(activity.operation)) {
     browserLoggers.permissions.debug('[Rollback:Permission] Operation not rollbackable', {
       operation: activity.operation,
     });
@@ -170,6 +207,11 @@ export async function canUserRollback(
       };
     }
   }
+}
+
+/** Signing up, in or out changes nothing a rollback could restore. */
+export function isSignInOperation(operation: string): boolean {
+  return operation === 'signup' || operation === 'login' || operation === 'logout';
 }
 
 /**

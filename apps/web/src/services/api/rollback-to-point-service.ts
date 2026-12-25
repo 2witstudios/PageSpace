@@ -15,8 +15,9 @@ import {
   getActivityById,
   type RollbackContext,
 } from './rollback-service';
-import { canUserRollback } from '@pagespace/lib/permissions/rollback-permissions';
+import { canUserRollback, isSignInOperation } from '@pagespace/lib/permissions/rollback-permissions';
 import type { ActivityActionPreview } from '@/types/activity-actions';
+import { ACTIVITY_NOT_FOUND } from './rollback/activity-not-found';
 import { lockOrgsOfDrivesForShare } from '@pagespace/lib/organizations/policy-reader';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -147,17 +148,14 @@ export async function previewRollbackToPoint(
     }
 
     // Get all activities from this point forward
-    const candidates = await db
+    const logged = await db
       .select()
       .from(activityLogs)
       .where(and(...conditions))
       .orderBy(desc(activityLogs.timestamp));
 
-    // Each row passes the same check on its own
-    const activities: typeof candidates = [];
-    for (const candidate of candidates) {
-      if ((await canUserRollback(actor, candidate, context)).canRollback) activities.push(candidate);
-    }
+    // Signing in or out leaves nothing to undo. Every other row stays: one that is refused stops the whole rollback.
+    const activities = logged.filter((activity) => !isSignInOperation(activity.operation));
 
     loggers.api.debug('[RollbackToPoint:Preview] Found activities', {
       activitiesCount: activities.length,
@@ -185,23 +183,21 @@ export async function previewRollbackToPoint(
         rollbackContext,
       });
 
+      // Only a row the person may roll back is described; any other keeps its ids and type.
+      let permitted = false;
       let preview: ActivityActionPreview;
       try {
-        // The person may see this row; an AI change by someone else still stops the rollback, with its reason.
-        const permission = await canUserRollback(actor, activity, rollbackContext);
-        preview = permission.canRollback
-          ? await previewRollback(activity.id, actor, rollbackContext, { undoGroupActivityIds })
-          : fallbackPreview(permission.reason ?? 'Preview failed');
-        if (!preview) {
-          preview = fallbackPreview('Preview failed');
-          warnings.push(`Could not preview rollback for activity ${activity.id}`);
+        preview = await previewRollback(activity.id, actor, rollbackContext, { undoGroupActivityIds });
+        permitted = preview.reason !== ACTIVITY_NOT_FOUND;
+        if (!permitted) {
+          const { reason } = await canUserRollback(actor, activity, rollbackContext);
+          preview = fallbackPreview(reason ?? 'Preview failed');
         }
-      } catch (error) {
+      } catch {
+        permitted = false;
         preview = fallbackPreview('Preview failed');
-        warnings.push(
-          `Failed to preview ${activity.operation} on ${activity.resourceTitle || activity.resourceType}: ${error instanceof Error ? error.message : String(error)}`
-        );
       }
+      const resourceTitle = permitted ? activity.resourceTitle : null;
 
       loggers.api.debug('[RollbackToPoint:Preview] Activity eligibility result', {
         activityId: activity.id,
@@ -216,7 +212,7 @@ export async function previewRollbackToPoint(
         loggers.api.debug('[RollbackToPoint:Preview] Skipping no-op activity', {
           activityId: activity.id,
           operation: activity.operation,
-          resourceTitle: activity.resourceTitle,
+          resourceTitle,
         });
         continue;
       }
@@ -226,12 +222,12 @@ export async function previewRollbackToPoint(
         operation: activity.operation,
         resourceType: activity.resourceType,
         resourceId: activity.resourceId,
-        resourceTitle: activity.resourceTitle,
+        resourceTitle,
         pageId: activity.pageId,
         driveId: activity.driveId,
         timestamp: activity.timestamp,
-        actorEmail: activity.actorEmail,
-        actorDisplayName: activity.actorDisplayName,
+        actorEmail: permitted ? activity.actorEmail : null,
+        actorDisplayName: permitted ? activity.actorDisplayName : null,
         isAiGenerated: activity.isAiGenerated,
         preview,
       });
@@ -239,7 +235,7 @@ export async function previewRollbackToPoint(
       // Collect warnings
       if (!preview.canExecute && preview.reason) {
         warnings.push(
-          `Cannot undo ${activity.operation} on ${activity.resourceTitle || activity.resourceType}: ${preview.reason}`
+          `Cannot undo ${activity.operation} on ${resourceTitle || activity.resourceType}: ${preview.reason}`
         );
       } else if (preview.warnings.length > 0) {
         warnings.push(...preview.warnings);

@@ -9,7 +9,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
-import { driveMembers } from '@pagespace/db/schema/members';
+import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -55,7 +55,11 @@ async function person(): Promise<Person> {
 
 beforeAll(ensureTestDb);
 afterAll(async () => {
-  if (seeded.length > 0) await db.delete(users).where(inArray(users.id, seeded));
+  if (seeded.length === 0) return;
+  // Log rows point at people, drives and pages at once, so they go first
+  await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
+  await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  await db.delete(users).where(inArray(users.id, seeded));
 });
 beforeEach(async () => {
   [owner, admin, editor, viewer, member, outsider] = [await person(), await person(), await person(), await person(), await person(), await person()];
@@ -191,6 +195,38 @@ describe('POST /api/activities/[activityId]/rollback — access', () => {
     expect(await titleNow()).toBe('marker-previous');
   });
 
+  it.each<[string, () => Promise<string>, () => Promise<unknown>]>([
+    ['a page change after page access ended', () => change({ userId: editor.id, isAiGenerated: true }),
+      () => db.delete(pagePermissions).where(eq(pagePermissions.userId, editor.id))],
+    ['a page change after edit became view', () => change({ userId: editor.id, isAiGenerated: true }),
+      () => db.update(pagePermissions).set({ canEdit: false }).where(eq(pagePermissions.userId, editor.id))],
+    ['a sharing change without share', () => change({ userId: editor.id, isAiGenerated: true, operation: 'permission_grant', resourceType: 'permission', metadata: { targetUserId: viewer.id } }),
+      async () => undefined],
+    ['a member change without an admin role', () => change({ userId: editor.id, isAiGenerated: true, operation: 'member_add', resourceType: 'member', resourceId: viewer.id, pageId: null, metadata: { targetUserId: viewer.id } }),
+      async () => undefined],
+  ])('given their own change, %s, should answer as for an unknown activity', async (_what, seed, then) => {
+    const id = await seed();
+    await then();
+    for (const context of ['page', 'user_dashboard', 'ai_tool'] as const) {
+      expect(await dryRun(editor, id, context)).toEqual({ status: 200, body: { preview: NOT_FOUND_PREVIEW } });
+      expect(await run(editor, id, context, true)).toEqual({ status: 400, body: NOT_FOUND_RUN });
+    }
+  });
+
+  it('given a page that moved to another drive, should no longer let the old drive roll it back', async () => {
+    const id = await change();
+    const elsewhere = await factories.createDrive(owner.id);
+    await db.update(pages).set({ driveId: elsewhere.id }).where(eq(pages.id, pageId));
+    expect(await dryRun(admin, id, 'drive')).toEqual({ status: 200, body: { preview: NOT_FOUND_PREVIEW } });
+  });
+
+  it('given a sharing change and share on the page, should let an editor undo it', async () => {
+    await db.update(pagePermissions).set({ canShare: true }).where(eq(pagePermissions.userId, editor.id));
+    const id = await change({ operation: 'permission_grant', resourceType: 'permission', metadata: { targetUserId: viewer.id } });
+    expect((await run(editor, id, 'page')).status).toBe(200);
+    expect(await db.select().from(pagePermissions).where(eq(pagePermissions.userId, viewer.id))).toEqual([]);
+  });
+
   it('given a newer edit, should offer an editor to force it', async () => {
     const id = await change({ newValues: { title: 'marker-other' } });
     const { preview: conflicted } = (await dryRun(editor, id, 'page')).body;
@@ -260,6 +296,23 @@ describe('/api/activities/[activityId]/rollback-to-point — access', () => {
     expect(body.activitiesAffected.map((row: { id: string }) => row.id)).toEqual([id]);
   });
 
+  it('given a change they no longer have access to, should keep the row undescribed and stop the whole rollback', async () => {
+    const own = await factories.createPage(driveId, { title: 'marker-title', isPrivate: true });
+    await factories.createPagePermission(own.id, editor.id, { canEdit: true });
+    const first = await change({ userId: editor.id, timestamp: new Date(Date.now() - 2000) });
+    const second = await change({ userId: editor.id, pageId: own.id, resourceId: own.id });
+    await db.delete(pagePermissions).where(eq(pagePermissions.pageId, own.id));
+    const { body } = await preview(editor, first, 'user_dashboard');
+    expect(body.activitiesAffected.map((row: { id: string }) => row.id)).toEqual([second, first]);
+    expect(body.activitiesAffected[0]).toMatchObject({
+      resourceTitle: null, actorEmail: null, actorDisplayName: null,
+      preview: { ...NOT_FOUND_PREVIEW, reason: 'You no longer have the access this change needs' },
+    });
+    expect(body.warnings).toEqual(['Cannot undo update on page: You no longer have the access this change needs']);
+    expect((await runToPoint(editor, first, 'user_dashboard', true)).status).toBe(400);
+    expect(await titleNow()).toBe('marker-title');
+  });
+
   it("given someone else's AI change on the page, should name the reason and stop the whole rollback", async () => {
     const id = await change({ isAiGenerated: true });
     const { body } = await preview(editor, id, 'page');
@@ -278,10 +331,10 @@ describe('/api/activities/[activityId]/rollback-to-point — access', () => {
 });
 
 describe('GET /api/activities/[activityId] — rollback preview', () => {
-  it('given a viewer who cannot roll back, should carry the unknown-activity preview', async () => {
+  it('given a viewer who cannot roll back, should say so and carry nothing else', async () => {
     const id = await change();
     const response = await read(await activityDetail(new Request('http://localhost/api/activities/x?context=page', { headers: { cookie: viewer.cookie } }), params(id)));
     expect(response.status).toBe(200);
-    expect(response.body.preview).toEqual(NOT_FOUND_PREVIEW);
+    expect(response.body.preview).toEqual({ ...NOT_FOUND_PREVIEW, reason: 'You cannot undo this change' });
   });
 });
