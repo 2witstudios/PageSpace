@@ -1,20 +1,24 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
 import type { TreePage } from '@/hooks/usePageTree';
+import { createEmptySheet, serializeSheetContent } from '@pagespace/lib/sheets/sheet';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { mount, unmountAll } from '../../test-support/dom';
 import { fakeWeb } from '../../test-support/fake-web';
 import { PageObject } from '../page-object/page-object';
+import { CanvasPage } from './canvas-page';
+import { CodePage } from './code-page';
 import { DocumentPage } from './document-page';
+import { SheetPage } from './sheet-page';
 
 const PAGE = '/api/pages/p1';
-const server = vi.hoisted(() => ({ text: '', revision: 0, asked: 0 }));
+const server = vi.hoisted(() => ({ type: 'DOCUMENT', text: '', revision: 0, asked: 0 }));
 const answer = () => {
   server.asked += 1;
-  return Response.json({ id: 'p1', title: 'Notes', type: 'DOCUMENT', driveId: 'd1', isTrashed: false, content: server.text, contentMode: 'html', contentRevision: server.revision });
+  return Response.json({ id: 'p1', title: 'Notes', type: server.type, driveId: 'd1', isTrashed: false, content: server.text, contentMode: 'html', contentRevision: server.revision });
 };
 
 // The view's own requests go out here, the page object's through the provider's client: both count.
@@ -45,6 +49,15 @@ vi.mock('@/imago/retained/hooks/useSocket', () => {
 });
 vi.mock('@/imago/retained/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
 vi.mock('@/imago/retained/components/editors/RichEditor', () => ({ default: ({ value }: { value: string }) => <div data-text="">{value}</div> }));
+vi.mock('@/imago/retained/components/editors/MonacoEditor', () => ({ default: () => null }));
+vi.mock('@/imago/retained/components/layout/middle-content/content-header/PublishControls', () => ({ default: () => null }));
+vi.mock('@/imago/retained-adapters/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useParams: () => ({ driveId: 'd1' }), useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => '/', useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('@/imago/retained-adapters/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
+vi.mock('@/imago/retained/hooks/useAuth', () => ({ useAuth: () => ({ user: null, isAuthenticated: false }) }));
+vi.mock('@/hooks/usePageTree', () => ({ usePageTree: () => ({ tree: [] }) }));
 vi.mock('@/imago/retained/components/editors/Toolbar', () => ({ default: () => null }));
 vi.mock('@/imago/retained/components/layout/middle-content/content-header/EditableTitle', () => ({ EditableTitle: () => <h1>Notes</h1> }));
 
@@ -56,25 +69,33 @@ const settle = async (check: () => boolean): Promise<void> => {
 
 const drawn = (root: HTMLElement): string | null => root.querySelector('[data-text]')?.textContent ?? null;
 
-const page = { id: 'p1', title: 'Notes', type: 'DOCUMENT', driveId: 'd1' } as unknown as TreePage;
+const VIEWS = { DOCUMENT: DocumentPage, CODE: CodePage, CANVAS: CanvasPage, SHEET: SheetPage };
+const pageOf = (type: string) => ({ id: 'p1', title: 'Notes', type, driveId: 'd1' }) as unknown as TreePage;
 
 let show: (shown: boolean) => void = () => {};
 /** The page in the app's one cache, which outlives it: `show` closes and reopens it. */
-function App({ client }: { readonly client: ReturnType<typeof fakeWeb>['client'] }) {
+function App({ client, type }: { readonly client: ReturnType<typeof fakeWeb>['client']; readonly type: keyof typeof VIEWS }) {
+  const View = VIEWS[type];
   const [shown, setShown] = useState(true);
   show = setShown;
   return (
     <ImagoSWRProvider client={client}>
-      {shown ? <PageObject driveId="d1" pageId="p1"><DocumentPage page={page} driveId="d1" pageId="p1" /></PageObject> : null}
+      {shown ? <PageObject driveId="d1" pageId="p1"><View page={pageOf(type)} driveId="d1" pageId="p1" /></PageObject> : null}
     </ImagoSWRProvider>
   );
 }
 
-const open = () => mount(<App client={fakeWeb({ [`GET ${PAGE}`]: answer, [`POST ${PAGE}/view`]: () => Response.json({}) }).client} />);
+const open = (type: keyof typeof VIEWS = 'DOCUMENT') => mount(<App type={type} client={fakeWeb({ [`GET ${PAGE}`]: answer, [`POST ${PAGE}/view`]: () => Response.json({}) }).client} />);
+
+// Read once here, so no test waits for the views' files themselves.
+beforeAll(async () => {
+  await Promise.all([import('@/imago/retained/components/layout/middle-content/page-views/document/DocumentView'), import('@/imago/retained/components/layout/middle-content/page-views/code/CodePageView'), import('@/imago/retained/components/layout/middle-content/page-views/canvas/CanvasPageView'), import('@/imago/retained/components/layout/middle-content/page-views/sheet/SheetView')]);
+}, 60_000);
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
-  Object.assign(server, { text: '<p>first</p>', revision: 1, asked: 0 });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Object.assign(server, { type: 'DOCUMENT', text: '<p>first</p>', revision: 1, asked: 0 });
   code.ready = new Promise((resolve) => { code.arrive = resolve; });
   useDocumentManagerStore.getState().clearAllDocuments();
 });
@@ -146,6 +167,30 @@ describe('opening a document', () => {
       should: 'keep the text and that revision, so the save is still checked',
       actual: [kept?.content, kept?.contentRevision, kept?.isDirty],
       expected: ['<p>mine</p>', 0, true],
+    });
+  });
+});
+
+describe('opening the other pages with text', () => {
+  test('their requests', async () => {
+    const counts: Record<string, readonly (number | undefined)[]> = {};
+    for (const type of ['CODE', 'CANVAS', 'SHEET'] as const) {
+      Object.assign(server, { type, text: type === 'SHEET' ? serializeSheetContent(createEmptySheet()) : 'first', asked: 0 });
+      code.ready = Promise.resolve();
+      useDocumentManagerStore.getState().clearAllDocuments();
+      open(type);
+      await settle(() => useDocumentManagerStore.getState().activeDocumentId === 'p1');
+      // Long enough for a second request to have gone out.
+      await act(() => new Promise((resolve) => { setTimeout(resolve, 30); }));
+      const held = useDocumentManagerStore.getState().getDocument('p1');
+      counts[type] = [server.asked, held?.contentRevision, held?.content === server.text ? 1 : 0];
+      unmountAll();
+    }
+    assert({
+      given: 'a code page, a canvas and a sheet opened for the first time',
+      should: 'hold each one\u2019s text and revision from the one answer',
+      actual: counts,
+      expected: { CODE: [1, 1, 1], CANVAS: [1, 1, 1], SHEET: [1, 1, 1] },
     });
   });
 });

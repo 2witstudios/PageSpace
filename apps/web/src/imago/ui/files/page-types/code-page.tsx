@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { detectLanguageFromFilename } from '@pagespace/lib/utils/language-detection';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { CodeLanguageSelect } from '@/imago/retained/components/layout/middle-content/page-views/code/CodeLanguageSelect';
-import { SaveStatus, type PageTypeProps } from './shared';
+import { SaveStatus, useFreshPageForView, type PageTypeProps } from './shared';
 
 const CodePageView = dynamic(() => import('@/imago/retained/components/layout/middle-content/page-views/code/CodePageView'), { ssr: false });
 
@@ -16,6 +16,7 @@ const CodePageView = dynamic(() => import('@/imago/retained/components/layout/mi
  */
 export function CodePage({ page, driveId, pageId }: PageTypeProps) {
   const [language, setLanguage] = useState(() => detectLanguageFromFilename(page.title));
+  const takeFreshPage = useFreshPageForView(pageId, driveId);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ToolbarStrip label="Page tools">
@@ -24,7 +25,7 @@ export function CodePage({ page, driveId, pageId }: PageTypeProps) {
         <SaveStatus pageId={page.id} />
       </ToolbarStrip>
       <div className="min-h-0 flex-1">
-        <CodePageView pageId={pageId} driveId={driveId} language={language} onLanguageChange={setLanguage} />
+        <CodePageView pageId={pageId} driveId={driveId} takeFreshPage={takeFreshPage} language={language} onLanguageChange={setLanguage} />
       </div>
     </div>
   );
