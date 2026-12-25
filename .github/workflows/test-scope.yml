@@ -1,0 +1,70 @@
+name: Test Suite (docs and master)
+
+# Runs ci.yml where test.yml does not, and never beside another run of it for the same commit:
+#
+#   PR, docs only            the tests that read docs; every other check reports as skipped (passed)
+#   PR, anything else        nothing: test.yml runs the full suite
+#   master, deployable       nothing: docker-images.yml runs the full suite before it deploys
+#   master, docs only        the tests that read docs
+#   master, anything else    the full suite
+#
+# scripts/ci-scope.ts decides, from the `paths` of those two workflows.
+#
+# A separate workflow, so that no ordinary PR waits for a runner to answer the question. The job
+# is called `ci` in both, so a docs-only PR reports the same check names ("ci / Unit Tests (web)").
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [main, master, develop, 'pu/**']
+    # The docs test.yml leaves out.
+    paths:
+      - 'changelog.d/**'
+      - 'docs/**'
+      - 'tasks/**'
+      - 'AGENTS.md'
+      - 'CHANGELOG.md'
+      - 'CLAUDE.md'
+      - 'README.md'
+      - 'plan.md'
+
+# Every master commit keeps its own run: a later push may be one this workflow has nothing to
+# run for, and must not cancel the only test of an earlier one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  # ci.yml's migration check reads past runs.
+  actions: read
+
+jobs:
+  scope:
+    name: Choose what to run
+    runs-on: ubuntu-latest
+    outputs:
+      suite: ${{ steps.scope.outputs.suite }}
+    steps:
+      # A PR's checkout is the merge commit, whose first parent is the base branch. A push needs
+      # the commit before it, which can be any distance back.
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Choose what to run
+        id: scope
+        run: bun scripts/ci-scope.ts "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+
+  ci:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.suite != 'none' }}
+    uses: ./.github/workflows/ci.yml
+    with:
+      docs_only: ${{ needs.scope.outputs.suite == 'docs' }}

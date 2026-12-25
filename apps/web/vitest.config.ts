@@ -2,6 +2,10 @@ import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
+// CI deals this suite out to several runners (--shard) and joins their results (--mergeReports).
+// A shard has part of the coverage, so the floors apply to the join and to an ordinary run only.
+const isShard = process.argv.some((arg) => arg.startsWith('--shard'));
+
 export default defineConfig({
   plugins: [react()],
   test: {
@@ -48,7 +52,7 @@ export default defineConfig({
         '**/drizzle/**',
         '**/node_modules/**',
       ],
-      thresholds: {
+      thresholds: isShard ? {} : {
         // The /* ratchet:start */.../* ratchet:end */ markers below are load-bearing:
         // ../../scripts/coverage-ratchet.mjs matches this exact comment-delimited region
         // to rewrite only these four scalars and never touch the per-glob keys after
