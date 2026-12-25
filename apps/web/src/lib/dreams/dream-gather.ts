@@ -9,7 +9,8 @@
  *     out of (`imagoExcludedDriveIds`, imago-reach); an agent with the
  *     owner's reach (`userScopedAccess`), every drive the owner holds; any
  *     other agent, the drives it is a member of that the owner also holds.
- *     An activity line is kept only when the owner can view its page.
+ *     An activity line is kept only when the owner can view its page, and a
+ *     line about an AI chat only when they may open that conversation.
  *   - **The model's org allowlist (POL-8).** A drive whose org does not allow
  *     the dream's model contributes nothing, the conversations included
  *     (`scopeReadableByModel`, the rule `memberDrivesReadableByModel` applies
@@ -35,7 +36,7 @@ import { canUserViewPage, isDriveOwnerOrAdmin } from '@pagespace/lib/permissions
 import { orgIdsOfDrives } from '@pagespace/lib/permissions/org-derived-content';
 import { scopeReadableByModel } from '@/lib/ai/core/org-model-policy';
 import { readMessageText } from '@/lib/ai/core/message-utils';
-import { purgedPageCondition } from '@/lib/activities/activity-access';
+import { chatActivityCondition, purgedPageCondition } from '@/lib/activities/activity-access';
 import { dreamReadActor } from './dream-actor';
 import { DREAMS_FOLDER_TITLE } from './dream-journal-format';
 
@@ -185,6 +186,14 @@ async function gatherActivity(agent: DreamAgent, ownerId: string, driveIds: stri
   const excluded = await dreamOutputPageIds(agent);
   const actor = dreamReadActor(ownerId);
   const pageStillKnown = await purgedPageCondition(ownerId, driveIds, (driveId) => isDriveOwnerOrAdmin(actor, driveId));
+  const scope = and(
+    inArray(activityLogs.driveId, driveIds),
+    gt(activityLogs.timestamp, since),
+    pageStillKnown,
+    ...(excluded.length > 0
+      ? [or(isNull(activityLogs.pageId), notInArray(activityLogs.pageId, excluded))]
+      : []),
+  );
   const rows = await db
     .select({
       userId: activityLogs.userId,
@@ -197,14 +206,7 @@ async function gatherActivity(agent: DreamAgent, ownerId: string, driveIds: stri
       timestamp: activityLogs.timestamp,
     })
     .from(activityLogs)
-    .where(and(
-      inArray(activityLogs.driveId, driveIds),
-      gt(activityLogs.timestamp, since),
-      pageStillKnown,
-      ...(excluded.length > 0
-        ? [or(isNull(activityLogs.pageId), notInArray(activityLogs.pageId, excluded))]
-        : []),
-    ))
+    .where(and(scope, chatActivityCondition(ownerId, scope)))
     .orderBy(desc(activityLogs.timestamp))
     .limit(MAX_ACTIVITY);
 
