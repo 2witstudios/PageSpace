@@ -10,7 +10,7 @@ import { UserSafetyDialogs, type UserSafetyDialog } from '@/imago/retained/compo
 import { isNativeApp } from '@/lib/capacitor-bridge';
 import { FAVORITES, favoritesOf } from '../../files/favorites/favorites';
 import { addFavorite, removeFavorite } from '../../files/page-actions/page-actions-api';
-import { withDmScope } from '../../frame/drives/section-scope';
+import { withScope } from '../../frame/drives/section-scope';
 import { markChannelRead, markDmRead } from './message-menu-api';
 import type { MessageMenuFor, MessageRowView } from '../messages-pane/messages-pane.render';
 import { messageMenuGroups } from './message-menu-model';
@@ -127,7 +127,7 @@ export function useMessageMenu({
         dialog={safety.dialog}
         onDialogChange={(dialog) => setSafety(dialog === null ? null : { row: safety.row, dialog })}
         onBlocked={refreshLists}
-        backTo={safety.row.id === selectedConversationId ? withDmScope('/dm', driveId) : null}
+        backTo={safety.row.id === selectedConversationId ? withScope('/dm', driveId) : null}
       />
     );
 

@@ -22,7 +22,7 @@ import { BrowsingScopeProvider, useBrowsingScope } from '../drives/browsing-scop
 import { DRIVES, driveStatus, drivesFrom, listedScope, type DriveSummary } from '../drives/drives';
 import { useLiveDrives } from '../drives/use-live-drives';
 import { PlaceDrive, ScopeSwitch } from '../drives/scope-switch';
-import { addressWithSearch, carryScope, hasScope, scopeDriveOf, withDmScope } from '../drives/section-scope';
+import { addressWithSearch, carryScope, hasScope, scopeDriveOf, withScope } from '../drives/section-scope';
 import { HomeDriveProvider } from '../drives/home-drive-context';
 import { DRIVE_NOT_FOUND, renderNotFound } from '../not-found/not-found.render';
 import { renderPaneHeader } from '../pane/pane-header';
@@ -140,7 +140,7 @@ const rowsFor = (stage: Stage, homeDriveId: string | null): ReactNode => {
 const headActionsFor = (stage: Stage, homeDriveId: string | null): ReactNode => {
   const sidebarDriveId = scopeDriveOf(stage);
   const createDriveId = sidebarDriveId ?? homeDriveId;
-  if (stage.section === 'messages') return renderNewMessageLink(withDmScope('/dm/new', sidebarDriveId));
+  if (stage.section === 'messages') return renderNewMessageLink(withScope('/dm/new', sidebarDriveId));
   if (stage.section === 'tasks' && createDriveId !== null) {
     return <NewTaskListAction driveId={createDriveId} sidebarDriveId={sidebarDriveId} />;
   }
