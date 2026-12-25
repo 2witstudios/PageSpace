@@ -7,7 +7,8 @@ export type MessageMenuState = {
   readonly name: string;
   /** Imago's own path: Link makes it an address. */
   readonly href: string;
-  readonly unreadCount: number;
+  /** Null where the list does not know it (a favorite): then the menu offers neither read nor unread. */
+  readonly unreadCount: number | null;
   /** A new tab shares the session: false in the native app, where it would be Safari, signed out. */
   readonly browserTabs: boolean;
   /** Whether the viewer has favorited it. */
@@ -30,11 +31,13 @@ export const messageMenuGroups = (state: MessageMenuState): ObjectMenuGroups => 
       ? [{ kind: 'link', key: 'open-new-tab', label: 'Open in new tab', href: state.href, newTab: true } as const]
       : []),
   ],
-  [
-    state.unreadCount > 0
-      ? { kind: 'action', key: 'mark-read', label: 'Mark as read', onSelect: state.markRead }
-      : { kind: 'action', key: 'mark-unread', label: 'Mark as unread', onSelect: state.markUnread },
-  ],
+  state.unreadCount === null
+    ? []
+    : [
+        state.unreadCount > 0
+          ? { kind: 'action', key: 'mark-read', label: 'Mark as read', onSelect: state.markRead }
+          : { kind: 'action', key: 'mark-unread', label: 'Mark as unread', onSelect: state.markUnread },
+      ],
   [{ kind: 'action', key: 'favorite', label: state.isFavorite ? 'Unfavorite' : 'Favorite', onSelect: state.toggleFavorite }],
   state.kind === 'dm' && state.canBlock
     ? [

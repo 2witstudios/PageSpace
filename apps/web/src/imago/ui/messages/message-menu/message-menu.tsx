@@ -13,15 +13,21 @@ import { FAVORITES } from '../../files/favorites/favorites';
 import { addFavorite, favoriteIdOf, removeFavorite, type FavoriteTarget } from '../../files/page-actions/page-actions-api';
 import { withScope } from '../../frame/drives/section-scope';
 import { markChannelRead, markChannelUnread, markDmRead, markDmUnread } from './message-menu-api';
-import type { MessageMenuFor, MessageRowView } from '../messages-pane/messages-pane.render';
+import type { ObjectMenuGroups } from '../../components/object-menu/object-menu-model';
+import type { MessageRowView } from '../messages-pane/messages-pane.render';
 import { messageMenuGroups } from './message-menu-model';
 
 /** The messages lists' SWR entries (use-messages): a drive's channels, every drive's, the DMs. */
 const isThreadList = (key: unknown): boolean =>
   Array.isArray(key) && ['imago:drive-channels', 'imago:channels', 'imago:direct-threads'].includes(String(key[0]));
 
+/** What the menu needs of a row: a Messages row, or a favorite, whose unread count is not known. */
+export type MessageMenuRow = Pick<MessageRowView, 'id' | 'kind' | 'name' | 'href' | 'otherUserId'> & {
+  readonly unreadCount: number | null;
+};
+
 /** A channel is favorited as the page it is. */
-const favoriteTarget = (row: MessageRowView): FavoriteTarget => (row.kind === 'dm' ? 'dm' : 'page');
+const favoriteTarget = (row: MessageMenuRow): FavoriteTarget => (row.kind === 'dm' ? 'dm' : 'page');
 
 /** The retained Report and Block dialogs for one DM row; mounted only while one is open. */
 function SafetyDialogs({
@@ -32,7 +38,7 @@ function SafetyDialogs({
   onBlocked,
   backTo,
 }: {
-  readonly row: MessageRowView;
+  readonly row: MessageMenuRow;
   readonly userId: string;
   readonly dialog: UserSafetyDialog;
   readonly onDialogChange: (dialog: UserSafetyDialog) => void;
@@ -58,10 +64,10 @@ function SafetyDialogs({
   );
 }
 
-type SafetyTarget = { readonly row: MessageRowView; readonly dialog: UserSafetyDialog };
+type SafetyTarget = { readonly row: MessageMenuRow; readonly dialog: UserSafetyDialog };
 
 export type MessageMenu = {
-  readonly menuFor: MessageMenuFor;
+  readonly menuFor: (row: MessageMenuRow) => ObjectMenuGroups;
   /** The Report and Block dialogs a DM row's menu opens, rendered beside the list. */
   readonly dialogs: ReactNode;
 };
@@ -85,7 +91,7 @@ export function useMessageMenu({
 
   const refreshLists = () => void mutate(isThreadList);
 
-  const markRead = async (row: MessageRowView) => {
+  const markRead = async (row: MessageMenuRow) => {
     try {
       if (row.kind === 'channel') await markChannelRead(client, row.id);
       else await markDmRead(client, row.id);
@@ -95,7 +101,7 @@ export function useMessageMenu({
     }
   };
 
-  const markUnread = async (row: MessageRowView) => {
+  const markUnread = async (row: MessageMenuRow) => {
     try {
       if (row.kind === 'channel') await markChannelUnread(client, row.id);
       else await markDmUnread(client, row.id);
@@ -106,7 +112,7 @@ export function useMessageMenu({
     }
   };
 
-  const toggleFavorite = async (row: MessageRowView, isFavorite: boolean) => {
+  const toggleFavorite = async (row: MessageMenuRow, isFavorite: boolean) => {
     try {
       if (isFavorite) await removeFavorite(client, row.id, favoriteTarget(row));
       else await addFavorite(client, row.id, favoriteTarget(row));
@@ -117,7 +123,7 @@ export function useMessageMenu({
     }
   };
 
-  const menuFor: MessageMenuFor = (row) => {
+  const menuFor = (row: MessageMenuRow) => {
     const isFavorite = favoriteIdOf(favorites, row.id, favoriteTarget(row)) !== undefined;
     return messageMenuGroups({
       kind: row.kind,

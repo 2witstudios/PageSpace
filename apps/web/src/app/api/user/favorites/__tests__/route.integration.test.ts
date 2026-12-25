@@ -7,7 +7,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, favorites, pages } from '@pagespace/db/schema/core';
-import { driveMembers, pagePermissions } from '@pagespace/db/schema/members';
+import { driveMembers, pagePermissions, userProfiles } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { dmConversations } from '@pagespace/db/schema/social';
 import { factories } from '@pagespace/db/test/factories';
@@ -101,11 +101,41 @@ describe('/api/user/favorites — real Postgres', () => {
     expect((await add(member, 'dm', conversation.id)).status).toBe(409);
 
     const list = async (who: Person) => ((await (await GET(new Request(URL, { headers: who.headers }))).json()) as { favorites: unknown[] }).favorites;
-    expect(await list(member)).toMatchObject([{ itemType: 'dm', dm: { id: conversation.id } }]);
+    expect(await list(member)).toMatchObject([{ itemType: 'dm', dm: { id: conversation.id, userId: friend.id } }]);
     expect(await list(friend)).toEqual([]);
 
     await db.delete(dmConversations).where(eq(dmConversations.id, conversation.id));
     expect(await db.select().from(favorites).where(eq(favorites.userId, member.id))).toEqual([]);
+  });
+
+  it('given favorited DMs among pages, should name and picture the other person as the DM list does, in the order set', async () => {
+    const [plain, profiled] = [await person(), await person()];
+    await db.update(users).set({ name: 'Plain Name', image: null }).where(eq(users.id, plain.id));
+    await db.update(users).set({ name: 'Account Name', image: null }).where(eq(users.id, profiled.id));
+    await db.insert(userProfiles).values({ userId: profiled.id, displayName: 'Display Name', avatarUrl: '/avatar.png' });
+    const [first, second] = await db.insert(dmConversations).values([
+      { participant1Id: member.id, participant2Id: plain.id },
+      { participant1Id: profiled.id, participant2Id: member.id },
+    ]).returning();
+    await add(member, 'dm', second.id);
+    await add(member, 'page', (await page('Plan')).id);
+    await add(member, 'dm', first.id);
+
+    const response = await GET(new Request(URL, { headers: member.headers }));
+    const body = (await response.json()) as { favorites: { page?: { title: string }; dm?: object }[] };
+    expect(body.favorites.map((favorite) => favorite.dm ?? favorite.page?.title)).toEqual([
+      { id: second.id, userId: profiled.id, name: 'Display Name', avatarUrl: '/avatar.png', accountType: 'human' },
+      'Plan',
+      { id: first.id, userId: plain.id, name: 'Plain Name', avatarUrl: null, accountType: 'human' },
+    ]);
+  });
+
+  it('given a favorited DM the viewer is no longer in, should leave it out', async () => {
+    const [friend, replacement] = [await person(), await person()];
+    const [conversation] = await db.insert(dmConversations).values({ participant1Id: friend.id, participant2Id: member.id }).returning();
+    await add(member, 'dm', conversation.id);
+    await db.update(dmConversations).set({ participant2Id: replacement.id }).where(eq(dmConversations.id, conversation.id));
+    expect(((await (await GET(new Request(URL, { headers: member.headers }))).json()) as { favorites: unknown[] }).favorites).toEqual([]);
   });
 
   it('given an organization that wants a fresh sign-in first, should ask its member for one, and tell an outsider nothing', async () => {

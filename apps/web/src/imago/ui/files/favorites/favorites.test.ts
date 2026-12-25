@@ -12,12 +12,36 @@ const body = {
   ],
 };
 
+const dana = { id: 'c1', userId: 'u1', name: 'Dana', avatarUrl: '/dana.png', accountType: 'human' };
+
+describe('favoritesOf() with DMs', () => {
+  test('a DM between pages', () => {
+    const [first, ...rest] = body.favorites;
+    const mixed = { favorites: [first, { id: 'f9', itemType: 'dm', position: 1, dm: dana }, ...rest] };
+    assert({
+      given: 'a favorited DM between two pages of the drive',
+      should: 'keep it in its place, with the other person',
+      actual: favoritesOf(mixed, 'studio').map((favorite) => (favorite.kind === 'dm' ? favorite : favorite.id)),
+      expected: ['plan', { kind: 'dm', ...dana }, 'tasks'],
+    });
+  });
+
+  test('DMs with fields missing', () => {
+    assert({
+      given: 'a DM with no name or avatar, and one with no person',
+      should: 'name the first as Messages does and leave out the second',
+      actual: favoritesOf({ favorites: [{ itemType: 'dm', dm: { id: 'c1', userId: 'u1', name: '' } }, { itemType: 'dm', dm: { id: 'c2' } }, { itemType: 'dm' }, null] }, null),
+      expected: [{ kind: 'dm', id: 'c1', userId: 'u1', name: 'Unknown user', avatarUrl: null }],
+    });
+  });
+});
+
 describe('favoritesOf() (IMC-1.8)', () => {
   test("this drive's favorite pages", () => {
     assert({
       given: "apps/web's favorites (pages and drives, every drive)",
       should: "keep this drive's pages in the user's order",
-      actual: favoritesOf(body, 'studio').map((page) => [page.id, page.title, page.type]),
+      actual: favoritesOf(body, 'studio').map((page) => page.kind === 'page' && [page.id, page.title, page.type]),
       expected: [['plan', 'Q4 Launch Plan', 'DOCUMENT'], ['tasks', 'Launch Tasks', 'TASK_LIST']],
     });
   });
@@ -26,7 +50,7 @@ describe('favoritesOf() (IMC-1.8)', () => {
     assert({
       given: "apps/web's favorites with no drive to keep",
       should: 'keep every drive’s pages, each with its drive, in the user’s order',
-      actual: favoritesOf(body, null).map((page) => [page.id, page.driveId]),
+      actual: favoritesOf(body, null).map((page) => page.kind === 'page' && [page.id, page.driveId]),
       expected: [['plan', 'studio'], ['elsewhere', 'home'], ['tasks', 'studio']],
     });
   });
