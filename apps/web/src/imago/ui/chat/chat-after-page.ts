@@ -1,8 +1,8 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, startTransition, useContext, useEffect, useState } from 'react';
 
-/** The longest a chat waits for a page: one that fails, is slow or has no text never says it is showing. */
+/** The longest a chat or a list waits for the page in front of it: one that fails, is slow or has no text never says it is showing. */
 export const PAGE_FIRST_MS = 3000;
 
 /** Holds a chat's first messages back until the page in front of it is showing. */
@@ -11,6 +11,8 @@ export type ChatTurn = {
   readonly wait: () => Promise<void>;
   /** Lets them load now, and from now on. */
   readonly take: () => void;
+  /** Resolves with `take` or the time limit. Asking for it starts no time limit. */
+  readonly taken: Promise<void>;
 };
 
 export const createChatTurn = (): ChatTurn => {
@@ -26,6 +28,7 @@ export const createChatTurn = (): ChatTurn => {
       if (timer !== null) clearTimeout(timer);
       take();
     },
+    taken,
   };
 };
 
@@ -62,4 +65,32 @@ export const useChatAfterPage = ({ hydrated, pageInFront, chatShown }: FirstScre
   if (turn === undefined && hydrated) setTurn(pageInFront ? createChatTurn() : null);
   useEffect(() => { if (chatShown) turn?.take(); }, [chatShown, turn]);
   return turn ?? null;
+};
+
+type ListBehind = {
+  /** The chat's turn on the same screen: it is taken when the page's text shows. */
+  readonly turn: ChatTurn | null;
+  /** A page fills the screen and the list is behind it: only ever so on a phone. */
+  readonly pageInFront: boolean;
+};
+
+/**
+ * Whether the list behind the page may be drawn. On a phone that opened on a page it is not, from
+ * the server's first draw on, until the page's text shows, PAGE_FIRST_MS pass or the page is no
+ * longer in front. That last one counts in the same render, so an opened list is never missing.
+ * Once drawn it stays.
+ */
+export const useListAfterPage = ({ turn, pageInFront }: ListBehind): boolean => {
+  const [drawn, setDrawn] = useState(!pageInFront);
+  if (!drawn && !pageInFront) setDrawn(true);
+  useEffect(() => {
+    if (drawn) return;
+    let waiting = true;
+    // Nobody sees it yet, so drawing it gives way to whatever the person does.
+    const draw = () => { if (waiting) startTransition(() => setDrawn(true)); };
+    const limit = setTimeout(draw, PAGE_FIRST_MS);
+    void turn?.taken.then(draw);
+    return () => { waiting = false; clearTimeout(limit); };
+  }, [drawn, turn]);
+  return drawn || !pageInFront;
 };

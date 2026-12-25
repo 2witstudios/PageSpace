@@ -766,6 +766,30 @@ describe('Shell on a phone (C-Resp-Phone-Tree)', () => {
     assert({ given: 'a page at 390px, then Ask', should: 'hold the messages back, then let them load', actual: [behind, await waits()], expected: [true, false] });
   });
 
+  test('opened on a page, the list behind it waits until it is opened; the sidebar has its own at once', () => {
+    render('/drive-1/files/page-1');
+    const behind = () => slot('list').querySelector('[data-files-pane]') !== null;
+    const before = behind();
+    act(() => { dispatch(transactions.openPhoneDrawer, undefined); });
+    const drawer = container.querySelector('[data-variant="drawer"][data-files-pane="drive-1"]') !== null;
+    act(() => { dispatch(transactions.closePhoneDrawer, undefined); });
+    render('/drive-1/files');
+    const opened = container.querySelector('[data-slot="list"]:not([inert]) [data-files-pane]') !== null;
+    render('/drive-1/files/page-2');
+    assert({
+      given: 'a page at 390px, then its sidebar, then the Files tree, then another page',
+      should: 'draw no list behind the first page, the sidebar\'s and the opened one at once, and keep it after that',
+      actual: [before, drawer, opened, behind()],
+      expected: [false, true, true, true],
+    });
+  });
+
+  test('on a desktop, the list beside a page does not wait', () => {
+    setWidth(1400);
+    render('/drive-1/files/page-1');
+    assert({ given: 'a page at 1400px', should: 'draw the list at once', actual: slot('list').querySelector('[data-files-pane]') !== null, expected: true });
+  });
+
   test('opened on the chat, nothing waits', async () => {
     render('/drive-1');
     assert({ given: 'the chat at 390px', should: 'load its messages at once', actual: [byLabel('Imago') !== null, chatMounts.turn], expected: [true, null] });

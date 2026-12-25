@@ -6,7 +6,7 @@ import useSWR, { SWRConfig } from 'swr';
 import { useUiState } from '../../store/store';
 import type { UiState } from '../../store/state';
 import { ChatHistory } from '../../chat/chat-history/chat-history';
-import { ChatTurnProvider, PageTextShownProvider, useChatAfterPage } from '../../chat/chat-after-page';
+import { ChatTurnProvider, PageTextShownProvider, useChatAfterPage, useListAfterPage } from '../../chat/chat-after-page';
 import { ChatPane } from '../../chat/chat-pane/chat-pane';
 import { FilesPane } from '../../files/files-pane/files-pane';
 import { MessagesPane } from '../../messages/messages-pane/messages-pane';
@@ -356,6 +356,8 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const chatShown = workspace.slots.chat.placement !== 'hidden';
   // A phone opened on a page draws that page before the messages of the chat behind it.
   const chatTurn = useChatAfterPage({ hydrated, pageInFront: phoneDocument && !chatShown, chatShown });
+  // And before the list behind it. The sidebar draws its own list, whenever it opens.
+  const listDrawn = useListAfterPage({ turn: chatTurn, pageInFront: phoneDocument && workspace.phoneScreen === 'object' });
   const objectColumn = (
     <section className={columnClass} aria-label={title}>
       {phoneDocument ? (
@@ -471,7 +473,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     ),
     banner: <>{phone ? <PhoneInviteFailedBanner /> : <AppBanner />}<SwitchNotice /><RetainedSurface fill={false}><OrgSurfaceBanner /><CallBarElsewhere /></RetainedSurface></>,
     tabBar: quiet ? null : <TabBar stage={stage} driveKey={tabDriveKey(stage)} homeHref={phoneChatHref} />,
-    list: missing || stage.list === 'closed' ? null : (
+    list: missing || stage.list === 'closed' || !listDrawn ? null : (
       <ListScroll key={listKey(stage)} id={listKey(stage)}>
         {listFor(stage, stage.list, homeDriveId, phone ? { leading: phoneLeading, trailing: phoneAsk, onChatPick } : undefined)}
       </ListScroll>
