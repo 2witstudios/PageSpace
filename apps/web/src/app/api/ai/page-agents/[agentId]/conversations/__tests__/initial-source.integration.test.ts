@@ -69,6 +69,7 @@ describe('SPEND-2 (partial) SPEND-3 (partial) page-agent initial source through 
     const [homeWallet, agentsWallet] = [await walletOf(home.id), await walletOf(drive.id)];
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue({ userId: user.id, tokenType: 'session', sessionId: createId(), role: 'user', tokenVersion: 0, adminRoleVersion: 0, authentication: { authenticatedAtMs: Date.now(), assurance: 'user_verified_passkey' } });
     vi.mocked(checkSessionAccess).mockResolvedValue({ allowed: true });
+    // The route does not read the workspace's drive. It stays named here, so that a check against it would pick the wrong wallet and fail.
     vi.mocked(findSessionRecord).mockResolvedValue({ driveId: inHome ? home.id : null } as Awaited<ReturnType<typeof findSessionRecord>>);
     vi.mocked(createConversationInSession).mockClear();
     const choose = (walletId: string) => POST(new Request(`http://app.test/api/ai/page-agents/${agent.id}/conversations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ walletId, workspaceId: 'ws1', conversationId: createId() }) }), { params: Promise.resolve({ agentId: agent.id }) });
