@@ -106,6 +106,12 @@ const request = (key: string, method: string, body?: unknown) =>
   });
 const params = <T extends Record<string, string>>(value: T) => ({ params: Promise.resolve(value) });
 
+async function patch(key: string, workflowId: string, body: unknown): Promise<Response> {
+  const response = await workflowOne.PATCH(request(key, 'PATCH', body), params({ workflowId }));
+  if (!response) throw new Error('PATCH answered nothing');
+  return response;
+}
+
 async function saveWorkflow(over: Partial<typeof workflows.$inferInsert> = {}) {
   const [row] = await db.insert(workflows).values({
     driveId: homeId, createdBy: userId, name: 'Digest', agentPageId: imagoId, prompt: 'Summarise.', timezone: 'UTC',
@@ -129,9 +135,9 @@ const SAVES: Record<string, Save> = {
   'create a workflow whose step names it': (id, key) =>
     workflowList.POST(request(key, 'POST', { driveId: homeId, name: 'W', steps: stepOn(id), cronExpression: CRON })),
   'move a workflow to it': async (id, key) =>
-    workflowOne.PATCH(request(key, 'PATCH', { agentPageId: id }), params({ workflowId: (await saveWorkflow({ agentPageId: plainId })).id })),
+    patch(key, (await saveWorkflow({ agentPageId: plainId })).id, { agentPageId: id }),
   'replace a workflow\'s steps with one that names it': async (id, key) =>
-    workflowOne.PATCH(request(key, 'PATCH', { steps: stepOn(id) }), params({ workflowId: (await saveWorkflow({ agentPageId: plainId })).id })),
+    patch(key, (await saveWorkflow({ agentPageId: plainId })).id, { steps: stepOn(id) }),
   'set a task trigger': (id, key) =>
     taskTriggerRoute.PUT(request(key, 'PUT', { ...trigger(id), triggerType: 'completion' }), params({ taskId })),
   'create a task with a trigger': (id, key) =>
@@ -165,8 +171,6 @@ describe('routes that set an agent to run', () => {
 });
 
 describe('a saved workflow that runs the Imago page', () => {
-  const patch = (key: string, workflowId: string, body: unknown) => workflowOne.PATCH(request(key, 'PATCH', body), params({ workflowId }));
-
   it.each([
     ['its prompt', { prompt: 'Something else.' }],
     ['its schedule', { cronExpression: '0 10 * * *' }],
@@ -190,7 +194,7 @@ describe('a saved workflow that runs the Imago page', () => {
     const row = await saveWorkflow();
     expect((await patch(driveKey, row.id, { isEnabled: false })).status).toBe(200);
     expect((await patch(driveKey, row.id, { isEnabled: false, prompt: 'x' })).status).toBe(403);
-    expect((await workflowOne.DELETE(request(driveKey, 'DELETE'), params({ workflowId: row.id }))).status).toBe(200);
+    expect((await workflowOne.DELETE(request(driveKey, 'DELETE'), params({ workflowId: row.id })))?.status).toBe(200);
   });
 });
 
