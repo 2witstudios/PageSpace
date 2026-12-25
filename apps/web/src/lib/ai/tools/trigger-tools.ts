@@ -125,6 +125,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
             triggerAt: event.startAt,
             timezone: event.timezone ?? 'UTC',
             agentTrigger,
+            canViewPage: (id) => canActorViewPage(ctx, id),
             recurrenceRule: event.recurrenceRule,
             recurrenceExceptions: event.recurrenceExceptions ?? [],
           });
@@ -162,7 +163,7 @@ Either way, returns the calendarEventId so you can pass it to delete_calendar_tr
       const endAt = new Date(parsedAt.getTime() + 60 * 60 * 1000);
 
       try {
-        await validateCalendarAgentTrigger(db, { driveId, agentTrigger });
+        await validateCalendarAgentTrigger(db, { driveId, agentTrigger, canViewPage: (id) => canActorViewPage(ctx, id) });
       } catch (err) {
         return triggerRefusal(err);
       }
@@ -319,6 +320,7 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
           taskId,
           taskMetadata: task.metadata as Record<string, unknown> | null,
           agentTrigger: { agentPageId, prompt, instructionPageId: instructionPageId ?? undefined, contextPageIds: contextPageIds ?? [], triggerType },
+          canViewPage: (id) => canActorViewPage(ctx, id),
           dueDate: task.dueDate,
           timezone: ctx.timezone ?? 'UTC',
         });

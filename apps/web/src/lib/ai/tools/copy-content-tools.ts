@@ -45,7 +45,7 @@ import {
   type LineEditResult,
 } from '@/lib/editor/line-edit';
 import { insertAtAnchor } from '@/lib/editor/text-edit';
-import { computeCompactLineDiff } from '@/lib/editor/compact-line-diff';
+import { computeCompactLineDiff } from '@pagespace/lib/utils/compact-line-diff';
 import { isRawTextPage, describeContentModeMismatch } from '../core/page-serializer';
 import { looksLikeHtmlDocument } from '@/lib/editor/line-breaks';
 import { isSheetType } from '@pagespace/lib/sheets/sheet';

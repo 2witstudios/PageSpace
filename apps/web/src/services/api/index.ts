@@ -20,7 +20,6 @@ export type {
   PageType,
   PageData,
   PageWithDetails,
-  MessageWithUser,
   GetPageResult,
   GetPageSuccess,
   GetPageError,

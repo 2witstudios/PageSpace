@@ -1,6 +1,7 @@
 import { toTitleCase } from '@/lib/utils/formatters';
 import { SPECIAL_HANDLED_TOOLS } from './registry';
 import { resolveIntegrationToolLabel } from './tool-call-dispatch';
+import { reportedFailure } from './tool-failure';
 import type { ProcessedToolPart } from '../message-types';
 
 /**
@@ -17,7 +18,7 @@ export type RunStatus = 'running' | 'error' | 'complete';
  * for a RichDiffRenderer usage per entry) so this list can't silently drift
  * from the renderers it's meant to describe.
  */
-export const DIFF_TOOL_NAMES = new Set(['replace_lines', 'insert_content', 'edit', 'write', 'copy_content']);
+export const DIFF_TOOL_NAMES = new Set(['replace_lines', 'insert_content', 'edit', 'write', 'copy_content', 'writeFile', 'editFile']);
 
 export function isDiffTool(toolName: string): boolean {
   return DIFF_TOOL_NAMES.has(toolName);
@@ -88,13 +89,13 @@ export function getDisplayToolName(toolName: string, nameMap: Record<string, str
   return resolveIntegrationToolLabel(toolName) || nameMap[toolName] || toTitleCase(toolName);
 }
 
-const toRunStatus = (state: ProcessedToolPart['state']): RunStatus => {
+const toRunStatus = ({ state, output }: ProcessedToolPart): RunStatus => {
   switch (state) {
     case 'output-error':
       return 'error';
     case 'output-available':
     case 'done':
-      return 'complete';
+      return reportedFailure(safeJsonParse(output)) ? 'error' : 'complete';
     default:
       return 'running';
   }
@@ -102,11 +103,11 @@ const toRunStatus = (state: ProcessedToolPart['state']): RunStatus => {
 
 /**
  * Shared run-status aggregation for ToolRunGroup and CompactToolRunGroup:
- * a run is 'error' if any call errored, 'running' if any call is still in
+ * a run is 'error' if any call errored or reported a failure, 'running' if any call is still in
  * flight (and none have errored), otherwise 'complete'.
  */
 export function computeToolRunStatus(parts: ProcessedToolPart[]): RunStatus {
-  const statuses = parts.map(p => toRunStatus(p.state));
+  const statuses = parts.map(toRunStatus);
   if (statuses.includes('error')) return 'error';
   if (statuses.includes('running')) return 'running';
   return 'complete';

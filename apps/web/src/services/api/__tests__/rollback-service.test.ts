@@ -217,6 +217,7 @@ const createMockActivity = (overrides: Partial<ActivityLogForRollback> = {}): Ac
 describe('rollback-service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanUserRollback.mockResolvedValue({ canRollback: true });
     // Grant and member rollbacks run in a transaction of their own when the caller passes none.
     mockDb.transaction.mockImplementation(async (fn: (tx: typeof mockDb) => Promise<unknown>) => fn(mockDb));
   });
@@ -365,7 +366,8 @@ describe('rollback-service', () => {
       const result = await previewRollback(mockActivityId, credentialActor(mockUserId, null), 'page');
 
       expect(result.canExecute).toBe(false);
-      expect(result.reason).toBe('You need edit permission');
+      expect(result.reason).toBe('Activity not found');
+      expect(result).toMatchObject({ targetValues: null, currentValues: null, changes: [], affectedResources: [] });
     });
 
     it('returns canExecute=true with preview data when eligible', async () => {

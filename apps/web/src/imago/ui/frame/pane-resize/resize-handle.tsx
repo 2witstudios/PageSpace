@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { releaseSlides } from '../pane/use-fresh-slides';
 import { BOUNDS, clampWidth, widthFromDrag, widthFromKey, type ResizableColumn } from './pane-sizes';
 import { resizeHitClass, resizeLineClass, resizeSeamClass } from './resize-handle-class';
 
@@ -83,6 +84,7 @@ export function ResizeHandle({ column, width, edge, max, onResize }: ResizeHandl
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.dataset.active = '';
+    releaseSlides();
     // Hold the live gutter while the seam follows the pointer.
     const sheetMotion = pauseSheetMotion(row);
     row.dataset.workspaceResizing = '';

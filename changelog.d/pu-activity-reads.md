@@ -1,0 +1,1 @@
+- **Rollback previews check access first.** This covers undoing a single change and rolling a page or drive back to a point in time.

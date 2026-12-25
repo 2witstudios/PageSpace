@@ -8,7 +8,6 @@ import { useObjectMenuGestures } from '../../components/object-menu/use-object-m
 import { MenuAnchor } from '../../components/object-menu/menu-anchor';
 import { dispatch, transactions } from '../../store/transactions';
 import { isHideableSection, type PaneLayout, type Stage } from '../stage/stage';
-import { useViewportTier } from '../viewport/use-viewport-tier';
 import { useUnreadBadges } from '../../messages/use-messages/use-messages';
 import { useNotificationCount } from './notification-count';
 import { NotificationBell } from './notification-bell';
@@ -39,6 +38,8 @@ export type RailProps = {
   readonly quiet?: boolean;
   /** The drive switcher's tile, above Search. */
   readonly brand: ReactNode;
+  /** Void action, as a section's link is followed: the shell shows it before its route arrives. */
+  readonly onGo?: (href: string) => void;
   /** The avatar menu, at the foot. */
   readonly footer: ReactNode;
 };
@@ -75,12 +76,11 @@ export function RailTileMenu({ label, href, children }: { readonly label: string
  * notifications), which realtime keeps live on every stage. The shell mounts it once, so the
  * counts' requests survive every navigation.
  */
-export function Rail({ stage, layout, imagoOver = false, homeDriveId, quiet = false, brand, footer }: RailProps) {
+export function Rail({ stage, layout, imagoOver = false, homeDriveId, quiet = false, onGo, brand, footer }: RailProps) {
   const { badges } = useUnreadBadges();
   const notifications = useNotificationCount();
   const driveId = railDrive(stage, homeDriveId);
   const { section } = stage;
-  const narrow = useViewportTier() === 'narrow';
   const foldImago = () => {
     if (imagoOver) dispatch(transactions.foldImago, undefined);
   };
@@ -88,15 +88,15 @@ export function Rail({ stage, layout, imagoOver = false, homeDriveId, quiet = fa
     if (isHideableSection(section)) dispatch(transactions.expandSection, section);
     foldImago();
   };
-  // At the narrow tier room is short, so the active tile also hides the list it is showing; with
-  // Imago's sheet over the page it folds that first.
+  // The active tile shows and hides its list, leaving an open page open; with Imago's sheet over
+  // the page it folds that first.
   const toggleList = () => {
     if (imagoOver) foldImago();
     else if (isHideableSection(section)) dispatch(transactions.collapseSection, section);
   };
   // The calendar's tile opens its screen, so with that closed it stays a link.
-  const opensScreen = narrow && section === 'calendar' && stage.object === null;
-  const toggles = narrow && !opensScreen && (layout.listHidden || layout.list !== 'closed');
+  const opensScreen = section === 'calendar' && stage.object === null;
+  const toggles = !opensScreen && (layout.listHidden || layout.list !== 'closed');
   const onReopen = opensScreen ? undefined : layout.listHidden ? showList : toggles ? toggleList : undefined;
 
   useEffect(() => attachRailTooltips(), []);
@@ -107,13 +107,18 @@ export function Rail({ stage, layout, imagoOver = false, homeDriveId, quiet = fa
     if (more.open) focusFirstMenuItem(more.ref.current?.querySelector<HTMLElement>('[role="menu"]') ?? null);
   }, [more.open, more.ref]);
 
+  const items = railItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) }));
+  const tools = secondaryItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) }));
+  const housekeeping = moreItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) }));
+  const settings = settingsItem(driveId);
+
   return renderRail({
     quiet,
-    items: railItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
-    tools: secondaryItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
-    more: moreItems(driveId).map((item) => ({ ...item, href: railHref(item.href, stage, item.id) })),
+    items,
+    tools,
+    more: housekeeping,
     moreMenu: { open: more.open, onToggle: more.setOpen, onPick: () => more.setOpen(false), ref: more.ref },
-    settings: settingsItem(driveId),
+    settings,
     activeId: activeRailItem(stage),
     activeAt: activeRailPlace(stage),
     unread: sectionCounts(badges),
@@ -124,8 +129,10 @@ export function Rail({ stage, layout, imagoOver = false, homeDriveId, quiet = fa
     onNavigate: (id) => {
       // More's current tool may already be at this address, so its list is shown here.
       if (id === section && layout.listHidden) showList();
-      // At the narrow tier a section always arrives with its list, even one hidden there before.
-      else if (narrow) dispatch(transactions.expandSection, id);
+      // A section always arrives with its list, even one hidden there before.
+      else dispatch(transactions.expandSection, id);
+      const href = [...items, ...tools, ...housekeeping, settings].find((item) => item.id === id)?.href;
+      if (href) onGo?.(href);
     },
     brand,
     footer,
