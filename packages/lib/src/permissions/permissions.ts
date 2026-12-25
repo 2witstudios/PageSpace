@@ -194,15 +194,16 @@ export async function getGrantedAccessLevel(userId: string, resourceId: string):
 }
 
 /**
- * Which of `pageIds` a person holds view on, in one query. Nobody opens anything here, so org power is not audited.
+ * Which of `pageIds` a person holds view on, in one query. Asked as a fact about them, so org power is not audited;
+ * `audit` records it (ORG-4) for a caller about to hand that person the pages' content.
  * A failed check reads as no access; with `throwOnError` it throws instead, for a caller whose answer must be complete.
  */
 export async function getGrantedViewablePages(
   userId: string,
   pageIds: string[],
-  { throwOnError = false }: { throwOnError?: boolean } = {},
+  { throwOnError = false, audit = false }: { throwOnError?: boolean; audit?: boolean } = {},
 ): Promise<ReadonlySet<string>> {
-  const permissions = await resolveBatchPagePermissions(userId, pageIds, undefined, { audit: false, throwOnError });
+  const permissions = await resolveBatchPagePermissions(userId, pageIds, undefined, { audit, throwOnError });
   return new Set(pageIds.filter((id) => permissions.get(id)?.canView));
 }
 
