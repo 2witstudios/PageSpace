@@ -298,9 +298,6 @@ export async function previewFromActivity(
       warnings.push('This resource has been modified since this change. Recent changes will be overwritten.');
     }
   } else if (activity.resourceType === 'drive' && activity.driveId) {
-    // A redo still puts back a drive that such an undo moved to the trash
-    if (!rollingBackRollback && isRoleChangeRecordedAsDrive(activity)) return basePreview({ reason: ROLE_CHANGE_AS_DRIVE_MESSAGE });
-
     const currentDrive = await deps.db
       .select()
       .from(drives)
@@ -312,6 +309,9 @@ export async function previewFromActivity(
         reason: 'Drive no longer exists',
       });
     }
+
+    // A redo still puts back a drive that such an undo moved to the trash
+    if (!rollingBackRollback && isRoleChangeRecordedAsDrive(activity, currentDrive[0])) return basePreview({ reason: ROLE_CHANGE_AS_DRIVE_MESSAGE });
 
     currentValues = {
       name: currentDrive[0].name,

@@ -12,9 +12,12 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
+import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
+import { driveTools } from '@/lib/ai/tools/drive-tools';
 import { ROLE_CHANGE_AS_DRIVE_MESSAGE } from '@/services/api/rollback/preview-eligibility';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { POST as createDrive } from '@/app/api/drives/route';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
 import { POST as rollbackToPoint } from '@/app/api/activities/[activityId]/rollback-to-point/route';
 import { POST as aiUndo } from '../route';
@@ -71,6 +74,7 @@ async function entry(row: Partial<typeof activityLogs.$inferInsert>): Promise<st
   return id;
 }
 
+const logged = () => db.select().from(activityLogs).where(eq(activityLogs.userId, ownerId));
 const post = (body: object) => new Request('http://localhost/api/x', { method: 'POST', headers, body: JSON.stringify(body) });
 const params = (activityId: string) => ({ params: Promise.resolve({ activityId }) });
 const undoOne = (id: string, force: boolean) => rollback(post({ context: 'drive', force }), params(id));
@@ -92,8 +96,18 @@ describe.each(routes)('%s', (_name, undo) => {
     expect(await inTrash()).toEqual({ drive: false, page: false });
   });
 
-  it('should still move a drive to the trash that the AI created', async () => {
-    expect((await undo(await entry({}), false)).status).toBe(200);
+  it.each([false, true])('should leave the drive alone when the title of that entry was removed since (force: %s)', async (force) => {
+    await db.update(drives).set({ createdAt: new Date(Date.now() - 3_600_000) }).where(eq(drives.id, driveId));
+    const response = await undo(await entry({ resourceTitle: null }), force);
+    expect(response.ok).toBe(false);
+    expect(JSON.stringify(await response.json())).toContain(ROLE_CHANGE_AS_DRIVE_MESSAGE);
+    expect(await inTrash()).toEqual({ drive: false, page: false });
+  });
+
+  it.each(['A drive', null])('should still move a drive to the trash that the AI created (title: %s)', async (resourceTitle) => {
+    // Logged a moment after the drive was made
+    await db.update(drives).set({ createdAt: new Date(Date.now() - 20_000) }).where(eq(drives.id, driveId));
+    expect((await undo(await entry({ resourceTitle }), false)).status).toBe(200);
     expect(await inTrash()).toEqual({ drive: true, page: true });
   });
 });
@@ -104,4 +118,23 @@ it('should still put back a drive that such an undo moved to the trash', async (
   const undone = await entry({ operation: 'rollback', resourceTitle: 'A drive — role "Readers"', rollbackSourceOperation: 'create', previousValues: { isTrashed: false }, newValues: { trashed: true } });
   expect((await undoOne(undone, true)).status).toBe(200);
   expect(await inTrash()).toEqual({ drive: false, page: false });
+});
+
+it.each<[string, () => Promise<unknown>]>([
+  ["the AI's tool", () => (driveTools.create_drive.execute as unknown as (input: object, options: object) => Promise<unknown>)(
+    { name: 'A new drive' },
+    { toolCallId: createId(), messages: [], experimental_context: { userId: ownerId, accessActor: credentialActor(ownerId, null), conversationId } },
+  )],
+  ['the drive route', () => createDrive(post({ name: 'A new drive' }))],
+])('should still undo the creation of a drive by %s', async (_by, create) => {
+  await create();
+  const [row] = await vi.waitFor(async () => {
+    const rows = await logged();
+    expect(rows).toHaveLength(1);
+    return rows;
+  });
+  expect(row).toMatchObject({ operation: 'create', resourceType: 'drive' });
+  expect(row.driveId).not.toBe(driveId);
+  expect((await undoOne(row.id, false)).status).toBe(200);
+  expect((await db.select({ is: drives.isTrashed }).from(drives).where(eq(drives.id, row.driveId!)))[0].is).toBe(true);
 });
