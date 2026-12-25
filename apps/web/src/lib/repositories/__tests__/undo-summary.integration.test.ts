@@ -3,7 +3,7 @@
  *
  * Requires DATABASE_URL → a migrated Postgres.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
@@ -42,9 +42,12 @@ describe.each(['page', 'global'] as const)('undo and the summary of a %s chat', 
   });
 
   afterEach(async () => {
-    await db.delete(conversations).where(eq(conversations.userId, userId));
-    await db.delete(drives).where(eq(drives.id, driveId));
-    await db.delete(users).where(eq(users.id, userId));
+    // The undo's activity entry is written after it returns, and can deadlock with these deletes.
+    await vi.waitFor(async () => {
+      await db.delete(conversations).where(eq(conversations.userId, userId));
+      await db.delete(drives).where(eq(drives.id, driveId));
+      await db.delete(users).where(eq(users.id, userId));
+    }, { timeout: 8_000 });
   });
 
   /** Store a summary of the messages up to and including `upTo`. */
