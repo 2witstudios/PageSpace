@@ -11,7 +11,7 @@ import { conversationRepository } from '@/lib/repositories/conversation-reposito
 import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 
 /** The conversation a request to the global URL is for: the body's, and the URL's for a caller that sends none. */
-export function globalUrlConversationId(body: Record<string, unknown>, urlConversationId: string | undefined): string {
+export function globalUrlConversationId(body: { conversationId?: unknown }, urlConversationId: string | undefined): string {
   return typeof body.conversationId === 'string' && body.conversationId.length > 0
     ? body.conversationId
     : urlConversationId ?? '';

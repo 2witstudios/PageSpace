@@ -311,7 +311,7 @@ export async function runGlobalChatTurn(ctx: GlobalChatTurnContext): Promise<Res
     // real global conversation, so the empty-string fallback is unreachable
     // from that direction. Kept rather than asserted because the fallback's
     // job on the global URL is unchanged.
-    const conversationId = globalUrlConversationId(ctx.body, urlConversationId);
+    const conversationId = globalUrlConversationId(requestBody, urlConversationId);
 
     loggers.api.debug('Global Assistant Chat API: Request body received', {
       turnKind: intent.kind,
