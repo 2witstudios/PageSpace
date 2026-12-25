@@ -16,6 +16,7 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { securityAuditLog } from '@pagespace/db/schema/security-audit';
 import { files } from '@pagespace/db/schema/storage';
+import { taskItems } from '@pagespace/db/schema/tasks';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -921,6 +922,19 @@ describe('undo and redo keep the rules of the direct routes', () => {
         expect((await pageNow(moved.id)).parentId).toBe(folder.id);
         expect(await pageNow(elsewhere.id)).toMatchObject({ driveId: other.id, parentId: null });
       }
+    },
+  );
+
+  it.each(undoAndRedo('trash', 'create', { updatedFields: ['isTrashed'], previousValues: { isTrashed: false }, newValues: { isTrashed: true } }))(
+    '%s of a trash should give a task list that comes back under a task list its task row',
+    async (_kind, row) => {
+      const list = await factories.createPage(driveId, { type: 'TASK_LIST', isTrashed: true, trashedAt: new Date() });
+      const task = await factories.createPage(driveId, { type: 'TASK_LIST', originalParentId: list.id });
+      const note = await factories.createPage(driveId, { originalParentId: list.id });
+      await expectApplied(owner, await change({ ...row, pageId: list.id, resourceId: list.id }), 'drive');
+      expect([(await pageNow(task.id)).parentId, (await pageNow(note.id)).parentId]).toEqual([list.id, list.id]);
+      const rows = await db.select({ pageId: taskItems.pageId }).from(taskItems).where(inArray(taskItems.pageId, [task.id, note.id]));
+      expect(rows).toEqual([{ pageId: task.id }]);
     },
   );
 

@@ -1,3 +1,4 @@
 - **Undoing several things at once answers sooner.** One of your undos runs and one waits; for any more, and when two undos get in each other's way, you are told to try again in a moment.
 - **Undoing a move follows the rules of a move.** The page goes back only into a folder that is still in the drive and that you can add pages to.
 - **An undo that ends someone's access takes effect right away.** Pages and drives they have open close for them, as when the access is taken away directly.
+- **Undoing the trashing of a task list brings its tasks back as tasks.** Sub-lists that return under it are listed as its tasks again right away.
