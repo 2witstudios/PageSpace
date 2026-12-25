@@ -338,7 +338,8 @@ describe('whose watch a change reaches', () => {
   it('asks about all of them at once, however many watch the page', async () => {
     const visitors = await Promise.all(Array.from({ length: 6 }, () => visitor()));
     await Promise.all(visitors.map(({ id }) => join(id)));
-    const query = vi.spyOn(pool, 'query');
+    // On the class, as the lib package has a pool of its own.
+    const query = vi.spyOn(Object.getPrototypeOf(pool) as typeof pool, 'query');
     const asked = () => query.mock.calls.filter(([q]) => String((q as { text?: string }).text ?? q).includes('drive_agent_members')).length;
     try {
       expect(await reached(...visitors.map(({ watch }) => watch))).toEqual([1, 1, 1, 1, 1, 1]);
