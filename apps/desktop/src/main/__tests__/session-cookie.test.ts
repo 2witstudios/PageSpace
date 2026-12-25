@@ -5,16 +5,18 @@ vi.mock('electron', () => ({
 }));
 vi.mock('../app-url', () => ({ getAppOrigin: vi.fn(() => 'https://pagespace.ai') }));
 vi.mock('../logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
-vi.mock('../ws-client', () => ({ ensureWSClient: vi.fn() }));
-vi.mock('../auth-storage', () => ({ loadAuthSession: vi.fn() }));
+vi.mock('../ws-client', () => ({ ensureWSClient: vi.fn(), shutdownWSClient: vi.fn() }));
+vi.mock('../auth-storage', () => ({ loadAuthSession: vi.fn(), saveAuthSession: vi.fn() }));
 vi.mock('node-machine-id', () => ({ default: { machineIdSync: vi.fn(() => 'machine') } }));
 
 import { session } from 'electron';
 import { loadAuthSession } from '../auth-storage';
 import { setCachedSession } from '../state';
 import { getAppOrigin } from '../app-url';
+import { ensureWSClient, shutdownWSClient } from '../ws-client';
 import {
   buildSessionCookie,
+  commitAuthSession,
   setSessionCookie,
   restoreSessionCookie,
   SESSION_COOKIE_MAX_AGE_SECONDS,
@@ -109,5 +111,35 @@ describe('restoreSessionCookie', () => {
     vi.mocked(loadAuthSession).mockResolvedValue(null);
     await restoreSessionCookie();
     expect(session.defaultSession.cookies.set).not.toHaveBeenCalled();
+  });
+});
+
+describe('commitAuthSession and the server connection', () => {
+  const ORIGIN = 'https://pagespace.ai';
+  const PREVIOUS = { sessionToken: 'ps_sess_a', csrfToken: null, deviceToken: 'ps_dev_a', origin: ORIGIN };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getAppOrigin).mockReturnValue(ORIGIN);
+  });
+
+  it.each([
+    ['another login', PREVIOUS, { sessionToken: 'ps_sess_b', deviceToken: 'ps_dev_b' }],
+    ['a login without a device token', PREVIOUS, { sessionToken: 'ps_sess_b' }],
+    ['two logins without device tokens', { ...PREVIOUS, deviceToken: null }, { sessionToken: 'ps_sess_b', deviceToken: null }],
+    ['the first login', null, { sessionToken: 'ps_sess_b', deviceToken: 'ps_dev_b' }],
+  ])('starts a new one for %s', async (_, previous, next) => {
+    setCachedSession(previous);
+    expect(await commitAuthSession(next, ORIGIN)).toBe(true);
+    expect(shutdownWSClient).toHaveBeenCalledOnce();
+    expect(ensureWSClient).toHaveBeenCalledOnce();
+    expect(vi.mocked(shutdownWSClient).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(ensureWSClient).mock.invocationCallOrder[0]);
+  });
+
+  it('keeps it when a refresh stores the same login', async () => {
+    setCachedSession(PREVIOUS);
+    await commitAuthSession({ sessionToken: 'ps_sess_new', deviceToken: 'ps_dev_a' }, ORIGIN);
+    expect(shutdownWSClient).not.toHaveBeenCalled();
+    expect(ensureWSClient).toHaveBeenCalledOnce();
   });
 });

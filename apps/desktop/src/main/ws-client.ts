@@ -436,11 +436,13 @@ export function initializeWSClient(): void {
     return;
   }
 
-  wsClient = new WSClient();
+  const client = new WSClient();
+  wsClient = client;
 
-  // Give the app a moment to load and establish auth session
+  // Give the app a moment to load and establish auth session. Only for this client: it may have been
+  // shut down, and another one started, by then.
   setTimeout(() => {
-    wsClient?.connect();
+    if (wsClient === client) void client.connect();
   }, 2000);
 }
 

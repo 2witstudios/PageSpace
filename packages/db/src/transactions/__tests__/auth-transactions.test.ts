@@ -57,6 +57,8 @@ describe('atomicDeviceTokenRotation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setupTransaction();
+    // Lock user row
+    mockExecute.mockResolvedValueOnce({ rows: [] });
   });
 
   it('should return error when token not found in DB', async () => {
@@ -331,7 +333,7 @@ describe('atomicDeviceTokenRotation', () => {
     expect(result.platform).toBe('desktop');
     expect(result.userAgent).toBe('New Agent');
     expect(result.location).toBe('New York');
-    expect(mockExecute).toHaveBeenCalledTimes(3);
+    expect(mockExecute).toHaveBeenCalledTimes(4);
   });
 
   it('should use existing userAgent when metadata not provided', async () => {

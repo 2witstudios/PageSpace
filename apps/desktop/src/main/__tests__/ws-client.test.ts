@@ -60,6 +60,19 @@ describe('the server connection across sign-out and sign-in', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it('connects once when shut down and started again before its first connect', async () => {
+    fetchMock.mockImplementation(async () => token());
+    ensureWSClient();
+    await vi.advanceTimersByTimeAsync(1000);
+    shutdownWSClient();
+    ensureWSClient();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(sockets).toHaveLength(1);
+  });
+
   it('keeps the one that runs', () => {
     ensureWSClient();
     const running = getWSClient();

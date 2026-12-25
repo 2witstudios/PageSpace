@@ -81,6 +81,13 @@ export async function atomicDeviceTokenRotation(
   const tokenHash = hashToken(oldTokenValue);
 
   return db.transaction(async (tx) => {
+    // The person's row before the token's, the order sign-in takes them in: the insert below needs it too.
+    await tx.execute(sql`
+      SELECT 1 FROM users
+      WHERE id = (SELECT "userId" FROM device_tokens WHERE "tokenHash" = ${tokenHash})
+      FOR KEY SHARE
+    `);
+
     // Lock the device token row (includes revoked tokens for grace period check)
     // IMPORTANT: Column names use camelCase to match Drizzle schema
     // Note: We get tokenVersion from device_tokens now (opaque token migration)

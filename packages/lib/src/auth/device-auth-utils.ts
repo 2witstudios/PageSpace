@@ -469,11 +469,11 @@ export async function validateOrCreateDeviceToken(params: {
   const { atomicValidateOrCreateDeviceToken } = await import('@pagespace/db/transactions/auth-transactions');
   const authentication = parseVerifiedAuthentication(params.authentication, Date.now());
   if (params.authentication != null && !authentication) throw new Error('Invalid authentication evidence');
-  return atomicValidateOrCreateDeviceToken({ ...params, authenticatedAt: authentication ? new Date(authentication.authenticatedAtMs) : null, authenticationAssurance: authentication?.assurance ?? null }, {
+  return retryOnDeadlock(() => atomicValidateOrCreateDeviceToken({ ...params, authenticatedAt: authentication ? new Date(authentication.authenticatedAtMs) : null, authenticationAssurance: authentication?.assurance ?? null }, {
     hashToken,
     getTokenPrefix,
     generateDeviceToken,
     // Opaque token validation - check format and type
     validateOpaqueToken: (token: string) => isValidTokenFormat(token) && getTokenType(token) === 'dev',
-  });
+  }), 2);
 }

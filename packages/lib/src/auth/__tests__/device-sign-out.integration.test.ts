@@ -309,10 +309,24 @@ describe('the order rows are locked in', () => {
     expect(again.deviceTokenRecordId).toBe(id);
   });
 
-  it('refresh, sign-in and sign-out of one device never fail each other', async () => {
+  it('a rotation waits for a sign-in that holds the person, before it holds the token', async () => {
+    const { id, token } = await device();
+    const rotation = await whileOpen(
+      (tx) => tx.select().from(users).where(eq(users.id, userId)).for('update'),
+      async () => {
+        const rotating = rotate(token);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await db.transaction((tx) => tx.select().from(deviceTokens).where(eq(deviceTokens.id, id)).for('update', { noWait: true }));
+        return rotating;
+      },
+    );
+    expect(rotation.success).toBe(true);
+  });
+
+  it('refresh, rotation, sign-in and sign-out of one device never fail each other', async () => {
     for (let i = 0; i < 10; i++) {
-      const { deviceId, id } = await device();
-      await Promise.all([refresh(deviceId, id), signInAgain(deviceId), refresh(deviceId, id), signOutDevice({ userId, deviceId })]);
+      const { deviceId, id, token } = await device();
+      await Promise.all([refresh(deviceId, id), signInAgain(deviceId), rotate(token), refresh(deviceId, id), signOutDevice({ userId, deviceId })]);
     }
   });
 
