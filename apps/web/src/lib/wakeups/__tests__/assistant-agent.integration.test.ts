@@ -178,12 +178,65 @@ describe('delivering a wakeup that names no page', () => {
     expect(await deliver(ada.agentChat)).toEqual({ pages: [ada.agentPageId], status: 'fired' });
   });
 
-  it('fails, and keeps the reason, when its chat is on no page', async () => {
-    const chat = createId();
-    await db.insert(conversations).values({ id: chat, userId: ada.userId, type: 'client', contextId: ada.homeId });
-    expect(await deliver(chat)).toEqual({ pages: [], status: 'failed' });
-    const [row] = await db.select().from(agentWakeups).where(eq(agentWakeups.conversationId, chat));
-    expect(row.error).toContain('has no agent any more');
+  describe('while its chat is on no page', () => {
+    const MINUTE = 60_000;
+    const DAY = 24 * 60 * MINUTE;
+    const start = new Date();
+    const later = (ms: number) => new Date(start.getTime() + ms);
+    let chat: string;
+
+    beforeEach(async () => {
+      chat = createId();
+      await db.insert(conversations).values({ id: chat, userId: ada.userId, type: 'client', contextId: ada.homeId });
+    });
+
+    const change = { at: start.toISOString(), actor: 'Ben', operation: 'update', pageId: null, title: 'Doc' };
+    const saved = async (kind: 'at' | 'watch') => {
+      const [{ id }] = await db.insert(agentWakeups).values({
+        userId: ada.userId, agentPageId: null, conversationId: chat, kind, prompt: 'x', fireAt: start,
+        expiresAt: later(kind === 'at' ? DAY : 30 * DAY), ...(kind === 'watch' ? { watch: {}, pendingChanges: [change] } : {}),
+      }).returning();
+      return id;
+    };
+    const sent: WakeupDispatchInput[] = [];
+    beforeEach(() => { sent.length = 0; });
+    const tick = (now: Date) => deliverDueWakeupsStep({
+      ...defaultWakeupDeliveryDeps, scopeIds: [chat], dispatch: async (input) => { sent.push(input); return { ok: true }; },
+    }).run(now);
+    const stored = async (id: string) => (await db.select().from(agentWakeups).where(eq(agentWakeups.id, id)))[0];
+
+    it.each(['at', 'watch'] as const)('is held (%s), uses up no attempt and no fire, and is delivered once the chat is on a page', async (kind) => {
+      const id = await saved(kind);
+      const tries = WAKEUP_LIMITS.maxDeliveryAttempts + 2;
+      for (let i = 0; i < tries; i += 1) expect(await tick(later(i * 10 * MINUTE))).toMatchObject({ claimed: 1, retrying: 1 });
+      expect(await stored(id)).toMatchObject({
+        status: 'pending', attempts: 0, fireCount: 0, windowFireCount: 0, inflightChanges: kind === 'watch' ? [change] : [],
+      });
+
+      await db.update(conversations).set({ type: 'page', contextId: ada.imagoPageId }).where(eq(conversations.id, chat));
+      expect(await tick(later(tries * 10 * MINUTE))).toMatchObject({ delivered: 1 });
+      expect(sent.map((input) => input.agentPageId)).toEqual([ada.imagoPageId]);
+      if (kind === 'watch') expect(JSON.stringify(sent[0].turn)).toContain('Doc');
+      expect((await stored(id)).status).toBe(kind === 'at' ? 'fired' : 'pending');
+    });
+
+    it.each(['at', 'watch'] as const)('fails after a day (%s), and keeps the reason', async (kind) => {
+      const id = await saved(kind);
+      await tick(start);
+      expect(await tick(later(DAY - 5 * MINUTE))).toMatchObject({ failed: 1 });
+      const row = await stored(id);
+      expect(row.status).toBe('failed');
+      expect(row.error).toContain('has no agent any more');
+      expect(sent).toEqual([]);
+    });
+
+    it.each(['at', 'watch'] as const)('can be cancelled while it is held (%s)', async (kind) => {
+      const id = await saved(kind);
+      await tick(start);
+      expect(await cancelWakeup({ userId: ada.userId, wakeupId: id })).toMatchObject({ cancelled: true });
+      expect(await tick(later(20 * MINUTE))).toMatchObject({ claimed: 0 });
+      expect((await stored(id)).status).toBe('cancelled');
+    });
   });
 
   it('is checked like one that names the page', async () => {

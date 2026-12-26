@@ -165,6 +165,7 @@ export interface ClaimedWakeup {
   watch: AgentWatchSpec | null;
   createdBy: 'agent' | 'dream';
   createdAt: Date;
+  expiresAt: Date | null;
   attempts: number;
   deliveryMessageId: string;
   windowStartedAt: Date | null;
@@ -184,6 +185,7 @@ interface ClaimRow extends Record<string, unknown> {
   watch: AgentWatchSpec | null;
   createdBy: 'agent' | 'dream';
   createdAt: Date | string;
+  expiresAt: Date | string | null;
   attempts: number;
   deliveryMessageId: string | null;
   windowStartedAt: Date | string | null;
@@ -252,7 +254,7 @@ export async function claimDueWakeups(input: {
     FROM due
     WHERE w.id = due.id
     RETURNING w.id, w."userId", w."agentPageId", w."conversationId", w."driveId", w.kind, w.prompt, w.watch,
-      w."createdBy", w."createdAt", w.attempts, w."deliveryMessageId", w."windowStartedAt", w."windowFireCount",
+      w."createdBy", w."createdAt", w."expiresAt", w.attempts, w."deliveryMessageId", w."windowStartedAt", w."windowFireCount",
       w."inflightChanges" AS "claimedChanges", w."inflightOverflow" AS "claimedOverflow"
   `);
 
@@ -278,6 +280,7 @@ export async function claimDueWakeups(input: {
       watch: row.watch,
       createdBy: row.createdBy,
       createdAt: asDate(row.createdAt),
+      expiresAt: row.expiresAt === null ? null : asDate(row.expiresAt),
       attempts: Number(row.attempts),
       deliveryMessageId,
       windowStartedAt: row.windowStartedAt === null ? null : asDate(row.windowStartedAt),
@@ -319,7 +322,9 @@ type Outcome =
   /** The pipeline refused this fire (credits, rate limit, bad request). */
   | { kind: 'refused'; error: string }
   /** Could not reach the pipeline, or it errored: retry within the attempt budget. */
-  | { kind: 'transient'; error: string };
+  | { kind: 'transient'; error: string }
+  /** Its chat is on no page yet: tried again until `heldUntil`, and no attempt is used up. */
+  | { kind: 'held'; error: string };
 
 /**
  * When a watch's fire settles back to active: if changes are waiting in its buffer (they arrived while the fire was
@@ -334,6 +339,15 @@ function rearmWatch(now: Date): SQL {
 const MAX_CLAIM_PER_TICK = 50;
 const DELIVERY_CONCURRENCY = 5;
 const RETRY_DELAY_MS = 60 * 1000;
+const HELD_RETRY_MS = 10 * 60 * 1000;
+const HELD_WATCH_MS = 24 * 60 * 60 * 1000;
+
+/** A timed wakeup waits until its own end; a watch until a day after the last change it is to report. */
+function heldUntil(wakeup: ClaimedWakeup): number {
+  if (wakeup.kind === 'at') return wakeup.expiresAt?.getTime() ?? 0;
+  const lastChange = wakeup.claimedChanges.at(-1);
+  return lastChange ? Date.parse(lastChange.at) + HELD_WATCH_MS : 0;
+}
 
 /** Claim every due row and deliver it, five at a time. */
 export function deliverDueWakeupsStep(deps: WakeupDeliveryDeps = defaultWakeupDeliveryDeps): WakeupCronStep {
@@ -368,14 +382,14 @@ async function deliverOne(
 ): Promise<'delivered' | 'skipped' | 'failed' | 'retrying'> {
   let outcome: Outcome;
   try {
-    outcome = await attemptDelivery(wakeup, deps);
+    outcome = await attemptDelivery(wakeup, deps, now);
   } catch (error) {
     outcome = { kind: 'transient', error: error instanceof Error ? error.message : 'Delivery failed' };
   }
   return settle(wakeup, outcome, now);
 }
 
-async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps): Promise<Outcome> {
+async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps, now: Date): Promise<Outcome> {
   const [conversation] = await db
     .select({ userId: conversations.userId, isActive: conversations.isActive })
     .from(conversations)
@@ -391,6 +405,7 @@ async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps):
   // A wakeup recorded without a page belongs to the agent of the page its chat is on.
   const agentPageId = wakeup.agentPageId ?? (await pageOfOwnChat(wakeup.userId, wakeup.conversationId));
   if (agentPageId === null) {
+    if (now.getTime() + HELD_RETRY_MS < heldUntil(wakeup)) return { kind: 'held', error: 'The conversation this wakeup belongs to is not on a page yet.' };
     logger.error('agent wakeups: the chat of a wakeup is on no page', undefined, { wakeupId: wakeup.id, conversationId: wakeup.conversationId });
     return { kind: 'revoked', error: 'The conversation this wakeup belonged to has no agent any more.' };
   }
@@ -492,6 +507,22 @@ async function settle(
   }
 
   logger.warn('agent wakeups: delivery did not land', { wakeupId: wakeup.id, outcome: outcome.kind, error: outcome.error });
+
+  if (outcome.kind === 'held') {
+    // The SAME fire again later, with the attempt given back.
+    await db
+      .update(agentWakeups)
+      .set({
+        status: 'pending',
+        claimedAt: null,
+        error: outcome.error,
+        attempts: sql`GREATEST(${agentWakeups.attempts} - 1, 0)`,
+        fireAt: new Date(now.getTime() + HELD_RETRY_MS),
+        updatedAt: now,
+      })
+      .where(stillFiring);
+    return 'retrying';
+  }
 
   const terminal =
     outcome.kind === 'revoked' ||
