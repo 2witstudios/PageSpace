@@ -46,7 +46,6 @@ import { eq } from '@pagespace/db/operators';
 import { getState, upsertState, invalidate } from '../compaction-repository';
 
 const PAGE_SCOPE = { source: 'page' as const, pageId: 'page-1' };
-const GLOBAL_SCOPE = { source: 'global' as const };
 
 const baseParams = {
   conversationId: 'conv-1',
@@ -82,7 +81,7 @@ describe('getState', () => {
   });
 
   it('returns null when no row exists', async () => {
-    await expect(getState('conv-missing', GLOBAL_SCOPE)).resolves.toBeNull();
+    await expect(getState('conv-missing', PAGE_SCOPE)).resolves.toBeNull();
   });
 
   it('constrains the read to the scope source (and page for page-source)', async () => {
@@ -94,32 +93,6 @@ describe('getState', () => {
     expect(eqArgs).toContain('page-1');
   });
 
-  it('does not filter by pageId for global scope', async () => {
-    await getState('conv-1', GLOBAL_SCOPE);
-
-    const eqArgs = vi.mocked(eq).mock.calls.map(([, val]) => val);
-    expect(eqArgs).toContain('global');
-    expect(eqArgs).not.toContain('page-1');
-  });
-
-  it('page and global scopes coexist for the same conversationId — reads are independently scoped', async () => {
-    const pageRow = { conversationId: 'conv-shared', source: 'page', summaryVersion: 2 };
-    const globalRow = { conversationId: 'conv-shared', source: 'global', summaryVersion: 7 };
-
-    selectChain.where.mockResolvedValueOnce([pageRow]);
-    selectChain.where.mockResolvedValueOnce([globalRow]);
-
-    const gotPage = await getState('conv-shared', { source: 'page', pageId: 'p1' });
-    const gotGlobal = await getState('conv-shared', GLOBAL_SCOPE);
-
-    expect(gotPage).toBe(pageRow);
-    expect(gotGlobal).toBe(globalRow);
-
-    // Both reads scoped to their respective sources via eq() predicates
-    const eqArgs = vi.mocked(eq).mock.calls.map(([, val]) => val);
-    expect(eqArgs).toContain('page');
-    expect(eqArgs).toContain('global');
-  });
 });
 
 describe('upsertState — first insert (expectedVersion null)', () => {
@@ -220,14 +193,6 @@ describe('invalidate — tombstone semantics', () => {
     expect(db.update).toHaveBeenCalledTimes(1);
     expect(updateChain.set).toHaveBeenCalledWith(
       expect.objectContaining({ summary: '', summaryTokens: 0 })
-    );
-  });
-
-  it('global scope tombstones carry a null pageId', async () => {
-    await invalidate('conv-2', GLOBAL_SCOPE);
-
-    expect(insertChain.values).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: 'conv-2', source: 'global', pageId: null })
     );
   });
 

@@ -51,7 +51,6 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateToken } from '@pagespace/lib/auth/token-utils';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { POST as postPage } from '@/app/api/ai/chat/route';
-import { POST as postGlobal } from '@/app/api/ai/global/[id]/messages/route';
 import { POST as postV1 } from '@/app/api/v1/chat/completions/route';
 import { executeAskAgent } from '@/lib/ai/tools/agent-communication-tools';
 import { ensureTestDb } from '@/test/ensure-test-db';
@@ -95,31 +94,29 @@ const uiMessages = () => [{ id: createId(), role: 'user', parts: [{ type: 'text'
 const post = (url: string, headers: Record<string, string>, body: object) =>
   new Request(`http://localhost${url}`, { method: 'POST', headers, body: JSON.stringify(body) });
 
-const TURNS: Array<[string, 'page' | 'global', (chatId: string) => Promise<unknown>]> = [
-  ['a page chat', 'page', (chatId) => postPage(post('/api/ai/chat', sessionHeaders, { messages: uiMessages(), chatId: pageId, conversationId: chatId }))],
-  ['a global chat', 'global', (chatId) =>
-    postGlobal(post(`/api/ai/global/${chatId}/messages`, sessionHeaders, { messages: uiMessages(), conversationId: chatId }), { params: Promise.resolve({ id: chatId }) })],
-  ['the completions API', 'page', (chatId) =>
+const TURNS: Array<[string, (chatId: string) => Promise<unknown>]> = [
+  ['a page chat', (chatId) => postPage(post('/api/ai/chat', sessionHeaders, { messages: uiMessages(), chatId: pageId, conversationId: chatId }))],
+  ['the completions API', (chatId) =>
     postV1(post('/api/v1/chat/completions', apiHeaders, { model: `ps-agent://${pageId}`, conversation_id: chatId, messages: [{ role: 'user', content: 'And now?' }] }))],
-  ['ask_agent', 'page', (chatId) =>
+  ['ask_agent', (chatId) =>
     executeAskAgent(
       { agentPath: '/agent', agentId: pageId, question: 'And now?', conversationId: chatId },
       { toolCallId: createId(), messages: [], experimental_context: { userId, accessActor: credentialActor(userId, null) } },
     )],
 ];
 
-describe.each(TURNS)('a turn of %s', (_name, source, run) => {
+describe.each(TURNS)('a turn of %s', (_name, run) => {
   it('reads the summary before the messages, so its own summary loses to a change made meanwhile', async () => {
     const chatId = createId();
     const [first, second] = [createId(), createId()];
-    await db.insert(conversations).values({ id: chatId, userId, type: source, contextId: source === 'page' ? pageId : null });
+    await db.insert(conversations).values({ id: chatId, userId, type: 'page', contextId: pageId });
     const at = Date.now() - 60_000;
     await db.insert(messages).values([
       { id: first, conversationId: chatId, userId, role: 'user', content: 'as first written', createdAt: new Date(at) },
       { id: second, conversationId: chatId, userId, role: 'assistant', content: 'an answer', createdAt: new Date(at + 1000) },
     ]);
     const summary = {
-      conversationId: chatId, source, pageId: source === 'page' ? pageId : null, summary: 'both', summaryTokens: 5,
+      conversationId: chatId, source: 'page' as const, pageId, summary: 'both', summaryTokens: 5,
       compactedUpToMessageId: second, compactedUpToCreatedAt: new Date(at + 1000), summarizerModel: 'test-model', lastCompactedAt: new Date(),
     };
     expect(await upsertState({ ...summary, expectedVersion: null })).toBe(true);

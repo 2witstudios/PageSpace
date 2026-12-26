@@ -122,18 +122,18 @@ const BOUND_PAGE_ROW: PastConversationServerRow = {
   sessionDriveId: 'drive-1',
 };
 
-const UNBOUND_GLOBAL_ROW: PastConversationServerRow = {
-  conversationId: 'conv-global',
+const UNBOUND_IMAGO_ROW: PastConversationServerRow = {
+  conversationId: 'conv-imago',
   title: null,
-  type: 'global',
-  agentPageId: null,
-  pageTitle: null,
+  type: 'page',
+  agentPageId: 'imago-1',
+  pageTitle: 'Imago',
   lastMessageAt: new Date('2026-07-26T00:00:00.000Z'),
   createdAt: new Date('2026-07-26T00:00:00.000Z'),
   workspaceId: null,
   sessionName: null,
   sessionEndedAt: null,
-  driveId: null,
+  driveId: 'home-1',
   sortKeyValue: '2026-07-26 00:00:00.000000',
   isAssistant: true,
   sessionDriveId: null,
@@ -149,10 +149,10 @@ async function fetchRows(): Promise<PastConversationDTO[]> {
 beforeEach(() => {
   vi.clearAllMocks();
   mockAuthenticateRequest.mockResolvedValue(AUTH);
-  mockGetBatchPagePermissions.mockResolvedValue(new Map([['agent-1', { canView: true }]]));
+  mockGetBatchPagePermissions.mockResolvedValue(new Map([['agent-1', { canView: true }], ['imago-1', { canView: true }]]));
   mockResolveDriveMembership.mockResolvedValue('member');
   mockListAllConversationsPaginated.mockResolvedValue({
-    conversations: [BOUND_PAGE_ROW, UNBOUND_GLOBAL_ROW],
+    conversations: [BOUND_PAGE_ROW, UNBOUND_IMAGO_ROW],
     pagination: { hasMore: false, nextCursor: null, limit: 20 },
   });
 });
@@ -188,10 +188,10 @@ describe('past-conversations wire contract', () => {
 
     expect(resolveNavigationTarget(unbound, 'drive-current', null)).toEqual({
       kind: 'claimable',
-      conversationId: 'conv-global',
-      agentPageId: null,
-      driveId: 'drive-current',
-      fallback: { kind: 'imago', conversationId: 'conv-global', agentId: null, driveId: 'drive-current' },
+      conversationId: 'conv-imago',
+      agentPageId: 'imago-1',
+      driveId: 'home-1',
+      fallback: { kind: 'page', pageId: 'imago-1', conversationId: 'conv-imago', driveId: 'home-1' },
     });
   });
 

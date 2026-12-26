@@ -42,7 +42,6 @@ import {
   createConversationInSession,
   findWorkspaceOfConversation,
   reopenConversationInSession,
-  ensureGlobalSandboxSession,
   renameSession,
   spawnSession,
   MAX_ACTIVE_SESSIONS_PER_OWNER,
@@ -50,6 +49,7 @@ import {
 import { AgentNotInSessionDriveError, SessionFullError } from '../create-conversation-in-workspace';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { imagoChat, openImagoSession } from '@/test/imago-chat';
 
 /**
  * Every `conversation:created` announcement, with what ANOTHER connection could
@@ -541,9 +541,9 @@ describe('conversation:created is announced only once the create has committed (
     expect(await announcedFor(conversationId)).toEqual([{ row: true, node: true }]);
   }, 20_000);
 
-  it('a global-assistant create announces after its row and node are readable from another connection', async () => {
+  it('a create without a named agent announces after its row and node are readable from another connection', async () => {
     if (!dbAvailable) return;
-    const { owner, workspace } = await seedWorkspace('Announce Global');
+    const { owner, workspace } = await seedWorkspace('Announce Imago');
     const conversationId = createId();
 
     await createConversationInSession({
@@ -824,47 +824,39 @@ describe("spawnSession — a driveless spawn lands in the owner's Home drive (IM
 });
 
 /**
- * IMG-5.1 review blocker: a global-assistant session moved into its owner's
- * Home drive must keep hosting the owner's agents from OTHER drives, exactly
- * as the null-drive session it replaces did. The cross-drive gate exists
+ * IMG-5.1 review blocker: an Imago session in its owner's Home drive must host
+ * the owner's agents from OTHER drives. The cross-drive gate exists
  * because a team drive's session bills and authorizes through THAT drive; an
  * owner's Home session bills and authorizes through its owner alone, the same
  * as a null-drive one.
  */
-describe("a global session in the owner's Home drive hosts the owner's agents from other drives (IMG-5.1)", () => {
+describe("an Imago session in the owner's Home drive hosts the owner's agents from other drives (IMG-5.1)", () => {
   beforeAll(connect);
 
-  async function seedGlobalSessionAndTeamAgent() {
+  async function seedImagoSessionAndTeamAgent() {
     const owner = await factories.createUser();
     const teamDrive = await factories.createDrive(owner.id);
     const teamAgent = await factories.createPage(teamDrive.id, { type: 'AI_CHAT', title: 'Team Agent' });
-    const globalConversationId = createId();
-    await db.insert(conversations).values({
-      id: globalConversationId,
-      userId: owner.id,
-      type: 'global',
-      contextId: null,
-      isActive: true,
-    });
-    const ensured = await ensureGlobalSandboxSession(globalConversationId, credentialActor(owner.id, null));
-    if (!ensured.ok) throw new Error('expected a global session');
+    const imagoConversationId = await imagoChat(owner.id);
+    const ensured = await openImagoSession(imagoConversationId, credentialActor(owner.id, null));
+    if (!ensured.ok) throw new Error('expected a session');
     expect(ensured.session.driveId).toBe(await homeDriveIdOf(owner.id));
-    return { owner, teamDrive, teamAgent, globalConversationId, session: ensured.session };
+    return { owner, teamDrive, teamAgent, imagoConversationId, session: ensured.session };
   }
 
-  it('given spawn_session from a global chat with a team-drive agent, should create the worker conversation in the Home session', async () => {
+  it('given spawn_session from a chat with Imago with a team-drive agent, should create the worker conversation in the Home session', async () => {
     if (!dbAvailable) return;
-    const { owner, teamAgent, globalConversationId, session } = await seedGlobalSessionAndTeamAgent();
+    const { owner, teamAgent, imagoConversationId, session } = await seedImagoSessionAndTeamAgent();
     const workerConversationId = createId();
 
-    // The exact call `spawn_session` makes once `ensureGlobalSandboxSession`
+    // The exact call `spawn_session` makes once `openImagoSession`
     // has resolved the caller's workspace.
     await createConversationInSession({
       conversationId: workerConversationId,
       actor: credentialActor(owner.id, null),
       agentPageId: teamAgent.id,
       workspaceId: session.id,
-      excludeTargetId: globalConversationId,
+      excludeTargetId: imagoConversationId,
     });
 
     expect((await nodeFor(workerConversationId))?.rootId).toBe(session.id);
@@ -872,7 +864,7 @@ describe("a global session in the owner's Home drive hosts the owner's agents fr
 
   it('given a team-drive agent conversation claimed into the Home session, should admit it', async () => {
     if (!dbAvailable) return;
-    const { owner, teamAgent, session } = await seedGlobalSessionAndTeamAgent();
+    const { owner, teamAgent, session } = await seedImagoSessionAndTeamAgent();
     const pageConversationId = createId();
     await db.insert(conversations).values({
       id: pageConversationId,
@@ -944,23 +936,16 @@ describe("a global session in the owner's Home drive hosts the owner's agents fr
   });
 });
 
-describe('ensureGlobalSandboxSession — auto-provisioning the default Global Assistant conversation', () => {
+describe('the workspace opened for a chat with Imago', () => {
   beforeAll(connect);
 
-  it("mints a real, ordinary workspace in the owner's Home drive and admits a never-claimed global conversation", async () => {
+  it("mints a real, ordinary workspace in the owner's Home drive and admits a never-claimed chat", async () => {
     if (!dbAvailable) return;
 
     const owner = await factories.createUser();
-    const conversationId = createId();
-    await db.insert(conversations).values({
-      id: conversationId,
-      userId: owner.id,
-      type: 'global',
-      contextId: null,
-      isActive: true,
-    });
+    const conversationId = await imagoChat(owner.id);
 
-    const result = await ensureGlobalSandboxSession(conversationId, credentialActor(owner.id, null));
+    const result = await openImagoSession(conversationId, credentialActor(owner.id, null));
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -970,7 +955,7 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
     expect(result.session.driveId).toBe(await homeDriveIdOf(owner.id));
     expect((await nodeFor(conversationId))?.rootId).toBe(result.session.id);
     // BORN NAMED. This is the DEFAULT minting path — a plain `spawn_session`
-    // and the first sandbox tool call in a global chat both reach it — and it
+    // and the first sandbox tool call in a chat with Imago both reach it — and it
     // used to write `name = null`, which the sidebar renders as the bare
     // fallback "Session" with nothing able to change it.
     expect(result.session.name).toBe('Imago');
@@ -980,16 +965,9 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
     if (!dbAvailable) return;
 
     const owner = await factories.createUser();
-    const conversationId = createId();
-    await db.insert(conversations).values({
-      id: conversationId,
-      userId: owner.id,
-      type: 'global',
-      contextId: null,
-      isActive: true,
-    });
+    const conversationId = await imagoChat(owner.id);
 
-    const result = await ensureGlobalSandboxSession(conversationId, credentialActor(owner.id, null), 'Release Bot');
+    const result = await openImagoSession(conversationId, credentialActor(owner.id, null), 'Release Bot');
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -1004,16 +982,9 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
       .insert(agentWorkspaces)
       .values({ id: createId(), driveId: (await factories.createDrive(owner.id)).id, ownerId: owner.id, name: 'Imago' });
 
-    const conversationId = createId();
-    await db.insert(conversations).values({
-      id: conversationId,
-      userId: owner.id,
-      type: 'global',
-      contextId: null,
-      isActive: true,
-    });
+    const conversationId = await imagoChat(owner.id);
 
-    const result = await ensureGlobalSandboxSession(conversationId, credentialActor(owner.id, null));
+    const result = await openImagoSession(conversationId, credentialActor(owner.id, null));
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -1031,17 +1002,10 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
       .values({ id: createId(), driveId: (await factories.createDrive(owner.id)).id, ownerId: owner.id })
       .returning();
 
-    const conversationId = createId();
-    await db.insert(conversations).values({
-      id: conversationId,
-      userId: owner.id,
-      type: 'global',
-      contextId: null,
-      isActive: true,
-    });
+    const conversationId = await imagoChat(owner.id);
     await claimConversationInSession({ conversationId, actor: credentialActor(owner.id, null), workspaceId: existing.id });
 
-    const result = await ensureGlobalSandboxSession(conversationId, credentialActor(owner.id, null));
+    const result = await openImagoSession(conversationId, credentialActor(owner.id, null));
 
     // The claim this call attempted lost (the conversation already had a home)
     // — it re-resolves through the conversation instead of failing, so a caller
@@ -1064,18 +1028,11 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
     if (!dbAvailable) return;
 
     const owner = await factories.createUser();
-    const conversationId = createId();
-    await db.insert(conversations).values({
-      id: conversationId,
-      userId: owner.id,
-      type: 'global',
-      contextId: null,
-      isActive: true,
-    });
+    const conversationId = await imagoChat(owner.id);
 
     const [a, b] = await Promise.all([
-      ensureGlobalSandboxSession(conversationId, credentialActor(owner.id, null)),
-      ensureGlobalSandboxSession(conversationId, credentialActor(owner.id, null)),
+      openImagoSession(conversationId, credentialActor(owner.id, null)),
+      openImagoSession(conversationId, credentialActor(owner.id, null)),
     ]);
 
     expect(a.ok).toBe(true);
@@ -1106,16 +1063,9 @@ describe('ensureGlobalSandboxSession — auto-provisioning the default Global As
       })),
     );
 
-    const conversationId = createId();
-    await db.insert(conversations).values({
-      id: conversationId,
-      userId: owner.id,
-      type: 'global',
-      contextId: null,
-      isActive: true,
-    });
+    const conversationId = await imagoChat(owner.id);
 
-    const result = await ensureGlobalSandboxSession(conversationId, credentialActor(owner.id, null));
+    const result = await openImagoSession(conversationId, credentialActor(owner.id, null));
     expect(result).toEqual({ ok: false, reason: 'session_limit_reached' });
     expect(await nodeFor(conversationId)).toBeNull();
   });

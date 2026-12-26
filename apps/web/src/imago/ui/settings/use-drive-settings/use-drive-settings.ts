@@ -22,7 +22,6 @@ import {
   type DriveSettings,
   type ImagoAccess,
 } from '../settings-model/settings-model';
-import { isAssistantLocationKey } from '@/hooks/useAssistantSpendDrive';
 
 export type WriteResult = { readonly ok: true } | { readonly ok: false; readonly refusal: string };
 
@@ -68,8 +67,6 @@ export function useDriveSettings(driveId: string): DriveSettingsData {
           populateCache: true,
           revalidate: false,
         });
-        // An open composer names who pays for this drive, which counts for the assistant only while it may work here.
-        void mutateKey(isAssistantLocationKey);
         return { ok: true };
       } catch (error) {
         return { ok: false, refusal: refusalOf(error) };

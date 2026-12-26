@@ -50,7 +50,6 @@ export interface AiUndoPreview {
    */
   conversationAccess: (ConversationAccessRow & { isActive: boolean }) | null;
   driveId: string | null;
-  source: MessageSource;
   createdAt: Date; // Message creation timestamp for undo cutoff
   messagesAffected: number;
   activitiesAffected: {
@@ -97,7 +96,6 @@ export interface AiUndoResult {
 /**
  * Source table for the message
  */
-export type MessageSource = 'page_chat' | 'global_chat';
 
 /**
  * Normalized message object for undo operations
@@ -108,7 +106,6 @@ interface AiMessage {
   pageId: string | null;
   createdAt: Date;
   isActive: boolean;
-  source: MessageSource;
   /** The conversation's own facts, for the route's access decision. Null when the row has no conversation. */
   conversationAccess: (ConversationAccessRow & { isActive: boolean }) | null;
 }
@@ -118,15 +115,7 @@ interface AiMessage {
  *
  * ONE lookup against the UNIFIED `messages` table since the message-table
  * merge (epic "Agent-Session Single Source of Truth", Phase 4 / D6). The
- * "try page chat, then try global" two-table probe is exactly the duplication
- * the merge removes: `source` is now derived from the conversation's own type
- * — `type='global'` is a global thread, anything else is a page/client thread
- * — rather than inferred from which table happened to answer first.
- *
- * That also fixes the old probe's ordering bug in passing: an id present in
- * both tables (the dual-write window makes that the NORMAL state for a page
- * row) was always reported as `page_chat`, which happens to be right, but only
- * by accident of statement order.
+ * two-table probe is exactly the duplication the merge removes.
  */
 async function getMessage(messageId: string): Promise<AiMessage | null> {
   loggers.api.debug('[AiUndo:Preview] Looking up message', { messageId });
@@ -149,8 +138,6 @@ async function getMessage(messageId: string): Promise<AiMessage | null> {
   }
 
   const conversation = row.conversation;
-  const conversationType = conversation?.type;
-  const source: MessageSource = conversationType === 'global' ? 'global_chat' : 'page_chat';
   // THE shared derivation, not a local one. This used to read
   // `type === 'page' ? contextId : agentPageId`, which mapped `type='drive'`
   // onto `agentPageId` where `derivedPageId()` yields NULL — a third answer to
@@ -161,7 +148,6 @@ async function getMessage(messageId: string): Promise<AiMessage | null> {
     messageId,
     conversationId: row.conversationId,
     pageId,
-    source,
     isActive: row.isActive,
   });
 
@@ -171,7 +157,6 @@ async function getMessage(messageId: string): Promise<AiMessage | null> {
     pageId,
     createdAt: row.createdAt,
     isActive: row.isActive,
-    source,
     // Carried out so the ROUTE can run the one conversation-access decision.
     // Absent only when the row has no conversation, which the gate treats as
     // "not accessible" — no row is not shared, so it denies every non-owner.
@@ -216,12 +201,11 @@ export async function previewAiUndo(
       return null;
     }
 
-    const { conversationId, pageId, createdAt, source } = message;
+    const { conversationId, pageId, createdAt } = message;
     loggers.api.debug('[AiUndo:Preview] Message context resolved', {
       conversationId,
       pageId,
-      source,
-      createdAt: createdAt.toISOString(),
+        createdAt: createdAt.toISOString(),
     });
 
     const driveId = pageId ? await getPageDriveId(pageId) : null;
@@ -408,8 +392,7 @@ export async function previewAiUndo(
       pageId,
       conversationAccess: message.conversationAccess,
       driveId,
-      source,
-      createdAt,
+        createdAt,
       messagesAffected,
       activitiesAffected,
       warnings,
@@ -511,7 +494,6 @@ export async function executeAiUndo(
       conversationId,
       messagesAffected: preview.messagesAffected,
       activitiesAffected: preview.activitiesAffected.length,
-      source: preview.source,
     });
 
     // Execute all operations in a single transaction for atomicity
@@ -612,7 +594,6 @@ export async function executeAiUndo(
       // Only reached if all rollbacks succeed: soft-delete the undone range
       // in the same transaction.
       loggers.api.debug('[AiUndo:Execute] Soft-deleting messages', {
-        source: preview.source,
         conversationId,
         fromTimestamp: createdAt.toISOString(),
       });
@@ -636,12 +617,7 @@ export async function executeAiUndo(
 
       // The summary goes with the undone messages, in the same commit. The conversation row is locked above, so a
       // first summary still being stored waits for this and then loses.
-      await dropUndoneFromSummary(
-        tx,
-        conversationId,
-        preview.source === 'global_chat' ? { source: 'global' } : { source: 'page', pageId },
-        createdAt,
-      );
+      await dropUndoneFromSummary(tx, conversationId, { source: 'page', pageId }, createdAt);
 
       loggers.api.debug('[AiUndo:Execute] Transaction committing');
     }));

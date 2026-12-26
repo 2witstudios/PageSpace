@@ -115,8 +115,7 @@ export function AISelector({
           )}
         >
           {/* Always truncating, not just for an agent title: the button is
-              allowed to shrink below its intrinsic width (see the header in
-              GlobalAssistantView), so a label with nowhere to go must end in
+              allowed to shrink below its intrinsic width, so a label with nowhere to go must end in
               an ellipsis rather than spill over its neighbours. */}
           <span className="truncate min-w-0">
             {selectedAgent ? selectedAgent.title : 'Imago'}

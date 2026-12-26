@@ -11,7 +11,6 @@ import { useChatAttachments } from './chat-attachments';
 import { useKeepDraftOverReload, useRetainedChatDraft } from './chat-draft';
 import { notePageOutdated, PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 import { ApiError } from '@/imago/api/errors';
-import AssistantSessionChat from '@/components/agents/chat/AssistantSessionChat';
 import { useRetainedChatSelection } from './session-selection';
 import { usePermissions } from '@/hooks/usePermissions';
 import SessionChat from '@/components/agents/chat/SessionChat';
@@ -227,8 +226,6 @@ function RetainedChatHost({ agentId, name, conversationId, resolving, placeholde
     }
   };
   if (error) return renderErrorState({ title: 'Could not open this chat', retry: () => { void mutate(); } });
-  if (selection?.agentId === null) return <RetainedSurface><AssistantSessionChat
-    conversationId={selection.conversationId} driveId={selection.driveId} context="page" isReadOnly={selection.isReadOnly} /></RetainedSurface>;
   const shownId = selection?.conversationId ?? conversationId;
   if (!page || (resolving && !selection && !shownId)) return renderLoadingState('Opening chat…');
   if (!shownId) {

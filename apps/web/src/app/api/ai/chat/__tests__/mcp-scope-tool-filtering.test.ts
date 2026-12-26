@@ -137,9 +137,7 @@ vi.mock('@pagespace/db/db', () => {
     },
   };
 });
-// exists/sql: globalConversationRepository's module-scope `hasMessages` query
-// (now reachable transitively via stream-takeover -> materialize-interrupted-stream
-// -> global-conversation-repository, #2153) needs both or the module throws on import.
+// The repositories reached through stream-takeover build queries at module scope, so these must exist on import.
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn(),
   and: vi.fn(),
@@ -195,7 +193,6 @@ vi.mock('@/lib/ai/core/ai-tools', () => ({
 vi.mock('@/lib/repositories/message-repository', () => ({
   messageRepository: {
     savePageMessage: vi.fn().mockResolvedValue({ saved: true, rev: 1 }),
-    saveGlobalMessage: vi.fn().mockResolvedValue({ saved: true, rev: 1 }),
     insertPageStreamingPlaceholder: vi.fn().mockResolvedValue({ inserted: true }),
     insertGlobalStreamingPlaceholder: vi.fn().mockResolvedValue({ inserted: true }),
   },

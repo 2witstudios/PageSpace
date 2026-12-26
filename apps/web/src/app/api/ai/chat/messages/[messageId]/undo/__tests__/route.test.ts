@@ -171,7 +171,6 @@ const createAiUndoPreview = (overrides: Partial<AiUndoPreview> = {}): AiUndoPrev
   // predicate. Owned by the caller and private, i.e. the ordinary case.
   conversationAccess: { userId: mockUserId, isShared: false, isActive: true, type: 'page', contextId: mockPageId },
   driveId: mockDriveId,
-  source: 'page_chat',
   createdAt: new Date('2024-01-15'),
   messagesAffected: 0,
   activitiesAffected: [],
@@ -238,22 +237,6 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
       expect(body.error).toContain('do not have permission');
     });
 
-    it('answers "not found" when user lacks ownership of global conversation', async () => {
-      mockPreviewAiUndo.mockResolvedValue(createAiUndoPreview({
-        source: 'global_chat',
-        conversationId: 'global_conv_123',
-        pageId: null,
-        driveId: null,
-      }));
-      mockConversationRepo.getOwnActiveConversation.mockResolvedValue(null);
-
-      const response = await GET(createGetRequest(), { params: mockParams });
-      const body = await response.json();
-
-      expect(response.status).toBe(404);
-      expect(body.error).toBe('Message not found or preview failed');
-    });
-
     // The conversation gate: the shared predicate decides, and a refusal reads as "not found".
     it('answers "not found" for a page conversation the caller may NOT access, even with edit on the page', async () => {
       mockCanUserEditPage.mockResolvedValue(true);
@@ -307,8 +290,7 @@ describe('GET /api/ai/chat/messages/[messageId]/undo', () => {
 
     /**
      * A `type='drive'` conversation names no page (its `contextId` is a DRIVE),
-     * so it reaches the page branch — `source` is "anything not global" — with
-     * `pageId: null`. That used to be a 500, which reads as a server fault for
+     * so it reaches the page check with `pageId: null`. That used to be a 500, which reads as a server fault for
      * what is really "this verb does not apply here" (review finding — MINOR).
      */
     it('404s a conversation that names no page, rather than 500ing', async () => {
@@ -422,7 +404,6 @@ describe('POST /api/ai/chat/messages/[messageId]/undo', () => {
         expect.objectContaining({ userId: mockUserId }),
         'messages_only',
         expect.objectContaining({
-          source: 'page_chat',
           pageId: mockPageId,
           messagesAffected: 0,
           activitiesAffected: [],
@@ -448,7 +429,6 @@ describe('POST /api/ai/chat/messages/[messageId]/undo', () => {
         expect.objectContaining({ userId: mockUserId }),
         'messages_and_changes',
         expect.objectContaining({
-          source: 'page_chat',
           pageId: mockPageId,
           messagesAffected: 0,
           activitiesAffected: [],
@@ -482,7 +462,6 @@ describe('POST /api/ai/chat/messages/[messageId]/undo', () => {
         expect.objectContaining({ userId: mockUserId }),
         'messages_and_changes',
         expect.objectContaining({
-          source: 'page_chat',
           pageId: mockPageId,
           messagesAffected: 0,
           activitiesAffected: [],

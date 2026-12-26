@@ -11,16 +11,18 @@ const resolved = vi.hoisted(() => ({
 }));
 vi.mock('@/components/agents/useResolvedAgent', () => ({ useResolvedAgent: () => resolved.current }));
 vi.mock('../chat/SessionChat', () => ({ default: function SessionChat() { return <div data-chat={useThreadAgentId() ?? 'none'} />; } }));
-vi.mock('../chat/AssistantSessionChat', () => ({ default: () => <div data-assistant="" /> }));
 
-const { default: PaneChat } = await import('./PaneChat');
+const { default: PaneChat, PAGE_WAIT_MS } = await import('./PaneChat');
 
-const pane = () => mount(<PaneChat sourceNodeId="source-pane" sessionId="s1" conversationId="c1" agentPageId="agent-1" driveId="d1" />);
+const pane = () => mount(<PaneChat sourceNodeId="source-pane" sessionId="s1" conversationId="c1" agentPageId="agent-1" />);
 
 beforeEach(() => {
   resolved.current = { agent: null, isLoading: false, error: undefined, retry: () => {} };
 });
-afterEach(unmountAll);
+afterEach(() => {
+  unmountAll();
+  vi.useRealTimers();
+});
 
 describe('PaneChat', () => {
   test('an agent that will not resolve says so and offers Retry, instead of spinning', () => {
@@ -50,12 +52,27 @@ describe('PaneChat', () => {
   });
 
   test("someone else's chat with an unnamed agent is not opened as an Imago chat", () => {
-    const root = mount(<PaneChat sourceNodeId="source-pane" sessionId="s1" conversationId="c1" agentPageId={null} agentUnnamed driveId="d1" />);
+    const root = mount(<PaneChat sourceNodeId="source-pane" sessionId="s1" conversationId="c1" agentPageId={null} agentUnnamed />);
     assert({
       given: 'a chat whose agent the viewer is not told',
       should: 'say it belongs to someone else, and render no chat',
-      actual: [root.textContent?.includes('belongs to someone else'), root.querySelector('[data-assistant]'), root.querySelector('[data-chat]')],
-      expected: [true, null, null],
+      actual: [root.textContent?.includes('belongs to someone else'), root.querySelector('[data-chat]')],
+      expected: [true, null],
+    });
+  });
+
+  test('a chat whose page is not known waits a little, then says it cannot be opened', () => {
+    vi.useFakeTimers();
+    const root = mount(<PaneChat sourceNodeId="source-pane" sessionId="s1" conversationId="c1" agentPageId={null} />);
+    const alert = () => root.querySelector('[role="alert"]')?.textContent ?? null;
+    act(() => { vi.advanceTimersByTime(PAGE_WAIT_MS - 1); });
+    const waiting = alert();
+    act(() => { vi.advanceTimersByTime(1); });
+    assert({
+      given: 'a chat with no page, before and after the wait',
+      should: 'show no failure while waiting, then say so, and render no chat',
+      actual: [waiting, alert()?.includes("Couldn't open this chat"), root.querySelector('[data-chat]')],
+      expected: [null, true, null],
     });
   });
 });

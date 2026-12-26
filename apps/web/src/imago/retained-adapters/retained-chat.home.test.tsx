@@ -33,7 +33,6 @@ vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { childr
 vi.mock('./chat-attachments', () => ({ useChatAttachments: () => ({ attachments: [], getFilesForSend: () => [], addFiles: vi.fn(), removeFile: vi.fn() }) }));
 vi.mock('@/components/ai/chat/input', () => ({ ChatInput: () => <textarea data-composer="" /> }));
 vi.mock('@/components/agents/chat/SessionChat', () => ({ default: () => <div data-session="" /> }));
-vi.mock('@/components/agents/chat/AssistantSessionChat', () => ({ default: () => <div data-global-assistant="" /> }));
 const { RetainedChat } = await import('./retained-chat');
 
 beforeEach(() => { setUiState(createInitialState()); useRetainedChatSelection.getState().select(null); });

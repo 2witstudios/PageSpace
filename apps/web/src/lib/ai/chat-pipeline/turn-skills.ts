@@ -1,5 +1,5 @@
 /**
- * The skill router's part of a page, Imago or global turn.
+ * The skill router's part of a page or Imago turn.
  *
  * Off for everyone by default: the per-message context is exactly what
  * `buildVolatileTurnContext` makes of the turn's fragments. For people an admin
@@ -54,7 +54,7 @@ export interface TurnSkills {
 type TurnFragments = Omit<VolatileTurnContextInput, 'commandCatalogPrompt' | 'experience'>;
 
 export interface TurnSkillsInput extends RouterAccessInput {
-  readonly surface: 'page' | 'imago' | 'global';
+  readonly surface: 'page' | 'imago';
   readonly conversationId: string;
   readonly history: readonly UIMessage[];
   readonly allowedToolNames: readonly string[];

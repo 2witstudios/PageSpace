@@ -4,7 +4,7 @@ import useSWR from 'swr';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import type { SafeAccount } from '@pagespace/lib/agent-accounts/to-safe-account';
 
-/** Whose accounts: the signed-in person's (their global assistant), or an agent page's. */
+/** Whose accounts: the signed-in person's (their own Imago), or an agent page's. */
 export type AgentAccountScope = { readonly kind: 'user' } | { readonly kind: 'agent_page'; readonly pageId: string };
 
 export const agentAccountsUrl = (scope: AgentAccountScope) => (scope.kind === 'user' ? '/api/user/agent-accounts' : `/api/agents/${scope.pageId}/accounts`);

@@ -1,16 +1,11 @@
 import { filterToolsForPresentation, type PresentationHost } from '../core/presentation-policy';
 /**
- * THE ASSISTANT SURFACE — what the Global Assistant's turn is given, as ONE
- * piece of code both of its hosts run.
+ * THE ASSISTANT SURFACE — what a turn with the person's own Imago is given.
+ * Imago is an AI_CHAT page and runs on `runPageChatTurn`, which calls this
+ * module when the page is its owner's Imago page:
  *
- * Imago replaces the Global Assistant one for one (owner decision 2026-10-06,
- * IMG-10.10). Imago is an AI_CHAT page and runs on `runPageChatTurn`, while the
- * Global Assistant runs on `runGlobalChatTurn` — so "Imago gets what the
- * Global Assistant gets" holds only if neither turn assembles that surface
- * itself. Both call this module instead:
- *
- *  - `selectAssistantTools`: the full `pageSpaceTools` registry through the
- *    Global Assistant's filters (sandbox tier, agent-account tools, read-only,
+ *  - `selectAssistantTools`: the full `pageSpaceTools` registry through its
+ *    filters (sandbox tier, agent-account tools, read-only,
  *    the web_search toggle, the admin image-generation gate), split into the
  *    core tools sent up front and the rest behind `tool_search` /
  *    `execute_tool`, with the user's command catalog joined to the search
@@ -22,9 +17,7 @@ import { filterToolsForPresentation, type PresentationHost } from '../core/prese
  *
  * Integrations come from the one shared resolver
  * (`resolveAssistantIntegrationTools`); desktop MCP tools, `finish` and
- * `ask_user` are merged by each turn on the same rules.
- *
- * Both hosts pass the same saved drive exclusions for their account.
+ * `ask_user` are merged by the turn.
  */
 import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availability';
 import type { ToolSet } from 'ai';
@@ -113,7 +106,7 @@ export interface AssistantToolSelection {
 }
 
 /**
- * The drive whose saved tools a Global Assistant / Imago turn may load: none outside a scoped
+ * The drive whose saved tools an Imago turn may load: none outside a scoped
  * token's drives. On the person's own
  * key an org's drive contributes nothing (its tools' descriptions and schemas would reach a
  * model the org did not approve); personal tools and non-org drives are unaffected.
@@ -133,7 +126,7 @@ async function savedToolDriveFor(
 type AssistantRegistryInput = Pick<AssistantToolSelectionInput,
   'actor' | 'readOnly' | 'webSearch' | 'imageGen' | 'isAdmin' | 'sandboxTierEligible' | 'driveScoped' | 'imagoPageId' | 'allowedDriveIds' | 'presentationHost'>;
 
-/** PageSpace's own tools for the Global Assistant or the owner's Imago, before anyone's saved tools join them: for a turn and a call. */
+/** PageSpace's own tools for the owner's Imago (and a voice call bound to no agent), before anyone's saved tools join them: for a turn and a call. */
 export async function filterAssistantTools(input: AssistantRegistryInput): Promise<ToolSet> {
   // The COMPUTE tools (bash/files, git+gh, PTY shells — not the free
   // chat-session family) are stripped for a tier-ineligible payer BEFORE
@@ -161,7 +154,7 @@ export async function filterAssistantTools(input: AssistantRegistryInput): Promi
   })) as ToolSet) : filtered;
 }
 
-/** The Global Assistant's tools for a caller and their toggles. */
+/** Imago's tools for its owner and their toggles. */
 export async function selectAssistantTools(input: AssistantToolSelectionInput): Promise<AssistantToolSelection> {
   // The user's saved callable tools (tool__<name>) and those of the drive in
   // view, only where bash can already run: they execute through these same
@@ -208,7 +201,7 @@ export interface AssistantContextInput {
   showPageTree: boolean;
   /** The caller's token drive ceiling (empty = unscoped), for every derived context read. */
   allowedDriveIds: readonly string[];
-  /** The drives the user excludes from both assistants. */
+  /** The drives the user excludes from Imago. */
   excludedDriveIds?: ReadonlySet<string>;
   /**
    * The model the turn resolved and whose key it runs on (`toolModelContext`). A drive that model may not be shown
@@ -232,7 +225,7 @@ export interface AssistantContext {
   pageTreePrompt: string;
 }
 
-/** The Global Assistant's context for a caller at a location. */
+/** Imago's context for its owner at a location. */
 export async function buildAssistantContext(input: AssistantContextInput): Promise<AssistantContext> {
   const { actor, readOnly, showPageTree, allowedDriveIds, timer } = input;
   // Legacy location hints have not passed resolveRequestContext. A scoped caller

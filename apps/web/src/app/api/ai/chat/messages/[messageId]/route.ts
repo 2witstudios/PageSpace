@@ -71,11 +71,8 @@ export async function PATCH(
     // since the message-table merge (epic "Agent-Session Single Source of
     // Truth", Phase 4 / D6); `pageId` is derived from the conversation.
     //
-    // A NULL `pageId` means the id names a GLOBAL-assistant message, which had
-    // no `chat_messages` row before the cutover and so simply did not resolve
-    // here. It must keep not resolving: this route's permission model is page
-    // permissions, and the global assistant has its own route
-    // (/api/ai/global/[id]/messages/[messageId]) with its own ownership check.
+    // A NULL `pageId` means the message's chat names no page. This route's permission model is page permissions, so
+    // such an id does not resolve here.
     const message = await messageRepository.getMessageById(messageId);
 
     if (!message || message.pageId === null) {
@@ -211,11 +208,8 @@ export async function DELETE(
     // since the message-table merge (epic "Agent-Session Single Source of
     // Truth", Phase 4 / D6); `pageId` is derived from the conversation.
     //
-    // A NULL `pageId` means the id names a GLOBAL-assistant message, which had
-    // no `chat_messages` row before the cutover and so simply did not resolve
-    // here. It must keep not resolving: this route's permission model is page
-    // permissions, and the global assistant has its own route
-    // (/api/ai/global/[id]/messages/[messageId]) with its own ownership check.
+    // A NULL `pageId` means the message's chat names no page. This route's permission model is page permissions, so
+    // such an id does not resolve here.
     const message = await messageRepository.getMessageById(messageId);
 
     if (!message || message.pageId === null) {

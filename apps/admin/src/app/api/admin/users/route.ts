@@ -1,9 +1,9 @@
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { db } from '@pagespace/db/db'
-import { and, eq, ne, inArray, desc, count, sql } from '@pagespace/db/operators'
+import { and, eq, inArray, desc, count, sql } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { drives, pages } from '@pagespace/db/schema/core'
-import { conversations, messages } from '@pagespace/db/schema/conversations'
+import { messages } from '@pagespace/db/schema/conversations'
 import { subscriptions } from '@pagespace/db/schema/subscriptions'
 import { sessions } from '@pagespace/db/schema/sessions'
 import { stripe } from '@/lib/stripe';
@@ -61,11 +61,6 @@ export const GET = withAdminAuth(async (_adminUser, _request) => {
     //
     // Message counts read the unified `messages` table since the message-table
     // merge (epic "Agent-Session Single Source of Truth", Phase 4 / D6).
-    // `chat_messages` used to hold every non-global conversation's rows and
-    // `messages` only the global-assistant ones, so the two admin buckets are
-    // now split by CONVERSATION TYPE — `type = 'global'` vs everything else —
-    // which reproduces the old split exactly, including `type = 'client'`
-    // (v1 API) rows landing in the page/chat bucket where they always did.
     const [lastActiveDates, [driveTotal], [pageTotal], [messageTotal]] = await Promise.all([
       db.select({
         userId: sessions.userId,
@@ -113,9 +108,9 @@ export const GET = withAdminAuth(async (_adminUser, _request) => {
     const userIds = pageOfUsers.map(user => user.id);
 
     // Enrich the current page only.
-    const [activeSubscriptions, driveCounts, pageCounts, chatMessageCounts, globalMessageCounts] =
+    const [activeSubscriptions, driveCounts, pageCounts, messageCounts] =
       userIds.length === 0
-        ? [[], [], [], [], []]
+        ? [[], [], [], []]
         : await Promise.all([
           db.select()
             .from(subscriptions)
@@ -144,22 +139,7 @@ export const GET = withAdminAuth(async (_adminUser, _request) => {
             count: count(),
           })
             .from(messages)
-            .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-            .where(and(
-              inArray(messages.userId, userIds),
-              ne(conversations.type, 'global')
-            ))
-            .groupBy(messages.userId),
-          db.select({
-            userId: messages.userId,
-            count: count(),
-          })
-            .from(messages)
-            .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-            .where(and(
-              inArray(messages.userId, userIds),
-              eq(conversations.type, 'global')
-            ))
+            .where(inArray(messages.userId, userIds))
             .groupBy(messages.userId),
         ]);
 
@@ -181,8 +161,7 @@ export const GET = withAdminAuth(async (_adminUser, _request) => {
 
     const drivesCountMap = toCountMap(driveCounts);
     const pagesCountMap = toCountMap(pageCounts);
-    const chatMessagesCountMap = toCountMap(chatMessageCounts);
-    const globalMessagesCountMap = toCountMap(globalMessageCounts);
+    const messagesCountMap = toCountMap(messageCounts);
 
     // Gift attribution (giftedBy/reason) lives only in Stripe metadata, but
     // whether a sub IS gifted lives in the local `gifted` column — so only
@@ -223,17 +202,13 @@ export const GET = withAdminAuth(async (_adminUser, _request) => {
     const enrichedUsers = pageOfUsers.map(user => {
       const subscription = subscriptionsByUserId.get(user.id);
       const stripeDetails = stripeSubscriptionDetails.get(user.id);
-      const pageMessages = chatMessagesCountMap.get(user.id) ?? 0;
-      const globalMessages = globalMessagesCountMap.get(user.id) ?? 0;
 
       return {
         ...user,
         stats: {
           drives: drivesCountMap.get(user.id) ?? 0,
           pages: pagesCountMap.get(user.id) ?? 0,
-          chatMessages: pageMessages,
-          globalMessages,
-          totalMessages: pageMessages + globalMessages,
+          totalMessages: messagesCountMap.get(user.id) ?? 0,
         },
         subscription: subscription ? {
           id: subscription.id,

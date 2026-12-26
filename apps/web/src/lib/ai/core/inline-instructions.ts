@@ -354,8 +354,8 @@ function buildAfterTools(availableTools?: string[], skills?: AgentSkillSettings)
   return `${AFTER_TOOLS_BASE}\nClaim only what a tool result shows. Before reporting multi-step work as done, load the verify-before-done skill.`;
 }
 
-/** Guidance for the ask_user tool. Exported so the Global Assistant route (which
- * builds its own bespoke system prompt rather than calling buildInlineInstructions)
+/** Guidance for the ask_user tool. Exported so Imago's prompt (which is
+ * assembled without buildInlineInstructions)
  * can append the identical wording instead of drifting. */
 export const ASK_USER_SECTION = `ASKING THE USER:
 • Ask when missing context would materially shape the result — not just because a detail would help a little
@@ -433,7 +433,7 @@ export function buildInlineInstructions(
 }
 
 /**
- * Build inline instructions for the Global Assistant. Deliberately takes no
+ * Build inline instructions for Imago. Deliberately takes no
  * location context — see buildInlineInstructions above for why.
  *
  * Pass `availableTools` (the route's filtered tool names) so the page-type

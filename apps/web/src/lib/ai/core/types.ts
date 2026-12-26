@@ -115,7 +115,7 @@ export interface ToolExecutionContext {
 
   // Chat source identification - determines sender identity for channel messages
   chatSource?: {
-    type: 'global' | 'page';
+    type: 'page';
     agentPageId?: string;   // For page agents: the AI_CHAT page ID
     agentTitle?: string;    // For page agents: the agent display name
   };

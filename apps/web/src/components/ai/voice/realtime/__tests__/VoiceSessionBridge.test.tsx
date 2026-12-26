@@ -24,10 +24,9 @@ import { usePageAgentDashboardStore } from '@/stores/page-agents';
 import { useVoiceRebindStore } from '@/stores/useVoiceRebindStore';
 import { NO_REBIND_INTENT } from '@/lib/ai/realtime/voice-rebind';
 
-const { mockConnect, routeState, globalConversation, resolveSpy, stopSpy } = vi.hoisted(() => ({
+const { mockConnect, routeState, resolveSpy, stopSpy } = vi.hoisted(() => ({
   mockConnect: vi.fn(),
   routeState: { pathname: '/dashboard/drive-1/page-1', params: {} as Record<string, string> },
-  globalConversation: { currentConversationId: null as string | null },
   resolveSpy: vi.fn(),
   stopSpy: vi.fn(),
 }));
@@ -40,11 +39,6 @@ vi.mock('@/lib/ai/realtime/connect', () => ({
 vi.mock('@/imago/retained-adapters/navigation', () => ({
   usePathname: () => routeState.pathname,
   useParams: () => routeState.params,
-}));
-
-vi.mock('@/contexts/GlobalChatContext', () => ({
-  useGlobalChatConversation: () => globalConversation,
-  useOptionalGlobalChatConversation: () => globalConversation,
 }));
 
 vi.mock('@/hooks/useDrive', () => {
@@ -140,7 +134,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   routeState.pathname = '/dashboard/drive-1/page-1';
   routeState.params = { driveId: 'drive-1', pageId: 'page-1' };
-  globalConversation.currentConversationId = null;
   resolveSpy.mockResolvedValue({ label: null, locationContext: null });
   useSidebarAgentStore.setState({ selectedAgent: agent('agent-a'), conversationId: 'conv-a' });
   usePageAgentDashboardStore.setState({ selectedAgent: null, conversationId: null });

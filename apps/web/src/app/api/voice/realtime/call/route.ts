@@ -46,7 +46,7 @@ import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { runCallHandshake } from '@/lib/ai/realtime/call-handshake';
 import { loadVoiceBinding } from '@/lib/ai/realtime/binding-loader';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
-import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
+import { NewChatPlaceUnavailableError, newChatUnavailableBody, pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
 import { refuseVoice, voiceCallAccess, type VoiceAccessRefusal } from '@/lib/ai/realtime/voice-access';
 import { voiceAccessDeps, voiceBindingDeps, voiceMayReplay, voiceSpendDeps } from '@/lib/ai/realtime/voice-runtime-deps';
 import { resolveVoiceSpend, voiceContextRef } from '@/lib/ai/realtime/voice-spend';
@@ -61,7 +61,7 @@ const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
  */
 const MAX_SDP_BYTES = 256 * 1024;
 
-/** The page a chat that starts with this call belongs on; null for a chat that exists, or belongs on none. */
+/** The page a chat that starts with this call belongs on; null for a chat that exists, and for a call in no chat. */
 async function pageForNewVoiceChat(userId: string, conversationId: string | undefined): Promise<string | null> {
   if (conversationId === undefined || !isCuid(conversationId)) return null;
   return (await conversationRepository.getConversation(conversationId)) ? null : pageForNewAssistantChat(userId, 'voice');
@@ -134,21 +134,26 @@ export async function POST(request: Request) {
     const agentPageIdRaw = (body as { agentPageId?: unknown } | undefined)?.agentPageId;
     const namedAgentPageId =
       typeof agentPageIdRaw === 'string' && agentPageIdRaw.length > 0 ? agentPageIdRaw : undefined;
-    // A new chat with no agent named is one with the assistant, and is a call with its page when that is where it goes.
-    const agentPageId = namedAgentPageId ?? (await pageForNewVoiceChat(userId, conversationId)) ?? undefined;
+    // A new chat with no agent named is one with the assistant, and is a call with their Imago page.
+    let agentPageId: string | undefined;
+    try {
+      agentPageId = namedAgentPageId ?? (await pageForNewVoiceChat(userId, conversationId)) ?? undefined;
+    } catch (error) {
+      if (!(error instanceof NewChatPlaceUnavailableError)) throw error;
+      const { error: message, code } = newChatUnavailableBody(error);
+      return NextResponse.json({ error: 'Voice call refused', code, message }, { status: 503 });
+    }
 
     const access = await voiceCallAccess(voiceAccessDeps(auth), { userId, conversationId, agentPageId });
     if (!access.ok) return accessRefused(userId, access);
 
     // Where the call spends, decided BEFORE OpenAI is contacted (SPEND-1): the drive of the
-    // conversation (a page agent's thread spends in its page's drive, as its typed turns do),
-    // or personal credits for a Global Assistant call (SPEND-8). The body's agentPageId only
+    // conversation (a page agent's thread spends in its page's drive, as its typed turns do). The body's agentPageId only
     // names the page of a fresh thread with no row yet, and only counts after the caller's
     // own view check. A call that belongs to a drive it cannot resolve is refused by name —
     // it never falls back to the caller's own credits (SPEND-4).
-    // A Global Assistant call (or an unbound one) spends in the drive the caller stands in, as
-    // its typed turn does — the drive the server resolves behind its own view check, never the
-    // id the client's location claims (SPEND-1).
+    // A call in no chat spends in the drive the caller stands in — the drive the server resolves
+    // behind its own view check, never the id the client's location claims (SPEND-1).
     const contextDriveId = (await resolveRequestContext(auth, voiceContextRef(locationContext.success ? locationContext.data : undefined)))?.currentDrive?.id;
     const spend = await resolveVoiceSpend(voiceSpendDeps(auth), {
       userId,
@@ -210,7 +215,7 @@ export async function POST(request: Request) {
     // Read HERE, from the authorized conversation, and never from the request
     // body: the browser names a conversation, and everything else about the
     // binding is derived behind that conversation's own access check. An empty
-    // binding is a normal outcome for a fresh or Global Assistant thread.
+    // binding is a normal outcome for a call in no chat.
     const binding = await loadVoiceBinding(voiceBindingDeps(auth, switches), {
       userId,
       ...(conversationId === undefined ? {} : { conversationId }),
@@ -221,8 +226,7 @@ export async function POST(request: Request) {
       return accessRefused(userId, refuseVoice('voice_agent_not_loaded'));
     }
 
-    // A chat on the person's own Imago page is the assistant's as much as a Global Assistant chat is: it spends in
-    // their Home, and reads drives of any org.
+    // A chat on the person's own Imago page is the assistant's: it spends in their Home, and reads drives of any org.
     const onOwnImago = access.agentPageId !== null && (await findOwnImagoHomeDriveId(userId, access.agentPageId)) !== null;
 
     // POL-8 for the assistant: its replayed history carries no drive, so any org the person is in

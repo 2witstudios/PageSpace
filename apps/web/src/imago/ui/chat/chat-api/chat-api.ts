@@ -2,8 +2,7 @@
 // (the session cookie on every request, apps/web's errors as ApiError).
 //
 // Imago reads chat through the page-agent routes only, the Imago agents being
-// ordinary AI_CHAT pages in the viewer's Home drive; it never calls
-// /api/ai/global/* (DEC-3). Access is decided there: these lists are whatever
+// ordinary AI_CHAT pages in the viewer's Home drive. Access is decided there: these lists are whatever
 // the server answers. Messages pass through untouched so their `parts` reach
 // the renderer as the server built them.
 

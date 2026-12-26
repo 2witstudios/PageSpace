@@ -19,16 +19,13 @@ export interface ActiveStream {
 
 /**
  * Answers "is a stream live for this conversation, and what is its identity" by READING
- * `usePendingStreamsStore` — replacing three parallel projections of the same fact: the
- * GlobalChatContext stop-slot claim protocol, the dashboard store's
- * `streamingAgentIds`/`agentStops` slots, and GlobalAssistantView's four direct-writer sync
- * effects.
+ * `usePendingStreamsStore` — replacing the per-surface stop slots that projected
+ * the same fact.
  *
  * WHY A SELECTOR AND NOT A SLOT.
  *
  * Every one of those mechanisms had to decide WHO was allowed to answer, because a slot holds
- * one answer and several co-mounted surfaces wanted to write it. That decision is what
- * `shouldClaimGlobalStopSlot`/`shouldClaimAgentStopSlot` existed for, and getting it wrong
+ * one answer and several co-mounted surfaces wanted to write it. Getting that decision wrong
  * produced the whole "slot belongs to somebody else" bug family — including the known gap at
  * useAgentChannelMultiplayer:110-116, where a surface that declined a claim never re-claimed
  * the slot once it was freed, leaving a live stream with no Stop button at all.
@@ -53,8 +50,7 @@ export interface ActiveStream {
  *
  * SCOPE. By page AND conversation, following PR 4's `useActiveStream` facade rather than the
  * board's `selectActiveStream(conversationId)` shorthand: a channel carries every conversation
- * on it, and both callers already hold their channel id (the global channel id, or the agent's
- * page id). Scoping to both keeps the read inside the channel the surface is actually attached
+ * on it, and callers already hold their channel id (the agent's page id). Scoping to both keeps the read inside the channel the surface is actually attached
  * to. See the board note on leaf 5.5.2.
  */
 export const selectActiveStream = (

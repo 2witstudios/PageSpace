@@ -232,7 +232,7 @@ describe('useChatSession — the send', () => {
   it('given an old server but NO channel to file the stream under, fails loudly', async () => {
     // The store partitions by channel; a stream filed nowhere is invisible.
     fetchWithAuth.mockResolvedValue(sseResponse(['{"type":"start","messageId":"msg-legacy"}']));
-    const { result } = mount({ channelId: null });
+    const { result } = mount({ channelId: '' });
 
     await act(async () => {
       await expect(result.current.sendMessage(userMessage('hi'), 'conv-1')).rejects.toMatchObject({ message: expect.stringMatching(/channel/i) });

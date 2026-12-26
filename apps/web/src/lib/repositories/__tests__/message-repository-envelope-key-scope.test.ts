@@ -46,7 +46,7 @@ vi.mock('@pagespace/db/db', () => ({
     // The post-commit re-read of the written row (edit broadcasts).
     select: vi.fn(() => ({
       from: vi.fn(() => ({
-        where: vi.fn(() => ({ limit: mockDbSelectLimit })),
+        innerJoin: vi.fn(() => ({ where: vi.fn(() => ({ limit: mockDbSelectLimit })) })),
       })),
     })),
   },
@@ -83,11 +83,6 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
     api: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
     security: { warn: mockSecurityWarn },
   },
-}));
-
-vi.mock('@pagespace/lib/ai/global-channel-id', () => ({
-  globalChannelId: vi.fn((userId: string) => `user:${userId}:global`),
-  parseGlobalChannelId: vi.fn((channelId: string) => /^user:(.+):global$/.exec(channelId)?.[1] ?? null),
 }));
 
 vi.mock('@/lib/channels/notify-mentioned-users', () => ({
@@ -133,6 +128,7 @@ vi.mock('@/lib/upload/s3-effects', () => ({
   putObject: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { userSessionsRoom } from '@pagespace/lib/realtime/rooms';
 import { messageRepository, processMessageContentUpdate } from '../message-repository';
 import { broadcastAiMessageEdited } from '@/lib/websocket/socket-utils';
 import { conversationEvents } from '@/lib/websocket/conversation-events';
@@ -208,21 +204,6 @@ describe('exploit chain: envelope-shaped text → presigned GET for a foreign ke
     expect(fileUrls(ui.parts)).toEqual([]);
     expect(JSON.stringify(ui)).not.toContain('X-Amz-Signature');
     // The user typed JSON; they get their JSON back, as text.
-    expect(ui.parts).toEqual([{ type: 'text', text: exploitText() }]);
-  });
-
-  it('global message: save then read signs nothing', async () => {
-    await messageRepository.saveGlobalMessage({
-      messageId: 'msg-1',
-      conversationId: 'conv-1',
-      userId: 'attacker',
-      role: 'user',
-      content: exploitText(),
-    });
-
-    const ui = await readBack(storedContent());
-
-    expect(mockGetSignedUrl).not.toHaveBeenCalled();
     expect(ui.parts).toEqual([{ type: 'text', text: exploitText() }]);
   });
 
@@ -341,11 +322,11 @@ describe('edit routes: processMessageContentUpdate never lets new content become
   });
 });
 
-describe('global edit broadcasts carry what a reload would show', () => {
+describe('edit broadcasts carry what a reload would show', () => {
   /** Let the fire-and-forget broadcast IIFE run to completion. */
   const flushBroadcast = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-  it('editing a plain global message to envelope-shaped text broadcasts the typed text, not the wrapper', async () => {
+  it('editing a plain message to envelope-shaped text broadcasts the typed text, not the wrapper', async () => {
     const updatedContent = processMessageContentUpdate('old plain text', exploitText());
     mockUpdateSet.mockReturnValue({
       where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'msg-1' }]) }),
@@ -367,10 +348,10 @@ describe('global edit broadcasts carry what a reload would show', () => {
       source: null,
     }]);
 
-    await messageRepository.editGlobalMessage({
+    await messageRepository.editPageMessage({
       messageId: 'msg-1',
+      pageId: 'page-1',
       conversationId: 'conv-1',
-      ownerUserId: 'attacker',
       updatedContent,
       legacyTriggeredBy: { userId: 'attacker', displayName: 'Attacker', browserSessionId: 'tab-1' },
     });
@@ -379,7 +360,7 @@ describe('global edit broadcasts carry what a reload would show', () => {
     const typed = [{ type: 'text', text: exploitText() }];
     expect(vi.mocked(broadcastAiMessageEdited)).toHaveBeenCalledWith(
       expect.objectContaining({ parts: typed }),
-      'user:attacker:global',
+      userSessionsRoom('attacker'),
     );
     expect(vi.mocked(conversationEvents.messageUpdated)).toHaveBeenCalledWith(
       expect.anything(),

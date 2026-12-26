@@ -44,7 +44,7 @@ interface AgentState {
   isConversationLoading: boolean;
   conversationAgentId: string | null; // Track which agent the conversation belongs to
 
-  // Sidebar tab state (for dashboard context only - GlobalAssistantView <-> RightPanel sync)
+  // Sidebar tab state (for dashboard context only)
   activeTab: SidebarTab;
 
   // Methods
@@ -93,7 +93,6 @@ export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
 
   /**
    * Set the active sidebar tab (dashboard context only)
-   * Used for GlobalAssistantView <-> RightPanel communication
    */
   setActiveTab: (tab: SidebarTab) => {
     set({ activeTab: tab });
@@ -360,7 +359,7 @@ export const usePageAgentDashboardStore = create<AgentState>()((set, get) => {
 // `setConversationMessages` are gone: every loader above commits to
 // `useConversationMessagesStore` (the shared per-conversation cache), and surfaces render
 // `selectRenderedMessages(cacheEntry, activeStreams)` via the useRenderedMessages facade.
-// The load-signal existed so GlobalAssistantView could re-apply this store's array into
+// The load-signal existed so a chat view could re-apply this store's array into
 // useChat without watching the array itself; with rendering per-conversation and
 // merge-at-render, there is no array to re-apply and no signal to watch.
 //

@@ -309,9 +309,7 @@ export function cacheBoundaryFor(
  *
  * Capping and cutting run FIRST so the breakpoint lands on the bytes actually sent.
  *
- * Shared rather than written out at each call site: page-chat-turn and
- * global-chat-turn had byte-identical copies of this, which is exactly what
- * turn-duplication-ratchet.test.ts exists to stop. Loops with no cache-breakpoint
+ * Shared rather than written out at each call site. Loops with no cache-breakpoint
  * boundary to re-mark call capStepToolPayloads directly instead.
  */
 export function agentLoopPrepareStep(

@@ -30,7 +30,7 @@ const found = (body: unknown) => new Response(JSON.stringify(body), { status: 20
 const wrapper = ({ children }: { children: ReactNode }) => <SWRConfig value={{ provider: () => new Map() }}>{children}</SWRConfig>;
 
 function useTestSpend(kind: 'conversation' | 'drive') {
-  const conversation = useConversationSpend(kind === 'conversation' ? 'c1' : null, { driveId: 'd-product', isGlobal: false });
+  const conversation = useConversationSpend(kind === 'conversation' ? 'c1' : null);
   const drive = useDriveSpend(kind === 'drive' ? 'd-product' : null);
   return kind === 'conversation' ? conversation : drive;
 }
@@ -45,7 +45,7 @@ beforeEach(() => {
 describe('a spend preference change in another window', () => {
   it('refetches the conversation preview of the same person', async () => {
     fetchWithAuth.mockImplementation(async () => found(spend));
-    const { result } = renderHook(() => useConversationSpend('c1', { driveId: 'd-product', isGlobal: false }), { wrapper });
+    const { result } = renderHook(() => useConversationSpend('c1'), { wrapper });
     await waitFor(() => expect(result.current.spend).not.toBeNull());
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
 

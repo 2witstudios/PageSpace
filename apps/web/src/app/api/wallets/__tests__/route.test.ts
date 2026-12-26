@@ -2,8 +2,7 @@
  * HTTP surface of the account wallet routes (Spec UI-10, SPEND-2, SPEND-3, X-1). The service
  * behaviour (what each person lists, which wallets a conversation may store, owner-only) is
  * proven against Postgres in drive-wallet-service.integration.test.ts; these pin what the
- * routes add: authentication, the refusal of drive-scoped tokens on account-wide reads, body
- * validation, and the `?driveId=` context for a global conversation.
+ * routes add: authentication, the refusal of drive-scoped tokens on account-wide reads, body validation.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextResponse } from 'next/server';
@@ -17,12 +16,6 @@ vi.mock('@pagespace/lib/services/drive-wallet-service', () => ({
   setConversationSpend: vi.fn(),
   getDriveSpend: vi.fn(),
 }));
-vi.mock('@/lib/conversations/new-assistant-chat', () => ({ NewChatPlaceUnavailableError: class extends Error {}, pageForNewAssistantChat: vi.fn(async () => null), driveForNewAssistantChat: vi.fn(async () => null) }));
-const homeDriveOf = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
-vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: homeDriveOf }));
-vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: { getConversation: vi.fn(async () => null), createConversation: vi.fn() } }));
-vi.mock('@/lib/repositories/resolve-or-create-conversation', () => ({ resolveOrCreateConversation: vi.fn() }));
-vi.mock('@/lib/repositories/conversation-id', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/repositories/conversation-id')>(), isNewConversationId: () => true }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: {
@@ -45,9 +38,6 @@ import { GET as GET_DRIVE_SOURCE } from '../drives/[driveId]/route';
 import { listMyWallets, setPersonalDefaultSource, getConversationSpend, setConversationSpend, getDriveSpend } from '@pagespace/lib/services/drive-wallet-service';
 import { authenticateRequestWithOptions, checkMCPDriveScope } from '@/lib/auth';
 
-import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
-import { ConversationOwnershipError, ConversationHistoryDeletedError } from '@/lib/repositories/conversation-id';
-import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 const session = (userId: string): SessionAuthResult => ({
   userId, tokenVersion: 0, tokenType: 'session', sessionId: 's-1', role: 'user', adminRoleVersion: 0,
 });
@@ -139,19 +129,13 @@ describe('/api/wallets/conversations/[conversationId]', () => {
     const res = await GET_SOURCE(req('GET', '/api/wallets/conversations/c-1'), conv);
     const { ok: _ok, ...body } = sourceRead;
     expect(await res.json()).toEqual(body);
-    expect(getConversationSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-marcus', via: 'credential' }), 'c-1', null);
-  });
-
-  it('SPEND-3 (partial) a global conversation passes ?driveId= as the context for its options', async () => {
-    vi.mocked(getConversationSpend).mockResolvedValue(sourceRead);
-    await GET_SOURCE(req('GET', '/api/wallets/conversations/c-1?driveId=d-product'), conv);
-    expect(getConversationSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-marcus', via: 'credential' }), 'c-1', 'd-product');
+    expect(getConversationSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-marcus', via: 'credential' }), 'c-1');
   });
 
   it('SPEND-3 (partial) PUT stores a wallet or clears it, CSRF on a session; the service\'s refusal is passed on', async () => {
     vi.mocked(setConversationSpend).mockResolvedValue(sourceRead);
     expect((await SET_SOURCE(req('PUT', '/api/wallets/conversations/c-1', { walletId: 'w-pool' }), conv)).status).toBe(200);
-    expect(setConversationSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-marcus', via: 'credential' }), 'c-1', 'w-pool', 'session', null);
+    expect(setConversationSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-marcus', via: 'credential' }), 'c-1', 'w-pool', 'session');
     expect(vi.mocked(authenticateRequestWithOptions).mock.calls[0][1]).toEqual({ allow: ['session', 'mcp'], requireCSRF: true });
 
     vi.mocked(setConversationSpend).mockResolvedValue({ ok: false, status: 400, code: 'wallet_not_available', message: 'no' });
@@ -187,7 +171,7 @@ describe('[D-OW-26] an MCP/CLI token on the account routes', () => {
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ error: refusal.message, code: 'mcp_token_cannot_change_spend_source' });
     }
-    expect(setConversationSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-marcus', via: 'credential' }), 'c-1', 'w-pool', 'mcp', null);
+    expect(setConversationSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-marcus', via: 'credential' }), 'c-1', 'w-pool', 'mcp');
     expect(setPersonalDefaultSource).toHaveBeenCalledWith('u-marcus', 'own_credits', 'mcp');
   });
 
@@ -226,55 +210,16 @@ describe('/api/wallets/drives/[driveId]', () => {
 });
 
 
-describe('SPEND-2/3 global draft source choice', () => {
-  beforeEach(() => {
+describe('a choice from a tab opened before every chat was on a page', () => {
+  it('asks for the reload, makes no chat and changes no choice', async () => {
     vi.clearAllMocks();
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(session('u-marcus'));
-    vi.mocked(getDriveSpend).mockResolvedValue({ ok: true, driveId: 'd-product', options: [{ walletId: 'w-own' }] as never, resolved: { kind: 'spend', walletId: 'w-own' } as never });
-    vi.mocked(resolveOrCreateConversation).mockResolvedValue({ isNew: true, conversation: { id: 'cnew', userId: 'u-marcus', type: 'global', chosenWalletId: 'w-own' } as never });
-    vi.mocked(getConversationSpend).mockResolvedValue({ ok: true, conversationId: 'cnew', driveId: 'd-product', chosenWalletId: 'w-own', canChoose: true, options: [], resolved: { kind: 'spend', walletId: 'w-own' } as never });
-  });
-  const draft = { params: Promise.resolve({ conversationId: 'cnew' }) };
-  const chooseDraft = (walletId = 'w-own') => SET_SOURCE(req('PUT', '/api/wallets/conversations/cnew?driveId=d-product', { walletId, createGlobalDraft: true }), draft);
-
-  it('Given a fresh global draft, should materialize only on an explicit valid choice with that wallet in the insert', async () => {
-    const response = await chooseDraft();
-    expect(response.status).toBe(200);
-    expect(resolveOrCreateConversation).toHaveBeenCalledWith('u-marcus', 'cnew', undefined, { initialChosenWalletId: 'w-own' });
-    expect(getDriveSpend).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-marcus', via: 'credential' }), 'd-product');
-    expect(setConversationSpend).not.toHaveBeenCalled();
-    expect(await response.json()).toMatchObject({ chosenWalletId: 'w-own' });
-  });
-
-  it('Given a page whose drive is not found, should choose nothing from the drive in view and ask to try again', async () => {
-    vi.mocked(pageForNewAssistantChat).mockResolvedValueOnce('p-imago');
-    const response = await chooseDraft();
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ code: 'new_chat_unavailable' });
-    expect(getDriveSpend).not.toHaveBeenCalled();
-    expect(resolveOrCreateConversation).not.toHaveBeenCalled();
-  });
-
-  it('Given an invalid wallet or inaccessible drive, should create nothing', async () => {
-    expect((await chooseDraft('w-stranger')).status).toBe(400);
-    expect(resolveOrCreateConversation).not.toHaveBeenCalled();
-    vi.mocked(getDriveSpend).mockResolvedValueOnce({ ok: false, status: 404, code: 'not_found', message: 'no access' });
-    expect((await chooseDraft()).status).toBe(404);
-    expect(resolveOrCreateConversation).not.toHaveBeenCalled();
-  });
-
-  it('Given an MCP credential, should refuse the money action before reading or creating a draft', async () => {
-    vi.mocked(authenticateRequestWithOptions).mockResolvedValue(token('u-marcus', ['d-product']));
-    const response = await chooseDraft();
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ code: 'mcp_token_cannot_change_spend_source' });
-    expect(getDriveSpend).not.toHaveBeenCalled();
-    expect(resolveOrCreateConversation).not.toHaveBeenCalled();
-  });
-
-  it.each([ConversationOwnershipError, ConversationHistoryDeletedError])('Given a foreign, non-global or history-deleted id, should refuse without changing its choice (%s)', async ErrorClass => {
-    vi.mocked(resolveOrCreateConversation).mockRejectedValueOnce(new ErrorClass());
-    expect((await chooseDraft()).status).toBe(404);
+    const response = await SET_SOURCE(
+      req('PUT', '/api/wallets/conversations/cnew?driveId=d-product', { walletId: 'w-own', createGlobalDraft: true }),
+      { params: Promise.resolve({ conversationId: 'cnew' }) },
+    );
+    expect(response.status).toBe(410);
+    expect(await response.json()).toMatchObject({ code: 'client_outdated' });
     expect(setConversationSpend).not.toHaveBeenCalled();
   });
 });

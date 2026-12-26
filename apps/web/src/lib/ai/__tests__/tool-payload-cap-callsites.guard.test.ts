@@ -6,8 +6,8 @@
  * #2461 was not one broken loop, it was a missing seam. History is prepared once
  * per turn, so any loop that takes many model calls accumulates its own oversized
  * tool payloads for the whole run and eventually exhausts the context window.
- * Six call sites need `capStepToolPayloads`, they live in four directories, and a
- * seventh added later would reintroduce the bug silently — the review that caught
+ * The call sites that need `capStepToolPayloads` live in several directories, and one
+ * more added later would reintroduce the bug silently — the review that caught
  * two of the six is exactly the kind of thing that should not have to be noticed
  * twice. See cap-step-tool-payloads.ts.
  *
@@ -117,10 +117,9 @@ const isMultiStep = (slice: string) => slice.includes('stopWhen');
 const passesTools = (slice: string) => /\btools\s*:/.test(slice);
 
 /**
- * Either form counts. The two chat turns also re-mark cache breakpoints per
- * step, so they share `agentLoopPrepareStep`, which composes the cap with
- * `withCacheBreakpoints` — keeping the wiring out of turn-duplication-ratchet's
- * way. Loops with no boundary to re-mark call the cap directly.
+ * Either form counts. The chat turn also re-marks cache breakpoints per step,
+ * through `agentLoopPrepareStep`, which composes the cap with
+ * `withCacheBreakpoints`. Loops with no boundary to re-mark call the cap directly.
  */
 const capsItsPayloads = (slice: string) =>
   /\b(?:capStepToolPayloads|agentLoopPrepareStep)\s*\(/.test(slice);
@@ -139,8 +138,8 @@ describe('per-step tool-payload cap call-site guard', () => {
   it('found the source files (the guard is actually scanning something)', () => {
     expect(SOURCE_FILES.length, 'the scan found no source files — SRC_DIR is wrong').toBeGreaterThan(0);
     expect(
-      SOURCE_FILES.some((f) => srcRelPath(f) === 'lib/ai/chat-pipeline/global-chat-turn.ts'),
-      'global-chat-turn.ts is not in the scanned set, so this guard is checking nothing',
+      SOURCE_FILES.some((f) => srcRelPath(f) === 'lib/ai/chat-pipeline/page-chat-turn.ts'),
+      'page-chat-turn.ts is not in the scanned set, so this guard is checking nothing',
     ).toBe(true);
   });
 
@@ -168,7 +167,6 @@ describe('per-step tool-payload cap call-site guard', () => {
     ).toEqual([
       'app/api/ai/page-agents/consult/route.ts',
       'app/api/v1/chat/completions/route.ts',
-      'lib/ai/chat-pipeline/global-chat-turn.ts',
       'lib/ai/chat-pipeline/page-chat-turn.ts',
       'lib/ai/tools/agent-communication-tools.ts',
       'lib/workflows/workflow-executor.ts',

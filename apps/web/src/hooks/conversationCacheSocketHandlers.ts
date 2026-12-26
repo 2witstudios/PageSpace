@@ -24,8 +24,7 @@ export interface ConversationCacheHandlerDeps {
 
 /**
  * The ONE socket-events → conversation-cache protocol (F10, PR #2098 review),
- * shared by GlobalChatContext (global channel) and useConversationSubscription
- * (per-conversation) so the paths cannot drift.
+ * used by useConversationSubscription (per-conversation).
  *
  * DISPATCH IS BY THE EVENT'S CONVERSATION, not a subscriber-supplied "active"
  * one. A single active-conversation gate assumed each subscriber watches one

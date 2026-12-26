@@ -53,20 +53,15 @@ async function seedPerson(): Promise<Person> {
 }
 
 /** A stored assistant message holding the paused call, as the turn leaves it. */
-async function propose(input: Record<string, unknown>, { pageId = person.imagoPageId, surface = 'imago' as 'imago' | 'classic', alongside = [] as UIMessage['parts'] } = {}) {
+async function propose(input: Record<string, unknown>, { pageId = person.imagoPageId, alongside = [] as UIMessage['parts'] } = {}) {
   const conversationId = createId();
   const toolCallId = `call_${createId()}`;
   const messageId = createId();
   const parts = [{ type: 'tool-create_environment', toolCallId, state: 'input-available', input }, ...alongside] as UIMessage['parts'];
   const payload = buildAssistantPersistencePayload(messageId, parts);
-  if (surface === 'imago') {
-    await db.insert(conversations).values({ id: conversationId, type: 'page', contextId: pageId, userId: person.userId, isActive: true });
-    await messageRepository.savePageMessage({ messageId, pageId, conversationId, userId: null, role: 'assistant', ...payload });
-  } else {
-    await db.insert(conversations).values({ id: conversationId, type: 'global', userId: person.userId, isActive: true });
-    await messageRepository.saveGlobalMessage({ messageId, conversationId, userId: person.userId, role: 'assistant', ...payload });
-  }
-  return { conversationId, toolCallId, messageId, pageId: surface === 'imago' ? pageId : null };
+  await db.insert(conversations).values({ id: conversationId, type: 'page', contextId: pageId, userId: person.userId, isActive: true });
+  await messageRepository.savePageMessage({ messageId, pageId, conversationId, userId: null, role: 'assistant', ...payload });
+  return { conversationId, toolCallId, messageId, pageId };
 }
 type Proposal = Awaited<ReturnType<typeof propose>>;
 
@@ -98,8 +93,8 @@ afterAll(async () => {
 });
 
 describe('an environment the assistant proposed', () => {
-  it.each(['imago', 'classic'] as const)('Allow creates it once, and records the outcome the assistant reads (%s)', async (surface) => {
-    const proposal = await propose({ name: 'staging' }, { surface });
+  it('Allow creates it once, and records the outcome the assistant reads', async () => {
+    const proposal = await propose({ name: 'staging' });
     const shown = await (await read(proposal)).json();
     expect(shown.view).toMatchObject({ name: 'staging', driveId: person.homeId, driveName: 'Home', blocked: null });
     expect(shown.view.consequence).toMatch(/counts toward .* plan/);

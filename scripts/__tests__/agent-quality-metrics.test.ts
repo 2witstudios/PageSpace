@@ -10,7 +10,6 @@ import { renderMarkdown } from '../lib/agent-quality-metrics/report';
 import { fromAuditFile } from '../lib/agent-quality-metrics/load';
 import { collectTranscripts, type MetricsClient } from '../lib/agent-quality-metrics/collect';
 import { PageSpaceClient, StaticTokenProvider } from '../../packages/sdk/src/index.js';
-import { metricsClient } from '../lib/agent-quality-metrics/global-chats';
 import { parseMetricsArgs } from '../lib/agent-quality-metrics/args';
 
 // ---------------------------------------------------------------------------
@@ -362,104 +361,29 @@ describe('collectTranscripts', () => {
           ? { messages: [msg('m1')], pagination: { hasMore: false, nextCursor: null } }
           : { messages: [msg('m2'), msg('m3')], pagination: { hasMore: true, nextCursor: 'm2' } },
     },
-    globalChats: {
-      list: async () => ({
-        conversations: [{ id: 'g1', title: null, createdAt: '2026-12-11T00:00:00.000Z', lastMessageAt: '2026-12-11T00:00:00.000Z' }],
-        pagination: { hasMore: false, nextCursor: null },
-      }),
-      read: async () => ({ messages: [msg('g-m1')], pagination: { hasMore: false, nextCursor: null } }),
-    },
   };
 
-  it('pulls page-agent and global conversations since a date, all message pages, oldest first', async () => {
-    const transcripts = await collectTranscripts(client, { since: '2026-12-01T00:00:00.000Z', includeGlobal: true });
+  it('pulls the conversations of every agent since a date, all message pages, oldest first', async () => {
+    const transcripts = await collectTranscripts(client, { since: '2026-12-01T00:00:00.000Z' });
 
-    expect(transcripts.map((t) => [t.id, t.source])).toEqual([['new', 'page'], ['g1', 'global']]);
+    expect(transcripts.map((t) => [t.id, t.source])).toEqual([['new', 'page']]);
     expect(transcripts[0].messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
     expect(transcripts[0]).toMatchObject({ agentTitle: 'Writer', model: 'glm-5.3', enabledTools: ['bash'] });
-    expect(transcripts[1]).toMatchObject({ agentTitle: 'Global assistant', agentId: null });
-  });
-
-  it('counts a chat on a listed agent page once, under that agent, and keeps one whose page is not listed', async () => {
-    const at = '2026-12-11T00:00:00.000Z';
-    const chat = (id: string, type: string, contextId: string | null) => ({ id, type, contextId, createdAt: at, lastMessageAt: at });
-    const both: MetricsClient = {
-      ...client,
-      globalChats: {
-        ...client.globalChats,
-        list: async () => ({
-          conversations: [chat('g1', 'global', null), chat('new', 'page', 'ag1'), chat('old', 'page', 'ag1'), chat('gone', 'page', 'ag-unlisted')],
-          pagination: { hasMore: false, nextCursor: null },
-        }),
-      },
-    };
-    const read = async (options: Parameters<typeof collectTranscripts>[1]) =>
-      (await collectTranscripts(both, { includeGlobal: true, ...options })).map((t) => [t.id, t.source]);
-
-    expect(await read({})).toEqual([['new', 'page'], ['old', 'page'], ['g1', 'global'], ['gone', 'global']]);
-    // Limits and filters of the agent pass hold: a chat they leave out does not come back as a global one.
-    expect(await read({ maxPerAgent: 1 })).toEqual([['new', 'page'], ['g1', 'global'], ['gone', 'global']]);
-    expect(await read({ agentIds: ['other'] })).toEqual([['g1', 'global'], ['gone', 'global']]);
-  });
-
-  it('given a refused global read (drive-scoped key), keeps the page transcripts and records the gap', async () => {
-    const refusing: MetricsClient = {
-      ...client,
-      globalChats: {
-        list: async () => { throw new Error('token_scope_refused'); },
-        read: client.globalChats.read,
-      },
-    };
-    const warnings: string[] = [];
-    const transcripts = await collectTranscripts(refusing, { includeGlobal: true, onWarning: (w) => warnings.push(w) });
-
-    expect(transcripts.map((t) => t.source)).toEqual(['page', 'page']);
-    expect(warnings.join('\n')).toContain('global');
-  });
-});
-
-describe('metricsClient', () => {
-  it('reads the account threads over their two routes', async () => {
-    const urls: string[] = [];
-    const client = metricsClient(
-      new PageSpaceClient({
-        baseUrl: 'https://example.test',
-        auth: new StaticTokenProvider('mcp_test'),
-        skipVersionCheck: true,
-        fetch: async (url) => {
-          urls.push(String(url));
-          return Response.json(
-            String(url).includes('/messages')
-              ? { messages: [{ id: 'm1', role: 'user', parts: [], createdAt: '2026-12-01T00:00:00.000Z' }], pagination: { hasMore: false, nextCursor: null } }
-              : { conversations: [{ id: 'g1', type: 'page', contextId: 'ag1', createdAt: '2026-12-01T00:00:00.000Z', lastMessageAt: null }], pagination: { hasMore: false, nextCursor: null } },
-          );
-        },
-      }),
-    );
-
-    expect((await client.globalChats.list({ limit: 100 })).conversations).toEqual([
-      { id: 'g1', type: 'page', contextId: 'ag1', createdAt: '2026-12-01T00:00:00.000Z', lastMessageAt: null },
-    ]);
-    expect((await client.globalChats.read({ conversationId: 'g1', limit: 200 })).messages.map((m) => m.id)).toEqual(['m1']);
-    expect(urls).toEqual([
-      'https://example.test/api/ai/global?limit=100',
-      'https://example.test/api/ai/global/g1/messages?limit=200',
-    ]);
   });
 });
 
 describe('parseMetricsArgs', () => {
   it('reads the window, sources and outputs', () => {
     expect(
-      parseMetricsArgs(['--since', '2026-12-01', '--until=2026-12-15', '--agent', 'a1', '--agent', 'a2', '--max-per-agent', '50', '--no-global', '--out', 'r', '--baseline', 'b.json', '--save-transcripts', 't']),
+      parseMetricsArgs(['--since', '2026-12-01', '--until=2026-12-15', '--agent', 'a1', '--agent', 'a2', '--max-per-agent', '50', '--out', 'r', '--baseline', 'b.json', '--save-transcripts', 't']),
     ).toEqual({
-      since: '2026-12-01', until: '2026-12-15', agentIds: ['a1', 'a2'], maxPerAgent: 50, includeGlobal: false,
+      since: '2026-12-01', until: '2026-12-15', agentIds: ['a1', 'a2'], maxPerAgent: 50,
       outDir: 'r', baseline: 'b.json', saveTranscripts: 't', fromDir: undefined,
     });
   });
 
-  it('defaults to every agent plus the global assistant, written to ./agent-quality-report', () => {
-    expect(parseMetricsArgs([])).toMatchObject({ includeGlobal: true, outDir: 'agent-quality-report', agentIds: undefined });
+  it('defaults to every agent, written to ./agent-quality-report', () => {
+    expect(parseMetricsArgs([])).toMatchObject({ outDir: 'agent-quality-report', agentIds: undefined });
   });
 
   it('rejects an unknown flag and a non-date --since', () => {

@@ -1,8 +1,7 @@
 /**
  * Integration Tool Resolver
  *
- * Shared helper used by both the page agent chat route and the global assistant route
- * to resolve and convert integration tools into AI SDK format.
+ * Resolves and converts integration tools into AI SDK format, for a page agent and for Imago.
  */
 
 import { db } from '@pagespace/db/db';
@@ -94,7 +93,7 @@ export async function resolveIntegrationDriveScope(
  * (ask_agent, the consult route, workflow and trigger runs).
  *
  * A built-in Imago agent never gets per-agent `integration_tool_grants`. Run by
- * its owner it resolves exactly as in its own chat — the Global Assistant's
+ * its owner it resolves exactly as in its own chat — the user's
  * integrations (`resolveAssistantIntegrationTools`), drive ones from
  * `contextDriveId` unless the user keeps Imago out of that drive or the
  * caller's token scope excludes it; run by anyone else it gets none.
@@ -150,12 +149,11 @@ export async function resolvePageAgentIntegrationTools(params: {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// GLOBAL ASSISTANT RESOLVER (shared with Imago)
+// ASSISTANT RESOLVER (Imago, and a voice call bound to no agent)
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /**
- * Resolve the Global Assistant's integration tools — and Imago's, which
- * replaces it one for one (IMG-10.10), through this same function: the user's
+ * Resolve the integration tools of a person's own assistant (IMG-10.10): the user's
  * integrations per `global_assistant_config` (`enabledUserIntegrations`,
  * `driveOverrides`, `inheritDriveIntegrations`, connection visibility), plus
  * the drive-level ones of `driveInView` when the user is a member there
@@ -164,7 +162,7 @@ export async function resolvePageAgentIntegrationTools(params: {
  * @param params.actor - The authenticated caller: their credential decides the
  *   drive-in-view's integrations (org sign-in policy included, D-OW-45)
  * @param params.agentId - The Imago agent's page ID (recorded on audit
- *   entries), null for the Global Assistant
+ *   entries), null for a voice call bound to no agent
  * @param params.driveInView - The drive in view (null on the dashboard). An
  *   Imago caller passes null for a drive the user keeps Imago out of.
  * @param params.currentTools - The assistant's already-resolved tool set

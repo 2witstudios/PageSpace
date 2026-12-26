@@ -24,8 +24,8 @@ import type { ConversationDirectoryPayload } from '@/imago/retained-adapters/ui-
  * automatically at connect, no subscription call needed — and this translates
  * them into targeted SWR surgery on the `/api/agent-workspaces**` listings.
  *
- * MOUNTED EXACTLY ONCE, from `GlobalChatProvider` (which wraps the whole
- * Layout), for the same reason `DerivedStreamingRegistrations` is: the directory
+ * MOUNTED EXACTLY ONCE, in the retained provider (which wraps every
+ * chat surface), for the same reason `DerivedStreamingRegistrations` is: the directory
  * is app-wide state, and N mounted copies would be N identical revalidations per
  * event. Nothing here is per-surface.
  *
@@ -68,10 +68,6 @@ import type { ConversationDirectoryPayload } from '@/imago/retained-adapters/ui-
  * The TREE — which panes a workspace draws — is a different plane and this
  * module deliberately does not touch it: it arrives on
  * `workspace:nodes-updated`, which `workspace-nodes-listener.ts` owns.
- *
- * DEDUPED AGAINST THE LEGACY PATH. `chat:global_conversation_added` still fires
- * in parallel and `SidebarHistoryTab` still consumes it — but into its own local
- * list, not this SWR cache, so the two cannot double-count each other.
  *
  * BEST-EFFORT, like every other broadcast. A missed directory event costs at
  * most one stale listing until the 120s backstop poll (or the next event) — the

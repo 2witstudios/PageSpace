@@ -89,10 +89,9 @@ function maskOrDrop(
   if (row.isAssistant && row.workspaceId !== null && row.sessionDriveId !== null && !canAccessSessionDrive(row.sessionDriveId)) {
     // A chat on the person's Imago page is in its page's drive too, and stays listed there.
     if (scopedDriveId === row.sessionDriveId && !listedInAnyDrive) return [];
-    // Masking (not dropping) is safe otherwise: the assistant's message
-    // GET gates purely on `conversations.userId` — never session or drive
-    // membership (`/api/ai/global/[id]/messages` route) — so the
-    // conversation's own content stays fully readable. Nulling the
+    // Masking (not dropping) is safe otherwise: the chat is read through its
+    // page, never through session membership, so its own content stays fully
+    // readable. Nulling the
     // session-derived fields just stops it from presenting as session-bound;
     // `resolveNavigationTarget` then falls through to the branch for its type
     // on its own, no extra signal needed. A page row's `driveId` is the page's.

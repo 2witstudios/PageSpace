@@ -182,7 +182,6 @@ const KEY_SCOPE_READ_LEDGER: Readonly<Record<string, Verdict>> = {
   'apps/web/src/lib/repositories/session-repository.ts#sessionRepository.findUserMcpTokensWithDrives': KEY_SETTINGS,
   'packages/lib/src/auth/mcp-token-scopes.ts#computeMcpTokenActionBinding': notAccess("the mint/re-scope action binding over the requested scope (the mint bound is validateDriveScopeAccess's)"),
   // ── AI chat pipeline and tools: the scope as a ceiling ──────────────────────────────────────────────────
-  'apps/web/src/lib/ai/chat-pipeline/global-chat-turn.ts#runGlobalChatTurn': ceiling("narrows the OWNER's home-drive hint to the scope"),
   'apps/web/src/lib/ai/chat-pipeline/page-chat-turn.ts#runPageChatTurn': ceiling("narrows the agent's context drives and the owner's home-drive hint to the scope"),
   'apps/web/src/lib/ai/chat-pipeline/page-chat-turn.ts#sdkStream.execute': AI_CONTEXT,
   'apps/web/src/lib/ai/tools/actor-permissions.ts#isMcpScoped': PREDICATE,

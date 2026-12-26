@@ -28,7 +28,6 @@ vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   createConversationInSession: vi.fn(),
   endSession: vi.fn(),
   ensureDriveSessionForConversation: vi.fn(),
-  ensureGlobalSandboxSession: vi.fn(),
   findSessionForConversation: vi.fn(),
   listSessions: vi.fn(),
   listSessionConversationsBulk: vi.fn(),

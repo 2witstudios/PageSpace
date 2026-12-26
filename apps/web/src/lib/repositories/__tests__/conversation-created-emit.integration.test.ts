@@ -38,18 +38,14 @@
  *   a string/bigint leaking out would silently break the subscriber's
  *   `rev === watermark + 1` arithmetic.
  *
- * The four creation paths covered are every real one that exists (grep:
- * `emitConversationLifecycle('created'` has exactly three call sites):
+ * The creation paths covered:
  *
- *   1. `conversationRepository.createConversation`   (page threads)
- *   2. `globalConversationRepository.createConversation` (explicit global create)
- *   3. `resolveOrCreateConversation`                 (lazy global first-message)
- *   4. `createWorkerSession` — the epic-central spawn — which owns no INSERT
- *      of its own: it funnels through `createConversationInSession` →
- *      `createConversationInSessionWith`, which calls (3) for a global worker
- *      (`agentPageId === null`) and (1) for a page-agent worker, then admits it
- *      into the workspace with a SEPARATE node write, which announces itself as
- *      `workspace:nodes-updated`. Both legs are asserted below, including that
+ *   1. `conversationRepository.createConversation`
+ *   2. `createWorkerSession` — the epic-central spawn — which owns no INSERT
+ *      of its own: it funnels through `createConversationInSession` into (1),
+ *      then admits the chat into the workspace with a SEPARATE node write,
+ *      which announces itself as `workspace:nodes-updated`. Asserted below for
+ *      a worker that names no agent and for one that does, including that
  *      follow-up membership event.
  *
  * Requires DATABASE_URL → a Postgres with migrations applied. Deliberately
@@ -68,14 +64,10 @@ import { factories } from '@pagespace/db/test/factories';
 import { userSessionsRoom, pageRoom } from '@pagespace/lib/realtime/rooms';
 import type { ConversationDirectoryPayload } from '@/lib/websocket/conversation-events';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
-import { globalConversationRepository } from '@/lib/repositories/global-conversation-repository';
 import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
-import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
 import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
-import {
-  ensureGlobalSandboxSession,
-  spawnSession,
-} from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { spawnSession } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { imagoChat, openImagoSession } from '@/test/imago-chat';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 /** One captured `POST /api/broadcast` body. */
@@ -279,99 +271,12 @@ describe('conversation:created is genuinely EMITTED by every creation path (real
     }
   });
 
-  it('path 2 — globalConversationRepository.createConversation: emits to the owner directory room with the global scope', async () => {
-    const owner = await factories.createUser();
-
-    const created = await globalConversationRepository.createConversation(owner.id, {
-      title: 'Global thread',
-    });
-
-    const [captured] = await waitForBroadcasts(createdFor(created.id), 1, 'global repo create');
-    await settle();
-
-    expect(broadcasts.filter(createdFor(created.id)).map((b) => b.channelId)).toEqual([
-      userSessionsRoom(owner.id),
-    ]);
-    expect(captured.payload).toEqual({
-      conversationId: created.id,
-      rev: 0,
-      scope: { kind: 'global', ownerId: owner.id },
-      triggeredBy: { userId: owner.id, browserSessionId: 'server' },
-      conversation: {
-        id: created.id,
-        title: 'Global thread',
-        type: 'global',
-        contextId: null,
-        isShared: false,
-        createdAt: created.createdAt.toISOString(),
-        lastMessageAt: null,
-      },
-    });
-    expect(typeof captured.payload.rev).toBe('number');
-  });
-
-  it('path 3 — resolveOrCreateConversation: the INSERT emits, and re-resolving the same id does not emit again', async () => {
-    const owner = await factories.createUser();
-    const conversationId = createId();
-
-    const first = await resolveOrCreateConversation(owner.id, conversationId, undefined, {
-      title: 'Lazy global',
-    });
-    expect(first.isNew).toBe(true);
-
-    const [captured] = await waitForBroadcasts(createdFor(conversationId), 1, 'lazy global create');
-    await settle();
-
-    expect(broadcasts.filter(createdFor(conversationId)).map((b) => b.channelId)).toEqual([
-      userSessionsRoom(owner.id),
-    ]);
-    expect(captured.payload).toEqual({
-      conversationId,
-      rev: 0,
-      scope: { kind: 'global', ownerId: owner.id },
-      triggeredBy: { userId: owner.id, browserSessionId: 'server' },
-      conversation: {
-        id: conversationId,
-        title: 'Lazy global',
-        type: 'global',
-        contextId: null,
-        isShared: false,
-        createdAt: first.conversation.createdAt.toISOString(),
-        lastMessageAt: null,
-      },
-    });
-    expect(typeof captured.payload.rev).toBe('number');
-
-    // Idempotent re-resolve: no row was born, so no birth announcement.
-    const second = await resolveOrCreateConversation(owner.id, conversationId);
-    expect(second.isNew).toBe(false);
-    await settle();
-    expect(broadcasts.filter(createdFor(conversationId))).toHaveLength(1);
-  });
-
-  it('path 3, in a caller transaction — the INSERT emits only when the caller runs its after-commit queue', async () => {
-    const owner = await factories.createUser();
-    const conversationId = createId();
-    const afterCommit: Array<() => void> = [];
-
-    await db.transaction(async (tx) => {
-      await resolveOrCreateConversation(owner.id, conversationId, tx, { afterCommit: (emit) => afterCommit.push(emit) });
-    });
-    await settle();
-    // Committed, but nothing announced yet: a re-read triggered earlier would have raced the commit.
-    expect(broadcasts.filter(createdFor(conversationId))).toHaveLength(0);
-    expect(afterCommit).toHaveLength(1);
-
-    for (const emit of afterCommit) emit();
-    await waitForBroadcasts(createdFor(conversationId), 1, 'deferred global create');
-  });
-
-  it('path 4a — createWorkerSession (global worker): the spawn emits conversation:created, then the claim emits the workspace binding', async () => {
+  it('path 2a — createWorkerSession (no agent named): the spawn emits conversation:created, then the claim emits the workspace binding', async () => {
     const owner = await factories.createUser();
     const callerConversationId = createId();
-    await resolveOrCreateConversation(owner.id, callerConversationId);
-    const ensured = await ensureGlobalSandboxSession(callerConversationId, credentialActor(owner.id, null));
-    if (!ensured.ok) throw new Error(`ensureGlobalSandboxSession failed: ${ensured.reason}`);
+    await imagoChat(owner.id, callerConversationId);
+    const ensured = await openImagoSession(callerConversationId, credentialActor(owner.id, null));
+    if (!ensured.ok) throw new Error(`openImagoSession failed: ${ensured.reason}`);
 
     broadcasts.length = 0;
     const workerConversationId = createId();
@@ -447,7 +352,7 @@ describe('conversation:created is genuinely EMITTED by every creation path (real
     expect(row).toBeDefined();
   });
 
-  it('path 4b — createWorkerSession (page-agent worker into an explicit workspace): emits the page-scoped birth, then the binding', async () => {
+  it('path 2b — createWorkerSession (page-agent worker into an explicit workspace): emits the page-scoped birth, then the binding', async () => {
     const owner = await factories.createUser();
     const drive = await factories.createDrive(owner.id);
     const agentPage = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Drive agent' });
@@ -501,7 +406,7 @@ describe('conversation:created is genuinely EMITTED by every creation path (real
     });
     expect(typeof captured.payload.rev).toBe('number');
 
-    // The binding is a NODE event — see path 4a for why this is no longer a
+    // The binding is a NODE event — see path 2a for why this is no longer a
     // `conversation:updated` frame.
     const bound = await waitForBroadcasts(
       (broadcast) => broadcast.event === 'workspace:nodes-updated',

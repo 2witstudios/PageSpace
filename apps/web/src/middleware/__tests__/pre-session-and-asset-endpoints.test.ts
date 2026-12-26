@@ -57,6 +57,8 @@ describe('middleware — pre-session auth + public asset/internal endpoints', ()
     ['/api/internal/monitoring/ingest', 'POST'],
     ['/api/notifications/unsubscribe/abc123', 'GET'],
     ['/api/ai/models', 'GET'],
+    ['/api/ai/global', 'POST'],
+    ['/api/ai/global/abc123/messages', 'POST'],
     ['/api/compiled-css', 'GET'],
     ['/api/avatar/user123/photo.png', 'GET'],
     ['/api/provisioning-status/my-tenant', 'GET'],
@@ -75,6 +77,7 @@ describe('middleware — pre-session auth + public asset/internal endpoints', ()
   it.each([
     ['/api/notifications/read-all', 'control: a similar but non-unsubscribe notifications path still requires a session'],
     ['/api/account/avatar', 'control: the authenticated account-avatar-upload route (distinct from the public /api/avatar/ asset path) still requires a session'],
+    ['/api/ai/globally', 'control: an address that only starts like the removed one still requires a session'],
     ['/api/user-reports', 'control: the signed-in report route (distinct from the public /api/report) still requires a session'],
   ])('%s: 401s with no session cookie', async (path) => {
     createSecureResponse.mockClear();

@@ -181,8 +181,8 @@ async function spawnConversationServerSide(
     request,
     `/api/agent-workspaces/${encodeURIComponent(sessionId)}/conversations`,
     user,
-    // `null` is the global assistant — the one counterpart that needs no agent
-    // page, so this spec does not have to seed and permission one.
+    // `null` is the person's own Imago — the one counterpart that needs no agent
+    // page named, so this spec does not have to seed and permission one.
     { agentPageId: null },
   );
   if (!response.ok()) {

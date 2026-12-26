@@ -640,7 +640,6 @@ describe('drive-wallet service (real Postgres)', () => {
     const rows = await db.insert(conversations).values([
       { ...onPage, isShared: false },
       { ...onPage, isShared: true, isActive: false },
-      { ...onPage, isShared: true, type: 'global', contextId: null },
       { ...onPage, isShared: true, type: 'drive', contextId: world.productId },
     ]).returning();
     for (const row of rows) {
@@ -650,21 +649,12 @@ describe('drive-wallet service (real Postgres)', () => {
     expect(await getConversationSpend(accountActor(world.ids.outsider), shared.id)).toMatchObject({ ok: false, status: 404 });
   });
 
-  it('SPEND-7 (partial) SPEND-3 (partial) a page conversation\'s options come from its page\'s drive; a global one offers own credits unless a drive is named, and a drive the person cannot open is refused', async () => {
+  it('SPEND-7 (partial) SPEND-3 (partial) a page conversation\'s options come from its page\'s drive', async () => {
     if (!world) return;
     const page = await factories.createPage(world.productId, { title: 'Roadmap', type: 'AI_CHAT' });
     const [pageConv] = await db.insert(conversations).values({ userId: world.ids.marcus, type: 'page', contextId: page.id, updatedAt: new Date() }).returning();
     const onPage = await getConversationSpend(accountActor(world.ids.marcus), pageConv.id);
     expect(onPage.ok && onPage.options.map((o) => o.source)).toEqual(['drive_wallet', 'seat_allowance', 'own_credits']);
-
-    const [globalConv] = await db.insert(conversations).values({ userId: world.ids.marcus, type: 'global', updatedAt: new Date() }).returning();
-    const alone = await getConversationSpend(accountActor(world.ids.marcus), globalConv.id);
-    expect(alone.ok && alone.options.map((o) => o.source)).toEqual(['own_credits']);
-    const inProduct = await getConversationSpend(accountActor(world.ids.marcus), globalConv.id, world.productId);
-    expect(inProduct.ok && inProduct.options.map((o) => o.source)).toEqual(['drive_wallet', 'seat_allowance', 'own_credits']);
-    const inResearch = await getConversationSpend(accountActor(world.ids.marcus), globalConv.id, world.researchId);
-    expect(inResearch).toMatchObject({ ok: false, status: 404 });
-    expect(await setConversationSpend(accountActor(world.ids.marcus), globalConv.id, world.researchWalletId, 'session', world.researchId)).toMatchObject({ ok: false, status: 404 });
   });
   it('SPEND-2 (partial) inside a drive with no conversation the chip reads the drive: its options and what a new conversation would spend, with nothing stored; one source for a person with no shared leg; a drive they cannot open is 404', async () => {
     if (!world) return;

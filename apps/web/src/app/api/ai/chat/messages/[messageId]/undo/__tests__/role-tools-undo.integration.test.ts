@@ -51,7 +51,7 @@ beforeEach(async () => {
   pageId = (await factories.createPage(driveId)).id;
   conversationId = createId();
   messageId = createId();
-  await db.insert(conversations).values({ id: conversationId, userId: ownerId, type: 'global' });
+  await db.insert(conversations).values({ id: conversationId, userId: ownerId, type: 'page', contextId: pageId });
   await db.insert(messages).values({ id: messageId, conversationId, userId: ownerId, role: 'user', content: 'Do it', createdAt: new Date(Date.now() - 60_000) });
   const token = await sessionService.createSession({ userId: ownerId, type: 'user', scopes: ['*'], expiresInMs: 3_600_000, authentication: null });
   const claims = await sessionService.validateSession(token);

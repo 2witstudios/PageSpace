@@ -173,11 +173,11 @@ async function isOwnChange(
   const agent = await changeAgent();
   if (!agent) return false;
   if (watch.agentPageId && agent.agentPageId === watch.agentPageId) return true;
-  // The same person's assistant is one agent in both kinds of chat (`assistant-agent.ts`).
+  // A watch that names no page is the assistant's too (`assistant-agent.ts`).
   if (agent.userId !== watch.userId) return false;
   const pageId = await assistantPageId(watch.userId);
   const isAssistantWatch = watch.agentPageId === null || watch.agentPageId === pageId;
-  const isAssistantChange = agent.type === 'global' || (pageId !== null && agent.agentPageId === pageId);
+  const isAssistantChange = pageId !== null && agent.agentPageId === pageId;
   return isAssistantWatch && isAssistantChange;
 }
 

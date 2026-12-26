@@ -82,18 +82,19 @@ const PAGE_ROW: Row = {
   driveId: 'drive-1',
 };
 
-const GLOBAL_ROW: Row = {
-  conversationId: 'conv-global',
+/** A chat on the viewer's own Imago page. */
+const IMAGO_ROW: Row = {
+  conversationId: 'conv-imago',
   title: null,
-  type: 'global' as const,
-  agentPageId: null,
-  pageTitle: null,
+  type: 'page' as const,
+  agentPageId: 'imago-page',
+  pageTitle: 'My helper',
   lastMessageAt: '2026-07-28T00:00:00.000Z',
   createdAt: '2026-07-28T00:00:00.000Z',
   workspaceId: null,
   sessionName: null,
   sessionEndedAt: null,
-  driveId: null,
+  driveId: 'home',
 };
 
 const BOUND_ROW: Row = {
@@ -133,7 +134,7 @@ beforeEach(() => {
   setUiState(createInitialState());
   window.history.replaceState({}, '', '/');
   vi.clearAllMocks();
-  mockImagoPageId.mockReturnValue(null);
+  mockImagoPageId.mockReturnValue('imago-page');
   useAgentSurfaceStore.setState({
     driveId: null,
     consolePath: null,
@@ -277,9 +278,9 @@ describe('AgentsPastConversationsList', () => {
     expect(mockMutate).not.toHaveBeenCalled();
   });
 
-  test('an unbound global row claims with the surface\'s own (absent) drive scope', async () => {
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
-    mockPost.mockResolvedValue({ session: { workspaceId: 'ses-new', sessionId: 'ses-new' }, conversationId: 'conv-global' });
+  test('an unbound Imago row claims its chat into a new session', async () => {
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
+    mockPost.mockResolvedValue({ session: { workspaceId: 'ses-new', sessionId: 'ses-new' }, conversationId: 'conv-imago' });
     renderList();
     const user = userEvent.setup();
 
@@ -288,8 +289,8 @@ describe('AgentsPastConversationsList', () => {
     await waitFor(() =>
       expect(mockPost).toHaveBeenCalledWith('/api/agent-workspaces', {
         firstThing: 'claim',
-        conversationId: 'conv-global',
-        driveId: undefined,
+        conversationId: 'conv-imago',
+        driveId: 'home',
       }),
     );
     await waitFor(() => expect(useAgentSurfaceStore.getState().selectedSessionId).toBe('ses-new'));
@@ -314,41 +315,33 @@ describe('AgentsPastConversationsList', () => {
 
   test('an Imago row no session can hold opens in Imago’s chat', async () => {
     // 409 with no session named: it sits in a session of a drive the viewer has left.
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
     mockPost.mockRejectedValue(new ApiRequestError('That conversation already belongs to a session', 409));
     renderList();
 
     await userEvent.setup().click(await screen.findByText('Imago chat'));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
-    expect(useRetainedChatSelection.getState().selection).toMatchObject({ conversationId: 'conv-global', agentId: null, sessionId: null });
+    expect(useRetainedChatSelection.getState().selection).toMatchObject({ conversationId: 'conv-imago', agentId: 'imago-page', sessionId: null });
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  test('a chat on the own Imago page reads and opens as any other Imago chat', async () => {
-    mockImagoPageId.mockReturnValue('imago-page');
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([
-      { ...PAGE_ROW, title: null, agentPageId: 'imago-page', pageTitle: 'My helper', driveId: 'home' },
-    ]));
-    mockPost.mockRejectedValue(new ApiRequestError('Too many sessions', 429));
+  test('a chat on the own Imago page reads as an Imago chat, whatever the page is called', async () => {
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
     renderList();
 
-    const row = await screen.findByText('Imago chat');
+    expect(await screen.findByText('Imago chat')).toBeTruthy();
     expect(screen.queryByText(/My helper/)).toBeNull();
-    await userEvent.setup().click(row);
-
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
-    expect(useRetainedChatSelection.getState().selection).toMatchObject({ conversationId: 'conv-page', agentId: 'imago-page', sessionId: null });
   });
 
   test('a claim that lands after the viewer has left does not pull them back', async () => {
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
     let land!: (value: unknown) => void;
     mockPost.mockReturnValue(new Promise((resolve) => (land = resolve)));
     const list = renderList();
     await userEvent.setup().click(await screen.findByText('Imago chat'));
     list.unmount();
-    land({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-global' });
+    land({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-imago' });
 
     await waitFor(() => expect(mockMutate).toHaveBeenCalledWith(isAgentWorkspacesKey));
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
@@ -358,7 +351,7 @@ describe('AgentsPastConversationsList', () => {
     dispatch(transactions.toggleChatHistory, undefined);
     dispatch(transactions.openPhoneDrawer, undefined);
     expect(getUiState().resources).toMatchObject({ chatView: 'history', phoneDrawerOpen: true });
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
     mockPost.mockRejectedValue(new ApiRequestError('That conversation already belongs to a session', 409));
     renderList();
     await userEvent.setup().click(await screen.findByText('Imago chat'));
@@ -367,11 +360,11 @@ describe('AgentsPastConversationsList', () => {
   });
 
   test.each([
-    [null, '/home/agents', '/home/agents?workspace=ses-home&c=conv-global&scope=all'],
-    ['drive-1', '/drive-1/agents', '/drive-1/agents?workspace=ses-home&c=conv-global'],
+    [null, '/home/agents', '/home/agents?workspace=ses-home&c=conv-imago&agent=imago-page&scope=all'],
+    ['drive-1', '/drive-1/agents', '/drive-1/agents?workspace=ses-home&c=conv-imago&agent=imago-page'],
   ])('Use Home for this session, asked after leaving the Console (drive %s), goes back to it', async (driveId, consolePath, address) => {
     useAgentSurfaceStore.setState({ driveId, consolePath });
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
     mockPost.mockRejectedValueOnce(new ApiRequestError('Down', 503, { reason: ASSISTANT_DEFAULT_UNAVAILABLE }));
     const list = renderList(driveId ?? undefined);
     await userEvent.setup().click(await screen.findByText('Imago chat'));
@@ -379,7 +372,7 @@ describe('AgentsPastConversationsList', () => {
     list.unmount();
     useAgentSurfaceStore.setState({ consolePath: null });
 
-    mockPost.mockResolvedValue({ session: { workspaceId: 'ses-home' }, conversationId: 'conv-global' });
+    mockPost.mockResolvedValue({ session: { workspaceId: 'ses-home' }, conversationId: 'conv-imago' });
     mockToastError.mock.calls[0][1].action.onClick();
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith(address));
@@ -387,7 +380,7 @@ describe('AgentsPastConversationsList', () => {
   });
 
   test('Use Home for this session, then leaving before it opens, stays where the viewer went', async () => {
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
     mockPost.mockRejectedValueOnce(new ApiRequestError('Down', 503, { reason: ASSISTANT_DEFAULT_UNAVAILABLE }));
     renderList();
     await userEvent.setup().click(await screen.findByText('Imago chat'));
@@ -397,7 +390,7 @@ describe('AgentsPastConversationsList', () => {
     mockPost.mockReturnValue(new Promise((resolve) => (land = resolve)));
     mockToastError.mock.calls[0][1].action.onClick();
     window.history.pushState({}, '', '/imago/drive-1/files');
-    land({ session: { workspaceId: 'ses-home' }, conversationId: 'conv-global' });
+    land({ session: { workspaceId: 'ses-home' }, conversationId: 'conv-imago' });
 
     await waitFor(() => expect(mockMutate).toHaveBeenCalledWith(isAgentWorkspacesKey));
     expect(mockPush).not.toHaveBeenCalled();
@@ -406,20 +399,20 @@ describe('AgentsPastConversationsList', () => {
 
   test('closing the phone drawer while a row opens leaves the viewer where they are', async () => {
     dispatch(transactions.openPhoneDrawer, undefined);
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
     let land!: (value: unknown) => void;
     mockPost.mockReturnValue(new Promise((resolve) => (land = resolve)));
     renderList();
     await userEvent.setup().click(await screen.findByText('Imago chat'));
     dispatch(transactions.closePhoneDrawer, undefined);
-    land({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-global' });
+    land({ session: { workspaceId: 'ses-new' }, conversationId: 'conv-imago' });
 
     await waitFor(() => expect(mockMutate).toHaveBeenCalledWith(isAgentWorkspacesKey));
     expect(useAgentSurfaceStore.getState().selectedSessionId).toBeNull();
   });
 
   test('a conversation deleted since the list loaded says so and reads the list again', async () => {
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
     mockPost.mockRejectedValue(new ApiRequestError('Conversation not found', 404));
     renderList();
     await userEvent.setup().click(await screen.findByText('Imago chat'));
@@ -441,7 +434,7 @@ describe('AgentsPastConversationsList', () => {
   });
 
   test('a drive asks for its own conversations and the Imago ones; every drive asks for all', async () => {
-    mockFetchWithAuth.mockResolvedValue(conversationsResponse([GLOBAL_ROW]));
+    mockFetchWithAuth.mockResolvedValue(conversationsResponse([IMAGO_ROW]));
     renderList('drive-1');
     renderList();
     await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledTimes(2));

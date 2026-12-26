@@ -29,15 +29,12 @@
  *
  * ── ONE TABLE (Phase 4, D6) ───────────────────────────────────────────────
  * `chat_messages` was merged into `messages` and DROPPED at PR 15 (migration
- * 0253). There is one message table, and this module is its writer: page rows
- * go through the shared page writer (`unified-message-leg.ts`), global rows
- * are written here directly, as they always were, with an explicit
- * `sourceAgentId: null`.
+ * 0253). There is one message table, and this module is its writer: rows
+ * go through the shared page writer (`unified-message-leg.ts`).
  *
  * ── READER CUTOVER + REPOSITORY MERGE (Phase 4 PR 12, D6) ─────────────────
  * This module is also the one READER for durable chat messages. The whole
- * message surface of `chat-message-repository.ts` (deleted by that PR) and the
- * message-table half of `global-conversation-repository.ts` moved in here, and
+ * message surface of `chat-message-repository.ts` (deleted by that PR) moved in here, and
  * every one reads the UNIFIED `messages` table.
  *
  * Page scope is `unifiedPageScope()` — see its doc for why a row's page is
@@ -57,14 +54,12 @@ import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { decryptFieldValuesOnce } from '@pagespace/lib/encryption/field-crypto';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { notifyMentionedUsers } from '@/lib/channels/notify-mentioned-users';
 import {
   extractStructuredContentFromParts,
   screenFilePartsAgainstBlocklist,
   neutralizeEnvelopeShapedText,
   convertDbMessageToUIMessage,
-  convertGlobalAssistantMessageToUIMessage,
   MessageConversationConflictError,
   type ToolCall,
   type ToolResult,
@@ -197,94 +192,6 @@ async function savePageMessageRow({
   }
 
   return outcome.source;
-}
-
-async function saveGlobalMessageRow({
-  messageId,
-  conversationId,
-  userId,
-  role,
-  content,
-  toolCalls,
-  toolResults,
-  uiMessage,
-  status = 'complete',
-  source,
-  dbClient,
-}: {
-  messageId: string;
-  conversationId: string;
-  userId: string;
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-  toolCalls?: ToolCall[];
-  toolResults?: ToolResult[];
-  uiMessage?: UIMessage;
-  status?: 'complete' | 'interrupted';
-  source?: string | null;
-  dbClient: DbExecutor;
-  /** The `source` the row actually holds — insert-only, so not always the argument. */
-}): Promise<string | null> {
-  // No parts → the text is stored raw, so it must not read back as an envelope.
-  const structuredContent = uiMessage?.parts && uiMessage.parts.length > 0
-    ? await extractStructuredContentFromParts(uiMessage.parts, content)
-    : neutralizeEnvelopeShapedText(content);
-
-  const toolCallsJson = serializeJsonColumn(toolCalls);
-  const toolResultsJson = serializeJsonColumn(toolResults);
-
-  // Scoped upsert — see savePageMessageRow's comment; same collision and
-  // role-spoofing gates, spelled out here because the global path writes the
-  // table directly rather than through the shared page writer.
-  //
-  // `sourceAgentId` is explicit rather than left to the column default: the
-  // attribution rule is a contract, and a global row states its half of it.
-  const result = await dbClient
-    .insert(messages)
-    .values({
-      id: messageId,
-      conversationId,
-      userId,
-      role,
-      content: structuredContent,
-      toolCalls: toolCallsJson,
-      toolResults: toolResultsJson,
-      createdAt: new Date(),
-      isActive: true,
-      status,
-      // The global assistant is not an agent PAGE, so there is no agent page
-      // id to attribute: NULL means "platform-authored, source not recorded",
-      // which is exactly the attribution rule's second clause.
-      sourceAgentId: null,
-      // INSERT only, deliberately absent from the conflict set below: a
-      // message's authoring transport is a fact about how it was made, and a
-      // later terminal write to the same id does not change that.
-      source: source ?? null,
-    })
-    .onConflictDoUpdate({
-      target: messages.id,
-      set: {
-        content: structuredContent,
-        toolCalls: toolCallsJson,
-        toolResults: toolResultsJson,
-        status,
-      },
-      where: and(eq(messages.conversationId, conversationId), eq(messages.role, role)),
-    })
-    // `source` comes back for the reason it is missing from the conflict set
-    // above: it survives a later write, so the argument is not necessarily what
-    // the row holds — and the broadcast must agree with the row.
-    .returning({ id: messages.id, source: messages.source });
-
-  if (result.length === 0) {
-    loggers.ai.warn(
-      'messageRepository: client-supplied id collided with a message in a different conversation — rejected',
-      { messageId, conversationId },
-    );
-    throw new MessageConversationConflictError(messageId, conversationId);
-  }
-
-  return result[0].source ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -704,8 +611,8 @@ async function resolveRegenerateTarget(
 }
 
 /**
- * The delete events for one tombstoned message: the legacy `chat:message_deleted` (page room or
- * the owner's global channel) and the authoritative rev-carrying `conversation:message_deleted`.
+ * The delete events for one tombstoned message: the legacy `chat:message_deleted` (the page room or
+ * the owner's own) and the authoritative rev-carrying `conversation:message_deleted`.
  * Awaitable so a caller emitting several can keep them in rev order; callers run it after commit,
  * best-effort.
  */
@@ -714,16 +621,16 @@ async function emitMessageDeleted(args: {
   conversationId: string;
   row: BumpedConversationRow | null;
   scope: ConversationEmitContext['scope'];
-  legacyChannelIds: string[];
+  pageId: string;
   triggeredBy: TriggeredBy;
 }): Promise<void> {
   const ctx = contextForMutation(args.row, args.conversationId, args.scope, args.triggeredBy);
-  await Promise.all(args.legacyChannelIds.map((channelId) => broadcastAiMessageDeleted({
+  await broadcastAiMessageDeleted({
     messageId: args.messageId,
-    pageId: channelId,
+    pageId: args.pageId,
     conversationId: args.conversationId,
     triggeredBy: args.triggeredBy,
-  }, chatEventRoom(channelId, ctx))));
+  }, chatEventRoom(args.pageId, ctx));
   await conversationEvents.messageDeleted(ctx, args.messageId, args.row?.lastMessageAt ?? null, {
     skipDirectory: args.row === null,
   });
@@ -854,83 +761,6 @@ export const messageRepository = {
   },
 
   /**
-   * Durable save of a global-assistant message. Absorbs every former
-   * `saveGlobalAssistantMessageToDatabase` call site.
-   */
-  async saveGlobalMessage(args: {
-    messageId: string;
-    conversationId: string;
-    userId: string;
-    role: 'user' | 'assistant' | 'system';
-    content: string;
-    toolCalls?: ToolCall[];
-    toolResults?: ToolResult[];
-    uiMessage?: UIMessage;
-    status?: 'complete' | 'interrupted';
-    /** Authoring transport — `MESSAGE_SOURCE_VOICE` for a spoken turn. */
-    source?: string | null;
-    triggeredBy?: ConversationEventTriggeredBy;
-    beforeSave?: BeforeSaveHook;
-  }): Promise<MessageWriteResult> {
-    args = await withScreenedAttachments(args);
-    const author = await eventAuthorOf(args.role, args.userId);
-    const outcome = await db.transaction(async (tx) => {
-      const hook = await normalizeHook(tx, args.beforeSave);
-      if (!hook.proceed) return null;
-      const [existing] = await tx
-        .select({ id: messages.id })
-        .from(messages)
-        .where(eq(messages.id, args.messageId))
-        .limit(1);
-      const storedSource = await saveGlobalMessageRow({ ...args, dbClient: tx });
-      const row = await bumpConversationRev(tx, args.conversationId, {
-        touchLastMessageAt: new Date(),
-      });
-      return {
-        row,
-        storedSource,
-        existed: existing !== undefined,
-        conversationCreated: hook.conversationCreated,
-      };
-    });
-    if (!outcome) return { saved: false, rev: 0 };
-
-    const triggeredBy = args.triggeredBy ?? serverTriggered(args.userId);
-    emitAfterSave({
-      row: outcome.row,
-      existed: outcome.existed,
-      conversationCreated: outcome.conversationCreated,
-      eventMessage: {
-        ...buildEventMessage({
-          messageId: args.messageId,
-          role: args.role,
-          content: args.content,
-          uiMessage: args.uiMessage,
-          status: args.status ?? 'complete',
-          // The PERSISTED value, not the argument. `source` is insert-only, so a
-          // second write to the same id without one would otherwise broadcast
-          // `null` over a row that still says 'voice' — and `isSpokenTurn` reads
-          // this field, so an open thread would drop the mic glyph and grow it
-          // back on refresh. That is exactly what carrying the field was meant to
-          // prevent.
-          source: outcome.storedSource,
-          userId: args.userId,
-        }),
-        ...author,
-      },
-      fallbackCtx: {
-        conversationId: args.conversationId,
-        rev: outcome.row?.rev ?? 0,
-        scope: { kind: 'global', ownerId: outcome.row?.userId ?? args.userId },
-        ownerId: outcome.row?.userId ?? args.userId,
-        isShared: outcome.row?.isShared ?? false,
-        triggeredBy,
-      },
-    });
-    return { saved: true, rev: outcome.row?.rev ?? 0 };
-  },
-
-  /**
    * The 'streaming' placeholder row a page-agent generation plants at stream
    * start. Bakes in the route's atomic isActive re-check (`FOR UPDATE`): an
    * EXPLICITLY inactive conversation skips the insert.
@@ -977,45 +807,6 @@ export const messageRepository = {
     return { inserted: true };
   },
 
-  /** Global twin of insertPageStreamingPlaceholder — absent row SKIPS (matches the global route's stricter guard). */
-  async insertGlobalStreamingPlaceholder(args: {
-    messageId: string;
-    conversationId: string;
-    userId: string;
-    triggeredBy?: ConversationEventTriggeredBy;
-  }): Promise<{ inserted: boolean }> {
-    const outcome = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .select({ isActive: conversations.isActive })
-        .from(conversations)
-        .where(eq(conversations.id, args.conversationId))
-        .for('update')
-        .limit(1);
-      if (!row?.isActive) return null;
-      await tx.insert(messages).values({
-        id: args.messageId,
-        conversationId: args.conversationId,
-        userId: args.userId,
-        role: 'assistant',
-        content: '',
-        toolCalls: null,
-        toolResults: null,
-        isActive: true,
-        status: 'streaming',
-        // Global leg — see saveGlobalMessageRow for why this is explicit.
-        sourceAgentId: null,
-      });
-      const bumped = await bumpConversationRev(tx, args.conversationId);
-      return { bumped };
-    });
-    if (!outcome) return { inserted: false };
-    emitPlaceholderCreated(outcome.bumped, args, {
-      kind: 'global',
-      ownerId: outcome.bumped?.userId ?? args.userId,
-    });
-    return { inserted: true };
-  },
-
   /**
    * The interrupted-stream materializer's CAS terminal write for a page-chat
    * row (#2022 invariant: only a row still 'streaming' may be relabelled;
@@ -1059,60 +850,6 @@ export const messageRepository = {
     return true;
   },
 
-  /** Global twin of materializePageInterruptedMessage. */
-  async materializeGlobalInterruptedMessage(args: {
-    messageId: string;
-    conversationId: string;
-    userId: string;
-    structuredContent: string;
-    toolCallsJson: string | null;
-    toolResultsJson: string | null;
-    createdAt: Date;
-    eventMessage?: UIMessage;
-  }): Promise<boolean> {
-    const outcome = await db.transaction(async (tx) => {
-      const written = await tx
-        .insert(messages)
-        .values({
-          id: args.messageId,
-          conversationId: args.conversationId,
-          userId: args.userId,
-          role: 'assistant',
-          content: args.structuredContent,
-          toolCalls: args.toolCallsJson,
-          toolResults: args.toolResultsJson,
-          createdAt: args.createdAt,
-          isActive: true,
-          status: 'interrupted',
-          // Global leg — see saveGlobalMessageRow for why this is explicit.
-          sourceAgentId: null,
-        })
-        .onConflictDoUpdate({
-          target: messages.id,
-          set: {
-            content: args.structuredContent,
-            toolCalls: args.toolCallsJson,
-            toolResults: args.toolResultsJson,
-            conversationId: args.conversationId,
-            status: 'interrupted',
-          },
-          setWhere: eq(messages.status, 'streaming'),
-        })
-        .returning({ id: messages.id });
-      if (written.length === 0) return null;
-      const row = await bumpConversationRev(tx, args.conversationId, {
-        touchLastMessageAt: new Date(),
-      });
-      return { row };
-    });
-    if (!outcome) return false;
-    emitMaterialized(outcome.row, args, {
-      kind: 'global',
-      ownerId: outcome.row?.userId ?? args.userId,
-    });
-    return true;
-  },
-
   /**
    * Edit a page-chat message's content. Owns the write, the rev bump, the
    * legacy `chat:message_edited` broadcast (moved in from the route), and
@@ -1124,8 +861,6 @@ export const messageRepository = {
     conversationId: string;
     updatedContent: string;
     legacyTriggeredBy: TriggeredBy;
-    /** Send the legacy event to this person's global channel too: a tab that opened the chat there still follows it. */
-    alsoGlobalChannelOf?: string;
   }): Promise<void> {
     const { outcome, row } = await db.transaction(async (tx): Promise<WriteResult> => {
       const written = await changeSummarisedMessage(tx, args.messageId, () => mutateUnifiedMessageById(tx, args.messageId, {
@@ -1142,15 +877,14 @@ export const messageRepository = {
       if (!updated) return;
       const uiMessage = await convertDbMessageToUIMessage(updated);
       const ctx = contextForMutation(row, args.conversationId, { kind: 'page', pageId: args.pageId }, args.legacyTriggeredBy);
-      const channelIds = [args.pageId, ...(args.alsoGlobalChannelOf ? [globalChannelId(args.alsoGlobalChannelOf)] : [])];
-      await Promise.all(channelIds.map((channelId) => broadcastAiMessageEdited({
+      await broadcastAiMessageEdited({
         messageId: args.messageId,
-        pageId: channelId,
+        pageId: args.pageId,
         conversationId: args.conversationId,
         parts: uiMessage.parts,
         editedAt: (updated.editedAt ?? new Date()).toISOString(),
         triggeredBy: args.legacyTriggeredBy,
-      }, chatEventRoom(channelId, ctx))));
+      }, chatEventRoom(args.pageId, ctx));
       await conversationEvents.messageUpdated(
         ctx,
         { ...uiMessage, id: args.messageId } as UIMessage,
@@ -1170,8 +904,6 @@ export const messageRepository = {
     pageId: string;
     conversationId: string;
     legacyTriggeredBy: TriggeredBy;
-    /** Send the legacy event to this person's global channel too: a tab that opened the chat there still follows it. */
-    alsoGlobalChannelOf?: string;
   }): Promise<void> {
     const { outcome, row } = await db.transaction(async (tx) =>
       changeSummarisedMessage(tx, args.messageId, () => tombstoneAndRebump(tx, args.conversationId, (t) =>
@@ -1185,7 +917,7 @@ export const messageRepository = {
       conversationId: args.conversationId,
       row,
       scope: { kind: 'page', pageId: args.pageId },
-      legacyChannelIds: [args.pageId, ...(args.alsoGlobalChannelOf ? [globalChannelId(args.alsoGlobalChannelOf)] : [])],
+      pageId: args.pageId,
       triggeredBy: args.legacyTriggeredBy,
     }).catch((error) => {
       loggers.api.error('messageRepository: delete broadcast failed', error as Error, {
@@ -1195,103 +927,9 @@ export const messageRepository = {
   },
 
   /**
-   * Edit a global-assistant message. Legacy broadcast targets the owner's
-   * `user:<id>:global` channel exactly as the route did.
-   */
-  async editGlobalMessage(args: {
-    messageId: string;
-    conversationId: string;
-    ownerUserId: string;
-    updatedContent: string;
-    legacyTriggeredBy: TriggeredBy;
-  }): Promise<void> {
-    // Through the shared statement rather than a bare `tx.update`, so the
-    // global edit reports `no_match` the same way its page twin does.
-    const { outcome, row } = await db.transaction(async (tx): Promise<WriteResult> => {
-      const written = await changeSummarisedMessage(tx, args.messageId, () => mutateUnifiedMessageById(tx, args.messageId, {
-        content: args.updatedContent,
-        editedAt: new Date(),
-      }));
-      if (written === 'no_match') return { outcome: 'no_match', row: null };
-      return { outcome: 'written', row: await bumpConversationRev(tx, args.conversationId) };
-    });
-    if (outcome === 'no_match') return warnNoMatch('editGlobalMessage', args);
-
-    void (async () => {
-      // Reconstruct from the written row, as the page twin does: the stored
-      // content may be an envelope (attachments, or typed envelope-shaped text
-      // neutralized by processMessageContentUpdate), and live clients must
-      // receive the same parts a history reload would.
-      const updated = await messageRepository.getMessageInConversation(args.conversationId, args.messageId);
-      if (!updated) return;
-      const uiMessage = await convertGlobalAssistantMessageToUIMessage(updated);
-      const ctx = contextForMutation(
-        row,
-        args.conversationId,
-        { kind: 'global', ownerId: args.ownerUserId },
-        args.legacyTriggeredBy,
-      );
-      await broadcastAiMessageEdited({
-        messageId: args.messageId,
-        pageId: globalChannelId(args.ownerUserId),
-        conversationId: args.conversationId,
-        parts: uiMessage.parts,
-        editedAt: (updated.editedAt ?? new Date()).toISOString(),
-        triggeredBy: args.legacyTriggeredBy,
-      }, chatEventRoom(globalChannelId(args.ownerUserId), ctx));
-      await conversationEvents.messageUpdated(
-        ctx,
-        // Spread like the page twin, not buildEventMessage: the event replaces
-        // the message in place, so it must keep the row's own createdAt.
-        { ...uiMessage, id: args.messageId, source: updated.source } as UIMessage,
-        row?.lastMessageAt ?? null,
-        { skipDirectory: row === null },
-      );
-    })().catch((error) => {
-      loggers.api.error('messageRepository: global edit broadcast failed', error as Error, {
-        messageId: args.messageId,
-      });
-    });
-  },
-
-  /**
-   * Soft-delete a global-assistant message. The `lastMessageAt` recompute
-   * (#2153 — the newest SURVIVING message decides the sort key, not "now") used
-   * to run here in a second transaction after this one committed, with its
-   * failure swallowed to a warn; it now rides inside the write. See
-   * `tombstoneAndRebump`.
-   */
-  async softDeleteGlobalMessage(args: {
-    messageId: string;
-    conversationId: string;
-    ownerUserId: string;
-    legacyTriggeredBy: TriggeredBy;
-  }): Promise<void> {
-    const { outcome, row } = await db.transaction(async (tx) =>
-      changeSummarisedMessage(tx, args.messageId, () => tombstoneAndRebump(tx, args.conversationId, (t) =>
-        mutateUnifiedMessageById(t, args.messageId, { isActive: false }),
-      )),
-    );
-    if (outcome === 'no_match') return warnNoMatch('softDeleteGlobalMessage', args);
-
-    emitMessageDeleted({
-      messageId: args.messageId,
-      conversationId: args.conversationId,
-      row,
-      scope: { kind: 'global', ownerId: args.ownerUserId },
-      legacyChannelIds: [globalChannelId(args.ownerUserId)],
-      triggeredBy: args.legacyTriggeredBy,
-    }).catch((error) => {
-      loggers.api.error('messageRepository: global delete broadcast failed', error as Error, {
-        messageId: args.messageId,
-      });
-    });
-  },
-
-  /**
    * UNDO'S MESSAGE WRITE — soft-delete the undone range AND bump the rev, on
    * the CALLER's transaction, in one statement pair. The choke point for undo,
-   * exactly as `editGlobalMessage` / `softDeleteGlobalMessage` are for theirs.
+   * exactly as `editPageMessage` / `softDeletePageMessage` are for theirs.
    *
    * Runs on `tx` rather than opening its own, because `executeAiUndo` wraps
    * the activity rollbacks and this deletion in one all-or-nothing transaction
@@ -1370,7 +1008,7 @@ export const messageRepository = {
     conversationId: string;
     userMessageId: string;
     scope: ConversationEmitContext['scope'];
-    /** The legacy broadcast channel: the pageId for page chat, `user:<id>:global` otherwise. */
+    /** The legacy broadcast channel: the chat's page. */
     legacyChannelId: string;
     triggeredBy: TriggeredBy;
   }): Promise<
@@ -1426,7 +1064,7 @@ export const messageRepository = {
             conversationId: args.conversationId,
             row,
             scope: args.scope,
-            legacyChannelIds: [args.legacyChannelId],
+            pageId: args.legacyChannelId,
             triggeredBy: args.triggeredBy,
           });
         }
@@ -1508,7 +1146,7 @@ export const messageRepository = {
     conversationId: string;
     /** The row bumped in the write transaction; null when the conversation is gone. */
     bumped: BumpedConversationRow | null;
-    /** The legacy broadcast channel: the pageId for page chat, `user:<id>:global` otherwise. */
+    /** The legacy broadcast channel: the chat's page. */
     legacyChannelId: string;
     scope: ConversationEmitContext['scope'];
     mode: 'messages_only' | 'messages_and_changes';
@@ -1680,9 +1318,7 @@ export const messageRepository = {
   },
 
   /**
-   * One ACTIVE message scoped to its conversation — the global-assistant
-   * edit/delete routes' read (formerly
-   * `globalConversationRepository.getMessageById`).
+   * One ACTIVE message scoped to its conversation.
    */
   async getMessageInConversation(
     conversationId: string,
@@ -1777,8 +1413,7 @@ export const messageRepository = {
    * recompute `lastMessageAt` for every conversation that lost a row. Returns
    * the number of rows removed.
    *
-   * Absorbs `globalConversationRepository.purgeInactiveMessages`, and now
-   * covers page rows as well — they live in this table.
+   * Covers every kind of conversation: they all live in this table.
    */
   async purgeInactiveMessages(olderThan: Date): Promise<number> {
     const result = await db

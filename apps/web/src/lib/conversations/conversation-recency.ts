@@ -5,10 +5,10 @@
  *
  * **Why this module exists.** The Agents surface's past-conversations listing
  * (`workspace-conversations-runtime.ts`) worked these out and documented each
- * one against the defect it fixes. The right sidebar's Conversation History
- * (`global-conversation-repository.ts`) never got them, and ordered by
+ * one against the defect it fixes. Another history listing
+ * never got them, and ordered by
  * `conversations.lastMessageAt` with a live-lookup cursor — which was invisible
- * for as long as that listing happened to contain only global-assistant
+ * for as long as that listing happened to contain only assistant
  * threads, every one of which carries the column. The message-table merge
  * (epic "Agent-Session Single Source of Truth", Phase 4 / D6) put page-agent
  * rows into `messages`, the sidebar's unfiltered `EXISTS(messages)` stopped
@@ -37,7 +37,7 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
  * `GREATEST`, NOT `COALESCE` — the LATER of the two, not the message time with
  * the column as a fallback (review finding). A streaming placeholder is
  * inserted at stream START, and the write that completes it
- * (`saveGlobalMessageRow`) upserts on the message id with a `set` that does not
+ * (`savePageMessageRow`) upserts on the message id with a `set` that does not
  * include `createdAt`, so the finished row keeps its start time — while the
  * same transaction bumps `conversations.lastMessageAt` to `now()`. Preferring
  * the MAX therefore sorted a long answer by the moment it BEGAN, letting every

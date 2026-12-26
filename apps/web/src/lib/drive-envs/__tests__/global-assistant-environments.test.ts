@@ -168,9 +168,6 @@ describe('LEN-13 / LEN-14 — per-agent exceptions in the reach decision', () =>
     expect((await listGlobalAssistantEnvironments(ACTOR, { conversationId: 'conv-page-1' })).some((row) => row.substrate === 'local')).toBe(false);
     // The same cut-off, answered either way.
     expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { agentPageId: 'page-1' })).toBeNull();
-    // A global conversation is the global assistant, which this exception does not name.
-    mockGetConversation.mockResolvedValue({ type: 'global', contextId: null });
-    expect(await resolveAssistantEnvironment(ACTOR, LOCAL_ROW.env.id, { conversationId: 'conv-global' })).toMatchObject({ substrate: 'local' });
   });
 
   it('LEN-13: "Your assistant" is the built-in Imago too — its conversation is a PAGE conversation, and the global exception cuts it off, by conversation and by page (ADR 0007: Imago stands in for the global assistant)', async () => {
@@ -255,7 +252,8 @@ describe('assistantIsAskedFirst — do commands from this conversation wait for 
   };
   beforeEach(() => {
     process.env.LOCAL_ENVS_ENABLED = 'true';
-    mockGetConversation.mockResolvedValue({ type: 'global', contextId: null });
+    mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'imago-page' });
+    mockFindOwnImago.mockResolvedValue('home-drive');
   });
 
   it('is not asked only when Full access is stored, confirmed by the machine, and not lowered for this assistant', async () => {
@@ -278,6 +276,7 @@ describe('assistantIsAskedFirst — do commands from this conversation wait for 
 
   it('is decided for a page agent by its own exception, whatever the assistant may reach', async () => {
     mockGetConversation.mockResolvedValue({ type: 'page', contextId: 'page-1' });
+    mockFindOwnImago.mockResolvedValue(null);
     const full = { accessLevel: 'full_access', effectiveAccessLevel: 'full_access' };
     expect(await asked(full)).toBe(false);
     expect(await asked({ ...full, agentExceptions: [{ agent: 'global', level: 'ask_me' }] })).toBe(false);

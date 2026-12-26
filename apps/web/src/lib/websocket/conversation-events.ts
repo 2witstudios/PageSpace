@@ -4,7 +4,7 @@
  *
  * Every durable message/conversation write emits one of these events, from
  * the repository choke points (message-repository.ts,
- * conversation-repository.ts, global-conversation-repository.ts) — NEVER
+ * conversation-repository.ts) — NEVER
  * from a route. Routes no longer decide whether to broadcast; room
  * membership is the authorization (join_conversation authorizes with
  * `canAccessConversation`).
@@ -64,7 +64,8 @@ export const MAX_INLINE_MESSAGE_BYTES = 32 * 1024;
  */
 export type ConversationEventScope =
   | { kind: 'page'; pageId: string }
-  | { kind: 'global'; ownerId: string };
+  /** A chat that names no page: only its owner's rooms hear about it. */
+  | { kind: 'owner'; ownerId: string };
 
 /**
  * The actor. `browserSessionId` lets the actor's own originating pane skip

@@ -211,7 +211,7 @@ describe('CommandPalette', () => {
     const rows = options(container).map((option) => option.text);
     const placeholder = field(container)?.placeholder;
     press(field(container) as HTMLInputElement, 'ArrowDown');
-    useRetainedChatSelection.getState().select({ sessionId: null, conversationId: 'past', agentId: null, driveId: null, isReadOnly: false });
+    useRetainedChatSelection.getState().select({ sessionId: null, conversationId: 'past', agentId: 'a1', driveId: null, isReadOnly: false });
     press(field(container) as HTMLInputElement, 'Enter');
 
     assert({

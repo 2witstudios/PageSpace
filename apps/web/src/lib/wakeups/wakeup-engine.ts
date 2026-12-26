@@ -27,7 +27,7 @@ import { automationActor, inDrives } from '@pagespace/lib/permissions/access-act
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { WAKEUP_LIMITS, decideWatchFireWindow } from './wakeup-policy';
 import { composeWakeupTurn } from './wakeup-message';
-import { ownImagoPageOf } from '@/lib/ai/chat-pipeline/imago-page-turn';
+import { pageOfOwnChat } from '@/lib/conversations/page-of-chat';
 import { watchBar } from './watching-agents';
 import { dispatchWakeupTurn, type WakeupDispatcher } from './wakeup-dispatch';
 
@@ -165,12 +165,15 @@ export interface ClaimedWakeup {
   watch: AgentWatchSpec | null;
   createdBy: 'agent' | 'dream';
   createdAt: Date;
+  expiresAt: Date | null;
   attempts: number;
   deliveryMessageId: string;
   windowStartedAt: Date | null;
   windowFireCount: number;
   claimedChanges: AgentWatchChange[];
   claimedOverflow: number;
+  /** When the newest change came that waits for the next burst; null when none waits. */
+  newestWaitingAt: string | null;
 }
 
 interface ClaimRow extends Record<string, unknown> {
@@ -184,12 +187,14 @@ interface ClaimRow extends Record<string, unknown> {
   watch: AgentWatchSpec | null;
   createdBy: 'agent' | 'dream';
   createdAt: Date | string;
+  expiresAt: Date | string | null;
   attempts: number;
   deliveryMessageId: string | null;
   windowStartedAt: Date | string | null;
   windowFireCount: number;
   claimedChanges: AgentWatchChange[] | null;
   claimedOverflow: number | null;
+  newestWaitingAt: string | null;
 }
 
 /** A raw `timestamp` (UTC wall time, no zone) from `db.execute`, as the instant it stores. */
@@ -252,8 +257,9 @@ export async function claimDueWakeups(input: {
     FROM due
     WHERE w.id = due.id
     RETURNING w.id, w."userId", w."agentPageId", w."conversationId", w."driveId", w.kind, w.prompt, w.watch,
-      w."createdBy", w."createdAt", w.attempts, w."deliveryMessageId", w."windowStartedAt", w."windowFireCount",
-      w."inflightChanges" AS "claimedChanges", w."inflightOverflow" AS "claimedOverflow"
+      w."createdBy", w."createdAt", w."expiresAt", w.attempts, w."deliveryMessageId", w."windowStartedAt", w."windowFireCount",
+      w."inflightChanges" AS "claimedChanges", w."inflightOverflow" AS "claimedOverflow",
+      w."pendingChanges" -> -1 ->> 'at' AS "newestWaitingAt"
   `);
 
   const claimed: ClaimedWakeup[] = [];
@@ -278,12 +284,14 @@ export async function claimDueWakeups(input: {
       watch: row.watch,
       createdBy: row.createdBy,
       createdAt: asDate(row.createdAt),
+      expiresAt: row.expiresAt === null ? null : asDate(row.expiresAt),
       attempts: Number(row.attempts),
       deliveryMessageId,
       windowStartedAt: row.windowStartedAt === null ? null : asDate(row.windowStartedAt),
       windowFireCount: Number(row.windowFireCount),
       claimedChanges: row.claimedChanges ?? [],
       claimedOverflow: Number(row.claimedOverflow ?? 0),
+      newestWaitingAt: row.newestWaitingAt,
     });
   }
   return claimed;
@@ -319,7 +327,9 @@ type Outcome =
   /** The pipeline refused this fire (credits, rate limit, bad request). */
   | { kind: 'refused'; error: string }
   /** Could not reach the pipeline, or it errored: retry within the attempt budget. */
-  | { kind: 'transient'; error: string };
+  | { kind: 'transient'; error: string }
+  /** Its chat is on no page yet: tried again until `heldUntil`, and no attempt is used up. */
+  | { kind: 'held'; error: string };
 
 /**
  * When a watch's fire settles back to active: if changes are waiting in its buffer (they arrived while the fire was
@@ -334,6 +344,23 @@ function rearmWatch(now: Date): SQL {
 const MAX_CLAIM_PER_TICK = 50;
 const DELIVERY_CONCURRENCY = 5;
 const RETRY_DELAY_MS = 60 * 1000;
+const HELD_RETRY_MS = 10 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HELD_WATCH_MS = DAY_MS;
+const HELD_WATCH_MAX_MS = 7 * DAY_MS;
+
+/**
+ * A timed wakeup waits until its own end. A watch waits until a day after the newest change it has to report, in this
+ * burst or waiting for the next, so that a new change is not dropped with an old one; but never longer than a week after
+ * the first change of this burst, however many follow.
+ */
+function heldUntil(wakeup: ClaimedWakeup): number {
+  if (wakeup.kind === 'at') return wakeup.expiresAt?.getTime() ?? 0;
+  const first = wakeup.claimedChanges.at(0);
+  const newest = wakeup.newestWaitingAt ?? wakeup.claimedChanges.at(-1)?.at;
+  if (!first || !newest) return 0;
+  return Math.min(Date.parse(newest) + HELD_WATCH_MS, Date.parse(first.at) + HELD_WATCH_MAX_MS);
+}
 
 /** Claim every due row and deliver it, five at a time. */
 export function deliverDueWakeupsStep(deps: WakeupDeliveryDeps = defaultWakeupDeliveryDeps): WakeupCronStep {
@@ -368,18 +395,16 @@ async function deliverOne(
 ): Promise<'delivered' | 'skipped' | 'failed' | 'retrying'> {
   let outcome: Outcome;
   try {
-    outcome = await attemptDelivery(wakeup, deps);
+    outcome = await attemptDelivery(wakeup, deps, now);
   } catch (error) {
     outcome = { kind: 'transient', error: error instanceof Error ? error.message : 'Delivery failed' };
   }
   return settle(wakeup, outcome, now);
 }
 
-const AGENT_GONE: Outcome = { kind: 'revoked', error: 'The agent was deleted or is no longer an agent.' };
-
-async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps): Promise<Outcome> {
+async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps, now: Date): Promise<Outcome> {
   const [conversation] = await db
-    .select({ userId: conversations.userId, isActive: conversations.isActive, type: conversations.type })
+    .select({ userId: conversations.userId, isActive: conversations.isActive })
     .from(conversations)
     .where(eq(conversations.id, wakeup.conversationId))
     .limit(1);
@@ -390,24 +415,25 @@ async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps):
     return { kind: 'revoked', error: 'The conversation no longer belongs to the person who scheduled this wakeup.' };
   }
 
-  // A row that names no page can belong to a chat that is on the person's own Imago page.
-  const isOnPage = conversation.type === 'page';
-  const agentPageId = wakeup.agentPageId ?? (isOnPage ? await ownImagoPageOf(wakeup.userId, wakeup.conversationId) : null);
-  if (agentPageId === null && isOnPage) return AGENT_GONE;
+  // A wakeup recorded without a page belongs to the agent of the page its chat is on.
+  const agentPageId = wakeup.agentPageId ?? (await pageOfOwnChat(wakeup.userId, wakeup.conversationId));
+  if (agentPageId === null) {
+    if (now.getTime() + HELD_RETRY_MS < heldUntil(wakeup)) return { kind: 'held', error: 'The conversation this wakeup belongs to is not on a page yet.' };
+    logger.error('agent wakeups: the chat of a wakeup is on no page', undefined, { wakeupId: wakeup.id, conversationId: wakeup.conversationId });
+    return { kind: 'revoked', error: 'The conversation this wakeup belonged to has no agent any more.' };
+  }
 
-  if (agentPageId) {
-    const [agent] = await db
-      .select({ driveId: pages.driveId, isTrashed: pages.isTrashed, type: pages.type })
-      .from(pages)
-      .where(eq(pages.id, agentPageId))
-      .limit(1);
-    if (!agent || agent.isTrashed || agent.type !== 'AI_CHAT') {
-      return AGENT_GONE;
-    }
-    const allowed = await deps.canViewAgent({ userId: wakeup.userId, agentPageId, agentDriveId: agent.driveId });
-    if (!allowed) {
-      return { kind: 'revoked', error: 'The owner can no longer open this agent, so the wakeup was not delivered.' };
-    }
+  const [agent] = await db
+    .select({ driveId: pages.driveId, isTrashed: pages.isTrashed, type: pages.type })
+    .from(pages)
+    .where(eq(pages.id, agentPageId))
+    .limit(1);
+  if (!agent || agent.isTrashed || agent.type !== 'AI_CHAT') {
+    return { kind: 'revoked', error: 'The agent was deleted or is no longer an agent.' };
+  }
+  const allowed = await deps.canViewAgent({ userId: wakeup.userId, agentPageId, agentDriveId: agent.driveId });
+  if (!allowed) {
+    return { kind: 'revoked', error: 'The owner can no longer open this agent, so the wakeup was not delivered.' };
   }
 
   if (wakeup.kind === 'watch' && wakeup.claimedChanges.length === 0 && wakeup.claimedOverflow === 0) {
@@ -494,6 +520,22 @@ async function settle(
   }
 
   logger.warn('agent wakeups: delivery did not land', { wakeupId: wakeup.id, outcome: outcome.kind, error: outcome.error });
+
+  if (outcome.kind === 'held') {
+    // The SAME fire again later, with the attempt given back.
+    await db
+      .update(agentWakeups)
+      .set({
+        status: 'pending',
+        claimedAt: null,
+        error: outcome.error,
+        attempts: sql`GREATEST(${agentWakeups.attempts} - 1, 0)`,
+        fireAt: new Date(now.getTime() + HELD_RETRY_MS),
+        updatedAt: now,
+      })
+      .where(stillFiring);
+    return 'retrying';
+  }
 
   const terminal =
     outcome.kind === 'revoked' ||

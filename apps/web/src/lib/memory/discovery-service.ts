@@ -10,7 +10,7 @@
 
 import { generateObject } from 'ai';
 import { db } from '@pagespace/db/db';
-import { and, desc, eq, gte, inArray, ne } from '@pagespace/db/operators';
+import { and, desc, eq, gte, inArray } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { orgIdsOfDrives } from '@pagespace/lib/permissions/org-derived-content';
@@ -32,7 +32,7 @@ import { type AccessActor, HELD_DRIVES, automationActor } from '@pagespace/lib/p
  * The drives the user is a member of, owned or joined (org-aware), whose org lets the discovery model read them
  * (POL-8): discovery runs in no drive, but it reads org content, and an org that does not allow the model keeps
  * its content out. `allReadable` says no member drive was kept out, which is what lets discovery read the person's
- * account-wide chats (the older global ones and those with Imago): they belong to no drive, so any of those orgs'
+ * account-wide chats (those with Imago): they belong to no drive, so any of those orgs'
  * content may be in them.
  */
 async function readableMemberDrives(userId: string): Promise<{ driveIds: string[]; allReadable: boolean }> {
@@ -101,7 +101,7 @@ interface ConversationMessage {
   role: string;
   content: string;
   createdAt: Date;
-  /** The drive of the page a page-agent message was written in; null for an account-wide chat (global, Imago). */
+  /** The drive of the page a page-agent message was written in; null for an account-wide chat (one with Imago). */
   driveId: string | null;
 }
 
@@ -221,44 +221,9 @@ async function gatherRecentConversations(
   const allMessages: ConversationMessage[] = [];
   const { driveIds, allReadable } = memberDrives;
 
-  // Global/DM conversations. eq(type, 'global') is REQUIRED — see D6 comment
-  // in agent-epic "Agent-Session Single Source of Truth". POL-8: read only when
-  // every org the person is in allows the discovery model (see readableMemberDrives).
-  const globalMessages = !allReadable ? [] : await db
-    .select({
-      content: messages.content,
-      role: messages.role,
-      createdAt: messages.createdAt,
-    })
-    .from(messages)
-    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-    .where(
-      and(
-        eq(conversations.type, 'global'),
-        eq(conversations.isActive, true),
-        eq(conversations.userId, userId),
-        writtenByPerson(),
-        eq(messages.isActive, true),
-        // Skip streaming placeholder rows
-        ne(messages.status, 'streaming'),
-        gte(messages.createdAt, lookbackDate)
-      )
-    )
-    .orderBy(desc(messages.createdAt), desc(messages.id))
-    .limit(60); // was 150, reduced to 60 for tighter window
-
-  allMessages.push(
-    ...globalMessages.map((m) => ({
-      role: m.role,
-      content: m.content,
-      createdAt: m.createdAt,
-      driveId: null,
-    }))
-  );
-
   // Page agent conversations via drive membership. A chat with Imago is on a page too, but Imago reads every drive
-  // the person can open, so its chats follow the global rule above: read only when every org allows the model, and
-  // counted as belonging to no drive. A chat that was moved here is read from its move on.
+  // the person can open, so its chats are read only when every org the person is in allows the model (POL-8, see
+  // readableMemberDrives), and count as belonging to no drive. A chat that was moved here is read from its move on.
   if (driveIds.length > 0) {
     const pageMessages = await db
       .select({
@@ -501,7 +466,7 @@ export async function runDiscoveryPasses(userId: string): Promise<DiscoveryResul
 
   const fullContext = conversationContext + activityContext;
 
-  // BYOK (ADR 0009 I6): the orgs whose content the passes may read. An account-wide chat (global, Imago) carries no drive,
+  // BYOK (ADR 0009 I6): the orgs whose content the passes may read. An account-wide chat (one with Imago) carries no drive,
   // so any org the person is a member of may be in it (as readableMemberDrives already assumes for POL-8): with one
   // in the window, every member org counts, and an org member's passes stay on PageSpace's key.
   const keyContentOrgIds = windowed.some((m) => m.driveId === null)

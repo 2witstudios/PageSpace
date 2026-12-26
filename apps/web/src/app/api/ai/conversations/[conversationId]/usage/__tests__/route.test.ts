@@ -9,7 +9,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextResponse } from 'next/server';
 import { GET } from '../route';
-import { GET as getFromOldAddress } from '@/app/api/ai/global/[id]/usage/route';
 import type { SessionAuthResult, AuthError } from '@/lib/auth';
 
 // Mock the repository seam (boundary)
@@ -85,8 +84,8 @@ const mockConversation = (overrides: Partial<{
   userId: overrides.userId ?? mockUserId,
   isActive: overrides.isActive ?? true,
   title: 'Test Conversation',
-  type: 'global',
-  contextId: null,
+  type: 'page',
+  contextId: 'page_123',
   agentPageId: null,
   planPageId: null,
   chosenWalletId: null,
@@ -170,8 +169,6 @@ const createContext = (id: string) => ({
 const createRequest = (id: string) =>
   new Request(`https://example.com/api/ai/conversations/${id}/usage`, { method: 'GET' });
 
-vi.mock('@/lib/monitoring/conversation-use', () => ({ countRoute: (_request: Request, _route: string, run: () => unknown) => run() }));
-
 describe('GET /api/ai/conversations/[conversationId]/usage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -192,11 +189,6 @@ describe('GET /api/ai/conversations/[conversationId]/usage', () => {
     vi.mocked(mockedCalculateUsageSummary).mockReturnValue(
       mockUsageSummary({ hasContext: false })
     );
-  });
-
-  it('answers for the same conversation at its old address', async () => {
-    expect((await getFromOldAddress(createRequest(mockConversationId), { params: Promise.resolve({ id: mockConversationId }) })).status).toBe(200);
-    expect(conversationRepository.getOwnActiveConversation).toHaveBeenCalledWith(mockUserId, mockConversationId);
   });
 
   describe('authentication', () => {

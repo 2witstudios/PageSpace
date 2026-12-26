@@ -72,7 +72,7 @@ describe('conversation-rev-sync', () => {
 
     it('given several watched conversations, should ask about all of them in ONE request', async () => {
       registerConversationWatch('c1', 'page-1');
-      registerConversationWatch('c2', null);
+      registerConversationWatch('c2', 'page-2');
       revs.current.set('c1', 5);
       revs.current.set('c2', 2);
       mockFetchWithAuth.mockResolvedValue(okJson({ revs: { c1: 5, c2: 2 } }));
@@ -97,12 +97,12 @@ describe('conversation-rev-sync', () => {
 
     it('given the server is AHEAD of a watermark, should refetch exactly that conversation', async () => {
       registerConversationWatch('c1', 'page-1');
-      registerConversationWatch('c2', null);
+      registerConversationWatch('c2', 'page-2');
       revs.current.set('c1', 5);
       revs.current.set('c2', 9);
       mockFetchWithAuth.mockResolvedValue(okJson({ revs: { c1: 8, c2: 9 } }));
       // The heal's post-check sees the refreshed watermark.
-      mockRefreshSnapshot.mockImplementation(async (_agentId: string | null, id: string) => {
+      mockRefreshSnapshot.mockImplementation(async (_agentId: string, id: string) => {
         revs.current.set(id, 8);
       });
 
@@ -115,7 +115,7 @@ describe('conversation-rev-sync', () => {
     it('given a conversation with NO local watermark, should refetch it — "unknown" is not "current"', async () => {
       registerConversationWatch('c1', 'page-1');
       mockFetchWithAuth.mockResolvedValue(okJson({ revs: { c1: 3 } }));
-      mockRefreshSnapshot.mockImplementation(async (_agentId: string | null, id: string) => {
+      mockRefreshSnapshot.mockImplementation(async (_agentId: string, id: string) => {
         revs.current.set(id, 3);
       });
 
@@ -181,7 +181,7 @@ describe('conversation-rev-sync', () => {
 
   describe('healConversationToRev', () => {
     it('given the first snapshot reaches the target, should stop at one refetch', async () => {
-      mockRefreshSnapshot.mockImplementation(async (_agentId: string | null, id: string) => {
+      mockRefreshSnapshot.mockImplementation(async (_agentId: string, id: string) => {
         revs.current.set(id, 9);
       });
 
@@ -195,7 +195,7 @@ describe('conversation-rev-sync', () => {
     // the first settled, so the coalescing map is clear — closes that.
     it('given the first snapshot still falls short (a coalesced, older fetch), should make exactly one more pass', async () => {
       let call = 0;
-      mockRefreshSnapshot.mockImplementation(async (_agentId: string | null, id: string) => {
+      mockRefreshSnapshot.mockImplementation(async (_agentId: string, id: string) => {
         call += 1;
         revs.current.set(id, call === 1 ? 7 : 9);
       });
@@ -206,7 +206,7 @@ describe('conversation-rev-sync', () => {
     });
 
     it('given an unreachable target, should still stop after two passes — never a retry storm', async () => {
-      mockRefreshSnapshot.mockImplementation(async (_agentId: string | null, id: string) => {
+      mockRefreshSnapshot.mockImplementation(async (_agentId: string, id: string) => {
         revs.current.set(id, 1);
       });
 
@@ -216,10 +216,10 @@ describe('conversation-rev-sync', () => {
     });
 
     it('given no target rev, should refetch once and ask no questions', async () => {
-      await healConversationToRev('c1', null, null);
+      await healConversationToRev('c1', 'page-1', null);
 
       expect(mockRefreshSnapshot).toHaveBeenCalledTimes(1);
-      expect(mockRefreshSnapshot).toHaveBeenCalledWith(null, 'c1');
+      expect(mockRefreshSnapshot).toHaveBeenCalledWith('page-1', 'c1');
     });
   });
 });

@@ -3,7 +3,6 @@ import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { parseGlobalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { canSubscribeToStream } from '@/lib/ai/core/stream-subscription-authz';
 import { resolveStreamJoinContext } from '@/lib/ai/core/stream-join-context';
 import { acquireRemoteChannel } from '@/lib/ai/core/remote-frame-follower';
@@ -45,7 +44,6 @@ export async function GET(
     });
     return authResult.error;
   }
-  const { userId } = authResult;
 
   const { messageId } = await context.params;
 
@@ -64,14 +62,11 @@ export async function GET(
   }
   const meta = joinContext.meta;
 
-  const channelOwner = parseGlobalChannelId(meta.pageId);
   // Page access, then conversation access. A page channel carries every conversation on
   // the page and conversations are private by default, so page access alone would let
   // any member join — and receive the tokens of — another member's PRIVATE conversation.
   // You may join a stream you started, or one in an explicitly shared conversation.
-  const hasPageAccess = channelOwner !== null
-    ? channelOwner === userId
-    : await canPrincipalViewPage(authResult, meta.pageId);
+  const hasPageAccess = await canPrincipalViewPage(authResult, meta.pageId);
 
   if (!hasPageAccess) {
     // A genuine authorization violation: this user has no business on this page at all.
@@ -106,10 +101,7 @@ export async function GET(
   // Both halves must hold: page access can be revoked, and a shared conversation can be
   // un-shared, mid-stream.
   const hasViewAccess = async (): Promise<boolean> => {
-    const pageOk = channelOwner !== null
-      ? channelOwner === userId
-      : await canPrincipalViewPage(authResult, meta.pageId);
-    if (!pageOk) return false;
+    if (!(await canPrincipalViewPage(authResult, meta.pageId))) return false;
     return canSubscribe();
   };
 

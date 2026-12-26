@@ -21,8 +21,8 @@ import { requireDb } from '@pagespace/db/test/require-db';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { accessLevelOps } from '@pagespace/lib/env-bridge/access-level';
 import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-reach';
-import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
-import { ensureGlobalSandboxSession, findSessionForConversation } from '@/lib/agent-workspaces/agent-workspaces-runtime';
+import { imagoChat, imagoPageOf, openImagoSession } from '@/test/imago-chat';
+import { findSessionForConversation } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { createDbSessionShellStore } from '@pagespace/lib/services/agent-workspaces/workspace-shells-store';
 import { buildSessionToolsDeps } from '../session-tools-runtime';
 import { createSessionTools } from '../session-tools';
@@ -61,8 +61,9 @@ describe('shells on a named environment', { timeout: 20_000 }, () => {
     const [env] = await db.insert(driveEnvs).values({ driveId: drive.id, createdBy: owner.id, costOwnerId: owner.id, name: 'video-pipeline' }).returning();
     machines.healthyEnvId = env.id;
     const conversationId = createId();
-    await resolveOrCreateConversation(owner.id, conversationId);
-    expect((await ensureGlobalSandboxSession(conversationId, actor)).ok).toBe(true);
+    await imagoChat(owner.id, conversationId);
+    const agentPageId = await imagoPageOf(owner.id);
+    expect((await openImagoSession(conversationId, actor)).ok).toBe(true);
 
     const shellIo = {
       read: vi.fn(async () => ({ ok: true as const, live: true, hasOutput: true, output: 'DONE_0' })),
@@ -72,7 +73,7 @@ describe('shells on a named environment', { timeout: 20_000 }, () => {
     const call = (tool: Tool, input: object, context: object = {}) =>
       (tool.execute as (input: object, options: object) => Promise<Record<string, unknown>>)(input, {
         toolCallId: 'call', messages: [],
-        experimental_context: { userId: owner.id, accessActor: actor, conversationId, chatSource: { type: 'global' }, ...context },
+        experimental_context: { userId: owner.id, accessActor: actor, conversationId, chatSource: { type: 'page', agentPageId }, ...context },
       });
     return { owner, drive, env, conversationId, tools, call, shellIo };
   }
@@ -167,7 +168,7 @@ describe('shells on a named environment', { timeout: 20_000 }, () => {
 
     const other = await factories.createUser({ subscriptionTier: 'pro' });
     const otherThread = createId();
-    await resolveOrCreateConversation(other.id, otherThread);
+    await imagoChat(other.id, otherThread);
     const asOther = { userId: other.id, accessActor: credentialActor(other.id, null), conversationId: otherThread };
 
     for (const context of [asPageAgent, asOther]) {

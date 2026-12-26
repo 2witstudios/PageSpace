@@ -39,7 +39,7 @@ const AUDIT_EXEMPT_ROUTES = new Map<string, string>([
   // Google redirects the browser here; the route is a one-line wrapper and the handler it calls
   // (lib/agent-accounts/google-enrollment-callback.ts) audits every connected account.
   ['agent-accounts/oauth/google/callback', 'Thin wrapper: handleAgentAccountGoogleCallback audits each connect (authz.permission.granted)'],
-  ['ai/global/[id]/usage', 'Old address of ai/conversations/[conversationId]/usage, whose handler it calls and which audits'],
+  ['ai/global/[[...path]]', 'Addresses the app no longer has: answers 410 without reading anything or asking who calls'],
   // --- Public/unauthenticated endpoints (no user context to audit) ---
   ['health', 'Infrastructure health probe, no auth or user data'],
   ['version', 'ADR 0001 D2 public handshake endpoint, no auth or user data, constant response'],
@@ -337,11 +337,6 @@ describe('Security Audit Route Coverage', () => {
     // Settings
     'ai/settings',
     // Global assistant
-    'ai/global',
-    'ai/global/active',
-    'ai/global/[id]',
-    'ai/global/[id]/messages',
-    'ai/global/[id]/messages/[messageId]',
     'ai/conversations/[conversationId]/usage',
     // Page agents
     'ai/page-agents/consult',

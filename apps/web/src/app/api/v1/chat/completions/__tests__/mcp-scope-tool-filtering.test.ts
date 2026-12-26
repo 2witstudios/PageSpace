@@ -105,7 +105,6 @@ vi.mock('@/lib/repositories/message-repository', () => ({
     getMessagesByConversationId: vi.fn().mockResolvedValue([]),
     updateMessageToolResults: vi.fn().mockResolvedValue(undefined),
     savePageMessage: vi.fn().mockResolvedValue({ saved: true, rev: 1 }),
-    saveGlobalMessage: vi.fn().mockResolvedValue({ saved: true, rev: 1 }),
     insertPageStreamingPlaceholder: vi.fn().mockResolvedValue({ inserted: true }),
     insertGlobalStreamingPlaceholder: vi.fn().mockResolvedValue({ inserted: true }),
   },

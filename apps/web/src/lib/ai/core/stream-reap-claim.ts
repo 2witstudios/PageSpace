@@ -89,11 +89,10 @@ export interface ReapClaim {
    * makes them match zero rows.
    */
   heartbeatAtClaim: Date;
-  /** The stream's channel — a real pageId, or a synthetic `user:<id>:global` id. Decides which
-   *  message the materializer writes. */
+  /** The stream's channel — a pageId. */
   channelId: string;
   conversationId: string;
-  /** The stream's owner. For a global-assistant row this doubles as `messages.userId`. */
+  /** The stream's owner. */
   userId: string;
   /** The last debounced parts snapshot. The fallback when the durable frame log cannot serve
    *  this message — and sometimes the RICHER of the two, see `recoverParts`. */

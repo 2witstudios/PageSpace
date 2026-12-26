@@ -22,7 +22,6 @@ const {
   emitted,
   mockSocketStatus,
   mockLoadAgent,
-  mockLoadGlobal,
   mockRefreshSnapshot,
   mockHealConversationToRev,
   mockRegisterWatch,
@@ -52,7 +51,6 @@ const {
     emitted: emittedEvents,
     mockSocketStatus: { current: 'disconnected' as 'disconnected' | 'connecting' | 'connected' | 'error' },
     mockLoadAgent: vi.fn().mockResolvedValue(undefined),
-    mockLoadGlobal: vi.fn().mockResolvedValue(undefined),
     mockRefreshSnapshot: vi.fn().mockResolvedValue(undefined),
     mockHealConversationToRev: vi.fn().mockResolvedValue(undefined),
     mockRegisterWatch: vi.fn(),
@@ -87,7 +85,6 @@ vi.mock('@/hooks/useChannelStreamSocket', () => ({
 
 vi.mock('@/hooks/conversationMessagesLoaders', () => ({
   loadAgentConversationMessages: mockLoadAgent,
-  loadGlobalConversationMessages: mockLoadGlobal,
   refreshConversationSnapshot: mockRefreshSnapshot,
 }));
 
@@ -126,7 +123,7 @@ const seedAt = (conversationId: string, rev: number | null, messages: UIMessage[
   store.applyLoad(conversationId, generation, messages, undefined, rev);
 };
 
-const render = (conversationId: string | null, agentPageId: string | null = AGENT_PAGE, channelId?: string | null) =>
+const render = (conversationId: string | null, agentPageId: string = AGENT_PAGE, channelId?: string | null) =>
   renderHook(() => useConversationSubscription(conversationId, { channelId, agentPageId }));
 
 describe('useConversationSubscription', () => {
@@ -150,13 +147,6 @@ describe('useConversationSubscription', () => {
       render(CONV);
 
       expect(mockLoadAgent).toHaveBeenCalledWith(AGENT_PAGE, CONV);
-    });
-
-    it('given no agent page (a global-assistant conversation), should kick the GLOBAL loader', () => {
-      render(CONV, null);
-
-      expect(mockLoadGlobal).toHaveBeenCalledWith(CONV);
-      expect(mockLoadAgent).not.toHaveBeenCalled();
     });
 
     it('given the conversation is already cached, should not re-fetch it', () => {
@@ -222,10 +212,9 @@ describe('useConversationSubscription', () => {
      *
      * `conversation-room-membership.test.ts` pins the refcount itself; these
      * pin that THIS hook drives it, which is the half that can regress on its
-     * own. The scenario is the documented one, not a contrived one:
-     * `GlobalChatContext` watches the current conversation app-wide while a
-     * pane watches the same id, so closing the pane used to emit
-     * `leave_conversation` and take the provider's delivery with it — silently,
+     * own. The scenario is a real one: the Imago panel and a pane watch the
+     * same id, so closing the pane used to emit `leave_conversation` and take
+     * the panel's delivery with it — silently,
      * because the rev-gated protocol just stops advancing the survivor's
      * watermark.
      */
@@ -236,7 +225,7 @@ describe('useConversationSubscription', () => {
 
       second.unmount();
 
-      // The pane closed; the provider is still mounted and still rendering this
+      // The pane closed; the panel is still mounted and still rendering this
       // conversation. Leaving here is what made it go deaf.
       expect(emitted).toEqual([]);
 
@@ -493,8 +482,8 @@ describe('useConversationSubscription', () => {
       expect(capturedStreamSocket.bootstrapConversationId).toBe(CONV);
     });
 
-    it('given NO channel id (a global pane riding the app-wide provider subscription), should mount no channel socket', () => {
-      render(CONV, null, null);
+    it('given no channel id, should mount no channel socket', () => {
+      render(CONV, AGENT_PAGE, null);
 
       expect(capturedStreamSocket.channelId).toBeUndefined();
     });

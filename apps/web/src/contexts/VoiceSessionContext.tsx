@@ -126,7 +126,7 @@ export type VoiceSessionDeps = Pick<
 >;
 
 /**
- * Two tiers, following `GlobalChatContext`: the controls never change identity,
+ * Two tiers: the controls never change identity,
  * so a button that only starts and stops a call does not re-render on every
  * transcript line.
  */

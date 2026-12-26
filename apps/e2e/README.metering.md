@@ -8,7 +8,7 @@ only the model provider and Stripe (webhook side) faked.
 
 | Spec | Proves |
 |------|--------|
-| `09-metering-no-bypass.spec.ts` | With enforcement ON, an out-of-credits user is refused at **every** AI entry point (chat, global chat, page-agent consult, voice synthesize, pulse generate, MCP `/v1/chat/completions`, **pulse cron**) → 402 and **no usage/billing row**. For OpenRouter-backed routes it also asserts the mock model was **never hit**. |
+| `09-metering-no-bypass.spec.ts` | With enforcement ON, an out-of-credits user is refused at **every** AI entry point (chat, Imago chat, page-agent consult, voice synthesize, pulse generate, MCP `/v1/chat/completions`, **pulse cron**) → 402 and **no usage/billing row**. For OpenRouter-backed routes it also asserts the mock model was **never hit**. |
 | `10-metering-billing.spec.ts` | A funded chat call hits the model once and debits **exactly `cost × 1.5`** (mock returns 2¢ → 3¢ charged); a usage ledger row is written and the in-flight hold settles. |
 | `11-metering-limits.spec.ts` | `402 out_of_credits` at the reserve floor; `429 too_many_in_flight` at the free-tier concurrency cap. |
 | `12-token-packs.spec.ts` | Credit-pack checkout validation (400s) and the funding webhook: a paid `checkout.session.completed` (`metadata.kind=credit_pack`) credits the never-expiring top-up bucket **exactly once** (idempotent on event id). |

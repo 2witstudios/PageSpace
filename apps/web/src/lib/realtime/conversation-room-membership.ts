@@ -5,15 +5,12 @@
  * managed per-component: `socket.leave(room)` issued by one unmounting
  * subscription evicts every other subscription in the same tab. Two
  * subscriptions on one conversation is the documented expected shape, not an
- * edge case — `GlobalChatContext` watches the current conversation app-wide
- * while a pane, `useAssistantSessionChat` or `useAgentChannelMultiplayer`
- * watches the same id — so the unconditional `leave_conversation` on unmount
+ * edge case — two panes can show the same id — so the unconditional `leave_conversation` on unmount
  * silently starved the surviving surface (review finding — MAJOR 1). The
  * rev-gated protocol made it silent rather than obviously broken: the
  * survivor's watermark just stops advancing.
  *
- * THE ASYMMETRY IS THE POINT, and it is the same one `GlobalChatContext`
- * already states about delivery: a duplicate JOIN is harmless — the server
+ * THE ASYMMETRY IS THE POINT, and it is about delivery: a duplicate JOIN is harmless — the server
  * re-authorizes and `socket.join` on a room already joined is a no-op — while
  * a duplicate LEAVE is destructive. So joins stay unconditional and only the
  * leave is refcounted.

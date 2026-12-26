@@ -1196,11 +1196,9 @@ body.keyboard-open {
 @source "../../components/agents/EndSessionDialog.tsx";
 @source "../../components/agents/EnvActivityPanel.tsx";
 @source "../../components/agents/LocalEnvEnrollment.tsx";
-@source "../../components/agents/chat/AssistantSessionChat.tsx";
 @source "../../components/agents/chat/ImagoVoiceCallToggle.tsx";
 @source "../../components/agents/chat/SessionChat.tsx";
 @source "../../components/agents/chat/useAgentSessionChat.ts";
-@source "../../components/agents/chat/useAssistantSessionChat.ts";
 @source "../../components/agents/claim-past-conversation.ts";
 @source "../../components/agents/open-without-session.ts";
 @source "../../components/agents/panes/AgentPanes.tsx";
@@ -1769,7 +1767,6 @@ body.keyboard-open {
 @source "../../components/workflows/types.ts";
 @source "../../components/workflows/workflow-data.ts";
 @source "../../components/workflows/workflow-view-model.ts";
-@source "../../contexts/GlobalChatContext.tsx";
 @source "../../contexts/VoiceSessionContext.tsx";
 @source "../../hooks/commitConfirmedReply.ts";
 @source "../../hooks/conversationCacheSocketHandlers.ts";
@@ -1797,7 +1794,6 @@ body.keyboard-open {
 @source "../../hooks/useAppStateRecovery.ts";
 @source "../../hooks/useAppleProducts.ts";
 @source "../../hooks/useAppleTransactionObserver.ts";
-@source "../../hooks/useAssistantSpendDrive.ts";
 @source "../../hooks/useAttachmentUpload.ts";
 @source "../../hooks/useAuth.ts";
 @source "../../hooks/useAutomationSpendContext.ts";
@@ -1911,7 +1907,6 @@ body.keyboard-open {
 @source "../../lib/ai/shared/chat-turn-request.ts";
 @source "../../lib/ai/shared/chat-types.ts";
 @source "../../lib/ai/shared/conversation-identity.ts";
-@source "../../lib/ai/shared/global-chat-request-body.ts";
 @source "../../lib/ai/shared/hooks/index.ts";
 @source "../../lib/ai/shared/hooks/useAgentConfig.ts";
 @source "../../lib/ai/shared/hooks/useAgentMembership.ts";
@@ -1920,7 +1915,6 @@ body.keyboard-open {
 @source "../../lib/ai/shared/hooks/useCacheMessageActions.ts";
 @source "../../lib/ai/shared/hooks/useChatErrorCause.ts";
 @source "../../lib/ai/shared/hooks/useChatSession.ts";
-@source "../../lib/ai/shared/hooks/useConversationIdentity.ts";
 @source "../../lib/ai/shared/hooks/useConversations.ts";
 @source "../../lib/ai/shared/hooks/useImageAttachments.ts";
 @source "../../lib/ai/shared/hooks/useMessageActions.ts";
@@ -1964,7 +1958,6 @@ body.keyboard-open {
 @source "../../lib/ai/streams/selectChannelRemoteStreams.ts";
 @source "../../lib/ai/streams/selectMessagesAreaMode.ts";
 @source "../../lib/ai/streams/selectRenderedMessages.ts";
-@source "../../lib/ai/streams/shouldRefreshAfterUndo.ts";
 @source "../../lib/ai/streams/shouldRefreshOnReconnect.ts";
 @source "../../lib/ai/streams/shouldReloadOnComountComplete.ts";
 @source "../../lib/ai/streams/streamSessionRegistry.ts";

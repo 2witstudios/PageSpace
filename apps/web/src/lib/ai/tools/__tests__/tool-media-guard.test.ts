@@ -1,6 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Tool } from 'ai';
 import { guardToolResultMedia } from '../tool-media-guard';
 import { toModelOutputForReadPage } from '../read-page-vision-output';
@@ -85,10 +83,5 @@ describe('guardToolResultMedia', () => {
       const own = { description: 'mine' } as unknown as Tool;
       expect(guardToolResultMedia({ readFile: own, execute_tool: own }, noVision)).toEqual({ readFile: own, execute_tool: own });
     });
-  });
-
-  it('the global turn guards after the approval tool is injected, so that tool is covered', () => {
-    const source = readFileSync(join(__dirname, '../../chat-pipeline/global-chat-turn.ts'), 'utf8');
-    expect(source.indexOf('guardToolResultMedia(finalTools')).toBeGreaterThan(source.indexOf('await withEnvApprovalTool('));
   });
 });

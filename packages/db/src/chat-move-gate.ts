@@ -20,7 +20,7 @@ import type { RunnableMigration } from './migration-runner';
  */
 export interface ChatMoveGate { onUpgrade: boolean; before: string | null }
 
-export const CHAT_MOVE_GATE: ChatMoveGate = { onUpgrade: false, before: null };
+export const CHAT_MOVE_GATE: ChatMoveGate = { onUpgrade: true, before: null };
 
 /** Set by both Compose files and nowhere else. */
 export const MOVE_CHATS_ENV = 'MOVE_CHATS_DURING_MIGRATE';

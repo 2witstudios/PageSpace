@@ -257,7 +257,6 @@
         "src/agent-workspaces/redact-conversation-listing.ts",
         "src/agent-workspaces/workspace-sprite-key.ts",
         "src/ai/context-window.ts",
-        "src/ai/global-channel-id.ts",
         "src/ai/model-defaults.ts",
         "src/ai/normalize-parts.ts",
         "src/ai/summarization-prompt.ts",

@@ -70,8 +70,8 @@ export async function PATCH(
     // Reads the UNIFIED `messages` table since the message-table merge (epic
     // "Agent-Session Single Source of Truth", Phase 4 / D6); `pageId` is
     // derived from the conversation, so the binding check just below still
-    // rejects a message that belongs to another agent — or to the global
-    // assistant, whose rows derive `pageId: null` and can never equal agentId.
+    // rejects a message that belongs to another agent — or to no
+    // page, whose rows derive `pageId: null` and can never equal agentId.
     const message = await messageRepository.getMessageById(messageId);
     if (!message || !message.isActive) {
       return NextResponse.json({ error: 'Message not found' }, { status: 404 });
@@ -209,8 +209,8 @@ export async function DELETE(
     // Reads the UNIFIED `messages` table since the message-table merge (epic
     // "Agent-Session Single Source of Truth", Phase 4 / D6); `pageId` is
     // derived from the conversation, so the binding check just below still
-    // rejects a message that belongs to another agent — or to the global
-    // assistant, whose rows derive `pageId: null` and can never equal agentId.
+    // rejects a message that belongs to another agent — or to no
+    // page, whose rows derive `pageId: null` and can never equal agentId.
     const message = await messageRepository.getMessageById(messageId);
     if (!message || !message.isActive) {
       return NextResponse.json({ error: 'Message not found' }, { status: 404 });
