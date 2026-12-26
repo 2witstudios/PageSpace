@@ -18,7 +18,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
-import { closePool, createTestDb, runMigrations, truncateAll, type TestDb } from './setup';
+import { acceptOldChats, closePool, createTestDb, refuseOldChats, runMigrations, truncateAll, type TestDb } from './setup';
 import { exitCodeOf, main, parseArgs, publicResult, runMove, runRevert, runVerify, USAGE, UsageError } from '../move-global-conversations';
 
 const SECRET = 'words of a private chat';
@@ -26,12 +26,14 @@ const HOUR = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms);
 
 let testDb: TestDb;
+let rules: Awaited<ReturnType<typeof acceptOldChats>>;
 const printed: string[] = [];
 
 beforeAll(async () => {
   process.env.ENCRYPTION_KEY ||= 'test-encryption-key-32-chars-minimum-required-length';
   testDb = createTestDb();
   await runMigrations(testDb);
+  rules = await acceptOldChats(testDb);
 });
 
 beforeEach(async () => {
@@ -44,6 +46,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   vi.restoreAllMocks();
+  await refuseOldChats(testDb, rules);
   await closePool();
   await pool.end();
 });

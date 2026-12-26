@@ -27,7 +27,7 @@ export const conversationCompactions = pgTable(
     pageIdIdx: index('conversation_compactions_page_id_idx').on(table.pageId),
     sourceCheck: check(
       'conversation_compactions_source_chk',
-      sql`${table.source} IN ('page', 'global')`
+      sql`${table.source} = 'page'`
     ),
   })
 );

@@ -1,0 +1,1 @@
+- **Self-hosted: the database now keeps every chat on a page.** The upgrade moves your chats first and stops, saying what to do, if one is left. See "Chats move onto the Imago page" in `infrastructure/UPGRADE.md`.

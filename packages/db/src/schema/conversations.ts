@@ -6,14 +6,14 @@ import { createId } from '@paralleldrive/cuid2';
 
 /**
  * Unified conversations table for all chat types
- * Supports global, page-specific, and drive-specific conversations
+ * Every chat is on a page, except the API-managed ones (`client`), which are in a drive
  */
 export const conversations = pgTable('conversations', {
   id: text('id').primaryKey().$defaultFn(() => createId()),
   userId: text('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
   title: text('title'), // Auto-generated from first message or user-defined
-  type: text('type').notNull(), // 'global' | 'page' | 'drive'
-  contextId: text('contextId'), // null for global, pageId for page chats, driveId for drive chats
+  type: text('type').notNull(), // 'page' | 'client' | 'drive'
+  contextId: text('contextId'), // pageId for page chats, driveId for client and drive chats
   /**
    * THE PAGE LINK FOR A `type='client'` THREAD — the API-managed conversations
    * `POST /api/v1/conversations` mints for pagespace-cli and other
@@ -102,7 +102,7 @@ export const conversations = pgTable('conversations', {
    * call: the source it preselected from the drive's default, then the person's default
    * (wallets.defaultSpendSource), is pinned here while the column is NULL
    * (pinConversationSource), so a later default change or an emptied wallet never moves
-   * the conversation. A global conversation is never pinned (its drive follows the person).
+   * the conversation. A conversation in no drive is never pinned.
    *
    * NULL means nothing is stored yet: the gate preselects as above, and refuses where a
    * person still has more than one source (SPEND-4). It never guesses a wallet.
@@ -134,24 +134,24 @@ export const conversations = pgTable('conversations', {
    */
   agentPageIdx: index('conversations_agent_page_id_idx').on(table.agentPageId),
   /**
+   * Every chat is on a page. 'global' was a chat with the assistant on none; those were moved to the Imago page
+   * (scripts/move-global-conversations.ts), and nothing shows or writes one any more.
+   */
+  notGlobal: check('conversations_not_global_chk', sql`${table.type} <> 'global'`),
+  /**
    * `type` ⇄ `contextId` consistency — the invariant every reader has always
    * assumed and nothing has ever enforced (epic "Agent-Session Single Source
    * of Truth", Phase 4 — integrity constraints). It becomes load-bearing at
    * the message merge: a page conversation's page IS `contextId`, so a page
-   * row with a NULL context is a message set with no page, and a global row
-   * with a context is a page reference the global reader will never look at.
+   * row with a NULL context is a message set with no page.
    *
-   * All THREE are added `NOT VALID` (hand-appended in migration 0250 —
+   * Both are added `NOT VALID` (hand-appended in migration 0250 —
    * drizzle has no expression for it): new and updated rows are checked from
    * the moment they land, the legacy corpus is not scanned, and the
    * `VALIDATE CONSTRAINT` decision belongs to a later PR that has looked at
    * real data. Written as `type <> X OR ...` rather than `CASE`, so a row of
    * any other type is unconstrained rather than accidentally forbidden.
    */
-  globalHasNoContext: check(
-    'conversations_global_context_null_chk',
-    sql`${table.type} <> 'global' OR ${table.contextId} IS NULL`,
-  ),
   pageHasContext: check(
     'conversations_page_context_present_chk',
     sql`${table.type} <> 'page' OR ${table.contextId} IS NOT NULL`,
@@ -159,7 +159,7 @@ export const conversations = pgTable('conversations', {
   /**
    * Included after auditing the writers rather than the rows: NO code path in
    * this repo mints a `type='drive'` conversation (`createConversation` writes
-   * 'page', the global repository writes 'global'; the value survives only in
+   * 'page'; the value survives only in
    * this column's comment and in type unions). So the constraint cannot break
    * a live writer, and `NOT VALID` means it cannot break a legacy row either —
    * it exists to make the first drive-scoped writer supply the driveId
@@ -172,8 +172,8 @@ export const conversations = pgTable('conversations', {
 }));
 
 /**
- * THE message table — one table for every conversation type (global
- * assistant, page chat, drive chat, API-managed client threads).
+ * THE message table — one table for every conversation type (page chat,
+ * drive chat, API-managed client threads).
  *
  * `chat_messages` was merged INTO this table across Phase 4 of the epic
  * "Agent-Session Single Source of Truth" (D6) and DROPPED at PR 15, migration

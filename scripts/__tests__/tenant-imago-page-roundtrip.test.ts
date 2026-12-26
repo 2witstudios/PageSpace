@@ -238,7 +238,7 @@ describe('a tenant bundle and the Imago page', () => {
   it('should record a move only for a chat that is on a page there', async () => {
     // The first bundle left before the move, the second after it.
     await db.execute(sql`DELETE FROM conversation_moves`);
-    await db.execute(sql`UPDATE conversations SET type = 'global', "contextId" = NULL WHERE id = ${CHAT}`);
+    await db.execute(sql`UPDATE conversations SET type = 'client', "contextId" = NULL WHERE id = ${CHAT}`);
     await exportBundle();
     const first = path.join(tmpDir, 'first');
     await rename(path.join(tmpDir, 'bundle'), first);
@@ -250,7 +250,7 @@ describe('a tenant bundle and the Imago page', () => {
     await importBundle('first');
     await importBundle();
 
-    expect(await rows(`SELECT type FROM conversations WHERE id = '${CHAT}'`)).toEqual([{ type: 'global' }]);
+    expect(await rows(`SELECT type FROM conversations WHERE id = '${CHAT}'`)).toEqual([{ type: 'client' }]);
     expect(await rows('SELECT "conversationId" FROM conversation_moves')).toEqual([]);
   });
 

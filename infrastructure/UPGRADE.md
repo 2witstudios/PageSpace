@@ -61,7 +61,7 @@ migrations, then recreate the processor, web, realtime and cron.
 ## Chats move onto the Imago page
 
 This release no longer has assistant chats without a page. Its `migrate` moves those chats onto each person's Imago page
-first.
+first, and from then on the database takes no chat without one.
 
 **Before you upgrade**
 
@@ -78,6 +78,14 @@ first.
 
   Not `docker compose up -d --build`: it can replace the old containers before `migrate` has succeeded, and then there is
   nothing to go back to. Don't remove images or containers (`prune`, `down`) before the new version runs.
+
+- **Without our Compose files,** `bun run db:migrate` stops with `Moving chats stopped:` while a chat is left. Stop the app,
+  then run this from the root of that release's source, with the `DATABASE_URL` and `ENCRYPTION_KEY` the app uses:
+
+  ```bash
+  bun install && bunx turbo run build --filter=@pagespace/lib
+  MOVE_CHATS_DURING_MIGRATE=1 bun run db:migrate
+  ```
 
 - A reply that was running when the app stopped holds the move for two minutes. One that had run for an hour or more can hold
   it for up to two hours after it began.
@@ -113,7 +121,7 @@ docker compose run --rm migrate          # tenant: with its usual -p, -f and --e
 docker start $(docker compose ps -aq cron web realtime processor admin)   # tenant: without admin, with its usual -p, -f and --env-file
 ```
 
-Chats that were moved already open there on the Imago page. Once the new version runs, going back needs the backup.
+Chats that were moved already open there on the Imago page. Once the new version runs, or migration `0422` is applied, going back needs the backup.
 
 ## 2026-12 — Profile text moves into the memory pages: run the backfill once
 
