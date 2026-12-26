@@ -1,11 +1,8 @@
 /**
- * THE PROMPT SECTIONS THE ANSWERED MESSAGE CONTRIBUTES — @mentions and command injections —
- * shared by both turns.
+ * THE PROMPT SECTIONS THE ANSWERED MESSAGE CONTRIBUTES — @mentions and command injections.
  *
- * Both used to compute these inline, byte for byte, inside the user-message save. A regenerate
- * (CHAT-3) answers a message that is already saved, so it needs the same sections WITHOUT the
- * save — which made the computation a function of the message text rather than of the save,
- * and gave it one home instead of four copies (`turn-duplication-ratchet.test.ts`).
+ * A function of the message text rather than of the user-message save: a regenerate (CHAT-3)
+ * answers a message that is already saved, so it needs the same sections WITHOUT the save.
  *
  * Neither section is persisted: the tokens stay in the saved content (transcripts render each as
  * a chip) and only the system prompt gains the injections.

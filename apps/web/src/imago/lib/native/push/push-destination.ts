@@ -54,7 +54,7 @@ export function screenFor(data: Record<string, unknown>): PushDestination | null
     return route(conversationId ? `/dm/${enc(conversationId)}` : '/dm');
   }
 
-  // An agent's message opens its page at the message; a Global Assistant one opens its conversation.
+  // An agent's message opens its page at the message; an Imago one opens its conversation.
   if (type === 'AGENT_MESSAGE') return route(agentMessageImagoPath(data));
 
   if (type === 'CONNECTION_REQUEST' || type === 'CONNECTION_ACCEPTED' || type === 'CONNECTION_REJECTED') {

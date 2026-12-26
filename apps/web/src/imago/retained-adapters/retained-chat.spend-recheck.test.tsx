@@ -37,7 +37,6 @@ vi.mock('@/components/ai/chat/input/ChatTextarea', () => ({
 vi.mock('@/components/agents/chat/SessionChat', () => ({
   default: ({ conversationId, initialSend }: { conversationId: string; initialSend?: { text: string } }) => <div data-testid="session" data-conversation={conversationId}>{initialSend?.text}</div>,
 }));
-vi.mock('@/components/agents/chat/AssistantSessionChat', () => ({ default: () => null }));
 const { RetainedChat } = await import('./retained-chat');
 
 const source = (walletId: string) => Response.json({ driveId: 'd1', options: [], resolved: { kind: 'spend', source: 'drive_wallet', walletId, fallbackApplied: false, fallbackFrom: null } });

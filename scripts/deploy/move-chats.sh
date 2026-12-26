@@ -6,14 +6,14 @@
 # It uses the image of the release web runs now, and refuses when it can't tell which that is.
 #
 # Usage: move-chats.sh [file to write the machine's name to, for remove-move-machine.sh]
-# Required env: FLY_API_TOKEN, ACTION (dry-run | move | verify | revert)
-# Optional env: CONFIRM (must repeat ACTION for move and revert), LIMIT, RUN_ID (revert only)
+# Required env: FLY_API_TOKEN, ACTION (dry-run | move | verify)
+# Optional env: CONFIRM (must repeat ACTION for move), LIMIT
 set -euo pipefail
 
 NAME_FILE="${1:-/dev/null}"
 : "${FLY_API_TOKEN:?FLY_API_TOKEN must be set}"
 LIMIT="${LIMIT:-}"
-RUN_ID="${RUN_ID:-}"
+RUN_ID=""
 
 fail() {
   echo "ERROR: $1 Nothing was started." >&2
@@ -21,8 +21,6 @@ fail() {
 }
 
 [[ "$LIMIT" =~ ^([1-9][0-9]*)?$ ]] || fail "The limit must be a whole number above 0."
-[[ "$RUN_ID" =~ ^([a-z0-9]{20,32})?$ ]] || fail "That is not the id of a run."
-[[ -z "$RUN_ID" || "${ACTION:-}" == revert ]] || fail "The id of a run goes with revert only."
 
 case "${ACTION:-}" in
   dry-run | move)
@@ -35,13 +33,9 @@ case "${ACTION:-}" in
     [[ -z "$LIMIT" ]] || fail "verify always looks at everything and takes no limit."
     ARGS=(--verify)
     ;;
-  revert)
-    [[ -n "$RUN_ID" ]] || fail "revert needs the id of the run, which that run printed."
-    ARGS=(--revert --run "$RUN_ID")
-    ;;
-  *) fail "Choose dry-run, move, verify or revert." ;;
+  *) fail "Choose dry-run, move or verify." ;;
 esac
-if [[ "$ACTION" == move || "$ACTION" == revert ]] && [[ "${CONFIRM:-}" != "$ACTION" ]]; then
+if [[ "$ACTION" == move && "${CONFIRM:-}" != move ]]; then
   fail "Type \"$ACTION\" in the confirm field."
 fi
 [[ -z "$LIMIT" ]] || ARGS+=(--limit "$LIMIT")

@@ -16,7 +16,6 @@ import { ensureTestDb } from '@/test/ensure-test-db';
 
 const START = Date.now() - 60_000;
 const at = (index: number) => new Date(START + index * 1000);
-const GLOBAL: CompactionScope = { source: 'global' };
 const PAGE: CompactionScope = { source: 'page', pageId: 'page-1' };
 const OTHER_PAGE: CompactionScope = { source: 'page', pageId: 'page-2' };
 
@@ -43,13 +42,12 @@ describe('the summaries of one chat', () => {
   beforeEach(async () => {
     userId = (await factories.createUser()).id;
     [chatId, keptId] = [createId(), createId()];
-    await db.insert(conversations).values([chatId, keptId].map((id) => ({ id, userId, type: 'global', contextId: null })));
-    await summarise(keptId, GLOBAL, 3);
+    await db.insert(conversations).values([chatId, keptId].map((id) => ({ id, userId, type: 'client', contextId: null })));
     await summarise(keptId, PAGE, 3);
   });
 
   afterEach(async () => {
-    expect(await summaries(keptId)).toEqual({ global: 'global up to 3', page: 'page up to 3' });
+    expect(await summaries(keptId)).toEqual({ page: 'page up to 3' });
     await db.delete(conversations).where(inArray(conversations.id, [chatId, keptId]));
     await db.delete(users).where(eq(users.id, userId));
   });
@@ -59,10 +57,9 @@ describe('the summaries of one chat', () => {
     ['undoing from message 2', (scope: CompactionScope) => undoFrom(scope, 2)],
   ])('%s', (_name, act) => {
     it.each([
-      ['global', 'page', GLOBAL, PAGE],
-      ['page', 'global', PAGE, GLOBAL],
-      ['page', 'page of another page', PAGE, OTHER_PAGE],
-    ] as const)('named %s, clears the one stored as %s, and one still being written loses', async (_named, _stored, named, stored) => {
+      ['its page', 'another page', PAGE, OTHER_PAGE],
+      ['another page', 'its page', OTHER_PAGE, PAGE],
+    ] as const)('named for %s, clears the one stored for %s, and one still being written loses', async (_named, _stored, named, stored) => {
       await summarise(chatId, stored, 3);
       await act(named);
       expect((await summaries(chatId))[stored.source]).toBe('');
@@ -70,28 +67,12 @@ describe('the summaries of one chat', () => {
       expect(await summarise(chatId, named, 3)).toBe(false);
       expect(Object.values(await summaries(chatId)).join('')).toBe('');
     });
-
-    it('clears both when the chat has two', async () => {
-      await summarise(chatId, GLOBAL, 3);
-      await summarise(chatId, PAGE, 3);
-      await act(GLOBAL);
-      expect(await summaries(chatId)).toEqual({ global: '', page: '' });
-    });
   });
 
-  it('an undo clears both when only the summary it did not name reaches the undone messages', async () => {
-    await summarise(chatId, GLOBAL, 1);
-    await summarise(chatId, PAGE, 3);
-    await undoFrom(GLOBAL, 2);
-    expect(await summaries(chatId)).toEqual({ global: '', page: '' });
-  });
-
-  it('an undo keeps both when they end before it, and refuses one still being written', async () => {
-    await summarise(chatId, GLOBAL, 1);
+  it('an undo keeps one that ends before it, and refuses one still being written', async () => {
     await summarise(chatId, PAGE, 1);
-    await undoFrom(GLOBAL, 2);
-    expect(await summarise(chatId, GLOBAL, 3, 1)).toBe(false);
+    await undoFrom(OTHER_PAGE, 2);
     expect(await summarise(chatId, PAGE, 3, 1)).toBe(false);
-    expect(await summaries(chatId)).toEqual({ global: 'global up to 1', page: 'page up to 1' });
+    expect(await summaries(chatId)).toEqual({ page: 'page up to 1' });
   });
 });

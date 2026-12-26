@@ -195,23 +195,14 @@ const USER_ACTOR: Actor = { kind: 'user' };
 
 async function resolveActor(context: ToolExecutionContext): Promise<Actor> {
   const agentPageId = getAgentPageId(context);
-  if (!agentPageId) {
-    if (context.chatSource?.type === 'global' && context.conversationId) {
-      const actor = toolActor(context);
-      const assistant = await resolveUserAssistantIdentity(actor, context.conversationId);
-      if (assistant?.kind === 'classic') {
-        return { kind: 'imago', excludedDriveIds: await imagoExcludedDriveIds(actor.userId) };
-      }
-    }
-    return USER_ACTOR;
-  }
+  if (!agentPageId) return USER_ACTOR;
   const row = await fetchActingPageRow(agentPageId);
   if (row?.type !== PageType.AI_CHAT) return USER_ACTOR;
   if (row.builtinOwnerId != null) {
     const assistant = row.builtinOwnerId === context.userId
       ? await resolveUserAssistantIdentity(toolActor(context), context.conversationId)
       : null;
-    if (assistant?.kind !== 'imago' || assistant.agentPageId !== agentPageId) return { kind: 'nobody', agentPageId };
+    if (assistant?.agentPageId !== agentPageId) return { kind: 'nobody', agentPageId };
     return { kind: 'imago', excludedDriveIds: await imagoExcludedDriveIds(context.userId) };
   }
   return row.userScopedAccess ? USER_ACTOR : { kind: 'agent', agentPageId };

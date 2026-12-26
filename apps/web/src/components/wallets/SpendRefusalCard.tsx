@@ -94,10 +94,7 @@ export function SpendRefusalCardView({ refusal, choices, canChoose = true, myCap
  */
 export function SpendRefusalCard({ refusal }: { refusal: AISpendRefusal }) {
   const surface = useSpendSurface();
-  const { spend, canChoose, choose } = useConversationSpend(surface?.conversationId ?? null, {
-    driveId: surface?.driveId ?? null,
-    isGlobal: surface?.isGlobal ?? false,
-  });
+  const { spend, canChoose, choose } = useConversationSpend(surface?.conversationId ?? null);
   const capDriveId = refusal.reason === 'source_cap_reached' && refusal.source === 'drive_wallet' ? spend?.driveId ?? null : null;
   const { wallet } = useDriveWallet(capDriveId);
   return (

@@ -16,7 +16,7 @@ import {
   respondWith,
 } from './webrtc-fakes';
 
-const TARGET: VoiceTarget = { conversationId: 'conv-1', type: 'global' };
+const TARGET: VoiceTarget = { conversationId: 'conv-1', type: 'page', contextId: 'agent1', agentPageId: 'agent1' };
 
 const named = (name: string): Error => {
   const error = new Error(name);
@@ -130,6 +130,7 @@ describe('connectVoiceCall — the handshake', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       sdp: 'v=0 fake offer',
       conversationId: 'conv-1',
+      agentPageId: 'agent1',
     });
   });
 

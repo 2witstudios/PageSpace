@@ -97,15 +97,15 @@ export interface SubscribeOptions {
 export interface SubscribeReadableOptions {
   fromSeq: number;
   /**
-   * Optional early detach. **The generation routes must NOT pass `request.signal` here.**
+   * Optional early detach. **The generation route must NOT pass `request.signal` here.**
    *
    * Two reasons, and the first is the one that matters. `disconnect-immunity.test.ts` is a
    * source-level tripwire that forbids any read of `request.signal` in
-   * `app/api/ai/chat/route.ts` and `app/api/ai/global/[id]/messages/route.ts`, because
+   * `app/api/ai/chat/route.ts`, because
    * that is a one-line change that silently reverts the system to client-owned streams and
    * breaks no test. It is a blunt line-level check and it cannot tell "wired into
    * streamText" (catastrophic) from "wired into a subscriber's detach" (harmless), so the
-   * routes simply must not name it. Do not amend the allowlist — the tripwire's own
+   * route simply must not name it. Do not amend the allowlist — the tripwire's own
    * docblock asks you not to.
    *
    * Second: it is redundant there anyway. When an HTTP client hangs up, the response

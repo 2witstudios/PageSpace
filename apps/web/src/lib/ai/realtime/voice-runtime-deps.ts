@@ -21,8 +21,7 @@ import {
   messageRepository,
   type BeforeSaveHook,
 } from '@/lib/repositories/message-repository';
-import { isNewConversationId, ConversationHistoryDeletedError, ConversationOwnershipError } from '@/lib/repositories/conversation-id';
-import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
+import { isNewConversationId } from '@/lib/repositories/conversation-id';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
@@ -62,7 +61,6 @@ import type { RealtimeToolDispatchDeps } from './tool-dispatch';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { voiceBridgeActor } from './tool-dispatch';
 import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
-import { countCreated, countNotCreated, SERVICE_CALLER } from '@/lib/monitoring/conversation-use';
 
 /**
  * The subset of a `conversations` row both consumers need. Narrowed here rather
@@ -136,7 +134,7 @@ const loadAgentPage = async (pageId: string): Promise<AgentPage | undefined> => 
  * serialises against the delete, so the two cannot both believe they won. The
  * typed chat paths carry the same re-check for the same reason; theirs differ
  * in what they do about a MISSING row, because they can race their own eager
- * conversation creation. Voice cannot: every path reaching these two wrappers
+ * conversation creation. Voice cannot: every path reaching this wrapper
  * has already loaded or created the row, so a row that is gone by now was
  * deleted, and refusing is the honest answer.
  */
@@ -293,39 +291,14 @@ export const voiceSpendDeps = (auth: AuthResult): VoiceSpendDeps => ({
 export const voiceTranscriptDeps: TranscriptPersistenceDeps = {
   loadConversation,
   createConversation: async (userId, conversationId) => {
-    try {
-      const pageId = isNewConversationId(conversationId) ? await pageForNewAssistantChat(userId, 'voice') : null;
-      if (pageId !== null) {
-        const outcome = await conversationRepository.createConversation(conversationId, userId, pageId);
-        // Two first turns can meet here: the one that comes second finds the row the other made.
-        const conversation = outcome === 'message_owner_conflict' ? undefined : await loadConversation(conversationId);
-        return conversation?.userId === userId ? { conversation, made: outcome === 'created' } : undefined;
-      }
-      const { conversation, isNew } = await resolveOrCreateConversation(userId, conversationId);
-      if (isNew) countCreated('voice', SERVICE_CALLER);
-      const row = narrow(conversation);
-      return row && { conversation: row, made: isNew };
-    } catch (error) {
-      countNotCreated('voice', SERVICE_CALLER);
-      // Both are refusals with a name on them, not crashes: an id belonging to
-      // someone else, and an id whose thread was deleted from history. Either
-      // way the turn has nowhere to go, and the caller reports that.
-      if (
-        error instanceof ConversationOwnershipError ||
-        error instanceof ConversationHistoryDeletedError
-      ) {
-        return undefined;
-      }
-      throw error;
-    }
+    if (!isNewConversationId(conversationId)) return undefined;
+    const outcome = await conversationRepository.createConversation(conversationId, userId, await pageForNewAssistantChat(userId, 'voice'));
+    // Two first turns can meet here: the one that comes second finds the row the other made.
+    const conversation = outcome === 'message_owner_conflict' ? undefined : await loadConversation(conversationId);
+    return conversation?.userId === userId ? { conversation, made: outcome === 'created' } : undefined;
   },
   // The bridge hop's actor carries the call's ceremony evidence (see voiceBridgeActor).
   canAccess: (userId, conversation, authentication) => canUseVoiceIn(voiceBridgeActor(userId, authentication), conversation),
-  saveGlobalMessage: (args) =>
-    messageRepository.saveGlobalMessage({
-      ...args,
-      beforeSave: activeConversationGuard(args.conversationId),
-    }),
   savePageMessage: (args) =>
     messageRepository.savePageMessage({
       ...args,

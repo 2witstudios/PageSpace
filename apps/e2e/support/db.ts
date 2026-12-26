@@ -17,6 +17,8 @@ import { agentWorkspaceShells } from '@pagespace/db/schema/agent-workspaces';
 import { sessionService } from '../../../packages/lib/src/auth/session-service';
 import { ceremonyAuthentication } from '../../../packages/lib/src/auth/authentication-evidence';
 import { generateCSRFToken } from '../../../packages/lib/src/auth/csrf-utils';
+import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
+import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { hashToken } from '../../../packages/lib/src/auth/token-utils';
 
 import type { PersonalSubscriptionTier as Tier } from '@pagespace/lib/billing/subscription-tiers';
@@ -222,13 +224,15 @@ export async function seedChatConversation(
   return conversationId;
 }
 
-/** Create a global conversation owned by the user (for /api/ai/global/[id]/messages). */
-export async function createGlobalConversation(userId: string): Promise<string> {
+/** A chat of the user's with their own Imago, whose page (and the Home it is in) is made when they have none. */
+export async function createImagoConversation(userId: string): Promise<{ conversationId: string; pageId: string }> {
+  await provisionHomeDriveIfNeeded(userId);
+  const pageId = (await provisionImagoAgents(userId)).agents.imago;
   const [row] = await db
     .insert(conversations)
-    .values({ userId, type: 'global', title: 'e2e' })
+    .values({ userId, type: 'page', contextId: pageId, title: 'e2e' })
     .returning();
-  return row.id;
+  return { conversationId: row.id, pageId };
 }
 
 /**

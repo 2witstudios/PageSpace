@@ -35,7 +35,7 @@ const REQUIRED: Array<{ runner: string; filter: string; path: string }> = [
   { runner: 'run_db_test_suite', filter: '@pagespace/lib', path: 'src/agents/__tests__/imago-drive-access.integration.test.ts' },
   { runner: 'run_db_test_suite', filter: '@pagespace/lib', path: 'src/agents/__tests__/provision-imago-agents.integration.test.ts' },
   { runner: 'run_test_suite', filter: 'web', path: 'src/lib/ai/chat-pipeline/__tests__/imago-agent-reach.security.test.ts' },
-  { runner: 'run_test_suite', filter: 'web', path: 'src/lib/ai/chat-pipeline/__tests__/imago-global-parity.integration.test.ts' },
+  { runner: 'run_test_suite', filter: 'web', path: 'src/lib/ai/chat-pipeline/__tests__/imago-turn.integration.test.ts' },
   { runner: 'run_test_suite', filter: 'web', path: 'src/lib/ai/tools/__tests__/actor-permissions.test.ts' },
   { runner: 'run_test_suite', filter: '@pagespace/lib', path: 'src/agent-workspaces/__tests__/decide-workspace-access.test.ts' },
   { runner: 'run_db_test_suite', filter: '@pagespace/lib', path: 'src/compliance/export/__tests__/imago-drive-access-export.integration.test.ts' },

@@ -27,7 +27,7 @@ const toasts = vi.hoisted(() => ({ said: vi.fn() }));
 vi.mock('../../frame/drives/scope-switch', () => ({ ScopeSwitch: () => <button type="button">Drive choice</button> }));
 vi.mock('sonner', () => ({ toast: { success: toasts.said, error: toasts.said } }));
 const sourceRead = vi.hoisted(() => vi.fn());
-vi.mock('@/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { sourceRead(conversationId, scope); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
+vi.mock('@/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null) => { sourceRead(conversationId); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
 import { useSpendContextStore } from '@/stores/useSpendContextStore';
 import { FIRST_RUN_WAIT } from '@/imago/ui/onboarding/first-conversation/use-first-conversation';
 const { ChatPane } = await import('./chat-pane');
@@ -114,12 +114,12 @@ const summary = (container: HTMLElement) => container.querySelector('aside > hea
 
 it.each([
   ['support', 'Support', 'Support'],
-  [null, undefined, 'Imago'],
+  ['p-imago', 'Imago', 'Imago'],
 ] as const)('names the retained %s session and lets Imago clear it', async (id, agentTitle, shown) => {
   useRetainedChatSelection.getState().select({ sessionId: 'w1', conversationId: 's1', agentId: id, agentTitle, driveId: 'd1', isReadOnly: false });
   const { container } = show('/d1/agents'); await settle();
   expect(summary(container)).toBe(`Choose agent: ${shown}`);
-  // The retained global session IS Imago: its row is the checked one, never a second "Chosen" Imago.
+  // A retained session with Imago IS Imago: its row is the checked one, never a second "Chosen" Imago.
   expect(radio(container, shown).getAttribute('aria-checked')).toBe('true');
   expect(container.querySelectorAll('[role="radio"]').length).toBe(container.querySelectorAll('[role="radio"][aria-checked]').length);
   await act(async () => { radio(container, 'Imago').click(); });
@@ -175,7 +175,7 @@ describe('History and New chat in the head', () => {
 
   it('opens a conversation from History over one shown without a session (IMX-4.6)', async () => {
     dispatch(transactions.toggleChatHistory, undefined);
-    openInImagoChat({ sessionId: null, conversationId: 'past', agentId: null, driveId: null, isReadOnly: false });
+    openInImagoChat({ sessionId: null, conversationId: 'past', agentId: 'support', driveId: null, isReadOnly: false });
     const { container } = show(); await settle();
     expect(container.querySelector('[data-retained-host]')?.parentElement?.hidden).toBe(false);
     click(container.querySelector<HTMLButtonElement>('button[aria-label="Chat history"]')!);
@@ -221,11 +221,11 @@ describe('History and New chat in the head', () => {
 });
 
 it('the header names the active conversation source rather than the open route drive', async () => {
-  useSpendContextStore.getState().register('focused-other', { conversationId: 'c-other', driveId: 'd-other', isGlobal: false });
+  useSpendContextStore.getState().register('focused-other', { conversationId: 'c-other', driveId: 'd-other' });
   const { container } = show('/d1'); await settle();
   const chip = container.querySelector('aside > header [data-testid="spend-source-chip"]');
   expect(chip).not.toBeNull();
-  expect(sourceRead).toHaveBeenCalledWith('c-other', { driveId: 'd-other', isGlobal: false });
+  expect(sourceRead).toHaveBeenCalledWith('c-other');
 });
 
 describe('model choice in the agent picker', () => {

@@ -1,5 +1,5 @@
 /**
- * Shared chat components - used by both Agent engine and Global Assistant engine
+ * Shared chat components
  */
 
 // Chat infrastructure

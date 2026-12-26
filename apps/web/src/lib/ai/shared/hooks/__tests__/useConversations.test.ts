@@ -99,51 +99,15 @@ describe('useConversations createConversation', () => {
     expect(onConversationCreate).toHaveBeenCalledTimes(1);
   });
 
-  describe('global mode (agentId: null)', () => {
-    it('given the create POST resolves, should adopt the server-returned id, not a client-generated one — /api/ai/global does not honor a client-supplied id', async () => {
-      mockFetchWithAuth.mockResolvedValue({
-        ok: true,
-        json: async () => ({ conversationId: 'server-minted-id' }),
-      });
+  it('given no agent yet, should create nothing and send nothing', async () => {
+    const onConversationCreate = vi.fn();
+    const { result } = renderHook(() =>
+      useConversations({ agentId: null, currentConversationId: null, enabled: false, onConversationCreate })
+    );
 
-      const onConversationCreate = vi.fn();
-      const { result } = renderHook(() =>
-        useConversations({
-          agentId: null,
-          currentConversationId: null,
-          enabled: false,
-          onConversationCreate,
-        })
-      );
-
-      const resolvedId = await act(() => result.current.createConversation());
-
-      expect(resolvedId).toBe('server-minted-id');
-      expect(onConversationCreate).toHaveBeenCalledWith('server-minted-id');
-      expect(onConversationCreate).toHaveBeenCalledTimes(1);
-
-      const [, requestInit] = mockFetchWithAuth.mock.calls[0];
-      const body = JSON.parse((requestInit as RequestInit).body as string);
-      expect(body).not.toHaveProperty('conversationId');
-    });
-
-    it('given the create POST fails, should return null and not call onConversationCreate', async () => {
-      mockFetchWithAuth.mockResolvedValue({ ok: false });
-      const onConversationCreate = vi.fn();
-      const { result } = renderHook(() =>
-        useConversations({
-          agentId: null,
-          currentConversationId: null,
-          enabled: false,
-          onConversationCreate,
-        })
-      );
-
-      const resolvedId = await act(() => result.current.createConversation());
-
-      expect(resolvedId).toBeNull();
-      expect(onConversationCreate).not.toHaveBeenCalled();
-    });
+    expect(await act(() => result.current.createConversation())).toBeNull();
+    expect(onConversationCreate).not.toHaveBeenCalled();
+    expect(mockFetchWithAuth).not.toHaveBeenCalled();
   });
 });
 
@@ -216,12 +180,7 @@ describe('useConversations deleteConversation', () => {
   });
 });
 
-// round 13 review finding — chatgpt-codex-connector on PR #2299: the
-// Assistant pane's History tab (agentId null) fetched the LEGACY, bare-array
-// `/api/ai/global` endpoint and read `data.conversations` from it — which is
-// undefined on a bare array, so the list was always empty regardless of what
-// conversations actually existed.
-describe('useConversations global-mode conversation list', () => {
+describe('useConversations conversation list', () => {
   const wrapper = ({ children }: { children: React.ReactNode }) =>
     createElement(SWRConfig, { value: { provider: () => new Map() } }, children);
 
@@ -229,52 +188,21 @@ describe('useConversations global-mode conversation list', () => {
     mockFetchWithAuth.mockReset();
   });
 
-  it('given agentId is null, fetches the PAGINATED endpoint (not the legacy bare array) and returns a non-empty list', async () => {
-    mockFetchWithAuth.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        conversations: [
-          { id: 'conv-a', title: 'Chat A', lastMessageAt: '2026-01-02T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z', sessionId: null },
-        ],
-        pagination: { hasMore: false, nextCursor: null, prevCursor: null, limit: 20 },
-      }),
-    });
-
+  it('given no agent yet, fetches nothing', () => {
     const { result } = renderHook(
       () => useConversations({ agentId: null, currentConversationId: null, enabled: true }),
       { wrapper },
     );
 
-    await waitFor(() => expect(result.current.conversations).toHaveLength(1));
-    expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/ai/global?paginated=true&limit=100');
-    expect(result.current.conversations[0]).toMatchObject({ id: 'conv-a', title: 'Chat A' });
-  });
-
-  it('given a global conversation with a null title, falls back to a display placeholder rather than crashing', async () => {
-    mockFetchWithAuth.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        conversations: [
-          { id: 'conv-b', title: null, lastMessageAt: null, createdAt: '2026-01-01T00:00:00.000Z', sessionId: null },
-        ],
-        pagination: { hasMore: false, nextCursor: null, prevCursor: null, limit: 20 },
-      }),
-    });
-
-    const { result } = renderHook(
-      () => useConversations({ agentId: null, currentConversationId: null, enabled: true }),
-      { wrapper },
-    );
-
-    await waitFor(() => expect(result.current.conversations).toHaveLength(1));
-    expect(result.current.conversations[0].title).toBeTruthy();
+    expect(result.current.conversations).toEqual([]);
+    expect(mockFetchWithAuth).not.toHaveBeenCalled();
   });
 
   it('given the address is gone for this page, asks for a reload instead of showing an empty list', async () => {
     mockFetchWithAuth.mockResolvedValue(new Response('', { status: 410 }));
 
     const { result } = renderHook(
-      () => useConversations({ agentId: null, currentConversationId: null, enabled: true }),
+      () => useConversations({ agentId: 'agent-1', currentConversationId: null, enabled: true }),
       { wrapper },
     );
 
@@ -286,7 +214,7 @@ describe('useConversations global-mode conversation list', () => {
     mockFetchWithAuth.mockResolvedValue(new Response('', { status: 500 }));
 
     const { result } = renderHook(
-      () => useConversations({ agentId: null, currentConversationId: null, enabled: true }),
+      () => useConversations({ agentId: 'agent-1', currentConversationId: null, enabled: true }),
       { wrapper },
     );
 

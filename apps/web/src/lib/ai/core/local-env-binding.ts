@@ -75,7 +75,7 @@ export async function withEnvApprovalTool<T extends Record<string, unknown>>(
     pauseToolNames.push(...Object.keys(environmentChangeTools));
   }
   // The SESSION ENVIRONMENT block rides the same call (and the same gating:
-  // no conversation id, no sandbox tools, no block), so both turns pick it up
+  // no conversation id, no sandbox tools, no block), so every caller picks it up
   // without a second copy-pasted lookup.
   let bindingAllowed = false;
   let environmentPrompt = '';
@@ -115,8 +115,7 @@ export async function withEnvApprovalTool<T extends Record<string, unknown>>(
  * started in an environment, cloud or local, or `''` when it was not.
  *
  * The same lookup as `resolveLocalEnvBinding` (the conversation's bound
- * session, then its env), shared by both chat turns because the
- * turn-duplication ratchet forbids copying it. Every failure is "no block",
+ * session, then its env). Every failure is "no block",
  * never a guess: the model is told where it runs only when the server knows.
  */
 export interface SessionEnvironmentPromptDeps {

@@ -135,7 +135,7 @@ export async function claimConversationInSessionWith<Tx>(
   // `'client'` rows are API-managed and have no in-app viewer
   // (`resolveNavigationTarget` already calls them `unavailable`); binding one
   // would hand an API-managed thread a sandbox nothing can display.
-  if (row.type !== 'page' && row.type !== 'global') return 'not_found';
+  if (row.type !== 'page') return 'not_found';
 
   const home = await deps.findWorkspaceOfConversation(conversationId);
   // Idempotent retry: a double-click, a retried POST after a timeout, or two

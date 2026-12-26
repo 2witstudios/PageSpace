@@ -1,6 +1,5 @@
 /**
  * ChatMessagesArea - Scrollable message display area for AI chats
- * Used by both Agent engine and Global Assistant engine
  *
  * Uses use-stick-to-bottom for pinned scrolling behavior:
  * - Auto-scrolls only when user is at the bottom

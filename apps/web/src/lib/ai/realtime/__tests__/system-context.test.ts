@@ -11,6 +11,7 @@
  * The rest are about not letting one failed read cost the call.
  */
 
+import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import { describe, expect, it, vi } from 'vitest';
 import type { ToolSet } from 'ai';
 import { z } from 'zod';
@@ -366,7 +367,9 @@ describe('buildVoiceSystemContext — which assistant it assembles', () => {
     const prompt = await promptOf(d, { userId: 'u1' });
 
     expect(prompt).toContain('# THIS IS A VOICE CALL');
-    expect(prompt.indexOf('You are Imago, the assistant')).toBeLessThan(
+    const persona = prompt.indexOf(getBuiltinAgent('imago').systemPrompt);
+    expect(persona).toBeGreaterThan(-1);
+    expect(persona).toBeLessThan(
       prompt.indexOf('# THIS IS A VOICE CALL'),
     );
   });
@@ -395,12 +398,12 @@ describe('buildVoiceSystemContext — which assistant it assembles', () => {
     expect(d.loadAgentMemory).toHaveBeenCalledWith('agent1', 'u1');
   });
 
-  it('given NO bound agent, should assemble the Global Assistant', async () => {
+  it('given NO bound agent, should assemble Imago', async () => {
     const { deps: d } = deps();
 
     const prompt = await promptOf(d, { userId: 'u1' });
 
-    expect(prompt).toContain('You are Imago, the assistant for PageSpace');
+    expect(prompt).toContain(getBuiltinAgent('imago').systemPrompt);
   });
 
   it('should NOT scan the deployment for agents before the caller can be heard', async () => {

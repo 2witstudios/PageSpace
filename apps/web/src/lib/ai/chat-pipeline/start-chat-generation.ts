@@ -1,19 +1,8 @@
 /**
  * THE GENERATION START — takeover, stream lifecycle and the `'streaming'`
- * placeholder, under one per-conversation advisory lock. Shared outright by
- * both chat strategies (epic "Agent-Session Single Source of Truth", Phase 5).
- *
- * This is the one stretch of the two routes that was duplicated rather than
- * merely similar: the same critical section, the same three operations in the
- * same order, the same "`run` must never throw while the lock is held" rule,
- * the same best-effort placeholder — differing only in which channel the
- * takeover names and which repository method inserts the placeholder. Keeping
- * two copies of a lock protocol is how the copies drift, and a drift here is
- * double generation and double billing, so this one is genuinely one function
- * with a two-branch tail rather than two functions that happen to agree.
- *
- * Nothing about the protocol changed in the move. The comments below are the
- * originals, because the reasoning they record is still the reasoning.
+ * placeholder, under one per-conversation advisory lock (epic "Agent-Session
+ * Single Source of Truth", Phase 5). A lock protocol has one home: a second
+ * copy that drifted would mean double generation and double billing.
  */
 
 import { createStreamLifecycle, type StreamLifecycleHandle } from '@/lib/ai/core/stream-lifecycle';
@@ -25,27 +14,13 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 
 export { findStandingReply, standingReplyResponse } from './repeated-send';
 
-/**
- * Which strategy is starting the generation — the ONLY thing that differs
- * between the two callers, expressed as data instead of as a duplicated block.
- *
- * `page` inserts through `insertPageStreamingPlaceholder` (which derives the
- * row's page from its conversation); `global` through
- * `insertGlobalStreamingPlaceholder` (which stamps the owning user). Both go
- * to the same unified `messages` table and both carry the same in-transaction
- * `isActive` re-check.
- */
-export type ChatGenerationScope =
-  | { kind: 'page'; pageId: string }
-  | { kind: 'global'; userId: string };
-
 export interface StartChatGenerationArgs {
   /** The user message this request sent. Absent for a Retry or an ask_user answer. */
   userMessageId?: string;
   /** The user message this generation answers, new or retried. Recorded with the stream. */
   answeredMessageId?: string;
   conversationId: string;
-  /** The realtime channel the takeover and lifecycle name (page id, or the user's global channel). */
+  /** The realtime channel the takeover and lifecycle name (the page id). */
   channelId: string;
   messageId: string;
   userId: string;
@@ -55,7 +30,7 @@ export interface StartChatGenerationArgs {
   browserSessionId: string;
   streamId: string;
   isShared: boolean;
-  scope: ChatGenerationScope;
+  pageId: string;
 }
 
 /**
@@ -81,10 +56,6 @@ export interface StartChatGenerationArgs {
 export async function startChatGeneration(
   args: StartChatGenerationArgs,
 ): Promise<{ lifecycle: StreamLifecycleHandle } | { standingReply: StandingReply }> {
-  const log = args.scope.kind === 'page' ? loggers.ai : loggers.api;
-  const label =
-    args.scope.kind === 'page' ? 'AI Chat API' : 'Global AI messages API';
-
   const generation = await startGenerationExclusive({
     conversationId: args.conversationId,
     run: async () => {
@@ -131,31 +102,23 @@ export async function startChatGeneration(
           // must not plant an isActive:true 'streaming' row under a conversation
           // already gone from every listing (review finding —
           // chatgpt-codex-connector on PR #2299). The atomic re-check lives in
-          // the repository method. An absent conversation row is tolerated on
-          // the page leg (its eager `createConversation` call is best-effort);
+          // the repository method. An absent conversation row is tolerated
+          // (the eager `createConversation` call is best-effort);
           // only an explicitly inactive row skips.
-          const { inserted } =
-            args.scope.kind === 'page'
-              ? await messageRepository.insertPageStreamingPlaceholder({
-                  messageId: args.messageId,
-                  pageId: args.scope.pageId,
-                  conversationId: args.conversationId,
-                  triggeredBy: { userId: args.userId, browserSessionId: args.browserSessionId },
-                })
-              : await messageRepository.insertGlobalStreamingPlaceholder({
-                  messageId: args.messageId,
-                  conversationId: args.conversationId,
-                  userId: args.scope.userId,
-                  triggeredBy: { userId: args.userId, browserSessionId: args.browserSessionId },
-                });
+          const { inserted } = await messageRepository.insertPageStreamingPlaceholder({
+            messageId: args.messageId,
+            pageId: args.pageId,
+            conversationId: args.conversationId,
+            triggeredBy: { userId: args.userId, browserSessionId: args.browserSessionId },
+          });
           if (!inserted) {
-            log.warn(`${label}: skipped placeholder assistant row, conversation no longer active`, {
+            loggers.ai.warn('AI Chat API: skipped placeholder assistant row, conversation no longer active', {
               messageId: args.messageId,
               conversationId: args.conversationId,
             });
           }
         } catch (error) {
-          log.warn(`${label}: placeholder assistant row INSERT failed`, {
+          loggers.ai.warn('AI Chat API: placeholder assistant row INSERT failed', {
             messageId: args.messageId,
             conversationId: args.conversationId,
             error: error instanceof Error ? error.message : 'unknown',

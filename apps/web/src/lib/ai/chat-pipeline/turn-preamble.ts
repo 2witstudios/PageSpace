@@ -17,13 +17,12 @@ export interface PreambleWriter {
 }
 
 /**
- * What the page and the global chat turn both write first, before the model runs:
+ * What a chat turn writes first, before the model runs:
  *   1. SPEND-4: when the drive's rule moved the turn to another source, a
  *      `data-spend-fallback` part naming both sources (the gate never switches silently);
  *   2. execution feedback (UX spec §7): one command indicator per resolved plan
  *      ("Using /foo" / "Skipped /foo — reason"), in the order the chips appeared in the
  *      user's message, persisted with the message via onFinish.
- * One definition, so the two turn strategies cannot drift (turn-duplication ratchet).
  */
 export function writeTurnPreamble(
   writer: PreambleWriter,

@@ -30,9 +30,8 @@ import type { VoiceTarget } from './voice-target';
 import type { VoiceBinding } from './voice-binding';
 
 /**
- * `agentPageId: null` is a real intent, not the absence of one — it is "switch
- * this call to the global assistant", which the switcher expresses by selecting
- * no agent. The absence of an intent is `{ kind: 'none' }`.
+ * `agentPageId: null` is a real intent, not the absence of one: the switcher
+ * selected no agent. The absence of an intent is `{ kind: 'none' }`.
  */
 export type RebindIntent =
   | { readonly kind: 'none' }
@@ -51,7 +50,7 @@ export type RebindAction =
 const WAIT: RebindAction = { kind: 'wait' };
 const CLEAR: RebindAction = { kind: 'clear' };
 
-/** Which agent a target addresses; `null` for the global assistant. */
+/** Which agent a target addresses; `null` when it names none. */
 const agentOf = (target: VoiceTarget): string | null => target.agentPageId ?? null;
 
 export const rebindAction = (

@@ -20,7 +20,7 @@ const own = { kind: 'spend', source: 'own_credits', walletId: 'w-own', fallbackA
 const spend = (resolved: unknown) => ({ conversationId: 'c1', driveId: 'd1', chosenWalletId: null, options: [], resolved });
 const wrapper = ({ children }: { children: ReactNode }) => <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>;
 const useGate = () => {
-  const preview = useConversationSpend('c1', { driveId: 'd1', isGlobal: false });
+  const preview = useConversationSpend('c1');
   return { preview, gate: useSendGate('c1', preview) };
 };
 let reads: ((resolved: unknown) => void)[];

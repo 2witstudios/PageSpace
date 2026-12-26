@@ -25,7 +25,6 @@ import { useConversationMessagesStore } from '@/stores/useConversationMessagesSt
 import { conversationMessagesActions } from '@/hooks/conversationMessagesActions';
 import { loadAgentConversationMessages } from '@/hooks/conversationMessagesLoaders';
 import { useAgentSessionChat } from '@/components/agents/chat/useAgentSessionChat';
-import { useAssistantSessionChat } from '@/components/agents/chat/useAssistantSessionChat';
 
 const AGENT = { id: 'a1', title: 'Agent', driveId: 'd1', driveName: '' } as AgentInfo;
 const statusOf = (id: string) => useConversationMessagesStore.getState().byConversationId[id]?.loadStatus;
@@ -97,7 +96,7 @@ describe('the messages of a chat behind a page', () => {
   test('which chats wait', async () => {
     const turn = createChatTurn();
     renderHook(() => useAgentSessionChat({ agent: AGENT, conversationId: 'agent-chat' }), under(turn));
-    renderHook(() => useAssistantSessionChat({ conversationId: 'global-chat', driveId: null }), under(turn));
+    renderHook(() => useAgentSessionChat({ agent: AGENT, conversationId: 'second-chat' }), under(turn));
     renderHook(() => useAgentSessionChat({ agent: AGENT, conversationId: 'desktop-chat' }), under(null));
     await pass(0);
     const before = loads.asked.map((url) => /[a-z]+-chat/.exec(url)?.[0]);
@@ -107,7 +106,7 @@ describe('the messages of a chat behind a page', () => {
       given: 'chats given a turn, and one given none',
       should: 'load only the one without at once, and the others once each on their turn',
       actual: [before, loads.asked.map((url) => /[a-z]+-chat/.exec(url)?.[0]).sort()],
-      expected: [['desktop-chat'], ['agent-chat', 'desktop-chat', 'global-chat']],
+      expected: [['desktop-chat'], ['agent-chat', 'desktop-chat', 'second-chat']],
     });
   });
 });

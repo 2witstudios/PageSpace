@@ -164,21 +164,11 @@ describe('compliance over the unified message corpus (Phase 4 PR 13; one table s
         content: 'bystander question',
       });
 
-      // Global history — one leg, always has been.
-      await messageRepository.saveGlobalMessage({
-        messageId: globalQuestionId,
-        conversationId: globalConversationId,
-        userId: owner.id,
-        role: 'user',
-        content: 'global question',
-      });
-      await messageRepository.saveGlobalMessage({
-        messageId: globalReplyId,
-        conversationId: globalConversationId,
-        userId: owner.id,
-        role: 'assistant',
-        content: 'global reply',
-      });
+      // A chat on no page, as it was stored before every chat was on one.
+      await db.insert(messages).values([
+        { id: globalQuestionId, conversationId: globalConversationId, userId: owner.id, role: 'user', content: 'global question' },
+        { id: globalReplyId, conversationId: globalConversationId, userId: owner.id, role: 'assistant', content: 'global reply' },
+      ]);
 
       corpus = {
         ownerId: owner.id,

@@ -27,7 +27,6 @@ vi.mock('@/hooks/useDriveWallet', () => ({
 }));
 vi.mock('@/components/billing/BuyCreditsButton', () => ({ BuyCreditsButton: () => <button type="button">Buy credits</button> }));
 
-import { PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 import { SpendSourcePopover } from '@/components/wallets/SpendSourcePopover';
 import { SpendRefusalCardView, SpendRefusalCard } from '@/components/wallets/SpendRefusalCard';
 import { ComposerSpendStrip } from '@/components/wallets/ComposerSpendStrip';
@@ -56,7 +55,7 @@ beforeEach(() => {
 });
 
 describe('JOURNEYS-2: an unresolved source preview is state the sender sees', () => {
-  const context = { conversationId: 'c1', driveId: 'd-product', isGlobal: false };
+  const context = { conversationId: 'c1', driveId: 'd-product' };
 
   it('a failed preview names the pause and offers the retry; the retry re-reads', () => {
     spendState.error = new Error('503');
@@ -72,16 +71,9 @@ describe('JOURNEYS-2: an unresolved source preview is state the sender sees', ()
     expect(screen.getByTestId('composer-spend-strip-pending').textContent).toContain('Resolving who pays');
   });
 
-  it('an outdated page asks for the reload, with no retry, whatever else is known', () => {
-    spendState.error = new Error('410');
-    render(<ComposerSpendStrip {...context} driveId={null} isResolving isOutdated hasMessages />);
-    expect(screen.getByTestId('composer-spend-strip-pending').textContent).toBe(PAGE_OUTDATED_MESSAGE);
-    expect(screen.queryByTestId('composer-spend-retry')).toBeNull();
-  });
-
   it('no drive context (one source): nothing to disclose, no strip', () => {
     spendState.error = new Error('503');
-    render(<ComposerSpendStrip conversationId="c1" driveId={null} isGlobal={false} hasMessages={false} />);
+    render(<ComposerSpendStrip conversationId="c1" driveId={null} hasMessages={false} />);
     expect(screen.queryByTestId('composer-spend-strip-error')).toBeNull();
   });
 });
@@ -188,7 +180,7 @@ describe('SpendRefusalCard: the refusal card', () => {
   it('WAL-7 (partial) a reached cap names the window that ran out (source_cap_reached)', () => {
     spendState.spend = conversation([product, seat, own], { kind: 'refuse', source: 'drive_wallet', reason: 'source_cap_reached', options: [] });
     render(
-      <SpendSurfaceProvider conversationId="c1" driveId="d-product" isGlobal={false}>
+      <SpendSurfaceProvider conversationId="c1" driveId="d-product">
         <SpendRefusalCard refusal={{ source: 'drive_wallet', reason: 'source_cap_reached', options: ['seat_allowance', 'own_credits'] }} />
       </SpendSurfaceProvider>,
     );
@@ -209,17 +201,17 @@ describe('ComposerSpendStrip: the strip before the first message', () => {
   it('SPEND-2 (partial) names the source before the first message; its surface registers the conversation for the header chip', () => {
     spendState.spend = conversation([product, seat, own], spends(product));
     render(
-      <SpendSurfaceProvider conversationId="c1" driveId="d-product" isGlobal={false}>
-        <ComposerSpendStrip conversationId="c1" driveId="d-product" isGlobal={false} hasMessages={false} />
+      <SpendSurfaceProvider conversationId="c1" driveId="d-product">
+        <ComposerSpendStrip conversationId="c1" driveId="d-product" hasMessages={false} />
       </SpendSurfaceProvider>,
     );
     expect(screen.getByTestId('composer-spend-strip').textContent).toContain('Spending from Product wallet · 192 credits left');
-    expect(useSpendContextStore.getState().active).toEqual({ conversationId: 'c1', driveId: 'd-product', isGlobal: false });
+    expect(useSpendContextStore.getState().active).toEqual({ conversationId: 'c1', driveId: 'd-product' });
   });
 
   it('SPEND-4 (partial) when the chosen source is refused, the strip names it and what is wrong, and asks for a choice', () => {
     spendState.spend = conversation([product, seat, own], { kind: 'refuse', source: 'drive_wallet', reason: 'source_cap_reached', options: [] });
-    render(<ComposerSpendStrip conversationId="c1" driveId="d-product" isGlobal={false} hasMessages={false} />);
+    render(<ComposerSpendStrip conversationId="c1" driveId="d-product" hasMessages={false} />);
     const strip = screen.getByTestId('composer-spend-strip');
     expect(strip.textContent).toContain('Product wallet: you reached your cap here · choose another source');
     expect(strip.textContent).not.toContain('Spending from');
@@ -228,7 +220,7 @@ describe('ComposerSpendStrip: the strip before the first message', () => {
 
   it('SPEND-2 (partial) the strip is gone once the conversation has messages', () => {
     spendState.spend = conversation([product, seat, own], spends(product));
-    render(<ComposerSpendStrip conversationId="c1" driveId="d-product" isGlobal={false} hasMessages />);
+    render(<ComposerSpendStrip conversationId="c1" driveId="d-product" hasMessages />);
     expect(screen.queryByTestId('composer-spend-strip')).toBeNull();
   });
 });
@@ -283,13 +275,13 @@ describe('the refusal card and automation state', () => {
 
 describe('SPEND-3 (partial) someone else\'s shared conversation: the sender\'s own source, with no choice to store', () => {
   const inShared = (children: React.ReactNode) => render(
-    <SpendSurfaceProvider conversationId="c1" driveId="d-product" isGlobal={false}>{children}</SpendSurfaceProvider>,
+    <SpendSurfaceProvider conversationId="c1" driveId="d-product">{children}</SpendSurfaceProvider>,
   );
   const shared = (resolved: SurfaceDecision): ConversationSpend => ({ ...conversation([product, seat, own], resolved), canChoose: false });
 
   it('the strip and the notice under a reply name the source without offering a change', () => {
     spendState.spend = shared(spends(product));
-    inShared(<><ComposerSpendStrip conversationId="c1" driveId="d-product" isGlobal={false} hasMessages /><SpendFallbackNotice data={{ from: 'drive_wallet', to: 'own_credits' }} /></>);
+    inShared(<><ComposerSpendStrip conversationId="c1" driveId="d-product" hasMessages /><SpendFallbackNotice data={{ from: 'drive_wallet', to: 'own_credits' }} /></>);
     expect(screen.getByTestId('composer-spend-strip').textContent).toBe('Spending from Product wallet · 192 credits left');
     expect(screen.getByText(/^Used your own credits/)).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
@@ -304,7 +296,7 @@ describe('SPEND-3 (partial) someone else\'s shared conversation: the sender\'s o
   });
 
   it('with no usable default, the card does not ask for a choice that cannot be made', () => {
-    useSpendContextStore.getState().register('focused', { conversationId: 'c1', driveId: 'd-product', isGlobal: false });
+    useSpendContextStore.getState().register('focused', { conversationId: 'c1', driveId: 'd-product' });
     spendState.spend = shared({ kind: 'refuse', source: null, reason: 'no_source_chosen', options: [] });
     inShared(<SpendRefusalCard refusal={{ source: null, reason: 'no_source_chosen', options: ['drive_wallet', 'own_credits'] }} />);
     expect(screen.getByText('No source is set for your messages here')).toBeTruthy();

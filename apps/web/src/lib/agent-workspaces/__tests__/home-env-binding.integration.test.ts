@@ -1,7 +1,7 @@
 /**
  * Auto-created sessions run in an ENV, not a fresh Sprite each (single-sandbox model).
  *
- * The bug this pins: every Global Assistant conversation spawned a session with
+ * The bug this pins: every chat with the assistant spawned a session with
  * its own Sprite, nothing ended them, hibernated Sprites still counted as live,
  * and the owner hit the live-session cap with stale sessions. An env-bound
  * session holds NO Sprite of its own (CHECK `agent_workspaces_env_no_sprite_check`)
@@ -37,7 +37,7 @@ import { buildGitSandboxTools } from '@/lib/ai/tools/sandbox-git-tools-runtime';
 import { copyContentTools } from '@/lib/ai/tools/copy-content-tools-runtime';
 import { createSandboxTools } from '@/lib/ai/tools/sandbox-tools';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
-import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
+import { imagoChat, imagoPageOf, openImagoSession } from '@/test/imago-chat';
 import { users } from '@pagespace/db/schema/auth';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
@@ -48,7 +48,6 @@ import { ENV_UNREACHABLE_MESSAGE } from '@pagespace/lib/env-bridge/decide-env-re
 import {
   claimConversationInSession,
   ensureDriveSessionForConversation,
-  ensureGlobalSandboxSession,
   ensureHomeEnvForOwner,
   findSessionForConversation,
   releaseAutoProvisionedConversations,
@@ -97,12 +96,6 @@ async function homeDriveIdOf(ownerId: string): Promise<string | null> {
 
 async function homeEnvsOf(homeDriveId: string) {
   return db.select().from(driveEnvs).where(and(eq(driveEnvs.driveId, homeDriveId), eq(driveEnvs.isHome, true)));
-}
-
-async function globalConversation(ownerId: string): Promise<string> {
-  const id = createId();
-  await resolveOrCreateConversation(ownerId, id);
-  return id;
 }
 
 async function pageConversation(ownerId: string, agentId: string): Promise<string> {
@@ -155,7 +148,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     vi.unstubAllEnvs();
   });
 
-  it('persists a managed default shared by both assistants and preserves explicit and custom placement', async () => {
+  it('persists a managed default for the assistant and preserves explicit and custom placement', async () => {
     if (!dbAvailable) return;
     vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
     const owner = await factories.createUser({ subscriptionTier: 'pro' });
@@ -238,7 +231,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(await inaccessible.json()).not.toHaveProperty('code');
   });
 
-  it.each(['classic', 'imago'] as const)('uses the live local default and target payer for the first %s call', async (surface) => {
+  it('uses the live local default and target payer for the first call', async () => {
     if (!dbAvailable) return;
     vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
     vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
@@ -250,7 +243,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const home = await ensureHomeEnvForOwner(owner.id);
     if (!home.ok) throw new Error('expected Home');
     const [imago] = await db.select().from(userBuiltinAgents).where(and(eq(userBuiltinAgents.userId, owner.id), eq(userBuiltinAgents.key, 'imago')));
-    const newThread = () => surface === 'classic' ? globalConversation(owner.id) : pageConversation(owner.id, imago.pageId);
+    const newThread = () => pageConversation(owner.id, imago.pageId);
     const targetDrive = await factories.createDrive(payer.id);
     const [machine] = await db.insert(driveEnvs).values({
       driveId: targetDrive.id, createdBy: payer.id, costOwnerId: payer.id,
@@ -267,7 +260,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect((await saveEnvironment(nonOwnerRequest(environmentSettingsPath, 'PUT', { environmentId: machine.id }))).status).toBe(409);
     expect((await setLocalDefault()).status).toBe(200);
     const conversationId = await newThread();
-    const chatSource = surface === 'classic' ? { type: 'global' as const } : { type: 'page' as const, agentPageId: imago.pageId };
+    const chatSource = { type: 'page' as const, agentPageId: imago.pageId };
     const context = { userId: owner.id, accessActor: actor, conversationId, chatSource };
     const ctx = await resolveSandboxActorContext(context);
     if ('error' in ctx) throw new Error(ctx.error);
@@ -313,8 +306,8 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(await workers.spawn_session.execute?.({ name: 'Worker', prompt: 'Check the report' }, options)).toMatchObject(blocked);
     const freshRecovery = {
       kind: 'worker_workspace',
-      driveId: surface === 'classic' ? null : home.homeDriveId,
-      agentPageId: surface === 'classic' ? null : imago.pageId,
+      driveId: home.homeDriveId,
+      agentPageId: imago.pageId,
       name: 'Report workspace',
     };
     expect(await workers.spawn_session.execute?.({
@@ -349,7 +342,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(await resolveCallerSessionForWorker(await newThread(), actor)).toMatchObject({ ok: false, reason: 'assistant_default_unavailable' });
   });
 
-  it.each(['classic', 'imago'] as const)('checks the live target and preserves Home for %s', async (surface) => {
+  it('checks the live target and preserves Home', async () => {
     if (!dbAvailable) return;
     vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
     vi.stubEnv('LOCAL_ENVS_ENABLED', 'true');
@@ -359,10 +352,10 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const home = await ensureHomeEnvForOwner(owner.id);
     if (!home.ok) throw new Error('expected Home');
     const [pointer] = await db.select().from(userBuiltinAgents).where(and(eq(userBuiltinAgents.userId, owner.id), eq(userBuiltinAgents.key, 'imago')));
-    const conversationId = surface === 'classic' ? await globalConversation(owner.id) : await pageConversation(owner.id, pointer.pageId);
-    const chatSource = surface === 'classic' ? { type: 'global' as const } : { type: 'page' as const, agentPageId: pointer.pageId };
+    const conversationId = await pageConversation(owner.id, pointer.pageId);
+    const chatSource = { type: 'page' as const, agentPageId: pointer.pageId };
     const call = { userId: owner.id, accessActor: actor, conversationId, chatSource };
-    const assistantSurface = surface === 'classic' ? 'global' : { imagoHomeDriveId: home.homeDriveId };
+    const assistantSurface = { imagoHomeDriveId: home.homeDriveId };
     expect(await resolveSandboxToolEligibilityForConversation(conversationId, assistantSurface, actor)).toBe(true);
     const worker = await resolveCallerSessionForWorker(conversationId, actor);
     expect(worker).toMatchObject({ ok: true, session: { envId: home.envId } });
@@ -488,7 +481,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(await findSessionForConversation(conversationId)).toMatchObject({ id: bound.id, envId: machine.id });
   });
 
-  it.each(['classic', 'imago'] as const)('prevents %s from discovering or dispatching to an excluded bound shell', async (surface) => {
+  it('does not discover or dispatch to an excluded bound shell', async () => {
     if (!dbAvailable) return;
     vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
     const owner = await factories.createUser({ subscriptionTier: 'pro' });
@@ -511,7 +504,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     // Seed a persisted local binding without needing a connected daemon.
     await db.update(agentWorkspaces).set({ envId: env.id }).where(eq(agentWorkspaces.id, bound.session.id));
 
-    const conversationId = surface === 'classic' ? await globalConversation(owner.id) : await pageConversation(owner.id, pointer.pageId);
+    const conversationId = await pageConversation(owner.id, pointer.pageId);
     expect(await claimConversationInSession({ conversationId, actor, workspaceId: bound.session.id })).toBe('claimed');
     const deps = buildSessionToolsDeps();
     expect(await deps.findOwnWorkspace(conversationId, actor)).toMatchObject({ workspaceId: bound.session.id });
@@ -519,7 +512,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
       expect.arrayContaining([expect.objectContaining({ workspaceId: bound.session.id })]),
     );
     await storeImagoDriveChoice(db, owner.id, drive.id, false);
-    const assistantSurface = surface === 'classic' ? 'global' : { imagoHomeDriveId: home.homeDriveId };
+    const assistantSurface = { imagoHomeDriveId: home.homeDriveId };
     expect(await resolveSandboxToolEligibilityForConversation(conversationId, assistantSurface, actor)).toBe(true);
     expect(await deps.listOwnWorkspaces({ actor, callerConversationId: conversationId })).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ workspaceId: bound.session.id })]),
@@ -547,11 +540,11 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect((await findSessionForConversation(conversationId))?.id).toBe(bound.session.id);
   });
 
-  it('given a Global Assistant conversation, should bind its session to the owner\'s Home env in the Home drive, keeping its label', async () => {
+  it('given a chat with Imago, should bind its session to the owner\'s Home env in the Home drive, keeping its label', async () => {
     if (!dbAvailable) return;
     const owner = await factories.createUser();
 
-    const ensured = await ensureGlobalSandboxSession(await globalConversation(owner.id), credentialActor(owner.id, null));
+    const ensured = await openImagoSession(await imagoChat(owner.id), credentialActor(owner.id, null));
 
     if (!ensured.ok) throw new Error(`ensure failed: ${ensured.reason}`);
     const homeDriveId = await homeDriveIdOf(owner.id);
@@ -560,14 +553,14 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(ensured.session).toMatchObject({ driveId: homeDriveId, envId: home.id, name: 'Imago' });
   });
 
-  it('given twelve Global Assistant conversations, should run them all on ONE machine — the Home env — with no per-conversation Sprite', async () => {
+  it('given twelve chats with Imago, should run them all on ONE machine — the Home env — with no per-conversation Sprite', async () => {
     if (!dbAvailable) return;
     const owner = await factories.createUser();
     const actor = credentialActor(owner.id, null);
 
     const sessions = [];
     for (let i = 0; i < 12; i += 1) {
-      const ensured = await ensureGlobalSandboxSession(await globalConversation(owner.id), actor);
+      const ensured = await openImagoSession(await imagoChat(owner.id), actor);
       if (!ensured.ok) throw new Error(`ensure ${i} failed: ${ensured.reason}`);
       sessions.push(ensured.session);
     }
@@ -583,24 +576,6 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
       .where(and(eq(agentWorkspaces.ownerId, owner.id), isNotNull(agentWorkspaces.sandboxId)));
     expect(withSprites).toHaveLength(0);
   }, 60_000);
-
-  it('given the owner\'s Imago conversation, should bind its session to Home too', async () => {
-    if (!dbAvailable) return;
-    const owner = await factories.createUser();
-    const home = await ensureHomeEnvForOwner(owner.id);
-    if (!home.ok) throw new Error('expected Home');
-
-    const ensured = await ensureDriveSessionForConversation(
-      await globalConversation(owner.id),
-      credentialActor(owner.id, null),
-      home.homeDriveId,
-      'Imago',
-      'home',
-    );
-
-    if (!ensured.ok) throw new Error(`ensure failed: ${ensured.reason}`);
-    expect(ensured.session).toMatchObject({ driveId: home.homeDriveId, envId: home.envId, name: 'Imago' });
-  });
 
   it('given concurrent first uses of Home, should leave exactly one Home env', async () => {
     if (!dbAvailable) return;
@@ -622,7 +597,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
   // a local env that is the owner's, in the Home drive, named "Home" and
   // switched ON for the global assistant becomes Home or receives the session.
   // ---------------------------------------------------------------------------
-  it('given the owner\'s own LOCAL machine named "Home" in the Home drive, visible to the global assistant, should mint a SPRITE Home beside it and bind the Global Assistant there — never to the machine', async () => {
+  it('given the owner\'s own LOCAL machine named "Home" in the Home drive, visible to the global assistant, should mint a SPRITE Home beside it and bind the chat there — never to the machine', async () => {
     if (!dbAvailable) return;
     const owner = await factories.createUser();
     await ensureHomeEnvForOwner(owner.id);
@@ -635,7 +610,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
       .returning();
     await db.insert(driveEnvLocal).values({ envId: machine.id, ownerId: owner.id, label: 'owner-laptop', enrollmentId: `enr_${machine.id}`, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1' });
 
-    const ensured = await ensureGlobalSandboxSession(await globalConversation(owner.id), credentialActor(owner.id, null));
+    const ensured = await openImagoSession(await imagoChat(owner.id), credentialActor(owner.id, null));
 
     if (!ensured.ok) throw new Error(`ensure failed: ${ensured.reason}`);
     const homes = await homeEnvsOf(homeDriveId);
@@ -647,7 +622,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     expect(stillMachine).toMatchObject({ substrate: 'local', isHome: false });
   });
 
-  it('given the owner\'s visible LOCAL machine and an existing Home, should keep every Global Assistant auto-session on Home — a visible machine is reachable, never the default', async () => {
+  it('given the owner\'s visible LOCAL machine and an existing Home, should keep every Imago auto-session on Home — a visible machine is reachable, never the default', async () => {
     if (!dbAvailable) return;
     const owner = await factories.createUser();
     const home = await ensureHomeEnvForOwner(owner.id);
@@ -660,8 +635,8 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     await db.insert(driveEnvLocal).values({ envId: machine.id, ownerId: owner.id, label: 'owner-laptop', enrollmentId: `enr_${machine.id}`, machinePublicKey: 'pk', machineKeyFingerprint: 'fp', serverKeyId: 'k1' });
 
     const actor = credentialActor(owner.id, null);
-    const first = await ensureGlobalSandboxSession(await globalConversation(owner.id), actor);
-    const second = await ensureGlobalSandboxSession(await globalConversation(owner.id), actor);
+    const first = await openImagoSession(await imagoChat(owner.id), actor);
+    const second = await openImagoSession(await imagoChat(owner.id), actor);
 
     if (!first.ok || !second.ok) throw new Error('ensure failed');
     expect([first.session.envId, second.session.envId]).toEqual([home.envId, home.envId]);
@@ -716,8 +691,9 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const owner = await factories.createUser();
     const drive = await factories.createDrive(owner.id);
 
+    const agent = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Builder' });
     const ensured = await ensureDriveSessionForConversation(
-      await globalConversation(owner.id),
+      await pageConversation(owner.id, agent.id),
       credentialActor(owner.id, null),
       drive.id,
       'Builder',
@@ -733,25 +709,25 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     homeRefusal.refuse = true;
     const owner = await factories.createUser();
 
-    const conversationId = await globalConversation(owner.id);
-    expect(await ensureGlobalSandboxSession(conversationId, credentialActor(owner.id, null))).toEqual({ ok: false, reason: 'spawn_failed' });
+    const conversationId = await imagoChat(owner.id);
+    expect(await openImagoSession(conversationId, credentialActor(owner.id, null))).toEqual({ ok: false, reason: 'spawn_failed' });
     expect(await findSessionForConversation(conversationId)).toBeNull();
   });
 
-  it('given "End all" on a pre-Home ephemeral session, should release its global threads so their next tool call lands in Home — while a team agent\'s thread stays bound', async () => {
+  it('given "End all" on a pre-Home ephemeral session, should release the owner\'s Imago threads so their next tool call lands in Home — while a team agent\'s thread stays bound', async () => {
     if (!dbAvailable) return;
     const owner = await factories.createUser();
     const actor = credentialActor(owner.id, null);
-    // The pre-Home pile-up: an ephemeral global session holding a global thread
-    // and a team agent's thread (a global session hosts agents from any drive).
-    const legacy = await spawnSession({ actor, driveId: null, name: 'Global Assistant 7' });
+    // The pre-Home pile-up: an ephemeral session holding an Imago thread
+    // and a team agent's thread.
+    const legacy = await spawnSession({ actor, driveId: null, name: 'Imago 7' });
     if (!legacy.ok) throw new Error('expected a legacy session');
     expect(legacy.session.envId).toBeNull();
-    const globalThread = await globalConversation(owner.id);
+    const imagoThread = await imagoChat(owner.id);
     const teamDrive = await factories.createDrive(owner.id);
     const teamAgent = await factories.createPage(teamDrive.id, { type: 'AI_CHAT', title: 'Team' });
     const teamThread = await pageConversation(owner.id, teamAgent.id);
-    for (const conversationId of [globalThread, teamThread]) {
+    for (const conversationId of [imagoThread, teamThread]) {
       expect(await claimConversationInSession({ conversationId, actor, workspaceId: legacy.session.id })).toBe('claimed');
     }
 
@@ -759,10 +735,10 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     await db.update(agentWorkspaces).set({ endedAt: new Date() }).where(eq(agentWorkspaces.id, legacy.session.id));
 
     expect(released).toBe(1);
-    expect(await findSessionForConversation(globalThread)).toBeNull();
+    expect(await findSessionForConversation(imagoThread)).toBeNull();
     expect((await findSessionForConversation(teamThread))?.id).toBe(legacy.session.id);
     // The released thread's next tool call: Home, not the old session's own Sprite.
-    const ensured = await ensureGlobalSandboxSession(globalThread, actor);
+    const ensured = await openImagoSession(imagoThread, actor);
     if (!ensured.ok) throw new Error(`ensure failed: ${ensured.reason}`);
     const home = await ensureHomeEnvForOwner(owner.id);
     if (!home.ok) throw new Error('expected Home');
@@ -776,7 +752,9 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
     const owner = await factories.createUser({ subscriptionTier: 'free' });
     const actor = credentialActor(owner.id, null);
-    const toolContext = (conversationId: string) => ({ userId: owner.id, accessActor: actor, conversationId, chatSource: { type: 'global' as const } });
+    const agentPageId = await imagoPageOf(owner.id);
+    const imagoHomeDriveId = (await homeDriveIdOf(owner.id)) as string;
+    const toolContext = (conversationId: string) => ({ userId: owner.id, accessActor: actor, conversationId, chatSource: { type: 'page' as const, agentPageId } });
     /** What an addressed sandbox call decides: resolve the caller, resolve the target, gate on the target's payer. */
     const gate = async (conversationId: string, environmentId = conversationId) => {
       const ctx = await resolveSandboxActorContext(toolContext(conversationId));
@@ -789,16 +767,16 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     };
 
     // First call of a brand-new conversation: no session, no Home env yet.
-    const first = await globalConversation(owner.id);
-    expect(await resolveSandboxToolEligibilityForConversation(first, 'global', actor)).toBe('home');
+    const first = await imagoChat(owner.id);
+    expect(await resolveSandboxToolEligibilityForConversation(first, { imagoHomeDriveId }, actor)).toBe('home');
     expect(await gate(first)).toBe('allowed');
 
-    const ensured = await ensureGlobalSandboxSession(first, actor);
+    const ensured = await openImagoSession(first, actor);
     const home = await ensureHomeEnvForOwner(owner.id);
     if (!ensured.ok || !home.ok) throw new Error('expected a session in Home');
     expect(ensured.session.envId).toBe(home.envId);
     expect(await gate(first)).toBe('allowed');
-    expect(await resolveSandboxToolEligibilityForConversation(first, 'global', actor)).toBe('home');
+    expect(await resolveSandboxToolEligibilityForConversation(first, { imagoHomeDriveId }, actor)).toBe('home');
 
     // The browser shares this context but is its own paid machine.
     const bound = await resolveSandboxActorContext(toolContext(first));
@@ -819,7 +797,7 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined);
     expect(await canRun(home.envId)).toBe(false);
     expect(await gate(first)).not.toBe('allowed');
-    expect(await resolveSandboxToolEligibilityForConversation(first, 'global', actor)).toBe(false);
+    expect(await resolveSandboxToolEligibilityForConversation(first, { imagoHomeDriveId }, actor)).toBe(false);
     vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
     expect(await gate(first)).toBe('allowed');
 

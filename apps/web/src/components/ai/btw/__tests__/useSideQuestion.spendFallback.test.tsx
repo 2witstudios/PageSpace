@@ -86,7 +86,7 @@ describe('a side question the server refused', () => {
     fetchMock.mockImplementation(respond);
     const giveBack = vi.fn();
     const { result } = renderHook(() => useSideQuestion('conv-1'));
-    await act(async () => { await result.current.ask('Why?', undefined, giveBack); });
+    await act(async () => { await result.current.ask('Why?', giveBack); });
     expect(giveBack).toHaveBeenCalledTimes(times);
   });
 
@@ -96,7 +96,7 @@ describe('a side question the server refused', () => {
     const giveBack = vi.fn();
     const { result } = renderHook(() => useSideQuestion('conv-1'));
     let asked = Promise.resolve();
-    act(() => { asked = result.current.ask('Why?', undefined, giveBack); });
+    act(() => { asked = result.current.ask('Why?', giveBack); });
     act(() => result.current.dismiss());
     await act(async () => { refuse(new Response('{}', { status: 402 })); await asked; });
     expect(giveBack).not.toHaveBeenCalled();

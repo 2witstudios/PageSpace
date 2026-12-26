@@ -6,7 +6,7 @@ import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environmen
  * decide a request give, so they cannot disagree about which agent a request
  * belongs to:
  *
- *   null        the global assistant — "Your assistant" in an exception;
+ *   null        the person's own Imago — "Your assistant" in an exception;
  *   a page id   a conversation on that agent page;
  *   undefined   no agent is asking: the computer's OWNER typing into their own
  *               terminal pane (LEN-21) — never a conversation row.
@@ -16,13 +16,11 @@ import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environmen
  * A GRANT IS SIGNED (`bridge-client.ts`) reads it from the conversation the
  * grant will name — never from a caller's say-so.
  *
- * THE BUILT-IN IMAGO IS "YOUR ASSISTANT" (ADR 0007). Imago replaces the global
- * assistant one for one, but it runs as a PAGE conversation: its row names the
- * owner's Imago page. Read as an ordinary page agent, the global exception —
- * the one the settings row calls "Your assistant" — never reached it, and an
- * owner who cut their assistant off had cut off only the Classic one. So the
- * requester's own built-in Imago page is answered as the global assistant, in
- * both places. Anyone else's Imago page, and every other page, is a page.
+ * THE BUILT-IN IMAGO IS "YOUR ASSISTANT" (ADR 0007). It runs as a PAGE conversation:
+ * its row names the owner's Imago page. Read as an ordinary page agent, the
+ * `global` exception — the one the settings row calls "Your assistant" — would
+ * never reach it. So the requester's own built-in Imago page is answered as
+ * "your assistant", in both places. Anyone else's Imago page, and every other page, is a page.
  *
  * THE OWNER'S OWN TERMINAL IS NOT AN AGENT (LEN-21). A terminal pane the
  * owner opens names no assistant conversation, so its grant names the pseudo
@@ -40,9 +38,9 @@ import { isLocalMachineOwner } from '@pagespace/lib/permissions/local-environmen
  * computer today: no code path mints a drive conversation (the
  * `driveHasContext` note in `packages/db/src/schema/conversations.ts`), a
  * client thread can never be claimed into a session
- * (`claim-conversation-in-workspace.ts` refuses every type but page/global),
+ * (`claim-conversation-in-workspace.ts` refuses every type but page),
  * the v1 route stamps a client thread's page before its turn runs, and the
- * assistant path admits only the global and Imago conversations
+ * assistant path admits only Imago conversations
  * (`resolveUserAssistantIdentity`). The rest of the code treats such a chat as
  * "not an assistant that may use a computer", so this does too: it throws
  * rather than answer "no exception", and a computer carrying exceptions
@@ -86,7 +84,6 @@ export async function askingAgentForConversation(
     if (computer !== undefined && conversationId.startsWith(OWNER_SHELL_PREFIX) && isLocalMachineOwner(computer.userId, { ownerId: computer.ownerId })) return undefined;
     throw new Error(`Conversation ${conversationId} was not found while resolving which agent is asking`);
   }
-  if (conversation.type === 'global') return null;
   // Which column names the page is defined once, for every page-scoped route alike.
   const pageId = conversationPageId(conversation);
   if (pageId === null) throw new Error(`Conversation ${conversationId} (${conversation.type}) names no page, so no exception can name its agent`);

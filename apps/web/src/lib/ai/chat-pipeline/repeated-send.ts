@@ -1,5 +1,5 @@
 /**
- * THE SAME MESSAGE SENT TWICE IS ANSWERED ONCE (IMX-3.65), shared by both turns.
+ * THE SAME MESSAGE SENT TWICE IS ANSWERED ONCE (IMX-3.65).
  *
  * A message is saved once per id, but a request used to start a generation however often it was
  * sent, so one message sent from two browser tabs could get two replies and two charges.

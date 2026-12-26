@@ -187,7 +187,7 @@ describe('watch matcher on the activity-log stream', () => {
 
   it('given a watch whose owner cannot view the changed page, should not buffer it', async () => {
     const strangerConversation = createId();
-    await db.insert(conversations).values({ id: strangerConversation, userId: stranger.id, type: 'global', updatedAt: new Date() });
+    await db.insert(conversations).values({ id: strangerConversation, userId: stranger.id, type: 'page', contextId: agentPageId, updatedAt: new Date() });
     const [row] = await db
       .insert(agentWakeups)
       .values({
@@ -229,9 +229,10 @@ describe('whose watch a change reaches', () => {
     await db.insert(userBuiltinAgents).values({ userId, key: 'imago', pageId: imago.id });
     return imago;
   };
-  const globalAssistant = async () => {
+  /** A watch saved before every chat was on a page: it names no page, its chat is on the Imago page. */
+  const unnamed = async (imagoPageId: string) => {
     const chat = createId();
-    await db.insert(conversations).values({ id: chat, userId: owner.id, type: 'global', updatedAt: new Date() });
+    await db.insert(conversations).values({ id: chat, userId: owner.id, type: 'page', contextId: imagoPageId, updatedAt: new Date() });
     return { chat, watch: await seedWatch({ pageIds: [docId] }, { agentPageId: null, conversationId: chat }) };
   };
   const letImagoIn = (userId: string, enabled: boolean) => db.insert(imagoDriveAccess).values({ userId, driveId, enabled })
@@ -264,18 +265,18 @@ describe('whose watch a change reaches', () => {
     expect(await reached(member.watch, outside.watch)).toEqual([1, 0]);
   });
 
-  it('an agent that works with the person\'s own access, the person\'s Imago and the global assistant, wherever they live', async () => {
+  it('an agent that works with the person\'s own access, the person\'s Imago, also in a watch that names no page, wherever they live', async () => {
     const own = await visitor({ userScopedAccess: true });
     const imago = await imagoOf(owner.id);
-    const assistant = await globalAssistant();
+    const assistant = await unnamed(imago.id);
     expect(await reached(own.watch, imago.watch, assistant.watch)).toEqual([1, 1, 1]);
     for (const { chat } of [own, imago, assistant]) expect((await deliver(chat)).calls).toHaveLength(1);
   });
 
-  it('the person\'s Imago and the global assistant only in drives the person lets Imago work in', async () => {
+  it('the person\'s Imago, also in a watch that names no page only in drives the person lets Imago work in', async () => {
     const own = await visitor({ userScopedAccess: true });
     const imago = await imagoOf(owner.id);
-    const assistant = await globalAssistant();
+    const assistant = await unnamed(imago.id);
     const watches = [own.watch, imago.watch, assistant.watch];
 
     await letImagoIn(editor.id, false);

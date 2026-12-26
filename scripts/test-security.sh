@@ -336,7 +336,7 @@ run_db_test_suite "Imago Provisioning (one agent at the user's reach, retired ag
 run_test_suite "Drive Ownership Rollback/Redo (each user's Imago choice kept)" "web" "src/services/api/rollback/__tests__/drive-ownership.integration.test.ts"
 # Real POST /api/ai/chat turns, only the model mocked, driving the tool executors.
 run_test_suite "Imago Reach (owner's reach, excluded drives denied on every path, nothing for anyone else)" "web" "src/lib/ai/chat-pipeline/__tests__/imago-agent-reach.security.test.ts"
-run_test_suite "Imago = Global Assistant (same tools and context for the same user and toggles)" "web" "src/lib/ai/chat-pipeline/__tests__/imago-global-parity.integration.test.ts"
+run_test_suite "A turn with Imago (its tools, its context, which chats it answers in)" "web" "src/lib/ai/chat-pipeline/__tests__/imago-turn.integration.test.ts"
 run_test_suite "Imago Integrations (the global assistant's, none from an excluded drive, per-agent grants ignored, fail closed)" "web" "src/lib/ai/chat-pipeline/__tests__/imago-turn-integrations.integration.test.ts"
 run_test_suite "Actor Permissions (agent/user/token ceilings, Imago at its owner's reach minus exclusions, nothing for others)" "web" "src/lib/ai/tools/__tests__/actor-permissions.test.ts"
 run_test_suite "Imago Integrations outside page chat (@-mention engine, consult route, workflows)" "web" "src/lib/ai/core/__tests__/imago-integration-entrypoints.security.test.ts"

@@ -10,18 +10,15 @@
  *
  * WHY THERE IS NO NEW CLIENT WIRING. Going through `messageRepository` means
  * going through the write that bumps `conversations.rev` IN-TRANSACTION and
- * then emits the `conversation:*` events. The sidebar, GlobalAssistantView and
- * page-agent chat already subscribe to those, so a spoken sentence appears in
+ * then emits the `conversation:*` events. Every open chat already subscribes to those, so a spoken sentence appears in
  * an open thread live, for free — and it does so because this code is NOT a
  * second writer, not because anything was taught about voice. A direct INSERT
  * here would have been shorter and would have silently cost all of that.
  *
  * PERMISSIONS come from `canAccessConversation` — the same predicate the
  * realtime `join_conversation` handler and the stream-subscription routes use.
- * It resolves to owner-only for a global conversation (a shared global thread
- * has no page to share through) and owner-or-(shared AND page access) for a
- * page one, which is the write rule the page-agent messages route already
- * applies. One predicate, not a voice-shaped variant of it.
+ * It resolves to owner-or-(shared AND page access), which is the write rule the
+ * page-agent messages route already applies. One predicate, not a voice-shaped variant of it.
  *
  * Every dependency arrives as an argument, so the whole decision tree below is
  * exercisable without a database.
@@ -120,9 +117,6 @@ export type TranscriptPersistenceDeps = {
     conversation: TranscriptConversation,
     authentication?: unknown,
   ) => Promise<boolean>;
-  readonly saveGlobalMessage: (
-    args: SaveArgs & { readonly userId: string },
-  ) => Promise<{ saved: boolean; rev: number }>;
   readonly savePageMessage: (
     args: SaveArgs & {
       readonly pageId: string;
@@ -152,12 +146,9 @@ const NOTHING: TranscriptWriteResult = { saved: false, messageId: null, rev: 0 }
  * The conversation may not exist yet: a call started from a fresh thread binds
  * to a client-minted cuid whose row is created by its first message, exactly
  * as typing into that thread would: on the page a new assistant chat belongs
- * on, or on none.
+ * on.
  *
  * A conversation that DOES exist decides its own shape:
- *   - `global` — the row carries the owner's `userId` on both sides, matching
- *     every other global write (the global assistant is not an agent page, so
- *     there is no agent id to attribute an assistant row to);
  *   - `page` — the assistant row is agent-authored: `userId: null` with
  *     `sourceAgentId` naming the agent page, which is the attribution rule the
  *     `messages` table documents;
@@ -222,10 +213,6 @@ export const persistVoiceTranscript = async (
     return { ...NOTHING, skipped: 'no_access' };
   }
 
-  if (existing.type === 'global') {
-    return writeGlobal(deps, request, existing, content, structured);
-  }
-
   const pageId = conversationPageId(existing);
   if (pageId) {
     const messageId = structured?.messageId ?? deps.newMessageId();
@@ -284,27 +271,3 @@ const structuredColumns = (structured: StructuredPayload | undefined) =>
         ...(structured.toolCalls === undefined ? {} : { toolCalls: structured.toolCalls }),
         ...(structured.toolResults === undefined ? {} : { toolResults: structured.toolResults }),
       };
-
-const writeGlobal = async (
-  deps: TranscriptPersistenceDeps,
-  request: TranscriptRequest,
-  conversation: TranscriptConversation,
-  content: string,
-  structured?: StructuredPayload,
-): Promise<TranscriptWriteResult> => {
-  const messageId = structured?.messageId ?? deps.newMessageId();
-  const result = await deps.saveGlobalMessage({
-    messageId,
-    conversationId: request.conversationId,
-    role: request.role,
-    content,
-    source: sourceOf(request),
-    ...cutOffStatus(request),
-    ...structuredColumns(structured),
-    // The conversation's OWNER, not the speaker: they are the same person on
-    // every path that reaches here (a global thread is owner-only), and taking
-    // it off the row keeps this consistent with every other global write.
-    userId: conversation.userId,
-  });
-  return { saved: result.saved, messageId: result.saved ? messageId : null, rev: result.rev };
-};

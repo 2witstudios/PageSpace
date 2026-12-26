@@ -11,7 +11,7 @@ import { createInitialState } from '@/imago/ui/store/state';
  * composer wiring (clear-on-send, restore-draft-on-refusal), the loading/error
  * states, and read-only gating.
  */
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { FileUIPart } from 'ai';
 import type { ImageAttachment } from '@/lib/ai/shared/hooks/useImageAttachments';
@@ -110,25 +110,8 @@ vi.mock('@/components/ai/shared/chat', () => ({
   UndoAiChangesDialog: () => null,
 }));
 
-const assistantChatState = vi.hoisted(() => ({
-  current: {} as Record<string, unknown>,
-}));
-
-// The drive the server counts for a message sent from here.
 const askSideQuestion = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ai/btw/useSideQuestion', async (original) => ({ ...(await original<object>()), useSideQuestion: () => ({ state: null, ask: askSideQuestion, dismiss: vi.fn() }) }));
-const spendDrive = vi.hoisted(() => ({ current: { driveId: null, isResolving: false } as import('@/hooks/useAssistantSpendDrive').AssistantSpendDrive }));
-vi.mock('@/hooks/useAssistantSpendDrive', () => ({ useAssistantSpendDrive: () => spendDrive.current }));
-vi.mock('../useAssistantSessionChat', () => ({
-  useAssistantSessionChat: vi.fn(() => assistantChatState.current),
-  // The session's own drive when it has one, else whatever the pathname
-  // resolves to — the same fallback the real hook feeds into `contextRef`.
-  useAssistantContextRef: vi.fn((driveId: string | null) => ({
-    routeType: 'drive',
-    driveId: driveId ?? 'drive-from-pathname',
-  })),
-}));
-
 const assistantModel = vi.hoisted(() => ({ pageId: null as string | null, currentModel: 'claude-sonnet-5', loadSettings: vi.fn(async () => {}) }));
 vi.mock('@/imago/ui/chat/use-chat-data/use-chat-data', () => ({ useImagoPageId: () => assistantModel.pageId }));
 vi.mock('@/stores/useAssistantSettingsStore', () => ({
@@ -143,7 +126,6 @@ vi.mock('@/components/ai/shared/chat/ChatErrorBanner', () => ({
 import { forgetPageOutdated, notePageOutdated, PAGE_OUTDATED_MESSAGE } from '@/lib/ai/shared/page-outdated';
 import SessionChat from '../SessionChat';
 import { ChatColumnProvider, composerFootClass } from '@/components/ai/shared/chat/chat-column';
-import AssistantSessionChat from '../AssistantSessionChat';
 
 function agentFixture(): AgentInfo {
   return {
@@ -191,7 +173,6 @@ beforeEach(() => {
   imageState.attachments = []; imageState.files = []; imageState.remove.mockClear();
   setUiState(createInitialState());
   chatState.current = baseChatState();
-  assistantChatState.current = baseChatState();
   spendResolved();
 });
 
@@ -568,42 +549,6 @@ describe('SessionChat', () => {
   });
 });
 
-describe('AssistantSessionChat — command picker scope', () => {
-  // The global assistant's execution scope is not its `driveId` prop but the
-  // contextRef it ships, which `global-chat-turn` resolves into the drive it
-  // scopes commands to. Routing the picker through the SAME ref is what keeps
-  // the two from disagreeing.
-  it("uses the session's own drive when it has one", () => {
-    render(
-      <AssistantSessionChat
-        presentationGrid={{ workspaceId: "sess-1", nodeId: "source-pane" }}
-        conversationId="conv-1"
-        driveId="drive-2"
-        context="page"
-      />
-    );
-    expect(screen.getByTestId('chat-input')).toHaveAttribute(
-      'data-command-drive-id',
-      'drive-2'
-    );
-  });
-
-  it('falls back to the pathname-derived drive for a driveless session, rather than dropping drive commands the server would have run', () => {
-    render(
-      <AssistantSessionChat
-        presentationGrid={{ workspaceId: "sess-1", nodeId: "source-pane" }}
-        conversationId="conv-1"
-        driveId={null}
-        context="page"
-      />
-    );
-    expect(screen.getByTestId('chat-input')).toHaveAttribute(
-      'data-command-drive-id',
-      'drive-from-pathname'
-    );
-  });
-});
-
  it('dispatches image-only messages as file parts and clears only accepted attachments', async () => {
   const file: FileUIPart = { type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,AA==' };
   imageState.files = [file];
@@ -661,45 +606,20 @@ it('lets a page chat, whose payer is known, send although this page is outdated'
   act(forgetPageOutdated);
 });
 
-describe('AssistantSessionChat, on who pays', () => {
-  const send = (isResolving: boolean, retry?: () => void, isOutdated?: true) => {
-    spendDrive.current = { driveId: null, isResolving, retry, isOutdated };
+describe('who pays, and side questions', () => {
+  const send = () => {
     const handleSend = vi.fn(async () => true);
-    assistantChatState.current = baseChatState({ handleSend });
-    const { container } = render(<AssistantSessionChat presentationGrid={{ workspaceId: 'sess-1', nodeId: 'source-pane' }} conversationId="conv-1" driveId={null} context="page" />);
+    chatState.current = baseChatState({ handleSend });
+    render(<SessionChat agent={agentFixture()} conversationId="conv-1" context="page" />);
     fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'hello' } });
     fireEvent.click(screen.getByTestId('chat-send'));
-    return { handleSend, surface: container.querySelector('[data-spend-surface="conv-1"]') };
+    return { handleSend };
   };
-  afterEach(() => { spendDrive.current = { driveId: null, isResolving: false }; });
 
-  it('should name no source and hold the message while the drive it would count is not known', () => {
-    const { handleSend, surface } = send(true);
-    expect(surface).toBeNull();
-    expect(handleSend).not.toHaveBeenCalled();
-  });
-
-  it('should hold the message, keep its text and ask for a reload once this page is outdated', () => {
-    const { handleSend } = send(true, undefined, true);
-    expect(handleSend).not.toHaveBeenCalled();
-    expect(screen.getByTestId('chat-gate').dataset.gate).toBe('closed');
-    expect((screen.getByTestId('chat-input') as HTMLInputElement).value).toBe('hello');
-    expect(screen.getByTestId('composer-spend-strip-pending').textContent).toBe(PAGE_OUTDATED_MESSAGE);
-  });
-
-  it('should say so and offer another try when the drive could not be read', () => {
-    const retry = vi.fn();
-    const { handleSend } = send(true, retry);
-    expect(screen.getByTestId('composer-spend-strip-error')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('composer-spend-retry'));
-    expect(retry).toHaveBeenCalledOnce();
-    expect(handleSend).not.toHaveBeenCalled();
-  });
-
-  it('should hold the message and offer another try when the chat spends in a drive the place does not name', async () => {
+  it('should hold the message and offer another try when who pays could not be read', async () => {
     spendHook.current = { ...spendHook.current, payerDriveId: 'home' };
     spendFailed();
-    const { handleSend } = send(false);
+    const { handleSend } = send();
     expect(handleSend).not.toHaveBeenCalled();
     expect(screen.getByTestId('chat-gate').dataset.gate).toBe('closed');
     fireEvent.click(screen.getByTestId('composer-spend-retry'));
@@ -708,26 +628,20 @@ describe('AssistantSessionChat, on who pays', () => {
   });
 
   it('should ask a side question from the place a typed message is sent from', () => {
-    send(false);
+    send();
     fireEvent.change(screen.getByTestId('chat-input'), { target: { value: '/btw why?' } });
     fireEvent.click(screen.getByTestId('chat-side-question'));
-    expect(askSideQuestion).toHaveBeenLastCalledWith('why?', { routeType: 'drive', driveId: 'drive-from-pathname' }, expect.any(Function));
+    expect(askSideQuestion).toHaveBeenLastCalledWith('why?', expect.any(Function));
 
     // Refused: it comes back to the field, unless something else was typed there since.
     const field = screen.getByTestId('chat-input') as HTMLInputElement;
-    const giveBack = askSideQuestion.mock.lastCall?.[2] as () => void;
+    const giveBack = askSideQuestion.mock.lastCall?.[1] as () => void;
     expect(field.value).toBe('');
     act(() => giveBack());
     expect(field.value).toBe('/btw why?');
     fireEvent.change(field, { target: { value: 'something else' } });
     act(() => giveBack());
     expect(field.value).toBe('something else');
-  });
-
-  it('should name the source and send once it is, with no drive as well', async () => {
-    const { handleSend, surface } = send(false);
-    expect(surface).not.toBeNull();
-    await waitFor(() => expect(handleSend).toHaveBeenCalled());
   });
 });
 

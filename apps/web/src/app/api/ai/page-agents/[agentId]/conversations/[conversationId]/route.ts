@@ -305,8 +305,7 @@ export async function DELETE(
       // arbitrarily as two operations under two different locks could.
       //
       // **The `last_conversation` 409 is gone** with the never-empty invariant
-      // it enforced — see the global route's twin for the full reasoning. In
-      // one line: emptiness stopped meaning anything, so a guard against it only
+      // it enforced: emptiness stopped meaning anything, so a guard against it only
       // ever refused legitimate deletions.
       const outcome = await expelConversationFromSession({
         conversationId,
@@ -324,8 +323,7 @@ export async function DELETE(
       await conversationRepository.softDeleteConversation(agentId, conversationId);
     }
 
-    // THE SWEEP — the twin of the global route's, and out here for the same
-    // reason: the membership read above is true of the moment of the READ, and
+    // THE SWEEP, outside the branches above: the membership read above is true of the moment of the READ, and
     // "no listing to protect, no lock needed" was a false statement about the
     // WRITE. A thread with no workspace is exactly what
     // `claimConversationInSession` admits, so a conditional call could never

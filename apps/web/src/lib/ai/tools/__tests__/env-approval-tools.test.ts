@@ -82,7 +82,7 @@ describe('route-level injection — the same discipline as ask_user, gated on a 
     expect(source).toMatch(/pauseToolNames\.push\(REQUEST_ENV_APPROVAL_TOOL_NAME\)/);
   });
 
-  it.each(['lib/ai/chat-pipeline/page-chat-turn.ts', 'lib/ai/chat-pipeline/global-chat-turn.ts'])('%s calls the helper AFTER the ask_user injection, never spreads envApprovalTools itself, and pauses on what the helper returned', (file) => {
+  it.each(['lib/ai/chat-pipeline/page-chat-turn.ts'])('%s calls the helper AFTER the ask_user injection, never spreads envApprovalTools itself, and pauses on what the helper returned', (file) => {
     const source = read(file);
     const askUser = source.indexOf('...askUserTools');
     const helper = source.indexOf('await withEnvApprovalTool(');

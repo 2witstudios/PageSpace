@@ -29,7 +29,6 @@ import type {
   ChatConversationAddedPayload,
   ChatConversationRenamedPayload,
   ChatConversationDeletedPayload,
-  ChatGlobalConversationAddedPayload,
   AccessRevokedPayload,
 } from '@/imago/retained-adapters/ui-contracts';
 import type { UIMessage } from 'ai';
@@ -98,11 +97,6 @@ export interface UseChannelStreamSocketOptions {
   onConversationRenamed?: (payload: ChatConversationRenamedPayload) => void;
   /** Remote tab deleted a conversation in this agent room. */
   onConversationDeleted?: (payload: ChatConversationDeletedPayload) => void;
-  /**
-   * A new global conversation was created on the user's personal channel. NO own-tab filter —
-   * the history tab has no other signal and must update even for its own creations.
-   */
-  onGlobalConversationAdded?: (payload: ChatGlobalConversationAddedPayload) => void;
 }
 
 /**
@@ -133,7 +127,7 @@ export interface UseChannelStreamSocketOptions {
  * what a pane wants since a pane shows exactly one. Only the bootstrap is re-keyed; the live
  * socket handlers stay channel-wide, because a `chat:stream_start` for a sibling conversation
  * still has to reach the registry. Omit it for the whole-channel form — which is what
- * `GlobalChatContext` uses so a stream stays in the store for a conversation no surface is
+ * `useConversationSubscription` uses so a stream stays in the store for a conversation no surface is
  * currently showing.
  */
 export function useChannelStreamSocket(
@@ -155,7 +149,6 @@ export function useChannelStreamSocket(
   const onConversationAddedRef = useRef(options?.onConversationAdded);
   const onConversationRenamedRef = useRef(options?.onConversationRenamed);
   const onConversationDeletedRef = useRef(options?.onConversationDeleted);
-  const onGlobalConversationAddedRef = useRef(options?.onGlobalConversationAdded);
   onStreamCompleteRef.current = options?.onStreamComplete;
   onUserMessageRef.current = options?.onUserMessage;
   onMessageEditedRef.current = options?.onMessageEdited;
@@ -164,7 +157,6 @@ export function useChannelStreamSocket(
   onConversationAddedRef.current = options?.onConversationAdded;
   onConversationRenamedRef.current = options?.onConversationRenamed;
   onConversationDeletedRef.current = options?.onConversationDeleted;
-  onGlobalConversationAddedRef.current = options?.onGlobalConversationAdded;
 
   // Forward the registry's app-wide end notifications for THIS channel.
   //
@@ -380,12 +372,6 @@ export function useChannelStreamSocket(
       onConversationDeletedRef.current?.(payload);
     };
 
-    const handleGlobalConversationAdded = (payload: ChatGlobalConversationAddedPayload) => {
-      // No own-tab filter: the history tab must update even when the conversation was created
-      // in this tab (it has no other signal).
-      onGlobalConversationAddedRef.current?.(payload);
-    };
-
     // The realtime server emits this on permission revocation using the channel room id
     // directly, so `room` is the channelId.
     const handleAccessRevoked = (payload: AccessRevokedPayload) => {
@@ -404,7 +390,6 @@ export function useChannelStreamSocket(
     socket.on('chat:conversation_added', handleConversationAdded);
     socket.on('chat:conversation_renamed', handleConversationRenamed);
     socket.on('chat:conversation_deleted', handleConversationDeleted);
-    socket.on('chat:global_conversation_added', handleGlobalConversationAdded);
     socket.on('access_revoked', handleAccessRevoked);
 
     return () => {
@@ -428,7 +413,6 @@ export function useChannelStreamSocket(
       socket.off('chat:conversation_added', handleConversationAdded);
       socket.off('chat:conversation_renamed', handleConversationRenamed);
       socket.off('chat:conversation_deleted', handleConversationDeleted);
-      socket.off('chat:global_conversation_added', handleGlobalConversationAdded);
       socket.off('access_revoked', handleAccessRevoked);
     };
     // `bootstrapConversationId` is in the deps because it changes which streams the DB replay

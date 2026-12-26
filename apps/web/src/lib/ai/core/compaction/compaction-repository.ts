@@ -6,20 +6,18 @@ import { conversationCompactions, type SelectConversationCompaction } from '@pag
 export type CompactionStateRow = SelectConversationCompaction;
 
 /**
- * Scope for compaction reads/invalidation. The composite PK (conversationId, source)
- * allows page and global compaction rows to coexist for the same conversationId.
- * Per-page isolation (when source = 'page') is still enforced by a pageId predicate
- * since pageId is nullable and not part of the PK.
+ * Scope for compaction reads/invalidation. Per-page isolation is enforced by a
+ * pageId predicate, since pageId is nullable and not part of the PK (conversationId, source).
  */
 export interface CompactionScope {
-  source: 'page' | 'global';
-  /** The owning page for source 'page'; null/undefined for 'global'. */
+  source: 'page';
+  /** The owning page. */
   pageId?: string | null;
 }
 
 export interface UpsertCompactionParams {
   conversationId: string;
-  source: 'page' | 'global';
+  source: 'page';
   pageId?: string | null;
   summary: string;
   summaryTokens: number;
@@ -62,7 +60,7 @@ export async function getState(
     eq(conversationCompactions.conversationId, conversationId),
     eq(conversationCompactions.source, scope.source),
   ];
-  if (scope.source === 'page' && scope.pageId) {
+  if (scope.pageId) {
     conditions.push(eq(conversationCompactions.pageId, scope.pageId));
   }
   const [row] = await db
@@ -112,7 +110,7 @@ export async function upsertState(params: UpsertCompactionParams): Promise<boole
     eq(conversationCompactions.summaryVersion, expectedVersion),
     eq(conversationCompactions.source, source),
   ];
-  if (source === 'page' && pageId) {
+  if (pageId) {
     updateConditions.push(eq(conversationCompactions.pageId, pageId));
   }
   const result = await db

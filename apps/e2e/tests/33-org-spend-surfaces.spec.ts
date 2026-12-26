@@ -237,9 +237,9 @@ async function freshGlobalChoiceJourney({ browser, baseURL, request }: SpendJour
   expect(draft).toMatchObject({ ...onImagoPage, chosenWalletId: personal!.id });
   expect(await db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.conversationId, draftId))).toEqual([]);
   const inHistory = async () => {
-    const history = await page.request.get('/api/ai/global');
+    const history = await page.request.get(`/api/ai/page-agents/${imago.pageId}/conversations`);
     expect(history.ok()).toBe(true);
-    return ((await history.json()) as { id: string }[]).some((row) => row.id === draftId);
+    return ((await history.json()) as { conversations: { id: string }[] }).conversations.some((row) => row.id === draftId);
   };
   expect(await inHistory()).toBe(false);
   expect(await mockCallCount(request)).toBe(callsBefore);
@@ -323,7 +323,7 @@ test.describe('UI-8 (partial) the spend surfaces for a member in an org drive', 
     await pausedRefusalAndSwitchJourney({ browser, baseURL, request });
   });
 
-  test('SPEND-2 (partial) SPEND-3 (partial) a fresh global draft chooses its wallet before the first message, remains out of history until sent, and charges the chosen personal wallet', async ({ browser, baseURL, request }) => {
+  test('SPEND-2 (partial) SPEND-3 (partial) a fresh chat chooses its wallet before the first message, remains out of history until sent, and charges the chosen personal wallet', async ({ browser, baseURL, request }) => {
     await freshGlobalChoiceJourney({ browser, baseURL, request });
   });
 

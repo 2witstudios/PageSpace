@@ -1,9 +1,8 @@
 /**
  * What an Imago turn knows about its own agent (IMG-4.7; reshaped by IMG-10.10).
  *
- * Imago replaces the Global Assistant one for one (owner decision 2026-10-06):
- * it acts with its owner's own reach, so its turn carries the Global
- * Assistant's context (`assistant-context.ts`) — with one difference, the
+ * Imago acts with its owner's own reach (owner decision 2026-10-06), so its
+ * turn carries the assistant's context (`assistant-context.ts`) — minus the
  * drives the user keeps Imago out of (`imago_drive_access` off). Those are
  * outside its reach like a drive the user cannot open: their tree, prompt and
  * drive-level integrations never reach the model, and when the user is looking

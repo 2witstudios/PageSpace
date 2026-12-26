@@ -2,7 +2,7 @@
  * Pure state machine for conversation identity, shared across chat surfaces.
  *
  * Conversation identity (`conversationId`) was previously tracked independently
- * in useConversations.ts, usePageAgentDashboardStore.ts, GlobalChatContext.tsx,
+ * in useConversations.ts, usePageAgentDashboardStore.ts, a chat context,
  * and AiChatView.tsx local state, each written asynchronously after a network
  * round trip. That duplication let a message send race an in-flight
  * create/switch: the send closed over whatever id was in state at the moment

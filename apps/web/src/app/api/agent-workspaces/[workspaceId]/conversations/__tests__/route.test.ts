@@ -44,6 +44,7 @@ vi.mock('@/lib/repositories/conversation-repository', () => ({
 }));
 
 import { POST } from '../route';
+import { NewChatPlaceUnavailableError } from '@/lib/conversations/new-assistant-chat';
 import { AgentNotInSessionDriveError, ConversationUnavailableError } from '@/lib/agent-workspaces/create-conversation-in-workspace';
 
 const AUTH_USER = { userId: 'user-1', role: 'admin' };
@@ -83,7 +84,6 @@ describe('POST /api/agent-workspaces/[workspaceId]/conversations', () => {
       actor: expect.objectContaining({ userId: 'user-1' }),
       agentPageId: 'agent-1',
       workspaceId: SESSION_ID,
-      countAs: { at: 'workspace', caller: expect.any(Object) },
     });
   });
 
@@ -138,6 +138,13 @@ describe('POST /api/agent-workspaces/[workspaceId]/conversations', () => {
     const response = await post({ agentPageId: 'not-an-agent' });
     expect(response.status).toBe(404);
     expect(mockCreateConversationInSession).not.toHaveBeenCalled();
+  });
+
+  it('503s, with the reason to try again, when a new assistant chat has no page to go on', async () => {
+    mockCreateConversationInSession.mockRejectedValue(new NewChatPlaceUnavailableError());
+    const response = await post({});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: expect.stringContaining('Try again'), code: 'new_chat_unavailable' });
   });
 
   it('409s an id that cannot be claimed WITH this binding — one answer for every cause', async () => {

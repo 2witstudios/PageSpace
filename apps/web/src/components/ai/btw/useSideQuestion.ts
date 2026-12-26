@@ -7,7 +7,6 @@ import { useStreamingRegistration } from '@/lib/ai/shared';
 import { isAIErrorCause, type AIErrorCause } from '@/lib/ai/shared/aiErrorCause';
 import { toErrorCause } from '@/lib/ai/shared/toErrorCause';
 import { notePageOutdated } from '@/lib/ai/shared/page-outdated';
-import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 
 /**
  * Extract the question from a `/btw question` composer line, or null when the
@@ -25,7 +24,7 @@ export function parseSideQuestionInput(value: string): string | null {
 export interface SideQuestionRequest {
   requestId: string;
   controller: AbortController;
-  body: { conversationId: string; question: string; contextRef?: ContextRef };
+  body: { conversationId: string; question: string };
 }
 
 export interface SideQuestionState {
@@ -40,8 +39,8 @@ export interface SideQuestionState {
   spendFallback: SpendFallbackNotice | null;
 }
 
-export function createSideQuestionRequest(conversationId: string, question: string, contextRef?: ContextRef): SideQuestionRequest {
-  return { requestId: crypto.randomUUID(), controller: new AbortController(), body: { conversationId, question, ...(contextRef && { contextRef }) } };
+export function createSideQuestionRequest(conversationId: string, question: string): SideQuestionRequest {
+  return { requestId: crypto.randomUUID(), controller: new AbortController(), body: { conversationId, question } };
 }
 
 export function abortSideQuestion(controller: AbortController | null): void {
@@ -91,12 +90,11 @@ export function useSideQuestion(conversationId: string) {
   }, []);
 
   /**
-   * `contextRef`: in a global chat, where the person asks it. As for a typed message, that decides who pays.
    * `onNotAnswered`: it was refused or did not get through, so the person may want to ask it again.
    */
-  const ask = useCallback(async (question: string, contextRef?: ContextRef, onNotAnswered?: () => void) => {
+  const ask = useCallback(async (question: string, onNotAnswered?: () => void) => {
     dismiss();
-    const request = createSideQuestionRequest(conversationId, question, contextRef);
+    const request = createSideQuestionRequest(conversationId, question);
     controller.current = request.controller;
     // Every state update below checks that this request is still the active
     // one: ChatInput allows a second /btw while the first is streaming, and a

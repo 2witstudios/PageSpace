@@ -50,7 +50,7 @@ export async function resolveSandboxToolEligibility(
 /** Expose compute when the bound workspace or an authorized alternate target is eligible. */
 export async function resolveSandboxToolEligibilityForConversation(
   conversationId: string | undefined,
-  surface: 'page' | 'global' | { imagoHomeDriveId: string },
+  surface: 'page' | { imagoHomeDriveId: string },
   actor: AccessActor,
 ): Promise<SandboxToolEligibility> {
   const { findSessionForConversation } = await import('@/lib/agent-workspaces/agent-workspaces-runtime');
@@ -65,7 +65,7 @@ export async function resolveSandboxToolEligibilityForConversation(
     const bound = await resolveAssistantEnvironment(actor, session.envId, { conversationId });
     if (bound) return bound.homeEnvId ? 'home' : true;
   } else {
-    const driveId = session ? session.driveId : assistant.kind === 'imago' ? assistant.homeDriveId : null;
+    const driveId = session ? session.driveId : assistant.homeDriveId;
     const excluded = driveId && (await imagoExcludedDriveIds(actor.userId, [driveId])).has(driveId);
     if (!excluded && await canRunCodeForSession({ actor, driveId, ownerId: session?.ownerId ?? actor.userId })) return true;
     // Nothing is bound yet: the first sandbox call creates or opens the person's own Home env, which every plan includes unless the operator turned Free's off.

@@ -16,7 +16,7 @@ import { splitAtTurn } from './turns';
 
 /** Mirrors apps/web/src/lib/ai/evals/replay-surface.ts ReplayAgentConfig. */
 export interface ReplayAgentConfig {
-  surface: 'page' | 'global';
+  surface: 'page' | 'imago';
   title: string;
   systemPrompt: string | null;
   enabledTools: string[] | null;
@@ -81,7 +81,8 @@ export function inferAgentConfig(transcript: Transcript, snapshot: AgentSnapshot
   const enabledTools = snapshot ? snapshot.enabledTools : transcript.enabledTools.length > 0 ? transcript.enabledTools : null;
   const model = snapshot ? snapshot.aiModel : transcript.model;
   return {
-    surface: transcript.source,
+    // A transcript saved before every chat was on a page says 'global'.
+    surface: transcript.source === 'global' ? 'imago' : 'page',
     title: snapshot?.title ?? transcript.agentTitle,
     systemPrompt: snapshot?.systemPrompt ?? null,
     // An empty stored allowlist means "unconfigured" in the audit dump, not "no tools".

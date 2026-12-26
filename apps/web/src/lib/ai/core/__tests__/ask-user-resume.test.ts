@@ -48,8 +48,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 
 // --- message-utils mock -------------------------------------------------
-// convertDbMessageToUIMessage / convertGlobalAssistantMessageToUIMessage are
-// stubbed to hand back the exact UIMessage the test seeded on the row (via
+// convertDbMessageToUIMessage is stubbed to hand back the exact UIMessage the test seeded on the row (via
 // `__uiMessage`), so these tests exercise the MERGE logic in ask-user-resume.ts
 // against a known-shape message rather than the unrelated structured-content
 // reconstruction pipeline (covered separately by message-utils' own tests).
@@ -57,9 +56,8 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 // persistence payload built from the merged message is genuinely exercised.
 // vi.hoisted: vi.mock factories are hoisted above all other top-level code, so
 // these mocks must be created through vi.hoisted to be visible inside them.
-const { saveMessageToDatabase, saveGlobalAssistantMessageToDatabase } = vi.hoisted(() => ({
+const { saveMessageToDatabase } = vi.hoisted(() => ({
   saveMessageToDatabase: vi.fn().mockResolvedValue(undefined),
-  saveGlobalAssistantMessageToDatabase: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Keyed by row.id — set per-test via `uiMessagesById` below — rather than
@@ -75,19 +73,15 @@ vi.mock('@/lib/ai/core/message-utils', async (importOriginal) => {
   return {
     ...actual,
     convertDbMessageToUIMessage: vi.fn(async (row: { id: string }) => uiMessagesById.get(row.id)),
-    convertGlobalAssistantMessageToUIMessage: vi.fn(async (row: { id: string }) => uiMessagesById.get(row.id)),
   };
 });
 
 // The repository choke point (SSoT Phase 2): the persist closures now call
-// messageRepository.savePageMessage / saveGlobalMessage — forwarded to the
-// same spies these tests always asserted on.
+// messageRepository.savePageMessage — forwarded to the same spy these tests always asserted on.
 vi.mock('@/lib/repositories/message-repository', () => ({
   messageRepository: {
     savePageMessage: (args: Record<string, unknown>) =>
       saveMessageToDatabase(args).then(() => ({ saved: true, rev: 1 })),
-    saveGlobalMessage: (args: Record<string, unknown>) =>
-      saveGlobalAssistantMessageToDatabase(args).then(() => ({ saved: true, rev: 1 })),
   },
 }));
 
@@ -138,7 +132,6 @@ beforeEach(() => {
   selectRows = [];
   uiMessagesById.clear();
   saveMessageToDatabase.mockClear();
-  saveGlobalAssistantMessageToDatabase.mockClear();
 });
 
 const pendingApprovalPart = (toolCallId: string): UIMessage['parts'][number] => ({

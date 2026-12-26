@@ -130,8 +130,7 @@ vi.mock('../memory-credit', () => ({ reserveMemoryCall: mockReserve }));
  * `where()` therefore has to be both thenable and chainable.
  */
 function setupDb(messageRows: unknown[], driveRows: unknown[] = [{ driveId: 'drive-1' }]) {
-  // The module runs three `.limit()` queries: global messages, page messages,
-  // then activity. Serving `messageRows` to every one would silently duplicate
+  // The module runs two `.limit()` queries: page messages, then activity. Serving `messageRows` to every one would silently duplicate
   // the transcript, which would make an index-resolution assertion meaningless.
   // So the rows are served ONCE and later queries come back empty.
   let served = false;
@@ -200,12 +199,13 @@ describe('runDiscoveryPasses', () => {
   });
 
   it('SEC-2 (partial) records as contributing orgs exactly the drives whose messages and activity the passes read', async () => {
-    // The three reads run concurrently, so each is told apart by its shape: activity joins nothing, global messages
-    // join conversations, page-agent messages also join pages.
+    // The two reads run concurrently, so each is told apart by its shape: activity joins nothing, messages join
+    // conversations and pages.
     const byJoins: unknown[][] = [
       [{ operation: 'update', resourceType: 'page', resourceTitle: 'Roadmap', driveId: 'drive-other-org' }],
-      messages(2),
-      [{ content: 'From an org page', role: 'user', createdAt: new Date(Date.now() - 5000), driveId: 'drive-org' },
+      [],
+      [{ content: 'To Imago', role: 'user', createdAt: new Date(Date.now() - 4000), driveId: 'drive-home', accountWide: true },
+       { content: 'From an org page', role: 'user', createdAt: new Date(Date.now() - 5000), driveId: 'drive-org' },
        { content: 'From a personal page', role: 'user', createdAt: new Date(Date.now() - 6000), driveId: 'drive-personal' }],
     ];
     mockDbSelect.mockImplementation(() => {
@@ -226,8 +226,8 @@ describe('runDiscoveryPasses', () => {
     const result = await runDiscoveryPasses('user-in-orgs');
 
     assert({
-      given: 'a transcript with global and page-agent messages, and workspace activity',
-      should: 'resolve orgs from the page and activity drives only (global conversations belong to no drive) and return them',
+      given: 'a transcript with messages to Imago and to page agents, and workspace activity',
+      should: 'resolve orgs from the page and activity drives only (a chat with Imago belongs to no drive) and return them',
       actual: { asked: [...(mockOrgIdsOfDrives.mock.calls[0]?.[0] ?? [])].sort(), orgIds: result.orgIds },
       expected: { asked: ['drive-org', 'drive-other-org', 'drive-personal'], orgIds: ['org-a', 'org-b'] },
     });
@@ -248,25 +248,25 @@ describe('runDiscoveryPasses', () => {
     expect(vi.mocked(inArray).mock.calls.map((c) => c[1])).toEqual([['personal'], ['personal']]);
   });
 
-  it('POL-8 (partial) global-assistant conversations are read only when every org the person is in allows the discovery model (they carry no drive, so any org\'s content may be in them)', async () => {
+  it('POL-8 (partial) chats with Imago are read only when every org the person is in allows the discovery model (they belong to no drive, so any org\'s content may be in them)', async () => {
     const { runDiscoveryPasses } = await import('../discovery-service');
-    const { eq } = await import('@pagespace/db/operators');
-    const readsGlobal = () => vi.mocked(eq).mock.calls.some((c) => c[1] === 'global');
+    const { notOnImagoPage } = await import('@/lib/ai/core/imago-chat-access');
+    const leavesImagoOut = () => vi.mocked(notOnImagoPage).mock.calls.length > 0;
     mockGenerateObject.mockResolvedValue({ object: { claims: [] }, usage: { inputTokens: 10, outputTokens: 5 } });
 
     mockGetMemberDriveIds.mockResolvedValue(['personal', 'strict-org']);
     const strictOrgOut = async (_use: unknown, scope: { driveIds: readonly string[] }) => ({ driveIds: scope.driveIds.filter((d) => d !== 'strict-org'), pageIds: [] });
     mockScopeReadableByModel.mockImplementation(strictOrgOut);
     setupDb(messages(10));
-    vi.mocked(eq).mockClear();
+    vi.mocked(notOnImagoPage).mockClear();
     await runDiscoveryPasses('user-org-member');
-    expect(readsGlobal()).toBe(false);
+    expect(leavesImagoOut()).toBe(true);
 
     mockScopeReadableByModel.mockImplementation(async (_use, scope) => ({ driveIds: [...scope.driveIds], pageIds: [] }));
     setupDb(messages(10));
-    vi.mocked(eq).mockClear();
+    vi.mocked(notOnImagoPage).mockClear();
     await runDiscoveryPasses('user-org-member');
-    expect(readsGlobal()).toBe(true);
+    expect(leavesImagoOut()).toBe(false);
 
     mockGetMemberDriveIds.mockImplementation(async () => ['drive-1']);
   });

@@ -28,7 +28,6 @@ vi.mock('@/components/ai/chat/input', () => ({
   ChatInput: (props: ChatInputProps) => <><textarea placeholder={props.placeholder} value={props.value} readOnly /><button type="button" onClick={props.onSend}>Send</button></>,
 }));
 vi.mock('@/components/agents/chat/SessionChat', () => ({ default: (props: SessionChatProps) => { boundary.session = props; return <div data-conversation={props.conversationId} />; } }));
-vi.mock('@/components/agents/chat/AssistantSessionChat', () => ({ default: () => null }));
 const { RetainedChat } = await import('./retained-chat');
 
 beforeEach(() => { setUiState(createInitialState()); boundary.session = null; boundary.chooseSource = undefined; });

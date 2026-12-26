@@ -24,7 +24,7 @@ import { renderEmptyState, renderLoadingState } from '../../frame/edge-state/edg
 export function OpenConversation({ homeDriveId, conversationId, agent, messageId = null, otherwise }: {
   readonly homeDriveId: string;
   readonly conversationId: string;
-  readonly agent: ConversationAgent | null;
+  readonly agent: ConversationAgent;
   /** The message the link points at. This page is gone by the time the chat has drawn it. */
   readonly messageId?: string | null;
   /** Where to go when the conversation is no longer there. */
@@ -47,8 +47,7 @@ export function OpenConversation({ homeDriveId, conversationId, agent, messageId
     switch (outcome.kind) {
       case 'opened': {
         if (messageId !== null) revealMessage(messageId);
-        const query = new URLSearchParams({ workspace: outcome.sessionId, c: conversationId });
-        if (agent !== null) query.set('agent', agent.pageId);
+        const query = new URLSearchParams({ workspace: outcome.sessionId, c: conversationId, agent: agent.pageId });
         return router.replace(withScope(`/${encodeURIComponent(scope ?? homeDriveId)}/agents?${query}`, scope));
       }
       case 'gone':
@@ -57,8 +56,8 @@ export function OpenConversation({ homeDriveId, conversationId, agent, messageId
         return setDefaultDown(true);
       case 'refused': {
         const href = openWithoutSession(
-          agent === null || agent.pageId === imagoPageId
-            ? { kind: 'imago', conversationId, agentId: agent?.pageId ?? null, driveId: null }
+          agent.pageId === imagoPageId
+            ? { kind: 'imago', conversationId, agentId: agent.pageId, driveId: null }
             : { kind: 'page', conversationId, ...agent },
           outcome.refusal,
         );

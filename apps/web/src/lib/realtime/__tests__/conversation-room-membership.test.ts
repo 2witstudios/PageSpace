@@ -5,9 +5,8 @@
  * unconditional `leave_conversation` the subscription hook used to emit on
  * unmount dropped the room for every OTHER subscription in the tab watching
  * the same conversation. Two subscriptions on one id is the documented
- * expected shape — `GlobalChatContext` watches the current conversation
- * app-wide while a pane watches the same one — so closing the pane starved the
- * provider. Nothing errored: the rev-gated protocol just stopped advancing the
+ * expected shape — the Imago panel and a pane can watch the same one — so
+ * closing the pane starved the panel. Nothing errored: the rev-gated protocol just stopped advancing the
  * survivor's watermark, which is the epic's own canonical bug arriving through
  * its own subscription primitive.
  *

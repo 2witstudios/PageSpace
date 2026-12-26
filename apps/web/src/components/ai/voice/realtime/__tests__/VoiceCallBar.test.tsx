@@ -24,7 +24,7 @@ import {
 } from '@/lib/ai/realtime/__tests__/webrtc-fakes';
 import { VoiceCallBar } from '../VoiceCallBar';
 
-const TARGET = { conversationId: 'conv-a', type: 'global' as const };
+const TARGET = { conversationId: 'conv-a', type: 'page' as const, contextId: 'agent-a' };
 
 const harness = (attached = true) => {
   const peers: FakePeerConnection[] = [];

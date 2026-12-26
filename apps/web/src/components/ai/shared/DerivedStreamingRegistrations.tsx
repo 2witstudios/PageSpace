@@ -21,7 +21,7 @@ const SEP = '\u001F';
 const StreamingRegistration: React.FC<{ conversationId: string }> = ({ conversationId }) => {
   useStreamingRegistration(`ai-stream-${conversationId}`, true, {
     conversationId,
-    componentName: 'GlobalChatProvider',
+    componentName: 'DerivedStreamingRegistrations',
   });
   return null;
 };
@@ -29,11 +29,7 @@ const StreamingRegistration: React.FC<{ conversationId: string }> = ({ conversat
 /**
  * THE editing-store streaming registration for the whole app (PR 5A, leaf 5.7).
  *
- * Rendered ONCE, by GlobalChatProvider — which wraps the entire Layout, so every chat surface
- * lives inside it. Replaces five independent mount sites: GlobalChatContext's 'global-chat',
- * GlobalAssistantView's 'global-assistant-*', SidebarChatTab's 'assistant-sidebar-*',
- * useAgentChannelMultiplayer's 'ai-channel-*' (which ORed a local flag with a dashboard-store
- * flag), and the per-page chat surfaces' 'ai-chat-*'.
+ * Rendered ONCE, by the retained provider, which wraps every chat surface.
  *
  * THE CONTRACT (repo CLAUDE.md): a streaming registration gates SWR revalidation AND auth-token
  * refresh, and must be continuous from the send click through the stream's end. The old sites
@@ -43,8 +39,7 @@ const StreamingRegistration: React.FC<{ conversationId: string }> = ({ conversat
  * instead, and knows about streams no surface is even showing.
  *
  * WHY ONE MOUNT AND NOT FIVE CONVERSATION-KEYED ONES. The registration must be keyed by
- * conversation, or co-mounted surfaces (GlobalAssistantView and SidebarChatTab are co-mounted
- * everywhere after one dashboard visit) each hold a session for the same stream. But
+ * conversation, or co-mounted surfaces (two panes on one conversation) each hold a session for the same stream. But
  * conversation-keyed registrations mounted PER SURFACE are worse than either: both surfaces write
  * the same id, so whichever unmounts first ends a session the other still needs — silently
  * dropping SWR protection from a stream that is still live on screen. Deriving the whole set in

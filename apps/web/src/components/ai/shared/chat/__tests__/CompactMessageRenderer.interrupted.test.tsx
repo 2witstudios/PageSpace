@@ -23,10 +23,8 @@ function assistantMessage(overrides: Partial<ConversationMessage> = {}): Convers
   } as unknown as ConversationMessage & UIMessage;
 }
 
-// Parity coverage for the sidebar/compact surface — this is the actual renderer behind
-// SidebarChatTab (global-assistant conversations, the exact channel type
-// materializeInterruptedStream's page-vs-global routing exists for). Mirrors
-// MessageRenderer.interrupted.test.tsx so the two surfaces can't silently drift.
+// Parity coverage for the sidebar/compact surface — this is the renderer behind
+// SidebarMessagesContent. Mirrors MessageRenderer.interrupted.test.tsx so the two surfaces can't silently drift.
 describe('CompactMessageRenderer — interrupted affordance', () => {
   it('given an assistant message with status "interrupted", shows the Interrupted badge', () => {
     render(<CompactMessageRenderer message={assistantMessage({ status: 'interrupted' })} />);

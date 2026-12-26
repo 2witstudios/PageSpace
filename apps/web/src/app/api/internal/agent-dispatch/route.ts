@@ -21,25 +21,11 @@
  * that precondition, and with it the CSRF-minting machinery and the forwarded-
  * cookie surface that came with replay.
  *
- * IT DOES NOT RE-DECIDE THE STRATEGY. It calls `dispatchChatTurn`, the same
- * decision `handleChatTurn` reaches after authenticating a public request, so a
- * dispatched turn and a browser turn can never diverge on which strategy a
- * conversation gets.
+ * It calls `dispatchChatTurn`, which `handleChatTurn` reaches after authenticating a public request, so a dispatched turn
+ * and a browser turn are the same turn.
  *
- * ONE DELIBERATE WIDENING over the public page URL, and a narrowing of its own.
- * `POST /api/ai/chat` re-refuses ANY MCP token that resolves to a
- * global-assistant conversation, because that URL is addressable by untrusted
- * bearer clients naming an arbitrary conversation id. A dispatch is not that: the
- * tool layer already resolved the target and authorized this actor against it,
- * and the payload is signed. So a chain that started at an UNSCOPED token can
- * reach a global worker here — which is what lets the SDK and CLI talk to the
- * global assistant — while `dispatchChatTurn`'s own
- * `conversation.userId === auth.userId` check still gates who that may be.
- *
- * A DRIVE-SCOPED credential is refused on that path outright (see the guard
- * below): the global strategy has no drive-scope machinery, and a global
- * conversation spans the whole account by definition, so there is nothing
- * coherent for a drive-confined credential to be doing there.
+ * A dispatch that names no page was recorded before every chat had one. The chat's own row says which page it is on;
+ * a chat on no page is refused and logged, never skipped. A DRIVE-SCOPED credential is refused on that path outright.
  *
  * NOT rate-limited or credit-gated here: the turn it delivers runs through the
  * standard pipeline, which gates and meters it exactly as it would a human's.
@@ -53,6 +39,7 @@ import {
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { loadServicePrincipal } from '@/lib/auth';
 import { messageRepository } from '@/lib/repositories/message-repository';
+import { pageOfOwnChat } from '@/lib/conversations/page-of-chat';
 import { dispatchChatTurn } from '@/lib/ai/chat-pipeline/handle-chat-turn';
 import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from '@/lib/ai/chat-pipeline/chat-body-limit';
 import { readBodyWithCap } from '@/lib/http/read-body-with-cap';
@@ -104,28 +91,14 @@ export async function POST(request: Request) {
 
   const payload = parsed.payload;
 
-  // A DRIVE-SCOPED credential may not drive a global-assistant worker.
-  //
-  // The global strategy has no drive-scope machinery at all — no
-  // `filterToolsForMcpScope`, and an `experimental_context` that carries neither
-  // `mcpAllowedDriveIds` nor `mcpTokenId` — because until this route existed no
-  // scoped credential could reach it (`handle-chat-turn` refuses MCP tokens on
-  // the public global path, and the global URL is session-only). Letting a
-  // scoped dispatch through here would have silently handed the worker the
-  // owner's full cross-drive reach, ceiling and all (PR review, P1).
-  //
-  // Refusing is the right answer rather than a stopgap: a global-assistant
-  // conversation IS the user's whole account — it spans every drive by
-  // definition — so a token confined to some drives has no coherent business
-  // driving one. An UNSCOPED credential (a session, or a full-account token from
-  // the SDK/CLI) carries no ceiling and still reaches global workers, which is
-  // the case this epic set out to enable.
+  // A DRIVE-SCOPED credential names the page it acts on. Without one there is nothing to hold its drives against, so it
+  // is refused here, before anything is read. A session or a full-account token carries no such limit.
   if (payload.chatId === null && payload.allowedDriveIds.length > 0) {
-    loggers.ai.warn('agent dispatch: scoped credential refused on a global-assistant worker', {
+    loggers.ai.warn('agent dispatch: scoped credential refused without a page', {
       conversationId: payload.conversationId,
     });
     return NextResponse.json(
-      { error: 'A drive-scoped credential cannot drive a global-assistant worker.' },
+      { error: 'A drive-scoped credential must name the agent it writes to.' },
       { status: 403 },
     );
   }
@@ -176,6 +149,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, replayed: true }, { status: 200 });
   }
 
+  const chatId = payload.chatId ?? (await pageOfOwnChat(payload.actingUserId, payload.conversationId));
+  if (chatId === null) {
+    loggers.ai.error('agent dispatch: the chat it writes to is on no page', undefined, { conversationId: payload.conversationId });
+    return NextResponse.json({ error: 'This conversation is no longer available.' }, { status: 404 });
+  }
+
   // Depth comes from the SIGNED payload, and the header is rebuilt from it —
   // never read off the wire here. `readAgentDispatchDepth` still does the reading
   // downstream (one parse, one clamp, unchanged), but on this path the value it
@@ -191,7 +170,7 @@ export async function POST(request: Request) {
     auth,
     browserSessionId: payload.browserSessionId,
     body: {
-      ...(payload.chatId !== null ? { chatId: payload.chatId } : {}),
+      chatId,
       conversationId: payload.conversationId,
       messages: [
         {
@@ -204,9 +183,6 @@ export async function POST(request: Request) {
     // Labelled from the SIGNED payload — the only way a message gets these sources. Every dispatch that is not a
     // scheduled wakeup is a worker verb, so its text is an agent's and not the person's.
     messageSource: payload.wakeup ? MESSAGE_SOURCE_WAKEUP : MESSAGE_SOURCE_AGENT,
-    // The page surface's strategy selection is the one that resolves a global
-    // conversation from its id — the same path dispatch has always targeted.
-    surface: 'page-chat',
     // BYOK (ADR 0009): signed, so a worker keeps the key the dispatching run was on.
     ...(payload.callerKeySource ? { callerKeySource: payload.callerKeySource } : {}),
   });

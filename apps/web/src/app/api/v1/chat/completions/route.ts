@@ -414,7 +414,7 @@ export async function POST(request: Request): Promise<Response> {
     if (inServerOnlyMode) {
       // server-only: existing pipeline unchanged
       // Image generation is in an ADMIN-ONLY rollout and is exposed solely through the
-      // chat/global routes' explicit toggle — never through the OpenAI-compatible API.
+      // chat route's explicit toggle — never through the OpenAI-compatible API.
       const baseTools = filterToolsForImageGen(
         filterToolsForMcpScope(filterToolsForReadOnly(pageSpaceTools, false), isMcpScopedRequest),
         false,
@@ -460,7 +460,7 @@ export async function POST(request: Request): Promise<Response> {
     } else {
       // both: server tools + client tools; client wins on name collision
       // Image generation is in an ADMIN-ONLY rollout and is exposed solely through the
-      // chat/global routes' explicit toggle — never through the OpenAI-compatible API.
+      // chat route's explicit toggle — never through the OpenAI-compatible API.
       const baseTools = filterToolsForImageGen(
         filterToolsForMcpScope(filterToolsForReadOnly(pageSpaceTools, false), isMcpScopedRequest),
         false,

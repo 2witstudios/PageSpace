@@ -1,12 +1,9 @@
 /**
- * REGENERATE, SHARED BY BOTH TURNS (CHAT-3) — reading the message being re-answered, and the
- * repository write that supersedes its replies, with the one mapping of their outcomes to
- * responses. Extracted rather than written into each strategy, so the page and global turns
- * cannot drift on what a regenerate refuses or how (`turn-duplication-ratchet.test.ts`).
+ * REGENERATE (CHAT-3) — reading the message being re-answered, and the repository write that
+ * supersedes its replies, with the one mapping of their outcomes to responses.
  *
- * What stays in each turn is what genuinely differs: how it AUTHORIZES the conversation before
- * any of this runs (page: the agent page + `authorizePageConversation`; global: owner-only), and
- * how it converts a stored row for its own message shape.
+ * The turn itself AUTHORIZES the conversation before any of this runs (the agent page +
+ * `authorizePageConversation`), and converts a stored row to its own message shape.
  */
 
 import { NextResponse } from 'next/server';

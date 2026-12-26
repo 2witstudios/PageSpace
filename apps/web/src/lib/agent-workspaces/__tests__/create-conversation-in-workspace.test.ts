@@ -35,7 +35,6 @@ const TX = { tx: true };
 
 interface MockDeps extends CreateConversationInSessionDeps<typeof TX> {
   createPageConversation: ReturnType<typeof vi.fn>;
-  createGlobalConversation: ReturnType<typeof vi.fn>;
   findConversation: ReturnType<typeof vi.fn>;
   findConversationIn: ReturnType<typeof vi.fn>;
   findWorkspaceOfConversation: ReturnType<typeof vi.fn>;
@@ -63,7 +62,6 @@ function fakeAdmit(outcome: AdmitConversationOutcome = 'admitted') {
 function makeDeps(overrides: Partial<Record<keyof MockDeps, unknown>> = {}): MockDeps {
   return {
     createPageConversation: vi.fn(async () => 'created' as const),
-    createGlobalConversation: vi.fn(async () => undefined),
     findConversation: vi.fn(async () => null),
     findConversationIn: vi.fn(async () => ({ userId: OWNER, type: 'page', contextId: AGENT })),
     findWorkspaceOfConversation: vi.fn(async () => null),
@@ -113,16 +111,6 @@ describe('the conversation and its membership are one transaction', () => {
     );
   });
 
-  it('creates a GLOBAL thread on that same transaction', async () => {
-    await createConversationInSessionWith(deps, { ...input, agentPageId: null, title: 'Worker' });
-
-    expect(deps.createGlobalConversation).toHaveBeenCalledWith(
-      { conversationId: 'conv-1', userId: OWNER, title: 'Worker' },
-      TX,
-    );
-    expect(deps.createPageConversation).not.toHaveBeenCalled();
-  });
-
   it('runs NO creator outside the membership write', async () => {
     // Structural, not ordering: the only reference to `within` is the one the
     // membership write holds, so a creator running at all means the transaction
@@ -136,11 +124,9 @@ describe('the conversation and its membership are one transaction', () => {
   });
 
   it('a creator that throws takes the membership with it', async () => {
-    deps.createGlobalConversation.mockRejectedValue(new Error('owned by someone else'));
+    deps.createPageConversation.mockRejectedValue(new Error('owned by someone else'));
 
-    await expect(
-      createConversationInSessionWith(deps, { ...input, agentPageId: null }),
-    ).rejects.toBeInstanceOf(ConversationUnavailableError);
+    await expect(createConversationInSessionWith(deps, input)).rejects.toThrow();
     // The fake models a rollback: `within` threw, so the write reported nothing.
     expect(deps.admitConversation).toHaveBeenCalledTimes(1);
   });
@@ -204,23 +190,18 @@ describe('the gates that refuse before a transaction is opened', () => {
     expect(deps.admitConversation).not.toHaveBeenCalled();
   });
 
-  it('exempts a GLOBAL workspace from the cross-drive rule', async () => {
+  it('exempts a workspace on no drive from the cross-drive rule', async () => {
     deps.findSession.mockResolvedValue({ driveId: null, endedAt: null, hostsAgentsFromAnyDrive: true });
     deps.findAgentDriveId.mockResolvedValue('drive-9');
 
     await expect(createConversationInSessionWith(deps, input)).resolves.toBeUndefined();
   });
 
-  it("exempts a global session in its owner's Home drive from the cross-drive rule (IMG-5.1)", async () => {
+  it("exempts a session in its owner's Home drive from the cross-drive rule (IMG-5.1)", async () => {
     deps.findSession.mockResolvedValue({ driveId: 'home-1', endedAt: null, hostsAgentsFromAnyDrive: true });
     deps.findAgentDriveId.mockResolvedValue('drive-9');
 
     await expect(createConversationInSessionWith(deps, input)).resolves.toBeUndefined();
-  });
-
-  it('needs no agent lookup for a global thread', async () => {
-    await createConversationInSessionWith(deps, { ...input, agentPageId: null });
-    expect(deps.findAgentDriveId).not.toHaveBeenCalled();
   });
 });
 
@@ -253,15 +234,6 @@ describe('an id that already resolves to something', () => {
     // the gate is not.
     deps.createPageConversation.mockResolvedValue('exists');
     deps.findConversationIn.mockResolvedValue({ userId: 'user-2', type: 'page', contextId: AGENT });
-
-    await expect(createConversationInSessionWith(deps, input)).rejects.toBeInstanceOf(
-      ConversationUnavailableError,
-    );
-  });
-
-  it('refuses an id that resolves to a GLOBAL thread when a page one was asked for', async () => {
-    deps.createPageConversation.mockResolvedValue('exists');
-    deps.findConversationIn.mockResolvedValue({ userId: OWNER, type: 'global', contextId: null });
 
     await expect(createConversationInSessionWith(deps, input)).rejects.toBeInstanceOf(
       ConversationUnavailableError,

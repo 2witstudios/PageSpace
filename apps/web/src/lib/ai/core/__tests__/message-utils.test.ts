@@ -6,7 +6,6 @@ import {
   extractToolResults,
   convertDbMessageToUIMessage,
   sanitizeMessagesForModel,
-  convertGlobalAssistantMessageToUIMessage,
 } from '../message-utils';
 import { capToolPartOutputs, PERSISTED_TOOL_OUTPUT_MAX_CHARS } from '../persisted-tool-output';
 
@@ -356,29 +355,6 @@ describe('convertDbMessageToUIMessage — the author account type', () => {
   });
 });
 
-// The global assistant's history names its author too: Imago calls a message the viewer's own by
-// this id, and presumes nothing of a message without one.
-describe('convertGlobalAssistantMessageToUIMessage — the author id', () => {
-  const row = (content: string): Parameters<typeof convertGlobalAssistantMessageToUIMessage>[0] => ({
-    id: 'g1',
-    conversationId: 'conv-1',
-    userId: 'u1',
-    role: 'user',
-    content,
-    toolCalls: null,
-    toolResults: null,
-    createdAt: new Date('2026-01-01T00:00:00Z'),
-    isActive: true,
-  });
-  const userIdOf = (m: UIMessage) => (m as { userId?: string | null }).userId;
-
-  it('should carry the author\'s user id on both paths', async () => {
-    const structured = JSON.stringify({ textParts: ['hi'], partsOrder: [{ index: 0, type: 'text' }], originalContent: 'hi' });
-    expect(userIdOf(await convertGlobalAssistantMessageToUIMessage(row('hi')))).toBe('u1');
-    expect(userIdOf(await convertGlobalAssistantMessageToUIMessage(row(structured)))).toBe('u1');
-  });
-});
-
 describe('plain-text rows that carry tool columns (no parts envelope)', () => {
   // Rows written with toolCalls/toolResults but raw-text content (the v1
   // chat-completions route) used to read back as text only: the columns were
@@ -408,12 +384,6 @@ describe('plain-text rows that carry tool columns (no parts envelope)', () => {
       { type: 'text', text: 'Here is the list.' },
       { type: 'tool-list_pages', toolCallId: 'c1', toolName: 'list_pages', input: { driveId: 'd1' }, state: 'output-available', output: { pages: [] } },
     ]);
-  });
-
-  it('given a global-assistant row, serves the tool parts too', async () => {
-    const message = await convertGlobalAssistantMessageToUIMessage(row);
-
-    expect(message.parts.map((p) => p.type)).toEqual(['text', 'tool-list_pages']);
   });
 
   it('given a plain row with no tool columns, still serves only its text', async () => {

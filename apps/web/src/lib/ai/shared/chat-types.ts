@@ -1,5 +1,5 @@
 /**
- * Shared types for AI chat views (GlobalAssistantView, AiChatView)
+ * Shared types for AI chat views
  * These types are used across multiple chat components.
  */
 

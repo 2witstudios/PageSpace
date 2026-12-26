@@ -43,10 +43,6 @@ export const getAgentId = (): string | null => {
   return new URLSearchParams(window.location.search).get('agent');
 };
 
-export const setConversationId = (id: string | null, mode: UrlUpdateMode = 'push') => {
-  updateUrlParams({ conversationId: id }, mode);
-};
-
 export const setChatParams = (updates: ChatUrlParamsUpdate, mode: UrlUpdateMode = 'push') => {
   updateUrlParams(updates, mode);
 };

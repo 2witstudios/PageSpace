@@ -24,7 +24,7 @@ const MAX_SUMMARY_TOKENS = 4000;
 
 export interface RunCompactionParams {
   conversationId: string;
-  source: 'page' | 'global';
+  source: 'page';
   pageId?: string | null;
   userId: string;
   provider: string;

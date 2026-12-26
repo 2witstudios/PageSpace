@@ -14,7 +14,6 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 
 const {
   mockFindSessionForConversation,
-  mockEnsureGlobalSandboxSession,
   mockEnsureDriveSessionForConversation,
   mockCheckAccessForSubject,
   mockCheckSessionAccess,
@@ -34,7 +33,6 @@ const {
   mockIsOwnHomeDrive,
 } = vi.hoisted(() => ({
   mockFindSessionForConversation: vi.fn(),
-  mockEnsureGlobalSandboxSession: vi.fn(),
   mockEnsureDriveSessionForConversation: vi.fn(),
   mockCheckAccessForSubject: vi.fn(),
   mockCheckSessionAccess: vi.fn(),
@@ -56,7 +54,6 @@ const {
 
 vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   findSessionForConversation: mockFindSessionForConversation,
-  ensureGlobalSandboxSession: mockEnsureGlobalSandboxSession,
   ensureDriveSessionForConversation: mockEnsureDriveSessionForConversation,
   checkAccessForSubject: mockCheckAccessForSubject,
   checkSessionAccess: mockCheckSessionAccess,
@@ -113,13 +110,13 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 
 import { resolveCallerSessionForWorker, buildSessionToolsDeps } from '../session-tools-runtime';
+import { NewChatPlaceUnavailableError } from '@/lib/conversations/new-assistant-chat';
 import { audit } from '@pagespace/lib/audit/audit-log';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 const sessionRow = { id: 'ses-1', ownerId: 'user-1', endedAt: null };
 /** The caller's credential (D-OW-45): every access gate is asked of it. */
 const USER_1 = credentialActor('user-1', null);
-const globalConversation = { id: 'conv-g', type: 'global', userId: 'user-1', isActive: true, contextId: null };
 const pageConversation = { id: 'conv-p', type: 'page', userId: 'user-1', isActive: true, contextId: 'agent-1' };
 
 beforeEach(() => {
@@ -144,7 +141,7 @@ describe('resolveCallerSessionForWorker', () => {
 
     expect(resolved).toEqual({ ok: true, session: sessionRow });
     expect(mockGetConversation).toHaveBeenCalledWith('conv-1');
-    expect(mockEnsureGlobalSandboxSession).not.toHaveBeenCalled();
+    expect(mockEnsureDriveSessionForConversation).not.toHaveBeenCalled();
   });
 
   test('a conversation bound to an ENDED session still resolves it — lifecycle state never gates orchestration; the worker claim reopens the listing (issue #2335)', async () => {
@@ -154,7 +151,7 @@ describe('resolveCallerSessionForWorker', () => {
     const resolved = await resolveCallerSessionForWorker('conv-1', USER_1);
 
     expect(resolved).toEqual({ ok: true, session: ended });
-    expect(mockEnsureGlobalSandboxSession).not.toHaveBeenCalled();
+    expect(mockEnsureDriveSessionForConversation).not.toHaveBeenCalled();
   });
 
   // The binding is permanent; drive membership is not. A member who spawned a
@@ -173,7 +170,7 @@ describe('resolveCallerSessionForWorker', () => {
     // Refused on permission, not by falling through to the minting path — a
     // fallthrough would quietly start a SECOND workspace for a revoked caller.
     expect(mockGetConversation).not.toHaveBeenCalled();
-    expect(mockEnsureGlobalSandboxSession).not.toHaveBeenCalled();
+    expect(mockEnsureDriveSessionForConversation).not.toHaveBeenCalled();
   });
 
   test('an ENDED session the caller still has access to resolves — the check reads permission only, never lifecycle', async () => {
@@ -185,17 +182,6 @@ describe('resolveCallerSessionForWorker', () => {
       ok: true,
       session: ended,
     });
-  });
-
-  test('an unbound GLOBAL conversation mints and binds a session via the shared spawn+claim primitive', async () => {
-    mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue(globalConversation);
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: true, session: sessionRow });
-
-    const resolved = await resolveCallerSessionForWorker('conv-g', USER_1);
-
-    expect(resolved).toEqual({ ok: true, session: sessionRow });
-    expect(mockEnsureGlobalSandboxSession).toHaveBeenCalledWith('conv-g', expect.objectContaining({ userId: 'user-1' }));
   });
 
   test('an unbound PAGE conversation mints a session in ITS AGENT\'S drive when the caller passes the agent view check and the drive access check', async () => {
@@ -264,7 +250,7 @@ describe('resolveCallerSessionForWorker', () => {
     expect(mockEnsureDriveSessionForConversation).toHaveBeenCalledWith('conv-p', expect.anything(), 'drive-1', 'Agent', null);
   });
 
-  test("the owner's own Imago conversation mints its session in Home, like the Global Assistant", async () => {
+  test("the owner's own Imago conversation mints its session in Home", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
     mockGetConversation.mockResolvedValue(pageConversation);
     mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'home-drive', title: 'Imago', type: 'AI_CHAT', defaultEnvId: null, sandboxEnabled: true });
@@ -306,12 +292,12 @@ describe('resolveCallerSessionForWorker', () => {
 
   test('a foreign or history-deleted conversation refuses with no_session — the H1 ownership gate holds before any mint', async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue({ ...globalConversation, userId: 'someone-else' });
+    mockGetConversation.mockResolvedValue({ ...pageConversation, userId: 'someone-else' });
 
-    const resolved = await resolveCallerSessionForWorker('conv-g', USER_1);
+    const resolved = await resolveCallerSessionForWorker('conv-p', USER_1);
 
     expect(resolved).toEqual({ ok: false, reason: 'no_session' });
-    expect(mockEnsureGlobalSandboxSession).not.toHaveBeenCalled();
+    expect(mockEnsureDriveSessionForConversation).not.toHaveBeenCalled();
   });
 
   test('a client (API-managed) conversation keeps the truthful no_session refusal', async () => {
@@ -321,25 +307,31 @@ describe('resolveCallerSessionForWorker', () => {
     const resolved = await resolveCallerSessionForWorker('conv-c', USER_1);
 
     expect(resolved).toEqual({ ok: false, reason: 'no_session' });
-    expect(mockEnsureGlobalSandboxSession).not.toHaveBeenCalled();
+    expect(mockEnsureDriveSessionForConversation).not.toHaveBeenCalled();
   });
 
   test('a session-cap refusal surfaces as session_limit_reached, not a generic no_session', async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue(globalConversation);
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
+    mockGetConversation.mockResolvedValue(pageConversation);
+    mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'drive-1', title: 'Agent', type: 'AI_CHAT' });
+    mockCanUserViewPage.mockResolvedValue(true);
+    mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: false, reason: 'session_limit_reached' });
 
-    const resolved = await resolveCallerSessionForWorker('conv-g', USER_1);
+    const resolved = await resolveCallerSessionForWorker('conv-p', USER_1);
 
     expect(resolved).toEqual({ ok: false, reason: 'session_limit_reached' });
   });
 
   test('a transient spawn failure degrades to no_session — the caller retries a fresh spawn later', async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    mockGetConversation.mockResolvedValue(globalConversation);
-    mockEnsureGlobalSandboxSession.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
+    mockGetConversation.mockResolvedValue(pageConversation);
+    mockGetAiAgent.mockResolvedValue({ id: 'agent-1', driveId: 'drive-1', title: 'Agent', type: 'AI_CHAT' });
+    mockCanUserViewPage.mockResolvedValue(true);
+    mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+    mockEnsureDriveSessionForConversation.mockResolvedValue({ ok: false, reason: 'spawn_failed' });
 
-    const resolved = await resolveCallerSessionForWorker('conv-g', USER_1);
+    const resolved = await resolveCallerSessionForWorker('conv-p', USER_1);
 
     expect(resolved).toEqual({ ok: false, reason: 'no_session' });
   });
@@ -611,6 +603,19 @@ describe('createWorkerSession — placement', () => {
       expect(mockEndSession).toHaveBeenCalledWith('ses-fresh');
     });
 
+    test('a worker whose page cannot be made is refused with a reason to try again, and its fresh workspace is unwound', async () => {
+      mockCheckAccessForSubject.mockResolvedValue({ allowed: true });
+      mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
+      mockCreateConversationInSession.mockRejectedValue(new NewChatPlaceUnavailableError());
+      mockFindSessionForConversation.mockResolvedValue(null);
+      mockEndSession.mockResolvedValue(undefined);
+
+      const result = await buildSessionToolsDeps().createWorkerSession({ ...baseInput, workspace: 'new' });
+
+      expect(result).toEqual({ ok: false, reason: 'conversation_unavailable', detail: expect.stringContaining('Try again') });
+      expect(mockEndSession).toHaveBeenCalledWith('ses-fresh');
+    });
+
     test('AMBIGUOUS THROW: the claim actually committed despite the thrown error — reports SUCCESS and never unwinds the workspace the worker is genuinely bound to', async () => {
       // The exact hazard this regression-tests: createConversationInSession
       // throws (e.g. a dropped connection after the guarded UPDATE already
@@ -621,12 +626,12 @@ describe('createWorkerSession — placement', () => {
       mockSpawnAutoSession.mockResolvedValue({ ok: true, session: { id: 'ses-fresh' } });
       mockCreateConversationInSession.mockRejectedValue(new Error('connection reset'));
       mockFindSessionForConversation.mockResolvedValue({ id: 'ses-fresh', ownerId: 'user-1', endedAt: null });
-      mockGetConversation.mockResolvedValue(globalConversation);
+      mockGetConversation.mockResolvedValue(pageConversation);
 
       const deps = buildSessionToolsDeps();
       const result = await deps.createWorkerSession({ ...baseInput, workspace: 'new' });
 
-      expect(result).toEqual({ ok: true, workspaceId: 'ses-fresh' });
+      expect(result).toEqual({ ok: true, workspaceId: 'ses-fresh', assistantPageId: 'agent-1' });
       expect(mockEndSession).not.toHaveBeenCalled();
     });
 

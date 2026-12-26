@@ -90,8 +90,7 @@ import { requestDevPreviewWatch } from '@/lib/dev-preview/detection-trigger';
 import { broadcastSessionUpdated } from '@/lib/websocket/agent-workspace-events';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { emitConversationLifecycle, type BumpedConversationRow } from '@/lib/repositories/conversation-rev';
-import { pageForNewAssistantChat } from '@/lib/conversations/new-assistant-chat';
-import { resolveOrCreateConversation } from '@/lib/repositories/resolve-or-create-conversation';
+import { pageForNewAssistantChat, type CreationPoint } from '@/lib/conversations/new-assistant-chat';
 import { countOpenConversations } from '@/lib/agent-workspaces/conversation-cap';
 import { ConversationUnavailableError, createConversationInSessionWith } from '@/lib/agent-workspaces/create-conversation-in-workspace';
 import { conversationPageId } from '@pagespace/lib/conversations/conversation-page';
@@ -123,7 +122,6 @@ import {
   type ClaimConversationInSessionDeps,
 } from '@/lib/agent-workspaces/claim-conversation-in-workspace';
 import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
-import { countCreated, countNotCreated, type Caller, type CreationPoint } from '@/lib/monitoring/conversation-use';
 
 export { isCodeExecutionEnabled };
 
@@ -341,7 +339,7 @@ async function admitConversationNode(input: {
   if (!result.changed) return 'already_a_member';
 
   // New work landing in an ENDED workspace reopens its listing — the ONE hook
-  // every admission shares (worker spawns, the HTTP claim route, the global
+  // every admission shares (worker spawns, the HTTP claim route, the
   // auto-bind), so a workspace can never hold fresh work while hidden from the
   // sidebar (issue #2335). Best-effort by design: the membership already
   // committed above, so a reopen failure must never surface as a creation
@@ -484,15 +482,13 @@ export async function claimConversationInSession(input: {
  * Decision logic lives in the pure module
  * (`create-conversation-in-workspace.ts`) — this is only its production wiring.
  *
- * The two creators are handed the TRANSACTION the node write runs in, which is
- * the whole of this leaf: a conversation row and the node that makes it a
- * member commit together or not at all. `resolveOrCreateConversation` and
- * `conversationRepository.createConversation` both already took an optional
- * executor for exactly this kind of caller; what is new is that this one
- * supplies it.
+ * The creator is handed the TRANSACTION the node write runs in, which is the
+ * whole of this leaf: a conversation row and the node that makes it a member
+ * commit together or not at all.
  *
  * Answers the agent page the conversation is on: the one asked for, or, asked
- * for none, the page a new assistant chat belongs on. Null is a chat on no page.
+ * for none, the person's own Imago page. Throws `NewChatPlaceUnavailableError`,
+ * having made nothing, when that page is missing and cannot be made.
  *
  * Throws `ConversationUnavailableError` (message `conversation_unavailable`)
  * when the id cannot be admitted with this binding — foreign owner, legacy
@@ -503,7 +499,7 @@ export async function createConversationInSession(input: {
   conversationId: string;
   /** The caller's credential; its user owns the conversation created. */
   actor: AccessActor;
-  /** null = a chat with the assistant; the person's setting decides whether it goes on their Imago page. */
+  /** null = a chat with the assistant, on the person's own Imago page. */
   agentPageId: string | null;
   workspaceId: string;
   /** Display label written at birth (a spawned worker's name). */
@@ -517,13 +513,12 @@ export async function createConversationInSession(input: {
   excludeTargetId?: string;
   /** The pane a human picked into — see `AdmitConversationInput.activeNodeId`. */
   activeNodeId?: string;
-  /** Who asked, for the daily counts of new assistant conversations. */
-  countAs?: { at: CreationPoint; caller: Caller };
-}): Promise<{ agentPageId: string | null }> {
-  const { countAs, ...creation } = input;
+  /** Where an assistant chat was asked for, for the log when its page cannot be settled. */
+  at?: CreationPoint;
+}): Promise<{ agentPageId: string }> {
+  const { at = 'workspace', ...creation } = input;
   const agentPageId = input.agentPageId
-    ?? (await pageOfAssistantChat(input.actor.userId, input.conversationId, countAs?.at ?? 'workspace'));
-  let isNewAssistantConversation = false;
+    ?? (await pageOfAssistantChat(input.actor.userId, input.conversationId, at));
   // The row is inserted inside the membership write's transaction, so its `created` event waits for that commit:
   // emitted earlier, a sidebar re-reads the listing before the thread is in it and stays stale until its poll.
   const afterCommit: Array<() => void> = [];
@@ -540,15 +535,6 @@ export async function createConversationInSession(input: {
           afterCommit: queue,
           ...(initialChosenWalletId !== undefined && { initialChosenWalletId }),
         }),
-      createGlobalConversation: async ({ conversationId, userId, title, initialChosenWalletId }, tx) => {
-        const created = await resolveOrCreateConversation(userId, conversationId, tx, {
-          title: title ?? undefined,
-          afterCommit: queue,
-          ...(initialChosenWalletId !== undefined && { initialChosenWalletId }),
-        });
-        if (initialChosenWalletId !== undefined && !created.isNew) throw new ConversationUnavailableError();
-        isNewAssistantConversation = created.isNew;
-      },
       findConversationIn: async (conversationId, tx) => {
         const [row] = await tx
           .select({
@@ -563,24 +549,23 @@ export async function createConversationInSession(input: {
       },
     },
     { ...creation, agentPageId, userId: input.actor.userId },
-  ).catch((error: unknown) => {
-    if (countAs && agentPageId === null) countNotCreated(countAs.at, countAs.caller);
-    throw error;
-  });
+  );
   for (const emit of afterCommit) emit();
-  if (countAs && isNewAssistantConversation) countCreated(countAs.at, countAs.caller);
   return { agentPageId };
 }
 
 /**
- * The page a chat asked for without an agent is on, or null for a chat on no page. A chat that exists stays where its row
- * says, so asking twice for one id gets the same chat even if the setting changed in between.
+ * The page a chat asked for without an agent is on. A chat that exists stays where its row says, so asking twice for one
+ * id gets the same chat; one that is not on the person's own Imago page is not theirs to ask for this way.
  */
-async function pageOfAssistantChat(userId: string, conversationId: string, at: CreationPoint): Promise<string | null> {
+async function pageOfAssistantChat(userId: string, conversationId: string, at: CreationPoint): Promise<string> {
   const existing = await conversationRepository.getConversation(conversationId);
   if (existing === null) return pageForNewAssistantChat(userId, at);
   const pageId = conversationPageId(existing);
-  return pageId !== null && (await findOwnImagoHomeDriveId(userId, pageId)) !== null ? pageId : null;
+  if (pageId === null || (await findOwnImagoHomeDriveId(userId, pageId)) === null) {
+    throw new ConversationUnavailableError({ cause: new Error('id_collision_with_different_anchor') });
+  }
+  return pageId;
 }
 
 /**
@@ -868,7 +853,7 @@ export async function expelAfterDelete(input: {
  * thread is claimed into a Home-bound session instead.
  *
  * Only the threads the auto-provision path would re-home: the owner's own
- * GLOBAL conversations and their own Imago's (the same two
+ * Imago chats (the ones
  * `resolveOrProvisionSession` mints for). Anything else — a team agent's thread
  * hosted in this session — stays bound, because releasing it would leave it
  * with no sandbox at all until someone spawns one by hand.
@@ -893,8 +878,7 @@ export async function releaseAutoProvisionedConversations(input: {
   for (const member of members) {
     if (member.userId !== actor.userId) continue;
     const rehomes =
-      member.type === 'global' ||
-      (member.type === 'page' && member.contextId !== null && (await findOwnImagoHomeDriveId(actor.userId, member.contextId)) !== null);
+      member.type === 'page' && member.contextId !== null && (await findOwnImagoHomeDriveId(actor.userId, member.contextId)) !== null;
     if (!rehomes) continue;
     const expelled = await expelChatMember({ conversationId: member.id, workspaceId, actor });
     if (expelled.ok) {
@@ -1085,11 +1069,11 @@ export async function findSessionForConversation(conversationId: string): Promis
  * about (two separate reviewer findings on PR #2314 were each a caller
  * treating one of these as safely equivalent to "no session, ever").
  */
-export type EnsureGlobalSandboxSessionFailureReason = 'assistant_default_unavailable' | 'session_limit_reached' | 'spawn_failed' | 'no_session';
+export type EnsureSessionFailureReason = 'assistant_default_unavailable' | 'session_limit_reached' | 'spawn_failed' | 'no_session';
 
-export type EnsureGlobalSandboxSessionResult =
+export type EnsureSessionResult =
   | { ok: true; session: AgentSessionRecord }
-  | { ok: false; reason: EnsureGlobalSandboxSessionFailureReason };
+  | { ok: false; reason: EnsureSessionFailureReason };
 
 /**
  * The owner's Home env — the ONE machine their auto-created sessions run in —
@@ -1149,7 +1133,7 @@ export async function isOwnHomeDrive(ownerId: string, driveId: string): Promise<
 /**
  * Where an auto-created session runs:
  *
- *  - `'home'` — the owner's Home env (Global Assistant, the owner's Imago).
+ *  - `'home'` — the owner's Home env (the owner's Imago).
  *  - an env id — that env (a page agent's own `defaultEnvId`, Sandbox on).
  *  - `null` — an ephemeral session with its own Sprite, as before envs.
  *
@@ -1174,32 +1158,13 @@ export function agentDefaultEnvId(agent: { defaultEnvId: string | null; sandboxE
 }
 
 /**
- * Auto-provision a workspace for a Global Assistant conversation that has
- * never had one — the exact same primitive a manual "New session → Global
- * Assistant" spawn uses (spawn, then claim), just triggered from the first
- * sandbox or session tool call instead of the command palette. The caller
- * (`sandbox-tools-runtime.ts` / `session-tools-runtime.ts`) is the one that
- * decides WHEN minting is appropriate and has checked the actor may spawn
- * there; this function only knows how to mint and bind.
+ * Give a conversation that has never had a session one in `driveId` (its agent
+ * page's drive): spawn, then claim, from the first sandbox or session tool
+ * call. Callers MUST have already authorized the mint (`checkAccessForSubject`
+ * on the drive plus the agent view check) — this is mechanism, not policy.
  *
- * The account's selected environment applies to new bindings. Home is the initial choice.
- */
-export async function ensureGlobalSandboxSession(
-  conversationId: string,
-  actor: AccessActor,
-  /** Label to derive the workspace's name from; defaults to "Global Assistant". */
-  baseLabel?: string,
-  options: AssistantPlacementOptions = {},
-): Promise<EnsureGlobalSandboxSessionResult> {
-  return ensureConversationSession(conversationId, actor, null, baseLabel, 'home', true, options);
-}
-
-/**
- * The drive-scoped twin of `ensureGlobalSandboxSession` — same spawn+claim
- * body, the session lives in `driveId` (a page agent's drive). Callers MUST
- * have already authorized the mint (`checkAccessForSubject` on the drive plus
- * the agent view check) — this is mechanism, not policy, exactly like the
- * global variant.
+ * An assistant's chat (`options.requireHome`) runs in the environment its owner
+ * selected; Home is the initial choice.
  */
 export async function ensureDriveSessionForConversation(
   conversationId: string,
@@ -1210,7 +1175,7 @@ export async function ensureDriveSessionForConversation(
   /** Which env the session runs in; see {@link AutoSessionEnv}. */
   env: AutoSessionEnv,
   options: AssistantPlacementOptions & { requireHome?: boolean } = {},
-): Promise<EnsureGlobalSandboxSessionResult> {
+): Promise<EnsureSessionResult> {
   return ensureConversationSession(conversationId, actor, driveId, baseLabel, env, options.requireHome, options);
 }
 
@@ -1219,8 +1184,8 @@ export async function ensureDriveSessionForConversation(
  *
  * `'home'` needs the Home drive id passed EXPLICITLY: `spawnAgentSession`
  * refuses any env when `driveId` is null (`env.driveId !== driveId`). The row
- * that results is otherwise identical to a global row — global rows already
- * carry the Home drive. A caller that named a drive other than the Home drive
+ * that results is otherwise identical to a driveless spawn's, which already
+ * carries the Home drive. A caller that named a drive other than the Home drive
  * gets no Home env (an env must live in its session's drive).
  */
 async function resolveAutoSessionPlacement(
@@ -1329,22 +1294,22 @@ async function autoSessionName(ownerId: string, base: string): Promise<string> {
 async function ensureConversationSession(
   conversationId: string,
   actor: AccessActor,
-  driveId: string | null,
+  driveId: string,
   baseLabel: string | undefined,
   env: AutoSessionEnv,
   requireHome = false,
   assistantPlacement: AssistantPlacementOptions = {},
-): Promise<EnsureGlobalSandboxSessionResult> {
+): Promise<EnsureSessionResult> {
   // NAME IT. This is the THIRD minting path and by far the most travelled one:
   // it is what a plain `spawn_session` (no `workspace` argument) reaches, and
-  // what the first `bash`/file tool call in a global chat reaches. The other
+  // what the first `bash`/file tool call in a chat reaches. The other
   // two paths were taught to name their workspaces and this one was not, so it
   // went on minting rows that render as the literal fallback "Session" in their
   // owner's sidebar.
   //
   // Same derivation as the HTTP spawn route, through the same shared helper, so
   // there is one rule rather than three. A caller that knows the agent passes
-  // its title; otherwise the drive tells us which generic label fits.
+  // its title.
   //
   // The uniqueness read is FAIL-SAFE. This path provisions the sandbox behind a
   // user's first tool call; a cosmetic suffix must never be the reason that
@@ -1352,7 +1317,7 @@ async function ensureConversationSession(
   // uniqueness constraint anywhere — where refusing would cost the whole
   // session. (Same "degrade, don't refuse" rule the spawn tool's tool-surface
   // diagnostic follows.)
-  const name = await autoSessionName(actor.userId, baseLabel?.trim() || (driveId === null ? 'Imago' : 'Agent'));
+  const name = await autoSessionName(actor.userId, baseLabel?.trim() || 'Agent');
   // In the env `env` names, failing open to ephemeral — see `spawnAutoSession`.
   const spawned = await spawnAutoSession({ actor, driveId, env, name, requireHome, ...(requireHome && { assistantPlacement }) });
   if (!spawned.ok) {

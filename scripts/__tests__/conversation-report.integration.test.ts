@@ -1,14 +1,11 @@
 /**
- * THE CONVERSATION REPORT AND THE DAILY COUNTS, against a real Postgres — no vi.mock. Requires DATABASE_URL, like every
+ * THE CONVERSATION REPORT, against a real Postgres — no vi.mock. Requires DATABASE_URL, like every
  * other DB-backed test in this directory.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { writeLogsToDatabase } from '@pagespace/lib/logging/logger-database';
-import { CONVERSATION_USE_CATEGORY } from '@pagespace/lib/logging/conversation-use';
 import { createTestDb, runMigrations, truncateAll, closePool, type TestDb } from './setup';
 import { COUNT_NAMES, formatReport, parseReportArgs, readIds, readReport, type ConversationReport } from '../conversation-report';
-import { formatConversationUse, parseDays, readConversationUse, startOfWindow } from '../conversation-use';
 import { withReadOnly } from '../lib/read-only';
 
 let db: TestDb;
@@ -21,7 +18,7 @@ afterAll(closePool);
 beforeEach(async () => {
   await truncateAll(db);
   // Neither hangs off a table truncateAll clears; the activity log refuses DELETE.
-  await db.execute(sql`TRUNCATE TABLE activity_logs, ai_usage_logs, system_logs CASCADE`);
+  await db.execute(sql`TRUNCATE TABLE activity_logs, ai_usage_logs CASCADE`);
 });
 
 const user = (id: string) => db.execute(sql`INSERT INTO users (id, email, name) VALUES (${id}, ${`${id}@report.example`}, ${`Name ${id}`})`);
@@ -169,47 +166,5 @@ describe('conversation-report', () => {
     for (const argv of [['--ids'], ['--ids', 'toString'], ['--limit', '5'], ['--dry-run'], ['--titles']]) {
       expect(() => parseReportArgs(argv)).toThrow();
     }
-  });
-});
-
-describe('conversation-use', () => {
-  const counted = (day: string, metadata: Record<string, string>, endpoint = '/api/ai/global') => ({
-    timestamp: `${day}T12:00:00.000Z`,
-    level: 'info',
-    message: 'conversation route',
-    context: { category: CONVERSATION_USE_CATEGORY, method: 'GET', endpoint },
-    metadata,
-    hostname: 'web',
-    pid: 1,
-  });
-
-  it('should add up the calls of each day, and only since the start of the window', async () => {
-    const call = { kind: 'route', signIn: 'session-cookie', client: 'browser', result: '200' };
-    await writeLogsToDatabase([
-      counted('2026-12-17', call),
-      counted('2026-12-24', call),
-      counted('2026-12-24', call),
-      counted('2026-12-24', { ...call, result: '404' }),
-      counted('2026-12-25', call),
-      { ...counted('2026-12-25', call), context: { category: 'api' } },
-    ]);
-    const since = startOfWindow(7, new Date('2026-12-25T09:00:00Z'));
-    const rows = await readConversationUse(since);
-    expect(rows.map((row) => [row.day, row.result, row.calls])).toEqual([
-      ['2026-12-24', '200', 2],
-      ['2026-12-24', '404', 1],
-      ['2026-12-25', '200', 1],
-    ]);
-    expect(rows[0]).toMatchObject({ kind: 'route', method: 'GET', at: '/api/ai/global', signIn: 'session-cookie', client: 'browser' });
-    expect(formatConversationUse(rows, since)).toContain('2026-12-24  2      route  GET /api/ai/global  session-cookie  browser  200');
-  });
-
-  it('given nothing counted, should say so', () => {
-    expect(formatConversationUse([], new Date('2026-12-19T00:00:00Z'))).toBe('No calls counted since 2026-12-19 (UTC).');
-  });
-
-  it('should take --days and nothing else', () => {
-    expect([parseDays([]), parseDays(['--days', '30']), parseDays(['--days=1'])]).toEqual([7, 30, 1]);
-    for (const argv of [['--days'], ['--days', '0'], ['--days', '7', 'x'], ['--limit', '7']]) expect(() => parseDays(argv)).toThrow();
   });
 });

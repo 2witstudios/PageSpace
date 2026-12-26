@@ -10,8 +10,8 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { inArray } from '@pagespace/db/operators';
-import { drives } from '@pagespace/db/schema/core';
+import { eq, inArray } from '@pagespace/db/operators';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { users, mcpTokens } from '@pagespace/db/schema/auth';
 import { conversations } from '@pagespace/db/schema/conversations';
 import { calendarEvents, eventAttendees } from '@pagespace/db/schema/calendar';
@@ -22,7 +22,7 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateToken } from '@pagespace/lib/auth/token-utils';
 import type { VerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
 
-import { GET as getGlobalMessages } from '@/app/api/ai/global/[id]/messages/route';
+import { GET as getMessages } from '@/app/api/ai/page-agents/[agentId]/conversations/[conversationId]/messages/route';
 import { GET as getV1Conversation } from '@/app/api/v1/conversations/[id]/route';
 import { GET as listV1Conversations } from '@/app/api/v1/conversations/route';
 import { GET as getEvent } from '@/app/api/calendar/events/[eventId]/route';
@@ -76,6 +76,7 @@ afterEach(async () => {
 describe('AI conversation transcripts of an org page', () => {
   async function pageConversation() {
     const nw = await passkeyOnlyOrg();
+    await db.update(pages).set({ type: 'AI_CHAT' }).where(eq(pages.id, nw.orgPage.id));
     const [conversation] = await db.insert(conversations).values({
       userId: nw.person.id, type: 'page', contextId: nw.orgPage.id, title: 'Roadmap chat', updatedAt: new Date(),
     }).returning();
@@ -83,10 +84,10 @@ describe('AI conversation transcripts of an org page', () => {
   }
 
   it('SEC-2 (partial) the owner of an org page conversation is refused its transcript through a single-factor web session, with the sign-in code; a passkey session reads it', async () => {
-    const { person, conversation } = await pageConversation();
-    const read = (token: string) => getGlobalMessages(
-      new Request(`https://app.test/api/ai/global/${conversation.id}/messages`, { headers: bearer(token) }),
-      { params: Promise.resolve({ id: conversation.id }) },
+    const { person, orgPage, conversation } = await pageConversation();
+    const read = (token: string) => getMessages(
+      new Request(`https://app.test/api/ai/page-agents/${orgPage.id}/conversations/${conversation.id}/messages`, { headers: bearer(token) }),
+      { params: Promise.resolve({ agentId: orgPage.id, conversationId: conversation.id }) },
     );
 
     const weak = await read(await session(person.id, 'single_factor'));

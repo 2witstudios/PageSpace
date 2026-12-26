@@ -6,10 +6,9 @@
  * The session-centric creation path: the thread is BORN into this session
  * (contract invariant 1 — bound at creation, permanent; moving a thread is a
  * fork, never a rebind). `agentPageId` names the thread's agent, and `null`
- * is the ASSISTANT: a chat on the person's own Imago page, or on no page while
- * the setting for that is off. The answer names the page used. This route is how an assistant thread joins a
- * session at all: the assistant has no agent page for the page-agents
- * conversation route to hang permissions on.
+ * is the ASSISTANT: a chat on the person's own Imago page. The answer names the
+ * page used; when it is missing and cannot be made, nothing is made and the
+ * answer is a 503 to try again.
  *
  * Access is layered exactly by what each id grants:
  * - the SESSION: the one shared access decision (drive membership +
@@ -39,7 +38,7 @@ import { sessionConversationLimitExceeded } from '@/lib/agent-workspaces/quota-r
 import { workspaceNotFoundOrDenied } from '@/lib/agent-workspaces/workspace-unavailable-response';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { actorFromAuth } from '@/lib/auth/request-actor';
-import { callerOf } from '@/lib/monitoring/conversation-use';
+import { NewChatPlaceUnavailableError, newChatUnavailableBody } from '@/lib/conversations/new-assistant-chat';
 
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
 
@@ -107,7 +106,7 @@ export async function POST(request: Request, context: RouteContext) {
   // workspace the write already locked.
   const activeNodeId = typeof body.activeNodeId === 'string' && body.activeNodeId.length > 0 ? body.activeNodeId : null;
 
-  let usedPageId: string | null;
+  let usedPageId: string;
   try {
     ({ agentPageId: usedPageId } = await createConversationInSession({
       conversationId,
@@ -115,11 +114,13 @@ export async function POST(request: Request, context: RouteContext) {
       agentPageId,
       workspaceId,
       ...(activeNodeId === null ? {} : { activeNodeId }),
-      countAs: { at: 'workspace', caller: callerOf(request) },
     }));
   } catch (error) {
     if (error instanceof SessionFullError) {
       return sessionConversationLimitExceeded(request, auth.userId, workspaceId, 'agent-workspaces/[workspaceId]/conversations');
+    }
+    if (error instanceof NewChatPlaceUnavailableError) {
+      return NextResponse.json(newChatUnavailableBody(error), { status: 503 });
     }
     if (error instanceof ConversationUnavailableError) {
       // The id names a conversation that cannot be claimed WITH this binding

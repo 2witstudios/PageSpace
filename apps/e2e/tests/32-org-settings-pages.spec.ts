@@ -126,7 +126,8 @@ test.describe('UI-7 the Owner\'s org pages: Members & seats, Drives, Policies, S
     await page.goto(`${base}/billing`);
     await expect(title(page, 'Plan & seats')).toBeVisible();
     await expect(page.getByText('Business plan', { exact: true })).toBeVisible();
-    await expect(page.getByText('Active', { exact: true })).toBeVisible();
+    // The chat's agent picker says "Active" of the picked agent too.
+    await expect(page.locator('[data-slot="badge"]', { hasText: /^Active$/ })).toBeVisible();
     await expect(page.getByRole('progressbar', { name: 'Seats in use' })).toBeVisible();
     await expect(page.getByRole('switch', { name: 'Add seats automatically' })).toBeEnabled();
     await expect(page.getByText('Credits pool', { exact: true })).toBeVisible();

@@ -1,7 +1,6 @@
 /**
  * useCacheMessageActions — the ONE store-first wrapper around useMessageActions
- * (F2 + F9, PR #2098 review), shared by AiChatView, GlobalAssistantView and
- * SidebarChatTab so the edit/delete/retry cache semantics cannot drift between
+ * (F2 + F9, PR #2098 review), so the edit/delete/retry cache semantics cannot drift between
  * surfaces.
  *
  * ACTIONS OPERATE ON SETTLED ROWS ONLY. The rendered list includes synthesized
@@ -36,8 +35,8 @@ import type { MessageEditPayload } from '@/lib/ai/streams/applyMessageEdit';
 import type { RenderedMessage } from '@/lib/ai/streams/selectRenderedMessages';
 
 export interface UseCacheMessageActionsOptions {
-  /** For agent mode: the agent/page ID. For global mode: null. */
-  agentId: string | null;
+  /** The agent's page ID. */
+  agentId: string;
   conversationId: string | null;
   /** The full rendered list (selectRenderedMessages output, mode included). */
   renderedMessages: RenderedMessage[];

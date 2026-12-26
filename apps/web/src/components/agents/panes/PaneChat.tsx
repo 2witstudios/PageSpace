@@ -8,17 +8,39 @@
  * here, which is also what lets one grid hold conversations with different
  * agents side by side.
  *
- * A null `agentPageId` is the GLOBAL ASSISTANT: no page to resolve, so no
- * resolution step — `AssistantSessionChat` reads its identity from the
- * assistant settings store and rides the global chat pipeline.
+ * A null `agentPageId` names no page to open: a chat just placed is told its page a
+ * moment later, and one whose page this viewer cannot see never is.
  */
 
+import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import AssistantSessionChat from '../chat/AssistantSessionChat';
 import SessionChat from '../chat/SessionChat';
 import { AgentThread } from '@/imago/ui/metal/imago-thread';
 import { useResolvedAgent } from '@/components/agents/useResolvedAgent';
+
+/** How long a chat may be without its page before the pane says it can't be opened. */
+export const PAGE_WAIT_MS = 5_000;
+
+const paneSpinner = (
+  <div className="flex h-full items-center justify-center">
+    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+  </div>
+);
+
+function ChatWithoutPage() {
+  const [hasWaited, setHasWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setHasWaited(true), PAGE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!hasWaited) return paneSpinner;
+  return (
+    <div role="alert" className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
+      <p>Couldn&apos;t open this chat. Its page may have been deleted, or you may no longer have access.</p>
+    </div>
+  );
+}
 
 export default function PaneChat({
   sessionId,
@@ -26,7 +48,6 @@ export default function PaneChat({
   conversationId,
   agentPageId,
   agentUnnamed = false,
-  driveId,
   context = 'console',
   isReadOnly = false,
 }: {
@@ -37,8 +58,6 @@ export default function PaneChat({
   agentPageId: string | null;
   /** Someone else's chat whose agent this viewer is not told, so it cannot be opened here. */
   agentUnnamed?: boolean;
-  /** This pane's session's own drive — `null` for a global-assistant session. Only the assistant branch needs it (an agent already carries its own `driveId`). */
-  driveId: string | null;
   /** Which message renderer to use — the page grid hosts the full one. */
   context?: 'page' | 'console';
   isReadOnly?: boolean;
@@ -56,15 +75,7 @@ export default function PaneChat({
   }
 
   if (agentPageId === null) {
-    return (
-      <AssistantSessionChat
-        presentationGrid={{ workspaceId: sessionId, nodeId: sourceNodeId }}
-        conversationId={conversationId}
-        driveId={driveId}
-        context={context}
-        isReadOnly={isReadOnly}
-      />
-    );
+    return <ChatWithoutPage key={conversationId} />;
   }
 
   // Loading ended with no agent: the page fetch failed or the page is gone. Say so, and let
@@ -81,11 +92,7 @@ export default function PaneChat({
   }
 
   if (!agent) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader2 className="size-4 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return paneSpinner;
   }
 
   // The pane's agent thinks as its own orb (Imago maintained edit).

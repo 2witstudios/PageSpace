@@ -1519,16 +1519,6 @@ describe('AgentPanes — the pane bar', () => {
     expect(await screen.findByTestId('pane-settings-tab')).toBeDefined();
   });
 
-  it('hides the Settings tab for the Assistant, which has no agent page', async () => {
-    mockSessionConversations([{ conversationId: 'conv-1', agentPageId: null }]);
-    seat([rootNode, chatNode('n1', WS, 0, 'conv-1')], [{ ...CONV_1_TARGET, agentPageId: null }]);
-    renderPanes();
-
-    await screen.findByTestId('pane-chat');
-    expect(await screen.findByRole('tab', { name: /history/i })).toBeDefined();
-    expect(screen.queryByRole('tab', { name: /settings/i })).toBeNull();
-  });
-
   it('a PAGE-hosted pane bar cross-links to the console for its OWN conversation', async () => {
     // The AI_CHAT page has no header any more, so this link lives here. It is
     // per-pane, not page-wide: a split showing two different threads gives two
@@ -1779,8 +1769,17 @@ describe('AgentPanes — a chat whose agent is not named to the viewer', () => {
     expect(screen.queryByRole('button', { name: /new conversation/i })).toBeNull();
   });
 
-  it('keeps the controls on the viewer\'s own Imago chat', async () => {
+  it('offers no history or new chat while the page of a chat is not known', async () => {
     seatChat({ agentPageId: null });
+    renderPanes({ initialConversation: null });
+    await screen.findByTestId('pane-chat');
+    expect(screen.queryByRole('tab', { name: 'History' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /new conversation/i })).toBeNull();
+  });
+
+  it('keeps the controls on the viewer\'s own Imago chat', async () => {
+    mockImagoPageId.mockReturnValue('agent-1');
+    seatChat({});
     renderPanes({ initialConversation: null });
     expect(await screen.findByRole('tab', { name: 'History' })).toBeDefined();
     expect(screen.getByTestId('pane-chat').dataset.unnamed).toBe('false');

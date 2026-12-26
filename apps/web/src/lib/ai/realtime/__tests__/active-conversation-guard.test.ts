@@ -26,9 +26,6 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 vi.mock('@/lib/repositories/conversation-repository', () => ({ conversationRepository: {} }));
 vi.mock('@/lib/repositories/message-repository', () => ({ messageRepository: {} }));
-vi.mock('@/lib/repositories/resolve-or-create-conversation', () => ({
-  resolveOrCreateConversation: vi.fn(),
-}));
 vi.mock('@/lib/ai/core/ai-tools', () => ({ buildPageSpaceTools: () => ({}) }));
 vi.mock('../tools', () => ({ buildRealtimeToolSet: () => ({}) }));
 

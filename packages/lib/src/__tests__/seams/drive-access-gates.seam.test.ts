@@ -217,9 +217,6 @@ export const DRIVE_ACCESS_GATE_ALLOWLIST: AccessGateAllowlist = {
     endSession: { ownerCompares: 1, reason: NOT_A_DRIVE('ownerId is an optional agent-workspace owner filter compared with undefined') },
     checkLocalShellCloseAccess: { ownerCompares: 1, reason: LOCAL_MACHINE_OWNER('only the machine owner may close a terminal on it; session-end access was already checked through checkSessionEndAccess') },
   },
-  'apps/web/src/lib/ai/core/materialize-interrupted-stream.ts': {
-    materializeInterruptedStream: { ownerCompares: 1, reason: NOT_A_DRIVE('globalOwnerId is a global conversation owner compared with null') },
-  },
   'apps/web/src/lib/ai/core/stream-subscription-authz.ts': {
     canSubscribeToStream: { ownerCompares: 1, reason: NOT_A_DRIVE("streamOwnerId is an AI stream's owner") },
   },

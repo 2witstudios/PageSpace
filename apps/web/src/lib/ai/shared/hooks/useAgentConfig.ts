@@ -13,9 +13,9 @@
  * a per-instance `useState` fetch would have: two panes on the same agent
  * would otherwise each hold their own independent snapshot).
  *
- * `pageId: null` — the global assistant, which has no page and so no
- * config to fetch — disables the SWR key entirely (mirrors `useConversations`'s
- * own `enabled`/null-key pattern), so a pane hosting the assistant can call
+ * `pageId: null` — no page and so no config to fetch — disables the SWR key
+ * entirely (mirrors `useConversations`'s own `enabled`/null-key pattern), so a
+ * pane that cannot open its chat can call
  * this hook unconditionally (stable hook order across an agent switch)
  * without ever issuing a request.
  */

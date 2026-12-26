@@ -52,7 +52,6 @@ import { Bot, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import type { Cache } from 'swr';
-import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { ApiRequestError, fetchWithAuth, post, del } from '@/lib/auth/auth-fetch';
 import { useAgentWorkspaceStore } from '@/stores/agent-workspace/useAgentWorkspaceStore';
 import { useAgentSurfaceStore } from '@/stores/agents/useAgentSurfaceStore';
@@ -67,7 +66,6 @@ import {
 } from '@/stores/agent-workspace/workspace-tree-view';
 import { findNode, type PaneNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import { usePageAgents } from '@/hooks/page-agents/usePageAgents';
-import { useAuth } from '@/hooks/useAuth';
 import { useConversationActiveStream } from '@/hooks/useActiveStream';
 import { AISelector } from '@/components/ai/shared';
 import { useConversations } from '@/lib/ai/shared/hooks/useConversations';
@@ -1041,13 +1039,12 @@ export default function AgentPanes({
         let usedPageId = agentPageId;
         if (agentPageId === null) {
           // The ASSISTANT: no agent page, so the workspace-centric creator is
-          // the path (page-agents has no page to hang this on). It answers with
-          // the page the chat is on, when it is on one.
-          const created = await post<{ agentPageId?: string | null }>(`/api/agent-workspaces/${encodeURIComponent(sessionId)}/conversations`, {
+          // the path: it answers with the Imago page it put the chat on.
+          const created = await post<{ agentPageId: string }>(`/api/agent-workspaces/${encodeURIComponent(sessionId)}/conversations`, {
             conversationId,
             activeNodeId: nodeId,
           });
-          usedPageId = created.agentPageId ?? null;
+          usedPageId = created.agentPageId;
         } else {
           await post(`/api/ai/page-agents/${encodeURIComponent(agentPageId)}/conversations`, {
             conversationId,
@@ -1559,8 +1556,7 @@ export default function AgentPanes({
           conversationId={surface.conversationId}
           // The agent a chat pane belongs to, resolved beside the tree and behind
           // the same gate its title passed. A target this viewer may not read
-          // has no entry at all, so this reads as the Assistant — which is what
-          // an unnameable thread renders as everywhere else.
+          // has no entry at all, and the pane then says it can't open the chat.
           agentPageId={resolved?.agentPageId ?? null}
           agentUnnamed={resolved?.agentUnnamed === true}
           title={titleOf(targetIndex, node)}
@@ -1628,7 +1624,7 @@ export default function AgentPanes({
               isLoading={agentsLoading}
               canRunSandbox={canRunSandbox}
               existingShells={reattachableShells}
-              // Every workspace offers the global assistant, symmetric with a
+              // Every workspace offers Imago, symmetric with a
               // global workspace offering every accessible agent.
               canPickAssistant
               autoFocus={tree?.pendingPickerNodeId === node.id}
@@ -1722,7 +1718,7 @@ function ChatPane({
 }: {
   conversationId: string;
   sourceNodeId: string;
-  /** Resolved from `targets[]` — `null` for the Assistant and for a thread this viewer cannot name. */
+  /** Resolved from `targets[]` — `null` for a thread this viewer cannot name. */
   agentPageId: string | null;
   /** Someone else's chat whose agent is not named here: the bar says so, and offers no agent, history or settings. */
   agentUnnamed: boolean;
@@ -1761,13 +1757,10 @@ function ChatPane({
   /** A History delete reaches every pane showing that id, not just this one — the container handles each. */
   onHistoryDeleteConversation: (conversationId: string) => void;
 }) {
-  const { user } = useAuth();
   const { agent } = useResolvedAgent(agentPageId);
   const imagoPageId = useImagoPageId();
-  // The channel a stream for this conversation would be tagged with — an agent's
-  // own page id, or the user's global channel for the Assistant.
-  const streamPageId = agentPageId ?? (user?.id && !agentUnnamed ? globalChannelId(user.id) : null);
-  const activeStream = useConversationActiveStream(streamPageId, conversationId);
+  // A stream for this conversation is tagged with its agent's own page id.
+  const activeStream = useConversationActiveStream(agentPageId, conversationId);
   // Mid-stream, or the switch decision's own data doesn't know this workspace
   // yet: neither has anything safe to switch against.
   const disabledAgentSwitch = activeStream !== undefined || !conversationsReady;
@@ -1930,12 +1923,11 @@ function ChatPane({
                 className="h-6 min-w-0 flex-1 justify-start gap-1 px-1.5 py-0 text-xs font-medium"
               />
             )}
-            {agentUnnamed ? null : (
+            {agentPageId === null ? null : (
               <PaneChatTabStrip
                 activeTab={activeTab}
                 onSelectTab={setActiveTab}
-                // The Assistant (agentPageId null) has no page, so no Settings.
-                showSettings={agentPageId !== null}
+                showSettings
                 agentTitle={agent?.title ?? UNNAMED_AGENT_LABEL}
               />
             )}
@@ -1964,7 +1956,7 @@ function ChatPane({
                 })}
               />
             )}
-            {agentUnnamed ? null : (
+            {agentPageId === null ? null : (
               <PaneNewConversationAction
                 disabled={disabledNewConversation}
                 onCreate={() => void handleCreateNewFromHistory()}
@@ -1988,7 +1980,6 @@ function ChatPane({
             conversationId={conversationId}
             agentPageId={agentPageId}
             agentUnnamed={agentUnnamed}
-            driveId={driveId}
             context={chatContext}
             isReadOnly={isReadOnly}
           />

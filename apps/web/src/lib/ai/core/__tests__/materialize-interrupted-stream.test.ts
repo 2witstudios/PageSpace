@@ -18,7 +18,6 @@ const {
   mockGetConversation,
   mockBroadcastAiStreamComplete,
   mockNotifyMentionedUsers,
-  mockRecomputeLastMessageAt,
   mockLoggerWarn,
   mockFrameSelectOrderBy,
   mockDeleteWhere,
@@ -37,7 +36,6 @@ const {
   mockGetConversation: vi.fn(),
   mockBroadcastAiStreamComplete: vi.fn(),
   mockNotifyMentionedUsers: vi.fn(),
-  mockRecomputeLastMessageAt: vi.fn(),
   mockLoggerWarn: vi.fn(),
   // The durable frame log's read (`readFrames`) and release (`deleteFrames`). Kept as raw
   // db chains rather than a module mock so these tests exercise the REAL frame-log module —
@@ -209,20 +207,6 @@ vi.mock('@pagespace/lib/repositories/page-repository', () => ({
 vi.mock('@/lib/repositories/conversation-repository', () => ({
   conversationRepository: { getConversation: mockGetConversation },
 }));
-// `recomputeLastMessageAt` moved from `global-conversation-repository` to
-// `message-repository` with the repository merge (epic "Agent-Session Single
-// Source of Truth", Phase 4 / D6, PR 12) — page conversations read from the
-// same table now, so the field they sort on has one writer for both kinds.
-// Only that method is redirected: the rest of the module (the materializer's
-// own CAS terminal writes) stays REAL, which is what these tests exercise.
-vi.mock('@/lib/repositories/message-repository', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/repositories/message-repository')>();
-  return {
-    ...actual,
-    messageRepository: { ...actual.messageRepository, recomputeLastMessageAt: mockRecomputeLastMessageAt },
-  };
-});
-
 const mockFindBlockedUploads = vi.fn();
 vi.mock('@pagespace/lib/content-safety/upload-gate', () => ({
   findBlockedUploads: (...args: unknown[]) => mockFindBlockedUploads(...args),
@@ -261,19 +245,6 @@ const pageRow = (over: Partial<ReapClaim> = {}): ReapClaim => ({
   ...over,
 });
 
-const globalRow = (over: Partial<ReapClaim> = {}): ReapClaim => ({
-  messageId: 'msg-2',
-  claimedAt: CLAIMED_AT,
-  heartbeatAtClaim: HEARTBEAT_AT_CLAIM,
-  channelId: 'user:user-a:global',
-  conversationId: 'conv-2',
-  userId: 'user-a',
-  startedAt: STREAM_STARTED_AT,
-  parts: [textPart('partial global reply')],
-  rawPartsCount: 0,
-  ...over,
-});
-
 /**
  * Drive the materializer with a given claimed row.
  *
@@ -291,8 +262,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockInsert.mockReturnValue({ values: mockInsertValues });
   mockInsertValues.mockReturnValue({ onConflictDoUpdate: mockOnConflictDoUpdate });
-  // The page-chat chain ends `.returning(...)` (reports whether the CAS wrote — the mention
-  // gate needs it); the global chain awaits the upsert directly and ignores this shape.
+  // The chain ends `.returning(...)`: it reports whether the CAS wrote, which the mention gate needs.
   mockOnConflictDoUpdate.mockReturnValue({ returning: mockReturning });
   mockReturning.mockResolvedValue([{ id: 'msg-1' }]);
   // The unified leg's `conversations` precheck — present by default.
@@ -302,7 +272,6 @@ beforeEach(() => {
   mockFindPageById.mockResolvedValue(null);
   mockGetConversation.mockResolvedValue(null);
   mockNotifyMentionedUsers.mockResolvedValue(undefined);
-  mockRecomputeLastMessageAt.mockResolvedValue(undefined);
   mockUpdateSet.mockReturnValue({ where: mockUpdateWhere });
   // Defaults to "one row actually settled" (rowCount: 1) — the common case. Tests exercising the
   // zero-row race (a concurrent reap already settled this row) override this per-case.
@@ -320,14 +289,11 @@ beforeEach(() => {
   mockFindBlockedUploads.mockResolvedValue(new Set());
 });
 
-describe('materializeInterruptedStream — table routing', () => {
+describe('materializeInterruptedStream — the message row', () => {
   it('given a page-chat channelId, writes to messages with no human author', async () => {
     await materialize(pageRow({ channelId: 'page-abc123' }));
 
-    // Both kinds of channel land in `messages` — one table since PR 15
-    // dropped `chat_messages`. The routing that survives is in the VALUES, not
-    // the table: a page row carries no human author, a global one does. The
-    // page itself is the CONVERSATION's, so nothing here writes it.
+    // The page itself is the CONVERSATION's, so nothing here writes it.
     assert({
       given: 'a provably-dead page-chat stream row',
       should: 'insert into messages — the one message table',
@@ -341,25 +307,6 @@ describe('materializeInterruptedStream — table routing', () => {
       should: 'set userId null and sourceAgentId null (mirrors the placeholder insert contract), and carry no page column',
       actual: { hasPageId: 'pageId' in values, userId: values.userId, sourceAgentId: values.sourceAgentId, status: values.status },
       expected: { hasPageId: false, userId: null, sourceAgentId: null, status: 'interrupted' },
-    });
-  });
-
-  it('given a global-assistant channelId, writes to messages with the row owner as userId', async () => {
-    await materialize(globalRow({ channelId: 'user:user-a:global', userId: 'user-a' }));
-
-    assert({
-      given: 'a provably-dead global-assistant stream row',
-      should: 'insert into messages, not chat_messages',
-      actual: mockInsert.mock.calls[0][0],
-      expected: { id: 'messages.id', status: 'messages.status' },
-    });
-
-    const values = mockInsertValues.mock.calls[0][0];
-    assert({
-      given: 'a global-assistant row',
-      should: 'set userId to the stream owner (messages.userId is NOT NULL)',
-      actual: { userId: values.userId, status: values.status },
-      expected: { userId: 'user-a', status: 'interrupted' },
     });
   });
 
@@ -421,19 +368,6 @@ describe('materializeInterruptedStream — table routing', () => {
     assert({
       given: 'a materialization whose compare-and-swap matched no streaming row',
       should: 'attempt exactly one insert and mirror it nowhere',
-      actual: mockInsert.mock.calls.map((call) => call[0]),
-      expected: [{ id: 'messages.id', status: 'messages.status' }],
-    });
-  });
-
-  // Unchanged by the merge: the global assistant's table has always been
-  // `messages`, and a duplicate insert would be a real bug.
-  it('given a global-assistant row, writes messages exactly once', async () => {
-    await materialize(globalRow());
-
-    assert({
-      given: 'a materialized global-assistant reply',
-      should: 'write the messages table once',
       actual: mockInsert.mock.calls.map((call) => call[0]),
       expected: [{ id: 'messages.id', status: 'messages.status' }],
     });
@@ -821,14 +755,6 @@ describe('materializeInterruptedStream — mention notifications (best-effort, m
     });
   });
 
-  it('given a global-assistant row, never notifies and never even runs the page/conversation lookups (global conversations have no page mention surface)', async () => {
-    await materialize(globalRow({ parts: [textPart(MENTION_CONTENT)] }));
-    await flushNotify();
-
-    expect(mockNotifyMentionedUsers).not.toHaveBeenCalled();
-    expect(mockFindPageById).not.toHaveBeenCalled();
-  });
-
   it('given the compare-and-swap upsert wrote nothing (the row already left streaming via its own onFinish, which already notified), does not notify again', async () => {
     gateLookups();
     mockReturning.mockResolvedValue([]);
@@ -922,46 +848,6 @@ describe('materializeInterruptedStream — mention notifications (best-effort, m
       expect.stringContaining('mention notification failed'),
       expect.objectContaining({ error: 'notify boom' }),
     );
-  });
-});
-
-// Issue #2153 site 4: the AI chat routes bump conversations.lastMessageAt after every
-// persist, but the materializer's recovered assistant message previously skipped it —
-// leaving the recovered conversation sorted stale in the history list.
-describe('materializeInterruptedStream — conversations.lastMessageAt recompute (#2153)', () => {
-  it('given a global-assistant row, recomputes the conversation lastMessageAt after the message upsert', async () => {
-    await materialize(globalRow({ conversationId: 'conv-2' }));
-
-    assert({
-      given: 'a materialized global-assistant reply',
-      should: 'invoke the shared lastMessageAt recompute for its conversation, same as the live persist paths',
-      actual: mockRecomputeLastMessageAt.mock.calls,
-      expected: [['conv-2']],
-    });
-  });
-
-  it('given a page-chat row, does not touch the global conversations table', async () => {
-    await materialize(pageRow());
-
-    assert({
-      given: 'a materialized page-chat reply',
-      should: 'never invoke the global-conversation recompute (chat pages have no conversations.lastMessageAt)',
-      actual: mockRecomputeLastMessageAt.mock.calls.length,
-      expected: 0,
-    });
-  });
-
-  it('a recompute failure degrades like a failed message write — row left retryable, session not settled', async () => {
-    mockRecomputeLastMessageAt.mockRejectedValueOnce(new Error('recompute down'));
-
-    const settled = await materialize(globalRow());
-
-    assert({
-      given: 'a lastMessageAt recompute that throws mid-materialization',
-      should: 'return false and leave the session row unsettled so the next sweep retries',
-      actual: { settled, sessionSettleAttempts: mockUpdateSet.mock.calls.length },
-      expected: { settled: false, sessionSettleAttempts: 0 },
-    });
   });
 });
 

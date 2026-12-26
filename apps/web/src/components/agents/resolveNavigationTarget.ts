@@ -31,8 +31,8 @@ export type ClaimableFallback =
   // unconditionally null and read by nothing — dead weight that, after the
   // `workspaceId` rename, read as though a fallback could name a workspace.
   | { kind: 'page'; driveId: string; pageId: string; conversationId: string }
-  /** In Imago's own chat, on the drive in view. `agentId` is the person's own Imago page, or null for a chat on no page. */
-  | { kind: 'imago'; conversationId: string; agentId: string | null; driveId: string | null }
+  /** In Imago's own chat, on the drive in view. `agentId` is the person's own Imago page. */
+  | { kind: 'imago'; conversationId: string; agentId: string; driveId: string | null }
   | { kind: 'unavailable' };
 
 export type NavigationTarget =
@@ -45,7 +45,7 @@ export type NavigationTarget =
    */
   | { kind: 'pane'; sessionId: string; conversationId: string; agentId: string | null }
   /**
-   * A workspace-less `type: 'page'` or `type: 'global'` row — clicking it
+   * A workspace-less `type: 'page'` row — clicking it
    * should spawn a session and claim this SAME conversation into it (see
    * `claim-conversation-in-workspace.ts`), landing it in the pane grid with a
    * real sandbox, rather than opening it read-only outside any session.
@@ -56,18 +56,13 @@ export type NavigationTarget =
    * workspace is NOT one of those cases — that refusal names the workspace
    * and the caller opens it (`claimConflictWorkspaceId`).
    */
-  | { kind: 'claimable'; conversationId: string; agentPageId: string | null; driveId: string | null; fallback: ClaimableFallback }
+  | { kind: 'claimable'; conversationId: string; agentPageId: string; driveId: string; fallback: ClaimableFallback }
   /**
    * No surface in the app can open this row today. NOT the same as an
    * error — the row still belongs in "every conversation you own", it just
    * has nowhere to click through to yet. Two real cases: a `type: 'page'`
    * row missing its resolvable agent/drive, and a `type: 'client'`
    * (API-managed) conversation, which has no dedicated in-app viewer.
-   * Deliberately NOT routed into the global assistant as a fallback — its
-   * loader reads the `messages` table, which a `chat_messages`-backed
-   * conversation (page/client) can never populate, so that fallback silently
-   * opened a blank thread that could never actually show the real history
-   * (review finding).
    */
   | { kind: 'unavailable' };
 
@@ -109,7 +104,7 @@ export function resolveNavigationTarget(
         agentPageId: row.agentPageId,
         driveId: row.driveId,
         fallback: row.agentPageId === imagoPageId
-          ? { kind: 'imago', conversationId: row.conversationId, agentId: imagoPageId, driveId: currentDriveId ?? null }
+          ? { kind: 'imago', conversationId: row.conversationId, agentId: row.agentPageId, driveId: currentDriveId ?? null }
           : { kind: 'page', driveId: row.driveId, pageId: row.agentPageId, conversationId: row.conversationId },
       };
     }
@@ -119,14 +114,6 @@ export function resolveNavigationTarget(
     // (claim refuses `type: 'client'` — see `claim-conversation-in-workspace.ts`).
     case 'client':
       return { kind: 'unavailable' };
-    case 'global':
-      return {
-        kind: 'claimable',
-        conversationId: row.conversationId,
-        agentPageId: null,
-        driveId: currentDriveId ?? null,
-        fallback: { kind: 'imago', conversationId: row.conversationId, agentId: null, driveId: currentDriveId ?? null },
-      };
     default: {
       // Exhaustiveness guard: adding a new `ConversationKind` value fails to
       // compile here instead of silently misrouting through this switch.

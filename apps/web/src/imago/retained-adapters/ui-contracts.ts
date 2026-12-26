@@ -11,7 +11,8 @@ import type { ActivityActionPreview } from '@/types/activity-actions';
 // lib/websocket/conversation-events.ts#ConversationEventScope
 export type ConversationEventScope =
   | { kind: 'page'; pageId: string }
-  | { kind: 'global'; ownerId: string };
+  /** A chat that names no page: only its owner's rooms hear about it. */
+  | { kind: 'owner'; ownerId: string };
 // lib/websocket/conversation-events.ts#ConversationEventTriggeredBy
 export interface ConversationEventTriggeredBy {
   userId: string;
@@ -280,16 +281,6 @@ export interface ChatConversationAddedPayload {
   };
   triggeredBy: { userId: string; displayName: string; browserSessionId: string };
 }
-// lib/websocket/socket-utils.ts#ChatGlobalConversationAddedPayload
-export interface ChatGlobalConversationAddedPayload {
-  conversation: {
-    id: string;
-    title: string;
-    type: string;
-    createdAt: string;
-  };
-  triggeredBy: { userId: string; displayName: string; browserSessionId: string };
-}
 // lib/websocket/socket-utils.ts#ChatConversationRenamedPayload
 export interface ChatConversationRenamedPayload {
   agentId: string;
@@ -365,8 +356,6 @@ export interface RoleGrant extends RolePermissionFlags {
   name: string;
   color: string | null;
 }
-// services/api/ai-undo-service.ts#MessageSource
-export type MessageSource = 'page_chat' | 'global_chat';
 // services/api/ai-undo-service.ts#AiUndoPreview
 export interface AiUndoPreview {
   messageId: string;
@@ -378,9 +367,8 @@ export interface AiUndoPreview {
    * verb rather than gating on page permission alone (review finding). Null
    * when the message has no conversation row, which the gate denies.
    */
-  conversationAccess: ConversationAccessRow | null;
+  conversationAccess: (ConversationAccessRow & { isActive: boolean }) | null;
   driveId: string | null;
-  source: MessageSource;
   createdAt: Date; // Message creation timestamp for undo cutoff
   messagesAffected: number;
   activitiesAffected: {

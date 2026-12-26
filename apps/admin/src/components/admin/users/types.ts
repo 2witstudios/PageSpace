@@ -5,8 +5,6 @@ export type { SubscriptionTier };
 export interface UserStats {
   drives: number;
   pages: number;
-  chatMessages: number;
-  globalMessages: number;
   totalMessages: number;
 }
 

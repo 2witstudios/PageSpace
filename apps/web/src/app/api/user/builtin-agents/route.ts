@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
+import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -11,15 +12,15 @@ export type { BuiltinAgentPointer } from '@/lib/agents/builtin-agent-pointers';
 const AUTH_OPTIONS = { allow: ['session'] as const };
 
 /**
- * Give Imago to an account that has a Home drive but never got its agent: a
- * session from before the agents shipped, kept alive by a device refresh, which
- * unlike sign-in provisions nothing. Without it Imago has no chat to open. A trashed agent page
+ * Give Imago to an account that never got its agent, and a Home drive first when
+ * it has none: a session kept alive by a device refresh, which unlike sign-in
+ * provisions nothing. Without it Imago has no chat to open. A trashed agent page
  * is left for sign-in to replace, so it can still be restored. Null on failure:
  * the pointers are answered either way.
  */
 async function provisionMissingImago(userId: string): Promise<string | null> {
   try {
-    if (!(await getHomeDrive(userId))) return null;
+    if (!(await getHomeDrive(userId))) await provisionHomeDriveIfNeeded(userId);
     return (await provisionImagoAgents(userId)).agents.imago;
   } catch (error) {
     loggers.api.error('Error provisioning the missing Imago agent:', error as Error, { userId });

@@ -50,7 +50,7 @@ migrations, then recreate the processor, web, realtime and cron.
   for any other reason, it finishes with an `Imago backfill warning` naming them; the control plane keeps that
   warning in its `upgraded` event (`GET /api/tenants/<slug>`). Running it again is safe; see
   [Home drives and Imago agents](#home-drives-and-imago-agents-for-existing-users-img-43).
-- **In the release that moves chats onto the Imago page,** it stops the app before it migrates, if there are chats to
+- **This release moves chats onto the Imago page:** it stops the app before it migrates, if there are chats to
   move, and starts the new one after. Read
   [Chats move onto the Imago page](#chats-move-onto-the-imago-page) first.
 - The control plane upgrades only an `active` tenant. Resume a suspended one first.
@@ -60,13 +60,13 @@ migrations, then recreate the processor, web, realtime and cron.
 
 ## Chats move onto the Imago page
 
-One release will no longer have assistant chats without a page. Its `migrate` moves those chats onto each person's Imago
-page first. Until that release, nothing here applies.
+This release no longer has assistant chats without a page. Its `migrate` moves those chats onto each person's Imago page
+first.
 
-**Before you upgrade to it**
+**Before you upgrade**
 
 - Take a backup, and choose a quiet hour.
-- Update the Compose file to that release. With an older one, the upgrade of a tenant stops before it stops the app. On
+- Update the Compose file to this release. With an older one, the upgrade of a tenant stops before it stops the app. On
   self-host `migrate` stops with `Moving chats stopped:` and changes nothing.
 - Nobody may chat meanwhile. `tenant-stack.sh upgrade` and the control plane stop the app by themselves. Self-host:
 

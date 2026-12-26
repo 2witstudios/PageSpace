@@ -36,7 +36,7 @@ export interface ConversationAccessRow {
   /** The conversation's owner (`conversations.userId`). */
   userId: string;
   isShared: boolean;
-  /** 'global' | 'page' | 'drive'. */
+  /** 'page' | 'drive' | 'client'. */
   type: string;
   /** null for global; the pageId for page conversations. */
   contextId: string | null;
@@ -61,8 +61,8 @@ export const decideConversationAccess = ({
  * May the actor access (subscribe to / observe) `conversation`?
  *
  * A shared page conversation costs one `getUserAccessLevel` check; a non-owner
- * of anything else is denied without IO. The owner of a global conversation is
- * admitted without IO; the owner of a page or drive conversation still needs a
+ * of anything else is denied without IO. The owner of a conversation that
+ * names no page or drive is admitted without IO; the owner of any other still needs a
  * credential that page's org admits (SEC-2/3), because the conversation carries
  * that org's content.
  */
@@ -77,7 +77,7 @@ export const canAccessConversation = async (
   } = {},
 ): Promise<boolean> => {
   if (conversation.userId === actor.userId) {
-    if (conversation.type === 'global' || !conversation.contextId) return true;
+    if (!conversation.contextId) return true;
     const passesSignInPolicy =
       deps.passesSignInPolicy ??
       (async (a: AccessActor, resourceId: string) => (await checkActorResourceAuthentication(a, resourceId)).allowed);

@@ -186,17 +186,6 @@ describe('claimConversationInSessionWith', () => {
       expect(await claimConversationInSessionWith(deps, input)).toBe('cross_drive_denied');
       expect(deps.admitConversation).not.toHaveBeenCalled();
     });
-
-    it('needs no agent at all for a global thread', async () => {
-      deps.findConversation.mockResolvedValue({
-        userId: OWNER,
-        type: 'global',
-        contextId: null,
-        isActive: true,
-      });
-      expect(await claimConversationInSessionWith(deps, input)).toBe('claimed');
-      expect(deps.findAgentDriveId).not.toHaveBeenCalled();
-    });
   });
 
   describe('what the membership write answers', () => {

@@ -59,7 +59,7 @@ export interface BindingInput {
 
 export interface Binding {
   userId: string;
-  agentPageId: string | null;
+  agentPageId: string;
   conversationId: string;
 }
 
@@ -83,11 +83,11 @@ export function decideBinding(input: BindingInput): Decision<Binding> {
       'Cannot schedule a wakeup: this conversation belongs to another person. Only the conversation\'s owner can schedule wakeups into it.',
     );
   }
-  if (input.agentPageId !== null && conversation.agentPageId !== input.agentPageId) {
-    return refuse('Cannot schedule a wakeup: this conversation belongs to a different agent.');
+  if (input.agentPageId === null) {
+    return refuse('Cannot schedule a wakeup: this turn has no agent to wake up.');
   }
-  if (input.agentPageId === null && conversation.type !== 'global') {
-    return refuse('Cannot schedule a wakeup: this conversation is not an assistant conversation.');
+  if (conversation.agentPageId !== input.agentPageId) {
+    return refuse('Cannot schedule a wakeup: this conversation belongs to a different agent.');
   }
   return accept({ userId: input.userId, agentPageId: input.agentPageId, conversationId: conversation.id });
 }

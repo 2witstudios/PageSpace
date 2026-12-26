@@ -23,7 +23,7 @@
 
 /** The conversation columns the derivation reads — a subset of a `conversations` row. */
 export interface ConversationPageSubject {
-  /** `'global' | 'page' | 'drive' | 'client'`. */
+  /** `'page' | 'drive' | 'client'`. */
   type: string;
   /** The PAGE for `type='page'`; a DRIVE for `type='client'`; null for global. */
   contextId: string | null;
@@ -35,10 +35,9 @@ export interface ConversationPageSubject {
  * The page this conversation belongs to, or `null` when it names none.
  *
  * Two conversation kinds name a page and each names it in its own column:
- * `type='page'` → `contextId`, `type='client'` → `agentPageId`. `'global'` and
- * `'drive'` name no page, and that NULL is load-bearing — it is what the
- * page-scoped edit/delete routes 404 on, so a page route can never become a
- * second door onto a global-assistant message.
+ * `type='page'` → `contextId`, `type='client'` → `agentPageId`.
+ * `'drive'` names no page, and that NULL is load-bearing — it is what the
+ * page-scoped edit/delete routes 404 on.
  */
 export function conversationPageId(
   conversation: ConversationPageSubject | null | undefined,

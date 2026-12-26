@@ -8,7 +8,7 @@ import {
 import { useConversationSubscription } from '@/hooks/useConversationSubscription';
 
 export interface UseAgentChannelMultiplayerOptions {
-  selectedAgent: { id: string } | null;
+  selectedAgent: { id: string };
   agentConversationId: string | null;
   /**
    * Re-fetch handler invoked on socket reconnect (after the initial connect).
@@ -41,15 +41,13 @@ export interface UseAgentChannelMultiplayerOptions {
  *    subscription because the two consuming surfaces resolve their agent state
  *    from different stores and one shared loader would refresh the wrong
  *    conversation in the other.
- *
- * Pass `selectedAgent: null` to no-op (e.g. the surface is in global mode).
  */
 export function useAgentChannelMultiplayer({
   selectedAgent,
   agentConversationId,
   loadConversation,
 }: UseAgentChannelMultiplayerOptions): { rejoinActiveStreams: () => void } {
-  const channelId = selectedAgent?.id;
+  const channelId = selectedAgent.id;
 
   usePageSocketRoom(channelId);
 
@@ -57,11 +55,10 @@ export function useAgentChannelMultiplayer({
   // `useConversationActiveStream(agentId, conversationId)`, and a read cannot be declined.
   //
   // NO editing-store registration here (PR 5A, leaf 5.7): the one derived,
-  // conversation-keyed registration for the whole app lives in GlobalChatProvider
-  // (useDerivedStreamingRegistrations).
+  // conversation-keyed registration for the whole app is DerivedStreamingRegistrations.
   const { rejoinActiveStreams } = useConversationSubscription(agentConversationId, {
     channelId,
-    agentPageId: channelId ?? null,
+    agentPageId: channelId,
   });
 
   // Reconnect-refresh: re-fetch the active agent conversation when the socket
@@ -76,7 +73,6 @@ export function useAgentChannelMultiplayer({
   const loadConversationRef = useRef(loadConversation);
   loadConversationRef.current = loadConversation;
   useEffect(() => {
-    if (!selectedAgent) return;
     const prev = prevConnectionStatusRef.current;
     prevConnectionStatusRef.current = socketConnectionStatus;
     if (
@@ -88,7 +84,7 @@ export function useAgentChannelMultiplayer({
     if (prev !== 'connected' && socketConnectionStatus === 'connected') {
       hasInitialConnectRef.current = true;
     }
-  }, [selectedAgent, socketConnectionStatus, agentConversationId]);
+  }, [socketConnectionStatus, agentConversationId]);
 
   return { rejoinActiveStreams };
 }

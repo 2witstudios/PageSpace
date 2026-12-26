@@ -4,10 +4,6 @@
  * context (prompt-assembly.ts), NOT the stable system prompt. This is what
  * lets the agent stay accurate as the user navigates between turns without
  * busting the provider prompt-cache prefix on every location change.
- *
- * Used by both the page-agent route (api/ai/chat) and the Global Assistant
- * route (api/ai/global/[id]/messages) so the two surfaces share one source
- * of truth for this text instead of drifting.
  */
 
 export interface LocationPromptInput {

@@ -38,7 +38,7 @@ describe('a new conversation whose row is not saved yet', () => {
   it('SPEND-2 (partial) a 404 before the conversation is saved is not cached forever: once the row exists the strip gets the source', async () => {
     fetchWithAuth.mockResolvedValueOnce(notFound()).mockResolvedValue(found());
 
-    const { result } = renderHook(() => useConversationSpend('c-new', { driveId: 'd-product', isGlobal: false }), { wrapper });
+    const { result } = renderHook(() => useConversationSpend('c-new'), { wrapper });
 
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
     expect(result.current.spend).toBeNull();
@@ -50,7 +50,7 @@ describe('a new conversation whose row is not saved yet', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       fetchWithAuth.mockImplementation(async () => notFound());
-      const { result } = renderHook(() => useConversationSpend('c-never', { driveId: 'd-product', isGlobal: false }), { wrapper });
+      const { result } = renderHook(() => useConversationSpend('c-never'), { wrapper });
       await act(async () => {
         for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(PENDING_CONVERSATION_RETRY_MS);
       });

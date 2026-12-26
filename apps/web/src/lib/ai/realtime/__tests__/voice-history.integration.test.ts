@@ -22,8 +22,8 @@ import { voiceMayReplay } from '../voice-runtime-deps';
 const built = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/ai/core/message-utils', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/ai/core/message-utils')>();
-  built.mockImplementation(original.convertGlobalAssistantMessageToUIMessage);
-  return { ...original, convertGlobalAssistantMessageToUIMessage: built };
+  built.mockImplementation(original.convertDbMessageToUIMessage);
+  return { ...original, convertDbMessageToUIMessage: built };
 });
 
 const orgId = createId();
@@ -45,9 +45,9 @@ afterAll(async () => {
   await db.delete(users).where(inArray(users.id, [person, lead]));
 });
 
-async function chatThatRead(type: 'global' | 'page', pageId: string, over: Partial<typeof messages.$inferInsert> = {}): Promise<string> {
+async function chatThatRead(pageId: string, over: Partial<typeof messages.$inferInsert> = {}): Promise<string> {
   const id = createId();
-  await db.insert(conversations).values({ id, userId: person, type, contextId: type === 'page' ? ownPageId : null });
+  await db.insert(conversations).values({ id, userId: person, type: 'page', contextId: ownPageId });
   await db.insert(messages).values([
     { id: createId(), conversationId: id, userId: person, role: 'user', content: 'Read it.', createdAt: new Date(1_000) },
     {
@@ -60,8 +60,8 @@ async function chatThatRead(type: 'global' | 'page', pageId: string, over: Parti
   return id;
 }
 
-it.each(['global', 'page'] as const)('a %s chat that read a page follows the rules of that page\'s organization', async (type) => {
-  const [shared, own] = [await chatThatRead(type, sharedPageId), await chatThatRead(type, ownPageId)];
+it('a chat that read a page follows the rules of that page\'s organization', async () => {
+  const [shared, own] = [await chatThatRead(sharedPageId), await chatThatRead(ownPageId)];
   await allow('another/model');
   expect([await voiceMayReplay(shared), await voiceMayReplay(own)]).toEqual([false, true]);
   await allow(resolveRealtimeModel(process.env));
@@ -71,7 +71,7 @@ it.each(['global', 'page'] as const)('a %s chat that read a page follows the rul
 it('is judged by what its messages stored, without building them', async () => {
   // A message that cannot be built: its order names a part of no kind.
   const content = JSON.stringify({ textParts: ['It says hello.'], partsOrder: [null], originalContent: 'It says hello.' });
-  const [shared, own] = [await chatThatRead('page', sharedPageId, { content }), await chatThatRead('page', ownPageId, { content })];
+  const [shared, own] = [await chatThatRead(sharedPageId, { content }), await chatThatRead(ownPageId, { content })];
   await allow('another/model');
   expect([await voiceMayReplay(shared), await voiceMayReplay(own)]).toEqual([false, true]);
   expect(built).not.toHaveBeenCalled();
@@ -82,7 +82,7 @@ it.each([
   ['no list', { toolCallId: 'c' }],
 ])('is not replayed when a stored column cannot be read: %s', async (_what, stored) => {
   for (const column of ['toolCalls', 'toolResults'] as const) {
-    expect(await voiceMayReplay(await chatThatRead('page', ownPageId, { [column]: stored }))).toBe(false);
+    expect(await voiceMayReplay(await chatThatRead(ownPageId, { [column]: stored }))).toBe(false);
   }
 });
 
@@ -90,12 +90,12 @@ it('is replayed when no tool ran, or a question to the person named a page', asy
   await allow('another/model');
   const ask = JSON.stringify([{ toolCallId: 'c', toolName: 'ask_user', input: { pageId: sharedPageId }, output: {}, state: 'output-available' }]);
   for (const stored of [null, '', '[]', ask]) {
-    expect(await voiceMayReplay(await chatThatRead('page', ownPageId, { toolCalls: stored, toolResults: stored }))).toBe(true);
+    expect(await voiceMayReplay(await chatThatRead(ownPageId, { toolCalls: stored, toolResults: stored }))).toBe(true);
   }
 });
 
 it('is not replayed when its messages cannot be read', async () => {
-  const id = await chatThatRead('page', ownPageId);
+  const id = await chatThatRead(ownPageId);
   const read = vi.spyOn(messageRepository, 'getMessagesByConversationId').mockRejectedValueOnce(new Error('down'));
   expect(await voiceMayReplay(id)).toBe(false);
   read.mockRestore();

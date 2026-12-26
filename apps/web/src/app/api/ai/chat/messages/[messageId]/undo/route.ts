@@ -1,12 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage, type AuthResult } from '@/lib/auth';
-import { accountLevelRefusal, isLimitedToDrives } from '@/lib/auth/account-level-read';
 import { checkChatPageScope } from '@/lib/auth/chat-page-scope';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { maskIdentifier } from '@/lib/logging/mask';
-import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { previewAiUndo, executeAiUndo, type AiUndoPreview } from '@/services/api';
 import { rollbackBusyResponse } from '@/services/api/rollback-slots';
 import { closeLostAccess } from '@/services/api/rollback/close-lost-access';
@@ -16,7 +14,6 @@ import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
-import { globalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { conversationAccessRefusal } from '@/lib/auth/conversation-access-gate';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -34,7 +31,7 @@ const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const };
 const AUTH_OPTIONS_WRITE = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
 /**
- * Check undo permissions based on preview source
+ * Check undo permissions
  * Returns a NextResponse if permission denied, null if allowed
  */
 async function checkUndoPermissions(
@@ -45,92 +42,69 @@ async function checkUndoPermissions(
   preview: AiUndoPreview,
   operationType: 'preview' | 'execution'
 ): Promise<NextResponse | null> {
-  if (preview.source === 'page_chat') {
-    // THE CONVERSATION DECIDES FIRST (review finding — MAJOR).
-    //
-    // This branch used to run `canPrincipalEditPage` and nothing else, while
-    // the sweep in `ai-undo-service` is scoped by `conversationId` alone. So
-    // any drive member with EDIT on a shared agent page could undo another
-    // member's PRIVATE conversation on that page — soft-deleting a range of
-    // their messages and rolling back the activities behind them. The GLOBAL
-    // branch below always checked ownership, so the weaker gate sat on the
-    // shared surface, not the private one.
-    //
-    // `conversation-access.ts` — added by this same epic — says it outright:
-    // "authorizing on 'can this user view the page' would hand one member's
-    // private conversation to every other member." That is this, with edit
-    // instead of view, on a DESTRUCTIVE verb. Every conversation-scoped READ
-    // was routed through the shared predicate; this was the one WRITE left on
-    // the old gate.
-    //
-    // Both gates now apply, and the composition is deliberate: the CONVERSATION
-    // decides who may touch this thread (owner, or a shared thread whose page
-    // they can see), and the PAGE decides whether they may mutate page state,
-    // which undo does when it rolls activities back. Strictly narrower than
-    // before — nothing that was allowed and legitimate becomes denied.
-    const refusal = await conversationAccessRefusal(auth, preview.conversationAccess, undoNotFound());
-    if (refusal) {
-      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'conversation_not_accessible', operationType, conversationId: preview.conversationId }, riskScore: 0.6 });
-      return refusal;
-    }
+  // THE CONVERSATION DECIDES FIRST (review finding — MAJOR).
+  //
+  // This branch used to run `canPrincipalEditPage` and nothing else, while
+  // the sweep in `ai-undo-service` is scoped by `conversationId` alone. So
+  // any drive member with EDIT on a shared agent page could undo another
+  // member's PRIVATE conversation on that page — soft-deleting a range of
+  // their messages and rolling back the activities behind them.
+  //
+  // `conversation-access.ts` — added by this same epic — says it outright:
+  // "authorizing on 'can this user view the page' would hand one member's
+  // private conversation to every other member." That is this, with edit
+  // instead of view, on a DESTRUCTIVE verb. Every conversation-scoped READ
+  // was routed through the shared predicate; this was the one WRITE left on
+  // the old gate.
+  //
+  // Both gates now apply, and the composition is deliberate: the CONVERSATION
+  // decides who may touch this thread (owner, or a shared thread whose page
+  // they can see), and the PAGE decides whether they may mutate page state,
+  // which undo does when it rolls activities back. Strictly narrower than
+  // before — nothing that was allowed and legitimate becomes denied.
+  const refusal = await conversationAccessRefusal(auth, preview.conversationAccess, undoNotFound());
+  if (refusal) {
+    auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'conversation_not_accessible', operationType, conversationId: preview.conversationId }, riskScore: 0.6 });
+    return refusal;
+  }
 
-    if (!preview.pageId) {
-      // A conversation that names no page — `type='drive'`, or a row whose
-      // conversation is gone. It reached this branch because `source` is
-      // "anything that is not global", and there is no page permission to ask
-      // about (review finding — MINOR: this used to be a 500, which reads as a
-      // server fault for what is really "this verb does not apply here").
-      //
-      // 404, not 403: the caller has already passed the conversation gate, so
-      // this says nothing about a resource they cannot see, and matches how
-      // the page-scoped routes answer a message whose derived page is NULL.
-      loggers.api.warn(`Undo ${operationType} on a conversation that names no page`, {
-        messageId: maskIdentifier(messageId),
-        conversationId: maskIdentifier(preview.conversationId),
-      });
-      return NextResponse.json(
-        { error: 'This conversation does not support undo' },
-        { status: 404 }
-      );
-    }
+  if (!preview.pageId) {
+    // A conversation that names no page — `type='drive'`, or a row whose
+    // conversation is gone. There is no page permission to ask about, so
+    // this verb does not apply here.
+    //
+    // 404, not 403: the caller has already passed the conversation gate, so
+    // this says nothing about a resource they cannot see, and matches how
+    // the page-scoped routes answer a message whose derived page is NULL.
+    loggers.api.warn(`Undo ${operationType} on a conversation that names no page`, {
+      messageId: maskIdentifier(messageId),
+      conversationId: maskIdentifier(preview.conversationId),
+    });
+    return NextResponse.json(
+      { error: 'This conversation does not support undo' },
+      { status: 404 }
+    );
+  }
 
-    // Check MCP page scope
-    const scopeError = await checkChatPageScope(auth, preview.pageId);
-    if (scopeError) {
-      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'mcp_page_scope_denied', operationType, pageId: preview.pageId }, riskScore: 0.5 });
-      return scopeError;
-    }
+  // Check MCP page scope
+  const scopeError = await checkChatPageScope(auth, preview.pageId);
+  if (scopeError) {
+    auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'mcp_page_scope_denied', operationType, pageId: preview.pageId }, riskScore: 0.5 });
+    return scopeError;
+  }
 
-    const canEdit = await canPrincipalEditPage(auth, preview.pageId);
-    if (!canEdit) {
-      loggers.api.warn(`Undo ${operationType} permission denied`, {
-        userId: maskIdentifier(userId),
-        messageId: maskIdentifier(messageId),
-        pageId: maskIdentifier(preview.pageId)
-      });
-      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'no_edit_permission', operationType, pageId: preview.pageId }, riskScore: 0.5 });
-      return deniedResponse(actorFromAuth(auth), preview.pageId, NextResponse.json(
-        { error: 'You do not have permission to undo messages in this chat' },
-        { status: 403 }
-      ));
-    }
-  } else {
-    // Global Assistant chat - verify conversation ownership
-    const conversation = await conversationRepository.getOwnActiveConversation(userId, preview.conversationId);
-    if (!conversation) {
-      loggers.api.warn(`Undo ${operationType} permission denied (Global)`, {
-        userId: maskIdentifier(userId),
-        messageId: maskIdentifier(messageId),
-        conversationId: maskIdentifier(preview.conversationId)
-      });
-      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'conversation_not_owned', operationType, conversationId: preview.conversationId }, riskScore: 0.5 });
-      return undoNotFound();
-    }
-    // An account-wide chat needs an account-level credential, as on the global routes.
-    if (isLimitedToDrives(auth)) {
-      auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'credential_limited_to_drives', operationType, conversationId: preview.conversationId }, riskScore: 0.5 });
-      return accountLevelRefusal();
-    }
+  const canEdit = await canPrincipalEditPage(auth, preview.pageId);
+  if (!canEdit) {
+    loggers.api.warn(`Undo ${operationType} permission denied`, {
+      userId: maskIdentifier(userId),
+      messageId: maskIdentifier(messageId),
+      pageId: maskIdentifier(preview.pageId)
+    });
+    auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: { reason: 'no_edit_permission', operationType, pageId: preview.pageId }, riskScore: 0.5 });
+    return deniedResponse(actorFromAuth(auth), preview.pageId, NextResponse.json(
+      { error: 'You do not have permission to undo messages in this chat' },
+      { status: 403 }
+    ));
   }
   return null;
 }
@@ -168,7 +142,6 @@ export async function GET(
 
     // Check permissions
     loggers.api.debug('[AiUndo:Route] Checking permissions', {
-      source: preview.source,
       pageId: preview.pageId ? maskIdentifier(preview.pageId) : null,
     });
     const permissionError = await checkUndoPermissions(request, auth, userId, messageId, preview, 'preview');
@@ -184,7 +157,6 @@ export async function GET(
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'ai_chat_undo', resourceId: messageId, details: {
       action: 'undo_preview',
-      source: preview.source,
       messagesAffected: preview.messagesAffected,
     } });
 
@@ -294,11 +266,9 @@ export async function POST(
     // and nothing else, so it could never heal. Emission is still best-effort
     // (it is delivery, not durability); the rev is what makes losing it
     // recoverable.
-    if (result.bumpedConversation !== undefined) {
+    // The access check above has refused a chat that names no page.
+    if (result.bumpedConversation !== undefined && preview.pageId) {
       const legacyTriggeredBy = await resolveTriggeredBy(userId, request);
-      const broadcastPageId = preview.source === 'page_chat' && preview.pageId
-        ? preview.pageId
-        : globalChannelId(userId);
       const messageIdsFromActivities = preview.activitiesAffected
         .filter((a) => a.resourceType === 'message')
         .map((a) => a.resourceId);
@@ -306,10 +276,8 @@ export async function POST(
       messageRepository.emitUndoApplied({
         conversationId: preview.conversationId,
         bumped: result.bumpedConversation,
-        legacyChannelId: broadcastPageId,
-        scope: preview.source === 'page_chat' && preview.pageId
-          ? { kind: 'page', pageId: preview.pageId }
-          : { kind: 'global', ownerId: userId },
+        legacyChannelId: preview.pageId,
+        scope: { kind: 'page', pageId: preview.pageId },
         mode,
         affectedMessageIds,
         legacyTriggeredBy,

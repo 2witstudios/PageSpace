@@ -95,8 +95,8 @@ interface PageAgentPromptInput extends SharedAgentPromptInput {
   readonly skills?: AgentSkillSettings;
 }
 
-interface GlobalAssistantPromptInput extends SharedAgentPromptInput {
-  readonly surface: 'global';
+interface AssistantPromptInput extends SharedAgentPromptInput {
+  readonly surface: 'assistant';
   /** The conversation's own type/context, reported back to the model. */
   readonly conversationType: string;
   readonly conversationContextId: string | null;
@@ -112,39 +112,33 @@ interface GlobalAssistantPromptInput extends SharedAgentPromptInput {
    * it, so the catalog arrives on its own later.
    */
   readonly nonCoreToolNames: string;
-  /**
-   * Imago (IMG-10.10), which replaces the Global Assistant one for one: its
-   * persona, in place of the Global Assistant's own one-line introduction.
-   * Omitted for the Global Assistant, whose prompt is then unchanged.
-   */
-  readonly persona?: string;
-  /** Imago's own memory page (`buildAgentMemorySection`); omitted for the Global Assistant. */
+  /** The assistant's persona: the Imago built-in agent's prompt. */
+  readonly persona: string;
+  /** Imago's own memory page (`buildAgentMemorySection`), when the caller has it. */
   readonly agentMemory?: string;
 }
 
 /**
  * The two assistants the product has — not two settings of one. A page agent
- * may carry its owner's own prompt and its own memory; the Global Assistant
+ * may carry its owner's own prompt and its own memory; the assistant, Imago,
  * carries exploration guidance and an awareness of the agents it can consult.
  * They are kept side by side in one function so the next person to change one
- * can see the other, which is the whole reason this exists: the Global
- * Assistant previously held a bespoke copy of the workspace rules that drifted
+ * can see the other, which is the whole reason this exists: the assistant
+ * previously held a bespoke copy of the workspace rules that drifted
  * until it described a page type the product does not create.
  *
- * Voice is not a third surface. A call binds to a page agent or to the Global
- * Assistant, so it asks for whichever of the two it is bound to and appends its
+ * Voice is not a third surface. A call binds to a page agent or to the
+ * assistant, so it asks for whichever of the two it is bound to and appends its
  * own spoken-medium override.
  */
-export type AgentSystemPromptInput = PageAgentPromptInput | GlobalAssistantPromptInput;
+export type AgentSystemPromptInput = PageAgentPromptInput | AssistantPromptInput;
 
 /**
- * Guidance that belongs only to the Global Assistant, because only it is
+ * Guidance that belongs only to the assistant, because only it is
  * reached from the dashboard with no page to anchor on and has to decide for
  * itself which drive "here" means.
  */
-const GLOBAL_ASSISTANT_PERSONA = 'You are Imago, the assistant for PageSpace - accessible from both the dashboard and sidebar.';
-
-const globalAssistantGuidance = (
+const assistantGuidance = (
   conversationType: string,
   conversationContextId: string | null,
   persona: string,
@@ -205,7 +199,7 @@ function presentationGuidance(names: readonly string[]): string {
 export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
   const codeExecutionEnabled = input.codeExecutionEnabled ?? isCodeExecutionEnabled();
 
-  if (input.surface === 'global') {
+  if (input.surface === 'assistant') {
     const base = buildSystemPrompt(
       input.readOnly,
       input.personalization ?? undefined,
@@ -224,7 +218,7 @@ export function buildAgentSystemPrompt(input: AgentSystemPromptInput): string {
     const persona =
       base +
       toolDiscovery +
-      globalAssistantGuidance(input.conversationType, input.conversationContextId, input.persona ?? GLOBAL_ASSISTANT_PERSONA) +
+      assistantGuidance(input.conversationType, input.conversationContextId, input.persona) +
       (input.includeAskUser ? `\n\n${ASK_USER_SECTION}` : '') +
       input.drivePromptSection;
 

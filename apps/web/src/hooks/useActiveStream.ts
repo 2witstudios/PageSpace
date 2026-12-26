@@ -18,8 +18,7 @@ export interface ActiveStreamState {
  * call `usePendingStreamsStore` directly from a component; this hook is the
  * only place that reaches into the store's internals.
  *
- * Scoped by BOTH pageId and conversationId (reusing `selectChannelRemoteStreams`,
- * agent-mode branch) rather than conversationId alone: a page's socket channel
+ * Scoped by BOTH pageId and conversationId (reusing `selectChannelRemoteStreams`) rather than conversationId alone: a page's socket channel
  * carries every conversation on that page, so a stream read that skipped the
  * page scope would leak another user's private conversation on a shared page.
  */
@@ -31,12 +30,7 @@ export const useActiveStream = (
     useShallow((state) =>
       conversationId === null
         ? EMPTY_STREAMS
-        : selectChannelRemoteStreams(state, {
-            selectedAgent: { id: pageId },
-            agentConversationId: conversationId,
-            globalChannelId: null,
-            globalConversationId: null,
-          }),
+        : selectChannelRemoteStreams(state, { pageId, conversationId }),
     ),
   );
 

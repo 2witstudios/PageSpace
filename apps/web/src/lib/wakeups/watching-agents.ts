@@ -12,7 +12,7 @@ import { usersKeepingImagoOut } from '@pagespace/lib/agents/imago-reach';
 import { agentsInDrive } from '@pagespace/lib/permissions/agent-permissions';
 import type { WatchBar } from './wakeup-shared';
 
-/** An agent and the person it watches for; a null page is the account-wide assistant, which is that person's Imago. */
+/** An agent and the person it watches for; a watch saved without a page is that person's Imago. */
 export interface Watcher {
   readonly agentPageId: string | null;
   readonly userId: string;

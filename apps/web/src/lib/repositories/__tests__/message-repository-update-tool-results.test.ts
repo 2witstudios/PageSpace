@@ -51,7 +51,6 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
     api: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   },
 }));
-vi.mock('@pagespace/lib/ai/global-channel-id', () => ({ globalChannelId: (id: string) => `user:${id}:global` }));
 vi.mock('@/lib/channels/notify-mentioned-users', () => ({ notifyMentionedUsers: vi.fn() }));
 vi.mock('@/lib/ai/core/message-utils', () => ({
   extractStructuredContentFromParts: vi.fn(async (_p: unknown, c: string) => c),

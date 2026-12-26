@@ -52,16 +52,16 @@ const fresh = (ui: React.ReactNode) => render(<SWRConfig value={{ provider: () =
 const TwoSurfaces = ({ pageChild, sidebarChild, sidebarId = 'c-sidebar', withPage = true }: { pageChild?: React.ReactNode; sidebarChild?: React.ReactNode; sidebarId?: string; withPage?: boolean }) => (
   <>
     {withPage && (
-      <SpendSurfaceProvider conversationId="c-page" driveId="d-product" isGlobal={false}>
+      <SpendSurfaceProvider conversationId="c-page" driveId="d-product">
         <div data-testid="page-chat">
-          <ComposerSpendStrip conversationId="c-page" driveId="d-product" isGlobal={false} hasMessages={false} />
+          <ComposerSpendStrip conversationId="c-page" driveId="d-product" hasMessages={false} />
           {pageChild}
         </div>
       </SpendSurfaceProvider>
     )}
-    <SpendSurfaceProvider conversationId={sidebarId} driveId="d-product" isGlobal={false}>
+    <SpendSurfaceProvider conversationId={sidebarId} driveId="d-product">
       <div data-testid="sidebar-chat">
-        <ComposerSpendStrip conversationId={sidebarId} driveId="d-product" isGlobal={false} hasMessages={false} />
+        <ComposerSpendStrip conversationId={sidebarId} driveId="d-product" hasMessages={false} />
         {sidebarChild}
       </div>
     </SpendSurfaceProvider>
@@ -95,7 +95,7 @@ describe('spend controls with two chat surfaces mounted', () => {
     expect(useSpendContextStore.getState().active?.conversationId).toBe('c-sidebar');
     rerender(
       <SWRConfig value={{ provider: () => new Map() }}>
-        <SpendSurfaceProvider conversationId="c-page" driveId="d-product" isGlobal={false}>
+        <SpendSurfaceProvider conversationId="c-page" driveId="d-product">
           <div />
         </SpendSurfaceProvider>
       </SWRConfig>,
@@ -114,25 +114,10 @@ describe('spend controls with two chat surfaces mounted', () => {
     expect(useSpendContextStore.getState().entries.map((e) => e.conversationId)).toEqual(['c-sidebar-2', 'c-page']);
   });
 
-  /** The assistant's chat in the sidebar, whose drive the server has still to name, beside an agent's page chat. */
-  const Beside = ({ isResolving, driveId = 'd-product', withPage = true }: { isResolving: boolean; driveId?: string | null; withPage?: boolean }) => (
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <SpendSurfaceProvider conversationId="c-sidebar" driveId={isResolving ? null : driveId} isGlobal isResolving={isResolving}><div data-testid="sidebar-chat"><SpendRefusalCard refusal={{ source: 'drive_wallet', reason: 'source_paused', options: ['own_credits'] }} /></div></SpendSurfaceProvider>
-      {withPage && <SpendSurfaceProvider conversationId="c-page" driveId="d-product" isGlobal={false}><div data-testid="page-chat" /></SpendSurfaceProvider>}
-    </SWRConfig>
-  );
-
-  it('SPEND-2 (partial) while its drive is not known, no control inside names or reads a source', async () => {
-    render(<Beside isResolving withPage={false} />);
-    await act(async () => {});
-    expect(screen.queryByRole('button', { name: 'Your credits' })).toBeNull();
-    expect(api.fetchWithAuth).not.toHaveBeenCalled();
-  });
-
   it('SPEND-2 (partial) the sidebar keeps a compact strip after the first message below lg, where its sheet covers the header chip (P3-B)', async () => {
     fresh(
-      <SpendSurfaceProvider conversationId="c-sidebar" driveId="d-product" isGlobal={false}>
-        <ComposerSpendStrip conversationId="c-sidebar" driveId="d-product" isGlobal={false} hasMessages persistentBelowLg />
+      <SpendSurfaceProvider conversationId="c-sidebar" driveId="d-product">
+        <ComposerSpendStrip conversationId="c-sidebar" driveId="d-product" hasMessages persistentBelowLg />
       </SpendSurfaceProvider>,
     );
     const strip = await screen.findByTestId('composer-spend-strip');
@@ -144,7 +129,7 @@ describe('spend controls with two chat surfaces mounted', () => {
 
 describe('useConversationSpend.choose', () => {
   it('SPEND-3 (partial) choosing PUTs the wallet to THIS conversation\'s route and shows what the server answered', async () => {
-    const { result } = renderHook(() => useConversationSpend('c-page', { driveId: 'd-product', isGlobal: false }), {
+    const { result } = renderHook(() => useConversationSpend('c-page'), {
       wrapper: ({ children }) => <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>,
     });
     await waitFor(() => expect(result.current.spend?.conversationId).toBe('c-page'));
@@ -157,7 +142,7 @@ describe('useConversationSpend.choose', () => {
 
   it('SPEND-3 (partial) a refused switch throws the route\'s error and leaves the stored choice as it was', async () => {
     api.put.mockRejectedValueOnce(new Error('wallet_not_available'));
-    const { result } = renderHook(() => useConversationSpend('c-page', { driveId: 'd-product', isGlobal: false }), {
+    const { result } = renderHook(() => useConversationSpend('c-page'), {
       wrapper: ({ children }) => <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>,
     });
     await waitFor(() => expect(result.current.spend).not.toBeNull());

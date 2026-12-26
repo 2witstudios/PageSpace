@@ -3,7 +3,7 @@ import { factories } from '@pagespace/db/test/factories';
 import { db } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { agentWorkspaceNodes } from '@pagespace/db/schema/agent-workspace-nodes';
-import { addDriveMember, createGlobalConversation } from '../support/db';
+import { addDriveMember, createImagoConversation } from '../support/db';
 import { deleteUsers, freshBrowser, hydrated, imagoPath, imagoUser, pathnameIs, signIn, watchSocket, type ImagoUser } from '../fixtures/imago.fixture';
 
 /**
@@ -207,7 +207,7 @@ test('losing a page open in a Console pane: told, and the pane lets go of it', a
   const watched = await asMember(browser, baseURL!, imagoPath(member.homeDriveId, 'files'), []);
   const { page } = watched;
   // A session of the member's own whose one pane shows the owner's page.
-  const conversationId = await createGlobalConversation(member.id);
+  const { conversationId } = await createImagoConversation(member.id);
   const workspaceId = await page.evaluate(async ({ driveId, conversationId }) => {
     const { csrfToken } = await (await fetch('/api/auth/csrf')).json();
     const response = await fetch('/api/agent-workspaces', {

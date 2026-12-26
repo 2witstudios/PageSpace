@@ -534,7 +534,7 @@ export const systems: AtlasSystem[] = [
       {
         label: 'apps/web/src/app/api/ai',
         path: 'apps/web/src/app/api/ai',
-        note: 'Chat, global assistant, provider discovery, settings, and usage endpoints.',
+        note: 'Chat, provider discovery, settings, and usage endpoints.',
       },
       {
         label: 'apps/web/src/lib/ai',

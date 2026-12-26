@@ -123,7 +123,6 @@ import {
   userTasksRoom,
   userCalendarRoom,
   userDrivesRoom,
-  userGlobalRoom,
   userSessionsRoom,
   driveRoom,
   driveCalendarRoom,
@@ -1275,7 +1274,6 @@ io.on('connection', (socket: AuthSocket) => {
       userTasksRoom(user.id),
       userCalendarRoom(user.id),
       userDrivesRoom(user.id),
-      userGlobalRoom(user.id),
       // Directory plane (Agent-Session SSoT epic, Phase 2): id-level
       // conversation:created/updated/closed/reopened/deleted events for the
       // user's own conversations and sessions.
@@ -1286,7 +1284,7 @@ io.on('connection', (socket: AuthSocket) => {
       // Track in registry (these are always-on rooms, not permission-gated)
       socketRegistry.trackRoomJoin(socket.id, room);
     }
-    loggers.realtime.debug('User joined notification, task, calendar, drives, and global rooms', {
+    loggers.realtime.debug('User joined notification, task, calendar and drives rooms', {
       userId: user.id,
       rooms: personalRooms
     });
@@ -1422,7 +1420,7 @@ io.on('connection', (socket: AuthSocket) => {
       socket.join(room);
       socketRegistry.trackRoomJoin(socket.id, room);
       // A page or drive conversation carries that org's content: watched like the page itself.
-      if (conversation.type !== 'global' && conversation.contextId) void orgRoomWatch.track(room, conversation.contextId);
+      if (conversation.contextId) void orgRoomWatch.track(room, conversation.contextId);
       // A change made since the check above may have looked at the open rooms before this one was among them, and events
       // to this room are not checked again. So ask once more now that it is.
       const stillAccessible = await accessible().catch(() => null);

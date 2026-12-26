@@ -616,7 +616,7 @@ describe('undoing your own new page', () => {
   it('should work as part of a full AI undo', async () => {
     const conversationId = createId();
     const messageId = createId();
-    await db.insert(conversations).values({ id: conversationId, userId: member.id, type: 'global' });
+    await db.insert(conversations).values({ id: conversationId, userId: member.id, type: 'page', contextId: pageId });
     await db.insert(messages).values({ id: messageId, conversationId, userId: member.id, role: 'user', content: 'Make a page', createdAt: new Date(Date.now() - 5000) });
     const { page } = await ownPage({ aiConversationId: conversationId });
     const result = await executeAiUndo(messageId, credentialActor(member.id, null), 'messages_and_changes');
@@ -984,7 +984,7 @@ describe('undo and redo keep the rules of the direct routes', () => {
     const before = await factories.createDrive(owner.id);
     const conversationId = createId();
     const messageId = createId();
-    await db.insert(conversations).values({ id: conversationId, userId: owner.id, type: 'global' });
+    await db.insert(conversations).values({ id: conversationId, userId: owner.id, type: 'page', contextId: pageId });
     await db.insert(messages).values({ id: messageId, conversationId, userId: owner.id, role: 'user', content: 'Move it', createdAt: new Date(Date.now() - 9000) });
     const ai: Row = { isAiGenerated: true, aiConversationId: conversationId };
     const move = await change({ ...ai, operation: 'move', updatedFields: ['driveId'], previousValues: { driveId: before.id }, newValues: { driveId }, timestamp: new Date(Date.now() - 5000) });

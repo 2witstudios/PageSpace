@@ -5,8 +5,7 @@ import { resolvePersonalCapabilityTier } from '@pagespace/lib/billing/deployment
 import { toPersonalSubscriptionTier, type PersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 
 /**
- * What a chat turn's credit gate named, shared by the page and global turns so the two
- * cannot drift on it:
+ * What a chat turn's credit gate named:
  *   - `spend`: the turn's spend target, naming the source the gate resolved, so a tool that
  *     gates its own model call (generate_image) names the same wallet (SPEND-4). It is also
  *     the shape `ToolExecutionContext.creditSpend` carries.
@@ -23,7 +22,7 @@ export interface TurnCredit {
 }
 
 /**
- * The caller's stored personal tier as a turn reads it, shared by both turns:
+ * The caller's stored personal tier as a turn reads it:
  *   - `gate`: what the personal credit gate bills against; a retired personal Business row
  *     reads as Free, never as a paid plan.
  *   - `capability`: what the running deployment grants for features (billing-disabled

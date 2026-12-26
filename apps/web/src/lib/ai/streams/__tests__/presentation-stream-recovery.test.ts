@@ -27,11 +27,11 @@ const action = {
   output: { presentation: 'tab', pageId: 'page' },
 };
 
-function startSend(agentId: string | null = null) {
+function startSend(agentId = 'agent') {
   const stream = {
     messageId: 'reply',
     conversationId: 'conversation',
-    channelId: agentId ?? 'global',
+    channelId: agentId,
     isOwn: true,
     startedAt: new Date().toISOString(),
     triggeredBy: { userId: 'viewer', displayName: 'Viewer' },
@@ -51,7 +51,6 @@ beforeEach(() => {
   }));
   fetchWithAuth.mockImplementation(async (path: string) => {
     if (path.startsWith('/api/ai/chat/active-streams?')) return activeStreams();
-    if (path.startsWith('/api/ai/global/conversation/messages?')) return readReply();
     if (path.startsWith('/api/ai/page-agents/agent/conversations/conversation/messages?')) return readReply();
     if (path === '/api/pages/page/preview') return Response.json({ id: 'page', driveId: 'destination' });
     throw new Error(`Unexpected request ${path}`);
@@ -152,7 +151,7 @@ it('releases the sender after a server abort following a partial frame without a
   expect(opened).not.toHaveBeenCalled();
 });
 
-it.each([['agent', 403], [null, 404]] as const)(
+it.each([['agent', 403], ['agent', 404]] as const)(
   'ends when the saved reply is inaccessible for agent %s, even when the active poll allows the channel',
   async (agentId, status) => {
     const ended = vi.fn();

@@ -78,10 +78,6 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
   },
 }));
 
-vi.mock('@pagespace/lib/ai/global-channel-id', () => ({
-  globalChannelId: vi.fn((userId: string) => `user:${userId}:global`),
-}));
-
 const mockNotifyMentionedUsers = vi.fn();
 vi.mock('@/lib/channels/notify-mentioned-users', () => ({
   notifyMentionedUsers: (...args: unknown[]) => mockNotifyMentionedUsers(...args),
@@ -229,46 +225,6 @@ describe('savePageMessage — scoped upsert (messages)', () => {
   });
 });
 
-describe('saveGlobalMessage — scoped upsert (messages)', () => {
-  const globalArgs = {
-    messageId: 'msg-1',
-    conversationId: 'conv-1',
-    userId: 'user-1',
-    role: 'user' as const,
-    content: 'hello',
-  };
-
-  it('scopes ON CONFLICT DO UPDATE to a row already in the CALLER conversation AND role', async () => {
-    await messageRepository.saveGlobalMessage({ ...globalArgs });
-
-    expect(mockOnConflictDoUpdate).toHaveBeenCalledTimes(1);
-    const call = mockOnConflictDoUpdate.mock.calls[0][0] as { where?: unknown };
-    expect(call.where).toEqual({
-      kind: 'and',
-      conds: [
-        { kind: 'eq', field: 'messages.conversation_id', value: 'conv-1' },
-        { kind: 'eq', field: 'messages.role', value: 'user' },
-      ],
-    });
-  });
-
-  it('given the upsert affects zero rows (cross-conversation OR role collision), throws MessageConversationConflictError', async () => {
-    mockReturning.mockResolvedValue([]);
-
-    await expect(messageRepository.saveGlobalMessage({ ...globalArgs })).rejects.toBeInstanceOf(
-      MessageConversationConflictError,
-    );
-  });
-
-  it('given a "user"-role save whose id collides with an existing "assistant" row in the SAME conversation, throws (does not spoof the assistant reply)', async () => {
-    mockReturning.mockResolvedValue([]);
-
-    await expect(
-      messageRepository.saveGlobalMessage({ ...globalArgs, role: 'user' }),
-    ).rejects.toBeInstanceOf(MessageConversationConflictError);
-  });
-});
-
 describe('savePageMessage — mentionNotify', () => {
   const mentionArgs = {
     ...baseArgs,
@@ -346,7 +302,7 @@ describe('savePageMessage — mentionNotify', () => {
  * mic glyph and grow it back on refresh — a thread that changes its account of
  * itself, which is the exact failure carrying the field was meant to prevent.
  */
-describe('savePageMessage / saveGlobalMessage — the broadcast source is the PERSISTED one', () => {
+describe('savePageMessage — the broadcast source is the PERSISTED one', () => {
   const eventSource = async (): Promise<unknown> => {
     const { conversationEvents } = await import('@/lib/websocket/conversation-events');
     const call = vi.mocked(conversationEvents.messageCreated).mock.calls[0];
@@ -378,20 +334,6 @@ describe('savePageMessage / saveGlobalMessage — the broadcast source is the PE
     await messageRepository.savePageMessage({ ...baseArgs, source: 'voice' });
 
     expect(await eventSource()).toBeNull();
-  });
-
-  it('should hold on the global leg too', async () => {
-    mockReturning.mockResolvedValue([{ id: 'msg-1', source: 'voice' }]);
-
-    await messageRepository.saveGlobalMessage({
-      messageId: 'msg-1',
-      conversationId: 'conv-1',
-      userId: 'u1',
-      role: 'assistant',
-      content: 'spoken reply',
-    });
-
-    expect(await eventSource()).toBe('voice');
   });
 });
 
@@ -425,23 +367,6 @@ describe('message saves — content blocklist screen', () => {
 
     expect(db.transaction).not.toHaveBeenCalled();
     expect(mockFindBlockedUploads).toHaveBeenCalledWith([BLOCKED_HASH], { entryPoint: 'chat-attachment', userId: 'user-1' });
-  });
-
-  it('refuses a USER global message with a blocked attachment before any transaction opens', async () => {
-    mockFindBlockedUploads.mockResolvedValue(new Set([BLOCKED_HASH]));
-
-    await expect(
-      messageRepository.saveGlobalMessage({
-        messageId: 'msg-1',
-        conversationId: 'conv-1',
-        userId: 'user-1',
-        role: 'user',
-        content: 'hello',
-        uiMessage: withAttachment('msg-1'),
-      }),
-    ).rejects.toBeInstanceOf(ContentBlockedError);
-
-    expect(db.transaction).not.toHaveBeenCalled();
   });
 
   it('writes no attachment bytes when a USER message carries a blocked new upload', async () => {

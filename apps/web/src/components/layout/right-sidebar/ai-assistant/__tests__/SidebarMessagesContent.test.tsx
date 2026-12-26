@@ -80,7 +80,7 @@ const assistantMessage = (id: string, text: string): UIMessage => ({
 
 const stream = (overrides: Partial<PendingStream>): PendingStream => ({
   messageId: 'msg-stream',
-  pageId: 'user:u1:global',
+  pageId: 'agent-1',
   conversationId: 'conv-1',
   triggeredBy: { userId: 'user-2', displayName: 'Alice' },
   parts: [],

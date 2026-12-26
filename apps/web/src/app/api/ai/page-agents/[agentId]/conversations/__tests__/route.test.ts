@@ -699,7 +699,7 @@ describe('POST session binding (sessionId in body)', () => {
     vi.mocked(conversationRepository.getAiAgent).mockResolvedValue(mockAgent());
     const runtime = await import('@/lib/agent-workspaces/agent-workspaces-runtime');
     vi.mocked(runtime.checkSessionAccess).mockResolvedValue({ allowed: true });
-    vi.mocked(runtime.createConversationInSession).mockResolvedValue({ agentPageId: null });
+    vi.mocked(runtime.createConversationInSession).mockResolvedValue({ agentPageId: mockAgentId });
   });
 
   it('binds through the session-gated creator and answers 200', async () => {
@@ -761,7 +761,7 @@ describe('SPEND-2 (partial) SPEND-3 (partial) initial page-agent source selectio
     vi.mocked(conversationRepository.getAiAgent).mockResolvedValue(mockAgent());
     const runtime = await import('@/lib/agent-workspaces/agent-workspaces-runtime');
     vi.mocked(runtime.checkSessionAccess).mockResolvedValue({ allowed: true });
-    vi.mocked(runtime.createConversationInSession).mockResolvedValue({ agentPageId: null });
+    vi.mocked(runtime.createConversationInSession).mockResolvedValue({ agentPageId: mockAgentId });
     vi.mocked(conversationRepository.createConversation).mockResolvedValue('created');
     vi.mocked(getDriveSpend).mockResolvedValue({ ok: true, driveId: mockDriveId, options: [{ walletId: 'wallet-own' }] as never, resolved: { kind: 'spend', walletId: 'wallet-own' } as never });
   });

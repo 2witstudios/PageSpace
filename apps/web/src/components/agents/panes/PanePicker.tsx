@@ -102,14 +102,11 @@ export interface PanePickerProps {
    */
   autoFocus?: boolean;
   /**
-   * Whether the global assistant is offerable. The identity path exists
-   * (`AssistantSessionChat` rides the global chat pipeline), so the one
-   * production caller passes true; the flag remains so a host without that
-   * renderer can withhold the choice rather than offer a pick with no
-   * supplier.
+   * Whether Imago is offerable. The one production caller passes true; the flag
+   * remains so a host can withhold the choice.
    */
   canPickAssistant?: boolean;
-  /** `null` starts a global-assistant conversation, which has no agent page. */
+  /** `null` starts a chat with the person's own Imago. */
   onPickAgent(agentPageId: string | null): void;
   onPickShell(): void;
   /** Bind this pane to an already-running shell instead of spawning a new one. */

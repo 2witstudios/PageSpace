@@ -3,7 +3,7 @@
  * thing it must never be is approximately right.
  *
  * It used to assemble its own prompt, and that copy had drifted: it left out
- * the Global Assistant's exploration guidance entirely, applied the capability
+ * the assistant's exploration guidance entirely, applied the capability
  * sections with no tool gating at all, and ordered the blocks in a way no route
  * used. It now calls `buildAgentSystemPrompt`, the same function the routes
  * call, and these cases pin the parts that were wrong.
@@ -18,20 +18,21 @@ import { filterToolsForReadOnly } from '../tool-filtering';
 import { filterToolsForPresentation } from '../presentation-policy';
 import { CORE_TOOL_NAMES } from '../stub-tools';
 import { pageSpaceTools } from '../ai-tools';
+import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 
 const dashboard = (isReadOnly = false) =>
   buildCompleteRequest({ contextType: 'dashboard', isReadOnly }).request.system;
 
 describe('buildCompleteRequest — showing what is actually sent', () => {
-  it('should include the Global Assistant guidance the old copy left out', () => {
+  it("should include Imago's guidance the old copy left out", () => {
     // The single largest thing the hand-rolled version was missing: an admin
     // reading it would not have seen the exploration rules at all.
     const system = dashboard();
 
-    expect(system).toContain('You are Imago, the assistant for PageSpace');
+    expect(system).toContain('You are Imago, the user\'s assistant in PageSpace');
     expect(system).toContain('SMART EXPLORATION RULES:');
-    expect(system).toContain('CONVERSATION TYPE: GLOBAL');
+    expect(system).toContain('CONVERSATION TYPE: PAGE');
   });
 
   it('should be byte-identical to what the shared builder produces', () => {
@@ -45,15 +46,16 @@ describe('buildCompleteRequest — showing what is actually sent', () => {
 
     expect(dashboard()).toBe(
       buildAgentSystemPrompt({
-        surface: 'global',
+        surface: 'assistant',
         readOnly: false,
         codeExecutionEnabled: isCodeExecutionEnabled(),
         allowedToolNames,
         skillCatalog: buildBuiltinSkillCatalog(allowedToolNames),
         activePlan: '',
         pageTree: '',
-        conversationType: 'global',
+        conversationType: 'page',
         conversationContextId: null,
+        persona: getBuiltinAgent('imago').systemPrompt,
         includeAskUser: false,
         drivePromptSection: '',
         agentAwareness: '',
@@ -70,15 +72,16 @@ describe('buildCompleteRequest — showing what is actually sent', () => {
     // observable difference, and the direction is beside the point.
     const withRealNames = dashboard();
     const sentinel = buildAgentSystemPrompt({
-      surface: 'global',
+      surface: 'assistant',
       readOnly: false,
       codeExecutionEnabled: isCodeExecutionEnabled(),
       allowedToolNames: [],
       skillCatalog: '',
       activePlan: '',
       pageTree: '',
-      conversationType: 'global',
+      conversationType: 'page',
       conversationContextId: null,
+      persona: getBuiltinAgent('imago').systemPrompt,
       includeAskUser: false,
       drivePromptSection: '',
       agentAwareness: '',
@@ -109,7 +112,7 @@ describe('buildCompleteRequest — showing what is actually sent', () => {
       },
     }).request.system;
 
-    expect(page).not.toContain('You are Imago, the assistant for PageSpace');
+    expect(page).not.toContain('You are Imago, the user\'s assistant in PageSpace');
     expect(page).toContain('# PAGESPACE AI');
   });
 

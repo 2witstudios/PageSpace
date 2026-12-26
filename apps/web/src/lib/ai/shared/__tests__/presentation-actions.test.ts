@@ -37,7 +37,7 @@ const snapshotResponse = () => Response.json({ rev: 2, nodes, targets: [pageMeta
 const store = () => useAgentWorkspaceStore.getState();
 const tree = () => store().workspaces[workspaceId];
 const deliver = () => createPresentationDelivery({
-  agentId: null, conversationId, messageId: 'reply', grid: { workspaceId, nodeId: source.id },
+  agentId: 'agent', conversationId, messageId: 'reply', grid: { workspaceId, nodeId: source.id },
 });
 
 beforeEach(() => {

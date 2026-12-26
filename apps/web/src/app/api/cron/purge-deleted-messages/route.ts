@@ -24,8 +24,7 @@ export async function GET(request: Request) {
     const now = new Date();
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    // `globalMessagesPurged` is the ONE `messages` table — page rows as well
-    // as global ones since the message-table merge (epic "Agent-Session Single
+    // `globalMessagesPurged` is the ONE `messages` table since the message-table merge (epic "Agent-Session Single
     // Source of Truth", Phase 4 / D6). The separate `chatMessagesPurged` leg
     // went with `chat_messages` when PR 15 dropped it; the field name here is
     // kept as-is so the audit-detail and response shapes stay stable for

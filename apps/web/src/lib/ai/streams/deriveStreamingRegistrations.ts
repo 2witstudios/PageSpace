@@ -38,8 +38,7 @@ import type { PendingStreamsMap } from '@/stores/pendingStreams/applyAddStream';
  *
  * WHY KEYED BY CONVERSATION, NOT BY SURFACE.
  *
- * GlobalAssistantView and SidebarChatTab are co-mounted everywhere after one dashboard visit,
- * and both show the same conversation. Five surface-keyed registrations meant N sessions for one
+ * Co-mounted surfaces can show the same conversation. Five surface-keyed registrations meant N sessions for one
  * stream, each with its own lifecycle to get wrong. One conversation-keyed session per live
  * conversation is the honest count of what is actually streaming.
  *

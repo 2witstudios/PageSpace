@@ -8,23 +8,11 @@ import type { VoiceBinding } from '../voice-binding';
  * every case below is really one question — did the user ASK for this?
  */
 
-const ready = (agentPageId: string | null, conversationId: string): VoiceBinding =>
-  agentPageId === null
-    ? {
-        kind: 'ready',
-        surface: 'sidebar',
-        target: { conversationId, type: 'global' },
-      }
-    : {
-        kind: 'ready',
-        surface: 'sidebar',
-        target: {
-          conversationId,
-          type: 'page',
-          contextId: agentPageId,
-          agentPageId,
-        },
-      };
+const ready = (agentPageId: string, conversationId: string): VoiceBinding => ({
+  kind: 'ready',
+  surface: 'sidebar',
+  target: { conversationId, type: 'page', contextId: agentPageId, agentPageId },
+});
 
 const resolving: VoiceBinding = { kind: 'resolving', surface: 'sidebar' };
 
@@ -66,17 +54,6 @@ describe('rebindAction — navigating vs switching', () => {
     expect(
       rebindAction({ kind: 'pending', agentPageId: 'agent-b' }, ready('agent-c', 'conv-c'), true),
     ).toEqual({ kind: 'wait' });
-  });
-
-  it('should treat the global assistant as a real destination, not as "no intent"', () => {
-    // Switching AWAY from an agent, back to the global assistant, is a rebind
-    // like any other. `null` here must not be read as "nothing was chosen".
-    expect(
-      rebindAction({ kind: 'pending', agentPageId: null }, ready(null, 'conv-global'), true),
-    ).toEqual({
-      kind: 'rebind',
-      target: { conversationId: 'conv-global', type: 'global' },
-    });
   });
 
   it('should drop the intent when no call is live', () => {

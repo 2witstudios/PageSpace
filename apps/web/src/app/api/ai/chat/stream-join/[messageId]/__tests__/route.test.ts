@@ -263,17 +263,6 @@ describe('GET /api/ai/chat/stream-join/[messageId]', () => {
       );
     });
 
-    it('given a global-assistant channel owned by someone else, 403s on the synthetic channel id', async () => {
-      // `parseGlobalChannelId` short-circuits page access for `user:<id>:global` channels, and
-      // it now runs over a channelId that came from the DB. A row belonging to another user's
-      // global assistant must not be joinable.
-      mockSessionRow.mockResolvedValue(remoteRow({ channelId: 'user:user-other:global' }));
-
-      const response = await GET(makeRequest(), makeContext(mockMessageId));
-
-      expect(response.status).toBe(403);
-    });
-
     it('given a locally-owned channel, never reads the session row at all', async () => {
       testRegistry.open(mockMessageId, mockMeta);
 
@@ -474,27 +463,6 @@ describe('GET /api/ai/chat/stream-join/[messageId]', () => {
       testRegistry.close(mockMessageId);
 
       expect(canUserViewPage).toHaveBeenCalledWith(expect.objectContaining({ userId: mockUserId }), mockPageId);
-    });
-
-    it('given a global channel pageId owned by the requesting user, should allow without calling canUserViewPage', async () => {
-      const globalMeta = { ...mockMeta, pageId: `user:${mockUserId}:global` };
-      testRegistry.open(mockMessageId, globalMeta);
-
-      const response = await GET(makeRequest(), makeContext(mockMessageId));
-      testRegistry.close(mockMessageId);
-
-      expect(response.status).toBe(200);
-      expect(canUserViewPage).not.toHaveBeenCalled();
-    });
-
-    it('given a global channel pageId owned by a different user, should return 403', async () => {
-      const globalMeta = { ...mockMeta, pageId: `user:other-user-999:global` };
-      testRegistry.open(mockMessageId, globalMeta);
-
-      const response = await GET(makeRequest(), makeContext(mockMessageId));
-
-      expect(response.status).toBe(403);
-      expect(canUserViewPage).not.toHaveBeenCalled();
     });
   });
 

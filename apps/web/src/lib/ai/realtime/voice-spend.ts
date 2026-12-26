@@ -3,10 +3,10 @@
  * (SPEND-1).
  *
  * Voice is a second transport onto a conversation, so it spends where a typed turn on that
- * conversation spends: a page conversation in its page's drive (the page chat turn spends in
- * `page.driveId`), one created through the API in the drive of its agent's page, a drive conversation in its drive, and a Global Assistant conversation in
- * the drive the person is standing in — the server-resolved `contextDriveId`, exactly the
- * drive the global turn spends in — or on their own credits with no drive at all (SPEND-8).
+ * conversation spends: a page conversation in its page's drive (the chat turn spends in
+ * `page.driveId`), one created through the API in the drive of its agent's page, a drive conversation in its drive.
+ * Speech with no conversation spends in the drive the person is standing in — the server-resolved
+ * `contextDriveId` — or on their own credits with no drive at all (SPEND-8).
  * The drive always comes from the server: the conversation row the caller may read, the
  * caller's context resolved behind its own permission check, or — for a fresh page-agent
  * thread whose row does not exist until its first message lands — the agent page the client
@@ -43,8 +43,7 @@ export type VoiceSpendRequest = {
   /**
    * The drive the caller stands in, SERVER-resolved from their context (resolveRequestContext:
    * a page or drive they can view), never a drive id the client claimed. It places only a call
-   * with no drive of its own — a Global Assistant conversation, a fresh Global Assistant thread,
-   * an unbound call — as the global turn does; a page or drive conversation keeps its own drive.
+   * with no conversation; a page or drive conversation keeps its own drive.
    */
   readonly contextDriveId?: string;
 };
@@ -69,7 +68,7 @@ const fromAgentPage = async (deps: VoiceSpendDeps, agentPageId: string): Promise
   return page?.type === 'AI_CHAT' ? { kind: 'drive', driveId: page.driveId } : UNRESOLVED;
 };
 
-/** A call with no drive of its own: the drive the caller stands in, else personal credits (SPEND-8). */
+/** A call with no conversation: the drive the caller stands in, else personal credits (SPEND-8). */
 const placed = (request: VoiceSpendRequest): VoiceSpend =>
   request.contextDriveId ? { kind: 'drive', driveId: request.contextDriveId } : PERSONAL;
 
@@ -87,16 +86,13 @@ export async function resolveVoiceSpend(deps: VoiceSpendDeps, request: VoiceSpen
   }
 
   if (!conversation) {
-    // A fresh thread: its row lands with the first message. A page agent's names its page;
-    // a Global Assistant's names none and spends where the caller stands, as its typed turn does.
-    return request.agentPageId ? fromAgentPage(deps, request.agentPageId) : placed(request);
+    // A fresh thread: its row lands with the first message, on the page it names.
+    return request.agentPageId ? fromAgentPage(deps, request.agentPageId) : UNRESOLVED;
   }
 
   if (!(await deps.canAccess(request.userId, conversation))) {
     return { kind: 'refused', reason: 'voice_conversation_forbidden' };
   }
-
-  if (conversation.type === 'global') return placed(request);
 
   // One created through the API is its owner's, whose access to its agent may have ended since: a message typed there
   // is refused then, and so is voice.

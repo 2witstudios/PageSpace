@@ -69,7 +69,6 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
     security: { warn: vi.fn() },
   },
 }));
-vi.mock('@pagespace/lib/ai/global-channel-id', () => ({ globalChannelId: vi.fn((userId: string) => `user:${userId}:global`) }));
 vi.mock('@/lib/channels/notify-mentioned-users', () => ({ notifyMentionedUsers: vi.fn() }));
 vi.mock('@/lib/websocket/conversation-events', () => ({
   SERVER_TRIGGERED_BROWSER_SESSION: 'server',

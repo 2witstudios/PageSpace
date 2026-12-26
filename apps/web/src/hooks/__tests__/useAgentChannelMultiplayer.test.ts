@@ -92,16 +92,13 @@ vi.mock('@/lib/ai/core/stream-abort-client', () => ({
 
 const {
   mockLoadAgentConversationMessages,
-  mockLoadGlobalConversationMessages,
   mockRefreshConversationSnapshot,
 } = vi.hoisted(() => ({
   mockLoadAgentConversationMessages: vi.fn().mockResolvedValue(undefined),
-  mockLoadGlobalConversationMessages: vi.fn().mockResolvedValue(undefined),
   mockRefreshConversationSnapshot: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/hooks/conversationMessagesLoaders', () => ({
   loadAgentConversationMessages: mockLoadAgentConversationMessages,
-  loadGlobalConversationMessages: mockLoadGlobalConversationMessages,
   refreshConversationSnapshot: mockRefreshConversationSnapshot,
 }));
 
@@ -118,7 +115,7 @@ const AGENT = { id: 'agent-1' };
 const baseOptions = (
   overrides: Partial<Parameters<typeof useAgentChannelMultiplayer>[0]>,
 ): Parameters<typeof useAgentChannelMultiplayer>[0] => ({
-  selectedAgent: null,
+  selectedAgent: AGENT,
   agentConversationId: null,
   loadConversation: vi.fn(),
   ...overrides,
@@ -152,12 +149,6 @@ describe('useAgentChannelMultiplayer', () => {
       }));
 
       expect(capturedChannel.channelId).toBe(AGENT.id);
-    });
-
-    it('given selectedAgent is null, the channel-stream socket should be subscribed to undefined (no-op)', () => {
-      renderWiring(baseOptions({}));
-
-      expect(capturedChannel.channelId).toBeUndefined();
     });
   });
 
@@ -620,30 +611,5 @@ describe('useAgentChannelMultiplayer', () => {
       expect(surfaceLoadConversation).toHaveBeenCalledWith('conv-1');
       expect(dashboardLoad).not.toHaveBeenCalled();
     });
-
-    it('given selectedAgent is null, reconnect should never trigger a refresh', () => {
-      const surfaceLoadConversation = vi.fn();
-      const result = renderHook(
-        ({ status }: { status: 'disconnected' | 'connecting' | 'connected' | 'error' }) => {
-          mockSocketStatus.current = status;
-          return useAgentChannelMultiplayer(baseOptions({
-            loadConversation: surfaceLoadConversation,
-          }));
-        },
-        {
-          initialProps: {
-            status: 'disconnected' as 'disconnected' | 'connecting' | 'connected' | 'error',
-          },
-        },
-      );
-
-      result.rerender({ status: 'connected' });
-      result.rerender({ status: 'disconnected' });
-      result.rerender({ status: 'connected' });
-
-      expect(surfaceLoadConversation).not.toHaveBeenCalled();
-    });
   });
-
-
 });

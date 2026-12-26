@@ -101,11 +101,6 @@ vi.mock('@/lib/auth/auth-fetch', async (importOriginal) => {
   return { ...actual, fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args), fetchJSON: (...args: unknown[]) => mockFetchJSON(...args) };
 });
 
-const mockLoadConversation = vi.hoisted(() => vi.fn());
-vi.mock('@/contexts/GlobalChatContext', () => ({
-  useGlobalChatConversation: () => ({ loadConversation: mockLoadConversation }),
-}));
-
 const mockToastInfo = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { info: mockToastInfo, error: vi.fn() } }));
 

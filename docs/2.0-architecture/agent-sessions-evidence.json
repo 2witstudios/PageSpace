@@ -97,7 +97,7 @@
         },
         {
           "file": "apps/web/src/lib/agent-workspaces/__tests__/create-conversation-in-workspace.test.ts",
-          "name": "creates a GLOBAL thread on that same transaction",
+          "name": "creates the row on the TRANSACTION the membership write supplied",
           "suite": "web-unit"
         }
       ],
@@ -260,7 +260,7 @@
         },
         {
           "file": "apps/realtime/src/__tests__/rooms.test.ts",
-          "name": "given two users, user A should NOT be in user B global room",
+          "name": "given two users, user A should NOT be in user B drives room",
           "suite": "realtime-unit"
         }
       ],

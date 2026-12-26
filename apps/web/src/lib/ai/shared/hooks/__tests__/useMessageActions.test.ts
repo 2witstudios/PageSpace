@@ -73,33 +73,11 @@ describe('useMessageActions — handleRetry (server-side regenerate)', () => {
     });
   });
 
-  it('given global mode, should name only the conversation (no chatId)', async () => {
-    const regenerate = vi.fn();
-    const { result } = renderHook(() =>
-      useMessageActions({
-        agentId: null,
-        conversationId: 'global-conv-1',
-        messages: [],
-        regenerate,
-        buildBody: () => ({ selectedModel: 'm' }),
-      }),
-    );
-
-    act(() => {
-      result.current.handleRetry('u1');
-    });
-
-    expect(regenerate).toHaveBeenCalledWith({
-      userMessageId: 'u1',
-      body: { selectedModel: 'm', conversationId: 'global-conv-1' },
-    });
-  });
-
   it('given the conversation changes between renders, should regenerate in the NEW conversation', async () => {
     const regenerate = vi.fn();
     const { result, rerender } = renderHook(
       ({ conversationId }) =>
-        useMessageActions({ agentId: null, conversationId, messages: [], regenerate, buildBody: () => ({}) }),
+        useMessageActions({ agentId: 'agent-1', conversationId, messages: [], regenerate, buildBody: () => ({}) }),
       { initialProps: { conversationId: 'conv-first' } },
     );
 
@@ -108,7 +86,7 @@ describe('useMessageActions — handleRetry (server-side regenerate)', () => {
       result.current.handleRetry('u1');
     });
 
-    expect(regenerate).toHaveBeenCalledWith({ userMessageId: 'u1', body: { conversationId: 'conv-second' } });
+    expect(regenerate).toHaveBeenCalledWith({ userMessageId: 'u1', body: { chatId: 'agent-1', conversationId: 'conv-second' } });
   });
 
   it('given superseded replies after the user message, should DELETE nothing from the client', async () => {
@@ -138,7 +116,7 @@ describe('useMessageActions — handleRetry (server-side regenerate)', () => {
   it('given no conversation, should not regenerate', async () => {
     const regenerate = vi.fn();
     const { result } = renderHook(() =>
-      useMessageActions({ agentId: null, conversationId: null, messages: [], regenerate, buildBody: () => ({}) }),
+      useMessageActions({ agentId: 'agent-1', conversationId: null, messages: [], regenerate, buildBody: () => ({}) }),
     );
 
     act(() => {
@@ -160,7 +138,7 @@ describe('useMessageActions — on an outdated page', () => {
     vi.mocked(patch).mockRejectedValue(new ApiRequestError('gone', status));
     vi.mocked(del).mockRejectedValue(new ApiRequestError('gone', status));
     const { result } = renderHook(() =>
-      useMessageActions({ agentId: null, conversationId: 'conv-1', messages: [{ id: 'm1', role: 'user', parts: [] }], regenerate: vi.fn(), buildBody: () => ({}) }),
+      useMessageActions({ agentId: 'agent-1', conversationId: 'conv-1', messages: [{ id: 'm1', role: 'user', parts: [] }], regenerate: vi.fn(), buildBody: () => ({}) }),
     );
 
     await act(async () => {

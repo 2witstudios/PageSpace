@@ -94,12 +94,12 @@ export class AgentNotInSessionDriveError extends Error {
 }
 
 /**
- * The creators, and the executor they must run on.
+ * The creator, and the executor it must run on.
  *
  * `Tx` is opaque here on purpose — this module never learns what a transaction
- * is, only that the same one has to carry both writes. The creators are
- * session-agnostic by construction: neither has a `workspaceId` parameter,
- * because after this change there is no conversation column for one to go in.
+ * is, only that the same one has to carry both writes. The creator is
+ * session-agnostic by construction: it has no `workspaceId` parameter, because
+ * there is no conversation column for one to go in.
  */
 export interface CreateConversationInSessionDeps<Tx = unknown>
   extends ClaimConversationInSessionDeps<Tx> {
@@ -111,15 +111,6 @@ export interface CreateConversationInSessionDeps<Tx = unknown>
     input: { conversationId: string; userId: string; agentPageId: string; title: string | null; initialChosenWalletId?: string | null },
     tx: Tx,
   ) => Promise<'created' | 'exists' | 'message_owner_conflict'>;
-  /**
-   * The global-conversation creator: `resolveOrCreateConversation`. Throws on a
-   * foreign owner or a history-deleted collision — treated as unavailability,
-   * whatever its class.
-   */
-  createGlobalConversation: (
-    input: { conversationId: string; userId: string; title: string | null; initialChosenWalletId?: string | null },
-    tx: Tx,
-  ) => Promise<void>;
   /**
    * The same row read as {@link ClaimConversationInSessionDeps.findConversation},
    * but on the TRANSACTION — the anchor check below has to see the row this
@@ -145,8 +136,7 @@ export async function createConversationInSessionWith<Tx>(
   }: {
     conversationId: string;
     userId: string;
-    /** null = a global-assistant conversation. */
-    agentPageId: string | null;
+    agentPageId: string;
     workspaceId: string;
     /** Display label written at birth (a spawned worker's name). Labels only — never an address. */
     title?: string | null;
@@ -168,17 +158,15 @@ export async function createConversationInSessionWith<Tx>(
   // claim lands in it — lifecycle state never refuses a permitted create
   // (issue #2335).
 
-  if (agentPageId !== null) {
-    // The cross-drive rule, checked here as well as by the claim decision below
-    // for the same reason it always was: it is the one refusal a caller can act
-    // on, and reaching it before the transaction keeps the message specific.
-    // Fail-closed on unresolved facts.
-    const agentDriveId = await deps.findAgentDriveId(agentPageId);
-    if (agentDriveId === null) throw new ConversationUnavailableError({ cause: new Error('agent_missing_or_trashed') });
-    if (!sessionRow.hostsAgentsFromAnyDrive && sessionRow.driveId !== agentDriveId &&
-      !await deps.isOwnImagoPage(agentPageId)) {
-      throw new AgentNotInSessionDriveError();
-    }
+  // The cross-drive rule, checked here as well as by the claim decision below
+  // for the same reason it always was: it is the one refusal a caller can act
+  // on, and reaching it before the transaction keeps the message specific.
+  // Fail-closed on unresolved facts.
+  const agentDriveId = await deps.findAgentDriveId(agentPageId);
+  if (agentDriveId === null) throw new ConversationUnavailableError({ cause: new Error('agent_missing_or_trashed') });
+  if (!sessionRow.hostsAgentsFromAnyDrive && sessionRow.driveId !== agentDriveId &&
+    !await deps.isOwnImagoPage(agentPageId)) {
+    throw new AgentNotInSessionDriveError();
   }
 
   const outcome = await deps.admitConversation({
@@ -191,18 +179,6 @@ export async function createConversationInSessionWith<Tx>(
     // the database refuses takes the conversation with it. Neither can outlive
     // the other, which is the entire contract of this module.
     within: async (tx) => {
-      if (agentPageId === null) {
-        try {
-          await deps.createGlobalConversation({ conversationId, userId, title, ...(initialChosenWalletId !== undefined && { initialChosenWalletId }) }, tx);
-        } catch (error) {
-          // Foreign owner or a binding mismatch — one answer, because
-          // distinguishing them would tell an id-guessing caller which it was.
-          // The original error rides along as `cause` for the boundary's log.
-          throw new ConversationUnavailableError({ cause: error });
-        }
-        return;
-      }
-
       const created = await deps.createPageConversation({ conversationId, userId, agentPageId, title, ...(initialChosenWalletId !== undefined && { initialChosenWalletId }) }, tx);
       if (initialChosenWalletId !== undefined && created !== 'created') {
         throw new ConversationUnavailableError({ cause: new Error('initial_choice_requires_new_conversation') });

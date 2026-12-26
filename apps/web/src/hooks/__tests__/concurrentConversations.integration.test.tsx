@@ -64,7 +64,7 @@ import { deriveStreamingRegistrations } from '@/lib/ai/streams/deriveStreamingRe
 import { selectActiveStream } from '@/lib/ai/streams/selectActiveStream';
 import { useChatSession } from '@/lib/ai/shared/hooks/useChatSession';
 
-const CHANNEL = 'user:u1:global';
+const CHANNEL = 'agent-1';
 const IDENTITY = { userId: 'u1', displayName: 'Me' };
 
 const envelope = (messageId: string, conversationId: string) =>
@@ -98,7 +98,7 @@ const mountShell = (conversationId: string) =>
   renderHook(
     ({ convId }: { convId: string }) =>
       useChatSession({
-        api: '/api/ai/global/messages',
+        api: '/api/ai/chat',
         channelId: CHANNEL,
         conversationId: convId,
         triggeredBy: IDENTITY,

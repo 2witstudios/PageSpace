@@ -14,7 +14,7 @@ import type { RunCompactionParams } from './compaction-service';
 
 export interface PrepareConversationContextParams {
   conversationId: string;
-  source: 'page' | 'global';
+  source: 'page';
   pageId?: string | null;
   /** The chat's summary as {@link readSummaryBeforeHistory} found it, before `messages` were loaded. */
   summaryState: CompactionStateRow | null;

@@ -1,6 +1,6 @@
 /**
- * BYOK (ADR 0009): whose key a chat turn runs on — the one decision both turn strategies (page, global) make before
- * their credit gate, so they cannot drift apart.
+ * BYOK (ADR 0009): whose key a chat turn runs on — the one decision a turn makes before its
+ * credit gate.
  *
  * - A solo /help runs no model: PageSpace's key, and nothing to decide (nor a credential plane to need).
  * - A dispatched worker keeps the key its dispatching run was on: on PageSpace's key it stays there (its message may

@@ -25,7 +25,7 @@ import type { StreamChannel } from '@/lib/ai/core/stream-channel';
  *
  * THAT IS THE WHOLE TRICK, and it is worth stating because the tempting alternative is much
  * worse: because the meta shape is identical, the route's authz block is UNCHANGED.
- * `parseGlobalChannelId` → `canUserViewPage` → `canSubscribeToStream`, and the 5s revocation
+ * `canUserViewPage` → `canSubscribeToStream`, and the 5s revocation
  * recheck, all run verbatim over DB-sourced meta. There is no second authorization path to keep
  * in sync with the first — which is how a cross-instance feature quietly acquires a weaker
  * permission model than the local one it mirrors.
@@ -83,8 +83,7 @@ export const resolveStreamJoinContext = async (messageId: string): Promise<Strea
   try {
     [row] = await db
       .select({
-        // `pageId` in the registry's vocabulary — a real pageId for page-chat, or a synthetic
-        // `user:<id>:global` id. `stream-lifecycle.ts` writes both columns from the same value.
+        // `pageId` in the registry's vocabulary — a pageId. `stream-lifecycle.ts` writes both columns from the same value.
         channelId: aiStreamSessions.channelId,
         userId: aiStreamSessions.userId,
         displayName: aiStreamSessions.displayName,

@@ -89,15 +89,14 @@ export async function bumpConversationRev(
 export function scopeFromRow(row: Pick<BumpedConversationRow, 'type' | 'contextId' | 'userId'>): ConversationEventScope {
   return row.type === 'page' && row.contextId
     ? { kind: 'page', pageId: row.contextId }
-    : { kind: 'global', ownerId: row.userId };
+    : { kind: 'owner', ownerId: row.userId };
 }
 
 /**
  * Fire-and-forget directory emission for a lifecycle write (create / rename /
  * share / claim / close / reopen / delete). Never throws — a committed
- * lifecycle write must not un-succeed because a broadcast failed. Shared by
- * conversation-repository.ts and global-conversation-repository.ts so the two
- * cannot drift on shape.
+ * lifecycle write must not un-succeed because a broadcast failed. Called by
+ * conversation-repository.ts.
  */
 export function emitConversationLifecycle(
   kind: 'created' | 'updated' | 'closed' | 'reopened' | 'deleted',

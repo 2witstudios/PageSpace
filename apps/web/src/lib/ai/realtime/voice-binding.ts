@@ -7,7 +7,7 @@
  * DERIVED from the surface in view, never chosen, and every route has exactly
  * one answer:
  *
- *   - On the dashboard, `GlobalAssistantView` is the conversation on screen and
+ *   - On the dashboard, the centre panel is the conversation on screen and
  *     the right sidebar has NO chat tab at all (`showChatTab = !isDashboardContext`).
  *     Binding to the sidebar there would bind to a surface that does not exist.
  *   - On every other route the sidebar's chat tab is the assistant in view, and
@@ -42,7 +42,7 @@ export type VoiceBindingAgent = {
 export type VoiceBindingFacts = {
   /**
    * `useDashboardContext().isDashboardContext` — true ONLY on `/dashboard` and
-   * a drive root, the two routes where `GlobalAssistantView` holds the centre.
+   * a drive root, the two routes where the dashboard's chat holds the centre.
    */
   readonly isDashboardContext: boolean;
   /** `usePageAgentDashboardStore` — the pair the dashboard's centre panel shows. */
@@ -51,12 +51,6 @@ export type VoiceBindingFacts = {
   /** `useSidebarAgentStore` — the pair the sidebar's chat tab shows. */
   readonly sidebarAgent: VoiceBindingAgent | null;
   readonly sidebarConversationId: string | null;
-  /**
-   * `useGlobalChatConversation` — the global assistant thread, shared by BOTH
-   * surfaces when neither has an agent selected. One conversation, because the
-   * global assistant is one assistant however you reach it.
-   */
-  readonly globalConversationId: string | null;
 };
 
 export type VoiceBinding =
@@ -89,11 +83,6 @@ export const agentTarget = (agentId: string, conversationId: string): VoiceTarge
   agentPageId: agentId,
 });
 
-const globalTarget = (conversationId: string): VoiceTarget => ({
-  conversationId,
-  type: 'global',
-});
-
 export const resolveVoiceBinding = (facts: VoiceBindingFacts): VoiceBinding => {
   const surface: VoiceSurface = facts.isDashboardContext ? 'dashboard' : 'sidebar';
 
@@ -103,14 +92,8 @@ export const resolveVoiceBinding = (facts: VoiceBindingFacts): VoiceBinding => {
     ? facts.dashboardConversationId
     : facts.sidebarConversationId;
 
-  if (agent) {
-    return agentConversationId
-      ? { kind: 'ready', surface, target: agentTarget(agent.id, agentConversationId) }
-      : { kind: 'resolving', surface };
-  }
-
-  return facts.globalConversationId
-    ? { kind: 'ready', surface, target: globalTarget(facts.globalConversationId) }
+  return agent && agentConversationId
+    ? { kind: 'ready', surface, target: agentTarget(agent.id, agentConversationId) }
     : { kind: 'resolving', surface };
 };
 

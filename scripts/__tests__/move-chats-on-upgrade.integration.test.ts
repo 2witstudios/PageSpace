@@ -95,11 +95,11 @@ describe('moving chats during an upgrade', () => {
     await gone;
   });
 
-  it('should tell beforehand whether there is anything to move, once the release asks for it', async () => {
+  it('should tell beforehand whether there is anything to move, when the release asks for it', async () => {
     const [on, off] = [{ onUpgrade: true, before: null }, { onUpgrade: false, before: null }];
     expect(await chatsToMove(on)).toBe(false);
     await chat(80 * MINUTE);
-    expect([await chatsToMove(on), await chatsToMove(off), await chatsToMove()]).toEqual([true, false, false]);
+    expect([await chatsToMove(on), await chatsToMove(off), await chatsToMove()]).toEqual([true, false, true]);
   });
 
   it('should wait for a chat in use and then move it', async () => {

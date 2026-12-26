@@ -5,8 +5,8 @@
  * The replay A/B harness (`apps/web/ai-evals/harness`) runs this file inside a
  * checkout of each git ref it compares, so a ref is measured with ITS OWN
  * prompt assembly, tool registry, tool schemas, skill bodies and exposure
- * rules. It composes the same pure builders `page-chat-turn.ts` and
- * `global-chat-turn.ts` call, in the same order:
+ * rules. It composes the same pure builders `page-chat-turn.ts`
+ * calls, in the same order:
  *
  *   registry → presentation/read-only filters → allowlist → sandbox switch →
  *   runtime toggles → exposure mode (tool_search / execute_tool) → finish,
@@ -19,7 +19,7 @@
  * real implementations: they are pure over the registry. load_skill resolves
  * built-in skill bodies for real (pure); user commands go to the executor.
  *
- * `surface: 'imago'` is the owner's own Imago: the Global Assistant's surface with
+ * `surface: 'imago'` is the owner's own Imago: the whole registry with
  * Imago's persona, the composer toggles and the payer's sandbox tier applied as
  * `selectAssistantTools` applies them, and the no-location block naming Home.
  *
@@ -71,7 +71,7 @@ export type ReplayToolExposureMode = 'upfront' | 'search';
 
 /** The agent as configured when the turn ran. */
 export interface ReplayAgentConfig {
-  surface: 'page' | 'global' | 'imago';
+  surface: 'page' | 'imago';
   title: string;
   /** The owner's own prompt (a blank slate when set). null = PageSpace's default persona. */
   systemPrompt: string | null;
@@ -210,19 +210,16 @@ export async function renderReplaySurface(input: ReplaySurfaceInput): Promise<Re
   let allowedToolNames: string[];
   let system: string;
 
-  if (agent.surface !== 'page') {
-    const isImago = agent.surface === 'imago';
-    const assistantTools = isImago
-      ? filterToolsForImageGen(
-          filterToolsForWebSearch(filterToolsForSandboxTier(base, agent.sandboxEnabled), agent.webSearchEnabled),
-          false,
-        )
-      : base;
+  if (agent.surface === 'imago') {
+    const assistantTools = filterToolsForImageGen(
+      filterToolsForWebSearch(filterToolsForSandboxTier(base, agent.sandboxEnabled), agent.webSearchEnabled),
+      false,
+    );
     allowedToolNames = Object.keys(assistantTools);
     const exposure = applyToolExposureMode(assistantTools as ToolSet, 'search', ALWAYS_UPFRONT_TOOLS, listEligibleSkills(allowedToolNames));
     tools = exposure.tools;
     system = buildAgentSystemPrompt({
-      surface: 'global',
+      surface: 'assistant',
       readOnly: false,
       codeExecutionEnabled,
       personalization: null,
@@ -230,15 +227,16 @@ export async function renderReplaySurface(input: ReplaySurfaceInput): Promise<Re
       skillCatalog: buildBuiltinSkillCatalog(allowedToolNames),
       activePlan: '',
       pageTree: '',
-      conversationType: isImago ? 'page' : 'global',
-      conversationContextId: isImago ? 'agent_imago' : null,
+      conversationType: 'page',
+      conversationContextId: 'agent_imago',
       includeAskUser: true,
       drivePromptSection: '',
       agentAwareness: '',
       nonCoreToolNames: buildNonCoreToolNamesPrompt(
         allowedToolNames.filter((name) => !CORE_TOOL_NAMES.has(name) && !ALWAYS_UPFRONT_TOOLS.has(name)),
       ),
-      ...(isImago && { persona: getBuiltinAgent('imago').systemPrompt, agentMemory: buildAgentMemorySection('') }),
+      persona: getBuiltinAgent('imago').systemPrompt,
+      agentMemory: buildAgentMemorySection(''),
     });
   } else {
     const { web_search: webSearch, generate_image: _imageGen, ...withoutToggles } = base as Record<string, Tool>;

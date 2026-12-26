@@ -33,10 +33,9 @@ import { join } from 'node:path';
 
 const WEB_SRC = join(import.meta.dirname, '../../../..');
 
-// The two routes that START a generation. These may never observe the request's abort signal.
+// The route that STARTS a generation. It may never observe the request's abort signal.
 const GENERATION_ROUTES = [
   'app/api/ai/chat/route.ts',
-  'app/api/ai/global/[id]/messages/route.ts',
 ];
 
 // Every realistic way to get the request's abort signal.

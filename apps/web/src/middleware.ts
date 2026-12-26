@@ -353,6 +353,8 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
     // apps/web/src/app/api/__tests__/security-audit-coverage.test.ts allowlist (model
     // catalog, static CSS, public avatar images, tenant-onboarding status polling) and call
     // no auth function at all — confirmed by reading each route.ts directly.
+    // `/api/ai/global` and everything below it are gone: the route answers 410 to anyone and
+    // reads nothing, so an outdated client is told to reload whether or not it is signed in.
     // `/api/contact` is the public marketing contact form (ContactForm.tsx), unauthenticated
     // by design.
     // `/api/report` is the public content report form (/report): visitors to a published site
@@ -428,6 +430,8 @@ export async function middleware(req: NextRequest, event?: NextFetchEvent) {
       pathname === '/api/auth/step-up/magic-link/verify' ||
       pathname === '/api/auth/logout' ||
       pathname === '/api/ai/models' ||
+      pathname === '/api/ai/global' ||
+      pathname.startsWith('/api/ai/global/') ||
       pathname === '/api/compiled-css' ||
       pathname === '/api/contact' ||
       pathname === '/api/report' ||

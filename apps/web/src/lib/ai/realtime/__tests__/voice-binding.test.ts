@@ -19,7 +19,6 @@ const facts = (overrides: Partial<VoiceBindingFacts> = {}): VoiceBindingFacts =>
   dashboardConversationId: null,
   sidebarAgent: null,
   sidebarConversationId: null,
-  globalConversationId: null,
   ...overrides,
 });
 
@@ -82,31 +81,10 @@ describe('resolveVoiceBinding — which conversation the mic talks to', () => {
         dashboardConversationId: null,
         sidebarAgent: { id: 'agent-sidebar' },
         sidebarConversationId: 'conv-sidebar',
-        globalConversationId: 'conv-global',
       }),
     );
 
     expect(binding).toEqual({ kind: 'resolving', surface: 'dashboard' });
-  });
-
-  it('should fall back to the ONE global conversation when no agent is selected, on either surface', () => {
-    const onPage = resolveVoiceBinding(facts({ globalConversationId: 'conv-global' }));
-    const onDashboard = resolveVoiceBinding(
-      facts({ isDashboardContext: true, globalConversationId: 'conv-global' }),
-    );
-
-    expect(onPage).toEqual({
-      kind: 'ready',
-      surface: 'sidebar',
-      target: { conversationId: 'conv-global', type: 'global' },
-    });
-    // Same conversation, different surface: the global assistant is one
-    // assistant however you reach it.
-    expect(onDashboard).toEqual({
-      kind: 'ready',
-      surface: 'dashboard',
-      target: { conversationId: 'conv-global', type: 'global' },
-    });
   });
 
   it('should report resolving — not unavailable — while a conversation id is in flight', () => {
@@ -115,7 +93,7 @@ describe('resolveVoiceBinding — which conversation the mic talks to', () => {
       resolveVoiceBinding(facts({ sidebarAgent: { id: 'agent-a' }, sidebarConversationId: null })),
     ).toEqual({ kind: 'resolving', surface: 'sidebar' });
 
-    // And the global thread before it has been created.
+    // And before any agent is known at all.
     expect(resolveVoiceBinding(facts())).toEqual({ kind: 'resolving', surface: 'sidebar' });
   });
 
@@ -145,7 +123,7 @@ describe('isCallOnConversation — which surface renders the call chrome', () =>
   it('should be false when there is no call, and when the surface has no conversation', () => {
     expect(isCallOnConversation(null, 'conv-a')).toBe(false);
     expect(
-      isCallOnConversation({ conversationId: 'conv-a', type: 'global' }, null),
+      isCallOnConversation({ conversationId: 'conv-a', type: 'page', contextId: 'agent-a' }, null),
     ).toBe(false);
     // Two nulls are not a match: an unbound session and an unresolved surface
     // are not "the same conversation".

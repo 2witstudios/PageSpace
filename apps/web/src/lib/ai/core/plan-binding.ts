@@ -23,8 +23,8 @@
  * the invalidation budget. The title is rendered deliberately: a bare pageId
  * gives the model nothing to reason about when deciding whether to re-read.
  *
- * SURFACE COVERAGE: this section is rendered by the page-chat and Global
- * Assistant turn pipelines only (`lib/ai/chat-pipeline/{page,global}-chat-turn`).
+ * SURFACE COVERAGE: this section is rendered by the page-chat turn
+ * pipeline only (`lib/ai/chat-pipeline/page-chat-turn`).
  * `set_plan` ships in the shared `pageSpaceTools` set, so
  * it is callable on `/api/v1/chat/completions`, the page-agents messages route
  * and workflow runs, where the binding persists and shows up in the UI and on
@@ -79,7 +79,7 @@ export async function canViewAssistantPlanPage(
  *
  * `canView` is the authorization check, injected so this module stays free of
  * auth plumbing. It defaults to the USER-level check, which is correct only for
- * session-authenticated surfaces (the Global Assistant). The page-chat route
+ * session-authenticated surfaces. The page-chat route
  * also accepts scoped MCP and OAuth tokens, and must pass
  * `canPrincipalViewPage` instead — "can this human see it" is strictly wider
  * than "may this token reach it".

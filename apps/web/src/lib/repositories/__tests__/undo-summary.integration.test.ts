@@ -21,10 +21,10 @@ import { ensureTestDb } from '@/test/ensure-test-db';
 const START = Date.now() - 60_000;
 const at = (index: number) => new Date(START + index * 1000);
 
-describe.each(['page', 'global'] as const)('undo and the summary of a %s chat', (source) => {
+describe('undo and the summary of a chat', () => {
   let userId: string;
   let driveId: string;
-  let pageId: string | null;
+  let pageId: string;
   let conversationId: string;
   let messageIds: string[];
 
@@ -33,10 +33,10 @@ describe.each(['page', 'global'] as const)('undo and the summary of a %s chat', 
   beforeEach(async () => {
     userId = (await factories.createUser()).id;
     driveId = (await factories.createDrive(userId)).id;
-    pageId = source === 'page' ? (await factories.createPage(driveId, { type: 'AI_CHAT' })).id : null;
+    pageId = (await factories.createPage(driveId, { type: 'AI_CHAT' })).id;
     conversationId = createId();
     messageIds = Array.from({ length: 6 }, () => createId());
-    await db.insert(conversations).values({ id: conversationId, userId, type: source, contextId: pageId });
+    await db.insert(conversations).values({ id: conversationId, userId, type: 'page', contextId: pageId });
     await db.insert(messages).values(messageIds.map((id, i) => ({
       id, conversationId, userId, role: i % 2 ? 'assistant' : 'user', content: `m${i}`, createdAt: at(i),
     })));
@@ -53,7 +53,7 @@ describe.each(['page', 'global'] as const)('undo and the summary of a %s chat', 
 
   /** Store a summary of the messages up to and including `upTo`. */
   const summarise = (upTo: number, expectedVersion: number | null) => upsertState({
-    conversationId, source, pageId, summary: `covers m0 to m${upTo}`, summaryTokens: 5,
+    conversationId, source: 'page', pageId, summary: `covers m0 to m${upTo}`, summaryTokens: 5,
     compactedUpToMessageId: messageIds[upTo], compactedUpToCreatedAt: at(upTo),
     summarizerModel: 'test-model', lastCompactedAt: new Date(), expectedVersion,
   });
@@ -82,7 +82,7 @@ describe.each(['page', 'global'] as const)('undo and the summary of a %s chat', 
 
   it.each([
     ['a first summary', () => summarise(3, null)],
-    ['an edited message', () => invalidate(conversationId, { source, pageId })],
+    ['an edited message', () => invalidate(conversationId, { source: 'page', pageId })],
   ])('%s that starts while an undo holds the chat waits for it, and neither fails', async (_name, write) => {
     let other: Promise<unknown> = Promise.resolve();
     await db.transaction(async (tx) => {
@@ -96,7 +96,7 @@ describe.each(['page', 'global'] as const)('undo and the summary of a %s chat', 
         const { rows } = await db.execute(sql`SELECT 1 FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))`);
         expect(rows).toHaveLength(1);
       }, { timeout: 5_000 });
-      await dropUndoneFromSummary(tx, conversationId, { source, pageId }, at(2));
+      await dropUndoneFromSummary(tx, conversationId, { source: 'page', pageId }, at(2));
     });
 
     await expect(other).resolves.not.toBe(true);

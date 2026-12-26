@@ -6,7 +6,7 @@
  *
  * This is a pure state-based solution (no refs) that integrates with:
  * - Document editing (DocumentView)
- * - AI streaming — registered CENTRALLY, not per surface: `GlobalChatProvider`
+ * - AI streaming — registered CENTRALLY, not per surface: the retained provider
  *   mounts `DerivedStreamingRegistrations`, which derives one session per
  *   conversation with a pending send or a live stream. Chat surfaces
  *   deliberately do not register their own; two owners would disagree about

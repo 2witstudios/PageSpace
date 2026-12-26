@@ -17,7 +17,7 @@ import { join, relative } from 'node:path';
  *
  *   - `useDualModeChat.ts` stopped the global stream when you selected an agent, and the agent
  *     stream when you deselected one. Switching which mode you are LOOKING AT is not a stop.
- *   - `GlobalAssistantView.tsx` had the same effect, and documented it as an "accepted
+ *   - the assistant's own chat view, since removed, had the same effect, and documented it as an "accepted
  *     residual" on the grounds that "the server generation continues". True — and exactly the
  *     half that does not matter. The tokens kept arriving on a channel the tab had stopped
  *     reading, so the reply the user came back to was frozen at the moment they glanced away.

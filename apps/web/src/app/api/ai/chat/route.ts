@@ -5,18 +5,10 @@ import { getAiChatSettings, patchAiChatSettings } from './chat-settings-handlers
 export const maxDuration = 300;
 
 /**
- * POST — one chat turn.
- *
- * This URL is the SINGLE INTERNAL ENTRY for the chat pipeline (epic
- * "Agent-Session Single Source of Truth", Phase 5): `handleChatTurn` decides
- * from the CONVERSATION, not the URL, whether the turn is a page-agent turn or
- * a global-assistant one. `POST /api/ai/global/[id]/messages` calls the same
- * entry, so both public URLs keep their exact wire contract — what collapsed is
- * the implementation behind them, and the `agentPageId === null` URL branch
- * that server-side dispatch used to carry.
+ * POST — one chat turn, on the page `chatId` names. The one address every chat is sent to.
  */
 export async function POST(request: Request) {
-  return handleChatTurn(request, { surface: 'page-chat' });
+  return handleChatTurn(request);
 }
 
 /**

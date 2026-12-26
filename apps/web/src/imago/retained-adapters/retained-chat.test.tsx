@@ -29,7 +29,6 @@ vi.mock('@/components/ai/shared/chat/ChatMessagesArea', () => ({ ChatMessagesAre
 vi.mock('./retained-provider', () => ({ RetainedSurface: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('@/components/ai/chat/input', () => ({ ChatInput: (props: ChatInputProps) => <><textarea aria-label={props.inputLabel} data-vision={props.hasVision} value={props.value} disabled={props.disabled} onChange={event => props.onChange(event.target.value)} /><button disabled={props.disabled} onClick={props.onSend}>Send</button></> }));
 vi.mock('@/components/agents/chat/SessionChat', () => ({ default: (props: SessionChatProps) => { boundary.session = props; return <div data-conversation={props.conversationId} />; } }));
-vi.mock('@/components/agents/chat/AssistantSessionChat', () => ({ default: () => <div data-global-assistant="" /> }));
 vi.mock('@/imago/ui/chat/spend-strip/spend-strip', () => ({ SpendStrip: (props: { conversationId: string | null; driveId: string | null; onChooseDraftSource?: (walletId: string) => Promise<void> }) => <div data-spend-conversation={props.conversationId ?? 'new'} data-spend-drive={props.driveId ?? 'personal'}><button type="button" data-start-wallet="" disabled={!props.onChooseDraftSource} onClick={() => void props.onChooseDraftSource?.('own')}>Change source</button></div> }));
 const { RetainedChat } = await import('./retained-chat');
 
@@ -144,11 +143,12 @@ it('deduplicates a pending first send and recovers its draft if the selection ch
   const { container, web } = show(() => pending); await settle(); send(container, 'Pending'); await settle();
   act(() => { [...container.querySelectorAll('button')].find(button => button.textContent === 'Send')!.click(); });
   expect(web.requests.filter(request => request.method === 'POST')).toHaveLength(1);
-  act(() => useRetainedChatSelection.getState().select({ sessionId: 'w1', conversationId: 'global', agentId: null, driveId: null, isReadOnly: false }));
+  act(() => useRetainedChatSelection.getState().select({ sessionId: 'w1', conversationId: 'other', agentId: 'a1', driveId: 'd1', isReadOnly: false }));
   release(Response.json({ conversationId: 'created' })); await settle();
   expect(getUiState().resources.chatDraft).toBe('Pending');
-  expect(container.querySelector('[data-global-assistant]')).not.toBeNull();
-  expect(boundary.session).toBeNull();
+  expect(container.querySelector('[data-conversation="other"]')).not.toBeNull();
+  expect(boundary.session).toMatchObject({ conversationId: 'other' });
+  expect(boundary.session?.initialSend).toBeUndefined();
 });
 
 const agentPage = (id: string, title: string) => () => Response.json({ id, title, driveId: 'd1', aiModel: '' });

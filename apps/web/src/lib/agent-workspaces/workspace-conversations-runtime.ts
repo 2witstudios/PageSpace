@@ -1,13 +1,10 @@
 /**
  * Cross-type "past conversations" listing for the Agents surface's default
  * middle-panel view — every conversation the requester owns, whatever kind it
- * is (ran inside an agent-sandbox session, a plain page-agent chat, the
- * global assistant, or the rare API-only `type: 'client'` conversation
+ * is (ran inside an agent-sandbox session, a plain page-agent chat, or the rare API-only `type: 'client'` conversation
  * created via `POST /api/v1/conversations`), newest first, with real cursor
  * pagination (agent_workspaces rows are never deleted, so history grows
- * unbounded over a user's lifetime — the same reason
- * `globalConversationRepository.listConversationsPaginated` exists rather
- * than a single unbounded fetch).
+ * unbounded over a user's lifetime).
  *
  * Deliberately lives beside (not inside) `agent-workspaces-runtime.ts`: that
  * file wires the session STORE abstraction; this is a plain cross-table read
@@ -57,13 +54,11 @@ export interface PaginatedPastConversationsResult {
 }
 
 /**
- * Keeps conversations that never got a first message out of "history" — same
- * rule `globalConversationRepository` applies.
+ * Keeps conversations that never got a first message out of "history".
  *
  * ONE table since the message-table merge (epic "Agent-Session Single Source
  * of Truth", Phase 4 / D6 — reader cutover). This used to be an `OR` of two
- * `EXISTS`: `messages` for `type: 'global'` and `chat_messages` for
- * `type: 'page'` / `type: 'client'`. Both legs now live in `messages`.
+ * `EXISTS`, one per table. Both legs now live in `messages`.
  *
  * Matched on `conversationId` ALONE — no page predicate, exactly as the
  * legacy `chat_messages` leg was. A `type: 'client'` conversation's rows can
@@ -76,12 +71,9 @@ export interface PaginatedPastConversationsResult {
  * The `status != 'streaming'` filter, previously carried by the
  * `chat_messages` leg only, is now applied uniformly: a conversation whose
  * only row is a mid-flight placeholder has no history to show, whatever its
- * type. In practice this is invisible on global threads — the send pipeline
- * persists the user's `complete` row before it inserts the assistant
- * placeholder, so a global conversation can never be placeholder-only in a
- * committed state.
+ * type. The send pipeline persists the user's `complete` row before it inserts the
+ * assistant placeholder, so a chat is rarely placeholder-only.
  */
-
 
 const hasActiveMessage = exists(
   db
@@ -127,8 +119,7 @@ function membershipNodeRelation() {
 
 /**
  * Cursor pagination is unidirectional ("older than `cursor`") on purpose —
- * not a `direction: 'before' | 'after'` toggle like
- * `globalConversationRepository.listConversationsPaginated`'s. This listing's
+ * not a `direction: 'before' | 'after'` toggle. This listing's
  * only consumer (`AgentsPastConversationsList`) never asks to go "forward":
  * its Prev button replays an already-fetched, SWR-cached earlier page rather
  * than re-querying the server. An `after` branch would need the ORDER BY

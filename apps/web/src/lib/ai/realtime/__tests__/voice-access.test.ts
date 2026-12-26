@@ -35,12 +35,15 @@ describe('voiceCallAccess', () => {
     expect(await ask({ canAccess: async () => false, loadConversation: async () => row({ isActive: false }) })).toMatchObject({ code: 'voice_conversation_forbidden' });
   });
 
-  it('asks no page of a Global Assistant call, bound or not', async () => {
+  it('asks no page of a call in no chat', async () => {
     const chatRefusal = vi.fn(async () => 'no_edit_permission' as const);
     expect(await ask({ chatRefusal }, {})).toEqual({ ok: true, agentPageId: null });
-    expect(await ask({ chatRefusal, loadConversation: async () => row({ type: 'global', contextId: null }) })).toEqual({ ok: true, agentPageId: null });
-    expect(await ask({ chatRefusal, loadConversation: async () => undefined })).toEqual({ ok: true, agentPageId: null });
     expect(chatRefusal).not.toHaveBeenCalled();
+  });
+
+  it('refuses a call in a chat on no page, stored or not', async () => {
+    expect(await ask({ loadConversation: async () => row({ contextId: null }) })).toMatchObject({ ok: false, code: 'voice_agent_unavailable' });
+    expect(await ask({ loadConversation: async () => undefined })).toMatchObject({ ok: false, code: 'voice_agent_unavailable' });
   });
 
   it('asks the page the client names for a thread with no row yet, and never lets it replace the row’s own', async () => {

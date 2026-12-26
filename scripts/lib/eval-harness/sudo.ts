@@ -29,7 +29,7 @@
  */
 
 export interface ScenarioAgent {
-  surface: 'page' | 'global';
+  surface: 'page' | 'imago';
   toolExposureMode: 'upfront' | 'search';
   sandboxEnabled: boolean;
   webSearchEnabled: boolean;
@@ -99,7 +99,7 @@ function parseAgent(file: string, text: string | null): { agent: ScenarioAgent; 
     const value = line.slice(i + 1).trim();
     switch (key) {
       case 'surface':
-        if (value !== 'page' && value !== 'global') throw new SudoParseError(file, 'agent.surface must be page or global');
+        if (value !== 'page' && value !== 'imago') throw new SudoParseError(file, 'agent.surface must be page or imago');
         agent.surface = value;
         break;
       case 'toolExposureMode':

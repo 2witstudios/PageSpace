@@ -311,7 +311,7 @@ describe('channel-tools', () => {
         toolCallId: '1', messages: [],
         experimental_context: {
           userId: 'user-123', accessActor: credentialActor('user-123', null),
-          chatSource: { type: 'global' },
+          chatSource: { type: 'page' },
         } as ToolExecutionContext,
       };
 
@@ -391,7 +391,7 @@ describe('channel-tools', () => {
           toolCallId: '2', messages: [],
           experimental_context: {
             userId: 'agent-1', accessActor: credentialActor('agent-1', null),
-            chatSource: { type: 'global' },
+            chatSource: { type: 'page' },
           } as ToolExecutionContext,
         },
       );
@@ -439,7 +439,7 @@ describe('channel-tools', () => {
         toolCallId: '1', messages: [],
         experimental_context: {
           userId: 'user-123', accessActor: credentialActor('user-123', null),
-          chatSource: { type: 'global' },
+          chatSource: { type: 'page' },
         } as ToolExecutionContext,
       };
 
@@ -504,7 +504,7 @@ describe('channel-tools', () => {
 
       const result = await executeToolAs(
         { channelId: 'ch-1', content: 'Hello' },
-        { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null), chatSource: { type: 'global' } } as ToolExecutionContext },
+        { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null), chatSource: { type: 'page' } } as ToolExecutionContext },
       );
 
       expect(result.success).toBe(true);

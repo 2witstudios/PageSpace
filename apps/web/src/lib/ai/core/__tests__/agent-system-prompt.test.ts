@@ -46,16 +46,19 @@ const pageInput = (over: Record<string, unknown> = {}) =>
     ...over,
   }) as Parameters<typeof buildAgentSystemPrompt>[0];
 
-const globalInput = (over: Record<string, unknown> = {}) =>
+const PERSONA = 'You are a test persona.';
+
+const assistantInput = (over: Record<string, unknown> = {}) =>
   ({
-    surface: 'global' as const,
+    surface: 'assistant' as const,
+    persona: PERSONA,
     readOnly: false,
     codeExecutionEnabled: false,
     allowedToolNames: TOOL_NAMES,
     skillCatalog: BLOCKS.skillCatalog,
     activePlan: BLOCKS.activePlan,
     pageTree: BLOCKS.pageTree,
-    conversationType: 'global',
+    conversationType: 'page',
     conversationContextId: null,
     includeAskUser: false,
     drivePromptSection: BLOCKS.drivePromptSection,
@@ -194,10 +197,10 @@ describe('buildAgentSystemPrompt — the page surface', () => {
   });
 });
 
-describe('buildAgentSystemPrompt — the global surface', () => {
+describe('buildAgentSystemPrompt — the assistant surface', () => {
   it('should reproduce the assembly byte for byte', () => {
     const base = buildSystemPrompt(false, undefined, false, TOOL_NAMES);
-    const assembled = buildAgentSystemPrompt(globalInput());
+    const assembled = buildAgentSystemPrompt(assistantInput());
 
     // Reproduced as a prefix/suffix pair rather than character by character:
     // the exploration guidance in the middle is a 25-line literal and a second
@@ -219,7 +222,7 @@ describe('buildAgentSystemPrompt — the global surface', () => {
   });
 
   it('should state tool discovery up front, beside the exploration rules that need it', () => {
-    const assembled = buildAgentSystemPrompt(globalInput());
+    const assembled = buildAgentSystemPrompt(assistantInput());
 
     expect(assembled).toContain('SMART EXPLORATION RULES:');
     expect(assembled.indexOf('execute_tool')).toBeLessThan(
@@ -228,24 +231,24 @@ describe('buildAgentSystemPrompt — the global surface', () => {
   });
 
   it('should report the conversation type, and its context only when there is one', () => {
-    expect(buildAgentSystemPrompt(globalInput())).toContain('CONVERSATION TYPE: GLOBAL');
+    expect(buildAgentSystemPrompt(assistantInput())).toContain('CONVERSATION TYPE: PAGE');
     expect(
-      buildAgentSystemPrompt(globalInput({ conversationType: 'drive', conversationContextId: 'd1' })),
+      buildAgentSystemPrompt(assistantInput({ conversationType: 'drive', conversationContextId: 'd1' })),
     ).toContain('CONVERSATION TYPE: DRIVE (Context: d1)');
-    expect(buildAgentSystemPrompt(globalInput())).not.toContain('(Context:');
+    expect(buildAgentSystemPrompt(assistantInput())).not.toContain('(Context:');
   });
 
   it('should include the ask_user section only when the caller may use that tool', () => {
     // Naming a tool the model does not have makes it attempt a call that fails.
-    expect(buildAgentSystemPrompt(globalInput({ includeAskUser: true }))).toContain('ASKING THE USER:');
-    expect(buildAgentSystemPrompt(globalInput())).not.toContain('ASKING THE USER:');
+    expect(buildAgentSystemPrompt(assistantInput({ includeAskUser: true }))).toContain('ASKING THE USER:');
+    expect(buildAgentSystemPrompt(assistantInput())).not.toContain('ASKING THE USER:');
   });
 
   it('given NOTHING deferred, should not explain how to reach it', () => {
     // The discovery text names tool_search and execute_tool, and with nothing to
     // defer `applyToolExposureMode` registers neither. Stating it anyway orders
     // the model to call two tools the session never advertised.
-    const assembled = buildAgentSystemPrompt(globalInput({ nonCoreToolNames: '' }));
+    const assembled = buildAgentSystemPrompt(assistantInput({ nonCoreToolNames: '' }));
 
     expect(assembled).not.toContain('execute_tool');
     expect(assembled).not.toContain('tool_search');
@@ -256,7 +259,7 @@ describe('buildAgentSystemPrompt — the global surface', () => {
   it('given no agents to consult and no deferred tools, should omit their separators', () => {
     // An empty block must not leave a stray blank gap behind it.
     const assembled = buildAgentSystemPrompt(
-      globalInput({ agentAwareness: '', nonCoreToolNames: '' }),
+      assistantInput({ agentAwareness: '', nonCoreToolNames: '' }),
     );
 
     expect(assembled).toContain(
@@ -335,14 +338,14 @@ describe('buildAgentSystemPrompt — what both surfaces owe the caller', () => {
 
   it('should be pure — same input, same output, nothing accumulated between calls', () => {
     expect(buildAgentSystemPrompt(pageInput())).toBe(buildAgentSystemPrompt(pageInput()));
-    expect(buildAgentSystemPrompt(globalInput())).toBe(buildAgentSystemPrompt(globalInput()));
+    expect(buildAgentSystemPrompt(assistantInput())).toBe(buildAgentSystemPrompt(assistantInput()));
   });
 
   it('should carry NOTHING turn-volatile — no clock, no location', () => {
     // These belong on the last user message (buildVolatileTurnContext), so this
     // string stays byte-identical across turns and prefix caches survive. A
     // timestamp here would bust the cache on every single turn.
-    for (const assembled of [buildAgentSystemPrompt(pageInput()), buildAgentSystemPrompt(globalInput())]) {
+    for (const assembled of [buildAgentSystemPrompt(pageInput()), buildAgentSystemPrompt(assistantInput())]) {
       expect(assembled).not.toMatch(/CURRENT (DATE|TIME)/i);
       expect(assembled).not.toContain('LOCATION CONTEXT');
     }

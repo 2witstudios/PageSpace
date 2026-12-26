@@ -440,7 +440,7 @@ async function handleGlobalPrompt(
       },
       locationContext: locationContext ?? null,
       chatSource: {
-        type: 'global' as const,
+        type: 'page' as const,
       },
       enabledTools: null,
     };

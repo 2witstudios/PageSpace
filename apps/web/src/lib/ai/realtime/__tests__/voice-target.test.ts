@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decideBind, sameVoiceTarget, type VoiceTarget } from '../voice-target';
 
-const GLOBAL: VoiceTarget = { conversationId: 'conv-1', type: 'global' };
+const OTHER: VoiceTarget = { conversationId: 'conv-1', type: 'page', contextId: 'page-9', agentPageId: 'page-9' };
 const PAGE: VoiceTarget = {
   conversationId: 'conv-2',
   type: 'page',
@@ -15,7 +15,7 @@ describe('sameVoiceTarget', () => {
   });
 
   it('given a different conversation, should call it a different binding', () => {
-    expect(sameVoiceTarget(GLOBAL, { ...GLOBAL, conversationId: 'conv-9' })).toBe(
+    expect(sameVoiceTarget(OTHER, { ...OTHER, conversationId: 'conv-9' })).toBe(
       false,
     );
   });
@@ -38,20 +38,20 @@ describe('sameVoiceTarget', () => {
   });
 
   it('given one unbound session, should call it different', () => {
-    expect(sameVoiceTarget(null, GLOBAL)).toBe(false);
-    expect(sameVoiceTarget(GLOBAL, null)).toBe(false);
+    expect(sameVoiceTarget(null, OTHER)).toBe(false);
+    expect(sameVoiceTarget(OTHER, null)).toBe(false);
   });
 });
 
 describe('decideBind', () => {
   it('given nothing bound, should start', () => {
-    expect(decideBind(null, GLOBAL)).toBe('start');
+    expect(decideBind(null, OTHER)).toBe('start');
   });
 
   it('given the target already bound, should do nothing', () => {
     // A second press, or a re-render handing back the same target, must not
     // restart a call mid-sentence.
-    expect(decideBind(GLOBAL, { ...GLOBAL })).toBe('none');
+    expect(decideBind(OTHER, { ...OTHER })).toBe('none');
   });
 
   it('given a deliberately different agent, should rebind', () => {
@@ -59,6 +59,6 @@ describe('decideBind', () => {
   });
 
   it('given a different conversation, should rebind', () => {
-    expect(decideBind(GLOBAL, PAGE)).toBe('rebind');
+    expect(decideBind(OTHER, PAGE)).toBe('rebind');
   });
 });

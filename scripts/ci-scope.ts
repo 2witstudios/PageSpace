@@ -22,7 +22,6 @@ export type Suite = 'full' | 'docs' | 'none';
 export const DOC_TESTS: Readonly<Record<string, readonly string[]>> = {
   'packages/lib': ['src/billing/__tests__/money-model-guard.test.ts'],
   'apps/web': [
-    'src/lib/ai/chat-pipeline/__tests__/turn-duplication-ratchet.test.ts',
     'src/lib/ai/core/__tests__/tool-registry-docs.test.ts',
     'src/lib/ai/tools/__tests__/assistant-exception-docs.test.ts',
     'src/lib/ai/tools/__tests__/global-assistant-docs.test.ts',

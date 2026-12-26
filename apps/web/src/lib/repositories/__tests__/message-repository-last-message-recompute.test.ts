@@ -8,7 +8,7 @@
  * MOVED from `global-conversation-last-message-recompute.test.ts` with the
  * code it pins: the message-table merge (epic "Agent-Session Single Source of
  * Truth", Phase 4 / D6, PR 12) made `messages` the one message table, so the
- * recompute and the purge moved from `global-conversation-repository.ts` into
+ * recompute and the purge moved into
  * `message-repository.ts` — and they now cover PAGE conversations too, which
  * had no recompute at all while they lived in `chat_messages`.
  *
@@ -99,7 +99,6 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
     api: { warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   },
 }));
-vi.mock('@pagespace/lib/ai/global-channel-id', () => ({ globalChannelId: (id: string) => `user:${id}:global` }));
 vi.mock('@/lib/channels/notify-mentioned-users', () => ({ notifyMentionedUsers: vi.fn() }));
 vi.mock('@/lib/ai/core/message-utils', () => ({
   extractStructuredContentFromParts: vi.fn(async (_parts: unknown, content: string) => content),

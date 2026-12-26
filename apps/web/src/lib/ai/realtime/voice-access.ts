@@ -21,7 +21,7 @@ const REFUSALS = {
 type RefusalCode = keyof typeof REFUSALS;
 export type VoiceAccessRefusal = { ok: false; code: RefusalCode; status: number; message: string };
 /**
- * `agentPageId`: the agent the call runs as, or null for the Global Assistant. `isNewChat`: its chat has no row yet, and
+ * `agentPageId`: the agent the call runs as, or null for a call in no chat, or in a chat on a page that is not an agent. `isNewChat`: its chat has no row yet, and
  * gets one before the call starts, as a first typed message gives it one.
  */
 export type VoiceAccess = { ok: true; agentPageId: string | null; isNewChat?: boolean } | VoiceAccessRefusal;
@@ -46,7 +46,7 @@ export async function voiceCallAccess(
 
   // A thread with no row yet is on the page the client names; one that has a row is where the row says.
   const pageId = conversation ? conversationPageId(conversation) : agentPageId ?? null;
-  if (pageId === null) return conversation?.type === 'client' ? refuseVoice('voice_agent_unavailable') : { ok: true, agentPageId: null };
+  if (pageId === null) return conversationId === undefined ? { ok: true, agentPageId: null } : refuseVoice('voice_agent_unavailable');
 
   const refusal = await deps.chatRefusal(pageId);
   if (refusal) return refuseVoice(refusal);

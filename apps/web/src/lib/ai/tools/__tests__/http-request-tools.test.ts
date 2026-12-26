@@ -53,7 +53,7 @@ describe('http_request tool', () => {
   });
 
   it('given an agent-to-agent run, should present no live session (unattended), whatever session id the context carries', async () => {
-    await execute({ accountId: 'acct_1', method: 'GET', url: 'https://api.weather.example/v1/x' }, { userId: 'user_1', authSessionId: 'sess_1', requestOrigin: 'agent', chatSource: { type: 'global' } });
+    await execute({ accountId: 'acct_1', method: 'GET', url: 'https://api.weather.example/v1/x' }, { userId: 'user_1', authSessionId: 'sess_1', requestOrigin: 'agent', chatSource: { type: 'page' } });
     const actual = mockAuthority.requestOperation.mock.calls[0]?.[0]?.caller?.sessionId;
     const expected = null;
     expect(actual).toEqual(expected);
@@ -106,15 +106,15 @@ describe('list_accounts tool (Codex P1: the model needs account ids)', () => {
 
   it('given a drive-scoped credential, should hand its ceiling to the authority so accounts outside it are not listed', async () => {
     mockAuthority.listAccounts.mockResolvedValue([]);
-    await listAccounts({ userId: 'user_1', chatSource: { type: 'global' }, mcpAllowedDriveIds: ['drive_a'] });
+    await listAccounts({ userId: 'user_1', chatSource: { type: 'page' }, mcpAllowedDriveIds: ['drive_a'] });
     const actual = mockAuthority.listAccounts.mock.calls[0]?.[0]?.allowedDriveIds;
     const expected = ['drive_a'];
     expect(actual).toEqual(expected);
   });
 
-  it('given the global assistant, should list the person’s own accounts', async () => {
+  it('given a chat with no agent named, should list the person’s own accounts', async () => {
     mockAuthority.listAccounts.mockResolvedValue([]);
-    await listAccounts({ userId: 'user_1', chatSource: { type: 'global' } });
+    await listAccounts({ userId: 'user_1', chatSource: { type: 'page' } });
     const actual = mockAuthority.listAccounts.mock.calls[0]?.[0]?.owner;
     const expected = { kind: 'user' };
     expect(actual).toEqual(expected);

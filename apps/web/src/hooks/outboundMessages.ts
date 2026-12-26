@@ -15,8 +15,7 @@ import { conversationMessagesActions } from '@/hooks/conversationMessagesActions
  *
  * It was, briefly, a per-surface ref: each surface held `stableMessagesRef` and assigned it
  * from its own rendered list, and `useChatSession` took a parameterless `getBaseMessages()`.
- * Two of the four surfaces — `GlobalAssistantView` and `SidebarChatTab` — declared the ref and
- * never assigned it. Nothing failed to compile and no test caught it, because an empty array
+ * Two of the four surfaces there were then declared the ref and never assigned it. Nothing failed to compile and no test caught it, because an empty array
  * is a valid array: those surfaces simply sent every message with NO history, regenerated
  * from nothing, and could not compose a persisted `ask_user` prompt (review: codex P1 on PR
  * #2410).

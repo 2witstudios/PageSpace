@@ -14,10 +14,7 @@
  * via props, no layout props) — which is exactly what lets the pane grid
  * embed it unchanged.
  *
- * The presentation itself is `SessionChatView`, split out so the GLOBAL
- * ASSISTANT (`AssistantSessionChat`, whose state comes from the other chat
- * pipeline via `useAssistantSessionChat`) renders the identical surface — one
- * view, two state hooks, per the "one chat surface" rule.
+ * The presentation itself is `SessionChatView`; this component owns the state.
  */
 import type { PresentationGrid } from '@pagespace/lib/client-safe';
 import React, { useCallback, useMemo, useEffect, useRef, useState } from 'react';
@@ -50,7 +47,6 @@ import { useSendGate } from '@/hooks/useSendGate';
 import { SideQuestionCard } from '@/components/ai/btw/SideQuestionCard';
 import type { AgentInfo } from '@/types/agent';
 import { SpendSurfaceProvider } from '@/components/wallets/SpendSurface';
-import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { ComposerSpendStrip } from '@/components/wallets/ComposerSpendStrip';
 import { SpendStrip } from '@/imago/ui/chat/spend-strip/spend-strip';
 import { useAgentSessionChat, type UseAgentSessionChatReturn } from './useAgentSessionChat';
@@ -107,7 +103,7 @@ export default function SessionChat({
       // turn's command chips against the agent page's `page.driveId`, so any
       // other scope would offer commands that fail as `not_found` on send.
       agentId={agent.id}
-      spendScope={{ driveId: agent.driveId, isGlobal: false }}
+      spendScope={{ driveId: agent.driveId }}
       commandDriveId={agent.driveId}
       name={agent.title}
       visionModel={visionModel}
@@ -121,7 +117,7 @@ export default function SessionChat({
 export interface SessionChatViewProps {
   conversationId: string;
   chat: UseAgentSessionChatReturn;
-  /** The agent page this conversation belongs to: the voice call's target. Absent on the global assistant. */
+  /** The agent page this conversation belongs to: the voice call's target. */
   agentId?: string;
   /** The counterpart's display name (composer placeholder, compact-renderer label). */
   name: string;
@@ -130,16 +126,11 @@ export interface SessionChatViewProps {
   /**
    * Drive scope for the `/` command picker — the drive whose commands the
    * SERVER will resolve this conversation's chips against. `null` when the
-   * turn resolves no drive at all (a driveless global-assistant session on a
-   * non-drive route), which is correct: picker and execution then agree that
-   * there are none. Required, not optional, so a future caller of this shared
+   * turn resolves no drive: picker and execution then agree that there are none. Required, not optional, so a future caller of this shared
    * view cannot silently reintroduce the unscoped-picker bug.
    */
   commandDriveId: string | null;
-  /** `isResolving`: the drive is not known yet, so no source is named and sending waits. `retry`: that read failed. `isOutdated`: only a reload helps. */
-  spendScope?: { driveId: string | null; isGlobal: boolean; isResolving?: boolean; retry?: () => void; isOutdated?: boolean };
-  /** In a global chat, where the person is: a side question spends there, as a typed message does. */
-  contextRef?: ContextRef;
+  spendScope?: { driveId: string | null };
   context: 'page' | 'console';
   isReadOnly?: boolean;
   imagoComposer?: { readonly placeholder: string; readonly aboveComposer?: React.ReactNode; readonly ownsCreditsAlert?: boolean };
@@ -169,7 +160,6 @@ export function SessionChatView({
   visionModel,
   commandDriveId,
   spendScope,
-  contextRef,
   context,
   isReadOnly = false,
   imagoComposer,
@@ -199,19 +189,10 @@ export function SessionChatView({
   // JOURNEYS-2: the first send in a drive (multi-source) context waits for a RESOLVED,
   // displayed source — an unresolved preview must not charge an undisclosed wallet. The
   // strip above the composer shows the loading/retry state; SWR dedupes this read.
-  const isResolvingSpend = spendScope?.isResolving ?? false;
-  const spendPreview = useConversationSpend(
-    spendScope && !isResolvingSpend ? conversationId : null,
-    { driveId: spendScope?.driveId ?? null, isGlobal: spendScope?.isGlobal ?? false },
-  );
-  // On the dashboard the place names no drive, but a chat on the Imago page still spends in one.
+  const spendPreview = useConversationSpend(spendScope ? conversationId : null);
   const paysInDrive = Boolean(spendScope?.driveId ?? spendPreview.payerDriveId);
-  const sendPausedBySpend = isResolvingSpend || (paysInDrive && spendPreview.spend === null);
-  // While the drive itself is being found nothing can be read yet; `retry` says that finding it failed.
-  const sendGate = useSendGate(
-    isResolvingSpend || paysInDrive ? conversationId : null,
-    isResolvingSpend ? { spend: null, isPending: spendScope?.retry === undefined && !spendScope?.isOutdated, error: null } : spendPreview,
-  );
+  const sendPausedBySpend = paysInDrive && spendPreview.spend === null;
+  const sendGate = useSendGate(paysInDrive ? conversationId : null, spendPreview);
 
   const handleSendClick = useCallback(async () => {
     const text = input;
@@ -252,8 +233,8 @@ export function SessionChatView({
     const question = parseSideQuestionInput(input) ?? '';
     if (!question) return;
     setInput('');
-    void sideQuestion.ask(question, contextRef, () => setInput((current) => (current === '' ? input : current)));
-  }, [input, sideQuestion, contextRef, setInput]);
+    void sideQuestion.ask(question, () => setInput((current) => (current === '' ? input : current)));
+  }, [input, sideQuestion, setInput]);
 
   // Queue-send (issue #2676): the composer enqueues during a stream; the
   // composer text clears only when the enqueue succeeded (full queue, empty
@@ -333,7 +314,7 @@ export function SessionChatView({
     // isReadOnly viewers get no answer plumbing at all — same as rendering
     // outside a chat surface entirely — so AskUserQuestionCard's options and
     // Submit stay disabled instead of letting a viewer attempt a 403'd resume.
-    <SpendSurfaceProvider conversationId={spendScope ? conversationId : null} driveId={spendScope?.driveId ?? null} isGlobal={spendScope?.isGlobal ?? false} isResolving={isResolvingSpend}>
+    <SpendSurfaceProvider conversationId={spendScope ? conversationId : null} driveId={spendScope?.driveId ?? null}>
     <AskUserAnswerProvider value={isReadOnly ? null : chat.askUserAnswering}>
     <ContinueTurnProvider value={continueTurn}>
     <div

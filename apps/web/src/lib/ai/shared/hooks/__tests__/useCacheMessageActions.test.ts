@@ -224,7 +224,7 @@ describe('useCacheMessageActions handleRetry', () => {
     applyDeleteSpy.mockRestore();
   });
 
-  // The cross-SURFACE case (CodeRabbit). GlobalAssistantView and SidebarChatTab each mount
+  // The cross-SURFACE case (CodeRabbit). Two views of one chat each mount
   // their own instance of this hook for the same conversation, so a per-instance ref left two
   // Retry buttons unaware of each other. The server cannot save us there: its per-conversation
   // takeover is a check-then-act and says so — "two near-simultaneous sends can BOTH find zero
@@ -232,7 +232,7 @@ describe('useCacheMessageActions handleRetry', () => {
   it('given two hook instances on the same conversation, should run only one retry', async () => {
     const applyDeleteSpy = vi.spyOn(conversationMessagesActions, 'applyDelete').mockImplementation(() => {});
 
-    // Two independent mounts, exactly as the dashboard and the sidebar produce.
+    // Two independent mounts, exactly as two open panes produce.
     const dashboard = renderHook(() => useCacheMessageActions(baseOptions()));
     const sidebar = renderHook(() => useCacheMessageActions(baseOptions()));
     mockState.handleRetryBase?.mockClear();

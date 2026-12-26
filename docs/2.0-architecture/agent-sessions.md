@@ -485,7 +485,7 @@ edit/delete permissions are already anchored to the first page.
 - **Reader cutover** (PRs 11–12): internal readers first, then both chat routes and every
   mutation surface. `chat-message-repository.ts` was absorbed WHOLESALE into
   `message-repository.ts`, which is now the one writer AND the one reader for durable
-  messages; `global-conversation-repository.ts` kept only its `conversations` half.
+  messages.
 - **Compliance** (PR 13): export cut over to the unified table alone (it was already a
   superset, so reading both duplicated every page-chat row); erasure and retention kept
   BOTH legs, because rows that physically exist are rows a subject can demand the erasure
@@ -527,26 +527,19 @@ legs' legacy half (`purge-stream-state` and every unified path stay), the debug
 `GET /api/debug/chat-messages`, the backfill script, and the tenant-export registry
 entry. A coexistence window's scaffolding is only honest while the window is open.
 
-### 3b. One chat pipeline behind two URLs
+### 3b. One chat pipeline
 
-Two message tables forced two chat routes: `POST /api/ai/chat` for page agents and
-`POST /api/ai/global/[id]/messages` for the global assistant. The table merged (3a), so
-the second implementation went too.
-
-**Both URLs still exist and their wire contracts are untouched** — auth, body, statuses,
-headers, stream. Deployed browsers, desktop, mobile, MCP clients, the CLI and any running
-agent address them by name, and retiring a URL is a separate decision with its own compat
-window. What changed is that both now call ONE entry,
-`apps/web/src/lib/ai/chat-pipeline/handle-chat-turn.ts`, which does the header check, the
-auth (with the surface's own options), the size guard and the parse once — and then picks
-the page-agent or global-assistant strategy **from the conversation, not from the URL**.
+Every chat is on a page, the person's own Imago page included, and every turn runs `runPageChatTurn`
+(`apps/web/src/lib/ai/chat-pipeline/page-chat-turn.ts`) behind ONE entry, `handle-chat-turn.ts`, which does the header
+check, the auth, the size guard and the parse. Chats on no page, with a route, a strategy and a repository of their
+own, are gone. Their addresses, `/api/ai/global/*`, answer 410 `client_outdated`, which a page opened before the change
+turns into a request to reload.
 
 **The turn a request names (CHAT slice, additive).** A body may carry `turn` —
 `{kind:'user_message', message}`, `{kind:'tool_answer', assistantMessageId, results}` or
 `{kind:'regenerate', userMessageId}` — and the entry resolves it, or a legacy `messages[]`
-body by the same last-message rule the strategies always applied, into ONE `TurnIntent`
-(`chat-pipeline/turn-request.ts`) before choosing the strategy. Neither strategy reads the
-request's message array any more: history was always the database's, and re-sending it is what
+body by the same last-message rule, into ONE `TurnIntent`
+(`chat-pipeline/turn-request.ts`). The turn does not read the request's message array: history was always the database's, and re-sending it is what
 pushed long conversations past the 10MB middleware body cut. `messages[]` stays accepted
 indefinitely — that is the frozen contract. A `regenerate` is a server write: the replies to
 the named user message are superseded through `messageRepository.supersedeRepliesForRegenerate`
@@ -555,83 +548,23 @@ after commit), not deleted by the client. Bodies share one limit, `CHAT_MAX_BODY
 (`chat-body-limit.ts`), which also sets Next's `middlewareClientMaxBodySize`; a body cut short
 answers a typed 413 `chat_body_too_large`.
 
-The consequence worth naming: `dispatchThroughChatPipeline` no longer branches on
-`agentPageId === null` to choose a URL. Server-side dispatch names one internal path for
-every worker; a page worker carries `chatId`, a global worker carries none and the entry
-resolves its conversation. That branch was the last visible trace of the two-table era in
-the send path.
+Server-side dispatch names one internal path for every worker, with the worker's page as `chatId`; a worker named
+without one is looked up and runs on the page of its own chat.
 
-**How dispatch authenticates that hop changed afterwards, and the strategy decision moved
-with it.** Dispatch used to replay the calling user's own cookie/Bearer out of
+**How dispatch authenticates that hop.** Dispatch used to replay the calling user's own cookie/Bearer out of
 `next/headers` into `POST /api/ai/chat`. That made a live browser-ish credential a
 precondition for one agent messaging another, so every server-side surface — the voice
 bridge, cron, the workflow executor, the channel mention responder — was refused outright
-("the calling request carries no session credentials to dispatch with"), and a Bearer
-caller could never reach a global worker at all (see the MCP clause below). Dispatch now
+("the calling request carries no session credentials to dispatch with"). Dispatch now
 SIGNS a payload naming the acting user and POSTs `/api/internal/agent-dispatch`
 (`packages/lib/src/auth/agent-dispatch-payload.ts`), verified with the same body-bound
 HMAC `/api/broadcast`, `/api/realtime/attach` and `/api/internal/voice/bridge` already
 use — a signature authenticates the SERVICE, never the user, and the acting user is
-re-read live (suspension binds on the hop). The strategy decision was extracted from
-`handleChatTurn` as `dispatchChatTurn` so the internal route reaches the SAME decision
-rather than growing a second one. Two things ride the signed payload because losing them
+re-read live (suspension binds on the hop). `dispatchChatTurn` is
+what both routes run, so the internal route has no second path of its own. Two things ride the signed payload because losing them
 would silently widen: the chain DEPTH (so the recursion cap cannot be reset by a forged
 header) and the originating credential's DRIVE CEILING (so a scoped MCP token's worker
 cannot come out of the hop unscoped — see the service branch in `getAllowedDriveIds`).
-
-`/api/ai/chat` therefore accepts one shape it used to refuse: a request with no `chatId`
-whose `conversationId` resolves to **the caller's own** existing global-assistant
-conversation. That is the whole widening, it is fail-closed (the global strategy
-independently re-checks owner + `type='global'` + `isActive`), and an MCP token still
-cannot reach the global assistant through **that public URL** — MCP has never been able to
-drive the global assistant and the entry refuses with the same answer the session-only
-route always gave.
-
-`/api/internal/agent-dispatch` deliberately does not inherit that refusal, which is what
-lets an SDK, CLI or Claude Code caller on an API key drive a global worker. The public
-URL's refusal is a policy about untrusted bearer clients naming an arbitrary conversation
-id; a dispatch is not that — the tool layer already resolved the target and authorized the
-actor against it, and the body is signed. The ownership clause below still gates who the
-actor may be.
-
-The ownership clause is load-bearing for a reason unrelated to access, and was added by
-review: without it, someone else's global conversation routed to the global strategy and
-came back `404`, while every other id fell through to `400 "chatId is required"` — an
-existence oracle over conversation ids, in a codebase that refuses uniformly across
-"forbidden" and "does not exist" everywhere else it decides anything.
-
-**Two strategies, not one merged function, and deliberately so.** Beyond the shared
-prologue the two turns genuinely differ — the authorization subject (agent page vs
-conversation), MCP drive scoping, conversation minting rules, the tool set (per-agent
-allowlist and sandbox gating vs always-search-mode), system-prompt construction, the
-credit path (page chat aborts mid-stream on exhaustion), provider admission order, the
-history seam, @mention notification, the realtime gates, and usage telemetry. Collapsing
-those into one function would mean twenty conditionals in the app's highest-risk path,
-several of them security decisions. The table of divergences is maintained in the entry's
-own docblock; the stretch with the worst failure mode — takeover, stream lifecycle and the
-`'streaming'` placeholder under a per-conversation advisory lock — is shared outright in
-`start-chat-generation.ts`, because a lock protocol maintained twice is a lock protocol
-that drifts into double generation and double billing.
-
-**What "one pipeline" does NOT mean, and this section used to imply.** It names the ENTRY.
-It says nothing about the two strategy functions, and they are neither small nor DRY:
-`runPageChatTurn` is ~2,080 lines in one function and `runGlobalChatTurn` ~1,460, with
-**156 substantive lines of 40+ characters byte-identical between them** — measured, and
-clustered rather than scattered, in the epilogue (stream construction, `onFinish`,
-terminal persist, hold settle, telemetry), which is also where the billing settle,
-`releaseHold` and the exactly-once mention latch live. Two copies of the money path. That
-they drift is on this branch's own record: `5c1bc5410`, "bring the global assistant to
-parity with the page chat".
-
-This section previously said the one duplicated stretch had been shared outright, which
-read as a claim that the rest was merely similar. It is not. The epic relocated this code
-out of `route.ts` and thinned the route to ~30 lines without rewriting the function it
-moved, and §5's rule — a description the code no longer enforces is worse than no
-description — applies to this document as much as to a tool docblock. The extraction that
-would pay first is the epilogue behind a typed turn context; it is a follow-up, not a
-claim already banked. Full measurement and line ranges are in `handle-chat-turn.ts`'s
-docblock, next to the divergence table that argues (still correctly) against merging the
-strategies themselves.
 
 ### 3c. The choke point has a guard again
 

@@ -41,7 +41,7 @@ function buildKey(driveId: string | undefined, cursor: string | null): string {
   const params = new URLSearchParams();
   if (driveId) {
     params.set('driveId', driveId);
-    // Global Assistant conversations belong to no drive, so every drive's Console lists them.
+    // The viewer's own Imago chats are on a page of their Home drive, so every drive's Console lists them.
     params.set('includeAssistant', '1');
   }
   params.set('limit', String(PAGE_SIZE));
@@ -51,7 +51,7 @@ function buildKey(driveId: string | undefined, cursor: string | null): string {
 
 /** A chat on the viewer's own Imago page reads as any other Imago chat. */
 const isImagoChat = (row: PastConversationDTO, imagoPageId: string | null): boolean =>
-  row.type === 'global' || (row.type === 'page' && row.agentPageId !== null && row.agentPageId === imagoPageId);
+  row.type === 'page' && row.agentPageId !== null && row.agentPageId === imagoPageId;
 
 function rowLabel(row: PastConversationDTO, imagoPageId: string | null): string {
   if (row.title) return row.title;

@@ -24,17 +24,13 @@ export const WALLET_CHANGED_EVENT = 'wallet:changed';
 /** JOURNEYS-3: this person changed a spend preference elsewhere — conversation source, default, absolute switch. */
 export const SPEND_PREFERENCES_EVENT = 'spend:preferences';
 
-export function conversationSpendKey(conversationId: string | null, driveId: string | null, isGlobal: boolean): string | null {
-  if (!conversationId) return null;
-  const base = `/api/wallets/conversations/${encodeURIComponent(conversationId)}`;
-  return isGlobal && driveId ? `${base}?driveId=${encodeURIComponent(driveId)}` : base;
+export function conversationSpendKey(conversationId: string | null): string | null {
+  return conversationId ? `/api/wallets/conversations/${encodeURIComponent(conversationId)}` : null;
 }
 
-/** A conversation the server has not stored yet. Only a global draft may preview its drive. */
+/** A conversation the server has not stored yet. */
 interface MissingConversation {
   missing: true;
-  /** The drive a new assistant chat spends in, when that is not the one in view: the server decides where it goes. */
-  newChatDriveId: string | null;
   /** The bounded retries are spent. In the SWR result, so the strip and any other readers of this key see it. */
   exhausted: boolean;
 }
@@ -43,10 +39,7 @@ const isMissing = (data: ConversationSpend | MissingConversation | undefined): d
 
 const fetcher = async (url: string): Promise<ConversationSpend | Omit<MissingConversation, 'exhausted'>> => {
   const response = await fetchWithAuth(url);
-  if (response.status === 404) {
-    const body = (await response.json().catch(() => null)) as { newChatDriveId?: unknown } | null;
-    return { missing: true, newChatDriveId: typeof body?.newChatDriveId === 'string' ? body.newChatDriveId : null };
-  }
+  if (response.status === 404) return { missing: true };
   if (!response.ok) throw new Error(`Failed to fetch: ${response.status}`);
   return response.json();
 };
@@ -72,11 +65,9 @@ export function pendingConversationRetryMs(misses: number): number {
  * (`wallet:changed`) or the person's own balance does (`credits:updated`), with bounded polling for missing rows.
  * `choose` is the only writer of the choice (PUT);
  * it persists for the conversation (SPEND-3) and throws the route's ApiRequestError on refusal.
- * A missing global draft previews the drive it will spend in without writing; only its explicit choice
- * materializes it, with the source stored before any first-message gate can read the row.
  */
-export function useConversationSpend(conversationId: string | null, options: { driveId: string | null; isGlobal: boolean }) {
-  const key = conversationSpendKey(conversationId, options.driveId, options.isGlobal);
+export function useConversationSpend(conversationId: string | null) {
+  const key = conversationSpendKey(conversationId);
   // 404s in a row for this key: while it is not stored yet, the read is retried (pendingConversationRetryMs).
   const misses = useRef<{ key: string | null; count: number }>({ key: null, count: 0 });
   const countingFetcher = useCallback(async (url: string): Promise<ConversationSpend | MissingConversation> => {
@@ -92,18 +83,13 @@ export function useConversationSpend(conversationId: string | null, options: { d
   const missing = isMissing(data) ? data : null;
   const conversation = isMissing(data) ? null : data;
   const isMissingDraft = missing !== null && !error;
-  const previewDriveId = isMissingDraft && options.isGlobal ? missing.newChatDriveId ?? options.driveId : null;
-  const { spend: preview, isPending: isPreviewPending, error: previewError, refresh: refreshPreview } = useDriveSpend(previewDriveId);
-  const missingSource = previewDriveId ? !preview && !isPreviewPending : missing?.exhausted === true;
-  const lookupError = error ?? previewError ?? (missingSource ? SPEND_NOT_FOUND : undefined);
+  const lookupError = error ?? (missing?.exhausted === true ? SPEND_NOT_FOUND : undefined);
   // SWR retains cached data after a failed refresh. A changed payer must be resolved again
   // before that data can authorize a send or disclose the source in another window.
-  const spend = lookupError || isValidating ? null : conversation ?? (preview && conversationId
-    ? { ...preview, conversationId, chosenWalletId: null }
-    : null);
-  const isPending = !lookupError && !spend && (isLoading || isValidating || missing?.exhausted === false || Boolean(previewDriveId && isPreviewPending));
+  const spend = lookupError || isValidating ? null : conversation ?? null;
+  const isPending = !lookupError && !spend && (isLoading || isValidating || missing?.exhausted === false);
   const socket = useSocketStore((state) => state.socket);
-  const spendDriveId = conversation?.driveId ?? preview?.driveId ?? null;
+  const spendDriveId = conversation?.driveId ?? null;
 
   useEffect(() => {
     if (!socket || !key) return;
@@ -127,25 +113,25 @@ export function useConversationSpend(conversationId: string | null, options: { d
   const choose = useCallback(
     async (walletId: string | null) => {
       if (!key) return;
-      const next = await put<ConversationSpend>(key, { walletId, ...(isMissingDraft && options.isGlobal && { createGlobalDraft: true }) });
+      const next = await put<ConversationSpend>(key, { walletId });
       await mutate({ ...next, chosenHere: true }, { revalidate: false });
     },
-    [key, mutate, isMissingDraft, options.isGlobal],
+    [key, mutate],
   );
 
   const refresh = useCallback(async () => {
     misses.current = { key, count: 0 };
-    await Promise.all([mutate(), previewDriveId ? refreshPreview() : undefined]);
-  }, [key, mutate, previewDriveId, refreshPreview]);
+    await mutate();
+  }, [key, mutate]);
 
   // The drive that pays, as far as it is known, also while its source is read again or could not be.
-  const payerDriveId = conversation?.driveId ?? previewDriveId;
+  const payerDriveId = spendDriveId;
 
   const canChoose = spend?.canChoose !== false;
   // Known even while the choice's own `spend:preferences` event has the source read again (useSendGate).
   const chosen = conversation?.chosenHere ? conversation.resolved : null;
 
-  return { spend, chosen, canChoose, isPending, isMissingDraft, previewDriveId, payerDriveId, error: lookupError, isLoading, choose, refresh };
+  return { spend, chosen, canChoose, isPending, isMissingDraft, payerDriveId, error: lookupError, isLoading, choose, refresh };
 }
 
 /** `GET /api/wallets/drives/[driveId]` (Spec SPEND-2): a drive's options and what a new conversation there would spend. */

@@ -9,7 +9,6 @@ import { users } from '@pagespace/db/schema/auth';
 import { isAgentAccount } from '@pagespace/lib/auth/agent/display-name';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { parseGlobalChannelId } from '@pagespace/lib/ai/global-channel-id';
 import { isStreamRowLive, isProvablyDead } from '@/lib/ai/core/stream-liveness';
 import { filterSubscribableStreams } from '@/lib/ai/core/stream-subscription-authz';
 import { materializeInterruptedStream } from '@/lib/ai/core/materialize-interrupted-stream';
@@ -41,7 +40,7 @@ export async function GET(request: Request) {
     const conversationId = searchParams.get('conversationId');
 
     // scope=user: cross-channel discovery of the CALLER's own in-flight streams — what the
-    // history tab (leaf 5.2) badges as "still streaming", regardless of which page/global
+    // history tab (leaf 5.2) badges as "still streaming", regardless of which page
     // channel each one is on. Ownership IS the authz here (aiStreamSessions.userId is the
     // stream's owner column — see its docblock), so there is no page-access or
     // conversation-sharing check to run, unlike the channelId mode below. No `parts`/
@@ -83,32 +82,17 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'channelId is required (or pass scope=user)' }, { status: 400 });
     }
 
-    const channelOwnerUserId = parseGlobalChannelId(channelId);
-    if (channelOwnerUserId !== null) {
-      if (channelOwnerUserId !== userId) {
-        auditRequest(request, {
-          eventType: 'authz.access.denied',
-          userId,
-          resourceType: 'ai_chat_stream',
-          resourceId: channelId,
-          details: { reason: 'global_channel_user_mismatch', method: 'GET' },
-          riskScore: 0.6,
-        });
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-      }
-    } else {
-      const allowed = await canPrincipalViewPage(auth, channelId);
-      if (!allowed) {
-        auditRequest(request, {
-          eventType: 'authz.access.denied',
-          userId,
-          resourceType: 'ai_chat_stream',
-          resourceId: channelId,
-          details: { reason: 'page_view_denied', method: 'GET' },
-          riskScore: 0.5,
-        });
-        return deniedResponse(actor, channelId, NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
-      }
+    const allowed = await canPrincipalViewPage(auth, channelId);
+    if (!allowed) {
+      auditRequest(request, {
+        eventType: 'authz.access.denied',
+        userId,
+        resourceType: 'ai_chat_stream',
+        resourceId: channelId,
+        details: { reason: 'page_view_denied', method: 'GET' },
+        riskScore: 0.5,
+      });
+      return deniedResponse(actor, channelId, NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
     }
 
     // Liveness is the heartbeat, and ONLY the heartbeat.
@@ -163,10 +147,7 @@ export async function GET(request: Request) {
     // subscribes to ONE conversation, so `?conversationId=` narrows the answer to
     // that conversation's streams. Purely a NARROWING of an already-authorized set —
     // it is applied after `filterSubscribableStreams`, never instead of it, so it can
-    // only ever return fewer rows than the channel form and grants nothing. The
-    // channel form (no `conversationId`) is unchanged: `GlobalChatContext` still
-    // bootstraps the user's whole global channel, which is what keeps a stream alive
-    // in the store for a conversation no pane is currently showing.
+    // only ever return fewer rows than the channel form and grants nothing.
     const conversationScoped =
       conversationId === null
         ? authorized

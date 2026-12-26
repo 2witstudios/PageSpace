@@ -73,10 +73,6 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
   auditRequest: vi.fn(),
 }));
 
-vi.mock('@pagespace/lib/ai/global-channel-id', () => ({
-  parseGlobalChannelId: vi.fn(() => null),
-}));
-
 // Materialization is its own unit with its own tests (materialize-interrupted-stream.test.ts).
 // Stubbed here so these tests exercise the lazy sweep's DECISION (which rows get reaped), not
 // how a row is turned into an interrupted message.

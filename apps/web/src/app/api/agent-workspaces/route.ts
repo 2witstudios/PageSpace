@@ -77,7 +77,7 @@ import { MACHINE_FUNDING_MESSAGES, isMachineFundingRefusal } from '@pagespace/li
 import { sandboxTierIneligibleMessage } from '@pagespace/lib/billing/sandbox-eligibility';
 import { ORG_LAPSED_MESSAGE } from '@pagespace/lib/organizations/status-core';
 import { actorFromAuth } from '@/lib/auth/request-actor';
-import { callerOf } from '@/lib/monitoring/conversation-use';
+import { NewChatPlaceUnavailableError, newChatUnavailableBody } from '@/lib/conversations/new-assistant-chat';
 
 /** C1: how a LOCAL env's typed bind refusal maps to a status. Policy ⇒ 403, machine state ⇒ 409. */
 const LOCAL_BIND_REFUSAL_STATUS = {
@@ -244,8 +244,8 @@ export async function GET(request: Request) {
  *   `agentPageId: null` branch and `decideAgentSessionAccess` both key only
  *   on `driveId`) — a drive session can already host such a conversation via
  *   the split-pane picker, this just allows it as the FIRST thing too.
- * - `{}` (both null/omitted) — a GLOBAL-ASSISTANT session: no drive, first
- *   conversation is a `type: 'global'` assistant thread. Owner-only by the
+ * - `{}` (both null/omitted) — an ASSISTANT session: no drive named, first
+ *   conversation is a chat on the person's own Imago page. Owner-only by the
  *   access decision (there is no drive whose membership could admit anyone
  *   else).
  *
@@ -261,9 +261,7 @@ export async function GET(request: Request) {
  * ADMITS the thread — one node in `agent_workspace_nodes`, which is what
  * membership is. It used to write `conversations.workspaceId`, a column
  * migration 0256 dropped. `driveId`/`agentPageId`
- * are derived from the claimed row itself (a `type: 'page'` row's own agent;
- * a `type: 'global'` row takes the caller's `driveId`, same three-shape
- * ambiguity as the ordinary mint path below) — a caller-supplied
+ * are derived from the claimed row itself, its own agent — a caller-supplied
  * `agentPageId` alongside `firstThing: 'claim'` is refused outright.
  *
  * Omitted/anything else behaves exactly as before — the conversation path.
@@ -423,7 +421,6 @@ export async function POST(request: Request) {
   // only ever set on the `wantsClaim` path.
   let claimTitle: string | null = null;
   let claimIsShared = false;
-  let claimIsGlobal = false;
   let imagoHomeDriveId: string | null = null;
 
   if (wantsClaim) {
@@ -503,11 +500,6 @@ export async function POST(request: Request) {
         const sandboxless = await refuseLocalEnvForSandboxlessAgent(envId, agent);
         if (sandboxless) return sandboxless;
       }
-    } else if (row.type === 'global') {
-      claimIsGlobal = true;
-      // History supplies the viewed drive even for an unbound Classic thread.
-      // Only an explicit environment selection makes it a placement choice.
-      if (!envIdWasProvided) driveId = null;
     } else {
       // 'client' (API-managed) rows have no in-app viewer and can't be
       // claimed — same policy `resolveNavigationTarget` already applies.
@@ -575,7 +567,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const isAssistant = !wantsShellFirst && (imagoHomeDriveId !== null || claimIsGlobal || (agentPageId === null && !wantsClaim));
+  const isAssistant = !wantsShellFirst && (imagoHomeDriveId !== null || (agentPageId === null && !wantsClaim));
   const useHomeForSession = body.useHomeForSession === true;
   if (useHomeForSession && (!isAssistant || envIdWasProvided)) {
     return NextResponse.json({ error: 'Choose one assistant environment.' }, { status: 400 });
@@ -641,11 +633,7 @@ export async function POST(request: Request) {
     const baseLabel = wantsShellFirst
       ? 'Shell'
       : wantsClaim
-        // A page claim with no title anywhere must fall back to 'Agent', not
-        // 'Imago' — that terminal fallback is for the GLOBAL
-        // claim case only (review finding — CodeRabbit: a titleless page
-        // claim was misnaming a drive-scoped session after the assistant).
-        ? (await claimedChatLabel() || (claimIsGlobal ? 'Imago' : await agentLabel()))
+        ? (await claimedChatLabel() || await agentLabel())
         : agentPageId !== null
           ? await agentLabel()
           : 'Imago';
@@ -880,19 +868,22 @@ export async function POST(request: Request) {
   // The first conversation — the session is never empty. Created through the
   // squat-guarded path, already bound to the session.
   const conversationId = createId();
-  let usedPageId: string | null;
+  let usedPageId: string;
   try {
     ({ agentPageId: usedPageId } = await createConversationInSession({
       conversationId,
       actor,
       agentPageId,
       workspaceId: spawned.session.id,
-      countAs: { at: 'new-workspace', caller: callerOf(request) },
+      at: 'new-workspace',
     }));
   } catch (error) {
     // The session row exists but its first conversation failed: end it rather
     // than leave an empty workspace the model says cannot exist.
     await endSession(spawned.session.id).catch(() => {});
+    if (error instanceof NewChatPlaceUnavailableError) {
+      return NextResponse.json(newChatUnavailableBody(error), { status: 503 });
+    }
     loggers.api.error(
       'Agent session spawn: first conversation failed',
       error instanceof Error ? error : undefined,

@@ -21,7 +21,7 @@ import type { WakeupTurn } from './wakeup-message';
 export interface WakeupDispatchInput {
   actingUserId: string;
   conversationId: string;
-  /** The agent page (`chatId`); null for a global-assistant conversation. */
+  /** The agent page (`chatId`). */
   agentPageId: string | null;
   /** Idempotency key: a replay of the same id is answered as already delivered. */
   messageId: string;

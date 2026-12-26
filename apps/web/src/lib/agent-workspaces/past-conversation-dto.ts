@@ -34,7 +34,7 @@ type OmitStrict<T, K extends keyof T> = Omit<T, K>;
  * `'drive'` — that value was never actually written by any code path; it was
  * a documentation mistake corrected once this got fixed).
  */
-export type ConversationKind = 'global' | 'page' | 'client';
+export type ConversationKind = 'page' | 'client';
 
 /** One past-conversation row, exactly as it arrives in the browser. */
 export interface PastConversationDTO {
@@ -61,7 +61,7 @@ export interface PastConversationDTO {
   /** '' when the workspace has no display name, mirroring `toAgentSessionDTO`'s `name ?? ''`. */
   sessionName: string | null;
   sessionEndedAt: string | null;
-  /** Resolved from the page's drive, the workspace's drive, or (for `type: 'client'`) the conversation's own contextId. Null only for a driveless global-assistant conversation. */
+  /** Resolved from the page's drive, the workspace's drive, or (for `type: 'client'`) the conversation's own contextId. Null when none of them names one. */
   driveId: string | null;
 }
 

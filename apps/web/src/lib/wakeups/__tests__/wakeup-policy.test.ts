@@ -70,14 +70,9 @@ describe('decideBinding', () => {
     expect(decision).toEqual({ ok: false, refusal: expect.stringContaining('different agent') });
   });
 
-  it('given a global-assistant turn in its own global conversation, should bind with no agent page', () => {
-    const decision = decideBinding({
-      userId: 'user-1',
-      agentPageId: null,
-      conversationId: 'conv-g',
-      conversation: pageConversation({ id: 'conv-g', type: 'global', agentPageId: null }),
-    });
-    expect(decision).toEqual({ ok: true, value: { userId: 'user-1', agentPageId: null, conversationId: 'conv-g' } });
+  it('given a turn with no agent, should refuse', () => {
+    const decision = decideBinding({ userId: 'user-1', agentPageId: null, conversationId: 'conv-1', conversation: pageConversation() });
+    expect(decision).toEqual({ ok: false, refusal: expect.stringContaining('no agent') });
   });
 });
 

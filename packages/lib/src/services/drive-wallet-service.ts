@@ -1463,16 +1463,13 @@ export interface ConversationSpendRead {
 /**
  * The caller's own conversation and the drive of its session (SPEND-7), resolved on the
  * server: a drive conversation's drive, a page conversation's page's drive, and for an API client
- * thread the drive of the agent's page it is opened and sent in on. A global
- * conversation has no drive of its own — the assistant spends in whatever drive the person is
- * in — so `globalDriveId` (the drive the person is choosing for) is used for it, and only as
- * the context the options are listed in: the options are opened by the permissions module, so
- * a drive the person cannot open offers nothing but their own credits, and the gate re-resolves
- * the stored wallet against the real session drive on every call.
+ * thread the drive of the agent's page it is opened and sent in on. The options
+ * are opened by the permissions module, so a drive the person cannot open offers nothing but their
+ * own credits, and the gate re-resolves the stored wallet against the session drive on every call.
  */
-async function ownConversation(userId: string, conversationId: string, globalDriveId: string | null) {
+async function ownConversation(userId: string, conversationId: string) {
   const row = await conversationRow(conversationId);
-  return row && row.userId === userId ? withSessionDrive(row, globalDriveId) : null;
+  return row && row.userId === userId ? withSessionDrive(row) : null;
 }
 
 /**
@@ -1480,13 +1477,13 @@ async function ownConversation(userId: string, conversationId: string, globalDri
  * choice is the owner's alone: the gate ignores it for anyone else (spend-resolution `chosenWalletOf`), and it is
  * never told to them.
  */
-async function readableConversation(actor: AccessActor, conversationId: string, globalDriveId: string | null) {
+async function readableConversation(actor: AccessActor, conversationId: string) {
   const row = await conversationRow(conversationId);
   if (!row) return null;
-  if (row.userId === actor.userId) return { ...(await withSessionDrive(row, globalDriveId)), canChoose: true };
+  if (row.userId === actor.userId) return { ...(await withSessionDrive(row)), canChoose: true };
   if (!row.isActive) return null;
   if (!(await canAccessConversation(actor, row))) return sharedPageRefusal(actor, row);
-  return { ...(await withSessionDrive(row, null)), chosenWalletId: null, canChoose: false };
+  return { ...(await withSessionDrive(row)), chosenWalletId: null, canChoose: false };
 }
 
 /**
@@ -1523,13 +1520,12 @@ async function conversationRow(conversationId: string) {
   return row.type === 'client' && row.agentPageId ? { ...row, type: 'page', contextId: row.agentPageId } : row;
 }
 
-async function withSessionDrive(row: NonNullable<Awaited<ReturnType<typeof conversationRow>>>, globalDriveId: string | null) {
+async function withSessionDrive(row: NonNullable<Awaited<ReturnType<typeof conversationRow>>>) {
   const session = await conversationSession(row, async (pageId) => {
     const [page] = await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, pageId)).limit(1);
     return page?.driveId;
   });
-  const ownDriveId = session.kind === 'drive' ? session.driveId : null;
-  return { id: row.id, chosenWalletId: row.chosenWalletId, sessionDriveId: row.type === 'global' ? globalDriveId : ownDriveId };
+  return { id: row.id, chosenWalletId: row.chosenWalletId, sessionDriveId: session.kind === 'drive' ? session.driveId : null };
 }
 
 async function conversationDriveRefusal(actor: AccessActor, driveId: string | null): Promise<WalletServiceError | null> {
@@ -1546,19 +1542,13 @@ async function conversationDriveRefusal(actor: AccessActor, driveId: string | nu
 /**
  * The conversation's source as the person will see it before sending (SPEND-2): the stored
  * choice, the options, and the gate's own decision for a zero-cost preview (nothing reserved,
- * no refusal logged). `globalDriveId` is read only for a global conversation (see
- * ownConversation).
- *
- * For a GLOBAL conversation the preview is only as good as the drive the client names: the
- * turn itself spends in the drive the server resolved from its contextRef (none: personal
- * credits, SPEND-8). A client must therefore preview with the same drive its turns will carry
- * in their contextRef.
+ * no refusal logged).
  *
  * Someone the conversation is shared with reads what THEIR next message would spend.
  */
-export async function getConversationSpend(actor: AccessActor, conversationId: string, globalDriveId: string | null = null): Promise<ConversationSpendRead | WalletServiceError> {
+export async function getConversationSpend(actor: AccessActor, conversationId: string): Promise<ConversationSpendRead | WalletServiceError> {
   const userId = actor.userId;
-  const conversation = await readableConversation(actor, conversationId, globalDriveId);
+  const conversation = await readableConversation(actor, conversationId);
   if (!conversation) return notFound('Conversation not found');
   if ('ok' in conversation) return conversation;
   const { sessionDriveId, chosenWalletId, canChoose } = conversation;
@@ -1625,12 +1615,11 @@ export async function setConversationSpend(
   conversationId: string,
   walletId: string | null,
   credential: WalletCredential,
-  globalDriveId: string | null = null,
 ): Promise<ConversationSpendRead | WalletServiceError> {
   const refused = refuseCredential(credential, 'set_conversation_source');
   if (refused) return refused;
   const userId = actor.userId;
-  const conversation = await ownConversation(userId, conversationId, globalDriveId);
+  const conversation = await ownConversation(userId, conversationId);
   if (!conversation) return notFound('Conversation not found');
   const refusal = await conversationDriveRefusal(actor, conversation.sessionDriveId);
   if (refusal) return refusal;
@@ -1646,5 +1635,5 @@ export async function setConversationSpend(
     .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId)));
   // JOURNEYS-3: the person's other windows refetch this conversation's preview.
   void announceSpendPreferenceChange(userId);
-  return getConversationSpend(actor, conversationId, globalDriveId);
+  return getConversationSpend(actor, conversationId);
 }

@@ -1,10 +1,8 @@
 /**
- * Shared AI hooks - used by both Agent engine and Global Assistant engine
+ * Shared AI hooks
  */
 
 export { useConversations } from './useConversations';
-export { useConversationIdentity } from '@/lib/ai/shared/hooks/useConversationIdentity';
-export type { ConversationIdentityResolveResult } from '@/lib/ai/shared/hooks/useConversationIdentity';
 export { useMessageActions } from '@/lib/ai/shared/hooks/useMessageActions';
 export { useCacheMessageActions } from './useCacheMessageActions';
 export { useProviderSettings } from './useProviderSettings';
@@ -16,6 +14,3 @@ export { useChatErrorCause } from '@/lib/ai/shared/hooks/useChatErrorCause';
 
 export { useChatSession } from './useChatSession';
 export type { ChatSessionStatus, UseChatSessionResult } from './useChatSession';
-
-// Pure functions (no hooks, no side effects)
-export { buildGlobalChatRequestBody } from '../global-chat-request-body';

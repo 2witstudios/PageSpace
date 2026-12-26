@@ -11,9 +11,7 @@ export const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
  *
  * NOT restricted to cuid2 format. Client ids come from two different
  * generators depending on the sender: `buildUserMessage` mints a cuid2, but
- * surfaces still on the `sendMessage({ text, files })` shorthand
- * (GlobalAssistantView, SidebarChatTab — not yet cut over to
- * `buildUserMessage`, see PR 3 board Assumption B) get the AI SDK's own
+ * a sender on the `sendMessage({ text, files })` shorthand gets the AI SDK's own
  * default id generator, a 16-char string drawn from a mixed-case alphabet
  * that fails `isCuid`'s lowercase-only regex essentially every time. An
  * earlier version of this function required `isCuid` and rejected those —

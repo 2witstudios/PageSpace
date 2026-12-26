@@ -18,7 +18,7 @@ export async function GET(
   try {
     const auth = await authenticateRequestWithOptions(request, AUTH_OPTIONS);
     if (isAuthError(auth)) {
-      auditRequest(request, { eventType: 'authz.access.denied', resourceType: 'global_chat_usage', resourceId: 'get', details: { reason: 'auth_failed', method: 'GET', authFailureReason: auth.authFailureReason }, riskScore: 0.5 });
+      auditRequest(request, { eventType: 'authz.access.denied', resourceType: 'conversation_usage', resourceId: 'get', details: { reason: 'auth_failed', method: 'GET', authFailureReason: auth.authFailureReason }, riskScore: 0.5 });
       return auth.error;
     }
     const { userId, role } = auth;
@@ -46,7 +46,7 @@ export async function GET(
       ? summary
       : { ...summary, billing: { ...summary.billing, totalCost: 0 } };
 
-    auditRequest(request, { eventType: 'data.read', userId, resourceType: 'global_chat_usage', resourceId: id, details: {
+    auditRequest(request, { eventType: 'data.read', userId, resourceType: 'conversation_usage', resourceId: id, details: {
       action: 'view_usage',
     } });
 

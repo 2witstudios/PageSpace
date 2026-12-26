@@ -139,7 +139,7 @@ export function isOnGrid(nodes: readonly WorkspaceNode[], nodeId: string): boole
  */
 export interface WorkspaceConversationMember {
   conversationId: string;
-  /** `null` is the Global Assistant — a REAL agent, never "unknown", unless `agentUnnamed` says so. */
+  /** `null` for a thread whose page is not known here. */
   agentPageId: string | null;
   /** Someone else's thread whose agent this viewer is not told: a member, but no agent's match. */
   agentUnnamed?: true;
@@ -212,7 +212,7 @@ export function conversationDirectoryOf(
 
     const target = lookupTarget(index, node);
     if (target === undefined) {
-      // NOT pushed with a null agent. `null` means the Global Assistant, so a
+      // NOT pushed with a null agent. `null` is an answer of its own, so a
       // placeholder would make `findOpenForAgent(list, null)` focus a thread
       // whose agent nobody knows — absence is the only honest encoding.
       hasUnresolved = true;

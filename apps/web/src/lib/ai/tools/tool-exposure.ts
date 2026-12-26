@@ -10,13 +10,12 @@ export type ToolExposureMode = 'upfront' | 'search';
 /**
  * Tools added by runtime composer toggles rather than by an agent's saved allowlist,
  * which therefore must stay directly callable instead of being deferred behind
- * execute_tool. Both routes that expose the composer toggles share this set so a new
- * toggle cannot be wired into one and silently forgotten in the other.
+ * execute_tool. Every turn that exposes the composer toggles shares this set.
  *
- * They break in different ways if deferred, which is why both routes need them upfront:
- * - Page chat (`api/ai/chat`) passes the agent's saved `enabledTools` to execute_tool,
+ * They break in different ways if deferred, which is why they are sent upfront:
+ * - A page agent's turn passes the agent's saved `enabledTools` to execute_tool,
  *   so a toggled-on tool absent from that allowlist is rejected at dispatch.
- * - Global Assistant (`api/ai/global/[id]/messages`) sets no allowlist, but advertises
+ * - The person's own Imago sets no allowlist, but advertises
  *   deferred tools by name in the system prompt without sending their schemas, so the
  *   model calls them directly and the AI SDK rejects them as unknown tools.
  *

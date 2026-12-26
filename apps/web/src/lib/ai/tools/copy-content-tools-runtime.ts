@@ -125,7 +125,7 @@ async function isSandboxEnabledForContext(context: ToolExecutionContext): Promis
   try {
     if (actingAgentId === context.chatSource?.agentPageId) {
       const assistant = await resolveUserAssistantIdentity(toolActor(context), context.conversationId);
-      if (assistant?.kind === 'imago' && assistant.agentPageId === actingAgentId) return true;
+      if (assistant?.agentPageId === actingAgentId) return true;
     }
     const [row] = await db
       .select({ sandboxEnabled: pages.sandboxEnabled })

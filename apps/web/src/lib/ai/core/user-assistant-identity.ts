@@ -6,8 +6,7 @@ export async function resolveUserAssistantIdentity(actor: AccessActor, conversat
   if (!conversationId) return null;
   const conversation = await conversationRepository.getConversation(conversationId);
   if (!conversation || conversation.userId !== actor.userId || !conversation.isActive) return null;
-  if (conversation.type === 'global') return { kind: 'classic' as const };
   if (conversation.type !== 'page' || !conversation.contextId) return null;
   const homeDriveId = await findOwnImagoHomeDriveId(actor.userId, conversation.contextId);
-  return homeDriveId ? { kind: 'imago' as const, homeDriveId, agentPageId: conversation.contextId } : null;
+  return homeDriveId ? { homeDriveId, agentPageId: conversation.contextId } : null;
 }

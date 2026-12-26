@@ -333,12 +333,6 @@ describe('createStreamLifecycle', () => {
       expect(mockBroadcastComplete.mock.calls[0][1]).toBe('page-1');
     });
 
-    it('given a global-assistant channel, should keep that channel as the room', async () => {
-      await createStreamLifecycle(params({ channelId: 'user:user-1:global' }));
-
-      expect(mockBroadcastStart.mock.calls[0][1]).toBe('user:user-1:global');
-    });
-
     it('given an agent account generating, should mark it on triggeredBy (Agent Signup Phase 2c)', async () => {
       await createStreamLifecycle(params({ displayName: 'PageSpace Support', accountType: 'agent' }));
 

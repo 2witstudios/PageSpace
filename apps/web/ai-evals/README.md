@@ -12,7 +12,7 @@ Keys: `OPENROUTER_DEFAULT_API_KEY` (judge, labelers, every OpenRouter-served mod
 
 ## How a turn is rebuilt
 
-`apps/web/src/lib/ai/evals/replay-surface.ts` composes the same pure builders `page-chat-turn.ts` and `global-chat-turn.ts` call, in the same order: registry → presentation/read-only filters → allowlist → sandbox switch → runtime toggles → exposure mode (`tool_search`/`execute_tool`) → `finish`/`notify_user`/`ask_user` → system prompt → history preparation → volatile turn context. The turn then runs through `generateText` with the product's stop conditions and per-step preparation (`apps/web/ai-evals/harness/replay-turn.ts`). The model-calling modules (`replay-turn.ts`, `replay-model.ts`) live in `ai-evals/harness/`, outside `src/`: they are eval-only, and the codebase's guards require every model call and provider constructor under `src/` to go through the production gates.
+`apps/web/src/lib/ai/evals/replay-surface.ts` composes the same pure builders `page-chat-turn.ts` calls, in the same order: registry → presentation/read-only filters → allowlist → sandbox switch → runtime toggles → exposure mode (`tool_search`/`execute_tool`) → `finish`/`notify_user`/`ask_user` → system prompt → history preparation → volatile turn context. The turn then runs through `generateText` with the product's stop conditions and per-step preparation (`apps/web/ai-evals/harness/replay-turn.ts`). The model-calling modules (`replay-turn.ts`, `replay-model.ts`) live in `ai-evals/harness/`, outside `src/`: they are eval-only, and the codebase's guards require every model call and provider constructor under `src/` to go through the production gates.
 
 - **Tools never run.** Every `execute` is replaced by a hermetic executor (`hermetic-executor.ts`). Schemas and validation are real: a bad `execute_tool` call gets the real `Invalid parameters` error. `tool_search`, `execute_tool` and built-in `load_skill` bodies run for real (they are pure). Results come from what the original conversation recorded (the same call, then the same target such as `pageId`), else `{ success: true }`; reports show the stubbed share. (`.sudo` scenarios use their own fixtures instead, and an uncovered call there is an error: see §2.)
 - **Not reproduced** (database state at turn time, identical across the refs compared): personalization, agent memory, page tree, drive prompt, active plan, user command catalog, location and environment prompts.
@@ -82,7 +82,7 @@ Put them in `apps/web/ai-evals/<skill-id>/<what-it-checks>.sudo`. Copy `tool-cal
 import 'skill:<skill-id>'                  # the skill(s) this scenario covers (a tag, not an injection)
 
 agent = """                                # optional — defaults shown
-surface: page                              # page | global
+surface: page                              # page | imago
 toolExposureMode: search                   # upfront | search
 sandboxEnabled: false                      # true gives the agent bash/files/git/shells
 webSearchEnabled: false

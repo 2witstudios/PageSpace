@@ -15,7 +15,6 @@ import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
-import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { encryptField } from '@pagespace/lib/encryption/field-crypto';
@@ -109,14 +108,14 @@ describe('GET /api/user/builtin-agents (integration)', () => {
     expect(created).toEqual([{ actorEmail: user.email }]);
   });
 
-  it('given a viewer with no Home drive, should return nulls and write nothing', async () => {
+  it('given a viewer with no Home drive, should give them one with its Imago page', async () => {
     const user = await bareUser();
 
-    const result = await agentsOf(await GET(requestAs(await sessionFor(user.id))));
+    const [imago] = await agentsOf(await GET(requestAs(await sessionFor(user.id))));
 
-    expect(result).toEqual(BUILTIN_AGENTS.map((agent) => ({ key: agent.key, pageId: null, title: agent.title })));
-    expect(await db.select().from(userBuiltinAgents).where(eq(userBuiltinAgents.userId, user.id))).toEqual([]);
-    expect(await db.select({ id: drives.id }).from(drives).where(eq(drives.ownerId, user.id))).toEqual([]);
+    const homes = await db.select({ id: drives.id, kind: drives.kind }).from(drives).where(eq(drives.ownerId, user.id));
+    expect(homes).toEqual([{ id: expect.any(String), kind: 'HOME' }]);
+    expect(await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, imago.pageId as string))).toEqual([{ driveId: homes[0].id }]);
   });
 
   it('given a trashed agent page, should report that key as not provisioned', async () => {

@@ -48,9 +48,9 @@ let imagoPageId: string;
 let plainPageId: string;
 
 /** A chat of three questions and three replies: discovery needs at least three messages to run. */
-async function chat(pageId: string | null, name: string): Promise<string> {
+async function chat(pageId: string, name: string): Promise<string> {
   const conversationId = createId();
-  await db.insert(conversations).values({ id: conversationId, userId, type: pageId ? 'page' : 'global', contextId: pageId });
+  await db.insert(conversations).values({ id: conversationId, userId, type: 'page', contextId: pageId });
   for (let i = 0; i < 3; i++) {
     // A reply is stored under the person's id too.
     await db.insert(messages).values([
@@ -100,17 +100,17 @@ afterAll(async () => {
 describe('runDiscoveryPasses (integration)', () => {
   it('should read the person\'s own messages and no reply, in every kind of chat', async () => {
     await allowOnly(null);
-    for (const [pageId, name] of [[null, 'global'], [imagoPageId, 'imago'], [plainPageId, 'plain']] as const) await chat(pageId, name);
+    for (const [pageId, name] of [[imagoPageId, 'imago'], [plainPageId, 'plain']] as const) await chat(pageId, name);
 
     const { read } = await discover();
 
-    for (const name of ['global', 'imago', 'plain']) expect(read).toContain(`asked-${name}`);
+    for (const name of ['imago', 'plain']) expect(read).toContain(`asked-${name}`);
     expect(read).not.toContain('replied-');
   });
 
   it('should not read a deleted chat, though its messages are still there', async () => {
     await allowOnly(null);
-    for (const [pageId, name] of [[null, 'global'], [imagoPageId, 'imago'], [plainPageId, 'plain']] as const) {
+    for (const [pageId, name] of [[imagoPageId, 'imago'], [plainPageId, 'plain']] as const) {
       await chat(pageId, name);
       const deleted = await chat(pageId, `deleted-${name}`);
       await db.update(conversations).set({ isActive: false }).where(eq(conversations.id, deleted));
@@ -118,15 +118,15 @@ describe('runDiscoveryPasses (integration)', () => {
 
     const { read } = await discover();
 
-    for (const name of ['global', 'imago', 'plain']) expect(read).toContain(`asked-${name}`);
+    for (const name of ['imago', 'plain']) expect(read).toContain(`asked-${name}`);
     expect(read).not.toContain('asked-deleted-');
   });
 
   it('should count only what the person typed or said, not what an agent or automation wrote under their id', async () => {
     await allowOnly(null);
-    for (const pageId of [null, plainPageId]) {
+    for (const pageId of [imagoPageId, plainPageId]) {
       const conversationId = createId();
-      await db.insert(conversations).values({ id: conversationId, userId, type: pageId ? 'page' : 'global', contextId: pageId });
+      await db.insert(conversations).values({ id: conversationId, userId, type: 'page', contextId: pageId });
       const row = { conversationId, userId, role: 'user' };
       await db.insert(messages).values([
         { ...row, id: createId(), content: 'typed-words' },
@@ -189,14 +189,13 @@ describe('runDiscoveryPasses (integration)', () => {
     expect(read).toContain('mentioned-words');
   });
 
-  it('should leave Imago chats out, like global ones, when one of the person\'s orgs does not allow the model', async () => {
+  it('should leave Imago chats out when one of the person\'s orgs does not allow the model', async () => {
     await allowOnly(['some/other-model']);
-    for (const [pageId, name] of [[null, 'global'], [imagoPageId, 'imago'], [plainPageId, 'plain']] as const) await chat(pageId, name);
+    for (const [pageId, name] of [[imagoPageId, 'imago'], [plainPageId, 'plain']] as const) await chat(pageId, name);
 
     const { read } = await discover();
 
     expect(read).toContain('asked-plain');
-    expect(read).not.toContain('asked-global');
     expect(read).not.toContain('asked-imago');
   });
 

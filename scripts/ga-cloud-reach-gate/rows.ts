@@ -71,7 +71,7 @@ async function authedWrite(path: string, session: string, body: unknown, method 
 }
 
 /**
- * Drive one global-assistant turn and return the whole streamed transcript.
+ * Drive one turn with U's own Imago and return the whole streamed transcript.
  *
  * The prompt NAMES the tool and the id, because the gate is about what the
  * SERVER does with a given environment id, not about whether a model chooses
@@ -80,11 +80,15 @@ async function authedWrite(path: string, session: string, body: unknown, method 
  */
 async function turn(session: string, conversationId: string, prompt: string): Promise<string> {
   const answer = await authedWrite('/api/ai/chat', session, {
+    chatId: imagoPageId,
     conversationId,
     messages: [{ role: 'user', parts: [{ type: 'text', text: prompt }] }],
   });
   return answer.text;
 }
+
+/** U's own Imago page, read before the first turn. */
+let imagoPageId = '';
 
 /** Did the transcript carry this environment id as a LISTED row (not merely echoed in prose)? */
 const listed = (transcript: string, envId: string) => transcript.includes(`"id":"${envId}"`);
@@ -93,14 +97,17 @@ async function main() {
   const seed = JSON.parse(readFileSync(process.argv[2], 'utf8')) as Seed;
   const { u, p, v, x } = seed;
 
-  // A global conversation is the dashboard assistant's own surface.
-  const created = await authedWrite('/api/ai/global', u.session, {});
-  const conversationId = typeof created.json?.id === 'string' ? created.json.id : '';
+  const pointers = await call('/api/user/builtin-agents', { headers: { cookie: cookieFor(u.session) } });
+  const agents = Array.isArray(pointers.json?.agents) ? (pointers.json.agents as { key?: unknown; pageId?: unknown }[]) : [];
+  const imago = agents.find((agent) => agent.key === 'imago')?.pageId;
+  imagoPageId = typeof imago === 'string' ? imago : '';
+  const created = await authedWrite(`/api/ai/page-agents/${imagoPageId}/conversations`, u.session, {});
+  const conversationId = typeof created.json?.conversationId === 'string' ? created.json.conversationId : '';
   if (!conversationId) {
-    failed('R0', 'a global conversation', created.text.slice(0, 200), 'could not open a dashboard conversation');
+    failed('R0', 'an Imago conversation', created.text.slice(0, 200), 'could not open an Imago conversation');
     process.exit(summarize('cloud-reach rows'));
   }
-  record({ id: 'R0', status: 'PASS', expected: 'conversation', actual: conversationId, note: 'dashboard global conversation opened' });
+  record({ id: 'R0', status: 'PASS', expected: 'conversation', actual: conversationId, note: 'Imago conversation opened' });
 
   // R1 — discovery lists exactly what the person may use.
   const discovery = await turn(u.session, conversationId, 'Call list_environments and show me every environment you can use.');

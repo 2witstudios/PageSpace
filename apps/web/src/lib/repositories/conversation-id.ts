@@ -1,11 +1,4 @@
-/** Which ids a new conversation may take, and the two refusals for an id that is already taken. */
-
-export class ConversationOwnershipError extends Error {
-  constructor() {
-    super('Conversation belongs to a different user');
-    this.name = 'ConversationOwnershipError';
-  }
-}
+/** Which ids a new conversation may take, and the refusal for one that is taken by a deleted chat. */
 
 /** The id names a chat its owner has deleted from history, so nothing more may be written under it. */
 export class ConversationHistoryDeletedError extends Error {

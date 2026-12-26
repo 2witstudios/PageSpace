@@ -73,8 +73,9 @@ import { wallets } from '@pagespace/db/schema/wallets';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { personalizationCandidates, userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
+import { imagoPageOf } from '@/test/imago-chat';
 import { requireDb } from '@pagespace/db/test/require-db';
-import { pages } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { provisionMemoryPages } from '@pagespace/lib/memory/memory-pages';
 import { upsertCandidates } from '@/lib/memory/candidate-service';
 import { checkAndCompactIfNeeded } from '@/lib/memory/compaction-service';
@@ -115,7 +116,7 @@ async function activeProUser(balance: { monthlyRemainingCents: number; debtCents
   });
   const [conversation] = await db
     .insert(conversations)
-    .values({ userId: user.id, type: 'global' })
+    .values({ userId: user.id, type: 'page', contextId: await imagoPageOf(user.id) })
     .returning();
   // Three of the person's own messages, the least discovery starts on; the replies don't count.
   await db.insert(messages).values(
@@ -148,7 +149,7 @@ async function activeProUser(balance: { monthlyRemainingCents: number; debtCents
 
 /** A Home drive with the three memory pages, the bio page already over its 3000-char budget. */
 async function withOverBudgetBio(userId: string): Promise<string> {
-  const home = await factories.createDrive(userId, { kind: 'HOME' });
+  const [home] = await db.select().from(drives).where(and(eq(drives.ownerId, userId), eq(drives.kind, 'HOME')));
   const { bioPageId } = await db.transaction((tx) => provisionMemoryPages(userId, home.id, tx));
   await db.update(pages).set({ content: 'x'.repeat(3500) }).where(eq(pages.id, bioPageId));
   return bioPageId;
@@ -322,7 +323,7 @@ describe('memory cron credit gate (Postgres)', () => {
   it('profile text still in the legacy columns: the nightly pass keeps it in a page beside the one it rewrites', async () => {
     if (!dbAvailable) return;
     const userId = await activeProUser({ monthlyRemainingCents: 10_000, debtCents: 0 });
-    const home = await factories.createDrive(userId, { kind: 'HOME' });
+    const [home] = await db.select().from(drives).where(and(eq(drives.ownerId, userId), eq(drives.kind, 'HOME')));
     const { rulesPageId } = await db.transaction((tx) => provisionMemoryPages(userId, home.id, tx));
     await db.update(pages).set({ content: 'Answer briefly.', revision: 1, contentRevision: 1 }).where(eq(pages.id, rulesPageId));
     await db.update(userPersonalization).set({ rules: 'Old rules.' }).where(eq(userPersonalization.userId, userId));

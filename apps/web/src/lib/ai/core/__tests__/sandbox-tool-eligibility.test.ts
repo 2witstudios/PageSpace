@@ -22,8 +22,9 @@ vi.mock('@/lib/agent-workspaces/agent-workspaces-runtime', () => ({
   findSessionForConversation: mockFindSessionForConversation,
 }));
 
+vi.mock('@pagespace/lib/agents/imago-reach', () => ({ imagoExcludedDriveIds: async () => new Set<string>() }));
 vi.mock('../user-assistant-identity', () => ({
-  resolveUserAssistantIdentity: async (_actor: unknown, conversationId?: string) => conversationId === 'conv-3' ? { kind: 'classic' } : null,
+  resolveUserAssistantIdentity: async (_actor: unknown, conversationId?: string) => conversationId === 'conv-3' ? { homeDriveId: 'home-1' } : null,
 }));
 vi.mock('@pagespace/lib/services/sandbox/can-run-code', () => ({ isCodeExecutionEnabled: mockIsCodeExecutionEnabled }));
 vi.mock('@/lib/drive-envs/assistant-environment-policy', () => ({ resolveAssistantEnvironment: mockResolveAssistantEnvironment }));
@@ -36,6 +37,7 @@ import {
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 const ACTOR = credentialActor('actor-1', null);
+const IMAGO = { imagoHomeDriveId: 'home-1' };
 
 describe('resolveSandboxToolEligibility', () => {
   beforeEach(() => {
@@ -77,16 +79,16 @@ describe('resolveSandboxToolEligibilityForConversation', () => {
     expect(mockCanRunCodeForSession).not.toHaveBeenCalled();
   });
 
-  it('an UNBOUND GLOBAL conversation uses the driveless auto-provision coordinates with the requester as owner', async () => {
+  it("an UNBOUND assistant conversation uses the person's Home drive with the requester as owner", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
     mockCanRunCodeForSession.mockResolvedValue(true);
-    await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR);
-    expect(mockCanRunCodeForSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'actor-1' }), driveId: null, ownerId: 'actor-1' });
+    await resolveSandboxToolEligibilityForConversation('conv-3', IMAGO, ACTOR);
+    expect(mockCanRunCodeForSession).toHaveBeenCalledWith({ actor: expect.objectContaining({ userId: 'actor-1' }), driveId: 'home-1', ownerId: 'actor-1' });
   });
 
   it('no conversation id skips the session lookup and cannot prove assistant eligibility', async () => {
     mockCanRunCodeForSession.mockResolvedValue(false);
-    await expect(resolveSandboxToolEligibilityForConversation(undefined, 'global', ACTOR)).resolves.toBe(false);
+    await expect(resolveSandboxToolEligibilityForConversation(undefined, IMAGO, ACTOR)).resolves.toBe(false);
     expect(mockFindSessionForConversation).not.toHaveBeenCalled();
     expect(mockCanRunCodeForSession).not.toHaveBeenCalled();
   });
@@ -123,19 +125,19 @@ describe("a free payer's Home env", () => {
   it("an assistant bound to Home is 'home'", async () => {
     mockFindSessionForConversation.mockResolvedValue({ id: 'ses-1', driveId: 'd', ownerId: 'actor-1', envId: 'env-home' });
     mockResolveAssistantEnvironment.mockResolvedValue({ id: 'env-home', homeEnvId: 'env-home' });
-    expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe('home');
+    expect(await resolveSandboxToolEligibilityForConversation('conv-3', IMAGO, ACTOR)).toBe('home');
   });
 
   it("an unbound assistant is 'home', because its first call opens Home, unless code execution is off", async () => {
     mockFindSessionForConversation.mockResolvedValue(null);
-    expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe('home');
+    expect(await resolveSandboxToolEligibilityForConversation('conv-3', IMAGO, ACTOR)).toBe('home');
     mockIsCodeExecutionEnabled.mockReturnValue(false);
-    expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe(false);
+    expect(await resolveSandboxToolEligibilityForConversation('conv-3', IMAGO, ACTOR)).toBe(false);
   });
 
   it.each([undefined, 'false'])('given the operator switch %j, an unbound assistant is offered no compute tools', async (value) => {
     mockFindSessionForConversation.mockResolvedValue(null);
     vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
-    expect(await resolveSandboxToolEligibilityForConversation('conv-3', 'global', ACTOR)).toBe(false);
+    expect(await resolveSandboxToolEligibilityForConversation('conv-3', IMAGO, ACTOR)).toBe(false);
   });
 });

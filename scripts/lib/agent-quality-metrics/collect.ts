@@ -1,7 +1,7 @@
 /**
  * Pull transcripts through the PageSpace SDK: every page agent the credential
- * can reach (`agents.listMultiDrive` → `conversations.list` → `conversations.read`)
- * and, with an all-drives key, the global assistant (`global-chats.ts`).
+ * can reach (`agents.listMultiDrive` → `conversations.list` → `conversations.read`),
+ * the person's own Imago page included.
  *
  * The client is structural (`MetricsClient`) so tests hand in a fake and the
  * entry script hands in one built on a real `PageSpaceClient`. Message pages are walked
@@ -27,14 +27,6 @@ export interface MetricsClient {
     }>;
     read(input: { agentId: string; conversationId: string; limit?: number; cursor?: string; direction?: 'before' | 'after' }): Promise<MessagePage>;
   };
-  globalChats: {
-    list(input: { limit?: number; cursor?: string }): Promise<{
-      /** `contextId` is the agent page of a `type: 'page'` chat. */
-      conversations: Array<{ id: string; type?: string; contextId?: string | null; createdAt: string; lastMessageAt: string | null }>;
-      pagination: { hasMore: boolean; nextCursor: string | null };
-    }>;
-    read(input: { conversationId: string; limit?: number; cursor?: string; direction?: 'before' | 'after' }): Promise<MessagePage>;
-  };
 }
 
 export interface CollectOptions {
@@ -42,7 +34,6 @@ export interface CollectOptions {
   since?: string;
   /** ISO date: only conversations last active before it. */
   until?: string;
-  includeGlobal?: boolean;
   /** Only these agent page ids (default: every reachable agent). */
   agentIds?: string[];
   /** Stop after this many conversations per agent (newest first). */
@@ -137,54 +128,5 @@ export async function collectTranscripts(client: MetricsClient, options: Collect
     return transcripts;
   });
 
-  const all = perAgent.flat();
-  if (!options.includeGlobal) return all;
-
-  // The account listing also holds the chats on the person's own assistant page. That page is one of
-  // the listed agents, so those chats belong to the pass above, with its limits and its agent filter.
-  const listedAgentIds = new Set((listed.agents ?? []).map((agent) => agent.id));
-  const belongsToListedAgent = (c: { type?: string; contextId?: string | null }): boolean =>
-    c.type === 'page' && !!c.contextId && listedAgentIds.has(c.contextId);
-
-  try {
-    const ids: string[] = [];
-    let cursor: string | undefined;
-    for (;;) {
-      const page = await client.globalChats.list({ limit: 100, ...(cursor && { cursor }) });
-      for (const c of page.conversations) {
-        if (!belongsToListedAgent(c) && inWindow(c.lastMessageAt ?? c.createdAt, options)) ids.push(c.id);
-      }
-      const oldest = page.conversations.at(-1);
-      const oldestDate = oldest ? oldest.lastMessageAt ?? oldest.createdAt : undefined;
-      if (!page.pagination.hasMore || !page.pagination.nextCursor || (options.since && oldestDate && oldestDate < options.since)) break;
-      cursor = page.pagination.nextCursor;
-    }
-    const globals = await pool(ids, concurrency, async (conversationId) => {
-      try {
-        const messages = await readAll((c) =>
-          client.globalChats.read({ conversationId, limit: PAGE_SIZE, ...(c && { cursor: c, direction: 'before' as const }) }),
-        );
-        const transcript: Transcript = {
-          id: conversationId,
-          source: 'global',
-          agentId: null,
-          agentTitle: 'Global assistant',
-          // The model is chosen per turn and not part of the transcript.
-          model: 'global (per-turn)',
-          driveName: null,
-          enabledTools: [],
-          messages,
-        };
-        return transcript;
-      } catch (error) {
-        warn(`global conversation ${conversationId}: could not read: ${describe(error)}`);
-        return null;
-      }
-    });
-    progress(`global assistant: ${ids.length} conversations`);
-    return [...all, ...globals.filter((t): t is Transcript => t !== null)];
-  } catch (error) {
-    warn(`global assistant conversations skipped (needs a key with access to all drives): ${describe(error)}`);
-    return all;
-  }
+  return perAgent.flat();
 }

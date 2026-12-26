@@ -1,5 +1,5 @@
 /**
- * Shared AI utilities - used by both Agent engine and Global Assistant engine
+ * Shared AI utilities
  */
 
 // Types

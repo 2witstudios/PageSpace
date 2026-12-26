@@ -1,11 +1,10 @@
 import type { UIMessage } from 'ai';
 import { eq, and, ne, desc } from '@pagespace/db/operators';
 import { db } from '@pagespace/db/db';
-import { conversations, messages as globalMessages } from '@pagespace/db/schema/conversations';
+import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import {
   convertDbMessageToUIMessage,
-  convertGlobalAssistantMessageToUIMessage,
 } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { unifiedPageScope, derivedPageId } from '@/lib/repositories/unified-message-scope';
@@ -104,12 +103,7 @@ interface FetchedAssistantMessage {
   persist(payload: AssistantPersistencePayload): Promise<{ saved: boolean }>;
 }
 
-/**
- * Row-agnostic backend for the merge/dismiss orchestration below, so that
- * logic is written once and shared by both the page-agent (chatMessages) and
- * Global Assistant (messages) persistence tables, which differ only in
- * table/where-clause shape and save-call field requirements.
- */
+/** The reads and the write the merge/dismiss orchestration below works through. */
 interface AssistantMessageAdapter {
   /** Fetch + reconstruct the specific assistant message this resume answers, or null if not found/not assistant. */
   fetchById(messageId: string): Promise<FetchedAssistantMessage | null>;
@@ -177,12 +171,12 @@ export interface ServerAnsweredToolCall {
  */
 export async function findServerAnsweredToolCall(args: {
   conversationId: string;
-  /** The agent page of a page conversation; null for a Global Assistant one. */
-  pageId: string | null;
+  /** The conversation's agent page. */
+  pageId: string;
   toolCallId: string;
 }): Promise<ServerAnsweredToolCall | null> {
   const { conversationId, pageId, toolCallId } = args;
-  const adapter = pageId === null ? globalAdapter({ conversationId }) : pageAdapter({ pageId, conversationId });
+  const adapter = pageAdapter({ pageId, conversationId });
   const isCall = (part: UIMessage['parts'][number]): part is UIMessage['parts'][number] & AskUserToolPart & { input?: unknown } =>
     isAskUserPart(part) && part.toolCallId === toolCallId;
 
@@ -254,18 +248,18 @@ function pageAdapter(args: { pageId: string; conversationId: string }): Assistan
   // `chat_messages.pageId` became — and the page itself is DERIVED from that
   // same join rather than read off the row.
   const pageRowColumns = {
-    id: globalMessages.id,
+    id: messages.id,
     pageId: derivedPageId(),
-    userId: globalMessages.userId,
-    role: globalMessages.role,
-    content: globalMessages.content,
-    toolCalls: globalMessages.toolCalls,
-    toolResults: globalMessages.toolResults,
-    createdAt: globalMessages.createdAt,
-    isActive: globalMessages.isActive,
-    editedAt: globalMessages.editedAt,
-    messageType: globalMessages.messageType,
-    status: globalMessages.status,
+    userId: messages.userId,
+    role: messages.role,
+    content: messages.content,
+    toolCalls: messages.toolCalls,
+    toolResults: messages.toolResults,
+    createdAt: messages.createdAt,
+    isActive: messages.isActive,
+    editedAt: messages.editedAt,
+    messageType: messages.messageType,
+    status: messages.status,
   } as const;
 
   return {
@@ -276,15 +270,15 @@ function pageAdapter(args: { pageId: string; conversationId: string }): Assistan
     async fetchById(messageId) {
       const [row] = await db
         .select(pageRowColumns)
-        .from(globalMessages)
-        .innerJoin(conversations, eq(conversations.id, globalMessages.conversationId))
+        .from(messages)
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
         .where(
           and(
-            eq(globalMessages.id, messageId),
+            eq(messages.id, messageId),
             unifiedPageScope(args.pageId),
-            eq(globalMessages.conversationId, args.conversationId),
-            eq(globalMessages.isActive, true),
-            ne(globalMessages.status, 'streaming')
+            eq(messages.conversationId, args.conversationId),
+            eq(messages.isActive, true),
+            ne(messages.status, 'streaming')
           )
         )
         .limit(1);
@@ -298,18 +292,18 @@ function pageAdapter(args: { pageId: string; conversationId: string }): Assistan
     async fetchLastAssistant() {
       const [row] = await db
         .select(pageRowColumns)
-        .from(globalMessages)
-        .innerJoin(conversations, eq(conversations.id, globalMessages.conversationId))
+        .from(messages)
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
         .where(
           and(
             unifiedPageScope(args.pageId),
-            eq(globalMessages.conversationId, args.conversationId),
-            eq(globalMessages.isActive, true),
-            eq(globalMessages.role, 'assistant'),
-            ne(globalMessages.status, 'streaming')
+            eq(messages.conversationId, args.conversationId),
+            eq(messages.isActive, true),
+            eq(messages.role, 'assistant'),
+            ne(messages.status, 'streaming')
           )
         )
-        .orderBy(desc(globalMessages.createdAt))
+        .orderBy(desc(messages.createdAt))
         .limit(1);
       if (!row) return null;
       return { message: await toUIMessage(row), persist: persistFor(row.id, row.status === 'interrupted' ? 'interrupted' : 'complete') };
@@ -331,105 +325,4 @@ export function dismissPendingAskUserForPageConversation(args: {
   conversationId: string;
 }): Promise<void> {
   return dismissPendingAskUser(pageAdapter(args));
-}
-
-// --- Global Assistant conversations --------------------------------------
-
-function globalAdapter(args: { conversationId: string }): AssistantMessageAdapter {
-  const toUIMessage = (row: {
-    id: string;
-    conversationId: string;
-    // Nullable since migration 0249 (agent-authored rows); the converter never
-    // reads it.
-    userId: string | null;
-    role: string;
-    content: string;
-    toolCalls: unknown;
-    toolResults: unknown;
-    createdAt: Date;
-    isActive: boolean;
-    editedAt: Date | null;
-    messageType: string | null;
-    status: 'streaming' | 'complete' | 'interrupted';
-  }) =>
-    convertGlobalAssistantMessageToUIMessage({
-      id: row.id,
-      conversationId: row.conversationId,
-      userId: row.userId,
-      role: row.role,
-      content: row.content,
-      toolCalls: row.toolCalls,
-      toolResults: row.toolResults,
-      createdAt: row.createdAt,
-      isActive: row.isActive,
-      editedAt: row.editedAt,
-      messageType: row.messageType === 'todo_list' ? 'todo_list' : 'standard',
-      status: row.status,
-    });
-
-  const persistFor = (messageId: string, userId: string, status: 'complete' | 'interrupted') => (payload: AssistantPersistencePayload) =>
-    messageRepository.saveGlobalMessage({
-      messageId,
-      conversationId: args.conversationId,
-      userId,
-      role: 'assistant',
-      ...payload,
-      status,
-    });
-
-  return {
-    // Both fetchers skip 'streaming' placeholders — see the page adapter's doc comment above.
-    async fetchById(messageId) {
-      const [row] = await db
-        .select()
-        .from(globalMessages)
-        .where(
-          and(
-            eq(globalMessages.id, messageId),
-            eq(globalMessages.conversationId, args.conversationId),
-            eq(globalMessages.isActive, true),
-            ne(globalMessages.status, 'streaming')
-          )
-        )
-        .limit(1);
-      // `userId === null` (possible on `messages` since 0249) means the row has
-      // no author to re-persist AS, so it is not resumable. No writer produces
-      // that shape yet — the guard is what keeps this path honest once one does.
-      if (!row || row.role !== 'assistant' || row.userId === null) return null;
-      // See pageAdapter's fetchById: preserve the fetched row's terminal status rather than
-      // letting persist silently default to 'complete'.
-      return { message: await toUIMessage(row), persist: persistFor(row.id, row.userId, row.status === 'interrupted' ? 'interrupted' : 'complete') };
-    },
-    async fetchLastAssistant() {
-      const [row] = await db
-        .select()
-        .from(globalMessages)
-        .where(
-          and(
-            eq(globalMessages.conversationId, args.conversationId),
-            eq(globalMessages.isActive, true),
-            eq(globalMessages.role, 'assistant'),
-            ne(globalMessages.status, 'streaming')
-          )
-        )
-        .orderBy(desc(globalMessages.createdAt))
-        .limit(1);
-      if (!row || row.userId === null) return null;
-      return { message: await toUIMessage(row), persist: persistFor(row.id, row.userId, row.status === 'interrupted' ? 'interrupted' : 'complete') };
-    },
-  };
-}
-
-export function applyAskUserResultsToGlobalMessage(args: {
-  messageId: string;
-  conversationId: string;
-  results: ClientAskUserResult[];
-}): Promise<{ merged: boolean }> {
-  return applyAskUserResults(globalAdapter(args), args.messageId, args.results);
-}
-
-export function dismissPendingAskUserForGlobalConversation(args: {
-  conversationId: string;
-}): Promise<void> {
-  return dismissPendingAskUser(globalAdapter(args));
 }

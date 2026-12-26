@@ -11,7 +11,7 @@ import {
   type StreamAdmissionEnvelope,
 } from '@/lib/ai/core/detached-stream-mode';
 
-/** Re-exported so the turn strategies take it from the module that consumes it. */
+/** Re-exported so the turn takes it from the module that consumes it. */
 export type { TurnTimer };
 
 /**
@@ -29,12 +29,6 @@ const RESPONSE_MAX_PENDING_BYTES = 64 * 1024 * 1024;
 /**
  * Hand the SDK stream to the pump and return either an ADMISSION ENVELOPE (detached mode) or
  * a response that SUBSCRIBES to the channel (legacy mode).
- *
- * Shared by both turn strategies because it is identical in each, and the duplication ratchet
- * (`turn-duplication-ratchet.test.ts`) correctly refused the copy — `start-chat-generation.ts`
- * is the precedent it names. The detached branch lives HERE, in the one shared function, for
- * the same reason: pasting the mode check into both strategies is precisely the copy the
- * ratchet exists to catch, and the two turns have no reason to disagree about it.
  *
  * ── WHICH BRANCH, AND WHY THE DEFAULT IS THE LEGACY ONE ───────────────────────────────────
  *

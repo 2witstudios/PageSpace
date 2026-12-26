@@ -5,6 +5,7 @@
  * Used by the admin global-prompt viewer to show the exact context window.
  */
 
+import { getBuiltinAgent } from '@pagespace/lib/agents/builtin-agents';
 import { buildNonCoreToolNamesPrompt, TOOL_DISCOVERY_PROMPT } from './system-prompt';
 import { filterToolsForReadOnly, isWriteTool } from './tool-filtering';
 import { CORE_TOOL_NAMES } from './stub-tools';
@@ -70,7 +71,7 @@ export interface CompleteAIRequest {
       provider: string;
     };
     chatSource: {
-      type: 'global';
+      type: 'page';
     };
     enabledTools: string[] | null;
   };
@@ -125,7 +126,7 @@ export function buildCompleteRequest(
       : undefined
   );
 
-  // Apply read-only filtering (same logic as real Global Assistant)
+  // Apply read-only filtering (same logic as a real turn)
   const allFilteredTools = filterToolsForReadOnly(filterToolsForPresentation(pageSpaceTools, { grid: null }), isReadOnly);
 
   // Core tools get full schemas upfront; non-core tools are accessible via execute_tool
@@ -143,7 +144,7 @@ export function buildCompleteRequest(
   // THE WHOLE POINT OF THIS VIEWER IS THAT IT SHOWS THE REAL THING, so it calls
   // the same assembly the routes call rather than describing it a second time.
   // The hand-rolled version this replaces had already drifted: it omitted the
-  // Global Assistant's exploration guidance entirely, applied the capability
+  // assistant's exploration guidance entirely, applied the capability
   // sections with no tool gating at all, and put them in an order no route
   // used — while the page it renders is titled "the exact context window".
   //
@@ -169,20 +170,21 @@ export function buildCompleteRequest(
             (nonCoreNamesSection ? '\n\n' + nonCoreNamesSection : ''),
         })
       : buildAgentSystemPrompt({
-          surface: 'global',
+          surface: 'assistant',
           readOnly: isReadOnly,
           codeExecutionEnabled: isCodeExecutionEnabled(),
           allowedToolNames,
           skillCatalog: buildBuiltinSkillCatalog(allowedToolNames),
           activePlan: '',
           pageTree: '',
-          conversationType: 'global',
+          conversationType: 'page',
           conversationContextId: null,
           // The viewer has no authenticated principal to ask.
           includeAskUser: false,
           drivePromptSection: '',
           agentAwareness: '',
           nonCoreToolNames: nonCoreNamesSection,
+          persona: getBuiltinAgent('imago').systemPrompt,
         });
 
   // Build core tool schemas
@@ -262,7 +264,7 @@ export function buildCompleteRequest(
       provider: '[varies by chat]',
     },
     chatSource: {
-      type: 'global' as const,
+      type: 'page' as const,
     },
     enabledTools: null as string[] | null,
   };

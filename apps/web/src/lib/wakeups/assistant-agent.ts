@@ -1,7 +1,6 @@
 /**
- * A person's assistant is ONE agent, whichever kind of chat it works in: the account-wide kind, whose rows name no
- * agent page, or a chat on the person's own Imago page, whose rows name that page. Wakeups and watches of both kinds
- * share one list and one limit, and neither kind wakes on what the other did.
+ * A person's assistant is ONE agent. Its wakeups and watches name the person's own Imago page; those saved before every
+ * chat was on a page name none. Both share one list and one limit, and neither wakes on what the other did.
  */
 import { db } from '@pagespace/db/db';
 import { and, eq, isNull, or, type SQL } from '@pagespace/db/operators';
@@ -24,7 +23,7 @@ export interface OwnedAgent {
   readonly rows: SQL | undefined;
 }
 
-/** The agent of `userId` that `agentPageId` names, null being the account-wide assistant. */
+/** The agent of `userId` that `agentPageId` names, null being their assistant. */
 export async function ownedAgent(userId: string, agentPageId: string | null, executor?: Pick<typeof db, 'select'>): Promise<OwnedAgent> {
   const assistantPageId = await findAssistantPageId(userId, executor);
   if (agentPageId !== null && agentPageId !== assistantPageId) {

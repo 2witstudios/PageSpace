@@ -1,6 +1,5 @@
 /**
  * useProviderSettings - Shared hook for AI provider configuration
- * Used by both Agent engine and Global Assistant engine
  */
 
 import { useState, useEffect, useCallback } from 'react';

@@ -343,21 +343,6 @@ describe('echo dedup is a TAB question', () => {
 
     expect(onUserMessage).toHaveBeenCalled();
   });
-
-  it('given a global conversation added, delivers it even for this tab', async () => {
-    // No own-tab filter: the history tab has no other signal.
-    const onGlobalConversationAdded = vi.fn();
-    mount({ onGlobalConversationAdded });
-
-    await act(async () => {
-      mockSocket._trigger('chat:global_conversation_added', {
-        conversation: { id: 'c1' },
-        triggeredBy: { userId: LOCAL_USER_ID, displayName: 'Ada', browserSessionId: LOCAL_SESSION },
-      });
-    });
-
-    expect(onGlobalConversationAdded).toHaveBeenCalled();
-  });
 });
 
 describe('bootstrap', () => {

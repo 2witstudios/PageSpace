@@ -120,7 +120,7 @@ export interface StreamAdmissionEnvelope {
   messageId: string;
   /** The conversation this generation answers into. */
   conversationId: string;
-  /** The socket room its lifecycle broadcasts on (a page id, or the user's global channel). */
+  /** The socket room its lifecycle broadcasts on (a page id). */
   channelId: string;
   /** The abort registry's key, echoed so a Stop can name the generation cross-instance. */
   streamId: string;
