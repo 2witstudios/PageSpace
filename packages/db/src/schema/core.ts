@@ -110,6 +110,8 @@ export const pages = pgTable('pages', {
   // content-addressed `files` row at upload time (#2155). The authoritative
   // storage-accounting value is files.sizeBytes (reached via file_pages); these
   // per-page copies are never re-synced and must not feed quota/usage math.
+  // fileSize is also a 32-bit float: whole numbers above 16,777,216 are rounded
+  // (50233450 reads back as 50233448), so never use it as an exact size or limit.
   fileSize: real('fileSize'),
   mimeType: text('mimeType'),
   originalFileName: text('originalFileName'),

@@ -42,6 +42,7 @@ import {
   reclaimOrphanedOriginal,
   storeOriginalViaProcessor,
 } from '@/lib/upload/processor-effects';
+import { loadStoredFileSize } from '@/lib/upload/stored-content-hash';
 import { copyByteBudget, holdUntilHandedOff } from './copy-byte-budget';
 import { fetchOriginalUnderBudget } from './copy-content-original-fetch';
 import { fileSandboxBytesIntoDrive, type FileIntoDriveEffects } from './copy-content-file-page';
@@ -169,7 +170,6 @@ const productionDeps: CopyContentDeps = {
       driveId: page.driveId,
       revision: typeof page.revision === 'number' ? page.revision : null,
       filePath: page.filePath ?? null,
-      fileSize: typeof page.fileSize === 'number' ? page.fileSize : null,
     };
   },
 
@@ -214,6 +214,7 @@ const productionDeps: CopyContentDeps = {
       { page, deadlineAt },
       {
         budget: copyByteBudget,
+        loadStoredSize: loadStoredFileSize,
         fetchOriginal: ({ pageId, filePath, maxBytes, deadlineAt: until }) =>
           fetchOriginalFromProcessor({ actor: toolActor(context), pageId, filePath, maxBytes, deadlineAt: until }),
         maxCopyBytes: MAX_BINARY_COPY_BYTES,

@@ -85,9 +85,8 @@ export interface CopyPageRecord {
   content: string | null;
   driveId: string;
   revision?: number | null;
-  /** FILE pages: where the original bytes live (the content hash), and their size. */
+  /** FILE pages: where the original bytes live (the content hash). */
   filePath?: string | null;
-  fileSize?: number | null;
 }
 
 /** The machine a sandbox step resolved to, as the SERVER names it. Absent when none was resolved. */

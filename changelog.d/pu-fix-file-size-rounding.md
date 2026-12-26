@@ -1,0 +1,1 @@
+- **Agents can copy large uploads of any exact size.** Some uploaded files over 16 MB could not be copied into an agent's sandbox: `copy_content` said the file was larger than its recorded size, and uploading it again did not help. These copies now work, including for files you have already uploaded.
