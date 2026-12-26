@@ -301,7 +301,7 @@
       "evidence": [
         {
           "file": "apps/web/src/lib/repositories/__tests__/unified-compliance-legs.integration.test.ts",
-          "name": "is COMPLETE for the subject: their own page question, the AGENT reply in their thread, and both global rows",
+          "name": "is COMPLETE for the subject: their own page question, the AGENT reply in their thread, and both rows of the chat on no page",
           "suite": "web-unit"
         },
         {
