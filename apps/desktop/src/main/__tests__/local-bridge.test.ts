@@ -933,7 +933,8 @@ describe('Starting with the app — a computer left connected comes back when De
     return bridge;
   }
   /** Long enough for a start that is going to happen to have happened. */
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const realSetTimeout = setTimeout;
+  const settle = () => new Promise((resolve) => realSetTimeout(resolve, 50));
 
   test.each(['quit, update or reboot', 'crash'])('after a %s it starts by itself with the saved machine key: no login, no dialog', async (how) => {
     const { bridge: before, child } = await paired();
@@ -1064,6 +1065,39 @@ describe('Starting with the app — a computer left connected comes back when De
     expect(log).not.toContain(JSON.parse(state.saved()).privateKey);
   });
 
+  test('Windows: a different folder at the same path is not the approved one, however it got there', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const approved = '9'.repeat(48);
+    deps.rootId.mockResolvedValue(approved);
+    deps.encryptionAvailable.mockReturnValue(true);
+    deps.encrypt.mockReturnValue(Buffer.from('encrypted mock record'));
+    deps.decrypt.mockImplementation(() => deps.encrypt.mock.calls[0][0]);
+    deps.message.mockResolvedValueOnce({ response: 0 }).mockResolvedValueOnce({ response: 1 });
+    const { worker } = connectedWorker();
+    deps.fork.mockImplementation(() => {
+      const forked = worker();
+      // Windows ends a worker by closing its channel.
+      return Object.assign(forked, { connected: true, disconnect: vi.fn(() => { queueMicrotask(() => forked.emit('close')); }) });
+    });
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    const child = deps.fork.mock.results[0].value;
+
+    deps.rootId.mockResolvedValue('8'.repeat(48));
+    deps.rootId.mockClear();
+    child.emit('message', 'folder_unavailable');
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(deps.rootId).toHaveBeenCalledOnce());
+    await settle();
+    expect(deps.fork).toHaveBeenCalledOnce();
+    expect(label(bridge)).toBe('Project (xxxxxx) · Folder not found');
+
+    deps.rootId.mockResolvedValue(approved);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledTimes(2));
+  });
+
   test('a folder that is away is waited for: said once, tried every minute, and connected when it is back', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const { bridge, child } = await paired();
@@ -1072,13 +1106,14 @@ describe('Starting with the app — a computer left connected comes back when De
     await vi.waitFor(() => expect(label(bridge)).toBe('Project (xxxxxx) · Folder not found'));
     for (let minute = 2; minute <= 3; minute += 1) {
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(deps.fork).toHaveBeenCalledTimes(minute);
+      await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledTimes(minute));
       const next = deps.fork.mock.results[minute - 1].value;
       next.emit('message', 'folder_unavailable');
       await vi.advanceTimersByTimeAsync(0);
     }
     expect(deps.message).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledTimes(4));
     deps.fork.mock.results[3].value.emit('message', 'connected');
     expect(label(bridge)).toBe('Project (xxxxxx) · Connected');
   });

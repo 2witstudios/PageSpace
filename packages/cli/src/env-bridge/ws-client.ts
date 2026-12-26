@@ -78,7 +78,8 @@ export const SESSION_RENEW_LEAD_MS = 60_000;
 export const SESSION_RENEW_RETRY_MS = 15_000;
 /**
  * The longest any mint may take, the first one of a connect included: one that never answers would end the
- * reconnecting for good. For a renewal, one that stalls past the lead would let the socket expire before its `session_renew` is sent. Bounded like this, a first attempt
+ * reconnecting for good. For a renewal, one that stalls past the lead would let the socket expire before its
+ * `session_renew` is sent. Bounded like this, a first attempt
  * and one retry (`SESSION_RENEW_RETRY_MS` later) both finish inside `SESSION_RENEW_LEAD_MS`.
  */
 export const SESSION_RENEW_MINT_TIMEOUT_MS = MINT_TIMEOUT_MS;

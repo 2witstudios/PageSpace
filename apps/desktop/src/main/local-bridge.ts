@@ -567,9 +567,11 @@ async function resumeBridge(envId: string) {
  * a restart it uses the saved machine key alone — no login, no dialog — and
  * PageSpace decides when the worker asks for its token, whether the computer is
  * still enrolled and its owner still allowed. What only the owner can answer
- * (a pairing that never recorded an access level) waits for Reconnect.
+ * (a pairing that never recorded an access level) waits for Reconnect. A
+ * computer whose folder went away tries again through here too, so the folder
+ * found later is checked exactly like at a first start.
  */
-async function startWithApp(envId: string) {
+async function startWithApp(envId: string, keyReadFailures = 0) {
   if (cannotStart(envId)) return;
   const expectedStops = stops;
   starting.add(envId);
@@ -580,12 +582,11 @@ async function startWithApp(envId: string) {
       raw = await bridgeKey('read', envId);
     } catch {
       if (stops !== expectedStops) return;
-      if ((failures.get(envId) ?? 0) + 1 >= KEY_READ_ATTEMPTS) {
-        failures.delete(envId);
+      if (keyReadFailures + 1 >= KEY_READ_ATTEMPTS) {
         bridgeLog(envId, 'could not read the device key; giving up until Reconnect or the next start');
         return;
       }
-      const retryIn = scheduleRestart(envId, () => void startWithApp(envId), RESTART_MAX_MS);
+      const retryIn = scheduleRestart(envId, () => void startWithApp(envId, keyReadFailures + 1), RESTART_MAX_MS);
       bridgeLog(envId, `could not read the device key; trying again in ${retryIn} ms`);
       return;
     }
@@ -735,7 +736,9 @@ function launchWorker(envId: string, pairing: SavedPairing, startedWithApp = fal
       // A worker that held one connection for a while was healthy: its exit starts the backoff over.
       endConnectedStretch();
       if (heldConnection) failures.delete(envId);
-      const retryIn = scheduleRestart(envId, () => launchWorker(envId, pairing, startedWithApp), folderMissing.has(envId) ? RESTART_MAX_MS : 0);
+      const retryIn = folderMissing.has(envId)
+        ? scheduleRestart(envId, () => void startWithApp(envId), RESTART_MAX_MS)
+        : scheduleRestart(envId, () => launchWorker(envId, pairing, startedWithApp));
       bridgeLog(envId, `${exited}; restarting in ${retryIn} ms`);
     }
     updateMenu();
