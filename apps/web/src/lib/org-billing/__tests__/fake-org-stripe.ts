@@ -85,8 +85,11 @@ export class FakeOrgStripe implements OrgBillingStripe {
   private lose = new Set<WriteOp>();
   private fail = new Map<WriteOp, Error>();
   private seq = 0;
-  /** Ids are unique across fakes: organizations.stripeCustomerId is unique in the shared database. */
-  private readonly run = Math.random().toString(36).slice(2, 10);
+  /**
+   * Ids are unique across fakes: organizations.stripeCustomerId is unique in the shared database. Digits only: letters
+   * before the `_` that follows could end in `si` or `in` and look like the prefix of another Stripe id.
+   */
+  private readonly run = String(Math.floor(Math.random() * 1e12)).padStart(12, '0');
   private clock = 1_800_000_000;
 
   loseNextResponse(op: WriteOp): void {

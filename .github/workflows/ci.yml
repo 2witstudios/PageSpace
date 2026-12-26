@@ -173,6 +173,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: suite-coverage-lib
+          # On every artifact a later job downloads: a rerun must replace the one of the attempt before.
+          # Of two with one name the download takes the higher id, which is not always the newer one.
+          overwrite: true
           path: |
             apps/*/coverage/coverage-summary.json
             packages/*/coverage/coverage-summary.json
@@ -188,6 +191,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: suite-vitest-json-lib
+          overwrite: true
           path: |
             packages/*/test-results/*.json
             apps/*/test-results/*.json
@@ -244,6 +248,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-blobs-${{ matrix.shard }}
+          overwrite: true
           path: apps/web/vitest-blobs/
           retention-days: 7
           if-no-files-found: warn
@@ -286,6 +291,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: suite-coverage-web
+          overwrite: true
           path: |
             apps/*/coverage/coverage-summary.json
             packages/*/coverage/coverage-summary.json
@@ -296,6 +302,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: suite-vitest-json-web
+          overwrite: true
           path: |
             packages/*/test-results/*.json
             apps/*/test-results/*.json
@@ -487,6 +494,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: suite-coverage-packages
+          overwrite: true
           path: |
             apps/*/coverage/coverage-summary.json
             packages/*/coverage/coverage-summary.json
@@ -497,6 +505,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: suite-vitest-json-packages
+          overwrite: true
           path: |
             packages/*/test-results/*.json
             apps/*/test-results/*.json
@@ -726,6 +735,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: suite-vitest-json-integration
+          overwrite: true
           path: |
             packages/*/test-results/*.json
             apps/*/test-results/*.json
@@ -794,6 +804,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vitest-json-results
+          overwrite: true
           path: |
             packages/*/test-results/*.json
             apps/*/test-results/*.json
@@ -933,6 +944,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-build
+          overwrite: true
           path: e2e-build.tar.zst
           compression-level: 0
           # Days, not one: a shard re-run after it expires has nothing to download, and stays red.
@@ -1083,6 +1095,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-json-results-${{ matrix.shard }}
+          overwrite: true
           path: apps/e2e/test-results/playwright-results-${{ matrix.shard }}.json
           retention-days: 7
           if-no-files-found: warn
