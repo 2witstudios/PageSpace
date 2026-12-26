@@ -105,7 +105,7 @@ describeLive('drizzle/0345 against a real Postgres', () => {
   });
 
   it('SPEND-3 (partial): a conversation may name a wallet id that no longer exists (no FK), so the gate, not the database, refuses it', async () => {
-    await client.query(`INSERT INTO "conversations" ("id", "userId", "type", "updatedAt") VALUES ('c6_c_1', 'c6_u_marcus', 'global', now())`);
+    await client.query(`INSERT INTO "conversations" ("id", "userId", "type", "updatedAt") VALUES ('c6_c_1', 'c6_u_marcus', 'client', now())`);
     expect(await attempt(`UPDATE "conversations" SET "chosenWalletId" = 'c6_w_product' WHERE "id" = 'c6_c_1'`)).toBe('ok');
     expect(await attempt(`DELETE FROM "wallets" WHERE "id" = 'c6_w_product'`)).toBe('ok');
     const { rows } = await client.query<{ chosenWalletId: string | null }>(`SELECT "chosenWalletId" FROM "conversations" WHERE "id" = 'c6_c_1'`);

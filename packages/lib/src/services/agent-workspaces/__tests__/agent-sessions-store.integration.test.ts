@@ -682,7 +682,7 @@ describe('reclaim trigger — every cascade path that can strand a live Sprite',
       id: conversationId,
       userId: probeUserId,
       title: 'probe',
-      type: over.withPage ? 'page' : 'global',
+      type: over.withPage ? 'page' : 'client',
       contextId: over.withPage ? probePageId : null,
     });
     const probeSessionId = createId();

@@ -12,10 +12,10 @@ describe('the move of chats during an upgrade', () => {
     expect(CHAT_MOVE_GATE.onUpgrade).toBe(true);
   });
 
-  it('should name a migration to run before only when it is on, and one that exists', () => {
-    if (CHAT_MOVE_GATE.before === null) return;
+  it('should run before the migration that refuses such chats, and that is on', () => {
     expect(CHAT_MOVE_GATE.onUpgrade).toBe(true);
     expect(read('packages/db/drizzle/meta/_journal.json')).toContain(`"${CHAT_MOVE_GATE.before}"`);
+    expect(read(`packages/db/drizzle/${CHAT_MOVE_GATE.before}.sql`)).toContain(`CHECK ("conversations"."type" <> 'global')`);
   });
 
   it('should be asked for by the Compose files only, so that a deploy to production never starts it', () => {

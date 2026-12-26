@@ -72,5 +72,7 @@ async function main() {
 
 main().catch((err) => {
   console.error(err);
+  // The error begins with the whole SQL of the migration. What the database said comes once more, where it is found.
+  if (err instanceof Error && 'cause' in err && err.cause instanceof Error) console.error(`\n${err.cause.message}`);
   process.exit(1);
 });

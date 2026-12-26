@@ -46,7 +46,8 @@ export const USAGE = `Move assistant chats that are on no page onto their owner'
 
 Run it at a quiet hour, and not beside the retention or purge crons: it counts chats and messages before and after.
 Chats in use are skipped: run it again until none is left, then --verify, and --verify once more some minutes later.
---revert needs a version of the app that still has assistant chats without a page.`;
+--revert needs a version of the app that still has assistant chats without a page, and a database that still takes them
+(migration 0422 is not applied).`;
 
 const DEFAULT_BATCH_SIZE = 100;
 /** The shortest key the encryption code accepts (`encryption-utils.ts`). */
@@ -609,8 +610,15 @@ async function inspectChat(tx: ReadOnlyTx, conversationId: string, type: 'global
   return { kind: 'done', size: await fingerprintOf(tx, conversationId) };
 }
 
+/** Whether migration 0422 is applied. */
+async function refusesOldChats(db: MigrationDb): Promise<boolean> {
+  const { rows } = await db.execute(sql`SELECT 1 FROM pg_constraint WHERE conrelid = 'conversations'::regclass AND conname = 'conversations_not_global_chk'`);
+  return rows.length > 0;
+}
+
 export async function runRevert({ dryRun = false, userIds, limit, runId, beforeCheck }: MoveOptions & { runId: string }): Promise<RunSummary> {
   const db = getMigrationDb();
+  if (await refusesOldChats(db)) throw new UsageError('Nothing can be put back: migration 0422 is applied, and since then the database takes no chat without a page. Going back needs the backup from before the upgrade. Nothing was changed.');
   console.log(`${dryRun ? '[DRY RUN] ' : ''}Putting back the chats of run ${runId}\n`);
   const moves = await db
     .select({ id: conversationMoves.conversationId, userId: conversationMoves.userId }).from(conversationMoves)

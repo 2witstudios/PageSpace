@@ -4,7 +4,7 @@
  *
  * Requires DATABASE_URL, like every DB-backed test here.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db, pool } from '@pagespace/db/db';
 import { eq, sql } from '@pagespace/db/operators';
@@ -18,7 +18,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
-import { closePool, createTestDb, runMigrations, truncateAll, type TestDb } from './setup';
+import { acceptOldChats, closePool, createTestDb, refuseOldChats, runMigrations, truncateAll, type TestDb } from './setup';
 import { exitCodeOf, main, parseArgs, publicResult, runMove, runRevert, runVerify, USAGE, UsageError } from '../move-global-conversations';
 
 const SECRET = 'words of a private chat';
@@ -26,12 +26,14 @@ const HOUR = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms);
 
 let testDb: TestDb;
+let rules: Awaited<ReturnType<typeof acceptOldChats>>;
 const printed: string[] = [];
 
 beforeAll(async () => {
   process.env.ENCRYPTION_KEY ||= 'test-encryption-key-32-chars-minimum-required-length';
   testDb = createTestDb();
   await runMigrations(testDb);
+  rules = await acceptOldChats(testDb);
 });
 
 beforeEach(async () => {
@@ -44,6 +46,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   vi.restoreAllMocks();
+  await refuseOldChats(testDb, rules);
   await closePool();
   await pool.end();
 });
@@ -550,6 +553,16 @@ describe('putting a run back', () => {
     await db.insert(messages).values({ conversationId: id, userId, role: 'user', content: 'x' });
     expect(await runRevert({ runId })).toMatchObject({ done: 0, skipped: { recent: 1 } });
     await expect(runRevert({ runId: 'unknown' })).rejects.toThrow(UsageError);
+  });
+});
+
+describe('putting back once the database takes no chat without a page', () => {
+  beforeEach(async () => { await refuseOldChats(testDb, rules); });
+  afterEach(async () => { rules = await acceptOldChats(testDb); });
+
+  it.each([true, false])('should be refused before anything else, and say why (dry run: %s)', async (dryRun) => {
+    await expect(runRevert({ runId: 'any', dryRun })).rejects.toThrow(/^Nothing can be put back: migration 0422 is applied, .*needs the backup/);
+    await expect(runRevert({ runId: 'any', dryRun })).rejects.toBeInstanceOf(UsageError);
   });
 });
 

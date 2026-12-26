@@ -7,7 +7,7 @@ import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
 import { aiStreamSessions } from '@pagespace/db/schema/ai-streams';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
-import { closePool, createTestDb, runMigrations, truncateAll, type TestDb } from './setup';
+import { acceptOldChats, closePool, createTestDb, refuseOldChats, runMigrations, truncateAll, type TestDb } from './setup';
 import { chatsToMove } from '../chats-to-move';
 import { moveChatsOnUpgrade } from '../move-chats-on-upgrade';
 import { runMove } from '../move-global-conversations';
@@ -17,10 +17,12 @@ const MINUTE = 60_000;
 const ago = (ms: number) => new Date(Date.now() - ms);
 const NO_WAIT = { waitMs: 0, pollMs: 10 };
 let testDb: TestDb;
+let rules: Awaited<ReturnType<typeof acceptOldChats>>;
 
 beforeAll(async () => {
   testDb = createTestDb();
   await runMigrations(testDb);
+  rules = await acceptOldChats(testDb);
 });
 beforeEach(async () => {
   process.env.ENCRYPTION_KEY = KEY;
@@ -29,6 +31,7 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   vi.restoreAllMocks();
+  await refuseOldChats(testDb, rules);
   await closePool();
   await pool.end();
 });

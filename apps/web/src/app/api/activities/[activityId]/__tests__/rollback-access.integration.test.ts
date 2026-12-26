@@ -491,11 +491,11 @@ describe('a rollback needs the access its change needs', () => {
 });
 
 describe('a rollback of a message', () => {
-  async function chatMessage(options: { isShared?: boolean; isActive?: boolean; global?: boolean } = {}) {
+  async function chatMessage(options: { isShared?: boolean; isActive?: boolean } = {}) {
     const conversationId = createId();
     const messageId = createId();
     await db.insert(conversations).values({
-      id: conversationId, userId: owner.id, type: options.global ? 'global' : 'page', contextId: options.global ? null : pageId, isShared: options.isShared ?? false, isActive: options.isActive ?? true,
+      id: conversationId, userId: owner.id, type: 'page', contextId: pageId, isShared: options.isShared ?? false, isActive: options.isActive ?? true,
     });
     await db.insert(messages).values({ id: messageId, conversationId, userId: owner.id, role: 'user', content: 'marker-now' });
     return messageId;
@@ -563,8 +563,8 @@ describe('a rollback of a message', () => {
     await expectRefused(owner, await change(edits(createId(), 'ai_chat')[0][1]), 'page');
   });
 
-  it('should let the owner of a global assistant chat undo an edit', async () => {
-    const messageId = await chatMessage({ global: true });
+  it('should let the owner undo an edit recorded before the chat was moved to its page', async () => {
+    const messageId = await chatMessage();
     await expectApplied(owner, await change(edits(messageId, 'global', { pageId: null, driveId: null })[0][1]), 'user_dashboard');
     expect(await contentNow(messageId)).toBe('marker-before');
   });

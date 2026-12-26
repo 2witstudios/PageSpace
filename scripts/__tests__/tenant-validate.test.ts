@@ -462,7 +462,7 @@ describe('validateData', () => {
       ));
       await db.execute(sql.raw(
         `INSERT INTO conversations (id, "userId", title, type, "createdAt", "updatedAt")`
-        + ` VALUES ('test_convo_outside_100', '${FIXTURES.users.owner.id}', 'Outside thread', 'global', NOW(), NOW())`,
+        + ` VALUES ('test_convo_outside_100', '${FIXTURES.users.owner.id}', 'Outside thread', 'client', NOW(), NOW())`,
       ));
       await db.execute(sql.raw(
         `INSERT INTO agent_workspace_nodes (id, "rootId", "parentId", position, "nodeType", axis, "createdAt", "updatedAt")`

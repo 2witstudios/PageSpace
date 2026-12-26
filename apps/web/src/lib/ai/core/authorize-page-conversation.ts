@@ -14,9 +14,9 @@
  *  2. **Does it belong to THIS page?** A function of the conversation's
  *     `type`, never of `contextId` alone — that column means a different thing
  *     per type, and reading it type-blind is what made the original check
- *     unsound. A `type='global'` row always has `contextId IS NULL` (enforced
- *     by `conversations_global_context_null_chk`, migration 0251), so a
- *     null-tolerant test said every global conversation belongs to every page.
+ *     unsound. Chats on no page had `contextId IS NULL`, so a null-tolerant test
+ *     said each of them belongs to every page. The database takes none of those
+ *     any more (`conversations_not_global_chk`), but `contextId` can still be null.
  *     `type='client'` had the mirror hole: its `contextId` is a DRIVE.
  *
  * The rule is the one every page-scoped READER already uses
