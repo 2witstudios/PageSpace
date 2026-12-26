@@ -288,3 +288,28 @@ describe('sharing', () => {
     expect(roomsOf('chat:conversation_renamed')).toEqual([userSessionsRoom(owner.id)]);
   });
 });
+
+describe.each(Object.entries(ACTIONS).filter(([name]) => /^(edit|delete) a message/.test(name)))('%s that is still being written', (_name, act) => {
+  it('is refused until it is finished, and changes nothing', async () => {
+    as(session(owner));
+    const t = await thread(false);
+    await db.update(messages).set({ role: 'assistant', userId: null, status: 'streaming' }).where(eq(messages.id, t.messageId));
+    const before = await stateOf(t);
+
+    const [status, body] = await answer(await act(t));
+    expect(status).toBe(409);
+    expect(body.error).toMatch(/still generating/);
+    expect(await stateOf(t)).toEqual(before);
+    expect(await sentAbout(t)).toEqual([]);
+
+    await db.update(messages).set({ status: 'complete' }).where(eq(messages.id, t.messageId));
+    expect((await act(t)).status).toBe(200);
+  });
+
+  it('is still answered as a missing one to someone who may not open the conversation', async () => {
+    as(session(editor));
+    const t = await thread(false);
+    await db.update(messages).set({ status: 'streaming' }).where(eq(messages.id, t.messageId));
+    expect(await answer(await act(t))).toEqual(await answer(await act(unknownThread())));
+  });
+});
