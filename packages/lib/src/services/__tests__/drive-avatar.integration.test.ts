@@ -13,6 +13,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { avatarPath, MARK_COLORS } from '../../avatars/avatar-core';
 import { setDriveAvatar } from '../drive-service';
 
@@ -29,7 +30,7 @@ beforeAll(async () => {
 afterEach(async () => {
   const driveIds = created.drives.splice(0);
   const userIds = created.users.splice(0);
-  if (driveIds.length) await db.delete(drives).where(inArray(drives.id, driveIds));
+  if (driveIds.length) await deleteDrives(inArray(drives.id, driveIds));
   if (userIds.length) await db.delete(users).where(inArray(users.id, userIds));
 });
 

@@ -20,6 +20,7 @@ import { db, pool } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveMembers } from '@pagespace/db/schema/members';
@@ -61,7 +62,7 @@ async function teardown() {
     await db.delete(wallets).where(eq(wallets.orgId, orgId));
     await db.delete(orgInvitations).where(eq(orgInvitations.orgId, orgId));
     if (driveId) await db.delete(driveMembers).where(eq(driveMembers.driveId, driveId));
-    await db.delete(drives).where(eq(drives.orgId, orgId));
+    await deleteDrives(eq(drives.orgId, orgId));
     await db.delete(orgMembers).where(eq(orgMembers.orgId, orgId));
     await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, orgId));
     await db.delete(organizations).where(eq(organizations.id, orgId));

@@ -21,6 +21,7 @@ import { driveAgentMembers, driveMembers, pagePermissions } from '@pagespace/db/
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { FULL_SKILL_ACCESS } from '@pagespace/lib/commands/skill-access';
@@ -140,7 +141,7 @@ afterAll(async () => {
   await db.delete(creditLedger).where(inArray(creditLedger.userId, everyone));
   await db.delete(aiUsageLogs).where(inArray(aiUsageLogs.userId, everyone));
   await db.delete(wallets).where(inArray(wallets.userId, everyone));
-  await db.delete(drives).where(inArray(drives.id, [driveId, homeId]));
+  await deleteDrives(inArray(drives.id, [driveId, homeId]));
   await db.delete(users).where(inArray(users.id, everyone));
 });
 

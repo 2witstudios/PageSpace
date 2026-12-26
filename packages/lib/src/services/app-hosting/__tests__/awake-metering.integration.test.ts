@@ -32,6 +32,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray, sql } from '@pagespace/db/operators';
 import { requireDb, dbSkipExplicitlyAllowed } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { publishedApps, publishedAppMachineEvents } from '@pagespace/db/schema/published-apps';
@@ -151,7 +152,7 @@ afterAll(async () => {
   await db.delete(publishedAppMachineEvents).where(eq(publishedAppMachineEvents.publishedAppId, appId));
   await db.delete(publishedApps).where(eq(publishedApps.id, appId));
   await db.delete(driveEnvs).where(eq(driveEnvs.id, envId));
-  await db.delete(drives).where(eq(drives.id, driveId));
+  await deleteDrives(eq(drives.id, driveId));
   await db.delete(users).where(inArray(users.id, [ownerId]));
 });
 

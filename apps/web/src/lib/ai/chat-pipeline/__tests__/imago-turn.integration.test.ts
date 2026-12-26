@@ -93,6 +93,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { globalAssistantConfig, integrationConnections, integrationProviders } from '@pagespace/db/schema/integrations';
 import { mcpTokenDrives } from '@pagespace/db/schema/members';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { AGENT_DISPATCH_SIGNATURE_HEADER, signAgentDispatch } from '@pagespace/lib/auth/agent-dispatch-payload';
 import { generateToken } from '@pagespace/lib/auth/token-utils';
@@ -271,7 +272,7 @@ beforeAll(async () => {
 afterAll(async () => {
   restoreCodeExecutionFlag();
   if (seededUserIds.length > 0) {
-    await db.delete(drives).where(inArray(drives.ownerId, seededUserIds));
+    await deleteDrives(inArray(drives.ownerId, seededUserIds));
     await db.delete(users).where(inArray(users.id, seededUserIds));
   }
   if (seededProviderIds.length > 0) {

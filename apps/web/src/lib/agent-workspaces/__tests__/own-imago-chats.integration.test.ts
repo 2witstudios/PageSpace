@@ -17,6 +17,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers } from '@pagespace/db/schema/members';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -128,7 +129,7 @@ afterEach(() => {
   seeded.push(world.lead.id, world.host.id, world.person.id, world.stranger.id);
 });
 afterAll(async () => {
-  await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  await deleteDrives(inArray(drives.ownerId, seeded));
   await db.delete(users).where(inArray(users.id, seeded));
 });
 

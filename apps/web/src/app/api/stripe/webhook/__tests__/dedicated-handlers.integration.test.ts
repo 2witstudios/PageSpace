@@ -21,6 +21,7 @@ import { organizations } from '@pagespace/db/schema/organizations';
 import { publishedApps } from '@pagespace/db/schema/published-apps';
 import { publishedAppSubscriptions } from '@pagespace/db/schema/published-app-subscriptions';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import type { Stripe } from '@/lib/stripe';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
@@ -42,7 +43,7 @@ afterEach(async () => {
   if (created.driveIds.length > 0) {
     await db.delete(publishedApps).where(inArray(publishedApps.driveId, created.driveIds));
     await db.delete(driveEnvs).where(inArray(driveEnvs.driveId, created.driveIds));
-    await db.delete(drives).where(inArray(drives.id, created.driveIds));
+    await deleteDrives(inArray(drives.id, created.driveIds));
   }
   if (created.orgIds.length > 0) await db.delete(organizations).where(inArray(organizations.id, created.orgIds));
   if (created.userIds.length > 0) await db.delete(users).where(inArray(users.id, created.userIds));

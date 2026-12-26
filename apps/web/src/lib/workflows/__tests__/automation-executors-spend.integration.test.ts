@@ -52,6 +52,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { automationSkipNotices, walletCapAlerts, walletConsumerCaps, wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { leaveOrganization } from '@pagespace/lib/organizations/leave';
 import { setDriveWalletCap } from '@pagespace/lib/services/drive-wallet-service';
 import { POST as cronWorkflows } from '@/app/api/cron/workflows/route';
@@ -165,7 +166,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(wallets).where(eq(wallets.id, w.productWalletId));
   await db.delete(wallets).where(eq(wallets.id, w.poolId));
   await db.delete(wallets).where(inArray(wallets.userId, w.userIds));
-  await db.delete(drives).where(eq(drives.id, w.productId));
+  await deleteDrives(eq(drives.id, w.productId));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));
   await db.delete(organizations).where(eq(organizations.id, w.orgId));
   await db.delete(users).where(inArray(users.id, w.userIds));

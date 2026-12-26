@@ -19,6 +19,7 @@ import { sessions } from '@pagespace/db/schema/sessions';
 import { files } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { listOrgDriveUsage, listOrgGuests, listOrgMemberActivity, listOrgTrashedDrives } from '../org-read-models';
 
 // The sessions run in a zone other than UTC on purpose: end dates are stored in UTC, whatever the session's zone.
@@ -95,7 +96,7 @@ describe.skipIf(!ok)('org read models (real Postgres)', () => {
     await db.delete(sessions).where(inArray(sessions.id, ids.sessions));
     await db.delete(files).where(inArray(files.id, ids.files));
     await db.delete(driveMembers).where(inArray(driveMembers.driveId, ids.drives));
-    await db.delete(drives).where(inArray(drives.id, ids.drives));
+    await deleteDrives(inArray(drives.id, ids.drives));
     await db.delete(orgMembers).where(eq(orgMembers.orgId, ids.orgId));
     await db.delete(organizations).where(eq(organizations.id, ids.orgId));
     await db.delete(users).where(inArray(users.id, ids.users));

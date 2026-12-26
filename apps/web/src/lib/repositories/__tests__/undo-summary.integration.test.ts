@@ -12,6 +12,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { dropUndoneFromSummary, invalidate, upsertState } from '@/lib/ai/core/compaction/compaction-repository';
 import { executeAiUndo } from '@/services/api/ai-undo-service';
@@ -45,7 +46,7 @@ describe('undo and the summary of a chat', () => {
     // The undo's activity entry is written after it returns, and can deadlock with these deletes.
     await vi.waitFor(async () => {
       await db.delete(conversations).where(eq(conversations.userId, userId));
-      await db.delete(drives).where(eq(drives.id, driveId));
+      await deleteDrives(eq(drives.id, driveId));
       await db.delete(users).where(eq(users.id, userId));
     }, { timeout: 8_000 });
   });

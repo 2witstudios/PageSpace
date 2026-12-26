@@ -13,6 +13,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { driveRoles } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -66,7 +67,7 @@ afterEach(() => {
 });
 afterAll(async () => {
   await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
-  await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  await deleteDrives(inArray(drives.ownerId, seeded));
   await db.delete(users).where(inArray(users.id, seeded));
 });
 

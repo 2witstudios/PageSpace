@@ -43,6 +43,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { agentClaims, agentIdentities } from '@pagespace/db/schema/agent-identities';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { solvePow } from '@pagespace/lib/auth/agent/pow';
 import { normalizeUserCode } from '@pagespace/lib/auth/oauth/user-code';
 import { hashToken } from '@pagespace/lib/auth/token-utils';
@@ -163,7 +164,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!dbAvailable || createdUserIds.length === 0) return;
-  await db.delete(drives).where(inArray(drives.ownerId, createdUserIds));
+  await deleteDrives(inArray(drives.ownerId, createdUserIds));
   await db.delete(users).where(inArray(users.id, createdUserIds));
 });
 

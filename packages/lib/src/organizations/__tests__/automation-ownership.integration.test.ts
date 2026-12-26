@@ -33,6 +33,7 @@ import { organizations, orgInvitations, orgMembers, orgSubscriptions } from '@pa
 import { walletCapAlerts, walletConsumerCaps, wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { leaveOrganization } from '../leave';
 import { removeMember } from '../membership';
 import { accountRepository } from '../../repositories/account-repository';
@@ -164,7 +165,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(wallets).where(eq(wallets.id, w.poolId));
   await db.delete(wallets).where(inArray(wallets.userId, w.userIds));
   // Pages, page webhooks, task items and drive members go with the drives.
-  await db.delete(drives).where(inArray(drives.id, [w.productId, w.sideId]));
+  await deleteDrives(inArray(drives.id, [w.productId, w.sideId]));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));
   await db.delete(organizations).where(eq(organizations.id, w.orgId));
   await db.delete(users).where(inArray(users.id, w.userIds));

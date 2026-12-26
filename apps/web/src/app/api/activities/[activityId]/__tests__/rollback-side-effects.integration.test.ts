@@ -14,6 +14,7 @@ import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { publishedPages } from '@pagespace/db/schema/published-pages';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
@@ -98,7 +99,7 @@ afterAll(async () => {
   const owned = (await db.select({ id: drives.id }).from(drives).where(inArray(drives.ownerId, seeded))).map(({ id }) => id);
   await db.delete(contentSiteHolds).where(inArray(contentSiteHolds.driveId, owned));
   await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
-  await db.delete(drives).where(inArray(drives.id, owned));
+  await deleteDrives(inArray(drives.id, owned));
   await db.delete(users).where(inArray(users.id, seeded));
 });
 

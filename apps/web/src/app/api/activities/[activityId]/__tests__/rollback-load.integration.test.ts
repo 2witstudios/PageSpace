@@ -15,6 +15,7 @@ import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
@@ -62,7 +63,7 @@ beforeAll(ensureTestDb);
 beforeEach(async () => { person = await createPerson(); });
 afterAll(async () => {
   await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
-  await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  await deleteDrives(inArray(drives.ownerId, seeded));
   await db.delete(users).where(inArray(users.id, seeded));
 });
 

@@ -25,6 +25,7 @@ import { driveShareLinks, pageShareLinks } from '@pagespace/db/schema/share-link
 import { driveJoinRequests } from '@pagespace/db/schema/drive-join-requests';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 
 // The org audit chain is a separate store this suite does not assert; nothing may be left in it.
 
@@ -144,7 +145,7 @@ async function teardown(w: World): Promise<void> {
     await db.delete(driveMembers).where(inArray(driveMembers.driveId, ours));
     await db.delete(driveRoles).where(inArray(driveRoles.driveId, ours));
     await db.delete(pages).where(inArray(pages.driveId, ours));
-    await db.delete(drives).where(inArray(drives.id, ours));
+    await deleteDrives(inArray(drives.id, ours));
   }
   await db.delete(activityLogs).where(inArray(activityLogs.userId, w.userIds));
   await db.delete(mcpTokens).where(inArray(mcpTokens.userId, w.userIds));

@@ -17,6 +17,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -53,7 +54,7 @@ describe('tag-service (integration)', () => {
     await db.delete(pagePermissions);
     await db.delete(pages);
     await db.delete(driveMembers);
-    await db.delete(drives);
+    await deleteDrives(undefined);
     await db.delete(users);
   });
 

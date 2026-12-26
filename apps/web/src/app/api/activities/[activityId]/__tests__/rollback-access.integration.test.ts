@@ -19,6 +19,7 @@ import { files } from '@pagespace/db/schema/storage';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import type { AuditEvent, SecurityAuditService } from '@pagespace/lib/audit/security-audit';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
@@ -74,7 +75,7 @@ afterAll(async () => {
   if (seeded.length === 0) return;
   // Log rows point at people, drives and pages at once, so they go first
   await db.delete(activityLogs).where(inArray(activityLogs.userId, seeded));
-  await db.delete(drives).where(inArray(drives.ownerId, seeded));
+  await deleteDrives(inArray(drives.ownerId, seeded));
   await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, db.select({ id: organizations.id }).from(organizations).where(inArray(organizations.ownerId, seeded))));
   await db.delete(organizations).where(inArray(organizations.ownerId, seeded));
   await db.delete(users).where(inArray(users.id, seeded));

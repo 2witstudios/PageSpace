@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
@@ -59,7 +60,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await db.delete(driveEnvs).where(eq(driveEnvs.driveId, driveId));
-  await db.delete(drives).where(eq(drives.id, driveId));
+  await deleteDrives(eq(drives.id, driveId));
   await db.delete(users).where(eq(users.id, ownerId));
   await db.delete(users).where(eq(users.id, otherOwnerId));
 });

@@ -16,6 +16,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveMembers } from '@pagespace/db/schema/members';
@@ -156,7 +157,7 @@ async function teardownAll(): Promise<void> {
       await db.delete(orgGuestHolds).where(inArray(orgGuestHolds.driveId, driveIds));
       await db.delete(driveMembers).where(inArray(driveMembers.driveId, driveIds));
       await db.delete(pages).where(inArray(pages.driveId, driveIds));
-      await db.delete(drives).where(inArray(drives.id, driveIds));
+      await deleteDrives(inArray(drives.id, driveIds));
     }
     await db.delete(orgMemberDepartures).where(inArray(orgMemberDepartures.orgId, orgIds));
     await db.delete(orgDomains).where(inArray(orgDomains.orgId, orgIds));

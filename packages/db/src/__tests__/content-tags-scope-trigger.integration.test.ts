@@ -27,6 +27,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { inArray } from 'drizzle-orm';
 import { db } from '../db';
+import { deleteDrives } from '../test/cleanup';
 import { sql } from '../operators';
 import { users } from '../schema/auth';
 import { drives, pages, tags } from '../schema/core';
@@ -105,7 +106,7 @@ beforeAll(async () => {
 afterAll(async () => {
   // `content_tags`, `pages`, `tags` and the message tables all cascade from these
   // two roots, so deleting them takes every seeded row with it.
-  await db.delete(drives).where(inArray(drives.id, [id.driveA, id.driveB]));
+  await deleteDrives(inArray(drives.id, [id.driveA, id.driveB]));
   await db.delete(users).where(inArray(users.id, [id.userA]));
 });
 
@@ -373,7 +374,7 @@ describe('content_tags_target_scope trigger — must never block Art 17 erasure'
       const row = await db.select({ createdBy: contentTags.createdBy }).from(contentTags).where(inArray(contentTags.id, [rowId]));
       expect(row[0].createdBy, 'the attribution must be nulled, which is what erasure means here').toBeNull();
     } finally {
-      await db.delete(drives).where(inArray(drives.id, [driveHome, driveElsewhere]));
+      await deleteDrives(inArray(drives.id, [driveHome, driveElsewhere]));
       await db.delete(users).where(inArray(users.id, [owner, tagger]));
     }
   });

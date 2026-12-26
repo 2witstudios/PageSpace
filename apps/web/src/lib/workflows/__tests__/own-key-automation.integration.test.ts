@@ -46,6 +46,7 @@ import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { zoomConnections } from '@pagespace/db/schema/zoom';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { createAgentAccountRepository } from '@pagespace/lib/agent-accounts/agent-account-repository';
 import type { CanonicalOrigin } from '@pagespace/lib/agent-accounts/canonical-request';
 import { MODEL_KEY_PROVIDER_SLUG } from '@pagespace/lib/agent-accounts/inference/model-key';
@@ -153,7 +154,7 @@ afterEach(async () => {
   await db.delete(workflows).where(eq(workflows.driveId, driveId));
   await db.delete(calendarEvents).where(eq(calendarEvents.driveId, driveId));
   await db.delete(wallets).where(eq(wallets.userId, userId));
-  await db.delete(drives).where(eq(drives.id, driveId));
+  await deleteDrives(eq(drives.id, driveId));
   await db.delete(users).where(eq(users.id, userId));
 });
 

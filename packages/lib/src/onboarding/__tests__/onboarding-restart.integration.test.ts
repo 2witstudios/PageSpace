@@ -16,6 +16,7 @@ import { featureFlagUserOverrides } from '@pagespace/db/schema/feature-flags';
 import { driveMembers } from '@pagespace/db/schema/members';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { getDriveInvitation } from '../drive-invitation';
 import { provisionHomeDriveIfNeeded } from '../home-drive';
 import { HOW_TO_BUILD_TITLE } from '../how-to-build-page';
@@ -46,7 +47,7 @@ describe('first run (Postgres)', () => {
 
   afterAll(async () => {
     if (userIds.length === 0) return;
-    await db.delete(drives).where(inArray(drives.ownerId, userIds));
+    await deleteDrives(inArray(drives.ownerId, userIds));
     await db.delete(users).where(inArray(users.id, userIds));
   });
 

@@ -19,6 +19,7 @@ import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { appHostingReclaims, publishedApps } from '@pagespace/db/schema/published-apps';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { reattributeRemovedCreators } from '../creator-reattribution';
 
 const audit = vi.hoisted(() => ({ events: [] as Array<Record<string, unknown>> }));
@@ -93,7 +94,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(appHostingReclaims).where(eq(appHostingReclaims.publishedAppId, w.appId));
   await db.delete(driveEnvs).where(inArray(driveEnvs.id, Object.values(w.envIds)));
   await db.delete(driveMembers).where(eq(driveMembers.driveId, w.driveId));
-  await db.delete(drives).where(eq(drives.id, w.driveId));
+  await deleteDrives(eq(drives.id, w.driveId));
   await db.delete(orgMembers).where(eq(orgMembers.orgId, w.orgId));
   await db.delete(organizations).where(eq(organizations.id, w.orgId));
   await db.delete(users).where(inArray(users.id, w.userIds));

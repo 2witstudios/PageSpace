@@ -11,6 +11,7 @@ import { drives, pages } from '@pagespace/db/schema/core';
 import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { ensureMemoryPages, moveProfileToMemoryPages } from '../../memory/memory-pages';
 import { provisionHomeDriveIfNeeded } from '../home-drive';
 
@@ -26,7 +27,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (userIds.length === 0) return;
-  await db.delete(drives).where(inArray(drives.ownerId, userIds));
+  await deleteDrives(inArray(drives.ownerId, userIds));
   await db.delete(users).where(inArray(users.id, userIds));
 });
 

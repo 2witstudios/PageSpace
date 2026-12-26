@@ -19,6 +19,7 @@ import { subscriptions } from '@pagespace/db/schema/subscriptions';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { canConsumeAI } from '../credit-gate';
 import { tierAllowanceCents } from '../money-model';
 import { PERSONAL_SPEND } from '../spend-target';
@@ -95,7 +96,7 @@ describe('the comped personal root roll lives in the period sweep, never in the 
     const roots = await db.select({ id: wallets.id }).from(wallets).where(inArray(wallets.userId, ids));
     if (roots.length > 0) await db.delete(wallets).where(inArray(wallets.parentWalletId, roots.map((r) => r.id)));
     await db.delete(wallets).where(inArray(wallets.userId, ids));
-    await db.delete(drives).where(inArray(drives.ownerId, ids));
+    await deleteDrives(inArray(drives.ownerId, ids));
     await db.delete(users).where(inArray(users.id, ids));
   });
 

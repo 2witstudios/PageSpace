@@ -9,6 +9,7 @@ import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { wallets, walletFundingLegs } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { resetAuditDbBindingForTests } from '../../audit/audit-db-binding';
 import { resetDefaultSecurityAuditForTests } from '../../audit/security-audit';
 import { deleteOrganization, type DriveDeletionChoice } from '../deletion';
@@ -24,7 +25,7 @@ beforeAll(async () => {
   catch (error) { requireDb('org-deletion-wallets.integration.test.ts', error); }
 });
 afterEach(async () => {
-  if (created.drives.length) await db.delete(drives).where(inArray(drives.id, created.drives.splice(0)));
+  if (created.drives.length) await deleteDrives(inArray(drives.id, created.drives.splice(0)));
   const rows = await db.select().from(wallets);
   const ours = rows.filter(row => (row.userId && created.users.includes(row.userId)) || (row.orgId && created.orgs.includes(row.orgId)));
   for (const ids of [ours.filter(row => row.parentWalletId !== null).map(row => row.id), ours.filter(row => row.parentWalletId === null).map(row => row.id)]) {

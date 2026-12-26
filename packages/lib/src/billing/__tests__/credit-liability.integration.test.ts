@@ -21,6 +21,7 @@ import { wallets, walletFundingLegs, isPersonalRootWallet } from '@pagespace/db/
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { readCreditLiability } from '../credit-liability-query';
 import { donateToDriveWallet } from '../wallet-funding-shell';
 import { consumeCredits } from '../credit-consume';
@@ -67,7 +68,7 @@ describe('credit liability against Postgres', () => {
     if (created.rootWallets.length) await db.delete(wallets).where(inArray(wallets.id, created.rootWallets));
     if (created.drives.length) {
       await db.delete(driveMembers).where(inArray(driveMembers.driveId, created.drives));
-      await db.delete(drives).where(inArray(drives.id, created.drives));
+      await deleteDrives(inArray(drives.id, created.drives));
     }
     if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs));
     if (created.users.length) await db.delete(users).where(inArray(users.id, created.users));

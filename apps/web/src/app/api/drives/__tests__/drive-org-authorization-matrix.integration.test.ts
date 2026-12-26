@@ -16,6 +16,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { driveJoinRequests } from '@pagespace/db/schema/drive-join-requests';
@@ -145,12 +146,12 @@ describe('ORG-5 X-1 the drive-org and join-request handlers authorize every role
     const orgIds = created.orgs.splice(0);
     const userIds = created.users.splice(0);
     if (orgIds.length > 0) {
-      await db.delete(drives).where(inArray(drives.orgId, orgIds));
+      await deleteDrives(inArray(drives.orgId, orgIds));
       await db.delete(orgMembers).where(inArray(orgMembers.orgId, orgIds));
       await db.delete(organizations).where(inArray(organizations.id, orgIds));
     }
     if (userIds.length > 0) {
-      await db.delete(drives).where(inArray(drives.ownerId, userIds));
+      await deleteDrives(inArray(drives.ownerId, userIds));
       await db.delete(users).where(inArray(users.id, userIds));
     }
   });

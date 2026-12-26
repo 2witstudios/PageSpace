@@ -14,6 +14,7 @@ import { db, pool } from '@pagespace/db/db';
 import { and, eq, inArray, sql } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users, mcpTokens } from '@pagespace/db/schema/auth';
 import { drives, storageEvents } from '@pagespace/db/schema/core';
 import { files } from '@pagespace/db/schema/storage';
@@ -93,7 +94,7 @@ describe('org services (real Postgres)', () => {
       : [];
     const orgIds = [...new Set([...trackedOrgIds, ...ownedOrgs.map((org) => org.id)])];
 
-    if (driveIds.length) await db.delete(drives).where(inArray(drives.id, driveIds));
+    if (driveIds.length) await deleteDrives(inArray(drives.id, driveIds));
     if (orgIds.length) {
       await db.update(drives).set({ orgId: null }).where(inArray(drives.orgId, orgIds));
       // org_members and org_invitations cascade with the organization row; its subscription restricts it.

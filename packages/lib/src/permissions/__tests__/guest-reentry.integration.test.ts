@@ -15,6 +15,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db, pool } from '@pagespace/db/db';
 import { and, eq, inArray, sql } from '@pagespace/db/operators';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
@@ -74,7 +75,7 @@ let w: World;
 
 async function cleanup() {
   // Holds, grants, member rows, roles and token scopes go with their drive; then org rows; users (and their tokens) last.
-  if (created.driveIds.length) await db.delete(drives).where(inArray(drives.id, created.driveIds));
+  if (created.driveIds.length) await deleteDrives(inArray(drives.id, created.driveIds));
   if (created.orgIds.length) {
     await db.delete(orgGuestHolds).where(inArray(orgGuestHolds.orgId, created.orgIds));
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, created.orgIds));

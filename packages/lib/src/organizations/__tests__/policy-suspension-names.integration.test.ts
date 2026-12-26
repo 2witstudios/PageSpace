@@ -12,6 +12,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { nameSuspensions } from '../policy-suspension-names';
 import type { SuspendedListing } from '../policy-suspension';
 
@@ -40,7 +41,7 @@ describe('suspended items carry names (real Postgres)', () => {
 
   afterAll(async () => {
     if (ok) {
-      await db.delete(drives).where(inArray(drives.id, [ids.openId, ids.privateId]));
+      await deleteDrives(inArray(drives.id, [ids.openId, ids.privateId]));
       await db.delete(orgMembers).where(eq(orgMembers.orgId, ids.orgId));
       await db.delete(organizations).where(eq(organizations.id, ids.orgId));
       await db.delete(users).where(inArray(users.id, ids.users));

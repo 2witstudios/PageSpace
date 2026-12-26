@@ -6,6 +6,7 @@ import { and, eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import * as provisioning from '@pagespace/lib/agents/provision-imago-agents';
 import * as homes from '@pagespace/lib/onboarding/home-drive';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -23,7 +24,7 @@ beforeAll(ensureTestDb);
 beforeEach(async () => { userId = (await factories.createUser()).id; });
 afterEach(async () => {
   vi.restoreAllMocks();
-  await db.delete(drives).where(eq(drives.ownerId, userId));
+  await deleteDrives(eq(drives.ownerId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
 

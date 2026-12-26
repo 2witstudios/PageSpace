@@ -25,6 +25,7 @@ import { userPersonalization } from '@pagespace/db/schema/personalization';
 import { files } from '@pagespace/db/schema/storage';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { credentialActor } from '../../../permissions/access-actor';
 import * as orgMembership from '../../../permissions/org-drive-membership';
 import { collectAllUserData, collectUserDrives, collectUserPages } from '../gdpr-export';
@@ -44,7 +45,7 @@ beforeAll(() => {
 afterEach(async () => {
   vi.restoreAllMocks();
   if (created.users.length) await db.delete(activityLogs).where(inArray(activityLogs.userId, created.users));
-  if (created.drives.length) await db.delete(drives).where(inArray(drives.id, created.drives.splice(0)));
+  if (created.drives.length) await deleteDrives(inArray(drives.id, created.drives.splice(0)));
   if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs.splice(0)));
   if (created.users.length) await db.delete(users).where(inArray(users.id, created.users.splice(0)));
 });

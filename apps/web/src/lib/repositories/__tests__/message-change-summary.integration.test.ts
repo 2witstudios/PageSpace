@@ -14,6 +14,7 @@ import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { generateCSRFToken } from '@pagespace/lib/auth/csrf-utils';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { POST as rollback } from '@/app/api/activities/[activityId]/rollback/route';
@@ -51,7 +52,7 @@ afterAll(async () => {
   await vi.waitFor(async () => {
     await db.delete(activityLogs).where(eq(activityLogs.userId, userId));
     await db.delete(conversations).where(eq(conversations.userId, userId));
-    await db.delete(drives).where(eq(drives.id, driveId));
+    await deleteDrives(eq(drives.id, driveId));
     await db.delete(users).where(eq(users.id, userId));
   }, { timeout: 8_000 });
 });

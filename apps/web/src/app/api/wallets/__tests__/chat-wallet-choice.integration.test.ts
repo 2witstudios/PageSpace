@@ -10,6 +10,7 @@ import { wallets } from '@pagespace/db/schema/wallets';
 import { creditLedger } from '@pagespace/db/schema/credits';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { conversationSpend } from '@pagespace/lib/billing/spend-target';
 import { resolveCallSpend } from '@pagespace/lib/billing/spend-resolution';
 import { consumeCredits } from '@pagespace/lib/billing/credit-consume';
@@ -29,7 +30,7 @@ afterEach(async () => {
     await db.delete(creditLedger).where(inArray(creditLedger.userId, ids.users));
   }
   for (const id of ids.wallets.splice(0).reverse()) await db.delete(wallets).where(eq(wallets.id, id));
-  if (ids.drives.length) await db.delete(drives).where(inArray(drives.id, ids.drives.splice(0)));
+  if (ids.drives.length) await deleteDrives(inArray(drives.id, ids.drives.splice(0)));
   if (ids.orgs.length) await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, ids.orgs));
   if (ids.orgs.length) await db.delete(organizations).where(inArray(organizations.id, ids.orgs.splice(0)));
   if (ids.users.length) await db.delete(users).where(inArray(users.id, ids.users.splice(0)));

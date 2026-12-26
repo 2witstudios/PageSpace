@@ -26,6 +26,7 @@ import { driveShareLinks } from '@pagespace/db/schema/share-links';
 import { walletConsumerCaps, wallets, walletFundingLegs } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import type { SessionClaims } from '../../auth/session-service';
 import { EnforcedAuthContext } from '../../permissions/enforced-context';
 import { canUserViewPage, getUserDriveAccess } from '../../permissions/permissions';
@@ -192,7 +193,7 @@ describe('a lapsed org, every capability at once (real Postgres)', () => {
       await db.delete(pagePermissions).where(inArray(pagePermissions.userId, userIds));
       await db.delete(pages).where(inArray(pages.driveId, driveIds));
       await db.delete(driveMembers).where(inArray(driveMembers.driveId, driveIds));
-      await db.delete(drives).where(inArray(drives.id, driveIds));
+      await deleteDrives(inArray(drives.id, driveIds));
       await db.delete(orgInvitations).where(eq(orgInvitations.orgId, orgId));
       await db.delete(orgMembers).where(eq(orgMembers.orgId, orgId));
       await db.delete(organizations).where(eq(organizations.id, orgId));

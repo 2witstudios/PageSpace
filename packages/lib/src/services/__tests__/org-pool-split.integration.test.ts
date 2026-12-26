@@ -17,6 +17,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { getOrgPoolSplit } from '../drive-wallet-service';
 
 // Reachability is settled before collection, so a DB-less run skips the suite (requireDb throws unless opted out).
@@ -67,7 +68,7 @@ describe.skipIf(!ok)('org pool split read model (real Postgres)', () => {
     await db.delete(creditLedger).where(inArray(creditLedger.userId, w.userIds));
     await db.delete(wallets).where(inArray(wallets.id, w.wallets));
     await db.delete(wallets).where(eq(wallets.id, w.poolId));
-    await db.delete(drives).where(inArray(drives.id, w.drives));
+    await deleteDrives(inArray(drives.id, w.drives));
     await db.delete(orgMembers).where(eq(orgMembers.orgId, w.orgId));
     await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));
     await db.delete(organizations).where(inArray(organizations.id, [w.orgId, w.emptyOrgId]));

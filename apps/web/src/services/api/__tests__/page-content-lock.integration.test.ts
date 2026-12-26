@@ -14,6 +14,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray, sql } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 // Page writes snapshot content to object storage (no credentials here): only
@@ -85,7 +86,7 @@ describe('the content lock against real Postgres', () => {
   });
 
   afterAll(async () => {
-    await db.delete(drives).where(inArray(drives.id, createdDrives));
+    await deleteDrives(inArray(drives.id, createdDrives));
     await db.delete(users).where(inArray(users.id, createdUsers));
   });
 

@@ -15,6 +15,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { deviceTokens, users, verificationTokens } from '@pagespace/db/schema/auth';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { createDeviceTokenRecord } from '@pagespace/lib/auth/device-auth-utils';
 import { computeActionBindingHash } from '@pagespace/lib/auth/step-up-decisions';
@@ -81,7 +82,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  if (orgIds.length) await db.delete(drives).where(inArray(drives.orgId, orgIds));
+  if (orgIds.length) await deleteDrives(inArray(drives.orgId, orgIds));
   if (orgIds.length) await db.delete(organizations).where(inArray(organizations.id, orgIds.splice(0)));
   if (userIds.length) await db.delete(users).where(inArray(users.id, userIds.splice(0)));
 });

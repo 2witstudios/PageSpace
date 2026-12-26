@@ -10,6 +10,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { factories } from '../test/factories';
+import { deleteDrives } from '../test/cleanup';
 import { db } from '../db';
 import { users } from '../schema/auth';
 import { drives } from '../schema/core';
@@ -42,7 +43,7 @@ describe('drive_envs.substrate + drive_env_local (real Postgres)', () => {
   }
 
   afterEach(async () => {
-    for (const id of createdDrives.splice(0)) await db.delete(drives).where(eq(drives.id, id)).catch(() => {});
+    for (const id of createdDrives.splice(0)) await deleteDrives(eq(drives.id, id)).catch(() => {});
     for (const id of createdUsers.splice(0)) await db.delete(users).where(eq(users.id, id)).catch(() => {});
   });
 

@@ -19,6 +19,7 @@ import { creditLedger, creditHolds } from '@pagespace/db/schema/credits';
 import { wallets, walletFundingLegs, personalRootWalletOf } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import {
   applyOrgPoolRefill,
   resetDueAllocations,
@@ -88,7 +89,7 @@ describe('wallet funding against Postgres', () => {
     if (created.users.length) await db.delete(wallets).where(inArray(wallets.userId, created.users));
     if (created.drives.length) {
       await db.delete(driveMembers).where(inArray(driveMembers.driveId, created.drives));
-      await db.delete(drives).where(inArray(drives.id, created.drives));
+      await deleteDrives(inArray(drives.id, created.drives));
     }
     if (created.orgs.length) await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, created.orgs));
     if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs));

@@ -27,6 +27,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { wallets, walletFundingLegs, driveSpendOverrides, personalRootWalletOf } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { CONSUMER_WALLET_FIELDS } from '../../billing/wallet-views';
 import { DEFAULT_SEAT_ALLOWANCE_CENTS, utcDayStartMs } from '../../billing/wallet-core';
 import {
@@ -140,7 +141,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(wallets).where(eq(wallets.parentWalletId, w.poolId));
   await db.delete(wallets).where(eq(wallets.id, w.poolId));
   await db.delete(wallets).where(inArray(wallets.userId, w.userIds));
-  await db.delete(drives).where(eq(drives.orgId, w.orgId));
+  await deleteDrives(eq(drives.orgId, w.orgId));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));
   await db.delete(organizations).where(eq(organizations.id, w.orgId));
   await db.delete(users).where(inArray(users.id, w.userIds));
@@ -755,7 +756,7 @@ describe('drive-wallet service (real Postgres)', () => {
       await db.delete(creditHolds).where(eq(creditHolds.walletId, child.id));
       await db.delete(creditLedger).where(inArray(creditLedger.walletId, [child.id, root.id]));
       await db.delete(wallets).where(eq(wallets.id, child.id));
-      await db.delete(drives).where(eq(drives.id, notes.id));
+      await deleteDrives(eq(drives.id, notes.id));
     }
   });
   it('WAL-3 (partial) a top-up and a donation into the same drive wallet from the same root never deadlock: both lock the drive wallet, then its parent (the global order)', async () => {
@@ -797,7 +798,7 @@ describe('drive-wallet service (real Postgres)', () => {
     } finally {
       await db.delete(creditLedger).where(inArray(creditLedger.walletId, [child.id, root.id]));
       await db.delete(wallets).where(eq(wallets.id, child.id));
-      await db.delete(drives).where(eq(drives.id, notes.id));
+      await deleteDrives(eq(drives.id, notes.id));
     }
   }, 20_000);
   it('WAL-3 (partial) two top-ups racing with the same idempotency key land once: one moves the money, the other answers duplicate, neither fails', async () => {
@@ -950,7 +951,7 @@ describe('drive-wallet service (real Postgres)', () => {
       const rows = await db.select({ id: wallets.id }).from(wallets).where(eq(wallets.subjectId, drive.id));
       await db.delete(creditLedger).where(inArray(creditLedger.walletId, rows.map(row => row.id)));
       await db.delete(wallets).where(eq(wallets.subjectId, drive.id));
-      await db.delete(drives).where(eq(drives.id, drive.id));
+      await deleteDrives(eq(drives.id, drive.id));
     }
   });
 

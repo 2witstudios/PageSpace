@@ -20,6 +20,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { orgInvitations, orgMembers, orgSubscriptions, organizations } from '@pagespace/db/schema/organizations';
@@ -145,7 +146,7 @@ describe('every org mutation writes its event', () => {
       created.drives.push(...orgDriveIds);
     }
     const driveIds = [...new Set(created.drives.splice(0))];
-    if (driveIds.length > 0) await db.delete(drives).where(inArray(drives.id, driveIds));
+    if (driveIds.length > 0) await deleteDrives(inArray(drives.id, driveIds));
     if (orgIds.length > 0) {
       await db.delete(orgInvitations).where(inArray(orgInvitations.orgId, orgIds));
       await db.delete(orgMembers).where(inArray(orgMembers.orgId, orgIds));
@@ -155,7 +156,7 @@ describe('every org mutation writes its event', () => {
     const userIds = created.users.splice(0);
     if (userIds.length > 0) {
       await db.delete(wallets).where(inArray(wallets.userId, userIds));
-      await db.delete(drives).where(inArray(drives.ownerId, userIds));
+      await deleteDrives(inArray(drives.ownerId, userIds));
       await db.delete(users).where(inArray(users.id, userIds));
     }
     for (const [key, value] of savedEnv) {

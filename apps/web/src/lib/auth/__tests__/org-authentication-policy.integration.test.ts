@@ -7,6 +7,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import type { AuthResult } from '../index';
 import {
   canPrincipalViewPage, getPrincipalDriveAccess, getPrincipalDriveIds, getPrincipalBatchPagePermissions,
@@ -32,7 +33,7 @@ async function fixture() {
 }
 
 afterEach(async () => {
-  if (orgIds.length) await db.delete(drives).where(inArray(drives.orgId, orgIds));
+  if (orgIds.length) await deleteDrives(inArray(drives.orgId, orgIds));
   if (orgIds.length) await db.delete(organizations).where(inArray(organizations.id, orgIds.splice(0)));
   if (userIds.length) await db.delete(users).where(inArray(users.id, userIds.splice(0)));
 });

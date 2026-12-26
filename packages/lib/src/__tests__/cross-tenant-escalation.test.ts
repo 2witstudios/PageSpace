@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -54,13 +55,13 @@ describe('Cross-Tenant Escalation Prevention (Integration)', () => {
       await db.delete(pagePermissions).where(eq(pagePermissions.pageId, pageA.id)).catch(() => {});
       await db.delete(pages).where(eq(pages.driveId, driveA.id)).catch(() => {});
       await db.delete(driveMembers).where(eq(driveMembers.driveId, driveA.id)).catch(() => {});
-      await db.delete(drives).where(eq(drives.id, driveA.id)).catch(() => {});
+      await deleteDrives(eq(drives.id, driveA.id)).catch(() => {});
     }
     if (driveB) {
       await db.delete(pagePermissions).where(eq(pagePermissions.pageId, pageB.id)).catch(() => {});
       await db.delete(pages).where(eq(pages.driveId, driveB.id)).catch(() => {});
       await db.delete(driveMembers).where(eq(driveMembers.driveId, driveB.id)).catch(() => {});
-      await db.delete(drives).where(eq(drives.id, driveB.id)).catch(() => {});
+      await deleteDrives(eq(drives.id, driveB.id)).catch(() => {});
     }
     if (alice) await db.delete(users).where(eq(users.id, alice.id)).catch(() => {});
     if (bob) await db.delete(users).where(eq(users.id, bob.id)).catch(() => {});

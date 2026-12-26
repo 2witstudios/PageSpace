@@ -15,6 +15,7 @@ import { db } from '@pagespace/db/db';
 import { inArray } from '@pagespace/db/operators';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { mcpTokens, users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { agentDreams } from '@pagespace/db/schema/agent-dreams';
@@ -167,7 +168,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!dbAvailable) return;
-  if (created.drives.length) await db.delete(drives).where(inArray(drives.id, created.drives));
+  if (created.drives.length) await deleteDrives(inArray(drives.id, created.drives));
   if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs));
   if (created.users.length) await db.delete(users).where(inArray(users.id, created.users));
   const { pool } = await import('@pagespace/db/db');

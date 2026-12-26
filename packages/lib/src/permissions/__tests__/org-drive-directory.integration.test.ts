@@ -20,6 +20,7 @@ import { drives, type OrgDriveVisibility } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles } from '@pagespace/db/schema/members';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { listOrgDriveDirectory } from '../org-drive-directory';
 import { usersShareDrive } from '../permissions';
 import { answerDriveJoinRequest, requestToJoinDrive } from '../../services/drive-join-request-service';
@@ -46,7 +47,7 @@ const userIds = [jono, priya, marcus, lena, nina, eve, chris, olga];
 const d: Record<'product' | 'research' | 'finance' | 'archive', string> = { product: '', research: '', finance: '', archive: '' };
 
 async function cleanup() {
-  await db.delete(drives).where(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
+  await deleteDrives(or(eq(drives.orgId, northwind), inArray(drives.ownerId, userIds)));
   await db.delete(orgMembers).where(eq(orgMembers.orgId, northwind));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, northwind));
   await db.delete(organizations).where(eq(organizations.id, northwind));

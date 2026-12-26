@@ -14,6 +14,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { provisionMemoryPages } from '@pagespace/lib/memory/memory-pages';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -78,7 +79,7 @@ beforeAll(() => {
 });
 
 afterEach(async () => {
-  if (created.orgs.length) await db.delete(drives).where(inArray(drives.orgId, created.orgs));
+  if (created.orgs.length) await deleteDrives(inArray(drives.orgId, created.orgs));
   if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs.splice(0)));
   if (created.users.length) await db.delete(users).where(inArray(users.id, created.users.splice(0)));
 });

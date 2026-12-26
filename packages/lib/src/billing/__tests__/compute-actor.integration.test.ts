@@ -19,6 +19,7 @@ import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schem
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { defaultSandboxBillingDeps } from '../../services/sandbox/sandbox-billing';
 import { withMachineBilling, type SandboxActorContext, type SandboxRunDeps } from '../../services/sandbox/tool-runners';
 import { loadSeatCapFacts } from '../seat-allowance';
@@ -66,7 +67,7 @@ async function teardown(w: World): Promise<void> {
   await db.delete(creditHolds).where(inArray(creditHolds.userId, w.userIds));
   await db.delete(creditLedger).where(inArray(creditLedger.userId, w.userIds));
   await db.delete(wallets).where(eq(wallets.id, w.poolId));
-  await db.delete(drives).where(eq(drives.orgId, w.orgId));
+  await deleteDrives(eq(drives.orgId, w.orgId));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, w.orgId));
   await db.delete(organizations).where(eq(organizations.id, w.orgId));
   await db.delete(users).where(inArray(users.id, w.userIds));

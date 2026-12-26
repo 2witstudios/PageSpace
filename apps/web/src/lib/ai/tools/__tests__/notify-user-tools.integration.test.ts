@@ -17,6 +17,7 @@ import { notifications } from '@pagespace/db/schema/notifications';
 import { rateLimitBuckets } from '@pagespace/db/schema/rate-limit-buckets';
 import { agentMessageDeliveries, userAgentMessagePreferences } from '@pagespace/db/schema/agent-messages';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { notifyUserTools, notifyUserInputSchema, type NotifyUserOutput } from '../notify-user-tools';
@@ -66,7 +67,7 @@ afterAll(async () => {
   await db.delete(notifications).where(inArray(notifications.userId, seededUserIds));
   await db.delete(userAgentMessagePreferences).where(inArray(userAgentMessagePreferences.userId, seededUserIds));
   await db.delete(pages).where(sql`${pages.driveId} IN (SELECT id FROM drives WHERE "ownerId" IN (${idList}))`);
-  await db.delete(drives).where(inArray(drives.ownerId, seededUserIds));
+  await deleteDrives(inArray(drives.ownerId, seededUserIds));
   await db.delete(users).where(inArray(users.id, seededUserIds));
 });
 

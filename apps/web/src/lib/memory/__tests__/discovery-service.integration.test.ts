@@ -17,6 +17,7 @@ import { drives } from '@pagespace/db/schema/core';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
@@ -91,7 +92,7 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   if (!userId) return;
-  await db.delete(drives).where(eq(drives.ownerId, userId));
+  await deleteDrives(eq(drives.ownerId, userId));
   if (orgId) await db.delete(organizations).where(eq(organizations.id, orgId));
   await db.delete(users).where(inArray(users.id, [userId]));
 });

@@ -7,10 +7,11 @@ import {
   canUserDeletePage,
 } from '../permissions/permissions'
 import { factories } from '@pagespace/db/test/factories'
+import { deleteDrives } from '@pagespace/db/test/cleanup'
 import { db } from '@pagespace/db/db';
 import { eq, and } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
-import { pages, drives } from '@pagespace/db/schema/core';
+import { pages } from '@pagespace/db/schema/core';
 import { pagePermissions, driveMembers } from '@pagespace/db/schema/members';
 import { createId } from '@paralleldrive/cuid2'
 import { credentialActor } from '../permissions/access-actor';
@@ -26,7 +27,7 @@ describe('permissions system', () => {
     await db.delete(pagePermissions)
     await db.delete(pages)
     await db.delete(driveMembers)
-    await db.delete(drives)
+    await deleteDrives(undefined)
     await db.delete(users)
 
     testUser = await factories.createUser()

@@ -74,6 +74,7 @@ import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { createAgentAccountRepository } from '@pagespace/lib/agent-accounts/agent-account-repository';
 import type { CanonicalOrigin } from '@pagespace/lib/agent-accounts/canonical-request';
@@ -167,7 +168,7 @@ afterAll(async () => {
   await db.delete(wallets).where(eq(wallets.parentWalletId, poolId));
   await db.delete(wallets).where(inArray(wallets.id, [poolId, friendDriveWalletId]));
   await db.delete(wallets).where(inArray(wallets.userId, everyone));
-  await db.delete(drives).where(inArray(drives.id, [orgDriveId, ownDriveId, friendDriveId]));
+  await deleteDrives(inArray(drives.id, [orgDriveId, ownDriveId, friendDriveId]));
   await db.delete(orgSubscriptions).where(eq(orgSubscriptions.orgId, orgId));
   await db.delete(organizations).where(eq(organizations.id, orgId));
   await db.delete(users).where(inArray(users.id, everyone));
@@ -233,7 +234,7 @@ describe('a side question, compared with a typed message in a chat with Imago', 
     homeDriveId = (await factories.createDrive(owner.id, { kind: 'HOME', name: 'Home', slug: 'home' })).id;
     imagoPageId = (await provisionImagoAgents(owner.id)).agents.imago;
   });
-  afterAll(async () => { await db.delete(drives).where(eq(drives.id, homeDriveId)); });
+  afterAll(async () => { await deleteDrives(eq(drives.id, homeDriveId)); });
 
   /** Each in a new chat with `picked` as its source, from the same place. */
   const both = async (at?: ContextRef, picked: string | null = null) => {

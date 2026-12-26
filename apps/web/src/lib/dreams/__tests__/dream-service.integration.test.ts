@@ -24,6 +24,7 @@ import { activityLogs, aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { pageVersions } from '@pagespace/db/schema/versioning';
 import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { provisionImagoAgentsInTransaction } from '@pagespace/lib/agents/provision-imago-agents';
 import { storeImagoDriveChoice } from '@pagespace/lib/agents/imago-reach';
 import { getDerivedPageOrgIds } from '@pagespace/lib/organizations/policy-reader';
@@ -85,7 +86,7 @@ afterAll(async () => {
     await db.delete(orgMembers).where(inArray(orgMembers.orgId, created.orgs));
   }
   if (created.users.length) {
-    await db.delete(drives).where(inArray(drives.ownerId, created.users));
+    await deleteDrives(inArray(drives.ownerId, created.users));
     if (created.orgs.length) await db.delete(organizations).where(inArray(organizations.id, created.orgs));
     await db.delete(users).where(inArray(users.id, created.users));
   }
