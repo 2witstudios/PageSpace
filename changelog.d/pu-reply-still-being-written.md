@@ -1,0 +1,1 @@
+- **A reply can't be edited or deleted while it is still being written.** The change was accepted before, and then lost when the reply finished. Now it is refused until the reply is done.

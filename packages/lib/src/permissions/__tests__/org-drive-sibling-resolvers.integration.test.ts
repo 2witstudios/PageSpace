@@ -18,7 +18,7 @@ import { and, eq, gt, inArray, isNull, or } from '@pagespace/db/operators';
 import { mcpTokens } from '@pagespace/db/schema/auth';
 import { pages } from '@pagespace/db/schema/core';
 import { driveAgentMembers, driveMembers, driveRoles, mcpTokenDrives, pagePermissions } from '@pagespace/db/schema/members';
-import { orgMembers } from '@pagespace/db/schema/organizations';
+import { organizations, orgMembers } from '@pagespace/db/schema/organizations';
 import type { SessionClaims } from '../../auth/session-service';
 import { resetAuditDbBindingForTests } from '../../audit/audit-db-binding';
 import { resetDefaultSecurityAuditForTests } from '../../audit/security-audit';
@@ -401,6 +401,21 @@ describe('B7b: every human drive resolver answers with one org-aware membership 
       expect(await isUserMemberOfAnyEventDrive(credentialActor(tomas.id, null), { id: createId(), driveId: drive.id }), at).toBe(false);
       expect(await hasAppDriveMembership(await tokenOwnerActor(m.tokens.get(tomas.id) as string), m.tokens.get(tomas.id) as string, drive.id), at).toBe(false);
     }
+  });
+
+  it('resolveDriveMembership reads the drive, its membership and its sign-in rule through the caller\'s transaction', async () => {
+    const { org } = await northwind();
+    const person = await createUser('joining');
+    const actor = credentialActor(person.id, null);
+    const drive = await factories.createDrive(org.ownerId, { orgId: org.id, orgVisibility: 'PRIVATE' });
+    await db.insert(orgMembers).values({ orgId: org.id, userId: person.id, role: 'MEMBER' });
+    await db.transaction(async (tx) => {
+      await tx.insert(driveMembers).values({ driveId: drive.id, userId: person.id, role: 'MEMBER', acceptedAt: new Date() });
+      expect(await resolveDriveMembership({ actor, driveId: drive.id, executor: tx })).toBe('member');
+      expect(await resolveDriveMembership({ actor, driveId: drive.id })).toBe('none');
+      await tx.update(organizations).set({ policies: { requireStrongSignIn: true } }).where(eq(organizations.id, org.id));
+      expect(await resolveDriveMembership({ actor, driveId: drive.id, executor: tx })).toBe('none');
+    });
   });
 
   it('ORG-4 (partial) agent and app identities never gain org-derived access: an agent holds only its own memberships, an explicit key role only its role, while an inheriting key follows its person', async () => {

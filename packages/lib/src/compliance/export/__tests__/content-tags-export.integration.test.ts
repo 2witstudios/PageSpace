@@ -29,6 +29,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, tags } from '@pagespace/db/schema/core';
 import { contentTags } from '@pagespace/db/schema/content-tags';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { collectUserContentTags } from '../gdpr-export';
 
 type DB = Parameters<typeof collectUserContentTags>[0];
@@ -132,7 +133,7 @@ async function insertTag(driveId: string, name: string): Promise<string> {
 afterAll(async () => {
   // `content_tags` goes with its `tags` and `pages` cascades; `pages` goes with
   // the drive. Deleting the two roots is enough.
-  if (created.drives.length) await database.delete(drives).where(inArray(drives.id, created.drives));
+  if (created.drives.length) await deleteDrives(inArray(drives.id, created.drives));
   if (created.users.length) await database.delete(users).where(inArray(users.id, created.users));
 });
 

@@ -31,8 +31,8 @@ import { filterToolsForSandboxEnablement } from '@/lib/ai/core/tool-filtering';
 import { getAgentMemoryContext, buildAgentMemorySection } from '@/lib/ai/core/agent-memory';
 import { buildActivePlanPrompt, getActivePlan } from '@/lib/ai/core/plan-binding';
 import { getUserPersonalization } from '@/lib/ai/core/personalization-utils';
-import { convertDbMessageToUIMessage, readMessageText } from '@/lib/ai/core/message-utils';
-import { historyForModel } from '@/lib/ai/core/drive-model-reach';
+import { readMessageText } from '@/lib/ai/core/message-utils';
+import { anyStoredCallClosed } from '@/lib/ai/core/drive-model-reach';
 import { canPrincipalViewPage, type AuthResult } from '@/lib/auth';
 import { findBuiltinAgentOwner, findOwnImagoHomeDriveId, loadImagoAgentContext } from '@/lib/ai/core/imago-agent-context';
 import { filterAssistantTools } from '@/lib/ai/chat-pipeline/assistant-surface';
@@ -160,8 +160,7 @@ const voiceRun = () => ({ aiProvider: REALTIME_MODEL_VENDOR, aiModel: resolveRea
  */
 export async function voiceMayReplay(conversationId: string): Promise<boolean> {
   try {
-    const rows = await messageRepository.getMessagesByConversationId(conversationId);
-    return !(await historyForModel(await Promise.all(rows.map(convertDbMessageToUIMessage)), voiceRun())).withheld;
+    return !(await anyStoredCallClosed(await messageRepository.getMessagesByConversationId(conversationId), voiceRun()));
   } catch (error) {
     loggers.ai.warn('A call starts without earlier messages: their model rules could not be read', {
       error: error instanceof Error ? error.name : 'unknown',
