@@ -41,6 +41,24 @@ export async function runMigrations(db: TestDb): Promise<void> {
   });
 }
 
+const NO_OLD_CHATS = ['conversations_not_global_chk', 'conversation_compactions_source_chk'] as const;
+
+/** Lets the database take chats on no page again, as before they were moved. Hand the result to `refuseOldChats` when done. */
+export async function acceptOldChats(db: TestDb): Promise<Array<{ table: string; name: string; rule: string }>> {
+  const { rows } = await db.execute<{ table: string; name: string; rule: string }>(sql`
+    SELECT conrelid::regclass::text AS "table", conname AS name, pg_get_constraintdef(oid) AS rule FROM pg_constraint
+    WHERE conname IN (${sql.join(NO_OLD_CHATS.map((name) => sql`${name}`), sql`, `)})`);
+  if (rows.length !== NO_OLD_CHATS.length) throw new Error('A rule against chats on no page is missing.');
+  for (const { table, name } of rows) await db.execute(sql.raw(`ALTER TABLE ${table} DROP CONSTRAINT "${name}"`));
+  return rows;
+}
+
+/** Empties the tables and puts the rules back, for the test files after this one. */
+export async function refuseOldChats(db: TestDb, rules: Awaited<ReturnType<typeof acceptOldChats>>): Promise<void> {
+  await truncateAll(db);
+  for (const { table, name, rule } of rules) await db.execute(sql.raw(`ALTER TABLE ${table} ADD CONSTRAINT "${name}" ${rule}`));
+}
+
 /** Truncate all user-data tables in reverse FK order */
 export async function truncateAll(db: TestDb): Promise<void> {
   await db.execute(sql`

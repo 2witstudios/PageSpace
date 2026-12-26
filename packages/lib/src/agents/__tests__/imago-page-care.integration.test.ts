@@ -117,13 +117,10 @@ describe('replacing the Imago page', () => {
     const left = await fullChat(userId, first, homeId);
     const lookalike = await factories.createPage(homeId, { title: 'Imago', type: 'AI_CHAT', isTrashed: true, trashedAt: LONG_AGO, userScopedAccess: true, createdBy: userId });
     const own = await fullChat(userId, lookalike.id, homeId);
-    const global = createId();
-    await db.insert(conversations).values({ id: global, userId, type: 'global' });
 
     expect(await provisionImagoAgents(userId)).toMatchObject({ created: [], carriedChats: 1 });
     expect(await pagesOf(left)).toEqual(allOn(second));
     expect(await pagesOf(own)).toEqual(allOn(lookalike.id));
-    expect((await pagesOf(global))[0]).toBeNull();
   });
 
   it('puts right what a turn running during the replacement wrote for the old page', async () => {

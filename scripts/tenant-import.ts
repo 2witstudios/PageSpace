@@ -27,13 +27,19 @@
  *   3. To keep the tenant's: export again without that person.
  *
  * `--dry-run` runs none of the bundle's SQL, so it does not make this check.
+ *
+ * Chats on no page
+ * ----------------
+ * A bundle exported before the source moved its chats onto pages can hold a
+ * chat on none, which the database no longer takes. It is refused before the
+ * first insert, also with `--dry-run`: upgrade the source, then export again.
  */
 import { Pool } from 'pg';
 import { readFile, copyFile, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
 import type { ImportOptions, ExportManifest } from './lib/migration-types';
-import { readManifest, validateChecksums } from './lib/migration-utils';
+import { countChatsOnNoPage, readManifest, validateChecksums } from './lib/migration-utils';
 
 export interface ImportResult {
   manifest: ExportManifest;
@@ -64,6 +70,10 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
   // 3. Read SQL
   const sqlPath = path.join(bundleDir, 'data.sql');
   const sqlContent = await readFile(sqlPath, 'utf-8');
+  const onNoPage = countChatsOnNoPage(sqlContent);
+  if (onNoPage > 0) {
+    throw new Error(`This bundle holds ${onNoPage} chat(s) that are on no page, which this version does not take. Nothing was imported. Upgrade the source, then export again.`);
+  }
 
   // Count expected rows from manifest
   const totalExpected = Object.values(manifest.tableCounts).reduce(

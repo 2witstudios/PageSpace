@@ -68,7 +68,7 @@ describe('first run (Postgres)', () => {
     const before = await titles(driveId);
     expect(before).toContain('Getting Started');
     const conversationId = createId();
-    await db.insert(conversations).values({ id: conversationId, userId, type: 'global', isActive: true });
+    await db.insert(conversations).values({ id: conversationId, userId, type: 'client', isActive: true });
     await db.update(users).set({ onboardingCompletedAt: new Date(), onboardingConversationId: conversationId }).where(eq(users.id, userId));
 
     expect(await restartOnboarding(userId)).toBe(true);

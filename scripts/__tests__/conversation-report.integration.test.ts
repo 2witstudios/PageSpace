@@ -4,17 +4,22 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { createTestDb, runMigrations, truncateAll, closePool, type TestDb } from './setup';
+import { acceptOldChats, closePool, createTestDb, refuseOldChats, runMigrations, truncateAll, type TestDb } from './setup';
 import { COUNT_NAMES, formatReport, parseReportArgs, readIds, readReport, type ConversationReport } from '../conversation-report';
 import { withReadOnly } from '../lib/read-only';
 
 let db: TestDb;
+let rules: Awaited<ReturnType<typeof acceptOldChats>>;
 
 beforeAll(async () => {
   db = createTestDb();
   await runMigrations(db);
+  rules = await acceptOldChats(db);
 });
-afterAll(closePool);
+afterAll(async () => {
+  await refuseOldChats(db, rules);
+  await closePool();
+});
 beforeEach(async () => {
   await truncateAll(db);
   // Neither hangs off a table truncateAll clears; the activity log refuses DELETE.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
-import { CHATS_LEFT_REFUSAL, decideChatMove, splitMigrations } from '../chat-move-gate';
+import { CHAT_MOVE_GATE, CHATS_LEFT_REFUSAL, decideChatMove, splitMigrations } from '../chat-move-gate';
 
 const folder = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
@@ -17,7 +17,7 @@ describe('decideChatMove', () => {
   });
 
   it('should refuse in one line that says what to do, in the form the control plane keeps', () => {
-    expect(CHATS_LEFT_REFUSAL).toMatch(/^Moving chats stopped: [^\n]*Compose file[^\n]*UPGRADE\.md\.$/);
+    expect(CHATS_LEFT_REFUSAL).toMatch(/^Moving chats stopped: [^\n]*Compose file[^\n]*MOVE_CHATS_DURING_MIGRATE=1 bun run db:migrate[^\n]*UPGRADE\.md\.$/);
   });
 });
 
@@ -25,9 +25,9 @@ describe('splitMigrations', () => {
   const migrations = readMigrationFiles({ migrationsFolder: folder });
 
   it('given a tag, should put that migration and all after it in the second part', () => {
-    const { first, rest } = splitMigrations(migrations, '0421_dusty_vance_astro', folder);
+    const { first, rest } = splitMigrations(migrations, CHAT_MOVE_GATE.before, folder);
     expect([...first, ...rest]).toEqual(migrations);
-    expect(first.length).toBe(390);
+    expect(first.length).toBe(391);
     expect(splitMigrations(migrations, null, folder)).toEqual({ first: migrations, rest: [] });
   });
 

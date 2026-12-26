@@ -875,14 +875,14 @@ not compat surfaces to delete; they are things this epic left owed. They are lis
 because the alternative is where they were: a migration header pointing at a PR that came
 and went, and a `Set` inside a unit test. Both were found by review, not by the list.
 
-7. **The four `NOT VALID` constraints from `0250_cooing_klaw`** —
+7. **Three of the four `NOT VALID` constraints from `0250_cooing_klaw`** —
    `ai_stream_sessions_conversation_id_conversations_id_fk`,
-   `conversations_global_context_null_chk`, `conversations_page_context_present_chk`,
-   `conversations_drive_context_present_chk`. 0250's own header defers `VALIDATE
+   `conversations_page_context_present_chk`, `conversations_drive_context_present_chk`. (The fourth,
+   `conversations_global_context_null_chk`, went with the chats it was about in 0422.) 0250's own header defers `VALIDATE
    CONSTRAINT` to "the PR that has looked at real data (Phase 4 PR 14)", and PR 14
    (`0251_messages_unification_validate_fk`) validated only 0249's `chat_messages` FK — on
    a table 0253 then dropped. `grep -rn 'VALIDATE CONSTRAINT' packages/db/drizzle/` returns
-   exactly one executable statement, and none of these four. Until they are validated,
+   exactly one executable statement, and none of these. Until they are validated,
    pre-0250 rows that already violate them stay: `purge-stream-state.ts` records the
    concrete consequence — `ai_stream_sessions` rows whose conversation was hard-deleted
    before 0250 landed dangle with no cascade to ride, and they carry `parts`. Article 17

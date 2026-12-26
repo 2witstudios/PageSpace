@@ -429,14 +429,14 @@ describe('the wallet-aware credit gate (real Postgres)', () => {
     expect(gate).toMatchObject({ allowed: true, walletId: world.marcusWalletId, spendSource: 'own_credits' });
   });
 
-  it('SPEND-8 the global assistant with no drive spends personal credits: its no-drive turn target reserves and settles on the caller\'s personal root, whatever drive wallet, seat or stored choice they have elsewhere — none is read or touched', async () => {
+  it('SPEND-8 a call in no drive spends personal credits: its target reserves and settles on the caller\'s personal root, whatever drive wallet, seat or stored choice they have elsewhere — none is read or touched', async () => {
     if (!dbAvailable) return;
     world = await build({ productAllocationCents: 1_000, poolCents: 5_000 });
     const w = world;
-    // Marcus is a member of a funded org drive, with a seat, and his global conversation even stores the drive wallet.
-    const [globalConv] = await db.insert(conversations).values({ userId: w.marcusId, type: 'global', chosenWalletId: w.productWalletId, updatedAt: new Date() }).returning({ id: conversations.id });
-    // What the global turn names with no server-resolved drive (no contextRef): the personal target.
-    const target = conversationSpend(null, globalConv.id);
+    // Marcus is a member of a funded org drive, with a seat, and a chat of his even stores the drive wallet.
+    const [chat] = await db.insert(conversations).values({ userId: w.marcusId, type: 'client', chosenWalletId: w.productWalletId, updatedAt: new Date() }).returning({ id: conversations.id });
+    // What a turn names when its chat is in no drive: the personal target.
+    const target = conversationSpend(null, chat.id);
     expect(target).toEqual(PERSONAL_SPEND);
 
     const gate = await canConsumeAI(w.marcusId, 'free', { spend: target });
@@ -453,7 +453,7 @@ describe('the wallet-aware credit gate (real Postgres)', () => {
     const [usage] = await db.select({ walletId: aiUsageLogs.walletId }).from(aiUsageLogs).where(eq(aiUsageLogs.id, log.id));
     expect(usage.walletId).toBe(w.marcusWalletId);
     expect(await holdsOf(w.marcusId)).toEqual([]);
-    expect((await db.select({ id: conversations.chosenWalletId }).from(conversations).where(eq(conversations.id, globalConv.id)))[0].id).toBe(w.productWalletId);
+    expect((await db.select({ id: conversations.chosenWalletId }).from(conversations).where(eq(conversations.id, chat.id)))[0].id).toBe(w.productWalletId);
   });
 
   it('WAL-6 (partial) a drive wallet is never reserved past what it can cover: its holds count against it', async () => {
@@ -1545,11 +1545,11 @@ describe('the wallet-aware credit gate (real Postgres)', () => {
     // Never replaces what is stored.
     await pinConversationSource({ userId: w.marcusId, conversationId: fresh, driveId: w.productId, walletId: w.marcusWalletId });
     expect(await chosenWalletOf(fresh)).toBe(w.productWalletId);
-    // Another drive's conversation, a global conversation, and someone else's conversation are never pinned.
+    // Another drive's conversation, one in no drive, and someone else's conversation are never pinned.
     const elsewhere = await conversationIn(createId(), w.marcusId, null);
-    const [global] = await db.insert(conversations).values({ userId: w.marcusId, type: 'global', updatedAt: new Date() }).returning({ id: conversations.id });
+    const [nowhere] = await db.insert(conversations).values({ userId: w.marcusId, type: 'client', updatedAt: new Date() }).returning({ id: conversations.id });
     const jonos = await conversationIn(w.productId, w.jonoId, null);
-    for (const [conversationId, userId] of [[elsewhere, w.marcusId], [global.id, w.marcusId], [jonos, w.marcusId]] as const) {
+    for (const [conversationId, userId] of [[elsewhere, w.marcusId], [nowhere.id, w.marcusId], [jonos, w.marcusId]] as const) {
       await pinConversationSource({ userId, conversationId, driveId: w.productId, walletId: w.productWalletId });
       expect(await chosenWalletOf(conversationId)).toBeNull();
     }

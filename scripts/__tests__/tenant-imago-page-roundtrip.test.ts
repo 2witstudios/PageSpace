@@ -5,7 +5,7 @@
  * @integration - requires running postgres (DATABASE_URL)
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import { mkdir, mkdtemp, rename, rm } from 'fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'fs/promises';
 import path from 'path';
 import os from 'os';
 import { sql } from 'drizzle-orm';
@@ -238,7 +238,7 @@ describe('a tenant bundle and the Imago page', () => {
   it('should record a move only for a chat that is on a page there', async () => {
     // The first bundle left before the move, the second after it.
     await db.execute(sql`DELETE FROM conversation_moves`);
-    await db.execute(sql`UPDATE conversations SET type = 'global', "contextId" = NULL WHERE id = ${CHAT}`);
+    await db.execute(sql`UPDATE conversations SET type = 'client', "contextId" = NULL WHERE id = ${CHAT}`);
     await exportBundle();
     const first = path.join(tmpDir, 'first');
     await rename(path.join(tmpDir, 'bundle'), first);
@@ -250,8 +250,19 @@ describe('a tenant bundle and the Imago page', () => {
     await importBundle('first');
     await importBundle();
 
-    expect(await rows(`SELECT type FROM conversations WHERE id = '${CHAT}'`)).toEqual([{ type: 'global' }]);
+    expect(await rows(`SELECT type FROM conversations WHERE id = '${CHAT}'`)).toEqual([{ type: 'client' }]);
     expect(await rows('SELECT "conversationId" FROM conversation_moves')).toEqual([]);
+  });
+
+  it.each([true, false])('should refuse a bundle with a chat on no page before the first insert (dry run: %s)', async (dryRun) => {
+    await exportBundle();
+    const file = path.join(tmpDir, 'bundle', 'data.sql');
+    // As a bundle from before the chats were moved has it.
+    await writeFile(file, (await readFile(file, 'utf8')).replace(`'page', '${IMAGO}'`, `'global', NULL`));
+    await truncateAll(db);
+    await expect(runImport({ bundleDir: path.join(tmpDir, 'bundle'), databaseUrl: getTestDatabaseUrl(), fileStoragePath: tmpDir, dryRun }))
+      .rejects.toThrow('This bundle holds 1 chat(s) that are on no page, which this version does not take. Nothing was imported. Upgrade the source, then export again.');
+    expect(await rows('SELECT id FROM users')).toEqual([]);
   });
 
   it('should keep Imago out of the drives a person turned it off in', async () => {

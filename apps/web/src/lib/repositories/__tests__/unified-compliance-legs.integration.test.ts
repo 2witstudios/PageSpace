@@ -101,12 +101,12 @@ describe('compliance over the unified message corpus (Phase 4 PR 13; one table s
       bystanderId: string;
       agentPageId: string;
       pageConversationId: string;
-      globalConversationId: string;
+      unpagedConversationId: string;
       ownerQuestionId: string;
       agentReplyId: string;
       bystanderMessageId: string;
-      globalQuestionId: string;
-      globalReplyId: string;
+      unpagedQuestionId: string;
+      unpagedReplyId: string;
     }
     let corpus: ExportCorpus;
 
@@ -119,20 +119,20 @@ describe('compliance over the unified message corpus (Phase 4 PR 13; one table s
       const agentPage = await factories.createPage(drive.id, { type: 'AI_CHAT', title: 'Agent' });
 
       const pageConversationId = createId();
-      const globalConversationId = createId();
+      const unpagedConversationId = createId();
       await db.insert(conversations).values([
         // SHARED: a page conversation the owner owns but any member with page
         // access may also post into — the shape that makes "export everything
         // in the subject's conversations" wrong.
         { id: pageConversationId, userId: owner.id, type: 'page', contextId: agentPage.id, title: 'Thread', isShared: true, updatedAt: new Date() },
-        { id: globalConversationId, userId: owner.id, type: 'global', contextId: null, title: 'Global', updatedAt: new Date() },
+        { id: unpagedConversationId, userId: owner.id, type: 'client', contextId: null, title: 'On no page', updatedAt: new Date() },
       ]);
 
       const ownerQuestionId = createId();
       const agentReplyId = createId();
       const bystanderMessageId = createId();
-      const globalQuestionId = createId();
-      const globalReplyId = createId();
+      const unpagedQuestionId = createId();
+      const unpagedReplyId = createId();
 
       // THE PRODUCTION WRITER — one table.
       await messageRepository.savePageMessage({
@@ -164,10 +164,10 @@ describe('compliance over the unified message corpus (Phase 4 PR 13; one table s
         content: 'bystander question',
       });
 
-      // A chat on no page, as it was stored before every chat was on one.
+      // A chat through the API that names no page.
       await db.insert(messages).values([
-        { id: globalQuestionId, conversationId: globalConversationId, userId: owner.id, role: 'user', content: 'global question' },
-        { id: globalReplyId, conversationId: globalConversationId, userId: owner.id, role: 'assistant', content: 'global reply' },
+        { id: unpagedQuestionId, conversationId: unpagedConversationId, userId: owner.id, role: 'user', content: 'unpaged question' },
+        { id: unpagedReplyId, conversationId: unpagedConversationId, userId: owner.id, role: 'assistant', content: 'unpaged reply' },
       ]);
 
       corpus = {
@@ -175,12 +175,12 @@ describe('compliance over the unified message corpus (Phase 4 PR 13; one table s
         bystanderId: bystander.id,
         agentPageId: agentPage.id,
         pageConversationId,
-        globalConversationId,
+        unpagedConversationId,
         ownerQuestionId,
         agentReplyId,
         bystanderMessageId,
-        globalQuestionId,
-        globalReplyId,
+        unpagedQuestionId,
+        unpagedReplyId,
       };
     });
 
@@ -204,19 +204,18 @@ describe('compliance over the unified message corpus (Phase 4 PR 13; one table s
       expect(new Set(ids).size).toBe(ids.length);
     });
 
-    it('is COMPLETE for the subject: their own page question, the AGENT reply in their thread, and both global rows', async () => {
+    it('is COMPLETE for the subject: their own page question, the AGENT reply in their thread, and both rows of the chat on no page', async () => {
       if (!dbAvailable) return;
 
       const ids = (await collectUserMessages(db, corpus.ownerId)).map((m) => m.id);
 
       expect(ids).toContain(corpus.ownerQuestionId);
-      expect(ids).toContain(corpus.globalQuestionId);
-      expect(ids).toContain(corpus.globalReplyId);
+      expect(ids).toContain(corpus.unpagedQuestionId);
+      expect(ids).toContain(corpus.unpagedReplyId);
       // THE GAP THIS PR CLOSES. `messages.userId` is NULL for an agent-authored
       // row, so filtering on it alone exported the subject's questions and
       // dropped every answer inside their own page chats — while the SAME
-      // answer in a global thread was exported, because the global writer
-      // stamps the owner's id on assistant rows.
+      // answer under the owner's own id was exported.
       expect(ids).toContain(corpus.agentReplyId);
     });
 
@@ -236,18 +235,18 @@ describe('compliance over the unified message corpus (Phase 4 PR 13; one table s
       expect(ids).not.toContain(corpus.ownerQuestionId);
     });
 
-    it('labels the page rows ai_chat with the pageId taken from conversations.contextId, and the global rows conversation', async () => {
+    it('labels the page rows ai_chat with the pageId taken from conversations.contextId, and gives the rows of a chat on no page none', async () => {
       if (!dbAvailable) return;
 
       const exported = await collectUserMessages(db, corpus.ownerId);
       const pageRow = exported.find((m) => m.id === corpus.agentReplyId);
-      const globalRow = exported.find((m) => m.id === corpus.globalReplyId);
+      const unpagedRow = exported.find((m) => m.id === corpus.unpagedReplyId);
 
       expect(pageRow).toEqual(
         expect.objectContaining({ source: 'ai_chat', pageId: corpus.agentPageId })
       );
-      expect(globalRow?.source).toBe('conversation');
-      expect(globalRow?.pageId).toBeUndefined();
+      expect(unpagedRow?.source).toBe('ai_chat');
+      expect(unpagedRow?.pageId).toBeUndefined();
     });
 
   });
@@ -297,7 +296,7 @@ describe('compliance over the unified message corpus (Phase 4 PR 13; one table s
       const subject = await factories.createUser();
       const conversationId = createId();
       await db.insert(conversations).values({
-        id: conversationId, userId: subject.id, type: 'global', contextId: null, updatedAt: new Date(),
+        id: conversationId, userId: subject.id, type: 'client', contextId: null, updatedAt: new Date(),
       });
       const streamMessageId = await seedStreamSession({ conversationId, userId: subject.id });
 
@@ -321,7 +320,7 @@ describe('compliance over the unified message corpus (Phase 4 PR 13; one table s
       const subject = await factories.createUser();
       const hostConversationId = createId();
       await db.insert(conversations).values({
-        id: hostConversationId, userId: owner.id, type: 'global', contextId: null, updatedAt: new Date(),
+        id: hostConversationId, userId: owner.id, type: 'client', contextId: null, updatedAt: new Date(),
       });
       const strandedStreamId = await seedStreamSession({
         conversationId: hostConversationId,

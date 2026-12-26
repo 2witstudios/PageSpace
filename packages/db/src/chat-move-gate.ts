@@ -10,7 +10,7 @@ import type { RunnableMigration } from './migration-runner';
  * `onUpgrade` is true from the release whose web app no longer has such chats, and not before.
  * scripts/__tests__/move-chats-on-upgrade.test.ts compares it with the code, so neither can change alone.
  * `before` is the journal tag of the migration after which the database refuses them: the move runs once everything
- * before it is applied. Null while there is none; then the move runs after the last migration.
+ * before it is applied. That one also stops by itself, with what to do, if a chat is left.
  *
  * An install that skips releases runs the move of the NEW release on tables that lack every migration from `before` on.
  * So a later migration that adds a column to a table the move reads or writes makes it fail there: nothing is lost, but
@@ -20,7 +20,7 @@ import type { RunnableMigration } from './migration-runner';
  */
 export interface ChatMoveGate { onUpgrade: boolean; before: string | null }
 
-export const CHAT_MOVE_GATE: ChatMoveGate = { onUpgrade: true, before: null };
+export const CHAT_MOVE_GATE: ChatMoveGate = { onUpgrade: true, before: '0422_jittery_blockbuster' };
 
 /** Set by both Compose files and nowhere else. */
 export const MOVE_CHATS_ENV = 'MOVE_CHATS_DURING_MIGRATE';
@@ -43,7 +43,8 @@ export const CHATS_LEFT_WARNING = 'WARNING: this database still has chats withou
 /** The control plane keeps this line (`SAFE_OUTPUT` in tenant-lifecycle.ts). */
 export const CHATS_LEFT_REFUSAL =
   `Moving chats stopped: this database has chats without a page, and nothing here moves them. Nothing was migrated. ` +
-  `Update the Compose file to this release, which sets ${MOVE_CHATS_ENV}=1, and stop the app while it runs. See infrastructure/UPGRADE.md.`;
+  `Update the Compose file to this release, which sets ${MOVE_CHATS_ENV}=1, and stop the app while it runs. ` +
+  `Without our Compose files, stop the app, set ENCRYPTION_KEY to the one it uses, and run ${MOVE_CHATS_ENV}=1 bun run db:migrate. See infrastructure/UPGRADE.md.`;
 
 /** The migrations up to the one tagged `before`, and from it on. */
 export function splitMigrations<T extends RunnableMigration>(

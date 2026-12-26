@@ -647,7 +647,7 @@ describe('exportData', () => {
       `);
       await db.execute(sql`
         INSERT INTO conversations (id, "userId", title, type, "contextId", "createdAt", "updatedAt")
-        VALUES ('test_convo_home_001', ${FIXTURES.users.owner.id}, 'Home thread', 'global', NULL, ${new Date()}, ${new Date()})
+        VALUES ('test_convo_home_001', ${FIXTURES.users.owner.id}, 'Home thread', 'client', NULL, ${new Date()}, ${new Date()})
       `);
       await db.execute(sql`
         INSERT INTO agent_workspace_nodes (id, "rootId", "parentId", position, "nodeType", axis, "createdAt", "updatedAt")
@@ -685,13 +685,13 @@ describe('exportData', () => {
       }
 
       it("nulls both columns for a conversation the bundle does not carry", async () => {
-        // Eve's own global thread: not owned by a requested user and on no
+        // Eve's own thread: not owned by a requested user and on no
         // exported page, so it stays behind — while a pane in the exported
         // workspace names it. The schema's own note says this is reachable
         // ("a pane naming a conversation in another session is reachable").
         await db.execute(sql`
           INSERT INTO conversations (id, "userId", title, type, "contextId", "createdAt", "updatedAt")
-          VALUES ('test_convo_left_behind_001', ${FIXTURES.users.outsider.id}, 'Eve global thread', 'global', NULL, ${new Date()}, ${new Date()})
+          VALUES ('test_convo_left_behind_001', ${FIXTURES.users.outsider.id}, 'Eve thread', 'client', NULL, ${new Date()}, ${new Date()})
         `);
         await seedPane('test_agent_node_pane_chat_out', 1, 'chat', 'test_convo_left_behind_001');
 

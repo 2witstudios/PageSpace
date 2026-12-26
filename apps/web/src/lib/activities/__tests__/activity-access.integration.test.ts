@@ -82,12 +82,12 @@ async function log(overrides: Partial<typeof activityLogs.$inferInsert> = {}): P
 }
 const logPrivate = () => log({ resourceId: privatePage, pageId: privatePage, resourceTitle: 'Private' });
 
-/** An edited AI chat message on `pageId` (null: the global assistant) in a conversation of `userId`. */
+/** An edited AI chat message on `pageId` in a conversation of `userId`. Null: recorded while the chat was on no page; the chat itself has been moved since. */
 async function logMessage(userId: string, options: { pageId?: string | null; isShared?: boolean } = {}) {
   const { pageId = openPage, isShared = false } = options;
   const conversationId = createId();
   const messageId = createId();
-  await db.insert(conversations).values({ id: conversationId, userId, type: pageId ? 'page' : 'global', contextId: pageId, isShared });
+  await db.insert(conversations).values({ id: conversationId, userId, type: 'page', contextId: pageId ?? openPage, isShared });
   await db.insert(messages).values({ id: messageId, conversationId, userId, role: 'user', content: 'marker-now' });
   const activityId = await log({
     userId, operation: 'message_update', resourceType: 'message', resourceId: messageId, resourceTitle: null, pageId, driveId: pageId ? driveId : null,
@@ -224,7 +224,7 @@ describe('the activity feed — AI chats', () => {
     }
   });
 
-  it('should list a global assistant message on its owner’s dashboard only', async () => {
+  it('should list a message recorded before its chat was moved to a page on its owner’s dashboard only', async () => {
     const { activityId } = await logMessage(member.id, { pageId: null });
     expect(await feedIds(member, 'context=user')).toEqual([activityId]);
     expect(await one(owner, activityId)).toEqual(NOT_FOUND);

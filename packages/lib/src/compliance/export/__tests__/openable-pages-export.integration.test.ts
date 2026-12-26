@@ -284,7 +284,7 @@ describe('what the subject wrote or received', () => {
     await db.insert(taskItems).values([task, hiddenTask].map((page) => ({ userId: s.owner.id, pageId: page.id })));
 
     const conversationId = createId();
-    await db.insert(conversations).values({ id: conversationId, userId: member.id, type: 'global', updatedAt: new Date() });
+    await db.insert(conversations).values({ id: conversationId, userId: member.id, type: 'client', updatedAt: new Date() });
     await db.insert(agentWakeups).values({
       userId: member.id, conversationId, driveId: s.drive.id, kind: 'watch', prompt: 'my watch',
       watch: { pageIds: [s.docs.open, s.docs.private], targetTitles: ['zopenz doc', 'zprivatez doc'] },

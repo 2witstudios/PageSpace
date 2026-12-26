@@ -61,11 +61,11 @@ migrations, then recreate the processor, web, realtime and cron.
 ## Chats move onto the Imago page
 
 This release no longer has assistant chats without a page. Its `migrate` moves those chats onto each person's Imago page
-first.
+first, and from then on the database takes no chat without one.
 
 **Before you upgrade**
 
-- Take a backup, and choose a quiet hour.
+- Take a backup, and choose a quiet hour. The backup must have finished before you start: `migrate` needs the tables it reads.
 - Update the Compose file to this release. With an older one, the upgrade of a tenant stops before it stops the app. On
   self-host `migrate` stops with `Moving chats stopped:` and changes nothing.
 - Nobody may chat meanwhile. `tenant-stack.sh upgrade` and the control plane stop the app by themselves. Self-host:
@@ -79,13 +79,22 @@ first.
   Not `docker compose up -d --build`: it can replace the old containers before `migrate` has succeeded, and then there is
   nothing to go back to. Don't remove images or containers (`prune`, `down`) before the new version runs.
 
+- **Without our Compose files,** `bun run db:migrate` stops with `Moving chats stopped:` while a chat is left. Stop the app,
+  then run this from the root of that release's source, with the `DATABASE_URL` and `ENCRYPTION_KEY` the app uses:
+
+  ```bash
+  bun install && bunx turbo run build --filter=@pagespace/lib
+  MOVE_CHATS_DURING_MIGRATE=1 bun run db:migrate
+  ```
+
 - A reply that was running when the app stopped holds the move for two minutes. One that had run for an hour or more can hold
   it for up to two hours after it began.
 
 **If it stops with `Moving chats stopped:`**
 
-Each chat is moved whole or not at all, and what was moved stays moved. To see which chat or account is the cause, run it by
-hand; the lines name them by id:
+The reason follows on the same line. If a migration stopped, the whole text of its SQL is printed first, and the reason
+once more near the end of the output. Each chat is moved whole or not at all, and what was moved stays moved. To see which
+chat or account is the cause, run it by hand; the lines name them by id:
 
 ```bash
 docker compose run --rm migrate          # tenant: with its usual -p, -f and --env-file
@@ -95,6 +104,10 @@ docker compose run --rm migrate          # tenant: with its usual -p, -f and --e
 - `failed` with a user: that person's Home drive or Imago page could not be made. Run
   `docker compose run --rm migrate bun scripts/backfill-imago-agents.ts`, which says why.
 - `ENCRYPTION_KEY`: it does not reach the `migrate` service, or is too short.
+- `the tables of the chats are in use` (migration `0422`): a backup is still running, or the app is. Nothing of that migration
+  was applied. Wait until the backup has finished, or stop the app, and run it again.
+- `... chat(s) are on no page` (migration `0422`): a chat was written after the move, or the move did not run. Check that the
+  app is stopped, and run it again.
 - `would have changed`, or `fewer chats or messages than before`: don't run it again yet. Report it, and compare with your backup.
 
 **To go back to the version from before** while it is stopped, start its containers, which are still there. First check both:
@@ -113,7 +126,7 @@ docker compose run --rm migrate          # tenant: with its usual -p, -f and --e
 docker start $(docker compose ps -aq cron web realtime processor admin)   # tenant: without admin, with its usual -p, -f and --env-file
 ```
 
-Chats that were moved already open there on the Imago page. Once the new version runs, going back needs the backup.
+Chats that were moved already open there on the Imago page. Once the new version runs, or migration `0422` is applied, going back needs the backup.
 
 ## 2026-12 — Profile text moves into the memory pages: run the backfill once
 

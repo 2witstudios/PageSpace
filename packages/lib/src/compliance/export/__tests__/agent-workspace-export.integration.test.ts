@@ -171,13 +171,13 @@ beforeAll(async () => {
     {
       id: subjectConversationId,
       userId: subjectId,
-      type: 'global',
+      type: 'client',
       title: 'subject thread',
     },
     {
       id: otherConversationId,
       userId: otherId,
-      type: 'global',
+      type: 'client',
       title: 'other thread',
     },
   ]);

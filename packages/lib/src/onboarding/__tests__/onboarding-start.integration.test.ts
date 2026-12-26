@@ -97,7 +97,7 @@ describe('starting onboarding (Postgres)', () => {
     const ineligible = {
       'does not exist': createId(),
       'with another agent': await conversation(me.userId, { contextId: me.otherAgentPageId }),
-      'a global one': await conversation(me.userId, { type: 'global', contextId: null }),
+      'on no page': await conversation(me.userId, { type: 'client', contextId: null }),
       'deleted': await conversation(me.userId, { contextId: me.imagoPageId, isActive: false }),
       "someone else's": await conversation(them.userId, { contextId: them.imagoPageId }),
       "theirs, with someone else's Imago": await conversation(me.userId, { contextId: them.imagoPageId }),
