@@ -1,0 +1,1 @@
+- **Desktop: checking for updates works again without restarting the app.** If the app's network process stopped and was replaced while PageSpace Desktop was running, every later update check failed with `net::ERR_FAILED`, and new versions were no longer offered. The check now recovers by itself. If it still can't, the message says to quit and reopen the app.

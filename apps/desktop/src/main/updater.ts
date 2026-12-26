@@ -1,4 +1,4 @@
-import { dialog, shell } from 'electron';
+import { dialog, session, shell } from 'electron';
 import electronUpdaterPkg from 'electron-updater';
 import { prepareLocalBridgeQuit } from './local-bridge';
 import { destroyTray } from './tray';
@@ -25,6 +25,26 @@ function record(event: UpdateEvent): UpdatePrompt {
   return transition.prompt;
 }
 
+/**
+ * Chromium's network process can end and be replaced while the app runs. In
+ * the Electron version used here, a session keeps the connection it made to
+ * the old one, and every `net.request` on it answers net::ERR_FAILED from then
+ * on (electron/electron#35093; fixed on Electron's 42 branch).
+ * electron-updater holds on to one session, so it never found another update
+ * until the app was restarted.
+ */
+const LOST_NETWORK_PROCESS = /net::ERR_FAILED\b/;
+let updaterSessions = 0;
+
+/** Give electron-updater a session that has not been used: the same partition name would hand back the broken one. */
+function renewUpdaterSession(): void {
+  // Not part of its public types; `httpExecutor` is what every check and download goes through.
+  const { httpExecutor } = autoUpdater as unknown as { httpExecutor?: { cachedSession: Electron.Session | null } | null };
+  if (!httpExecutor) return;
+  updaterSessions += 1;
+  httpExecutor.cachedSession = session.fromPartition(`electron-updater-${updaterSessions}`, { cache: false });
+}
+
 type CheckResult = Awaited<ReturnType<typeof autoUpdater.checkForUpdates>>;
 
 /**
@@ -35,7 +55,12 @@ type CheckResult = Awaited<ReturnType<typeof autoUpdater.checkForUpdates>>;
  * it found.
  */
 function runCheck(): Promise<CheckResult> {
-  return autoUpdater.checkForUpdates().then((result) => {
+  const check = autoUpdater.checkForUpdates().catch((error: unknown) => {
+    if (!LOST_NETWORK_PROCESS.test(errorMessage(error))) throw error;
+    renewUpdaterSession();
+    return autoUpdater.checkForUpdates();
+  });
+  return check.then((result) => {
     const download = result?.downloadPromise;
     if (result && download) {
       const { version } = result.updateInfo;
@@ -194,7 +219,9 @@ export function checkForUpdates(): void {
         type: 'error',
         title: 'Update Check Failed',
         message: 'Unable to check for updates. Please try again later.',
-        detail: errorMessage(error),
+        detail: LOST_NETWORK_PROCESS.test(errorMessage(error))
+          ? `Quit ${APP_IDENTITY.displayName} and open it again, then check for updates once more. (net::ERR_FAILED)`
+          : errorMessage(error),
         buttons: ['OK'],
       });
     });
