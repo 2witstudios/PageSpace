@@ -230,6 +230,40 @@ describe('delivering a wakeup that names no page', () => {
       expect(sent).toEqual([]);
     });
 
+    it('a watch is held for a day after its newest waiting change, and then reports both bursts', async () => {
+      const id = await saved('watch');
+      await tick(start);
+      const newer = { ...change, at: later(20 * 60 * MINUTE).toISOString(), title: 'Newer' };
+      await db.update(agentWakeups).set({ pendingChanges: [newer] }).where(eq(agentWakeups.id, id));
+
+      expect(await tick(later(DAY + 60 * MINUTE))).toMatchObject({ retrying: 1 });
+      expect(await stored(id)).toMatchObject({ status: 'pending', inflightChanges: [change], pendingChanges: [newer] });
+
+      await db.update(conversations).set({ type: 'page', contextId: ada.imagoPageId }).where(eq(conversations.id, chat));
+      expect(await tick(later(DAY + 120 * MINUTE))).toMatchObject({ delivered: 1 });
+      expect(await tick(later(DAY + 180 * MINUTE))).toMatchObject({ delivered: 1 });
+      expect(sent.map((input) => JSON.stringify(input.turn).includes('Newer'))).toEqual([false, true]);
+    });
+
+    it('a watch fails a day after its newest waiting change', async () => {
+      const id = await saved('watch');
+      await tick(start);
+      await db.update(agentWakeups).set({ pendingChanges: [{ ...change, at: later(20 * 60 * MINUTE).toISOString() }] }).where(eq(agentWakeups.id, id));
+      expect(await tick(later(DAY + 20 * 60 * MINUTE - 5 * MINUTE))).toMatchObject({ failed: 1 });
+      expect((await stored(id)).status).toBe('failed');
+    });
+
+    it('a watch is held for a week at most, however many changes follow', async () => {
+      const id = await saved('watch');
+      for (let day = 0; day < 7; day += 1) {
+        expect(await tick(later(day * DAY))).toMatchObject({ retrying: 1 });
+        const next = { ...change, at: later((day + 0.5) * DAY).toISOString() };
+        await db.update(agentWakeups).set({ pendingChanges: sql`${agentWakeups.pendingChanges} || ${JSON.stringify([next])}::jsonb` }).where(eq(agentWakeups.id, id));
+      }
+      expect(await tick(later(7 * DAY - 5 * MINUTE))).toMatchObject({ failed: 1 });
+      expect((await stored(id)).status).toBe('failed');
+    });
+
     it.each(['at', 'watch'] as const)('can be cancelled while it is held (%s)', async (kind) => {
       const id = await saved(kind);
       await tick(start);
