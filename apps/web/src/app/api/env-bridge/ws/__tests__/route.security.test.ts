@@ -254,6 +254,32 @@ describe('env-bridge ws route', () => {
       expect(readEnvLiveConnection(ENV)).toBe('connected');
     });
 
+    it('should keep the live connection serving until a new one has sent its valid hello, and for good when it never does', async () => {
+      const live = await connectAuthorized();
+      const silent = socket();
+      await UPGRADE(silent, server, request());
+      expect(live.close).not.toHaveBeenCalled();
+      expect(readEnvLiveConnection(ENV)).toBe('connected');
+      await vi.advanceTimersByTimeAsync(ENV_BRIDGE_HELLO_TIMEOUT_MS);
+      expect(silent.close).toHaveBeenCalledWith(1008, 'Handshake timeout');
+      // Before any close event: a network that is gone may never deliver one.
+      expect(getEnvConnectionMetadata(silent)).toBeUndefined();
+      expect(getEnvConnection(ENV)).toBe(live);
+      expect(live.close).not.toHaveBeenCalled();
+    });
+
+    it('should not record the hello of a socket that a later one replaced while it was being checked', async () => {
+      const abandoned = socket();
+      await UPGRADE(abandoned, server, request());
+      const fresh = await connectAuthorized();
+      store.recordHello.mockClear();
+      abandoned.emit('message', Buffer.from(signedHello(ENV, machine)));
+      await flush();
+      expect(store.recordHello).not.toHaveBeenCalled();
+      expect(getEnvConnection(ENV)).toBe(fresh);
+      expect(fresh.close).not.toHaveBeenCalled();
+    });
+
     it('should close 1008 when an unauthorized client floods frames before the handler exists', async () => {
       let releaseRead: () => void = () => {};
       const held = new Promise<void>((resolve) => { releaseRead = resolve; });

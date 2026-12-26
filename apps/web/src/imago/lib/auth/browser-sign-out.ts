@@ -19,6 +19,7 @@ const LEGACY_DEVICE_TOKEN_KEY = 'deviceToken';
 export function deviceSessionOf(storage: PlatformStorage, local: Pick<Storage, 'removeItem'> | null): DeviceSession {
   return {
     platform: storage.platform,
+    signingOut: async () => { await storage.signingOut?.(); },
     read: async () => {
       const stored = await storage.getStoredSession();
       return stored === null ? null : { deviceToken: stored.deviceToken, deviceId: stored.deviceId || null };

@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
+import { z } from 'zod';
 import type { desktopConsentContent } from '@pagespace/lib/env-bridge/desktop-pairing';
 
 const tools = new Set<ChildProcess>();
@@ -48,7 +49,7 @@ async function nativeBridge(args: string[], data: string | undefined, timeout: n
   });
 }
 
-export async function bridgeKeychain(action: 'read' | 'write' | 'update' | 'delete', envId: string, data?: string) {
+export async function bridgeKeychain(action: 'read' | 'read-quiet' | 'write' | 'update' | 'delete', envId: string, data?: string) {
   const result = await nativeBridge([action, envId], data, 30_000, 'Unlock macOS Keychain to connect this computer.');
   if (action === 'update' && result === null) throw new Error('The Desktop pairing is missing from macOS Keychain.');
   return result;
@@ -68,4 +69,12 @@ export function bridgeConsent(content: ReturnType<typeof desktopConsentContent>)
 export async function windowsBridgeRootId(root: string) {
   const result = await nativeBridge(['identify'], root, 5_000, 'PageSpace could not verify the project folder.');
   return result && /^[0-9a-f]{48}$/.test(result) ? result : null;
+}
+
+const macRootId = z.object({ device: z.string().min(1), inode: z.string().min(1), volume: z.string().min(1).optional() });
+
+/** The macOS folder at `root`: its volume's UUID (when it has one), device number and inode; `null` when no folder is there. */
+export async function macBridgeRootId(root: string) {
+  const result = await nativeBridge(['identify'], root, 5_000, 'PageSpace could not verify the project folder.');
+  return result === null ? null : macRootId.parse(JSON.parse(result));
 }

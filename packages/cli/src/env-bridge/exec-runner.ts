@@ -368,6 +368,25 @@ export function callDesktopFileHelper(executable: string, action: 'fs-read' | 'f
 }
 
 /**
+ * macOS: the folder at `root` as the bundled Desktop helper sees it — its
+ * device number, inode and the UUID of its volume, which Node cannot read.
+ * `null` when no folder is there or it could not be looked at.
+ */
+export function identifyDesktopFolder(executable: string, root: string): { device: string; inode: string; volume?: string } | null {
+  try {
+    const found: unknown = JSON.parse(execFileSync(executable, ['identify'], {
+      input: root, encoding: 'utf8', timeout: 5_000, killSignal: 'SIGKILL', stdio: ['pipe', 'pipe', 'ignore'],
+    }));
+    if (typeof found !== 'object' || found === null || !('device' in found) || !('inode' in found)) return null;
+    const { device, inode } = found;
+    if (typeof device !== 'string' || typeof inode !== 'string') return null;
+    return { device, inode, ...('volume' in found && typeof found.volume === 'string' && { volume: found.volume }) };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Every process whose controlling terminal is `shellPid`'s (POSIX) — a local
  * terminal's whole tree, including background jobs an interactive shell put in
  * process groups of their own, which signalling the shell's group misses.

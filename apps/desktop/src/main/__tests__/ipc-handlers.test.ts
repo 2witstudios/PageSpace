@@ -61,6 +61,7 @@ vi.mock('../local-bridge', () => ({
   supportsLocalBridge: vi.fn(() => true),
   // Like the real ones: the action runs after the bridges have been dealt with, never synchronously.
   withLocalBridgesStopped: vi.fn(async (action: () => unknown) => { await Promise.resolve(); return action(); }),
+  recordLocalBridgesSignedOut: vi.fn(async () => undefined),
   withLocalBridgesSignedOut: vi.fn(async (action: () => unknown) => { await Promise.resolve(); return action(); }),
   withLocalBridgeLoginEnded: vi.fn(async (action: () => unknown) => { await Promise.resolve(); return action(); }),
 }));
@@ -80,7 +81,7 @@ import {
   evaluateAuthExchangeBinding,
 } from '../auth-exchange-state';
 import { ensureWSClient, shutdownWSClient } from '../ws-client';
-import { withLocalBridgeLoginEnded, withLocalBridgesSignedOut } from '../local-bridge';
+import { recordLocalBridgesSignedOut, withLocalBridgeLoginEnded, withLocalBridgesSignedOut } from '../local-bridge';
 
 // The handler persists via an `as any` cast on the store; the real type does
 // not expose `set`, so reach the mock through a narrow cast in the test.
@@ -686,6 +687,19 @@ describe('IPC Handlers', () => {
       const decision = decideReturn(null);
       expect(decision.accepted).toBe(false);
       expect(decision.reason).toBe('no-flow-in-progress');
+    });
+  });
+
+  describe('auth:signing-out', () => {
+    it('records that the paired computers stay off, before the login ends, and clears nothing yet', async () => {
+      await getRegisteredHandler('auth:signing-out')(trustedEvent);
+      expect(recordLocalBridgesSignedOut).toHaveBeenCalledOnce();
+      expect(clearAuthSession).not.toHaveBeenCalled();
+    });
+
+    it('is ignored when the sender is not the app', async () => {
+      await getRegisteredHandler('auth:signing-out')(untrustedEvent);
+      expect(recordLocalBridgesSignedOut).not.toHaveBeenCalled();
     });
   });
 

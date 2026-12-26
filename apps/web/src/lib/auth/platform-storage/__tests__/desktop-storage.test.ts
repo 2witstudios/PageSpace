@@ -12,6 +12,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('DesktopStorage.signingOut', () => {
+  it('tells Desktop that the owner is signing out', async () => {
+    const signingOut = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('window', { electron: { auth: { clearAuth, signingOut } } });
+    await new DesktopStorage().signingOut();
+    expect(signingOut).toHaveBeenCalledOnce();
+    expect(clearAuth).not.toHaveBeenCalled();
+  });
+
+  it('does nothing on an earlier Desktop version, which cannot be told', async () => {
+    await expect(new DesktopStorage().signingOut()).resolves.toBeUndefined();
+  });
+});
+
 describe('DesktopStorage.clearSession', () => {
   it('passes an expired login on to Desktop, which keeps paired computers connected', async () => {
     await new DesktopStorage().clearSession('expired');

@@ -160,6 +160,17 @@ describe('revokeLocalEnv — all three legs through the production seams', () =>
     expect(ws.close).toHaveBeenCalledWith(ENV_REVOKED_CLOSE_CODE, ENV_REVOKED_CLOSE_REASON);
   });
 
+  it('given a live socket and another one still waiting for its hello, should close both, and only the live one gets a frame', async () => {
+    const live = liveSocket();
+    const waiting = liveSocket(currentId, false);
+    const alsoWaiting = liveSocket(currentId, false);
+    expect(await revokeLocalEnv({ envId: ENV, reason: 'r' })).toMatchObject({ ok: true, machine: 'sent_and_closed' });
+    for (const ws of [live, waiting, alsoWaiting]) expect(ws.close).toHaveBeenCalledWith(ENV_REVOKED_CLOSE_CODE, ENV_REVOKED_CLOSE_REASON);
+    expect(waiting.sent).toHaveLength(0);
+    expect(getEnvConnection(ENV)).toBeUndefined();
+    expect(markEnvAuthorized(waiting)).toBe(false);
+  });
+
   it('given no socket on this replica, should report no_live_socket and still complete legs 1 and 2', async () => {
     const result = await revokeLocalEnv({ envId: ENV, reason: 'r' });
     expect(result).toEqual({ ok: true, alreadyRevoked: false, revokedAt: NOW, sessionsRevoked: 2, machine: 'no_live_socket' });

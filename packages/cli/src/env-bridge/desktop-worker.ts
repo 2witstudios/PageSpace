@@ -2,6 +2,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { createDesktopEnvConnectHandler } from '../commands/env/connect.js';
 import type { MachineHostCredential } from '../credentials/serialize.js';
 import { createDesktopFsRunner } from './desktop-fs-runner.js';
+import { identifyDesktopFolder } from './exec-runner.js';
 
 /**
  * What Desktop main sends the worker when it forks it (LEN-7, LEN-10). It
@@ -19,18 +20,38 @@ type Launch = {
   root: string;
   rootDevice: string;
   rootInode: string;
+  /** macOS: the UUID of the folder's volume, when it has one and the pairing knows it. */
+  rootVolume?: string;
   nativeHelper: string;
   windowsRootId?: string;
 };
 
-function approvedRootAvailable({ root, rootDevice, rootInode }: Launch) {
-  try {
-    const stat = statSync(root, { bigint: true });
-    const real = process.platform === 'win32' ? realpathSync.native(root) : realpathSync(root);
-    return stat.isDirectory() && String(stat.dev) === rootDevice && String(stat.ino) === rootInode && real === root;
-  } catch {
-    return false;
-  }
+/**
+ * Is the approved folder still what is at its path? A device number is given
+ * out at each mount, so on macOS another disk can carry the approved one's, and
+ * the approved disk can come back under another. With its volume's UUID saved,
+ * the folder is that volume and inode, as the native helper reads them. This is
+ * asked for every request, so the helper is asked again only when something Node
+ * can see is no longer what it was when the helper last confirmed it.
+ */
+function createRootCheck({ root, rootDevice, rootInode, rootVolume, nativeHelper }: Launch) {
+  let confirmed: string | undefined;
+  return () => {
+    try {
+      const stat = statSync(root, { bigint: true });
+      const real = process.platform === 'win32' ? realpathSync.native(root) : realpathSync(root);
+      if (!stat.isDirectory() || real !== root || String(stat.ino) !== rootInode) return false;
+      if (process.platform !== 'darwin' || !rootVolume) return String(stat.dev) === rootDevice;
+      const seen = `${stat.dev} ${stat.ino} ${stat.birthtimeNs}`;
+      if (seen === confirmed) return true;
+      const found = identifyDesktopFolder(nativeHelper, root);
+      if (found?.volume !== rootVolume || found.inode !== rootInode || found.device !== String(stat.dev)) return false;
+      confirmed = seen;
+      return true;
+    } catch {
+      return false;
+    }
+  };
 }
 
 export function runDesktopWorker() {
@@ -48,7 +69,8 @@ export function runDesktopWorker() {
   process.once('SIGINT', stop);
 
   process.once('message', (launch: Launch) => {
-    if ((process.platform === 'win32' && !launch.windowsRootId) || !approvedRootAvailable(launch)) {
+    const approvedRootAvailable = createRootCheck(launch);
+    if ((process.platform === 'win32' && !launch.windowsRootId) || !approvedRootAvailable()) {
       process.send?.('folder_unavailable');
       process.exitCode = 1;
       process.removeListener('disconnect', stop);
@@ -56,11 +78,11 @@ export function runDesktopWorker() {
       return;
     }
     const { host, credential } = launch;
-    const { root, rootDevice, rootInode, nativeHelper, windowsRootId } = launch;
+    const { root, rootDevice, rootInode, rootVolume, nativeHelper, windowsRootId } = launch;
     let folderUnavailable = false;
     const isApprovedRootAvailable = () => {
       if (folderUnavailable) return false;
-      if (approvedRootAvailable(launch)) return true;
+      if (approvedRootAvailable()) return true;
       folderUnavailable = true;
       if (process.connected) process.send?.('folder_unavailable');
       return false;
@@ -80,7 +102,7 @@ export function runDesktopWorker() {
       ops: ['fs_read', 'fs_write', 'exec', 'pty_open'],
     };
     const connect = createDesktopEnvConnectHandler({
-      createFsRunner: () => createDesktopFsRunner(nativeHelper, { root, rootDevice, rootInode, windowsRootId }, fileOperations.signal),
+      createFsRunner: () => createDesktopFsRunner(nativeHelper, { root, rootDevice, rootInode, rootVolume, windowsRootId }, fileOperations.signal),
       // The worker holds the key in memory, with the main process owning encrypted storage.
       createCredentialStore: () => ({
         get: async () => credential,

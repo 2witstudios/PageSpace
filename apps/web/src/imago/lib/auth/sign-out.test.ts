@@ -88,6 +88,22 @@ describe('signOut()', () => {
     });
   });
 
+  test.each([
+    ['answers', async () => {}],
+    ['fails', () => Promise.reject(new Error('disk'))],
+  ])('a device that is told of the sign-out first, and %s', async (_how, answer) => {
+    const order: string[] = [];
+    const device = { ...recordingDevice(order, null, 'desktop'), signingOut: () => { order.push('signing-out'); return answer(); } };
+    await signOut({ ...recorder(async () => { order.push('logout'); return new Response(null); }, { device }) });
+
+    assert({
+      given: 'a device that keeps something of the choice to sign out',
+      should: 'tell it before the server is asked, and finish the sign-out either way',
+      actual: order,
+      expected: ['signing-out', 'read', 'logout', 'clear'],
+    });
+  });
+
   test('ordering', async () => {
     const order: string[] = [];
     await signOut({

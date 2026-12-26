@@ -124,6 +124,7 @@ describe('MagicLinkRedeem', () => {
     expect(mockStoreSession).not.toHaveBeenCalled();
     expect(mockSetUser).not.toHaveBeenCalled();
     expect(mockClearSession).toHaveBeenCalled();
+    expect(mockClearSession).toHaveBeenCalledWith('expired');
   });
 
   it('in a browser, presents no device and never touches the secure store', async () => {
@@ -201,6 +202,7 @@ describe('MagicLinkRedeem', () => {
     // sessions and rotated its token, and auth-fetch would prefer that stale
     // bearer over the cookie we just received.
     expect(mockClearSession).toHaveBeenCalled();
+    expect(mockClearSession).toHaveBeenCalledWith('expired');
   });
 
   it('when the device id cannot be read, falls back to the cookie-only path and still clears the stale entry', async () => {
@@ -217,6 +219,7 @@ describe('MagicLinkRedeem', () => {
     expect(sentBody().body).toEqual({ token: 'ps_magic_abc' });
     expect(mockStoreSession).not.toHaveBeenCalled();
     expect(mockClearSession).toHaveBeenCalled();
+    expect(mockClearSession).toHaveBeenCalledWith('expired');
   });
 
   it('redeems exactly once across React strict-mode double effects', async () => {

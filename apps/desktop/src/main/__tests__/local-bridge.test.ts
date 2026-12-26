@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { access, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 const deps = vi.hoisted(() => ({
   basePath: '', keychain: vi.fn(), consent: vi.fn(), fork: vi.fn(), message: vi.fn(), fetch: vi.fn(),
   getCookies: vi.fn(), getSession: vi.fn(), chooseFolder: vi.fn(), stopNative: vi.fn(async () => undefined),
-  openExternal: vi.fn(), focus: vi.fn(), rootId: vi.fn(), mainWindow: null as unknown,
+  openExternal: vi.fn(), focus: vi.fn(), rootId: vi.fn(), macRootId: vi.fn(), mainWindow: null as unknown,
   encrypt: vi.fn(), decrypt: vi.fn(), encryptionAvailable: vi.fn(),
 }));
 
@@ -19,7 +19,7 @@ vi.mock('electron', () => ({
   shell: { openExternal: deps.openExternal },
   safeStorage: { isEncryptionAvailable: deps.encryptionAvailable, encryptString: deps.encrypt, decryptString: deps.decrypt },
 }));
-vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, localBridgeNativeExecutable: () => '/app/native-support', stopNativeBridgeTools: deps.stopNative, windowsBridgeRootId: deps.rootId }));
+vi.mock('./../local-bridge-native', () => ({ bridgeConsent: deps.consent, bridgeKeychain: deps.keychain, localBridgeNativeExecutable: () => '/app/native-support', stopNativeBridgeTools: deps.stopNative, windowsBridgeRootId: deps.rootId, macBridgeRootId: deps.macRootId }));
 vi.mock('./../auth-session', () => ({ getOrLoadSession: deps.getSession }));
 vi.mock('./../app-url', () => ({ getAppOrigin: () => 'https://pagespace.test' }));
 vi.mock('./../state', () => ({ isQuitting: false, get mainWindow() { return deps.mainWindow; }, setIsQuitting: vi.fn() }));
@@ -48,6 +48,7 @@ beforeEach(async () => {
   deps.basePath = await mkdtemp(join(tmpdir(), 'pagespace-desktop-bridge-'));
   deps.chooseFolder.mockResolvedValue({ canceled: false, filePaths: [deps.basePath] });
   deps.mainWindow = null;
+  deps.macRootId.mockRejectedValue(new Error('no helper here'));
   deps.consent.mockResolvedValue(JSON.stringify({ accessLevel: 'ask_me' }));
   deps.message.mockResolvedValue({ response: 0 });
   deps.getCookies.mockResolvedValue([{ value: 'host-session', hostOnly: true, httpOnly: true }]);
@@ -351,7 +352,7 @@ function connectedWorker() {
   let saved: string;
   deps.keychain.mockImplementation(async (action: string, _envId: string, data: string) => {
     if (action === 'write' || action === 'update') saved = data;
-    return action === 'read' ? saved : undefined;
+    return action === 'read' || action === 'read-quiet' ? saved : undefined;
   });
   deps.fetch.mockImplementation(async (_url: URL, options: RequestInit) => {
     const { action } = JSON.parse(String(options.body));
@@ -932,6 +933,12 @@ describe('Starting with the app — a computer left connected comes back when De
     await bridge.initializeLocalBridges(() => {});
     return bridge;
   }
+  /** The owner is signed in again, and PageSpace knows the computer. */
+  function signedIn() {
+    deps.getSession.mockResolvedValue({ origin: 'https://pagespace.test', sessionToken: 'host-session' });
+    deps.getCookies.mockResolvedValue([{ value: 'host-session', hostOnly: true, httpOnly: true }]);
+    deps.fetch.mockImplementation(async () => Response.json({ enrolled: true, accessLevel: 'ask_me' }));
+  }
   /** Long enough for a start that is going to happen to have happened. */
   const realSetTimeout = setTimeout;
   const settle = () => new Promise((resolve) => realSetTimeout(resolve, 50));
@@ -1049,20 +1056,225 @@ describe('Starting with the app — a computer left connected comes back when De
     expect(deps.fork).not.toHaveBeenCalled();
   });
 
-  test('a key that cannot be read yet is tried again, a minute later, and never appears in the log', async () => {
+  test('a key that cannot be read is never given up on: tried now and then without asking again, and at once when the computer wakes or is unlocked', async () => {
     const { bridge: before, state } = await paired();
     await before.prepareLocalBridgeQuit();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const read = deps.keychain.getMockImplementation()!;
-    deps.keychain.mockImplementationOnce(async () => { throw new Error('locked'); }).mockImplementation(read);
+    deps.keychain.mockClear();
+    deps.keychain.mockImplementation(async () => { throw new Error('locked'); });
+    const reads = () => deps.keychain.mock.calls.map(([action]) => action);
     const bridge = await appStartsAgain();
-    await vi.waitFor(() => expect(bridge.localBridgeMenuItems()[0].label).toContain('Reconnecting'));
+    await vi.waitFor(() => expect(label(bridge)).toBe('Project (xxxxxx) · Waiting for Keychain'));
+    // Only the start itself may ask the person to unlock it.
+    expect(reads()).toEqual(['read']);
+    for (let time = 2; time <= 12; time += 1) {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      await vi.waitFor(() => expect(reads()).toHaveLength(time));
+      await settle();
+    }
+    expect(new Set(reads().slice(1))).toEqual(new Set(['read-quiet']));
+    expect(label(bridge)).toBe('Project (xxxxxx) · Waiting for Keychain');
     expect(deps.fork).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(60_000);
+    expect(deps.message).not.toHaveBeenCalled();
+
+    deps.keychain.mockImplementation(read);
+    bridge.retryUnreadableBridgeKeys();
     await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+    expect(label(bridge)).toBe('Project (xxxxxx) · Reconnecting');
     const log = await readFile(join(deps.basePath, 'local-bridge.log'), 'utf8');
     expect(log).toMatch(/device key.*trying again/);
     expect(log).not.toContain(JSON.parse(state.saved()).privateKey);
+  });
+
+  test('a computer waiting for its key can be turned off, or reconnected by its owner, who may be asked', async () => {
+    const { bridge: before } = await paired();
+    await before.prepareLocalBridgeQuit();
+    const read = deps.keychain.getMockImplementation()!;
+    deps.keychain.mockImplementation(async () => { throw new Error('locked'); });
+    const bridge = await appStartsAgain();
+    await vi.waitFor(() => expect(label(bridge)).toContain('Waiting for Keychain'));
+    signedIn();
+    deps.keychain.mockClear();
+    menuAction(bridge, 'Reconnect');
+    await vi.waitFor(() => expect(deps.message).toHaveBeenCalledOnce());
+    expect(deps.keychain.mock.calls[0][0]).toBe('read');
+    // It failed again: still not given up on.
+    await vi.waitFor(() => expect(label(bridge)).toContain('Waiting for Keychain'));
+
+    deps.keychain.mockImplementation(read);
+    menuAction(bridge, 'Reconnect');
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+  });
+
+  test('a worker that cannot be started when the app starts is tried again', async () => {
+    const { bridge: before } = await paired();
+    await before.prepareLocalBridgeQuit();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    deps.fork.mockImplementationOnce(() => { throw new Error('spawn EAGAIN'); });
+    const bridge = await appStartsAgain();
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+    await settle();
+    expect(label(bridge)).toBe('Project (xxxxxx) · Reconnecting');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledTimes(2));
+  });
+
+  describe('the choice to stay off is not lost silently', () => {
+    const stayOff = () => join(deps.basePath, 'local-environments', `${envId}.stay-off`);
+    /** `rm` refuses a directory: the record cannot be removed. */
+    async function blockRemoval() {
+      await rm(marker());
+      await mkdir(marker());
+    }
+    const ends = [
+      ['Disconnect', async (bridge: Awaited<ReturnType<typeof loadBridge>>) => { menuAction(bridge, 'Disconnect'); }],
+      ['a sign-out', async (bridge: Awaited<ReturnType<typeof loadBridge>>) => { await bridge.withLocalBridgesSignedOut(() => undefined); }],
+    ] as const;
+
+    test.each(ends)('after %s whose record cannot be removed, a second record keeps it off until Reconnect', async (_how, end) => {
+      const { bridge: before } = await paired();
+      await blockRemoval();
+      deps.message.mockClear();
+      await end(before);
+      await vi.waitFor(() => access(stayOff()));
+      await before.prepareLocalBridgeQuit();
+      expect(deps.message).not.toHaveBeenCalled();
+
+      const bridge = await appStartsAgain();
+      await settle();
+      expect(deps.fork).not.toHaveBeenCalled();
+
+      await rm(marker(), { recursive: true });
+      signedIn();
+      menuAction(bridge, 'Reconnect');
+      await vi.waitFor(async () => expect(await marked()).toBe(true));
+      await expect(access(stayOff())).rejects.toThrow();
+    });
+
+    test.each(ends)('after %s that cannot be recorded at all, the person is told', async (_how, end) => {
+      const { bridge } = await paired();
+      await blockRemoval();
+      await mkdir(stayOff());
+      deps.message.mockClear();
+      await end(bridge);
+      await vi.waitFor(() => expect(deps.message).toHaveBeenCalledOnce(), { timeout: 4_000 });
+      expect(deps.message.mock.calls[0][0].message).toMatch(/could not save/i);
+    });
+
+    test('a list of computers that cannot be read is a failure too; one that was never made is not', async () => {
+      const { bridge } = await paired();
+      const dir = join(deps.basePath, 'local-environments');
+      deps.message.mockClear();
+      await rm(dir, { recursive: true });
+      await bridge.withLocalBridgesSignedOut(() => undefined);
+      expect(deps.message).not.toHaveBeenCalled();
+      await writeFile(dir, '');
+      await bridge.withLocalBridgesSignedOut(() => undefined);
+      await vi.waitFor(() => expect(deps.message).toHaveBeenCalledOnce());
+    });
+  });
+
+  test('a sign-out that is only beginning is already recorded: the app ended before it finishes stays off', async () => {
+    const { bridge, child } = await paired();
+    await bridge.recordLocalBridgesSignedOut();
+    expect(await marked()).toBe(false);
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  describe('macOS: the approved folder is known by its volume, not by a number that changes with every mount', () => {
+    const VOLUME = '25FDEDF5-0961-4081-A1AB-D55CB7EF736F';
+    const OTHER = 'A85F6A53-0000-4000-8000-000000000001';
+    async function onDisk(change: { device?: string; inode?: string; volume?: string } = {}) {
+      const info = await stat(deps.basePath, { bigint: true });
+      deps.macRootId.mockResolvedValue({ device: String(info.dev), inode: String(info.ino), volume: VOLUME, ...change });
+    }
+    const launch = () => deps.fork.mock.results[0].value.send.mock.calls[0][0];
+
+    test('a new pairing saves the volume', async () => {
+      await onDisk();
+      const { state } = await paired();
+      expect(JSON.parse(state.saved()).rootVolume).toBe(VOLUME);
+      expect(launch().rootVolume).toBe(VOLUME);
+    });
+
+    test('the same volume mounted under another number is the approved folder', async () => {
+      await onDisk();
+      const { bridge: before } = await paired();
+      await before.prepareLocalBridgeQuit();
+      await onDisk({ device: '99' });
+      await appStartsAgain();
+      await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+      expect(launch()).toMatchObject({ rootVolume: VOLUME });
+      expect(deps.message).not.toHaveBeenCalled();
+    });
+
+    test('an earlier pairing gets its volume saved while the old check still matches', async () => {
+      const { bridge: before, state } = await paired();
+      expect(JSON.parse(state.saved())).not.toHaveProperty('rootVolume');
+      await before.prepareLocalBridgeQuit();
+      await onDisk();
+      await appStartsAgain();
+      await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+      expect(JSON.parse(state.saved()).rootVolume).toBe(VOLUME);
+      expect(launch().rootVolume).toBe(VOLUME);
+    });
+
+    test('a volume without an id keeps the old check', async () => {
+      await onDisk({ volume: undefined });
+      const { bridge: before, state } = await paired();
+      await before.prepareLocalBridgeQuit();
+      await appStartsAgain();
+      await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+      expect(JSON.parse(state.saved())).not.toHaveProperty('rootVolume');
+    });
+
+    test.each([
+      ['another volume under the same number', true, { volume: OTHER }],
+      ['an earlier pairing whose number no longer matches', false, { device: '99' }],
+      ['another folder on the same volume', true, { inode: '7' }],
+    ])('%s is not started; Reconnect asks its owner, and saves the new identity without a new pairing', async (_case, knowsVolume, change) => {
+      if (knowsVolume) await onDisk();
+      const { bridge: before, state } = await paired();
+      await before.prepareLocalBridgeQuit();
+      const saved = state.saved();
+      await onDisk(change);
+      const bridge = await appStartsAgain();
+      await vi.waitFor(() => expect(label(bridge)).toBe('Project (xxxxxx) · Folder changed'));
+      expect(deps.fork).not.toHaveBeenCalled();
+      expect(state.saved()).toBe(saved);
+
+      signedIn();
+      deps.message.mockResolvedValueOnce({ response: 1 }); // Cancel
+      menuAction(bridge, 'Reconnect');
+      await vi.waitFor(() => expect(deps.message).toHaveBeenCalledOnce());
+      await settle();
+      expect(deps.message.mock.calls[0][0]).toMatchObject({ defaultId: 1, cancelId: 1, detail: expect.stringContaining(JSON.parse(saved).root) });
+      expect(deps.fork).not.toHaveBeenCalled();
+      expect(state.saved()).toBe(saved);
+      expect(label(bridge)).toBe('Project (xxxxxx) · Folder changed');
+
+      deps.message.mockResolvedValueOnce({ response: 0 });
+      menuAction(bridge, 'Reconnect');
+      await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+      const { device, inode, volume } = await deps.macRootId();
+      expect(JSON.parse(state.saved())).toEqual({ ...JSON.parse(saved), rootDevice: device, rootInode: inode, rootVolume: volume });
+      expect(launch()).toMatchObject({ rootVolume: volume, rootInode: inode });
+      expect(deps.fetch.mock.calls.every(([, init]) => JSON.parse(String(init.body)).action === 'status')).toBe(true);
+    });
+
+    test('a folder that is not there is waited for', async () => {
+      await onDisk();
+      const { bridge: before } = await paired();
+      await before.prepareLocalBridgeQuit();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      deps.macRootId.mockResolvedValue(null);
+      const bridge = await appStartsAgain();
+      await vi.waitFor(() => expect(label(bridge)).toBe('Project (xxxxxx) · Folder not found'));
+      await onDisk({ device: '99' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+    });
   });
 
   test('Windows: a different folder at the same path is not the approved one, however it got there', async () => {

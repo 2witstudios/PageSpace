@@ -29,6 +29,8 @@ export interface PlatformStorage {
   storeSession(session: StoredSession): Promise<void>;
   /** `'expired'`: the login ended on its own, not by sign-out. Only Desktop acts on it: it keeps paired computers connected. */
   clearSession(reason?: 'expired'): Promise<void>;
+  /** Called first in a sign-out, before the server is asked. Only Desktop has it: paired computers stay off from this moment, even if the app ends before the sign-out does. */
+  signingOut?(): Promise<void>;
 
   getDeviceId(): Promise<string>;
   getDeviceInfo(): Promise<{ deviceId: string; userAgent: string; appVersion?: string }>;

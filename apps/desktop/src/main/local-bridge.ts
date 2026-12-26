@@ -17,7 +17,8 @@ import { withPairingDeadline } from '@pagespace/lib/env-bridge/desktop-pairing-c
 import { APP_IDENTITY } from '../shared/current-app-identity';
 import { getAppOrigin } from './app-url';
 import { getOrLoadSession } from './auth-session';
-import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, stopNativeBridgeTools, windowsBridgeRootId } from './local-bridge-native';
+import { hasErrorCode } from './error-utils';
+import { bridgeConsent, bridgeKeychain, localBridgeNativeExecutable, macBridgeRootId, stopNativeBridgeTools, windowsBridgeRootId } from './local-bridge-native';
 import { createBridgeLog, type BridgeLog } from './local-bridge-log';
 import { createPermissionDialogs, parseDesktopConsent, windowsBridgeConsent, bridgeConsentDialog } from './local-bridge-permission-dialog';
 import { windowsBridgeKey } from './local-bridge-windows';
@@ -28,6 +29,7 @@ import { isQuitting, mainWindow, setIsQuitting } from './state';
 const windowsRealpath = promisify(realpathCallback.native);
 const ENROLLMENT_DIR = 'local-environments';
 const KEEP_CONNECTED = '.keep-connected';
+const STAY_OFF = '.stay-off';
 const envIdSchema = z.string().regex(/^[a-z0-9]{24}$/);
 const savedPairing = desktopPairingDetails.extend({
   requestId: desktopPairingId,
@@ -43,6 +45,9 @@ const savedPairing = desktopPairingDetails.extend({
   root: z.string().min(1),
   rootDevice: z.string(),
   rootInode: z.string(),
+  // macOS: the UUID of the folder's volume. `rootDevice` is a number given out at each mount, so with this
+  // the folder is known by volume and inode instead. Absent on an earlier pairing, and on a volume without one.
+  rootVolume: z.string().min(1).optional(),
   windowsRootId: z.string().regex(/^[0-9a-f]{48}$/).optional(),
 });
 type SavedPairing = z.infer<typeof savedPairing>;
@@ -67,10 +72,11 @@ const RESTART_INITIAL_MS = 1_000;
 const RESTART_MAX_MS = 60_000;
 /** Connected this long, a worker counts as healthy: its exit restarts at the shortest delay. */
 const RESTART_STABLE_MS = 60_000;
-/** A key that cannot be read this many times in a row at a start (a locked or refused keychain) is left alone: each try may prompt. */
-const KEY_READ_ATTEMPTS = 5;
-/** Computers whose approved folder is not there right now (a disk that is not mounted, a folder moved away). */
-const folderMissing = new Set<string>();
+/** A key that cannot be read is tried again this often, and at once when the computer wakes or is unlocked. */
+const KEY_RETRY_MS = 5 * 60_000;
+/** Why a computer that should be connected is waiting: its key cannot be read, or its approved folder is not there or is another one. */
+type Wait = 'key' | 'folder_missing' | 'folder_changed';
+const waits = new Map<string, Wait>();
 let bridgeLogFile: BridgeLog | undefined;
 
 /** One line in the bridge's log on disk (rotated and redacted there), tagged with the computer it is about. */
@@ -102,9 +108,10 @@ export function supportsLocalBridge() {
     (process.platform === 'darwin' && (major > 24 || (major === 24 && minor >= 4))));
 }
 
-function bridgeKey(action: 'read' | 'write' | 'update' | 'delete', envId: string, data?: string) {
+/** `read-quiet` never shows a macOS Keychain prompt: it fails instead. Windows encrypted storage never prompts. */
+function bridgeKey(action: 'read' | 'read-quiet' | 'write' | 'update' | 'delete', envId: string, data?: string) {
   return process.platform === 'win32'
-    ? windowsBridgeKey(action, journalPath(envId), data)
+    ? windowsBridgeKey(action === 'read-quiet' ? 'read' : action, journalPath(envId), data)
     : bridgeKeychain(action, envId, data);
 }
 
@@ -123,32 +130,79 @@ function keepConnectedPath(envId: string) {
   return `${journalPath(envId)}${KEEP_CONNECTED}`;
 }
 
+/** Written only when the file above cannot be removed: while this one exists, the computer does not start with the app either. */
+function stayOffPath(envId: string) {
+  return `${journalPath(envId)}${STAY_OFF}`;
+}
+
 /** Writes and removals happen in the order they were asked for, so an earlier "connected" never lands after a later "off". */
-let choices: Promise<void> = Promise.resolve();
-function recordChoice(record: () => Promise<void>): Promise<void> {
-  choices = choices.then(record).catch(() => logger.warn('Could not record whether a local bridge stays connected', {}));
-  return choices;
+let choices: Promise<unknown> = Promise.resolve();
+function recordChoice<T>(record: () => Promise<T>): Promise<T> {
+  const recorded = choices.then(record);
+  choices = recorded.catch(() => undefined);
+  return recorded;
 }
 
 function rememberConnected(envId: string) {
   const expectedStops = stops;
   return recordChoice(async () => {
     if (stops !== expectedStops || removing.has(envId) || !journals.has(envId)) return;
+    await rm(stayOffPath(envId), { force: true });
     await writeFile(keepConnectedPath(envId), '', { mode: 0o600 });
-  });
+  }).catch(() => logger.warn('Could not record that a local bridge stays connected', {}));
 }
 
-function forgetConnected(envId: string) {
-  return recordChoice(() => rm(keepConnectedPath(envId), { force: true }));
+/** A disk or a scanner in the way is often gone a moment later. */
+const RECORD_OFF_DELAYS_MS = [0, 250, 1_000];
+async function untilRecorded(attempt: () => Promise<boolean>): Promise<boolean> {
+  for (const delay of RECORD_OFF_DELAYS_MS) {
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    if (await attempt()) return true;
+  }
+  return false;
+}
+const succeeds = (work: Promise<unknown>) => work.then(() => true, () => false);
+
+/** Either record is enough: the "connected" file gone, or the "stay off" file there. */
+function recordOff(envId: string) {
+  return untilRecorded(async () => await succeeds(rm(keepConnectedPath(envId), { force: true })) ||
+    succeeds(writeFile(stayOffPath(envId), '', { mode: 0o600 })));
 }
 
-/** From the directory, not from `journals`: a sign-out can come before the journals are loaded. */
-function forgetAllConnected() {
+/** @returns whether the choice is on disk. */
+function forgetConnected(envId: string): Promise<boolean> {
+  return recordChoice(() => recordOff(envId));
+}
+
+/** From the directory, not only from `journals`: a sign-out can come before the journals are loaded. */
+function forgetAllConnected(): Promise<boolean> {
   return recordChoice(async () => {
-    const dir = dirname(journalPath('unused'));
-    const names = await readdir(dir).catch(() => [] as string[]);
-    await Promise.all(names.filter((name) => name.endsWith(KEEP_CONNECTED)).map((name) => rm(join(dir, name), { force: true })));
+    const envIds = new Set(journals.keys());
+    const listed = await untilRecorded(async () => {
+      try {
+        const names = await readdir(dirname(journalPath('unused')));
+        for (const name of names) if (name.endsWith(KEEP_CONNECTED)) envIds.add(name.slice(0, -KEEP_CONNECTED.length));
+        return true;
+      } catch (error) {
+        return hasErrorCode(error, 'ENOENT'); // No computer was ever paired here.
+      }
+    });
+    const recorded = await Promise.all(Array.from(envIds, recordOff));
+    return listed && recorded.every(Boolean);
   });
+}
+
+let tellingNotRecorded = false;
+/** The computer is off now, but nothing on disk says so for the next start. */
+function tellOffNotRecorded() {
+  logger.error('Could not record that a local bridge stays off', {});
+  if (isQuitting || tellingNotRecorded) return;
+  tellingNotRecorded = true;
+  void message({
+    type: 'warning',
+    message: 'PageSpace could not save that this computer stays off',
+    detail: 'It is disconnected now, but could connect again the next time PageSpace Desktop starts. Check that your disk has free space and can be written to. After the next start, choose Disconnect from the PageSpace menu if it is connected.',
+  }).catch(() => undefined).finally(() => { tellingNotRecorded = false; });
 }
 
 function message(options: MessageBoxOptions) {
@@ -307,6 +361,7 @@ async function removeEnrollment(envId: string) {
     await permissionSave?.catch(() => undefined);
     await bridgeKey('delete', envId);
     await unlink(journalPath(envId)).catch(() => undefined);
+    await rm(stayOffPath(envId), { force: true }).catch(() => undefined);
     journals.delete(envId);
   } catch {
     // The operating system can refuse key deletion. The revoked server enrollment remains unusable.
@@ -353,11 +408,60 @@ async function confirmEnrollment(pairing: SavedPairing, expectedGeneration: numb
 
 /** Put a changed pairing back where it is kept, and let a sign-out wait for the write. */
 async function savePairing(envId: string, pairing: SavedPairing) {
-  permissionSave = bridgeKey('update', envId, JSON.stringify(pairing));
+  // After one that is still being written: whoever waits for the last waits for all.
+  const save = Promise.allSettled([permissionSave]).then(() => bridgeKey('update', envId, JSON.stringify(pairing)));
+  permissionSave = save;
   try {
-    await permissionSave;
+    await save;
   } finally {
-    permissionSave = undefined;
+    if (permissionSave === save) permissionSave = undefined;
+  }
+}
+
+/**
+ * Is the folder at the saved path the one its owner approved? `pairing` is the
+ * pairing with the identity found now. macOS knows it by volume UUID and inode;
+ * a pairing from before that, or a volume without a UUID, by device number and
+ * inode as before. When this cannot be told, it is left to the worker, which
+ * checks for itself before it connects.
+ */
+async function approvedFolder(pairing: SavedPairing): Promise<{ state: 'same' | 'changed'; pairing: SavedPairing } | { state: 'missing' }> {
+  if (process.platform === 'win32') {
+    const rootId = pairing.windowsRootId ? await windowsBridgeRootId(pairing.root).catch(() => null) : null;
+    return rootId && rootId === pairing.windowsRootId ? { state: 'same', pairing } : { state: 'missing' };
+  }
+  const found = await macBridgeRootId(pairing.root).catch(() => undefined);
+  if (found === undefined) return { state: 'same', pairing };
+  if (found === null) return { state: 'missing' };
+  const same = found.inode === pairing.rootInode &&
+    (pairing.rootVolume ? found.volume === pairing.rootVolume : found.device === pairing.rootDevice);
+  return { state: same ? 'same' : 'changed', pairing: { ...pairing, rootDevice: found.device, rootInode: found.inode, rootVolume: found.volume } };
+}
+
+/** The old check has just matched, so this is the moment the volume can be saved. Not saved, the next start tries again. */
+async function saveNewVolume(saved: SavedPairing, found: SavedPairing) {
+  if (saved.rootVolume || !found.rootVolume) return;
+  await savePairing(found.envId, found).catch(() => bridgeLog(found.envId, 'could not save the volume of the approved folder; trying again at the next start'));
+}
+
+/** Another folder is where the approved one was, as far as this computer can tell. Only its owner can say that it is right. */
+async function confirmChangedFolder({ envId, root }: SavedPairing): Promise<boolean> {
+  const controller = permissionDialogs.open(envId);
+  updateMenu();
+  try {
+    const { response } = await bridgeConsentDialog(
+      'Is this still the right folder?',
+      [
+        `Folder: ${oneLine(root)}`,
+        '',
+        'The folder, or the disk it is on, is not the one you approved for PageSpace. This happens when it was replaced, restored or copied. PageSpace works in this folder only if you allow it.',
+      ].join('\n'),
+      ['Use this folder', 'Cancel'], controller.signal,
+    );
+    return !controller.signal.aborted && response === 0;
+  } finally {
+    permissionDialogs.close(envId, controller);
+    updateMenu();
   }
 }
 
@@ -444,7 +548,8 @@ function endWorker(child: ChildProcess) {
 
 /** The owner's Disconnect, or another connection taking over: off now, and still off when the app starts again. */
 async function disconnectBridge(envId: string) {
-  await Promise.all([forgetConnected(envId), stopBridge(envId)]);
+  const [recorded] = await Promise.all([forgetConnected(envId), stopBridge(envId)]);
+  if (!recorded) tellOffNotRecorded();
 }
 
 async function stopBridge(envId: string) {
@@ -453,7 +558,7 @@ async function stopBridge(envId: string) {
     updateMenu();
   }
   failures.delete(envId);
-  folderMissing.delete(envId);
+  waits.delete(envId);
   const pending = stopping.get(envId);
   if (pending) return pending;
   const active = running.get(envId);
@@ -473,12 +578,17 @@ async function stopBridge(envId: string) {
  * meanwhile has already kept the choice.
  */
 export async function withLocalBridgesSignedOut<T>(action: () => T | Promise<T>): Promise<T> {
-  stops += 1; // A connect that is just being recorded must not land after this.
-  const recorded = forgetAllConnected();
+  const recorded = recordLocalBridgesSignedOut();
   return withLocalBridgesStopped(async () => {
     await recorded;
     return action();
   });
+}
+
+/** The first moment of a sign-out: PageSpace has yet to answer, and an app that is ended before it does stays off all the same. */
+export async function recordLocalBridgesSignedOut(): Promise<void> {
+  stops += 1; // A connect that is just being recorded must not land after this.
+  if (!await forgetAllConnected()) tellOffNotRecorded();
 }
 
 /** Stop every bridge while `action` runs. On its own (a quit, another deployment) this is no choice to stay off. */
@@ -551,14 +661,61 @@ async function resumeBridge(envId: string) {
     await confirmEnrollment(stored, expectedGeneration);
     if (generation !== expectedGeneration) return;
     // LEN-7: a computer paired before levels existed chooses one here, once. A cancelled dialog connects nothing.
-    const pairing = stored.accessLevel === undefined ? await chooseAccessLevel(stored, expectedGeneration) : stored;
+    let pairing = stored.accessLevel === undefined ? await chooseAccessLevel(stored, expectedGeneration) : stored;
     if (!pairing || generation !== expectedGeneration) return;
+    // A folder that is not there is left to the worker, which says so and is then tried again.
+    const folder = await approvedFolder(pairing);
+    if (generation !== expectedGeneration) return;
+    if (folder.state === 'changed') {
+      if (!await confirmChangedFolder(pairing) || generation !== expectedGeneration) return;
+      await savePairing(envId, folder.pairing);
+      pairing = folder.pairing;
+    } else if (folder.state === 'same') {
+      await saveNewVolume(pairing, folder.pairing);
+      pairing = folder.pairing;
+    }
+    if (generation !== expectedGeneration) return;
 
     launchWorker(envId, pairing);
     await rememberConnected(envId);
   } finally {
     starting.delete(envId);
     updateMenu();
+  }
+}
+
+/** The owner's Reconnect. A computer that was waiting for its key or folder goes back to waiting when this does not connect it. */
+async function reconnectBridge(envId: string) {
+  const waiting = waits.get(envId);
+  const expectedStops = stops;
+  if (waiting && restarts.has(envId)) cancelRestart(envId);
+  try {
+    await resumeBridge(envId);
+  } catch (error) {
+    showError(error);
+  } finally {
+    if (waiting && stops === expectedStops && journals.has(envId) && !cannotStart(envId)) {
+      waitAndStart(envId, waiting);
+      updateMenu();
+    }
+  }
+}
+
+/** Try the start again later, and say meanwhile in the menu what it is waiting for. */
+function waitAndStart(envId: string, wait: Wait, minDelay = wait === 'key' ? KEY_RETRY_MS : RESTART_MAX_MS) {
+  waits.set(envId, wait);
+  return scheduleRestart(envId, () => void startWithApp(envId, true), minDelay);
+}
+
+let wakes = 0;
+/** The computer woke or was unlocked, and the Keychain most likely with it: no need to wait any longer. */
+export function retryUnreadableBridgeKeys() {
+  wakes += 1;
+  for (const [envId, wait] of waits) {
+    if (wait !== 'key' || !restarts.has(envId)) continue;
+    clearTimeout(restarts.get(envId));
+    restarts.delete(envId);
+    void startWithApp(envId, true);
   }
 }
 
@@ -569,46 +726,52 @@ async function resumeBridge(envId: string) {
  * still enrolled and its owner still allowed. What only the owner can answer
  * (a pairing that never recorded an access level) waits for Reconnect. A
  * computer whose folder went away tries again through here too, so the folder
- * found later is checked exactly like at a first start.
+ * found later is checked exactly like at a first start. `again`: only the first
+ * read of the key may make macOS ask the person to unlock it.
  */
-async function startWithApp(envId: string, keyReadFailures = 0) {
+async function startWithApp(envId: string, again = false) {
   if (cannotStart(envId)) return;
   const expectedStops = stops;
+  const expectedWakes = wakes;
   starting.add(envId);
   updateMenu();
   try {
     let raw: string | null | undefined;
     try {
-      raw = await bridgeKey('read', envId);
+      raw = await bridgeKey(again ? 'read-quiet' : 'read', envId);
     } catch {
       if (stops !== expectedStops) return;
-      if (keyReadFailures + 1 >= KEY_READ_ATTEMPTS) {
-        bridgeLog(envId, 'could not read the device key; giving up until Reconnect or the next start');
-        return;
-      }
-      const retryIn = scheduleRestart(envId, () => void startWithApp(envId, keyReadFailures + 1), RESTART_MAX_MS);
+      const retryIn = waitAndStart(envId, 'key', wakes === expectedWakes ? KEY_RETRY_MS : 0);
       bridgeLog(envId, `could not read the device key; trying again in ${retryIn} ms`);
       return;
     }
     if (stops !== expectedStops) return;
+    if (waits.get(envId) === 'key') {
+      waits.delete(envId);
+      failures.delete(envId);
+    }
     // Nothing of a record that cannot be read is logged: it holds the key.
     const saved = savedPairing.safeParse(parseJournal(raw ?? ''));
     if (!saved.success || saved.data.envId !== envId || saved.data.accessLevel === undefined || saved.data.origin !== getAppOrigin()) {
+      waits.delete(envId);
       bridgeLog(envId, 'not started with the app: the saved pairing needs its owner, or is for another deployment');
       return;
     }
-    const pairing = saved.data;
-    if (process.platform === 'win32') {
-      const rootId = pairing.windowsRootId ? await windowsBridgeRootId(pairing.root).catch(() => null) : null;
-      if (stops !== expectedStops) return;
-      if (!rootId || rootId !== pairing.windowsRootId) {
-        folderMissing.add(envId);
-        const retryIn = scheduleRestart(envId, () => void startWithApp(envId), RESTART_MAX_MS);
-        bridgeLog(envId, `the approved folder is not there; trying again in ${retryIn} ms`);
-        return;
-      }
+    const folder = await approvedFolder(saved.data);
+    if (stops !== expectedStops) return;
+    if (folder.state !== 'same') {
+      const retryIn = waitAndStart(envId, folder.state === 'changed' ? 'folder_changed' : 'folder_missing');
+      bridgeLog(envId, `the approved folder is ${folder.state === 'changed' ? 'another one now' : 'not there'}; trying again in ${retryIn} ms`);
+      return;
     }
-    launchWorker(envId, pairing, true);
+    await saveNewVolume(saved.data, folder.pairing);
+    if (stops !== expectedStops) return;
+    try {
+      launchWorker(envId, folder.pairing, true);
+    } catch (error) {
+      const retryIn = scheduleRestart(envId, () => void startWithApp(envId, true));
+      bridgeLog(envId, `could not start the worker (${error instanceof Error ? error.message : String(error)}); trying again in ${retryIn} ms`);
+    }
   } finally {
     starting.delete(envId);
     updateMenu();
@@ -661,7 +824,7 @@ function cancelRestart(envId: string) {
   clearTimeout(restarts.get(envId));
   restarts.delete(envId);
   failures.delete(envId);
-  folderMissing.delete(envId);
+  waits.delete(envId);
 }
 
 /** `startedWithApp`: nobody asked for this start just now, so a folder that is not there yet is shown in the menu, not in a dialog. */
@@ -736,8 +899,9 @@ function launchWorker(envId: string, pairing: SavedPairing, startedWithApp = fal
       // A worker that held one connection for a while was healthy: its exit starts the backoff over.
       endConnectedStretch();
       if (heldConnection) failures.delete(envId);
-      const retryIn = folderMissing.has(envId)
-        ? scheduleRestart(envId, () => void startWithApp(envId), RESTART_MAX_MS)
+      const wait = waits.get(envId);
+      const retryIn = wait
+        ? waitAndStart(envId, wait)
         : scheduleRestart(envId, () => launchWorker(envId, pairing, startedWithApp));
       bridgeLog(envId, `${exited}; restarting in ${retryIn} ms`);
     }
@@ -750,7 +914,7 @@ function launchWorker(envId: string, pairing: SavedPairing, startedWithApp = fal
       if (status === 'connected') {
         connectedSince ??= Date.now();
         wasConnected = true;
-        folderMissing.delete(envId);
+        waits.delete(envId);
       } else endConnectedStretch();
       active.status = status === 'connected' ? 'Connected' : 'Reconnecting';
       updateMenu();
@@ -760,13 +924,14 @@ function launchWorker(envId: string, pairing: SavedPairing, startedWithApp = fal
       void removeEnrollment(envId);
     }
     if (status === 'folder_unavailable') {
-      const known = folderMissing.has(envId);
-      folderMissing.add(envId);
+      const known = waits.has(envId);
+      waits.set(envId, 'folder_missing');
       // Still in `running`: its exit schedules the next try.
       void endWorker(child);
       updateMenu();
       if (!known && (wasConnected || !startedWithApp)) {
-        showError(new PairingError('The approved folder is not there, or was replaced. This computer connects again when the folder is back. To use another folder, connect again.', 409));
+        const allow = process.platform === 'win32' ? '' : ' To allow the folder that is there now, choose Reconnect from the PageSpace menu.';
+        showError(new PairingError(`The approved folder is not there, or was replaced. This computer connects again when the folder is back.${allow} To use another folder, connect again.`, 409));
       }
     }
     if (status === 'superseded') {
@@ -785,7 +950,7 @@ function launchWorker(envId: string, pairing: SavedPairing, startedWithApp = fal
   // signed update on connect. The worker carries the machine key and the pinned server key — nothing about the owner.
   child.send({
     host: pairing.origin, ownerId: pairing.ownerId, root: pairing.root, rootDevice: pairing.rootDevice, rootInode: pairing.rootInode,
-    nativeHelper: localBridgeNativeExecutable(), windowsRootId: pairing.windowsRootId,
+    rootVolume: pairing.rootVolume, nativeHelper: localBridgeNativeExecutable(), windowsRootId: pairing.windowsRootId,
     credential: {
       kind: 'machine', envId, enrollmentId: pairing.enrollmentId, privateKey: pairing.privateKey,
       serverKeyId: pairing.serverKeyId, serverPublicKey: pairing.serverPublicKey, scopes: [], createdAt: new Date().toISOString(),
@@ -896,6 +1061,9 @@ export async function pairLocalBridge(requestId: unknown) {
     if (windows && !windowsRootId) {
       throw new PairingError('Choose a project folder on a local Windows drive.', 400);
     }
+    // Only for the very folder just looked at. Without it, the first start saves the volume.
+    const found = windows ? undefined : await macBridgeRootId(root).catch(() => undefined);
+    const rootVolume = found?.device === String(rootInfo.dev) && found.inode === String(rootInfo.ino) ? found.volume : undefined;
     if (generation !== expectedGeneration) return false;
 
     // THE CONSENT (LEN-10): one dialog naming the account, the drive and this folder, offering the three
@@ -917,6 +1085,7 @@ export async function pairLocalBridge(requestId: unknown) {
     const saved: SavedPairing = {
       ...pairing, requestId: id.data, root, rootDevice: String(rootInfo.dev), rootInode: String(rootInfo.ino), accessLevel,
       ...(windowsRootId && { windowsRootId }),
+      ...(rootVolume && { rootVolume }),
       machineName: localMachineName(),
       privateKey: keys.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
       machinePublicKey: keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
@@ -965,15 +1134,23 @@ export async function initializeLocalBridges(onChange: () => void) {
   }
   updateMenu();
   for (const envId of Array.from(journals.keys())) {
-    const kept = await access(keepConnectedPath(envId)).then(() => true, () => false);
+    const kept = await succeeds(access(keepConnectedPath(envId)));
+    // Anything but its plain absence counts as "stay off".
+    const off = await access(stayOffPath(envId)).then(() => true, (error: unknown) => !hasErrorCode(error, 'ENOENT'));
     if (stops !== expectedStops) return; // Signed out, or quitting, while this was reading.
-    if (kept) void startWithApp(envId);
+    if (kept && !off) void startWithApp(envId);
   }
 }
 
 function parseJournal(raw: string): unknown {
   try { return JSON.parse(raw); } catch { return null; }
 }
+
+const WAIT_LABELS: Record<Wait, () => string> = {
+  key: () => process.platform === 'win32' ? 'Waiting for encrypted storage' : 'Waiting for Keychain',
+  folder_missing: () => 'Folder not found',
+  folder_changed: () => 'Folder changed',
+};
 
 export function localBridgeMenuItems(): MenuItemConstructorOptions[] {
   if (!supportsLocalBridge()) return [];
@@ -984,16 +1161,18 @@ export function localBridgeMenuItems(): MenuItemConstructorOptions[] {
     const dialogOpen = permissionDialogs.isOpen();
     const canChange = !busy && !dialogOpen && !isQuitting && suspensions === 0;
     const restarting = restarts.has(envId);
-    const status = folderMissing.has(envId) ? 'Folder not found'
+    const wait = waits.get(envId);
+    const status = wait ? WAIT_LABELS[wait]()
       : active?.status ?? (starting.has(envId) || restarting ? 'Reconnecting' : 'Disconnected');
     return {
       label: `${label} (${envId.slice(-6)}) · ${status}`,
       submenu: [
         // LEN-10: the computer's access level, in the settings page PageSpace shows.
         { label: 'Edit permissions…', enabled: canChange && !pairingInProgress, click: () => { void editBridgePermissions(envId); } },
-        active || restarting
-          ? { label: 'Disconnect', enabled: canChange, click: () => { void disconnectBridge(envId); } }
-          : { label: 'Reconnect', enabled: canChange, click: () => { void resumeBridge(envId).catch(showError); } },
+        ...(!active && (wait || !restarting)
+          ? [{ label: 'Reconnect', enabled: canChange, click: () => { void reconnectBridge(envId); } }] : []),
+        ...(active || restarting
+          ? [{ label: 'Disconnect', enabled: canChange, click: () => { void disconnectBridge(envId); } }] : []),
       ],
     };
   }), { type: 'separator' }];
