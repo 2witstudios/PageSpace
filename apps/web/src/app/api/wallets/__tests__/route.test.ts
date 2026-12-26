@@ -210,15 +210,16 @@ describe('/api/wallets/drives/[driveId]', () => {
 });
 
 
-describe('a choice for a chat that is not saved yet', () => {
-  it('is not taken here: it makes no chat and changes no choice', async () => {
+describe('a choice from a tab opened before every chat was on a page', () => {
+  it('asks for the reload, makes no chat and changes no choice', async () => {
     vi.clearAllMocks();
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(session('u-marcus'));
     const response = await SET_SOURCE(
       req('PUT', '/api/wallets/conversations/cnew?driveId=d-product', { walletId: 'w-own', createGlobalDraft: true }),
       { params: Promise.resolve({ conversationId: 'cnew' }) },
     );
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(410);
+    expect(await response.json()).toMatchObject({ code: 'client_outdated' });
     expect(setConversationSpend).not.toHaveBeenCalled();
   });
 });

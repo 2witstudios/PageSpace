@@ -117,10 +117,9 @@ const isMultiStep = (slice: string) => slice.includes('stopWhen');
 const passesTools = (slice: string) => /\btools\s*:/.test(slice);
 
 /**
- * Either form counts. The two chat turns also re-mark cache breakpoints per
- * step, so they share `agentLoopPrepareStep`, which composes the cap with
- * `withCacheBreakpoints` — keeping the wiring out of turn-duplication-ratchet's
- * way. Loops with no boundary to re-mark call the cap directly.
+ * Either form counts. The chat turn also re-marks cache breakpoints per step,
+ * through `agentLoopPrepareStep`, which composes the cap with
+ * `withCacheBreakpoints`. Loops with no boundary to re-mark call the cap directly.
  */
 const capsItsPayloads = (slice: string) =>
   /\b(?:capStepToolPayloads|agentLoopPrepareStep)\s*\(/.test(slice);

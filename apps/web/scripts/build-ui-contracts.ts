@@ -5,11 +5,11 @@ import ts from 'typescript';
 // barrels for these types otherwise inventories server executors as UI source.
 const declarations: Record<string, readonly string[]> = {
   'lib/websocket/conversation-events.ts': ['ConversationEventScope', 'ConversationEventTriggeredBy', 'ConversationEventBase', 'ConversationMessageRef', 'ConversationMessagePayload', 'ConversationMessageDeletedPayload', 'ConversationUndoAppliedPayload', 'ConversationChangedFields', 'ConversationDirectoryPayload'],
-  'lib/websocket/socket-utils.ts': ['PageOperation', 'DriveOperation', 'DriveMemberOperation', 'TaskOperation', 'CreditsOperation', 'InboxOperation', 'ActivityEventPayload', 'PageEventPayload', 'DriveEventPayload', 'DriveMemberEventPayload', 'TaskEventPayload', 'CreditsEventPayload', 'InboxEventPayload', 'ThreadReplyCountUpdatedPayload', 'AiStreamStartPayload', 'AiStreamCompletePayload', 'ChatUserMessagePayload', 'ChatMessageEditedPayload', 'ChatMessageDeletedPayload', 'ChatUndoAppliedPayload', 'ChatConversationAddedPayload', 'ChatGlobalConversationAddedPayload', 'ChatConversationRenamedPayload', 'ChatConversationDeletedPayload', 'AgentGrantChangedPayload', 'ShellActivityEventPayload'],
+  'lib/websocket/socket-utils.ts': ['PageOperation', 'DriveOperation', 'DriveMemberOperation', 'TaskOperation', 'CreditsOperation', 'InboxOperation', 'ActivityEventPayload', 'PageEventPayload', 'DriveEventPayload', 'DriveMemberEventPayload', 'TaskEventPayload', 'CreditsEventPayload', 'InboxEventPayload', 'ThreadReplyCountUpdatedPayload', 'AiStreamStartPayload', 'AiStreamCompletePayload', 'ChatUserMessagePayload', 'ChatMessageEditedPayload', 'ChatMessageDeletedPayload', 'ChatUndoAppliedPayload', 'ChatConversationAddedPayload', 'ChatConversationRenamedPayload', 'ChatConversationDeletedPayload', 'AgentGrantChangedPayload', 'ShellActivityEventPayload'],
   'app/api/user/favorites/route.ts': ['FavoriteItem'],
   'app/api/user/recents/route.ts': ['RecentPage'],
   'services/api/permission-management-service.ts': ['RolePermissionFlags', 'RoleGrant'],
-  'services/api/ai-undo-service.ts': ['MessageSource', 'AiUndoPreview', 'UndoMode'],
+  'services/api/ai-undo-service.ts': ['AiUndoPreview', 'UndoMode'],
   'services/api/rollback-to-point-service.ts': ['RollbackToPointContext', 'RollbackToPointPreview'],
   'services/api/drive-backup-service.ts': ['DriveBackupSource', 'DriveBackupSummary', 'DriveBackupWithDriveName'],
   'services/api/snapshot-pages-service.ts': ['SnapshotPageNode'],

@@ -27,7 +27,7 @@ const toasts = vi.hoisted(() => ({ said: vi.fn() }));
 vi.mock('../../frame/drives/scope-switch', () => ({ ScopeSwitch: () => <button type="button">Drive choice</button> }));
 vi.mock('sonner', () => ({ toast: { success: toasts.said, error: toasts.said } }));
 const sourceRead = vi.hoisted(() => vi.fn());
-vi.mock('@/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null, scope: unknown) => { sourceRead(conversationId, scope); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
+vi.mock('@/hooks/useConversationSpend', () => ({ useConversationSpend: (conversationId: string | null) => { sourceRead(conversationId); return { spend: { options: [{ source: 'drive_wallet', walletId: 'drive', label: 'Other wallet', remainingCredits: '300' }, { source: 'own_credits', walletId: 'own', label: 'Your credits', remainingCredits: '900' }], resolved: { kind: 'spend', source: 'own_credits', walletId: 'own', fallbackApplied: false, fallbackFrom: null } }, choose: vi.fn(), isPending: false }; }, useDriveSpend: () => ({ spend: null }) }));
 import { useSpendContextStore } from '@/stores/useSpendContextStore';
 import { FIRST_RUN_WAIT } from '@/imago/ui/onboarding/first-conversation/use-first-conversation';
 const { ChatPane } = await import('./chat-pane');

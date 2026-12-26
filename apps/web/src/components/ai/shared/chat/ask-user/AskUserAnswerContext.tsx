@@ -11,8 +11,7 @@ export interface AskUserAnswerContextValue {
 }
 
 /**
- * Carries answer plumbing from a chat surface (AgentPageView, GlobalAssistantView,
- * SidebarChatTab) down to AskUserQuestionCard without prop-drilling through
+ * Carries answer plumbing from a chat surface down to AskUserQuestionCard without prop-drilling through
  * ToolCallRenderer/CompactToolCallRenderer, which receive only the part.
  *
  * Absent (null) for any renderer outside a live chat surface — historical

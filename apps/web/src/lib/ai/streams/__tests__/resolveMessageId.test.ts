@@ -45,8 +45,8 @@ describe('resolveMessageId', () => {
   });
 
   // Regression pin (PR review, chatgpt-codex-connector): the AI SDK's default
-  // `generateId` (used by every sender still on the `sendMessage({ text, files })`
-  // shorthand — GlobalAssistantView, SidebarChatTab) produces a 16-char id from a
+  // `generateId` (used by a sender on the `sendMessage({ text, files })`
+  // shorthand) produces a 16-char id from a
   // MIXED-CASE alphabet (0-9A-Za-z), which fails `isCuid`'s lowercase-only regex.
   // An earlier version of this function required isCuid and rejected these,
   // splitting the id useChat's local state used from the one actually persisted.

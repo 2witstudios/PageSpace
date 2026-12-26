@@ -5,9 +5,8 @@ import { NO_REBIND_INTENT, type RebindIntent } from '@/lib/ai/realtime/voice-reb
  * The user's decision to move a live call to a different agent, in transit.
  *
  * WHY A STORE AND NOT A PROP. The two ends are structurally separated and
- * cannot be joined by a prop: the agent switcher lives inside the chat surfaces
- * (`SidebarChatTab`, `GlobalAssistantView`), either of which can unmount — the
- * sidebar is unmounted outright when it is collapsed — while the thing that
+ * cannot be joined by a prop: the agent switcher lives inside the chat surfaces,
+ * any of which can unmount — a collapsed panel is unmounted outright — while the thing that
  * ACTS on the decision has to outlive them, because resolving the new agent's
  * conversation is asynchronous and the user may collapse the panel in the
  * meantime. A callback owned by the surface would be a rebind that silently

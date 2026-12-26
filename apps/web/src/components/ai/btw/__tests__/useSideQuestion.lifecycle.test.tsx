@@ -27,8 +27,7 @@ const streamResponse = (chunks: string[]) => {
 };
 
 /**
- * All three wired surfaces (SessionChat, GlobalAssistantView, SidebarChatTab)
- * share this hook, so the conversation-switch teardown must live here: a card
+ * Every chat surface shares this hook, so the conversation-switch teardown must live here: a card
  * from the previous conversation — completed or aborted mid-"Thinking…" —
  * must never survive into the next conversation.
  */

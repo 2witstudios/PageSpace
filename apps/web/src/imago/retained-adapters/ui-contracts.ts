@@ -11,6 +11,7 @@ import type { ActivityActionPreview } from '@/types/activity-actions';
 // lib/websocket/conversation-events.ts#ConversationEventScope
 export type ConversationEventScope =
   | { kind: 'page'; pageId: string }
+  /** A chat that names no page: only its owner's rooms hear about it. */
   | { kind: 'owner'; ownerId: string };
 // lib/websocket/conversation-events.ts#ConversationEventTriggeredBy
 export interface ConversationEventTriggeredBy {
@@ -366,7 +367,7 @@ export interface AiUndoPreview {
    * verb rather than gating on page permission alone (review finding). Null
    * when the message has no conversation row, which the gate denies.
    */
-  conversationAccess: ConversationAccessRow | null;
+  conversationAccess: (ConversationAccessRow & { isActive: boolean }) | null;
   driveId: string | null;
   createdAt: Date; // Message creation timestamp for undo cutoff
   messagesAffected: number;

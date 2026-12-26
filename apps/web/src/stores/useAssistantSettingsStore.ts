@@ -1,8 +1,7 @@
 /**
  * Assistant Settings Store
  *
- * Centralized Zustand store for global assistant settings.
- * Used by SidebarSettingsTab, SidebarChatTab, ChatInput, and GlobalAssistantView.
+ * Centralized Zustand store for the assistant settings the chat composers share.
  *
  * Settings managed:
  * - showPageTree: Whether to include workspace structure in AI context

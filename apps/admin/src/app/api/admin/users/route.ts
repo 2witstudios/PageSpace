@@ -3,7 +3,7 @@ import { db } from '@pagespace/db/db'
 import { and, eq, inArray, desc, count, sql } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { drives, pages } from '@pagespace/db/schema/core'
-import { conversations, messages } from '@pagespace/db/schema/conversations'
+import { messages } from '@pagespace/db/schema/conversations'
 import { subscriptions } from '@pagespace/db/schema/subscriptions'
 import { sessions } from '@pagespace/db/schema/sessions'
 import { stripe } from '@/lib/stripe';

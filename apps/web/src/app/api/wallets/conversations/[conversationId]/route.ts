@@ -5,6 +5,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getConversationSpend, setConversationSpend } from '@pagespace/lib/services/drive-wallet-service';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
+import { clientOutdated } from '@/lib/http/client-outdated';
 import { safeParseBody } from '@/lib/validation/parse-body';
 import { WALLET_READ_AUTH, WALLET_WRITE_AUTH, refuseScopedTokenForAccountRead, walletCredentialOf, walletErrorResponse } from '@/lib/wallets/wallet-route';
 
@@ -29,7 +30,11 @@ import { WALLET_READ_AUTH, WALLET_WRITE_AUTH, refuseScopedTokenForAccountRead, w
 
 type RouteContext = { params: Promise<{ conversationId: string }> };
 
-const schema = z.object({ walletId: z.string().min(1).max(64).nullable() }).strict();
+const schema = z.object({
+  walletId: z.string().min(1).max(64).nullable(),
+  /** Sent by tabs opened before every chat was on a page, for a chat not saved yet. */
+  createGlobalDraft: z.unknown().optional(),
+}).strict();
 
 export async function GET(request: Request, context: RouteContext) {
   const { conversationId } = await context.params;
@@ -61,6 +66,7 @@ export async function PUT(request: Request, context: RouteContext) {
   if (isAuthError(auth)) return auth.error;
   const parsed = await safeParseBody(request, schema);
   if (!parsed.success) return parsed.response;
+  if (parsed.data.createGlobalDraft !== undefined) return clientOutdated();
   try {
     const result = await setConversationSpend(actorFromAuth(auth), conversationId, parsed.data.walletId, walletCredentialOf(auth));
     if (!result.ok) return walletErrorResponse(result);

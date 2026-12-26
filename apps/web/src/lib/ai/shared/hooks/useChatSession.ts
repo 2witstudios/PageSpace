@@ -29,8 +29,7 @@ import { createPresentationDelivery } from '@/lib/ai/shared/presentation-actions
  * switch belongs to. Meanwhile `Chat` itself is no longer doing anything worth keeping.
  *
  * Store-first rendering already shipped: `selectRenderedMessages` / `useRenderedMessages` are
- * the renderer on every surface, and `GlobalAssistantView` says outright that useChat's
- * `messages` never renders. So `Chat` had been reduced to holding an array for
+ * the renderer on every surface, and useChat's `messages` never renders. So `Chat` had been reduced to holding an array for
  * `addToolResult` and `sendAutomaticallyWhen` — and holding it BADLY, since that array is
  * empty after a reload, which is why `hydrateTransportBeforeReinvoke` existed to copy the
  * store's snapshot into it before every re-invocation.

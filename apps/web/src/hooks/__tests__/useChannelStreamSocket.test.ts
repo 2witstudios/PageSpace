@@ -25,7 +25,7 @@ import '@/test/imago-setup';
  * requirement — does unmounting genuinely touch nothing.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 
 const LOCAL_USER_ID = 'user-1';
 const OTHER_USER_ID = 'user-2';
@@ -342,5 +342,284 @@ describe('echo dedup is a TAB question', () => {
     });
 
     expect(onUserMessage).toHaveBeenCalled();
+  });
+});
+
+describe('bootstrap', () => {
+  it('carries an agent streamer\'s marker from the active-streams row (Agent Signup Phase 2c)', async () => {
+    mockFetchWithAuth.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        streams: [
+          {
+            messageId: 'msg-agent',
+            conversationId: 'conv-boot',
+            startedAt: '2026-08-14T09:00:00.000Z',
+            parts: [],
+            triggeredBy: {
+              userId: OTHER_USER_ID,
+              displayName: 'PageSpace Support',
+              browserSessionId: OTHER_SESSION,
+              accountType: 'agent',
+            },
+          },
+        ],
+      }),
+    });
+
+    mount();
+
+    await waitFor(() =>
+      expect(openStreamSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messageId: 'msg-agent',
+          triggeredBy: { userId: OTHER_USER_ID, displayName: 'PageSpace Support', accountType: 'agent' },
+        }),
+      ),
+    );
+  });
+
+  it('opens a session per in-flight row, seeded with its persisted snapshot', async () => {
+    mockFetchWithAuth.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        streams: [
+          {
+            messageId: 'msg-boot',
+            conversationId: 'conv-boot',
+            startedAt: '2026-08-14T09:00:00.000Z',
+            parts: [{ type: 'text', text: 'restored' }],
+            triggeredBy: {
+              userId: LOCAL_USER_ID,
+              displayName: 'Ada',
+              browserSessionId: OTHER_SESSION,
+            },
+          },
+        ],
+      }),
+    });
+
+    mount();
+
+    await waitFor(() =>
+      expect(openStreamSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messageId: 'msg-boot',
+          seedParts: [{ type: 'text', text: 'restored' }],
+          // Bootstrapped from ANOTHER tab of the same account — still this user's own stream.
+          isOwn: true,
+        }),
+      ),
+    );
+  });
+
+  it('reconciles against the server\'s list of what is still live', async () => {
+    mockFetchWithAuth.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        streams: [
+          {
+            messageId: 'msg-live',
+            conversationId: 'conv-1',
+            triggeredBy: { userId: LOCAL_USER_ID, displayName: 'Ada', browserSessionId: LOCAL_SESSION },
+          },
+        ],
+      }),
+    });
+
+    mount();
+
+    await waitFor(() =>
+      expect(reconcileChannelSessions).toHaveBeenCalledWith(
+        CHANNEL,
+        new Set(['msg-live']),
+        // No conversation narrowing here, but ALWAYS a snapshot time — a bootstrap's answer
+        // cannot speak about a stream that started during its round trip.
+        expect.objectContaining({ snapshotTakenAt: expect.any(Number) }),
+      ),
+    );
+  });
+
+  it('narrows the DB replay to one conversation when asked', async () => {
+    mount(undefined, 'conv-scoped');
+
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalled());
+    expect(String(mockFetchWithAuth.mock.calls[0][0])).toContain('conversationId=conv-scoped');
+  });
+
+  it('reconciles with the SAME narrowing it bootstrapped with', async () => {
+    // codex P1 on PR #2410. A scoped bootstrap lists one conversation's streams; passing that
+    // narrow set to an UNSCOPED reconcile reads every sibling conversation on the channel as
+    // finished, tearing down a live stream the request never even asked about.
+    mount(undefined, 'conv-scoped');
+
+    await waitFor(() => expect(reconcileChannelSessions).toHaveBeenCalled());
+    expect(reconcileChannelSessions).toHaveBeenCalledWith(
+      CHANNEL,
+      expect.any(Set),
+      expect.objectContaining({ conversationId: 'conv-scoped' }),
+    );
+  });
+
+  it('given NO narrowing, reconciles channel-wide', async () => {
+    // The provider's channel-wide subscription asks about everything, so its answer is
+    // authoritative for everything.
+    mount();
+
+    await waitFor(() => expect(reconcileChannelSessions).toHaveBeenCalled());
+    const scope = reconcileChannelSessions.mock.calls[0][2] as Record<string, unknown>;
+    expect(scope).not.toHaveProperty('conversationId');
+    expect(scope.snapshotTakenAt).toEqual(expect.any(Number));
+  });
+
+  it('given a failed bootstrap, does not reconcile — a missing answer is not "nothing is live"', async () => {
+    mockFetchWithAuth.mockResolvedValue({ ok: false, json: async () => ({}) });
+    mount();
+
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalled());
+    expect(reconcileChannelSessions).not.toHaveBeenCalled();
+  });
+
+  it('given a SUPERSEDED bootstrap response, opens nothing from it', async () => {
+    // A stale answer may list a stream that has since finished — and a session opened from it
+    // carries a fresh `openedAtMs`, which makes the NEXT bootstrap's time guard skip it as
+    // "started after the snapshot". The entry could then never be reconciled away, and a live
+    // store entry wedges its conversation (review finding).
+    let resolveFirst!: (v: unknown) => void;
+    mockFetchWithAuth
+      .mockImplementationOnce(() => new Promise((res) => { resolveFirst = res; }))
+      .mockResolvedValue({ ok: true, json: async () => ({ streams: [] }) });
+
+    const { result } = mount();
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledTimes(1));
+
+    // A second bootstrap starts and finishes while the first is still in flight.
+    await act(async () => {
+      result.current.rejoinActiveStreams();
+    });
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledTimes(2));
+
+    // Now the FIRST (superseded) response lands, listing a stream.
+    await act(async () => {
+      resolveFirst({
+        ok: true,
+        json: async () => ({
+          streams: [
+            {
+              messageId: 'msg-stale',
+              conversationId: 'conv-1',
+              triggeredBy: { userId: LOCAL_USER_ID, displayName: 'Ada', browserSessionId: LOCAL_SESSION },
+            },
+          ],
+        }),
+      });
+    });
+
+    expect(
+      openStreamSession,
+      'a superseded run must not open sessions, only skip its reconcile',
+    ).not.toHaveBeenCalled();
+  });
+
+  it('re-runs on a socket reconnect, so events emitted while away are not lost', async () => {
+    mockConnectionStatus = 'connected';
+    const { rerender } = mount();
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledTimes(1));
+
+    mockConnectionStatus = 'disconnected';
+    rerender();
+    mockConnectionStatus = 'connected';
+    rerender();
+
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('forwarding registry endings', () => {
+  it('forwards an end for THIS channel', async () => {
+    const onStreamComplete = vi.fn();
+    mount({ onStreamComplete });
+
+    act(() => {
+      endListeners.forEach((l) =>
+        l({ messageId: 'msg-1', conversationId: 'conv-1', channelId: CHANNEL, joinFailed: true, aborted: false }),
+      );
+    });
+
+    expect(onStreamComplete).toHaveBeenCalledWith('msg-1', 'conv-1', { joinFailed: true }, false);
+  });
+
+  it('ignores an end for another channel', async () => {
+    const onStreamComplete = vi.fn();
+    mount({ onStreamComplete });
+
+    act(() => {
+      endListeners.forEach((l) =>
+        l({ messageId: 'x', conversationId: 'c', channelId: 'elsewhere', joinFailed: false }),
+      );
+    });
+
+    expect(onStreamComplete).not.toHaveBeenCalled();
+  });
+});
+
+describe('unmount touches nothing — "send a message and leave"', () => {
+  it('detaches socket listeners and does NOT tear down any stream', async () => {
+    // The leaf-2 requirement, and the whole reason the subscription left the component tree.
+    // The hook this replaces aborted every controller and ran `clearPageStreams(channelId)` on
+    // unmount, so closing a pane killed the reads.
+    const { unmount } = mount();
+    await act(async () => {
+      mockSocket._trigger('chat:stream_start', startPayload());
+    });
+
+    unmount();
+
+    expect(closeChannelSessions, 'unmount is not a revocation').not.toHaveBeenCalled();
+    expect(completeStreamSession, 'unmount is not a completion').not.toHaveBeenCalled();
+    // Listeners ARE detached — that is the only thing a mount owned.
+    expect(mockSocket._count('chat:stream_start')).toBe(0);
+    expect(mockSocket._count('access_revoked')).toBe(0);
+  });
+
+  it('given TWO co-mounted instances and one unmounts, the other keeps receiving', async () => {
+    // No subscriber counting, no claim handoff, no sibling nudge. Agent panes routinely
+    // co-mount several instances on one channelId; the surviving one simply still has its
+    // listener attached.
+    const first = mount();
+    const second = mount();
+
+    first.unmount();
+    await act(async () => {
+      mockSocket._trigger('chat:stream_start', startPayload());
+    });
+
+    expect(openStreamSession).toHaveBeenCalledTimes(1);
+    second.unmount();
+  });
+});
+
+describe('access revocation IS a teardown', () => {
+  it('closes the channel\'s sessions without reporting completions', async () => {
+    // Nothing finished — telling consumers otherwise would have them reload messages the user
+    // may no longer read.
+    const onStreamComplete = vi.fn();
+    mount({ onStreamComplete });
+
+    await act(async () => {
+      mockSocket._trigger('access_revoked', { room: CHANNEL });
+    });
+
+    expect(closeChannelSessions).toHaveBeenCalledWith(CHANNEL);
+    expect(onStreamComplete).not.toHaveBeenCalled();
+  });
+
+  it('ignores a revocation for another room', async () => {
+    mount();
+    await act(async () => {
+      mockSocket._trigger('access_revoked', { room: 'somewhere-else' });
+    });
+
+    expect(closeChannelSessions).not.toHaveBeenCalled();
   });
 });

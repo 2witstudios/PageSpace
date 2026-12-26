@@ -146,8 +146,9 @@ it('deduplicates a pending first send and recovers its draft if the selection ch
   act(() => useRetainedChatSelection.getState().select({ sessionId: 'w1', conversationId: 'other', agentId: 'a1', driveId: 'd1', isReadOnly: false }));
   release(Response.json({ conversationId: 'created' })); await settle();
   expect(getUiState().resources.chatDraft).toBe('Pending');
-  expect(container.querySelector('[data-global-assistant]')).not.toBeNull();
-  expect(boundary.session).toBeNull();
+  expect(container.querySelector('[data-conversation="other"]')).not.toBeNull();
+  expect(boundary.session).toMatchObject({ conversationId: 'other' });
+  expect(boundary.session?.initialSend).toBeUndefined();
 });
 
 const agentPage = (id: string, title: string) => () => Response.json({ id, title, driveId: 'd1', aiModel: '' });

@@ -40,7 +40,7 @@ const button = (root: HTMLElement, name: string): HTMLElement => {
   return found;
 };
 
-beforeEach(() => { post.mockReset(); revealMessage.mockReset(); router.replace.mockReset(); toastError.mockReset(); useRetainedChatSelection.getState().select(null); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+beforeEach(() => { post.mockReset(); revealMessage.mockReset(); router.replace.mockReset(); toastError.mockReset(); imagoPageId.mockReturnValue(null); useRetainedChatSelection.getState().select(null); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(unmountAll);
 
 describe('OpenConversation', () => {
@@ -89,7 +89,8 @@ describe('OpenConversation', () => {
 
   test('no session to be had', async () => {
     post.mockRejectedValue(new ApiRequestError('You have 20 active sessions', 429));
-    await visit();
+    imagoPageId.mockReturnValue('p-imago');
+    await visit({ pageId: 'p-imago', driveId: 'home' });
     const selected = useRetainedChatSelection.getState().selection;
     const quota = toastError.mock.calls.map(([, said]) => said);
     unmountAll();
@@ -100,7 +101,7 @@ describe('OpenConversation', () => {
       given: 'an Imago conversation over the session limit, then an agent’s held by a session the viewer cannot open',
       should: 'open the first in Imago’s chat, saying why, and the second on its agent’s page, quietly',
       actual: [selected?.conversationId, selected?.agentId, quota, router.replace.mock.calls, toastError.mock.calls],
-      expected: ['c1', null, [{ description: 'You have 20 active sessions' }], [['/'], ['/d1/files/agent-1?conversationId=c1']], []],
+      expected: ['c1', 'p-imago', [{ description: 'You have 20 active sessions' }], [['/'], ['/d1/files/agent-1?conversationId=c1']], []],
     });
   });
 
