@@ -7,7 +7,7 @@
  * live in stream-lifecycle.test.ts.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const {
   mockCreateStreamLifecycle,
@@ -314,6 +314,12 @@ vi.mock('@pagespace/lib/billing/credit-gate', () => ({
   canConsumeAI: mockCanConsumeAI,
 }));
 
+vi.mock('@/lib/ai/core/model-key-source', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/core/model-key-source')>()),
+  resolveModelKeySource: vi.fn(),
+  markManagedConversation: vi.fn(),
+}));
+
 vi.mock('@/lib/ai/core/help-responder', () => ({
   respondWithHelpAnswer: mockRespondWithHelpAnswer,
 }));
@@ -502,6 +508,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { streamText, type UIMessageChunk } from 'ai';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { createAIProvider } from '@/lib/ai/core/provider-factory';
+import { markManagedConversation, resolveModelKeySource } from '@/lib/ai/core/model-key-source';
 import { pipeUIMessageStreamStrippingStart } from '@/lib/ai/core/stream-pipe-utils';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -615,6 +622,8 @@ describe('POST /api/ai/chat — lifecycle handoff', () => {
     mockConversationRowExistsAtLockTime.current = true;
     mockConversationClaimInsertRows.current = [{ isActive: true }];
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(mockAuth());
+    vi.mocked(resolveModelKeySource).mockResolvedValue({ source: 'managed' });
+    vi.mocked(markManagedConversation).mockResolvedValue(undefined);
     mockCreateStreamLifecycle.mockResolvedValue({
       channel: makeFakeChannel(),
       finish: mockLifecycleFinish,
@@ -1682,6 +1691,88 @@ describe('POST /api/ai/chat — lifecycle handoff', () => {
       expect(calls).toHaveLength(1);
       expect({ success: calls[0][0].success, holdId: calls[0][0].holdId, walletId: calls[0][0].walletId })
         .toEqual({ success: false, holdId: 'hold-err', walletId: 'wallet-drive' });
+    });
+  });
+
+  describe('credit gate and key of a turn', () => {
+    const finishTurn = async (responseMessage: unknown = mockResponseMessage) => {
+      await captured.createUIMessageStreamOptions.execute?.({ write: vi.fn() });
+      await captured.createUIMessageStreamOptions.onFinish?.({ responseMessage });
+    };
+    const settled = () => vi.mocked(AIMonitoring.trackUsage).mock.calls
+      .map(([{ holdId, walletId, keySource }]) => ({ holdId, walletId, keySource }));
+
+    it('given the credit gate refuses, should create no conversation, mark none and save no message', async () => {
+      mockCanConsumeAI.mockResolvedValueOnce({ allowed: false, reason: 'out_of_credits' });
+
+      expect((await POST(makeRequest())).status).toBe(402);
+
+      expect(mockCreateConversation).not.toHaveBeenCalled();
+      expect(markManagedConversation).not.toHaveBeenCalled();
+      expect(mockSaveMessageToDatabase).not.toHaveBeenCalled();
+      expect(createAIProvider).not.toHaveBeenCalled();
+    });
+
+    it("given the person's own key, should never ask the credit gate and settle without a hold", async () => {
+      vi.mocked(resolveModelKeySource).mockResolvedValue({ source: 'user_key' });
+
+      expect((await POST(makeRequest())).status).toBe(200);
+      await finishTurn();
+
+      expect(mockCanConsumeAI).not.toHaveBeenCalled();
+      expect(markManagedConversation).not.toHaveBeenCalled();
+      expect(vi.mocked(createAIProvider).mock.calls.at(-1)?.[2]?.keySource).toMatchObject({ source: 'user_key' });
+      expect(settled()).toEqual([{ holdId: undefined, walletId: undefined, keySource: 'user_key' }]);
+    });
+
+    it('given a managed turn, should mark its conversation before saving the message', async () => {
+      await POST(makeRequest());
+
+      expect(vi.mocked(markManagedConversation).mock.calls).toEqual([[CONV_ID]]);
+      expect(mockSaveMessageToDatabase).toHaveBeenCalled();
+      expect(vi.mocked(markManagedConversation).mock.invocationCallOrder[0])
+        .toBeLessThan(mockSaveMessageToDatabase.mock.invocationCallOrder[0]);
+    });
+
+    it('given the mark cannot be written, should stop before saving anything or running a model', async () => {
+      vi.mocked(markManagedConversation).mockRejectedValueOnce(new Error('db down'));
+
+      expect((await POST(makeRequest())).status).toBe(500);
+
+      expect(mockSaveMessageToDatabase).not.toHaveBeenCalled();
+      expect(createAIProvider).not.toHaveBeenCalled();
+      expect(streamText).not.toHaveBeenCalled();
+    });
+
+    describe('settling the hold', () => {
+      // AbortSignal.any is missing under jsdom on Node 20; a turn with a hold combines its signals with it.
+      const signals = AbortSignal as unknown as { any?: (all: AbortSignal[]) => AbortSignal };
+      const signalAny = signals.any;
+      beforeEach(() => {
+        signals.any = (all) => all.find((signal) => signal.aborted) ?? all[0];
+        mockCanConsumeAI.mockResolvedValueOnce({ allowed: true, reason: 'ok', holdId: 'hold-1', walletId: 'wallet-1' });
+      });
+      afterEach(() => {
+        signals.any = signalAny;
+        mockSaveMessageToDatabase.mockResolvedValue(undefined);
+      });
+
+      it('given every save of the reply throws, should still settle it once', async () => {
+        await POST(makeRequest());
+        mockSaveMessageToDatabase.mockClear();
+        mockSaveMessageToDatabase.mockRejectedValue(new Error('db down'));
+        await finishTurn();
+
+        expect(mockSaveMessageToDatabase).toHaveBeenCalledTimes(2);
+        expect(settled()).toEqual([{ holdId: 'hold-1', walletId: 'wallet-1', keySource: 'managed' }]);
+      });
+
+      it('given no reply message is produced, should still settle it once', async () => {
+        await POST(makeRequest());
+        await finishTurn(null);
+
+        expect(settled()).toEqual([{ holdId: 'hold-1', walletId: 'wallet-1', keySource: 'managed' }]);
+      });
     });
   });
 

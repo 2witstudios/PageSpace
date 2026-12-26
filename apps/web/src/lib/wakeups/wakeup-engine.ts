@@ -172,6 +172,8 @@ export interface ClaimedWakeup {
   windowFireCount: number;
   claimedChanges: AgentWatchChange[];
   claimedOverflow: number;
+  /** When the newest change came that waits for the next burst; null when none waits. */
+  newestWaitingAt: string | null;
 }
 
 interface ClaimRow extends Record<string, unknown> {
@@ -192,6 +194,7 @@ interface ClaimRow extends Record<string, unknown> {
   windowFireCount: number;
   claimedChanges: AgentWatchChange[] | null;
   claimedOverflow: number | null;
+  newestWaitingAt: string | null;
 }
 
 /** A raw `timestamp` (UTC wall time, no zone) from `db.execute`, as the instant it stores. */
@@ -255,7 +258,8 @@ export async function claimDueWakeups(input: {
     WHERE w.id = due.id
     RETURNING w.id, w."userId", w."agentPageId", w."conversationId", w."driveId", w.kind, w.prompt, w.watch,
       w."createdBy", w."createdAt", w."expiresAt", w.attempts, w."deliveryMessageId", w."windowStartedAt", w."windowFireCount",
-      w."inflightChanges" AS "claimedChanges", w."inflightOverflow" AS "claimedOverflow"
+      w."inflightChanges" AS "claimedChanges", w."inflightOverflow" AS "claimedOverflow",
+      w."pendingChanges" -> -1 ->> 'at' AS "newestWaitingAt"
   `);
 
   const claimed: ClaimedWakeup[] = [];
@@ -287,6 +291,7 @@ export async function claimDueWakeups(input: {
       windowFireCount: Number(row.windowFireCount),
       claimedChanges: row.claimedChanges ?? [],
       claimedOverflow: Number(row.claimedOverflow ?? 0),
+      newestWaitingAt: row.newestWaitingAt,
     });
   }
   return claimed;
@@ -340,13 +345,21 @@ const MAX_CLAIM_PER_TICK = 50;
 const DELIVERY_CONCURRENCY = 5;
 const RETRY_DELAY_MS = 60 * 1000;
 const HELD_RETRY_MS = 10 * 60 * 1000;
-const HELD_WATCH_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HELD_WATCH_MS = DAY_MS;
+const HELD_WATCH_MAX_MS = 7 * DAY_MS;
 
-/** A timed wakeup waits until its own end; a watch until a day after the last change it is to report. */
+/**
+ * A timed wakeup waits until its own end. A watch waits until a day after the newest change it has to report, in this
+ * burst or waiting for the next, so that a new change is not dropped with an old one; but never longer than a week after
+ * the first change of this burst, however many follow.
+ */
 function heldUntil(wakeup: ClaimedWakeup): number {
   if (wakeup.kind === 'at') return wakeup.expiresAt?.getTime() ?? 0;
-  const lastChange = wakeup.claimedChanges.at(-1);
-  return lastChange ? Date.parse(lastChange.at) + HELD_WATCH_MS : 0;
+  const first = wakeup.claimedChanges.at(0);
+  const newest = wakeup.newestWaitingAt ?? wakeup.claimedChanges.at(-1)?.at;
+  if (!first || !newest) return 0;
+  return Math.min(Date.parse(newest) + HELD_WATCH_MS, Date.parse(first.at) + HELD_WATCH_MAX_MS);
 }
 
 /** Claim every due row and deliver it, five at a time. */
