@@ -65,7 +65,7 @@ first, and from then on the database takes no chat without one.
 
 **Before you upgrade**
 
-- Take a backup, and choose a quiet hour.
+- Take a backup, and choose a quiet hour. The backup must have finished before you start: `migrate` needs the tables it reads.
 - Update the Compose file to this release. With an older one, the upgrade of a tenant stops before it stops the app. On
   self-host `migrate` stops with `Moving chats stopped:` and changes nothing.
 - Nobody may chat meanwhile. `tenant-stack.sh upgrade` and the control plane stop the app by themselves. Self-host:
@@ -92,8 +92,9 @@ first, and from then on the database takes no chat without one.
 
 **If it stops with `Moving chats stopped:`**
 
-Each chat is moved whole or not at all, and what was moved stays moved. To see which chat or account is the cause, run it by
-hand; the lines name them by id:
+The reason follows on the same line. If a migration stopped, the whole text of its SQL is printed first, and the reason
+once more near the end of the output. Each chat is moved whole or not at all, and what was moved stays moved. To see which
+chat or account is the cause, run it by hand; the lines name them by id:
 
 ```bash
 docker compose run --rm migrate          # tenant: with its usual -p, -f and --env-file
@@ -103,6 +104,10 @@ docker compose run --rm migrate          # tenant: with its usual -p, -f and --e
 - `failed` with a user: that person's Home drive or Imago page could not be made. Run
   `docker compose run --rm migrate bun scripts/backfill-imago-agents.ts`, which says why.
 - `ENCRYPTION_KEY`: it does not reach the `migrate` service, or is too short.
+- `the tables of the chats are in use` (migration `0422`): a backup is still running, or the app is. Nothing of that migration
+  was applied. Wait until the backup has finished, or stop the app, and run it again.
+- `... chat(s) are on no page` (migration `0422`): a chat was written after the move, or the move did not run. Check that the
+  app is stopped, and run it again.
 - `would have changed`, or `fewer chats or messages than before`: don't run it again yet. Report it, and compare with your backup.
 
 **To go back to the version from before** while it is stopped, start its containers, which are still there. First check both:

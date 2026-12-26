@@ -224,6 +224,57 @@ export function buildInsert(
   ].join('\n');
 }
 
+const CHATS_INSERT = 'INSERT INTO "conversations" (';
+
+/** Where the literal whose opening quote is at `open` ends: after its closing quote. `''` inside it is a quote. */
+function endOfLiteral(text: string, open: number): number {
+  for (let at = text.indexOf("'", open + 1); at !== -1; at = text.indexOf("'", at + 2)) {
+    if (text[at + 1] !== "'") return at + 1;
+  }
+  throw new Error('The bundle ends inside a text');
+}
+
+/**
+ * How many chats on no page a bundle's `data.sql` inserts, read from the statements `buildInsert` writes. What stands in
+ * a message or page is a literal and is stepped over, so a text that looks like SQL is not taken for it.
+ */
+export function countChatsOnNoPage(text: string): number {
+  let count = 0;
+  let chats: { sql: string; literals: string[] } | null = null;
+  for (let at = 0; at < text.length;) {
+    const quote = text.indexOf("'", at);
+    let plain = text.slice(at, quote === -1 ? text.length : quote);
+    if (chats) {
+      const end = plain.indexOf(';');
+      chats.sql += end === -1 ? plain : plain.slice(0, end);
+      if (end !== -1) {
+        count += onNoPageIn(chats);
+        chats = null;
+        plain = plain.slice(end + 1);
+      }
+    }
+    // One plain stretch can hold a whole statement without a literal, but no chat: its id is one.
+    const start: number = chats ? -1 : plain.lastIndexOf(CHATS_INSERT);
+    if (start !== -1) chats = { sql: plain.slice(start), literals: [] };
+    if (quote === -1) break;
+    at = endOfLiteral(text, quote);
+    if (chats) {
+      chats.sql += `'${chats.literals.length}'`;
+      chats.literals.push(text.slice(quote + 1, at - 1));
+    }
+  }
+  return count;
+}
+
+/** Of one such statement, with each literal replaced by its number: no comma or bracket is left but those of the SQL. */
+function onNoPageIn({ sql, literals }: { sql: string; literals: string[] }): number {
+  const [head, ...values] = sql.split(/\bVALUES\b/);
+  const type = head.slice(CHATS_INSERT.length, head.lastIndexOf(')')).split(', ').indexOf('"type"');
+  if (type === -1 || values.length !== 1) throw new Error('The chats of the bundle could not be read');
+  const rows = values[0].split('ON CONFLICT')[0].match(/\([^()]*\)/g) ?? [];
+  return rows.filter((row) => literals[Number(row.slice(1, -1).split(', ')[type].replaceAll("'", ''))] === 'global').length;
+}
+
 /**
  * The records of moved chats, each inserted only when its chat is on a page in the target. A chat already there keeps
  * its own row (`ON CONFLICT DO NOTHING`), so a later bundle can name as moved a chat that is not, and a row means the

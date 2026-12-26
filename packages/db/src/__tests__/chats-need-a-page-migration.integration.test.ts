@@ -36,7 +36,11 @@ function openPool(database: string): Pool {
   return pool;
 }
 
-/** Chats that are all on a page, two of them with a summary of the old kind that is empty. */
+/**
+ * Chats that are all on a page or an API chat, each with a message. Every one but the first has a summary of the old kind
+ * with words in it: on another agent's page, an API chat, a moved chat whose person's Imago row is gone, and one whose
+ * page is erased. None of those pages is a row here, which is what the last two come down to for this migration.
+ */
 async function withScenario(name: string, run: (pool: Pool) => Promise<void>): Promise<void> {
   const database = `psx_needpage_${name}_${suffix}`;
   await admin.query(`CREATE DATABASE "${database}" TEMPLATE "${TEMPLATE_DB}"`);
@@ -48,12 +52,22 @@ async function withScenario(name: string, run: (pool: Pool) => Promise<void>): P
       INSERT INTO conversations (id, "userId", type, "contextId", "isActive", "updatedAt") VALUES
         ('c_moved', 'u_ada', 'page', 'p_imago', true, now()),
         ('c_trashed', 'u_ada', 'page', 'p_imago', false, now()),
-        ('c_client', 'u_ada', 'client', 'd_one', true, now());
+        ('c_client', 'u_ada', 'client', 'd_one', true, now()),
+        ('c_agent', 'u_ada', 'page', 'p_agent', true, now()),
+        ('c_no_row', 'u_ada', 'page', 'p_imago', true, now()),
+        ('c_erased', 'u_ada', 'page', 'p_erased', true, now());
+      INSERT INTO conversation_moves ("conversationId", "userId", "targetPageId", "previousIsShared", "runId") VALUES
+        ('c_no_row', 'u_ada', 'p_imago', false, 'run'), ('c_erased', 'u_ada', 'p_erased', false, 'run');
+      INSERT INTO messages (id, "conversationId", role, content) SELECT 'm_' || id, id, 'user', 'hello' FROM conversations;
       INSERT INTO conversation_compactions (conversation_id, source, page_id, summary) VALUES
         ('c_moved', 'page', 'p_imago', 'kept'),
         ('c_moved', 'global', NULL, ''),
         ('c_trashed', 'global', NULL, ''),
-        ('c_client', 'page', NULL, '');
+        ('c_client', 'page', NULL, 'kept too'),
+        ('c_client', 'global', NULL, 'words'),
+        ('c_agent', 'global', NULL, 'words'),
+        ('c_no_row', 'global', NULL, 'words'),
+        ('c_erased', 'global', NULL, 'words');
     `);
     await run(pool);
   } finally {
@@ -65,6 +79,7 @@ const migrate = (pool: Pool) => runMigrations(drizzle(pool), allMigrations.slice
 const everything = async (pool: Pool) => [
   (await pool.query('SELECT * FROM conversations ORDER BY id')).rows,
   (await pool.query('SELECT * FROM conversation_compactions ORDER BY conversation_id, source')).rows,
+  (await pool.query('SELECT * FROM messages ORDER BY id')).rows,
   (await pool.query(`SELECT conname FROM pg_constraint WHERE conrelid IN ('conversations'::regclass, 'conversation_compactions'::regclass) ORDER BY conname`)).rows,
 ];
 /** The database's own words, from the error the runner gives. */
@@ -95,14 +110,16 @@ describe.skipIf(dbSkipExplicitlyAllowed() && !DATABASE_URL)('0422: every chat is
     await admin.end();
   }, 120_000);
 
-  it('should remove the empty summaries of the old kind, keep all else, and take none without a page from then on', async () => {
+  it('should remove every summary of the old kind, with or without words, keep all else, and take none without a page from then on', async () => {
     await withScenario('goes', async (pool) => {
-      const [chats, summaries] = await everything(pool);
+      const [chats, summaries, texts] = await everything(pool);
       await migrate(pool);
       const after = await everything(pool);
       expect(after[0]).toEqual(chats);
       expect(after[1]).toEqual(summaries.filter((row) => row.source === 'page'));
       expect(after[1]).toHaveLength(2);
+      expect(after[2]).toEqual(texts);
+      expect(texts).toHaveLength(6);
 
       await expect(pool.query(`INSERT INTO conversations (id, "userId", type, "updatedAt") VALUES ('c_new', 'u_ada', 'global', now())`))
         .rejects.toMatchObject({ constraint: 'conversations_not_global_chk' });
@@ -113,9 +130,8 @@ describe.skipIf(dbSkipExplicitlyAllowed() && !DATABASE_URL)('0422: every chat is
   }, 120_000);
 
   it.each([
-    ['a chat on no page', 'left', `INSERT INTO conversations (id, "userId", type, "updatedAt") VALUES ('c_left', 'u_ada', 'global', now())`, '1 chat(s) are on no page, and 0'],
-    ['one in the trash', 'trash', `INSERT INTO conversations (id, "userId", type, "isActive", "updatedAt") VALUES ('c_left', 'u_ada', 'global', false, now())`, '1 chat(s) are on no page, and 0'],
-    ['a summary of the old kind that holds text', 'text', `UPDATE conversation_compactions SET summary = 'words' WHERE conversation_id = 'c_moved' AND source = 'global'`, '0 chat(s) are on no page, and 1'],
+    ['a chat on no page', 'left', `INSERT INTO conversations (id, "userId", type, "updatedAt") VALUES ('c_left', 'u_ada', 'global', now())`, '1 chat(s) are on no page.'],
+    ['one in the trash', 'trash', `INSERT INTO conversations (id, "userId", type, "isActive", "updatedAt") VALUES ('c_left', 'u_ada', 'global', false, now())`, '1 chat(s) are on no page.'],
   ])('should stop at %s, change nothing, and say in one line how to move it', async (_what, name, seed, counts) => {
     await withScenario(name, async (pool) => {
       await pool.query(seed);
@@ -128,6 +144,9 @@ describe.skipIf(dbSkipExplicitlyAllowed() && !DATABASE_URL)('0422: every chat is
     });
   }, 120_000);
 
+  const waiting = (name: string) => async () =>
+    (await admin.query(`SELECT 1 FROM pg_stat_activity WHERE datname LIKE $1 AND wait_event_type = 'Lock'`, [`psx_needpage_${name}_%`])).rowCount;
+
   it('should wait for a chat that is being written, and stop if that one is on no page', async () => {
     await withScenario('waits', async (pool) => {
       const writer = await pool.connect();
@@ -135,14 +154,63 @@ describe.skipIf(dbSkipExplicitlyAllowed() && !DATABASE_URL)('0422: every chat is
         await writer.query('BEGIN');
         await writer.query(`INSERT INTO conversations (id, "userId", type, "updatedAt") VALUES ('c_late', 'u_ada', 'global', now())`);
         const stopped = refusal(pool);
-        await expect.poll(async () =>
-          (await admin.query(`SELECT 1 FROM pg_stat_activity WHERE datname LIKE 'psx_needpage_waits_%' AND wait_event_type = 'Lock'`)).rowCount,
-        { timeout: 14_000 }).toBe(1);
+        await expect.poll(waiting('waits'), { timeout: 14_000 }).toBe(1);
         await writer.query('COMMIT');
         expect(await stopped).toContain('1 chat(s) are on no page');
       } finally {
         writer.release();
       }
+    });
+  }, 120_000);
+
+  /** Something that reads the second table meanwhile, as a backup does, so that a try gets one lock and waits for the other. */
+  async function whileRead(pool: Pool, during: () => Promise<void>): Promise<void> {
+    const reader = await pool.connect();
+    try {
+      await reader.query('BEGIN');
+      await reader.query('SELECT 1 FROM conversation_compactions');
+      await during();
+    } finally {
+      await reader.query('ROLLBACK');
+      reader.release();
+    }
+  }
+  /** A read as the app does it, which gives up after 5 seconds. */
+  async function readAsApp(name: string): Promise<number> {
+    const app = openPool(created.find((database) => database.startsWith(`psx_needpage_${name}_`)) as string);
+    const started = Date.now();
+    try {
+      await app.query("SET lock_timeout = '5s'; SELECT 1 FROM conversations");
+      return Date.now() - started;
+    } finally {
+      await app.end();
+    }
+  }
+
+  it('should try again while a backup reads the tables, let the chats go on meanwhile, and succeed once it is done', async () => {
+    await withScenario('backup', async (pool) => {
+      let migrated: Promise<void> | undefined;
+      await whileRead(pool, async () => {
+        migrated = migrate(pool);
+        migrated.catch(() => {});
+        await expect.poll(waiting('backup'), { timeout: 10_000 }).toBe(1);
+        // Behind the first try, which has the lock on the chats; let through when that try gives it back.
+        expect(await readAsApp('backup')).toBeLessThan(4_000);
+        // In the pause no lock is held.
+        expect(await readAsApp('backup')).toBeLessThan(500);
+      });
+      await migrated;
+      expect((await everything(pool))[1]).toHaveLength(2);
+    });
+  }, 120_000);
+
+  it('should give up after some tries with nothing changed, and say what to do', async () => {
+    await withScenario('gives_up', async (pool) => {
+      const before = await everything(pool);
+      await whileRead(pool, async () => {
+        expect(await refusal(pool)).toMatch(/^Moving chats stopped: the tables of the chats are in use, by a backup [^\n]*UPGRADE\.md\.$/);
+      });
+      expect(await everything(pool)).toEqual(before);
     });
   }, 120_000);
 });

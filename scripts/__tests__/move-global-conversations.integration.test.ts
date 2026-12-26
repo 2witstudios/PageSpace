@@ -4,7 +4,7 @@
  *
  * Requires DATABASE_URL, like every DB-backed test here.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db, pool } from '@pagespace/db/db';
 import { eq, sql } from '@pagespace/db/operators';
@@ -553,6 +553,16 @@ describe('putting a run back', () => {
     await db.insert(messages).values({ conversationId: id, userId, role: 'user', content: 'x' });
     expect(await runRevert({ runId })).toMatchObject({ done: 0, skipped: { recent: 1 } });
     await expect(runRevert({ runId: 'unknown' })).rejects.toThrow(UsageError);
+  });
+});
+
+describe('putting back once the database takes no chat without a page', () => {
+  beforeEach(async () => { await refuseOldChats(testDb, rules); });
+  afterEach(async () => { rules = await acceptOldChats(testDb); });
+
+  it.each([true, false])('should be refused before anything else, and say why (dry run: %s)', async (dryRun) => {
+    await expect(runRevert({ runId: 'any', dryRun })).rejects.toThrow(/^Nothing can be put back: migration 0422 is applied, .*needs the backup/);
+    await expect(runRevert({ runId: 'any', dryRun })).rejects.toBeInstanceOf(UsageError);
   });
 });
 
