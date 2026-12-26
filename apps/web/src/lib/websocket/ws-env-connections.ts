@@ -36,6 +36,8 @@ export type EnvConnectionState = 'hello_pending' | 'authorized';
 
 export interface EnvConnectionMetadata {
   envId: string;
+  /** The order this socket's upgrade arrived in (`nextEnvConnectionSequence`). */
+  sequence: number;
   /** The machine owner — whose `env:bridge` token this is. */
   userId: string;
   sessionId: string;
@@ -64,6 +66,8 @@ export interface EnvConnectionMetadata {
 }
 
 export interface RegisterEnvConnectionInput {
+  /** From `nextEnvConnectionSequence`, taken when the upgrade ARRIVED; absent, the socket counts as the newest. */
+  sequence?: number;
   userId: string;
   sessionId: string;
   enrollmentId: string;
@@ -172,13 +176,32 @@ function scheduleExpiry(envId: string, ws: WebSocket, expiresAt: Date | undefine
   expiryTimers.set(ws, timer);
 }
 
+let lastSequence = 0;
+/** Take a place in line as an upgrade ARRIVES, before anything is awaited: "newer" then means the later connect, not the faster check. */
+export function nextEnvConnectionSequence(): number {
+  lastSequence += 1;
+  return lastSequence;
+}
+
 /**
  * Register the env's socket. A previous socket for the SAME env is closed with
  * the documented supersede code — the newer wins. Its metadata is dropped now,
  * so its late `close` handler finds nothing to unregister (the CAS below).
+ *
+ * Newer is the one whose upgrade arrived later. A machine that gave up on a
+ * slow connect and dialled again has two upgrades here at once, and the
+ * abandoned one may finish last: were it to win, the machine would be told
+ * that another daemon took over, and stop for good.
+ * @returns false when `ws` was the older one: it is closed, nothing is registered.
  */
-export function registerEnvConnection(envId: string, ws: WebSocket, input: RegisterEnvConnectionInput): void {
+export function registerEnvConnection(envId: string, ws: WebSocket, input: RegisterEnvConnectionInput): boolean {
+  const sequence = input.sequence ?? nextEnvConnectionSequence();
   const existing = connections.get(envId);
+  if (existing && existing !== ws && existing.readyState === 1 && (connectionMetadata.get(existing)?.sequence ?? 0) > sequence) {
+    wsLogger().info('Closing late env connection: a newer one is live', { envId, action: 'close_late' });
+    ws.close(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
+    return false;
+  }
   if (existing && existing !== ws) {
     if (existing.readyState === 0 || existing.readyState === 1) {
       wsLogger().info('Closing existing env connection for new connection', { envId, action: 'close_existing' });
@@ -195,6 +218,7 @@ export function registerEnvConnection(envId: string, ws: WebSocket, input: Regis
   connections.set(envId, ws);
   connectionMetadata.set(ws, {
     envId,
+    sequence,
     userId: input.userId,
     sessionId: input.sessionId,
     enrollmentId: input.enrollmentId,
@@ -216,6 +240,7 @@ export function registerEnvConnection(envId: string, ws: WebSocket, input: Regis
     totalConnections: connections.size,
     action: 'register',
   });
+  return true;
 }
 
 /**

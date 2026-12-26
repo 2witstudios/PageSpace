@@ -224,6 +224,36 @@ describe('env-bridge ws route', () => {
       store.findLocalByEnvId = realFind;
     });
 
+    /** An upgrade whose enrollment read is held open until `release`. */
+    async function heldUpgrade() {
+      const realFind = store.findLocalByEnvId;
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      store.findLocalByEnvId = vi.fn(async (envId: string) => { await held; return realFind(envId); });
+      const ws = socket();
+      const done = UPGRADE(ws, server, request());
+      await flush();
+      store.findLocalByEnvId = realFind;
+      return { ws, finish: async () => { release(); await done; await flush(); } };
+    }
+
+    it('should not register a socket that closed during the awaits: the computer would read connected with nobody on it', async () => {
+      const slow = await heldUpgrade();
+      (slow.ws as { readyState: number }).readyState = 3;
+      await slow.finish();
+      expect(getEnvConnection(ENV)).toBeUndefined();
+    });
+
+    it('should keep the later connection when an earlier, slower upgrade of the same machine finishes after it', async () => {
+      const slow = await heldUpgrade();
+      const live = await connectAuthorized();
+      await slow.finish();
+      expect(getEnvConnection(ENV)).toBe(live);
+      expect(live.close).not.toHaveBeenCalled();
+      expect(slow.ws.close).toHaveBeenCalledWith(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
+      expect(readEnvLiveConnection(ENV)).toBe('connected');
+    });
+
     it('should close 1008 when an unauthorized client floods frames before the handler exists', async () => {
       let releaseRead: () => void = () => {};
       const held = new Promise<void>((resolve) => { releaseRead = resolve; });

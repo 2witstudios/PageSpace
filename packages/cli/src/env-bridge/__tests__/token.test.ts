@@ -29,6 +29,13 @@ describe('mintBridgeToken', () => {
     for (const call of calls) expect(call.init?.redirect).toBe('error');
   });
 
+  it('both requests carry a deadline, so a mint on a dead connection is given up rather than left hanging', async () => {
+    const { fetch, calls } = scriptedFetch();
+    await mintBridgeToken({ host: 'https://pagespace.ai', credential, fetch, sign: signWithMachineKey });
+    expect(calls).toHaveLength(2);
+    for (const call of calls) expect(call.init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('a loopback http host is allowed for local development', async () => {
     const { fetch, calls } = scriptedFetch();
     await expect(mintBridgeToken({ host: 'http://localhost:3000', credential, fetch, sign: signWithMachineKey })).resolves.toMatchObject({ token: 'tok' });

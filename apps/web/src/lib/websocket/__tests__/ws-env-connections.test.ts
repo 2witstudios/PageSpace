@@ -15,6 +15,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import {
+  nextEnvConnectionSequence,
   registerEnvConnection,
   unregisterEnvConnection,
   getEnvConnection,
@@ -85,6 +86,30 @@ describe('ws-env-connections — the per-env registry', () => {
     expect(older.close).toHaveBeenCalledWith(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
     expect(getEnvConnectionMetadata(older)).toBeUndefined();
     expect(getEnvConnectionMetadata(newer)?.envId).toBe('env-a');
+  });
+
+  it('given two upgrades of one env that finish out of order, the one that ARRIVED last should stay and the late one close as superseded', () => {
+    const firstArrived = nextEnvConnectionSequence();
+    const lastArrived = nextEnvConnectionSequence();
+    const slow = socket();
+    const live = socket();
+    expect(registerEnvConnection('env-a', live, { ...meta('env-a'), sequence: lastArrived })).toBe(true);
+    expect(registerEnvConnection('env-a', slow, { ...meta('env-a'), sequence: firstArrived })).toBe(false);
+    expect(getEnvConnection('env-a')).toBe(live);
+    expect(live.close).not.toHaveBeenCalled();
+    expect(slow.close).toHaveBeenCalledWith(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
+    expect(getEnvConnectionMetadata(slow)).toBeUndefined();
+  });
+
+  it('given the later socket is already closed, an earlier one that finishes after it should be registered', () => {
+    const firstArrived = nextEnvConnectionSequence();
+    const lastArrived = nextEnvConnectionSequence();
+    const slow = socket();
+    const dead = socket();
+    registerEnvConnection('env-a', dead, { ...meta('env-a'), sequence: lastArrived });
+    dead.readyState = 3;
+    expect(registerEnvConnection('env-a', slow, { ...meta('env-a'), sequence: firstArrived })).toBe(true);
+    expect(getEnvConnection('env-a')).toBe(slow);
   });
 
   it('given the superseded socket then closes, its unregister should be a no-op (CAS on identity): no lost event, no cancellation of answered OR in-flight requests', async () => {

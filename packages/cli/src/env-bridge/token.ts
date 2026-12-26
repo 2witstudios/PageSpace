@@ -12,6 +12,9 @@ import { assertSecureHost } from './secure-host.js';
 
 type Fetch = typeof globalThis.fetch;
 
+/** The longest one mint (both requests) may take: after sleep or a deploy a request can otherwise hang on a dead connection for minutes. */
+export const MINT_TIMEOUT_MS = 20_000;
+
 export interface MintBridgeTokenInput {
   readonly host: string;
   readonly credential: MachineHostCredential;
@@ -55,20 +58,21 @@ async function refused(stage: 'challenge' | 'redeem', prefix: string, response: 
   return new BridgeTokenError(stage, `${prefix}: ${text}`, response.status, reason);
 }
 
-export async function postJson(fetch: Fetch, url: string, body: unknown): Promise<Response> {
+export async function postJson(fetch: Fetch, url: string, body: unknown, signal?: AbortSignal): Promise<Response> {
   // redirect: 'error' — a cross-origin 307/308 would forward the enrollmentId, nonce and machine signature to another origin, which could replay them (CWE-200).
-  return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body), redirect: 'error' });
+  return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal });
 }
 
 export async function mintBridgeToken({ host, credential, fetch, sign }: MintBridgeTokenInput): Promise<MintedBridgeToken> {
   assertSecureHost(host);
   const { enrollmentId } = credential;
-  const challengeResponse = await fetch(`${host}/api/env-bridge/token?enrollmentId=${encodeURIComponent(enrollmentId)}`, { headers: { accept: 'application/json' }, redirect: 'error' });
+  const signal = AbortSignal.timeout(MINT_TIMEOUT_MS);
+  const challengeResponse = await fetch(`${host}/api/env-bridge/token?enrollmentId=${encodeURIComponent(enrollmentId)}`, { headers: { accept: 'application/json' }, redirect: 'error', signal });
   if (!challengeResponse.ok) throw await refused('challenge', 'Challenge refused', challengeResponse);
   const challenge = (await challengeResponse.json()) as { nonce: string; expiresAt: string };
 
   const signature = sign(credential.privateKey, encodeChallenge({ nonce: challenge.nonce, enrollmentId, exp: Date.parse(challenge.expiresAt) }));
-  const redeemResponse = await postJson(fetch, `${host}/api/env-bridge/token`, { enrollmentId, nonce: challenge.nonce, signature });
+  const redeemResponse = await postJson(fetch, `${host}/api/env-bridge/token`, { enrollmentId, nonce: challenge.nonce, signature }, signal);
   if (!redeemResponse.ok) throw await refused('redeem', 'Token refused', redeemResponse);
   return (await redeemResponse.json()) as MintedBridgeToken;
 }

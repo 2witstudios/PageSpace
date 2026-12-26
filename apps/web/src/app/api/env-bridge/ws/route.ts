@@ -1,6 +1,7 @@
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import type { NextRequest } from 'next/server';
 import {
+  nextEnvConnectionSequence,
   registerEnvConnection,
   unregisterEnvConnection,
   updateEnvLastPing,
@@ -101,6 +102,7 @@ const MAX_EARLY_FRAMES = 4;
 
 export async function UPGRADE(client: WebSocket, server: WebSocketServer, request: NextRequest) {
   const requestUrl = request.url;
+  const sequence = nextEnvConnectionSequence();
 
   // The socket is already flowing when this function is entered, and the daemon
   // sends its `hello` the instant `open` fires — but the real `message` listener
@@ -278,10 +280,15 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
   // SECURITY CHECK 4: Generate connection fingerprint
   const fingerprint = getConnectionFingerprint(request);
 
+  // The machine hung up during the awaits above (its `close` fired before the listener below exists).
+  // Registering it would show a computer nobody is on, and could push out the live socket.
+  if (client.readyState !== 1) return;
+
   // Register in hello_pending (a second socket for this env supersedes the first).
   // Pass sessionExpiresAt to enforce TTL on persistent connections
   // Pass token to enable periodic session revalidation (detects revoked sessions)
-  registerEnvConnection(envId, client, {
+  const registered = registerEnvConnection(envId, client, {
+    sequence,
     userId,
     sessionId: claims.sessionId,
     enrollmentId: enrollment.enrollmentId,
@@ -291,6 +298,7 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     sessionExpiresAt: claims.expiresAt,
     wsToken: token,
   });
+  if (!registered) return;
 
   // Fingerprint is intentionally NOT embedded in audit details — it is a
   // stable, client-linkable pseudonym (hash of IP+UA) that would persist in

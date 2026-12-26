@@ -70,6 +70,8 @@ describe('Imago assistant environments', () => {
     expect(await screen.findByText('Home')).toBeVisible();
     expect(screen.getByText('Default', { exact: true })).toBeVisible();
     expect(screen.getByText('Local machine · Offline · Ask me')).toBeVisible();
+    // An offline computer says what that means and what to do about it.
+    expect(screen.getByText(/can’t reach this computer.*PageSpace Desktop.*Reconnect/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Set Laptop as default' })).toBeNull();
     const select = screen.getByRole('button', { name: 'Set Project cloud as default' });
     select.focus();
@@ -151,6 +153,8 @@ describe('Imago assistant environments', () => {
     // and nothing says "assistant access off" or "no operations allowed" any more: the level is the one setting.
     expect(screen.getByText('Local machine · Offline · Ask me', { exact: true })).toBeVisible();
     expect(screen.getAllByText('Local machine · Connected · Ask me', { exact: true })).toHaveLength(4);
+    // Only the one that is offline: not the revoked, stopped, connecting or connected ones.
+    expect(screen.getAllByText(/can’t reach this computer/)).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/assistant access off|no operations allowed|Operations PageSpace may request/);
     expect(screen.queryByLabelText('Manage Revoked laptop')).toBeNull();
     expect(screen.getByRole('button', { name: 'Set Online computer as default' })).toBeVisible();

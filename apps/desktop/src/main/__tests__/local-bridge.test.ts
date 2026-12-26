@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -780,7 +780,6 @@ describe('Keep-alive — a paired computer stays connected while Desktop runs', 
 
   test.each([
     ['revoked', 'removes the computer'],
-    ['folder_unavailable', 'asks the owner to choose a folder again'],
     ['superseded', 'says another connection took over'],
   ])('a worker that reports %s is not restarted: it %s', async (status) => {
     const { bridge, child } = await pairedAndConnected();
@@ -795,7 +794,7 @@ describe('Keep-alive — a paired computer stays connected while Desktop runs', 
     } else {
       expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
       expect(deps.message).toHaveBeenCalledOnce();
-      expect(deps.message.mock.calls[0][0].detail).toMatch(status === 'superseded' ? /took over/ : /folder/);
+      expect(deps.message.mock.calls[0][0].detail).toMatch(/took over/);
     }
   });
 
@@ -820,7 +819,7 @@ describe('Keep-alive — a paired computer stays connected while Desktop runs', 
     const { bridge, child } = await pairedAndConnected();
     child.emit('close', 1, null);
     if (event === 'quit') await bridge.prepareLocalBridgeQuit();
-    else await bridge.withLocalBridgesStopped(() => undefined);
+    else await bridge.withLocalBridgesSignedOut(() => undefined);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(deps.fork).toHaveBeenCalledOnce();
     expect(bridge.localBridgeMenuItems()[0].label).toBe('Project (xxxxxx) · Disconnected');
@@ -904,4 +903,183 @@ describe('Keep-alive — a paired computer stays connected while Desktop runs', 
     expect(JSON.parse(state.saved())).not.toHaveProperty('accessLevel');
   });
 
+});
+
+describe('Starting with the app — a computer left connected comes back when Desktop starts again', () => {
+  const marker = () => join(deps.basePath, 'local-environments', `${envId}.keep-connected`);
+  const marked = () => access(marker()).then(() => true, () => false);
+  const label = (bridge: Awaited<ReturnType<typeof loadBridge>>) => bridge.localBridgeMenuItems()[0].label;
+
+  async function paired() {
+    const state = connectedWorker();
+    const bridge = await loadBridge();
+    expect(await bridge.pairLocalBridge(requestId)).toBe(true);
+    const child = deps.fork.mock.results[0].value;
+    child.emit('message', 'connected');
+    return { bridge, state, child };
+  }
+
+  /** The app started again: a new main process over the same files and key, with nobody signed in. */
+  async function appStartsAgain() {
+    vi.resetModules();
+    deps.fork.mockClear();
+    deps.fetch.mockReset();
+    deps.message.mockClear();
+    deps.consent.mockClear();
+    deps.getSession.mockResolvedValue(null);
+    deps.getCookies.mockResolvedValue([]);
+    const bridge = await loadBridge();
+    await bridge.initializeLocalBridges(() => {});
+    return bridge;
+  }
+  /** Long enough for a start that is going to happen to have happened. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  test.each(['quit, update or reboot', 'crash'])('after a %s it starts by itself with the saved machine key: no login, no dialog', async (how) => {
+    const { bridge: before, child } = await paired();
+    if (!how.startsWith('crash')) await before.prepareLocalBridgeQuit();
+
+    const bridge = await appStartsAgain();
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+
+    const launch = deps.fork.mock.results[0].value.send.mock.calls[0][0];
+    expect(launch.credential.privateKey).toBe(child.send.mock.calls[0][0].credential.privateKey);
+    expect(deps.fetch).not.toHaveBeenCalled();
+    expect(deps.message).not.toHaveBeenCalled();
+    expect(deps.consent).not.toHaveBeenCalled();
+    expect(label(bridge)).toBe('Project (xxxxxx) · Reconnecting');
+    deps.fork.mock.results[0].value.emit('message', 'connected');
+    expect(label(bridge)).toBe('Project (xxxxxx) · Connected');
+  });
+
+  test.each([
+    ['Disconnect', async (bridge: Awaited<ReturnType<typeof loadBridge>>) => { menuAction(bridge, 'Disconnect'); await vi.waitFor(async () => expect(await marked()).toBe(false)); }],
+    ['a sign-out', (bridge: Awaited<ReturnType<typeof loadBridge>>) => bridge.withLocalBridgesSignedOut(() => undefined)],
+    ['another connection taking over', async () => { deps.fork.mock.results[0].value.emit('message', 'superseded'); await vi.waitFor(async () => expect(await marked()).toBe(false)); }],
+  ])('after %s it stays off at the next start, until the person chooses Reconnect', async (_how, end) => {
+    const { bridge: before } = await paired();
+    expect(await marked()).toBe(true);
+    await end(before);
+    await before.prepareLocalBridgeQuit();
+
+    const bridge = await appStartsAgain();
+    await settle();
+    expect(deps.fork).not.toHaveBeenCalled();
+    expect(label(bridge)).toBe('Project (xxxxxx) · Disconnected');
+
+    deps.getSession.mockResolvedValue({ origin: 'https://pagespace.test', sessionToken: 'host-session' });
+    deps.getCookies.mockResolvedValue([{ value: 'host-session', hostOnly: true, httpOnly: true }]);
+    deps.fetch.mockImplementation(async () => Response.json({ enrolled: true, accessLevel: 'ask_me' }));
+    menuAction(bridge, 'Reconnect');
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+    await vi.waitFor(async () => expect(await marked()).toBe(true));
+  });
+
+  test('a removed computer leaves nothing that could start it', async () => {
+    const { child } = await paired();
+    child.emit('message', 'revoked');
+    await vi.waitFor(() => expect(deps.keychain.mock.calls.some(([action]) => action === 'delete')).toBe(true));
+    expect(await marked()).toBe(false);
+  });
+
+  test('the sign-out is recorded before the workers are waited for: an app killed meanwhile still stays off', async () => {
+    const { bridge, child } = await paired();
+    child.kill.mockImplementation(() => true); // a worker that takes its time
+    const done = bridge.withLocalBridgesSignedOut(() => undefined);
+    await vi.waitFor(async () => expect(await marked()).toBe(false));
+    child.emit('close', 0, null);
+    await done;
+  });
+
+  test('a login that expires while the app is closed or starting changes nothing', async () => {
+    const { bridge: before } = await paired();
+    await before.withLocalBridgeLoginEnded(() => undefined);
+    await before.prepareLocalBridgeQuit();
+    let release: () => void = () => {};
+    const read = deps.keychain.getMockImplementation()!;
+    deps.keychain.mockImplementation(async (action: string, ...rest: unknown[]) => {
+      if (action === 'read') await new Promise<void>((resolve) => { release = resolve; });
+      return read(action, ...rest);
+    });
+    const bridge = await appStartsAgain();
+    await bridge.withLocalBridgeLoginEnded(() => undefined);
+    release();
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+  });
+
+  test('a sign-out while the key is still being read wins', async () => {
+    const { bridge: before } = await paired();
+    await before.prepareLocalBridgeQuit();
+    let release: () => void = () => {};
+    const read = deps.keychain.getMockImplementation()!;
+    deps.keychain.mockImplementation(async (action: string, ...rest: unknown[]) => {
+      if (action === 'read') await new Promise<void>((resolve) => { release = resolve; });
+      return read(action, ...rest);
+    });
+    const bridge = await appStartsAgain();
+    await vi.waitFor(() => expect(label(bridge)).toContain('Reconnecting'));
+    await bridge.withLocalBridgesSignedOut(() => undefined);
+    release();
+    await settle();
+    expect(deps.fork).not.toHaveBeenCalled();
+    expect(await marked()).toBe(false);
+  });
+
+  test.each([
+    ['made before access levels: its owner is asked at Reconnect', { accessLevel: undefined }],
+    ['for another deployment', { origin: 'https://elsewhere.test' }],
+  ])('a pairing %s is not started', async (_why, change) => {
+    const { bridge: before, state } = await paired();
+    await before.prepareLocalBridgeQuit();
+    state.replace({ ...JSON.parse(state.saved()), ...change });
+    const bridge = await appStartsAgain();
+    await settle();
+    expect(deps.fork).not.toHaveBeenCalled();
+    expect(deps.consent).not.toHaveBeenCalled();
+    expect(label(bridge)).toBe('Project (xxxxxx) · Disconnected');
+  });
+
+  test('a computer paired by an earlier version, whose last choice is not known, waits for one Reconnect', async () => {
+    const { bridge: before } = await paired();
+    await before.prepareLocalBridgeQuit();
+    await rm(marker());
+    await appStartsAgain();
+    await settle();
+    expect(deps.fork).not.toHaveBeenCalled();
+  });
+
+  test('a key that cannot be read yet is tried again, a minute later, and never appears in the log', async () => {
+    const { bridge: before, state } = await paired();
+    await before.prepareLocalBridgeQuit();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const read = deps.keychain.getMockImplementation()!;
+    deps.keychain.mockImplementationOnce(async () => { throw new Error('locked'); }).mockImplementation(read);
+    const bridge = await appStartsAgain();
+    await vi.waitFor(() => expect(bridge.localBridgeMenuItems()[0].label).toContain('Reconnecting'));
+    expect(deps.fork).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+    const log = await readFile(join(deps.basePath, 'local-bridge.log'), 'utf8');
+    expect(log).toMatch(/device key.*trying again/);
+    expect(log).not.toContain(JSON.parse(state.saved()).privateKey);
+  });
+
+  test('a folder that is away is waited for: said once, tried every minute, and connected when it is back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { bridge, child } = await paired();
+    deps.message.mockClear();
+    child.emit('message', 'folder_unavailable');
+    await vi.waitFor(() => expect(label(bridge)).toBe('Project (xxxxxx) · Folder not found'));
+    for (let minute = 2; minute <= 3; minute += 1) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(deps.fork).toHaveBeenCalledTimes(minute);
+      const next = deps.fork.mock.results[minute - 1].value;
+      next.emit('message', 'folder_unavailable');
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(deps.message).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(60_000);
+    deps.fork.mock.results[3].value.emit('message', 'connected');
+    expect(label(bridge)).toBe('Project (xxxxxx) · Connected');
+  });
 });

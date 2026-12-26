@@ -19,7 +19,7 @@ import {
   isAllowedAppUrl,
   isTrustedSenderUrl,
 } from '../shared/navigation-guard';
-import { startLocalBridgePairing, supportsLocalBridge, withLocalBridgeLoginEnded, withLocalBridgesStopped } from './local-bridge';
+import { startLocalBridgePairing, supportsLocalBridge, withLocalBridgeLoginEnded, withLocalBridgesSignedOut, withLocalBridgesStopped } from './local-bridge';
 import { beginAuthExchangeFlow, beginBoundExchangeFlow, consumeAwaitingOpen } from './auth-exchange-state';
 
 const storeAsAny = store as any;
@@ -147,7 +147,7 @@ export function registerIPCHandlers(): void {
   });
 
   // `reason: 'expired'` is a login that ended on its own: paired computers stay connected on their machine keys.
-  // Anything else — the owner signing out — stops them, as it always has.
+  // Anything else — the owner signing out — stops them, and they stay off when the app starts again.
   ipcMain.handle('auth:clear-auth', async (event, reason?: unknown) => {
     if (!isTrustedSender(event)) {
       console.warn('[Auth IPC] Blocked auth:clear-auth from untrusted sender');
@@ -157,7 +157,7 @@ export function registerIPCHandlers(): void {
       await withAuthSessionMutation(async () => {
         // The connection belongs to the login that ends here; the next sign-in starts a new one.
         shutdownWSClient();
-        const whileBridges = reason === 'expired' ? withLocalBridgeLoginEnded : withLocalBridgesStopped;
+        const whileBridges = reason === 'expired' ? withLocalBridgeLoginEnded : withLocalBridgesSignedOut;
         await whileBridges(async () => {
           await clearAuthSession();
           setCachedSession(null);
