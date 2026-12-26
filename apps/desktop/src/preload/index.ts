@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('electron', {
       csrfToken?: string | null;
       deviceToken?: string | null;
     }) => ipcRenderer.invoke('auth:store-session', session),
+    signingOut: () => ipcRenderer.invoke('auth:signing-out'),
     clearAuth: (reason?: 'expired') => ipcRenderer.invoke('auth:clear-auth', reason),
     getDeviceInfo: () => ipcRenderer.invoke('auth:get-device-info'),
     openExternal: (url: string) => ipcRenderer.invoke('auth:open-external', url),
@@ -171,6 +172,8 @@ export interface ElectronAPI {
       csrfToken?: string | null;
       deviceToken?: string | null;
     }) => Promise<{ success: boolean }>;
+    /** The owner chose to sign out: called first, before PageSpace is told, so paired computers stay off even if the app ends meanwhile. */
+    signingOut: () => Promise<void>;
     /** `'expired'`: the login ended on its own, and paired computers stay connected. Without it: a sign-out. */
     clearAuth: (reason?: 'expired') => Promise<void>;
     getDeviceInfo: () => Promise<{

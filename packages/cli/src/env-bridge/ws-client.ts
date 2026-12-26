@@ -27,6 +27,7 @@ import { ACCESS_LEVEL_LABELS } from './lib-core.js';
 import { initialBridgeSession, isSupersededClose, reduceBridgeSession, type BridgeEffect, type BridgeSessionState, type BridgeStatus, type HelloFrame } from './lib-core.js';
 import type { AuditLog } from './audit-log.js';
 import type { Dispatcher } from './dispatcher.js';
+import { MINT_TIMEOUT_MS } from './token.js';
 
 /** The slice of `ws.WebSocket` this module uses; tests supply an EventEmitter. */
 export interface BridgeSocket {
@@ -36,10 +37,13 @@ export interface BridgeSocket {
   send(data: string): void;
   close(code?: number, reason?: string): void;
   terminate(): void;
+  /** A protocol-level ping: the other end's WebSocket library answers it with `pong` by itself. */
+  ping(): void;
   on(event: 'open', listener: () => void): unknown;
   on(event: 'message', listener: (data: { toString(): string }) => void): unknown;
   on(event: 'close', listener: (code: number, reason: { toString(): string }) => void): unknown;
   on(event: 'error', listener: (error: Error) => void): unknown;
+  on(event: 'pong', listener: () => void): unknown;
 }
 
 export type SocketFactory = (url: string, headers: Record<string, string>) => BridgeSocket;
@@ -54,17 +58,31 @@ export interface BackoffPolicy {
 export const DEFAULT_BACKOFF: BackoffPolicy = { initialMs: 1_000, maxMs: 30_000, expiredRetryMs: 500 };
 /** Three missed server pings (30 s cadence) — matches the server's own LOCAL_ENV_HEARTBEAT_WINDOW_MS. */
 export const DEFAULT_IDLE_TIMEOUT_MS = 90_000;
+/**
+ * Nothing at all received for this long (one missed server ping): ask the other end whether it is still there. A
+ * network that went away closes no socket, so waiting for three missed pings alone left a computer offline for longer
+ * than a minute after the network was back.
+ */
+export const QUIET_BEFORE_PROBE_MS = 45_000;
+/** A probe nobody answers in this time means the connection is dead. */
+export const PROBE_TIMEOUT_MS = 10_000;
+/** From opening the socket to the server's acknowledgement. The server itself allows a hello 10 s. */
+export const CONNECT_TIMEOUT_MS = 30_000;
+/** How often the wall clock is compared with the timer: a jump means the computer slept. */
+const WAKE_CHECK_MS = 5_000;
+const WAKE_JUMP_MS = 10_000;
 export const DEFAULT_FRAME_LIMITS: FrameLimits = { maxFrameBytes: 1024 * 1024 };
 /** Renew this long before the session token expires. */
 export const SESSION_RENEW_LEAD_MS = 60_000;
 /** After a failed renewal, try again this soon (the server closes the socket at expiry if none lands). */
 export const SESSION_RENEW_RETRY_MS = 15_000;
 /**
- * The longest a renewal's mint may take. A mint has no timeout of its own, and one that stalls past the
- * lead would let the socket expire before its `session_renew` is sent. Bounded like this, a first attempt
+ * The longest any mint may take, the first one of a connect included: one that never answers would end the
+ * reconnecting for good. For a renewal, one that stalls past the lead would let the socket expire before its
+ * `session_renew` is sent. Bounded like this, a first attempt
  * and one retry (`SESSION_RENEW_RETRY_MS` later) both finish inside `SESSION_RENEW_LEAD_MS`.
  */
-export const SESSION_RENEW_MINT_TIMEOUT_MS = 20_000;
+export const SESSION_RENEW_MINT_TIMEOUT_MS = MINT_TIMEOUT_MS;
 
 export interface MintedToken {
   readonly token: string;
@@ -136,6 +154,9 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let renewTimer: ReturnType<typeof setTimeout> | null = null;
+  let probeTimer: ReturnType<typeof setTimeout> | null = null;
+  let connectTimer: ReturnType<typeof setTimeout> | null = null;
+  let wakeTimer: ReturnType<typeof setInterval> | null = null;
   const now = deps.now ?? Date.now;
   /**
    * When the current socket's token expires, when the mint reported a
@@ -160,24 +181,26 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       void renew(target);
     }, delay);
   };
+  /** Mint a token, given up on after `SESSION_RENEW_MINT_TIMEOUT_MS`. */
+  const mintWithin = () => new Promise<string | MintedToken>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`token mint took longer than ${SESSION_RENEW_MINT_TIMEOUT_MS} ms`)), SESSION_RENEW_MINT_TIMEOUT_MS);
+    deps.mintToken().then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
   const renew = async (target: BridgeSocket) => {
     if (stopped || socket !== target || session.status !== 'authorized') return;
     let minted: string | MintedToken;
     const mintStartedAt = now();
     try {
-      minted = await new Promise<string | MintedToken>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`token mint took longer than ${SESSION_RENEW_MINT_TIMEOUT_MS} ms`)), SESSION_RENEW_MINT_TIMEOUT_MS);
-        deps.mintToken().then(
-          (value) => {
-            clearTimeout(timer);
-            resolve(value);
-          },
-          (error: unknown) => {
-            clearTimeout(timer);
-            reject(error);
-          },
-        );
-      });
+      minted = await mintWithin();
     } catch (error) {
       deps.log(`session renewal failed: ${error instanceof Error ? error.message : String(error)}; retrying`);
       if (socket === target) armRenew(target, SESSION_RENEW_RETRY_MS + SESSION_RENEW_LEAD_MS);
@@ -203,6 +226,60 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       deps.log(`no server heartbeat for ${deps.idleTimeoutMs} ms; reconnecting`);
       target.terminate();
     }, deps.idleTimeoutMs);
+  };
+
+  const clearProbe = () => {
+    if (probeTimer !== null) clearTimeout(probeTimer);
+    probeTimer = null;
+  };
+  /** Ask the other end for a sign of life now; without one the socket is ended and the reconnect takes over. */
+  const probe = (target: BridgeSocket) => {
+    clearProbe();
+    try {
+      target.ping();
+    } catch {
+      // Not open any more: its close is on the way, and the timer below covers one that never comes.
+    }
+    probeTimer = setTimeout(() => {
+      deps.log(`no answer from the server for ${PROBE_TIMEOUT_MS} ms; reconnecting`);
+      target.terminate();
+    }, PROBE_TIMEOUT_MS);
+  };
+  /** Something arrived. It shows the network is alive; that the SERVER still serves this socket is `armIdle`'s to say. */
+  const heard = (target: BridgeSocket) => {
+    if (socket !== target || session.status !== 'authorized') return;
+    clearProbe();
+    probeTimer = setTimeout(() => probe(target), QUIET_BEFORE_PROBE_MS);
+  };
+  const clearConnectTimer = () => {
+    if (connectTimer !== null) clearTimeout(connectTimer);
+    connectTimer = null;
+  };
+  const stopWakeCheck = () => {
+    if (wakeTimer !== null) clearInterval(wakeTimer);
+    wakeTimer = null;
+  };
+  /**
+   * A sleeping computer runs no timers, so the wall clock is far ahead of them when it wakes. Its old socket is usually
+   * dead with no close to say so, and a reconnect may be waiting out a long backoff: check the one, do the other now.
+   */
+  const startWakeCheck = () => {
+    stopWakeCheck();
+    let last = now();
+    wakeTimer = setInterval(() => {
+      const slept = now() - last - WAKE_CHECK_MS;
+      last = now();
+      if (slept < WAKE_JUMP_MS) return;
+      deps.log(`this computer was asleep for about ${Math.round(slept / 1_000)} s; checking the connection`);
+      attempts = 0;
+      if (reconnectTimer !== null) {
+        clearReconnect();
+        void connect();
+      } else if (socket !== null && session.status === 'authorized') {
+        probe(socket);
+      }
+    }, WAKE_CHECK_MS);
+    wakeTimer.unref?.();
   };
 
   /** @returns whether the frame was handed to an open socket. */
@@ -289,6 +366,9 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     clearReconnect();
     clearIdle();
     clearRenew();
+    clearProbe();
+    clearConnectTimer();
+    stopWakeCheck();
     try {
       target.close(1000, 'revoked');
     } catch {
@@ -298,6 +378,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
   };
 
   const onMessage = async (target: BridgeSocket, raw: string) => {
+    heard(target);
     const decoded = decodeFrame(raw, deps.limits);
     if (!decoded.ok) {
       await deps.audit.record({ grantId: null, principal: null, op: null, verdict: `dropped:${decoded.reason}`, argsHash: null, exitCode: null });
@@ -310,6 +391,8 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       const ack = reduceBridgeSession(session, { type: 'hello_ack' });
       session = ack.state;
       attempts = 0;
+      clearConnectTimer();
+      heard(target);
       deps.log('authorized');
       deps.onAuthorized?.();
       if (tokenExpiresAt !== null) armRenew(target, tokenExpiresAt - now());
@@ -330,7 +413,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     try {
       // Counted from before the request: the server starts the token's lifetime somewhere inside it, never earlier.
       const mintStartedAt = now();
-      const minted = await deps.mintToken();
+      const minted = await mintWithin();
       token = typeof minted === 'string' ? minted : minted.token;
       tokenExpiresAt = typeof minted === 'string' ? null : mintStartedAt + minted.expiresInMs;
     } catch (error) {
@@ -354,13 +437,18 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     }
     socket = target;
     deps.log(`connecting to ${deps.url}`);
+    clearConnectTimer();
+    connectTimer = setTimeout(() => {
+      deps.log(`not connected after ${CONNECT_TIMEOUT_MS} ms; trying again`);
+      target.terminate();
+    }, CONNECT_TIMEOUT_MS);
 
     target.on('open', () => {
       const opened = reduceBridgeSession(session, { type: 'socket_open', hello: deps.hello() });
       session = opened.state;
       void perform(target, opened.effects, null);
-      armIdle(target);
     });
+    target.on('pong', () => heard(target));
     target.on('message', (data) => {
       onMessage(target, data.toString()).catch((error) => deps.log(`frame handling failed: ${error instanceof Error ? error.message : String(error)}`));
     });
@@ -370,6 +458,8 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
     target.on('close', (code, reason) => {
       clearIdle();
       clearRenew();
+      clearProbe();
+      clearConnectTimer();
       if (socket === target) socket = null;
       deps.onSocketClosed?.();
       const reasonText = reason.toString();
@@ -382,6 +472,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
         // Reconnecting would supersede IT and the two would fight forever.
         stopped = true;
         clearReconnect();
+        stopWakeCheck();
         deps.log('another daemon took over this environment; not reconnecting');
         deps.onSuperseded();
         return;
@@ -398,6 +489,7 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
 
   return {
     start() {
+      startWakeCheck();
       void connect();
     },
     stop(reason) {
@@ -405,6 +497,9 @@ export function createBridgeConnection(deps: BridgeConnectionDeps): BridgeConnec
       clearReconnect();
       clearIdle();
       clearRenew();
+      clearProbe();
+      clearConnectTimer();
+      stopWakeCheck();
       if (socket !== null) {
         try {
           socket.close(1000, reason);

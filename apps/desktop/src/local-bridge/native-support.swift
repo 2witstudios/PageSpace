@@ -215,6 +215,8 @@ struct FileOperation: Decodable {
     let root: String
     let rootDevice: String
     let rootInode: String
+    /** The UUID of the approved folder's volume; absent when it has none, or the pairing predates it. */
+    let rootVolume: String?
     let path: String
     let maxContentBytes: Int?
     let contentB64: String?
@@ -238,6 +240,35 @@ func readFileRequestData(_ file: FileHandle, through limit: Int) throws -> Data 
     return data
 }
 
+/** `st_dev` is given out at each mount; this stays with the volume. `nil` when the file system has none. */
+func volumeUUID(of file: Int32) -> String? {
+    var wanted = attrlist()
+    wanted.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+    wanted.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_UUID)
+    // The answer: its own length, then the 16 bytes of the UUID.
+    let expected = MemoryLayout<UInt32>.size + MemoryLayout<uuid_t>.size
+    var answer = [UInt8](repeating: 0, count: expected)
+    guard fgetattrlist(file, &wanted, &answer, answer.count, 0) == 0,
+          answer.withUnsafeBytes({ $0.load(as: UInt32.self) }) == UInt32(expected) else { return nil }
+    let bytes = Array(answer[MemoryLayout<UInt32>.size...])
+    guard bytes.contains(where: { $0 != 0 }) else { return nil }
+    return NSUUID(uuidBytes: bytes).uuidString
+}
+
+/** The folder at the path on stdin, never through a link. Exit 2: no folder is there. */
+func identifyFolder() -> Never {
+    guard #available(macOS 15.4, *) else { exit(1) }
+    guard let input = try? readFileRequestData(FileHandle.standardInput, through: 65536),
+          let path = String(data: input, encoding: .utf8), path.hasPrefix("/"), !path.utf8.contains(0) else { exit(1) }
+    let folder = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+    if folder < 0 { exit([ENOENT, ENOTDIR, ELOOP].contains(errno) ? 2 : 1) }
+    var info = stat()
+    guard fstat(folder, &info) == 0 else { exit(1) }
+    var identity = ["device": String(info.st_dev), "inode": String(info.st_ino)]
+    if let volume = volumeUUID(of: folder) { identity["volume"] = volume }
+    respondToFileRequest(identity)
+}
+
 func performFileOperation(writing: Bool) -> Never {
     guard #available(macOS 15.4, *) else { exit(1) }
     guard let input = try? readFileRequestData(FileHandle.standardInput, through: 2 * fileLimit + 1),
@@ -252,7 +283,8 @@ func performFileOperation(writing: Bool) -> Never {
     let root = open(request.root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
     var rootInfo = stat()
     guard root >= 0, fstat(root, &rootInfo) == 0,
-          String(rootInfo.st_dev) == request.rootDevice, String(rootInfo.st_ino) == request.rootInode else {
+          String(rootInfo.st_ino) == request.rootInode,
+          request.rootVolume.map({ $0 == volumeUUID(of: root) }) ?? (String(rootInfo.st_dev) == request.rootDevice) else {
         respondToFileRequest(["error": "approved_root_replaced"])
     }
 
@@ -292,13 +324,14 @@ func performFileOperation(writing: Bool) -> Never {
 if CommandLine.arguments == [CommandLine.arguments[0], "confirm"] {
     confirmConnection()
 }
+if CommandLine.arguments == [CommandLine.arguments[0], "identify"] { identifyFolder() }
 if CommandLine.arguments == [CommandLine.arguments[0], "fs-read"] { performFileOperation(writing: false) }
 if CommandLine.arguments == [CommandLine.arguments[0], "fs-write"] { performFileOperation(writing: true) }
 
 // The private key travels through pipes only. The app's signed helper owns
 // this service in the current user's Keychain.
 let arguments = CommandLine.arguments
-guard arguments.count == 3, ["read", "write", "update", "delete"].contains(arguments[1]) else {
+guard arguments.count == 3, ["read", "read-quiet", "write", "update", "delete"].contains(arguments[1]) else {
     exit(1)
 }
 
@@ -311,7 +344,9 @@ let query: [String: Any] = [
 
 var status: OSStatus
 switch arguments[1] {
-case "read":
+case "read", "read-quiet":
+    // Nobody asked for this read just now: a locked Keychain is a failure, not a prompt.
+    if arguments[1] == "read-quiet" { guard SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { exit(1) } }
     var match: CFTypeRef?
     var lookup = query
     lookup[kSecReturnData as String] = true

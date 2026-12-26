@@ -19,7 +19,7 @@ import {
   isAllowedAppUrl,
   isTrustedSenderUrl,
 } from '../shared/navigation-guard';
-import { startLocalBridgePairing, supportsLocalBridge, withLocalBridgeLoginEnded, withLocalBridgesStopped } from './local-bridge';
+import { recordLocalBridgesSignedOut, startLocalBridgePairing, supportsLocalBridge, withLocalBridgeLoginEnded, withLocalBridgesSignedOut, withLocalBridgesStopped } from './local-bridge';
 import { beginAuthExchangeFlow, beginBoundExchangeFlow, consumeAwaitingOpen } from './auth-exchange-state';
 
 const storeAsAny = store as any;
@@ -146,8 +146,18 @@ export function registerIPCHandlers(): void {
     return { success: await commitAuthSession(sessionData, getAppOrigin()) };
   });
 
+  // The owner has just chosen to sign out. The page still has to tell PageSpace, with the login it is ending;
+  // that paired computers stay off is kept from this moment, however the rest goes.
+  ipcMain.handle('auth:signing-out', async (event) => {
+    if (!isTrustedSender(event)) {
+      console.warn('[Auth IPC] Blocked auth:signing-out from untrusted sender');
+      return;
+    }
+    await recordLocalBridgesSignedOut();
+  });
+
   // `reason: 'expired'` is a login that ended on its own: paired computers stay connected on their machine keys.
-  // Anything else — the owner signing out — stops them, as it always has.
+  // Anything else — the owner signing out — stops them, and they stay off when the app starts again.
   ipcMain.handle('auth:clear-auth', async (event, reason?: unknown) => {
     if (!isTrustedSender(event)) {
       console.warn('[Auth IPC] Blocked auth:clear-auth from untrusted sender');
@@ -157,7 +167,7 @@ export function registerIPCHandlers(): void {
       await withAuthSessionMutation(async () => {
         // The connection belongs to the login that ends here; the next sign-in starts a new one.
         shutdownWSClient();
-        const whileBridges = reason === 'expired' ? withLocalBridgeLoginEnded : withLocalBridgesStopped;
+        const whileBridges = reason === 'expired' ? withLocalBridgeLoginEnded : withLocalBridgesSignedOut;
         await whileBridges(async () => {
           await clearAuthSession();
           setCachedSession(null);

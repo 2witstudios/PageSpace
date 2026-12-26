@@ -277,6 +277,22 @@ describe('useAuth', () => {
       expect(mockPush).toHaveBeenCalledWith('/auth/signin');
     });
 
+    it('on Desktop, tells the app that the owner is signing out before the server is asked', async () => {
+      const order: string[] = [];
+      mockPost.mockImplementation(async () => { order.push('logout'); return {}; });
+      const auth = { signingOut: vi.fn(async () => { order.push('signing-out'); }), clearAuth: vi.fn(async () => { order.push('clear'); }) };
+      Object.defineProperty(window, 'electron', { value: { isDesktop: true, auth }, configurable: true });
+      try {
+        const { result } = renderHook(() => useAuth());
+        await act(async () => {
+          await result.current.actions.logout();
+        });
+      } finally {
+        Reflect.deleteProperty(window, 'electron');
+      }
+      expect(order).toEqual(['signing-out', 'logout', 'clear']);
+    });
+
     it('should forget the open tabs of both interfaces', async () => {
       mockPost.mockResolvedValue({});
       localStorage.setItem('tabs-storage', 'x');

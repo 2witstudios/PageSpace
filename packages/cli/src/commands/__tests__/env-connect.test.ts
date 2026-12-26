@@ -90,6 +90,7 @@ class FakeSocket extends EventEmitter implements BridgeSocket {
   terminate() {
     this.readyState = 3;
   }
+  ping() {}
   open() {
     this.readyState = 1;
     this.emit('open');

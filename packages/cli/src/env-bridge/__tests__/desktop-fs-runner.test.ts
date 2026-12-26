@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NormalizedRequest } from '@pagespace/lib/env-bridge/decide-execution';
 import { createDesktopFsRunner } from '../desktop-fs-runner.js';
+import { identifyDesktopFolder } from '../exec-runner.js';
 
 const [major = 0, minor = 0] = release().split('.').map(Number);
 const supported = process.platform === 'darwin' && (major > 24 || (major === 24 && minor >= 4));
@@ -66,6 +67,27 @@ describe.skipIf(!supported)('Desktop file operations use the approved macOS dire
     expect(await runner.read(request('fs_read', path), options)).toMatchObject({ kind: 'error', error: 'approved_root_replaced' });
     expect(await runner.write(request('fs_write', path), [{ contentB64: original, mode: null }], options)).toMatchObject({ ok: false });
     expect(await readFile(path, 'utf8')).toBe('replacement');
+  });
+
+  it('knows the folder by its volume and inode when the volume has an id, not by the device number', async () => {
+    const root = join(scratch, 'on-a-volume');
+    await mkdir(root);
+    await writeFile(join(root, 'report.txt'), 'approved');
+    const { dev, ino } = await stat(root, { bigint: true });
+    const identity = identifyDesktopFolder(helper, root);
+    expect(identity).toEqual({ device: String(dev), inode: String(ino), volume: expect.stringMatching(/^[0-9A-F-]{36}$/) });
+    const read = (folder: { rootDevice: string; rootVolume: string }) => createDesktopFsRunner(helper, { root, rootInode: String(ino), ...folder }, new AbortController().signal)
+      .read(request('fs_read', join(root, 'report.txt')), { roots: [root], maxContentBytes: 1024 });
+
+    expect(await read({ rootDevice: '99', rootVolume: identity!.volume! })).toMatchObject({ kind: 'read', found: true });
+    expect(await read({ rootDevice: String(dev), rootVolume: 'A85F6A53-0000-4000-8000-000000000001' })).toMatchObject({ kind: 'error', error: 'approved_root_replaced' });
+  });
+
+  it('identifies no folder where there is none, or only a link to one', async () => {
+    await mkdir(join(scratch, 'real'));
+    await symlink(join(scratch, 'real'), join(scratch, 'link'));
+    expect(identifyDesktopFolder(helper, join(scratch, 'nothing-here'))).toBeNull();
+    expect(identifyDesktopFolder(helper, join(scratch, 'link'))).toBeNull();
   });
 
   it('refuses an in-folder link to another directory', async () => {

@@ -26,6 +26,8 @@ export type DeviceCredentials = {
  */
 export type DeviceSession = {
   readonly platform: string;
+  /** Told first, before the server is asked, on a device that keeps something of the choice to sign out (Desktop). */
+  signingOut?: () => Promise<void>;
   /** The stored credentials; null when the device holds none. */
   read: () => Promise<DeviceCredentials | null>;
   /** Forget them on this device. */
@@ -58,6 +60,7 @@ export async function signOut({ fetch, navigate, device, unregisterPush }: SignO
   // First: from here on the session can end on screen at any moment.
   leaveWithoutReturn();
   try {
+    await withinDeviceLimit(device.signingOut?.() ?? Promise.resolve()).catch(() => undefined);
     const stored = await withinDeviceLimit(device.read()).catch(() => null);
     await unregisterPush().catch(() => undefined);
     await fetch(LOGOUT_ENDPOINT, {

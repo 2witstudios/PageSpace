@@ -123,6 +123,7 @@ function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showAc
     : selectable ? managedStatus(env.status) : 'Unavailable to the assistant';
   const canRename = canManageDrive && !revoked;
   const canManageMachine = isLocal && !revoked;
+  const isOffline = env.substrate === 'local' && !revoked && env.enrolled && !env.paused && env.status === 'disconnected';
 
   return (
     <div ref={rowRef} role="group" aria-label={title} tabIndex={focused ? -1 : undefined} className="space-y-3 px-4 py-3">
@@ -130,6 +131,11 @@ function EnvironmentRow({ row, isDefault, busy, setDefault, run, confirm, showAc
         <div className="min-w-0 break-words">
           <div className="text-sm font-medium text-ink">{title}</div>
           <div className="text-xs text-ink-muted">{row.driveName ?? (isLocal ? 'Local machine' : 'Managed environment')} · {status}</div>
+          {isOffline && (
+            <p className="mt-1 text-xs text-ink-muted">
+              PageSpace can’t reach this computer. Check that it’s awake, online and running PageSpace Desktop (or the PageSpace CLI): it then connects by itself. If you disconnected it or signed out there, choose Reconnect from the PageSpace menu on that computer.
+            </p>
+          )}
         </div>
         {isDefault
           ? <span className="text-sm font-medium">{selectable ? 'Default' : 'Default unavailable'}</span>

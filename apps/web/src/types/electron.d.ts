@@ -62,6 +62,8 @@ export interface ElectronAPI {
       csrfToken?: string | null;
       deviceToken?: string | null;
     }) => Promise<{ success: boolean }>;
+    /** Called first in a sign-out, before the server is told: paired computers then stay off even if the app ends meanwhile. Absent in earlier Desktop versions. */
+    signingOut?: () => Promise<void>;
     /**
      * Clears authentication data from Electron session.
      * Called during logout.

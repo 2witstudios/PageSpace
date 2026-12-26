@@ -27,7 +27,7 @@ import { loadServerSigningKeyring } from '@pagespace/lib/auth/env-bridge-signing
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import { revokeLocalDriveEnv, type RevokeLocalDriveEnvResult, type RevokeMachineNotifyOutcome } from '@pagespace/lib/services/drive-envs/local-env-revoke';
 import { logger } from '@pagespace/lib/logging/logger-config';
-import { getEnvConnection, isEnvAuthorized, unregisterEnvConnection } from '@/lib/websocket/ws-env-connections';
+import { closePendingEnvConnections, getEnvConnection, isEnvAuthorized, unregisterEnvConnection } from '@/lib/websocket/ws-env-connections';
 import { EnvBridgeError, getEnvBridgeClient } from '@/lib/env-bridge/bridge-client';
 import { getDriveEnvStore, listUnacknowledgedEnvApprovalRevokes, markEnvApprovalAcknowledged } from '@/lib/drive-envs/drive-envs-runtime';
 import { APPROVAL_MIRROR_LIST_LIMIT } from '@pagespace/lib/services/drive-envs/approval-mirror-store';
@@ -114,8 +114,8 @@ export async function revokeLocalEnv(input: { envId: string; reason: string }): 
       store,
       now: () => new Date(),
       revokeSessions: ({ envId, reason }) => sessionService.revokeResourceSessions('drive_env', envId, `env_bridge_${reason}`),
-      notifyMachine: (machine) =>
-        notifyMachineOfRevoke(machine, {
+      notifyMachine: async (machine) => {
+        const outcome = await notifyMachineOfRevoke(machine, {
           getConnection: getEnvConnection,
           isAuthorized: isEnvAuthorized,
           unregister: unregisterEnvConnection,
@@ -128,7 +128,11 @@ export async function revokeLocalEnv(input: { envId: string; reason: string }): 
               return { get: () => null };
             }
           },
-        }),
+        });
+        // Any other socket of this env still waiting for its hello ends too.
+        closePendingEnvConnections(machine.envId, ENV_REVOKED_CLOSE_CODE, ENV_REVOKED_CLOSE_REASON);
+        return outcome;
+      },
     },
   });
 }

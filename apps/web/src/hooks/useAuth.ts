@@ -77,6 +77,14 @@ export function useAuth(): {
   const logout = useCallback(async () => {
     // First: from here on the session can end on screen at any moment.
     leaveWithoutReturn();
+    if (typeof window !== 'undefined' && window.electron?.isDesktop) {
+      try {
+        // Before the server is asked: paired computers stay off even if the app ends before this does.
+        await withinDeviceLimit(window.electron.auth.signingOut?.() ?? Promise.resolve());
+      } catch (err) {
+        console.error('Failed to tell Desktop about the sign-out', err);
+      }
+    }
     try {
       // SECURITY (M9): send the device context so the server can revoke the
       // long-lived (90-day) device token, not just the session. Otherwise

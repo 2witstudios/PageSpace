@@ -13,7 +13,7 @@ const response = z.object({
 
 export function createDesktopFsRunner(
   executable: string,
-  folder: { root: string; rootDevice: string; rootInode: string; windowsRootId?: string },
+  folder: { root: string; rootDevice: string; rootInode: string; rootVolume?: string; windowsRootId?: string },
   signal: AbortSignal,
 ): FsRunner {
   const root = folder.windowsRootId ? windowsToBridgePath(folder.root) : folder.root;

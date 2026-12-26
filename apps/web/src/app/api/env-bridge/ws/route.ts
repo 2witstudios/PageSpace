@@ -1,6 +1,7 @@
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import type { NextRequest } from 'next/server';
 import {
+  nextEnvConnectionSequence,
   registerEnvConnection,
   unregisterEnvConnection,
   updateEnvLastPing,
@@ -101,6 +102,7 @@ const MAX_EARLY_FRAMES = 4;
 
 export async function UPGRADE(client: WebSocket, server: WebSocketServer, request: NextRequest) {
   const requestUrl = request.url;
+  const sequence = nextEnvConnectionSequence();
 
   // The socket is already flowing when this function is entered, and the daemon
   // sends its `hello` the instant `open` fires — but the real `message` listener
@@ -278,10 +280,15 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
   // SECURITY CHECK 4: Generate connection fingerprint
   const fingerprint = getConnectionFingerprint(request);
 
-  // Register in hello_pending (a second socket for this env supersedes the first).
+  // The machine hung up during the awaits above (its `close` fired before the listener below exists).
+  // Registering it would show a computer nobody is on, and could push out the live socket.
+  if (client.readyState !== 1) return;
+
+  // Register in hello_pending. The env's live socket, if any, serves on until this one's hello has verified.
   // Pass sessionExpiresAt to enforce TTL on persistent connections
   // Pass token to enable periodic session revalidation (detects revoked sessions)
-  registerEnvConnection(envId, client, {
+  const registered = registerEnvConnection(envId, client, {
+    sequence,
     userId,
     sessionId: claims.sessionId,
     enrollmentId: enrollment.enrollmentId,
@@ -291,6 +298,7 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     sessionExpiresAt: claims.expiresAt,
     wsToken: token,
   });
+  if (!registered) return;
 
   // Fingerprint is intentionally NOT embedded in audit details — it is a
   // stable, client-linkable pseudonym (hash of IP+UA) that would persist in
@@ -336,13 +344,19 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
 
   // Not a valid signed hello within the window ⇒ 1008.
   const helloTimer = setTimeout(() => {
-    if (!isEnvAuthorized(client)) refuse('env_bridge_hello_timeout', 'no valid hello within window', 'Handshake timeout', 0.4);
+    if (isEnvAuthorized(client)) return;
+    refuse('env_bridge_hello_timeout', 'no valid hello within window', 'Handshake timeout', 0.4);
+    // Now, not at the close event: a network that is gone may deliver none for a while.
+    unregisterEnvConnection(envId, client);
   }, ENV_BRIDGE_HELLO_TIMEOUT_MS);
 
   const sendPing = () => {
     if (client.readyState !== 1 || !isEnvAuthorized(client)) return;
     client.send(encodeEnvBridgeFrame({ type: 'ping', ts: Date.now() }));
   };
+
+  /** Still a socket that may become live: open, and not replaced by a later one or ended by a revoke. */
+  const isWaiting = () => client.readyState === 1 && getEnvConnectionMetadata(client) !== undefined;
 
   const onHello = async (frame: Extract<EnvBridgeFrame, { type: 'hello' }>) => {
     // The reducer opens the handshake with this hello (or refuses it).
@@ -360,14 +374,15 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
     const now = new Date();
     // In order with this instance's holder releases for the env (`serializeHolderWrite`): a late release never clears this stamp.
     const recorded = await serializeHolderWrite(envId, async () =>
-      (await getDriveEnvStore()).recordHello({ envId, capabilities: frame.capabilities, daemonEpoch: frame.daemonEpoch, now, holderInstanceId: currentWebInstanceId() }),
+      isWaiting() ? (await getDriveEnvStore()).recordHello({ envId, capabilities: frame.capabilities, daemonEpoch: frame.daemonEpoch, now, holderInstanceId: currentWebInstanceId() }) : null,
     );
+    if (recorded === null) return;
     if (!recorded) {
       // Revoked (or un-enrolled) between the upgrade and the hello: the CAS says no.
       refuse('env_bridge_hello_refused', 'enrollment no longer live', 'Environment revoked', 0.5);
       return;
     }
-    if (client.readyState !== 1) return;
+    if (!isWaiting()) return;
     // Codex P2 #7: this hello attests the daemon PROCESS. Session-scoped approvals the mirror holds for any
     // other process of this env died with that process — expire them now, so the account page never lists them.
     try {
@@ -389,8 +404,8 @@ export async function UPGRADE(client: WebSocket, server: WebSocketServer, reques
       // paths — and the audit chain cannot be erased (Art 17). The error's class and SQLSTATE say enough to act on.
       (error: unknown) => dropFrame('env_bridge_approvals_reconcile_error', reconcileErrorDetails(error), 0.2),
     );
+    if (!markEnvAuthorized(client)) return;
     session = reduceBridgeSession(session, { type: 'hello_ack' }).state;
-    markEnvAuthorized(client);
     markEnvLastSeenPersisted(client, now);
     updateEnvLastPing(client);
     clearTimeout(helloTimer);

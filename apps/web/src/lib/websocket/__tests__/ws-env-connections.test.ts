@@ -15,6 +15,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 
 import { sessionService } from '@pagespace/lib/auth/session-service';
 import {
+  nextEnvConnectionSequence,
   registerEnvConnection,
   unregisterEnvConnection,
   getEnvConnection,
@@ -32,6 +33,7 @@ import {
   ENV_SUPERSEDED_CLOSE_CODE,
   ENV_SUPERSEDED_CLOSE_REASON,
   ENV_SESSION_REVALIDATION_INTERVAL_MS,
+  MAX_PENDING_ENV_CONNECTIONS,
   ENV_STALE_CONNECTION_TIMEOUT_MS,
 } from '../ws-env-connections';
 import { RequestCorrelator, CorrelationError } from '@/lib/env-bridge/correlator';
@@ -80,11 +82,40 @@ describe('ws-env-connections — the per-env registry', () => {
     const older = socket();
     const newer = socket();
     registerEnvConnection('env-a', older, meta('env-a'));
+    markEnvAuthorized(older);
     registerEnvConnection('env-a', newer, meta('env-a'));
+    markEnvAuthorized(newer);
     expect(getEnvConnection('env-a')).toBe(newer);
     expect(older.close).toHaveBeenCalledWith(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
     expect(getEnvConnectionMetadata(older)).toBeUndefined();
     expect(getEnvConnectionMetadata(newer)?.envId).toBe('env-a');
+  });
+
+  it('given two upgrades of one env that finish out of order, the one that ARRIVED last should stay and the late one close as superseded', () => {
+    const firstArrived = nextEnvConnectionSequence();
+    const lastArrived = nextEnvConnectionSequence();
+    const slow = socket();
+    const live = socket();
+    expect(registerEnvConnection('env-a', live, { ...meta('env-a'), sequence: lastArrived })).toBe(true);
+    markEnvAuthorized(live);
+    expect(registerEnvConnection('env-a', slow, { ...meta('env-a'), sequence: firstArrived })).toBe(false);
+    expect(getEnvConnection('env-a')).toBe(live);
+    expect(live.close).not.toHaveBeenCalled();
+    expect(slow.close).toHaveBeenCalledWith(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
+    expect(getEnvConnectionMetadata(slow)).toBeUndefined();
+  });
+
+  it('given the later socket is already closed, an earlier one that finishes after it should be registered', () => {
+    const firstArrived = nextEnvConnectionSequence();
+    const lastArrived = nextEnvConnectionSequence();
+    const slow = socket();
+    const dead = socket();
+    registerEnvConnection('env-a', dead, { ...meta('env-a'), sequence: lastArrived });
+    markEnvAuthorized(dead);
+    dead.readyState = 3;
+    expect(registerEnvConnection('env-a', slow, { ...meta('env-a'), sequence: firstArrived })).toBe(true);
+    expect(markEnvAuthorized(slow)).toBe(true);
+    expect(getEnvConnection('env-a')).toBe(slow);
   });
 
   it('given the superseded socket then closes, its unregister should be a no-op (CAS on identity): no lost event, no cancellation of answered OR in-flight requests', async () => {
@@ -105,6 +136,7 @@ describe('ws-env-connections — the per-env registry', () => {
 
     const newer = socket();
     registerEnvConnection('env-a', newer, meta('env-a'));
+    markEnvAuthorized(newer);
     // The old socket's close handler runs AFTER the new one registered — the historical race.
     expect(unregisterEnvConnection('env-a', older)).toBe(false);
     await Promise.resolve();
@@ -113,6 +145,108 @@ describe('ws-env-connections — the per-env registry', () => {
     expect(inFlightState).toBe('pending');
     expect(getEnvConnection('env-a')).toBe(newer);
     off();
+  });
+
+  describe('a new socket takes over only once its hello is verified', () => {
+    function live() {
+      const ws = socket();
+      registerEnvConnection('env-a', ws, meta('env-a'));
+      markEnvAuthorized(ws);
+      return ws;
+    }
+
+    it('given a new socket still waiting for its hello, the live one should keep serving; verified, it takes over', () => {
+      const old = live();
+      const fresh = socket();
+      expect(registerEnvConnection('env-a', fresh, meta('env-a'))).toBe(true);
+      expect(getAuthorizedEnvConnection('env-a')).toBe(old);
+      expect(readEnvLiveConnection('env-a')).toBe('connected');
+      expect(old.close).not.toHaveBeenCalled();
+
+      expect(markEnvAuthorized(fresh)).toBe(true);
+      expect(getAuthorizedEnvConnection('env-a')).toBe(fresh);
+      expect(old.close).toHaveBeenCalledWith(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
+    });
+
+    it('given a waiting socket ends without a hello, the live one and its requests should not notice', () => {
+      const lost: string[] = [];
+      const off = onEnvConnectionLost((envId) => lost.push(envId));
+      const old = live();
+      const fresh = socket();
+      registerEnvConnection('env-a', fresh, meta('env-a'));
+      expect(unregisterEnvConnection('env-a', fresh)).toBe(false);
+      expect(getEnvConnectionMetadata(fresh)).toBeUndefined();
+      expect(markEnvAuthorized(fresh)).toBe(false);
+      expect(getAuthorizedEnvConnection('env-a')).toBe(old);
+      expect(lost).toEqual([]);
+      off();
+    });
+
+    it('given the live socket ends while a new one waits, should fail its requests at once, read connecting, and connect the new one', () => {
+      const lost: string[] = [];
+      const off = onEnvConnectionLost((envId) => lost.push(envId));
+      const old = live();
+      const fresh = socket();
+      registerEnvConnection('env-a', fresh, meta('env-a'));
+      old.readyState = 3;
+      expect(readEnvLiveConnection('env-a')).toBe('connecting');
+      expect(unregisterEnvConnection('env-a', old)).toBe(true);
+      expect(lost).toEqual(['env-a']);
+      expect(getEnvConnection('env-a')).toBe(fresh);
+      markEnvAuthorized(fresh);
+      expect(readEnvLiveConnection('env-a')).toBe('connected');
+      off();
+    });
+
+    it('given an abandoned earlier dial is still waiting when the later one verifies, should end it: its own late hello changes nothing', () => {
+      const abandoned = socket();
+      const fresh = socket();
+      registerEnvConnection('env-a', abandoned, meta('env-a'));
+      registerEnvConnection('env-a', fresh, meta('env-a'));
+      markEnvAuthorized(fresh);
+      expect(abandoned.close).toHaveBeenCalledWith(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
+      expect(markEnvAuthorized(abandoned)).toBe(false);
+      expect(getAuthorizedEnvConnection('env-a')).toBe(fresh);
+      expect(fresh.close).not.toHaveBeenCalled();
+    });
+
+    it('given the earlier of two waiting sockets verifies first, the later one should stay and take over when it verifies', () => {
+      const first = socket();
+      const second = socket();
+      registerEnvConnection('env-a', first, meta('env-a'));
+      registerEnvConnection('env-a', second, meta('env-a'));
+      markEnvAuthorized(first);
+      expect(getAuthorizedEnvConnection('env-a')).toBe(first);
+      expect(second.close).not.toHaveBeenCalled();
+      expect(markEnvAuthorized(second)).toBe(true);
+      expect(getAuthorizedEnvConnection('env-a')).toBe(second);
+      expect(first.close).toHaveBeenCalledWith(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
+    });
+
+    it('given more waiting sockets than the limit, should end the oldest, in a way that never tells a machine another one took over', () => {
+      const old = live();
+      const waiting = Array.from({ length: MAX_PENDING_ENV_CONNECTIONS + 1 }, () => socket());
+      for (const ws of waiting) registerEnvConnection('env-a', ws, meta('env-a'));
+      expect(waiting[0]!.close).toHaveBeenCalledWith(1013, expect.any(String));
+      expect(getEnvConnectionMetadata(waiting[0]!)).toBeUndefined();
+      for (const ws of waiting.slice(1)) expect(ws.close).not.toHaveBeenCalled();
+      expect(getAuthorizedEnvConnection('env-a')).toBe(old);
+    });
+
+    it('given waiting sockets whose session expired or was revoked, the sweep should end them too, and leave the live one', async () => {
+      const old = live();
+      const expired = socket();
+      const revoked = socket();
+      registerEnvConnection('env-a', expired, meta('env-a', { sessionExpiresAt: new Date(NOW.getTime() + 1000), wsToken: undefined }));
+      registerEnvConnection('env-a', revoked, meta('env-a', { wsToken: 'tok-revoked' }));
+      vi.mocked(sessionService.validateSession).mockImplementation(async (token) => (token === 'tok-revoked' ? null : { userId: 'user-1' }) as never);
+      vi.setSystemTime(new Date(NOW.getTime() + 2000));
+      await triggerEnvCleanup();
+      expect(expired.close).toHaveBeenCalledWith(1000, 'Session expired');
+      expect(revoked.close).toHaveBeenCalledWith(1008, 'Session revoked');
+      expect(getAuthorizedEnvConnection('env-a')).toBe(old);
+      expect(old.close).not.toHaveBeenCalled();
+    });
   });
 
   it('given the LIVE socket unregisters, should fire the lost listener exactly once so its pending requests cancel with a typed disconnected error', async () => {
@@ -124,6 +258,7 @@ describe('ws-env-connections — the per-env registry', () => {
     });
     const ws = socket();
     registerEnvConnection('env-a', ws, meta('env-a'));
+    markEnvAuthorized(ws);
     const pending = correlator.open({ id: 'r1', group: 'env-a', timeoutMs: 10_000, send: () => {} });
     expect(unregisterEnvConnection('env-a', ws)).toBe(true);
     expect(lost).toEqual(['env-a']);
@@ -267,6 +402,7 @@ describe('ws-env-connections — the per-env registry', () => {
       const off = onEnvConnectionLost((envId) => lost.push(envId));
       const ws = socket();
       registerEnvConnection('env-a', ws, meta('env-a'));
+      markEnvAuthorized(ws);
       ws.readyState = 3;
       // The session is still valid: only the closed-socket check may remove it.
       vi.mocked(sessionService.validateSession).mockResolvedValue({ userId: 'user-1' } as never);
@@ -315,6 +451,7 @@ describe('ws-env-connections — the per-env registry', () => {
       const off = onEnvConnectionLost((envId) => lost.push(envId));
       const ws = socket();
       registerEnvConnection('env-a', ws, meta('env-a', { wsToken: 'tok-a' }));
+      markEnvAuthorized(ws);
       vi.mocked(sessionService.validateSession).mockResolvedValue(null);
       await triggerEnvCleanup();
       expect(sessionService.validateSession).toHaveBeenCalledWith('tok-a', { expectedType: 'mcp' });

@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { encodeFrame, type Frame } from '@pagespace/lib/env-bridge/frame-codec';
 import { ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON } from '@pagespace/lib/env-bridge/bridge-session';
 import type { HelloFrame } from '@pagespace/lib/env-bridge/bridge-session';
-import { createBridgeConnection, SESSION_RENEW_MINT_TIMEOUT_MS, SESSION_RENEW_RETRY_MS, type BridgeConnectionDeps, type BridgeSocket } from '../ws-client.js';
+import { CONNECT_TIMEOUT_MS, createBridgeConnection, PROBE_TIMEOUT_MS, QUIET_BEFORE_PROBE_MS, SESSION_RENEW_MINT_TIMEOUT_MS, SESSION_RENEW_RETRY_MS, type BridgeConnectionDeps, type BridgeSocket } from '../ws-client.js';
 import type { AuditEntry } from '../audit-log.js';
 import type { DispatchResult } from '../dispatcher.js';
 
@@ -17,6 +17,7 @@ class FakeSocket extends EventEmitter implements BridgeSocket {
   readyState = 0;
   closed: { code?: number; reason?: string } | null = null;
   terminated = false;
+  pings = 0;
   constructor(readonly url: string, readonly headers: Record<string, string>) {
     super();
   }
@@ -28,6 +29,9 @@ class FakeSocket extends EventEmitter implements BridgeSocket {
   }
   terminate() {
     this.terminated = true;
+  }
+  ping() {
+    this.pings += 1;
   }
   open() {
     this.readyState = 1;
@@ -189,12 +193,12 @@ describe('ws-client — lifted reconnect/backoff/heartbeat; state driven by redu
     const h = harness({ mintToken: vi.fn(async () => ({ token: `tok_${++n}`, expiresInMs: 600_000 })) });
     h.connection.start();
     await flush();
-    // The handshake takes 70 s — longer than the renewal lead.
-    await vi.advanceTimersByTimeAsync(70_000);
+    // The handshake takes 25 s, most of what a connect is allowed.
+    await vi.advanceTimersByTimeAsync(25_000);
     h.socket().open();
     h.socket().receive(PING);
     await flush();
-    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 70_000 - 1);
+    await vi.advanceTimersByTimeAsync(600_000 - 60_000 - 25_000 - 1);
     expect(h.socket().sent.some((raw) => raw.includes('session_renew'))).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(h.socket().sent.at(-1)).toBe(encodeFrame({ type: 'session_renew', token: 'tok_2' }));
@@ -441,5 +445,103 @@ describe('GA wave 3 — a `paused` dispatch result: the signed ack goes back and
     expect(h.socket().sent.slice(before).map((raw) => JSON.parse(raw).type)).toEqual(['pause_result']);
     expect(h.socket().closed).toBeNull();
     expect(h.deps.deleteKey).not.toHaveBeenCalled();
+  });
+});
+
+describe('coming back by itself: a connect that hangs, a silent network, sleep', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function authorized(overrides: Partial<BridgeConnectionDeps> = {}) {
+    const h = harness(overrides);
+    h.connection.start();
+    await flush();
+    h.socket().open();
+    h.socket().receive(PING);
+    await flush();
+    return h;
+  }
+
+  it('a first token request that never answers is given up on and retried', async () => {
+    let n = 0;
+    const h = harness({ mintToken: vi.fn(() => (++n === 1 ? new Promise<string>(() => undefined) : Promise.resolve(`tok_${n}`))) });
+    h.connection.start();
+    await vi.advanceTimersByTimeAsync(SESSION_RENEW_MINT_TIMEOUT_MS + 1_000);
+    expect(h.sockets).toHaveLength(1);
+    expect(h.socket().headers).toEqual({ Authorization: 'Bearer tok_2' });
+  });
+
+  it.each(['never opens', 'opens and is never acknowledged'])('a socket that %s is ended after CONNECT_TIMEOUT_MS, and the reconnect takes over', async (how) => {
+    const h = harness();
+    h.connection.start();
+    await flush();
+    const first = h.socket();
+    if (how !== 'never opens') first.open();
+    await vi.advanceTimersByTimeAsync(CONNECT_TIMEOUT_MS - 1);
+    expect(first.terminated).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.terminated).toBe(true);
+    first.drop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(h.sockets).toHaveLength(2);
+  });
+
+  it('an acknowledged connection is not ended by the connect limit', async () => {
+    const h = await authorized();
+    await vi.advanceTimersByTimeAsync(20_000);
+    h.socket().receive(PING);
+    await vi.advanceTimersByTimeAsync(CONNECT_TIMEOUT_MS);
+    expect(h.socket().terminated).toBe(false);
+  });
+
+  it('a connection that goes silent is probed, and ended within a minute when nothing answers', async () => {
+    const h = await authorized();
+    await vi.advanceTimersByTimeAsync(QUIET_BEFORE_PROBE_MS);
+    expect(h.socket().pings).toBe(1);
+    expect(h.socket().terminated).toBe(false);
+    await vi.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS);
+    expect(h.socket().terminated).toBe(true);
+    expect(QUIET_BEFORE_PROBE_MS + PROBE_TIMEOUT_MS).toBeLessThanOrEqual(60_000);
+  });
+
+  it('a probe that is answered keeps the connection, but only server heartbeats hold it past idleTimeoutMs', async () => {
+    const h = await authorized();
+    await vi.advanceTimersByTimeAsync(QUIET_BEFORE_PROBE_MS);
+    h.socket().emit('pong');
+    await vi.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS);
+    expect(h.socket().terminated).toBe(false);
+    await vi.advanceTimersByTimeAsync(90_000 - QUIET_BEFORE_PROBE_MS - PROBE_TIMEOUT_MS);
+    expect(h.socket().terminated).toBe(true);
+  });
+
+  it('after sleep, the connection is probed at once instead of waiting out the silence', async () => {
+    const h = await authorized();
+    // Timers stood still while the wall clock moved on: what a sleeping computer looks like from inside.
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.socket().pings).toBe(1);
+    await vi.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS);
+    expect(h.socket().terminated).toBe(true);
+  });
+
+  it('after sleep, a waiting reconnect happens at once and the backoff starts over', async () => {
+    const h = harness({ mintToken: vi.fn(async () => { throw new Error('offline'); }) });
+    h.connection.start();
+    await vi.advanceTimersByTimeAsync(31_500); // 1+2+4+8+16 s: the next try is 30 s away
+    const before = vi.mocked(h.deps.mintToken).mock.calls.length;
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(vi.mocked(h.deps.mintToken).mock.calls.length).toBeGreaterThan(before);
+    expect(h.connection.status().attempts).toBeLessThanOrEqual(3);
+  });
+
+  it('after stop, waking up connects nothing', async () => {
+    const h = await authorized();
+    h.connection.stop('interrupted');
+    h.socket().drop(1000, 'interrupted');
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(h.sockets).toHaveLength(1);
+    expect(h.socket().pings).toBe(0);
   });
 });

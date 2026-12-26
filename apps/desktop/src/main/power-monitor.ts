@@ -1,6 +1,7 @@
 import { powerMonitor } from 'electron';
 import { mainWindow, isSuspended, suspendTime, setIsSuspended, setSuspendTime, setCachedSession } from './state';
 import { preloadAuthSession } from './auth-session';
+import { retryUnreadableBridgeKeys } from './local-bridge';
 import { logger } from './logger';
 
 export function setupPowerMonitor(): void {
@@ -28,6 +29,7 @@ export function setupPowerMonitor(): void {
 
     setCachedSession(undefined);
     preloadAuthSession();
+    retryUnreadableBridgeKeys();
 
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('power:resume', {
@@ -49,6 +51,7 @@ export function setupPowerMonitor(): void {
 
   powerMonitor.on('unlock-screen', () => {
     logger.debug('[Power] Screen unlocked');
+    retryUnreadableBridgeKeys();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('power:unlock-screen', {
         shouldRefresh: true,

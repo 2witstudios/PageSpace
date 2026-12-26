@@ -27,15 +27,19 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
  *   env's in-flight requests (`onEnvConnectionLost` fires only for the live
  *   socket).
  *
- * A socket is registered in `hello_pending` and becomes `authorized` only when
- * the route has verified the machine-signed hello. Server→daemon frames are
- * only ever sent to a socket `getAuthorizedEnvConnection` hands out.
+ * A socket is registered in `hello_pending`, beside the env's live one, and
+ * becomes `authorized` — and the live one — only when the route has verified
+ * the machine-signed hello. Until then the live socket stays registered and
+ * keeps serving. Server→daemon frames are only ever sent to a socket
+ * `getAuthorizedEnvConnection` hands out.
  */
 
 export type EnvConnectionState = 'hello_pending' | 'authorized';
 
 export interface EnvConnectionMetadata {
   envId: string;
+  /** The order this socket's upgrade arrived in (`nextEnvConnectionSequence`). */
+  sequence: number;
   /** The machine owner — whose `env:bridge` token this is. */
   userId: string;
   sessionId: string;
@@ -64,6 +68,8 @@ export interface EnvConnectionMetadata {
 }
 
 export interface RegisterEnvConnectionInput {
+  /** From `nextEnvConnectionSequence`, taken when the upgrade ARRIVED; absent, the socket counts as the newest. */
+  sequence?: number;
   userId: string;
   sessionId: string;
   enrollmentId: string;
@@ -81,7 +87,16 @@ export const ENV_STALE_CONNECTION_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 export const ENV_SESSION_REVALIDATION_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes - revalidate sessions to detect revoked tokens
 
+/** Sockets of one env that may wait for their hello at once. Each ends by itself at the hello timeout; past this, the oldest ends first. */
+export const MAX_PENDING_ENV_CONNECTIONS = 3;
+/** "Try again later": the machine dials again after its backoff. Never the supersede code, which it takes as final. */
+const TOO_MANY_PENDING_CLOSE_CODE = 1013;
+
+/** The env's LIVE socket: the last one whose hello was verified. */
 const connections = new Map<string, WebSocket>();
+/** Sockets whose hello is not verified yet, per env, in the order they were registered. */
+const pendingConnections = new Map<string, Set<WebSocket>>();
+/** Every registered socket, live or pending. */
 const connectionMetadata = new Map<WebSocket, EnvConnectionMetadata>();
 const lostListeners = new Set<(envId: string, ws: WebSocket) => void>();
 /** One timer per socket that closes it the instant its session expires. Dies with the socket. */
@@ -172,29 +187,66 @@ function scheduleExpiry(envId: string, ws: WebSocket, expiresAt: Date | undefine
   expiryTimers.set(ws, timer);
 }
 
+let lastSequence = 0;
+/** Take a place in line as an upgrade ARRIVES, before anything is awaited: "newer" then means the later connect, not the faster check. */
+export function nextEnvConnectionSequence(): number {
+  lastSequence += 1;
+  return lastSequence;
+}
+
+function removePending(envId: string, ws: WebSocket): void {
+  const pending = pendingConnections.get(envId);
+  pending?.delete(ws);
+  if (pending?.size === 0) pendingConnections.delete(envId);
+}
+
+/** End a socket and drop it now, so its late `close` handler finds nothing to unregister (the CAS below). */
+function dropEnvConnection(envId: string, ws: WebSocket, code: number, reason: string): void {
+  if (connections.get(envId) === ws) connections.delete(envId);
+  removePending(envId, ws);
+  connectionMetadata.delete(ws);
+  clearExpiryTimer(ws);
+  if (ws.readyState !== 0 && ws.readyState !== 1) return;
+  try {
+    ws.close(code, reason);
+  } catch (error) {
+    wsLogger().warn('Error closing env connection', { envId, error: error instanceof Error ? error.message : String(error), action: 'close_existing_error' });
+  }
+}
+
 /**
- * Register the env's socket. A previous socket for the SAME env is closed with
- * the documented supersede code — the newer wins. Its metadata is dropped now,
- * so its late `close` handler finds nothing to unregister (the CAS below).
+ * Register a socket that has yet to send its signed hello. It waits BESIDE the
+ * env's live socket, which keeps serving; `markEnvAuthorized` makes it the
+ * live one. One that never verifies is ended by the route's hello timeout.
+ *
+ * Newer is the one whose upgrade arrived later. A machine that gave up on a
+ * slow connect and dialled again has two upgrades here at once, and the
+ * abandoned one may finish last: were it to win, the machine would be told
+ * that another daemon took over, and stop for good.
+ * @returns false when a newer socket is live already: `ws` is closed, nothing is registered.
  */
-export function registerEnvConnection(envId: string, ws: WebSocket, input: RegisterEnvConnectionInput): void {
+export function registerEnvConnection(envId: string, ws: WebSocket, input: RegisterEnvConnectionInput): boolean {
+  const sequence = input.sequence ?? nextEnvConnectionSequence();
   const existing = connections.get(envId);
-  if (existing && existing !== ws) {
-    if (existing.readyState === 0 || existing.readyState === 1) {
-      wsLogger().info('Closing existing env connection for new connection', { envId, action: 'close_existing' });
-      try {
-        existing.close(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
-      } catch (error) {
-        wsLogger().warn('Error closing superseded env connection', { envId, error: error instanceof Error ? error.message : String(error), action: 'close_existing_error' });
-      }
-    }
-    connectionMetadata.delete(existing);
-    clearExpiryTimer(existing);
+  if (existing && existing !== ws && existing.readyState === 1 && (connectionMetadata.get(existing)?.sequence ?? 0) > sequence) {
+    wsLogger().info('Closing late env connection: a newer one is live', { envId, action: 'close_late' });
+    ws.close(ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
+    return false;
   }
 
-  connections.set(envId, ws);
+  const pending = pendingConnections.get(envId) ?? new Set<WebSocket>();
+  if (pending.size >= MAX_PENDING_ENV_CONNECTIONS) {
+    const [oldest] = pending;
+    if (oldest) {
+      wsLogger().warn('Closing the oldest env connection waiting for its hello: too many at once', { envId, action: 'close_pending_limit' });
+      dropEnvConnection(envId, oldest, TOO_MANY_PENDING_CLOSE_CODE, 'Too many pending connections');
+    }
+  }
+  pending.add(ws);
+  pendingConnections.set(envId, pending);
   connectionMetadata.set(ws, {
     envId,
+    sequence,
     userId: input.userId,
     sessionId: input.sessionId,
     enrollmentId: input.enrollmentId,
@@ -216,12 +268,13 @@ export function registerEnvConnection(envId: string, ws: WebSocket, input: Regis
     totalConnections: connections.size,
     action: 'register',
   });
+  return true;
 }
 
 /**
  * Unregister a socket — ONLY if it is still the env's live socket (CAS on
  * identity). @returns true when the live socket was removed (listeners fired);
- * false for a superseded or already-removed socket (nothing else happens).
+ * false for a pending, superseded or already-removed socket (nothing else happens).
  */
 export function unregisterEnvConnection(envId: string, ws: WebSocket): boolean {
   const current = connections.get(envId);
@@ -230,6 +283,7 @@ export function unregisterEnvConnection(envId: string, ws: WebSocket): boolean {
     connections.delete(envId);
     wsLogger().info('Env connection unregistered', { envId, totalConnections: connections.size, action: 'unregister' });
   } else {
+    removePending(envId, ws);
     wsLogger().debug('Skipped unregistering stale env connection', { envId, action: 'unregister_skipped', reason: 'not_active_connection' });
   }
   // Always clean up metadata (and the expiry timer) for this specific WebSocket
@@ -258,9 +312,14 @@ export function renewEnvConnectionSession(ws: WebSocket, input: { sessionId: str
   return true;
 }
 
-/** The env's registered socket in ANY state — for close/cleanup paths, never for sending frames. */
+/** The env's live socket, or without one the newest still waiting for its hello — for close/cleanup paths, never for sending frames. */
 export function getEnvConnection(envId: string): WebSocket | undefined {
-  return connections.get(envId);
+  return connections.get(envId) ?? Array.from(pendingConnections.get(envId) ?? []).at(-1);
+}
+
+/** End every socket of the env that still waits for its hello: a revoke must leave none that could verify after it. */
+export function closePendingEnvConnections(envId: string, code: number, reason: string): void {
+  for (const ws of Array.from(pendingConnections.get(envId) ?? [])) dropEnvConnection(envId, ws, code, reason);
 }
 
 /** The env's socket IFF it has completed the signed hello and is open — the ONLY socket server→daemon frames may go to. */
@@ -281,10 +340,30 @@ export function getEnvConnectionMetadata(ws: WebSocket): EnvConnectionMetadata |
   return connectionMetadata.get(ws);
 }
 
-/** The route calls this once the machine-signed hello has verified. */
-export function markEnvAuthorized(ws: WebSocket): void {
+/**
+ * The route calls this once the machine-signed hello has verified: the socket
+ * becomes the env's live one. The previous live socket, and any that arrived
+ * EARLIER and still waits, are closed with the documented supersede code; one
+ * that arrived later keeps its chance to take over in turn. Requests in flight
+ * on the replaced socket are left to their own timeouts, as ever.
+ * @returns false when `ws` is no longer registered (replaced, revoked or closed meanwhile): it must not serve.
+ */
+export function markEnvAuthorized(ws: WebSocket): boolean {
   const metadata = connectionMetadata.get(ws);
-  if (metadata) metadata.state = 'authorized';
+  if (!metadata) return false;
+  if (metadata.state === 'authorized') return true;
+  const { envId, sequence } = metadata;
+  const replaced = Array.from(pendingConnections.get(envId) ?? []).filter((other) => other !== ws && (connectionMetadata.get(other)?.sequence ?? 0) < sequence);
+  const live = connections.get(envId);
+  if (live) replaced.push(live);
+  removePending(envId, ws);
+  for (const other of replaced) {
+    wsLogger().info('Closing existing env connection for new connection', { envId, action: 'close_existing' });
+    dropEnvConnection(envId, other, ENV_SUPERSEDED_CLOSE_CODE, ENV_SUPERSEDED_CLOSE_REASON);
+  }
+  metadata.state = 'authorized';
+  connections.set(envId, ws);
+  return true;
 }
 
 export function isEnvAuthorized(ws: WebSocket): boolean {
@@ -345,11 +424,10 @@ export function verifyEnvConnectionFingerprint(ws: WebSocket, currentFingerprint
  * socket here.
  */
 export function readEnvLiveConnection(envId: string): 'connecting' | 'connected' | null {
-  const ws = connections.get(envId);
-  if (!ws || (ws.readyState !== 0 && ws.readyState !== 1)) return null;
-  const metadata = connectionMetadata.get(ws);
-  if (!metadata) return null;
-  return metadata.state === 'authorized' ? 'connected' : 'connecting';
+  const isOpen = (ws: WebSocket) => ws.readyState === 0 || ws.readyState === 1;
+  const live = connections.get(envId);
+  if (live && isOpen(live)) return 'connected';
+  return Array.from(pendingConnections.get(envId) ?? []).some(isOpen) ? 'connecting' : null;
 }
 
 /**
@@ -362,8 +440,9 @@ async function cleanupStaleConnections(): Promise<void> {
   const nowDate = new Date();
   const staleConnections: Array<{ envId: string; ws: WebSocket; reason: string }> = [];
 
-  for (const [envId, ws] of connections.entries()) {
-    const metadata = connectionMetadata.get(ws);
+  // Live and pending alike.
+  for (const [ws, metadata] of connectionMetadata.entries()) {
+    const { envId } = metadata;
 
     // Check if WebSocket is closed (readyState 2 = CLOSING, 3 = CLOSED)
     if (ws.readyState === 2 || ws.readyState === 3) {
@@ -371,31 +450,29 @@ async function cleanupStaleConnections(): Promise<void> {
       continue;
     }
 
-    if (metadata) {
-      // Check if session has expired (critical security check)
-      if (metadata.sessionExpiresAt && nowDate > metadata.sessionExpiresAt) {
-        wsLogger().warn('Closing env connection due to expired session', {
-          envId,
-          sessionId: metadata.sessionId,
-          expiredAt: metadata.sessionExpiresAt.toISOString(),
-          action: 'session_expired_cleanup',
-        });
-        staleConnections.push({ envId, ws, reason: 'session_expired' });
-        continue;
-      }
+    // Check if session has expired (critical security check)
+    if (metadata.sessionExpiresAt && nowDate > metadata.sessionExpiresAt) {
+      wsLogger().warn('Closing env connection due to expired session', {
+        envId,
+        sessionId: metadata.sessionId,
+        expiredAt: metadata.sessionExpiresAt.toISOString(),
+        action: 'session_expired_cleanup',
+      });
+      staleConnections.push({ envId, ws, reason: 'session_expired' });
+      continue;
+    }
 
-      // Check if connection has been inactive for too long
-      const lastActivity = metadata.lastPing?.getTime() || metadata.connectedAt.getTime();
-      const inactiveDuration = now - lastActivity;
+    // Check if connection has been inactive for too long
+    const lastActivity = metadata.lastPing?.getTime() || metadata.connectedAt.getTime();
+    const inactiveDuration = now - lastActivity;
 
-      if (inactiveDuration > ENV_STALE_CONNECTION_TIMEOUT_MS) {
-        wsLogger().warn('Env connection is stale due to inactivity', {
-          envId,
-          inactiveDurationMinutes: Math.round(inactiveDuration / 60000),
-          action: 'stale_detected',
-        });
-        staleConnections.push({ envId, ws, reason: 'inactive' });
-      }
+    if (inactiveDuration > ENV_STALE_CONNECTION_TIMEOUT_MS) {
+      wsLogger().warn('Env connection is stale due to inactivity', {
+        envId,
+        inactiveDurationMinutes: Math.round(inactiveDuration / 60000),
+        action: 'stale_detected',
+      });
+      staleConnections.push({ envId, ws, reason: 'inactive' });
     }
   }
 
@@ -438,9 +515,9 @@ async function revalidateSessions(): Promise<void> {
 
   const connectionsToValidate: Array<{ envId: string; ws: WebSocket; metadata: EnvConnectionMetadata; token: string }> = [];
 
-  for (const [envId, ws] of connections.entries()) {
-    const metadata = connectionMetadata.get(ws);
-    if (!metadata?.wsToken) continue;
+  for (const [ws, metadata] of connectionMetadata.entries()) {
+    const { envId } = metadata;
+    if (!metadata.wsToken) continue;
 
     const lastRevalidated = metadata.lastRevalidated?.getTime() || 0;
     if (now - lastRevalidated < ENV_SESSION_REVALIDATION_INTERVAL_MS) continue;
@@ -586,5 +663,6 @@ export function clearAllEnvConnectionsForTesting(): void {
   for (const timer of expiryTimers.values()) clearTimeout(timer);
   expiryTimers.clear();
   connections.clear();
+  pendingConnections.clear();
   connectionMetadata.clear();
 }

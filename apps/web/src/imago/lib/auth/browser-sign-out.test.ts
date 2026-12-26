@@ -46,6 +46,18 @@ describe('deviceSessionOf()', () => {
     });
   });
 
+  test('Desktop', async () => {
+    const log: string[] = [];
+    const storage = { ...fakeStorage('desktop', null, log), signingOut: async () => { log.push('signing-out'); } };
+    await deviceSessionOf(storage, null).signingOut?.();
+    assert({
+      given: 'a store that can be told that a sign-out begins',
+      should: 'pass it on',
+      actual: log,
+      expected: ['signing-out'],
+    });
+  });
+
   test('a browser with nothing stored', async () => {
     const device = deviceSessionOf(fakeStorage('web', null, []), null);
 

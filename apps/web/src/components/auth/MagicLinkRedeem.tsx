@@ -147,7 +147,8 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
           // server's handoff failed. In all three the server has just revoked
           // this device's sessions, so anything still stored is stale.
           console.warn('[MagicLinkRedeem] no tokens for this device; falling back to the cookie');
-          await storage.clearSession();
+          // Not a sign-out: someone has just signed in, whoever was here before.
+          await storage.clearSession('expired');
         }
       } catch (error) {
         // Never leave the old entry behind. The server has already revoked
@@ -159,7 +160,7 @@ export function MagicLinkRedeem({ token, next }: { token: string; next?: string 
         // 401s.
         console.error('[MagicLinkRedeem] could not store the session; clearing the stale one', error);
         await getPlatformStorage()
-          .clearSession()
+          .clearSession('expired')
           .catch((clearError: unknown) => {
             console.error('[MagicLinkRedeem] could not clear the stale session either', clearError);
           });
