@@ -425,13 +425,13 @@ async function savePairing(envId: string, pairing: SavedPairing) {
  * inode as before. When this cannot be told, it is left to the worker, which
  * checks for itself before it connects.
  */
-async function approvedFolder(pairing: SavedPairing): Promise<{ state: 'same' | 'changed'; pairing: SavedPairing } | { state: 'missing' }> {
+async function approvedFolder(pairing: SavedPairing): Promise<{ state: 'same' | 'changed' | 'unknown'; pairing: SavedPairing } | { state: 'missing' }> {
   if (process.platform === 'win32') {
     const rootId = pairing.windowsRootId ? await windowsBridgeRootId(pairing.root).catch(() => null) : null;
     return rootId && rootId === pairing.windowsRootId ? { state: 'same', pairing } : { state: 'missing' };
   }
   const found = await macBridgeRootId(pairing.root).catch(() => undefined);
-  if (found === undefined) return { state: 'same', pairing };
+  if (found === undefined) return { state: 'unknown', pairing };
   if (found === null) return { state: 'missing' };
   const same = found.inode === pairing.rootInode &&
     (pairing.rootVolume ? found.volume === pairing.rootVolume : found.device === pairing.rootDevice);
@@ -596,6 +596,8 @@ export async function withLocalBridgesStopped<T>(action: () => T | Promise<T>): 
   generation += 1;
   stops += 1;
   for (const envId of Array.from(restarts.keys())) cancelRestart(envId);
+  // Also for a try that is under way, whose timer is already gone.
+  waits.clear();
   permissionDialogs.abortAll();
   suspensions += 1;
   updateMenu();
@@ -759,11 +761,12 @@ async function startWithApp(envId: string, again = false) {
     }
     const folder = await approvedFolder(saved.data);
     if (stops !== expectedStops) return;
-    if (folder.state !== 'same') {
+    if (folder.state === 'missing' || folder.state === 'changed') {
       const retryIn = waitAndStart(envId, folder.state === 'changed' ? 'folder_changed' : 'folder_missing');
       bridgeLog(envId, `the approved folder is ${folder.state === 'changed' ? 'another one now' : 'not there'}; trying again in ${retryIn} ms`);
       return;
     }
+    if (folder.state === 'same' && waits.delete(envId)) failures.delete(envId); // Only the connection is missing now.
     await saveNewVolume(saved.data, folder.pairing);
     if (stops !== expectedStops) return;
     try {
@@ -773,6 +776,7 @@ async function startWithApp(envId: string, again = false) {
       bridgeLog(envId, `could not start the worker (${error instanceof Error ? error.message : String(error)}); trying again in ${retryIn} ms`);
     }
   } finally {
+    if (stops !== expectedStops) waits.delete(envId);
     starting.delete(envId);
     updateMenu();
   }

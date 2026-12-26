@@ -1107,6 +1107,33 @@ describe('Starting with the app — a computer left connected comes back when De
     await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
   });
 
+  test('a stopped computer keeps no waiting state: a Reconnect that fails later starts nothing afterwards', async () => {
+    const { bridge: before } = await paired();
+    await before.prepareLocalBridgeQuit();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    deps.macRootId.mockResolvedValue(null);
+    const bridge = await appStartsAgain();
+    await vi.waitFor(() => expect(label(bridge)).toContain('Folder not found'));
+    // The retry is looking at the folder: its timer is gone.
+    let look: (found: null) => void = () => {};
+    deps.macRootId.mockClear();
+    deps.macRootId.mockImplementationOnce(() => new Promise((resolve) => { look = resolve; }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(deps.macRootId).toHaveBeenCalledOnce());
+    await bridge.withLocalBridgesStopped(() => undefined);
+    look(null);
+    await vi.waitFor(() => expect(label(bridge)).toBe('Project (xxxxxx) · Disconnected'));
+
+    deps.macRootId.mockRejectedValue(new Error('no helper here')); // Whatever starts now would start a worker.
+    menuAction(bridge, 'Reconnect'); // Nobody is signed in.
+    await vi.waitFor(() => expect(deps.message).toHaveBeenCalledOnce());
+    await settle();
+    expect(label(bridge)).toBe('Project (xxxxxx) · Disconnected');
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await settle();
+    expect(deps.fork).not.toHaveBeenCalled();
+  });
+
   test('a worker that cannot be started when the app starts is tried again', async () => {
     const { bridge: before } = await paired();
     await before.prepareLocalBridgeQuit();
@@ -1274,6 +1301,12 @@ describe('Starting with the app — a computer left connected comes back when De
       await onDisk({ device: '99' });
       await vi.advanceTimersByTimeAsync(60_000);
       await vi.waitFor(() => expect(deps.fork).toHaveBeenCalledOnce());
+
+      // Found: from here only the connection is missing, and a restart takes the normal delay.
+      expect(label(bridge)).toBe('Project (xxxxxx) · Reconnecting');
+      deps.fork.mock.results[0].value.emit('close', 1, null);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(deps.fork).toHaveBeenCalledTimes(2);
     });
   });
 
