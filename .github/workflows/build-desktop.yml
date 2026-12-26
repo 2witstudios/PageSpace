@@ -97,6 +97,8 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: macos-packages
+          # A rerun replaces the packages of the attempt before; the release takes one by id, not by age.
+          overwrite: true
           path: |
             apps/desktop/dist-electron/*.dmg
             apps/desktop/dist-electron/*.zip
@@ -151,6 +153,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: windows-packages
+          overwrite: true
           path: |
             apps/desktop/dist-electron/*.exe
             apps/desktop/dist-electron/*.blockmap
@@ -197,6 +200,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-packages
+          overwrite: true
           path: |
             apps/desktop/dist-electron/*.AppImage
             apps/desktop/dist-electron/*.deb
