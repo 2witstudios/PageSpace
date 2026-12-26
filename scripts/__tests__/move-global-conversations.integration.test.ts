@@ -245,6 +245,77 @@ describe('what belongs to a chat', () => {
   });
 });
 
+describe('a summary of the old kind on a chat that is not on the Imago page', () => {
+  /** One chat on another agent's page, which has a summary of its own too, and one in a drive. */
+  async function elsewhere() {
+    const { id: userId, homeId } = await person();
+    const agent = await factories.createPage(homeId, { type: 'AI_CHAT' });
+    const onPage = await chatOf(userId, { type: 'page', contextId: agent.id });
+    const inDrive = await chatOf(userId, { type: 'client', contextId: homeId, agentPageId: agent.id });
+    await summary(onPage, 'global', SECRET);
+    await summary(onPage, 'page', 'its own', 4, agent.id);
+    await summary(inDrive, 'global', '');
+    return { userId, onPage, inDrive };
+  }
+  const PROBLEM = 'other chats with a summary of the old kind';
+
+  it('should be removed, and nothing else of the chat changed', async () => {
+    const { userId, onPage, inDrive } = await elsewhere();
+    const [late, held] = [await wakeup(userId, onPage), await delivery(userId, onPage)];
+    const read = () => Promise.all([onPage, inDrive].map(async (id) => [await chatRow(id), await messagesOf(id)]));
+    const [before, own] = [await read(), (await summariesOf(onPage)).filter(({ source }) => source === 'page')];
+
+    expect(await runMove(everyone)).toMatchObject({ done: 0, settled: 2, oldSummaries: 0, failed: 0 });
+
+    expect([await summariesOf(onPage), await summariesOf(inDrive)]).toEqual([own, []]);
+    expect(await read()).toEqual(before);
+    // Only a chat on the Imago page has its wakeups and held messages pointed there.
+    expect([(await wakeupRow(late.id)).agentPageId, (await deliveryRow(held.id)).agentPageId]).toEqual([null, null]);
+    expect((await runVerify()).problems).not.toHaveProperty(PROBLEM);
+  });
+
+  it('should be counted by the dry run, without an id, and named by --verify', async () => {
+    const { onPage, inDrive } = await elsewhere();
+    const before = await everything();
+    expect(await runMove({ dryRun: true })).toMatchObject({ settled: 2, oldSummaries: 2 });
+    expect(printed.join('\n')).toContain(`${PROBLEM} now: 2`);
+    expect(printed.join('\n')).not.toMatch(new RegExp(`${onPage}|${inDrive}`));
+    expect((await runVerify()).problems).toEqual({ [PROBLEM]: [onPage, inDrive].sort() });
+    expect(await main(['--verify'])).toBe(1);
+    expect(await everything()).toBe(before);
+  });
+
+  it('should be left for people who were not asked about', async () => {
+    const [asked, other] = [await elsewhere(), await elsewhere()];
+    expect(await runMove({ userIds: [asked.userId] })).toMatchObject({ settled: 2, oldSummaries: 0 });
+    expect(await summariesOf(other.inDrive)).toHaveLength(1);
+  });
+
+  it('should wait while the chat is locked, and the run should say so', async () => {
+    const { onPage } = await elsewhere();
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [onPage]);
+      expect(await main(['--all'])).toBe(0);
+      expect(printed.at(-1)).toMatch(/: some left, run again$/);
+      expect(await summariesOf(onPage)).toHaveLength(2);
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+    expect(await runMove(everyone)).toMatchObject({ settled: 1, oldSummaries: 0 });
+  });
+
+  it('should stay with a chat that is on no page and could not be moved yet', async () => {
+    const { id: userId } = await person();
+    const busy = await chatOf(userId, { updatedAt: new Date() });
+    await summary(busy, 'global', SECRET);
+    expect(await runMove(everyone)).toMatchObject({ settled: 0, left: 1, oldSummaries: 0 });
+    expect(await summariesOf(busy)).toMatchObject([{ source: 'global', summary: SECRET }]);
+  });
+});
+
 describe('a chat in use', () => {
   const stream = (conversationId: string, userId: string, startedAt: Date) => db.insert(aiStreamSessions).values({
     messageId: createId(), channelId: 'another-channel', conversationId, userId, startedAt, lastHeartbeatAt: startedAt,

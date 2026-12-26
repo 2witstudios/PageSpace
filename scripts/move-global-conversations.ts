@@ -26,7 +26,7 @@ import { withReadOnly, type ReadOnlyTx } from './lib/read-only';
  *
  * What is left to do is read from the data, so stopping and running again are safe. A chat in use is skipped and waits
  * for the next run. Each run first puts right what was written for a moved chat by a server that still took it for an
- * assistant chat (`settleLateWrites`).
+ * assistant chat, and removes the summaries of the old kind from every chat that is not one (`settleLateWrites`).
  *
  * It uses the schema and shared provisioning only, nothing of the web app's chat code.
  * Output: ids and counts, never a title, a text or an address.
@@ -145,11 +145,13 @@ export interface RunSummary {
   stopped: string | null;
   /** Chats without a page that are left afterwards, for the people asked about. */
   left: number;
+  /** Their other chats that still have a summary of the old kind afterwards; on a dry run, how many there are. */
+  oldSummaries: number;
 }
 
 const emptySummary = (dryRun: boolean, runId: string, before: Totals = { chats: 0, messages: 0 }): RunSummary => ({
   dryRun, runId, done: 0, messages: 0, skipped: { replying: 0, recent: 0, wakeup_firing: 0, locked: 0 },
-  provisioned: 0, settled: 0, elsewhere: 0, notPutBack: 0, failed: 0, failures: [], before, after: before, fewer: false, slowestMs: 0, mostMessages: 0, mostBytes: 0, stopped: null, left: 0,
+  provisioned: 0, settled: 0, elsewhere: 0, notPutBack: 0, failed: 0, failures: [], before, after: before, fewer: false, slowestMs: 0, mostMessages: 0, mostBytes: 0, stopped: null, left: 0, oldSummaries: 0,
 });
 
 /** The person's Imago page, when it is alive and in their Home drive. */
@@ -438,11 +440,24 @@ async function* peopleOf(userIds: readonly string[] | undefined, batchSize: numb
 }
 
 const isGlobal = eq(conversations.type, 'global');
+/** Ends a WHERE on `conversations c`: the people asked about, or everyone. */
+const ofPeople = (userIds: readonly string[] | undefined) => userIds
+  ? sql` AND c."userId" IN (${sql.join(userIds.map((id) => sql`${id}`), sql`, `)})`
+  : sql``;
 
 async function countLeft(userIds: readonly string[] | undefined): Promise<number> {
   const [row] = await getMigrationDb()
     .select({ n: sql<number>`count(*)::int` }).from(conversations)
     .where(and(isGlobal, userIds && inArray(conversations.userId, [...userIds])));
+  return row.n;
+}
+
+/** Nothing reads such a summary: a chat on a page or in a drive has one of its own. */
+const withOldSummary = sql`FROM conversations c WHERE c.type <> 'global'
+  AND EXISTS (SELECT 1 FROM conversation_compactions s WHERE s.conversation_id = c.id AND s.source = 'global')`;
+
+async function countOldSummaries(userIds: readonly string[] | undefined): Promise<number> {
+  const { rows: [row] } = await getMigrationDb().execute<{ n: number }>(sql`SELECT count(*)::int AS n ${withOldSummary}${ofPeople(userIds)}`);
   return row.n;
 }
 
@@ -459,6 +474,7 @@ async function countTotals(userIds: readonly string[] | undefined): Promise<Tota
 /** The end of a run: what is left, and whether all that was there still is. */
 async function finish(summary: RunSummary, userIds: readonly string[] | undefined, verb: 'moved' | 'put back'): Promise<RunSummary> {
   summary.left = await countLeft(userIds);
+  summary.oldSummaries = await countOldSummaries(userIds);
   summary.after = await countTotals(userIds);
   summary.fewer = summary.after.chats < summary.before.chats || summary.after.messages < summary.before.messages;
   printSummary(summary, verb);
@@ -494,25 +510,26 @@ async function provisionIfNeeded(db: MigrationDb, userId: string, dryRun: boolea
   return true;
 }
 
-/** `messages` stays on no list here: it is never written. */
+/** `messages` stays on no list here: it is never written. `imagoPageId` is null for a chat that is not on that page. */
 const lateWrites = sql`
-  SELECT c.id, c."userId" FROM conversations c
-  JOIN user_builtin_agents a ON a."userId" = c."userId" AND a.key = 'imago' AND a."pageId" = c."contextId"
-  WHERE c.type = 'page' AND (
+  SELECT c.id, c."userId", a."pageId" AS "imagoPageId" FROM conversations c
+  LEFT JOIN user_builtin_agents a ON a."userId" = c."userId" AND a.key = 'imago' AND a."pageId" = c."contextId" AND c.type = 'page'
+  WHERE c.type <> 'global' AND (
     EXISTS (SELECT 1 FROM conversation_compactions s WHERE s.conversation_id = c.id AND s.source = 'global')
-    OR EXISTS (SELECT 1 FROM agent_wakeups w WHERE w."conversationId" = c.id AND w.status = 'pending' AND w."agentPageId" IS NULL)
-    OR EXISTS (SELECT 1 FROM agent_message_deliveries d WHERE d."conversationId" = c.id AND d.outcome = 'held' AND d."agentPageId" IS NULL)
+    OR (a."pageId" IS NOT NULL AND (
+      EXISTS (SELECT 1 FROM agent_wakeups w WHERE w."conversationId" = c.id AND w.status = 'pending' AND w."agentPageId" IS NULL)
+      OR EXISTS (SELECT 1 FROM agent_message_deliveries d WHERE d."conversationId" = c.id AND d.outcome = 'held' AND d."agentPageId" IS NULL)
+    ))
   )`;
 
 /**
  * What a server that read a chat before its move wrote after it: a wakeup or held message without the agent page, or a
- * summary of the old kind, which nothing reads any more. The first two get their page; the summary is removed.
+ * summary of the old kind. On the Imago page the first two get that page. The summary is removed wherever the chat is,
+ * since nothing reads it and the database will refuse it one day.
  */
 async function settleLateWrites(db: MigrationDb, summary: RunSummary, userIds: readonly string[] | undefined): Promise<void> {
-  const { rows } = await db.execute<{ id: string; userId: string }>(
-    userIds ? sql`${lateWrites} AND c."userId" IN (${sql.join(userIds.map((id) => sql`${id}`), sql`, `)}) ORDER BY c.id` : sql`${lateWrites} ORDER BY c.id`,
-  );
-  for (const { id, userId } of rows) {
+  const { rows } = await db.execute<{ id: string; userId: string; imagoPageId: string | null }>(sql`${lateWrites}${ofPeople(userIds)} ORDER BY c.id`);
+  for (const { id, userId, imagoPageId } of rows) {
     if (summary.dryRun) {
       summary.settled++;
       continue;
@@ -521,11 +538,13 @@ async function settleLateWrites(db: MigrationDb, summary: RunSummary, userIds: r
     const goOn = await runChat(counted, id, () => db.transaction(async (tx): Promise<Outcome> => {
       const chat = await lockChat(tx, userId, id);
       if (chat === 'locked') return { kind: 'skip', reason: 'locked' };
-      if (chat?.type !== 'page' || chat.contextId === null) return { kind: 'nothing' };
-      const wakeupIds = (await lockPendingWakeups(tx, id, isNull(agentWakeups.agentPageId))).map((row) => row.id);
-      await pointWakeups(tx, wakeupIds, chat.contextId);
-      const deliveryIds = await pointHeldDeliveries(tx, id, isNull(agentMessageDeliveries.agentPageId), chat.contextId);
+      // On no page (put back meanwhile), its summary is the one it uses.
+      if (!chat || chat.type === 'global') return { kind: 'nothing' };
       await dropSummaries(tx, id, 'global');
+      if (imagoPageId === null || chat.contextId !== imagoPageId) return { kind: 'done' };
+      const wakeupIds = (await lockPendingWakeups(tx, id, isNull(agentWakeups.agentPageId))).map((row) => row.id);
+      await pointWakeups(tx, wakeupIds, imagoPageId);
+      const deliveryIds = await pointHeldDeliveries(tx, id, isNull(agentMessageDeliveries.agentPageId), imagoPageId);
       const added = (column: SQL, ids: string[]) => sql`${column} || ARRAY[${sql.join(ids.map((each) => sql`${each}`), sql`, `)}]::text[]`;
       await tx.update(conversationMoves).set({
         wakeupIds: added(sql`${conversationMoves.wakeupIds}`, wakeupIds),
@@ -637,11 +656,12 @@ const shown = (ids: readonly string[]) => `${ids.slice(0, SHOWN_IDS).join(', ')}
 
 /** Few lines, at the very end: a log that is read later may hold only the last ones. */
 function printSummary(summary: RunSummary, verb: string): void {
-  const { dryRun, runId, done, messages, skipped, provisioned, settled, elsewhere, failed, failures, before, after, fewer, slowestMs, mostMessages, mostBytes, stopped, left, notPutBack } = summary;
+  const { dryRun, runId, done, messages, skipped, provisioned, settled, elsewhere, failed, failures, before, after, fewer, slowestMs, mostMessages, mostBytes, stopped, left, oldSummaries, notPutBack } = summary;
   const inUse = SKIP_REASONS.reduce((sum, reason) => sum + skipped[reason], 0);
   console.log([
     `\n${stopped ? `STOPPED: ${stopped}` : 'Done'}${dryRun ? ' (dry run, nothing written)' : ''}. Run ${runId}`,
     `  chats ${dryRun ? 'that would be ' : ''}${verb}: ${done}, with ${messages} message(s); chats without a page left: ${left}`,
+    `  other chats with a summary of the old kind ${dryRun ? 'now' : 'left'}: ${oldSummaries}`,
     `  skipped, in use: ${inUse} (${SKIP_REASONS.map((reason) => `${reason} ${skipped[reason]}`).join(', ')}); ${verb === 'moved'
       ? `people given a Home drive or Imago page: ${provisioned}; moved earlier, late writes put right: ${settled}`
       : `not on the Imago page now, left as they are: ${elsewhere}; of this run still to put back: ${notPutBack}`}`,
@@ -657,8 +677,8 @@ function printSummary(summary: RunSummary, verb: string): void {
  * scripts/fly-migration-diagnostics.sh lets exactly these through.
  */
 export function publicResult(mode: string, summary: RunSummary): string {
-  const { dryRun, stopped, failed, fewer, left, notPutBack } = summary;
-  const unfinished = (mode === 'move' ? left : notPutBack) > 0;
+  const { dryRun, stopped, failed, fewer, left, oldSummaries, notPutBack } = summary;
+  const unfinished = (mode === 'move' ? left + oldSummaries : notPutBack) > 0;
   const word = stopped ? 'stopped' : failed > 0 || fewer ? 'failed' : unfinished && !dryRun ? 'some left, run again' : 'done';
   return `MOVE-CHATS ${dryRun ? 'dry-run' : mode} ${summary.runId}: ${word}`;
 }
@@ -690,8 +710,7 @@ const PROBLEMS: Record<string, SQL> = {
       SELECT 1 FROM wallets w WHERE w.id = c."chosenWalletId" AND (
         (w."userId" = c."userId" AND w."ownerType" = 'user' AND w."subjectType" IS NULL AND w."parentWalletId" IS NULL)
         OR (w."subjectType" = 'drive' AND w."subjectId" = p."driveId")))`,
-  'chats on a page with a summary of the old kind': sql`
-    SELECT c.id FROM conversations c JOIN conversation_compactions s ON s.conversation_id = c.id AND s.source = 'global' WHERE c.type <> 'global'`,
+  'other chats with a summary of the old kind': sql`SELECT c.id ${withOldSummary}`,
   'pending wakeups and watches without an agent page': sql`SELECT id FROM agent_wakeups WHERE status IN ('pending', 'firing') AND "agentPageId" IS NULL`,
   'held messages without an agent page': sql`SELECT id FROM agent_message_deliveries WHERE outcome = 'held' AND "agentPageId" IS NULL`,
 };

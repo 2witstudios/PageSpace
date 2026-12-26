@@ -27,16 +27,18 @@ export async function moveChatsOnUpgrade({ waitMs = WAIT_MS, pollMs = POLL_MS } 
     const summary = await runMove({ upgrading: true });
     // Nobody chats during the move, so nothing may be missing.
     if (summary.fewer) return `there are fewer chats or messages than before (${summary.before.chats} and ${summary.before.messages} before, ${summary.after.chats} and ${summary.after.messages} after). Look for the cause, and compare with your backup, before you run it again.`;
-    if (summary.left === 0 && summary.failed === 0 && summary.stopped === null) return null;
+    // A chat that is on a page already can hold up the migration too, with a summary of the old kind.
+    if (summary.left === 0 && summary.oldSummaries === 0 && summary.failed === 0 && summary.stopped === null) return null;
     if (summary.failed > 0 || summary.stopped !== null || Date.now() >= until) return whyLeft(summary);
-    console.log(`Waiting for ${summary.left} chat(s) in use...`);
+    console.log(`Waiting for ${summary.left + summary.oldSummaries} chat(s) in use...`);
     await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
 }
 
-function whyLeft({ left, failed, skipped, stopped }: RunSummary): string {
+function whyLeft({ left, oldSummaries, failed, skipped, stopped }: RunSummary): string {
   const reasons = [...(stopped ? [stopped] : []), `failed ${failed}`, ...SKIP_REASONS.map((reason) => `${reason} ${skipped[reason]}`)];
-  return `${left} chat(s) are left (${reasons.join(', ')}). Each is as it was. Run the upgrade again; what was moved stays moved.`;
+  const others = oldSummaries > 0 ? ` and ${oldSummaries} other(s) with a summary of the old kind` : '';
+  return `${left} chat(s)${others} are left (${reasons.join(', ')}). Each is as it was. Run the upgrade again; what was moved stays moved.`;
 }
 
 // Only when run directly. `main` is bun's; @types/node, which scripts/tsconfig.json checks against, lacks it.

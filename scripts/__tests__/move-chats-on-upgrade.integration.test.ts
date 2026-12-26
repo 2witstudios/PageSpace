@@ -4,6 +4,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db, pool } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { agentWakeups } from '@pagespace/db/schema/agent-wakeups';
+import { conversationCompactions } from '@pagespace/db/schema/ai-compaction';
 import { aiStreamSessions } from '@pagespace/db/schema/ai-streams';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
 import { factories } from '@pagespace/db/test/factories';
@@ -108,5 +109,35 @@ describe('moving chats during an upgrade', () => {
     setTimeout(() => void db.delete(aiStreamSessions).then(() => undefined), 400);
     expect(await moveChatsOnUpgrade({ waitMs: 20_000, pollMs: 100 })).toBeNull();
     expect(await typeOf(busy.id)).toBe('page');
+  });
+
+  describe('with a summary of the old kind on a chat in a drive, which is locked', () => {
+    async function locked() {
+      const { id: userId } = await factories.createUser();
+      const { id: driveId } = await factories.createDrive(userId);
+      const [{ id }] = await db.insert(conversations).values({ userId, type: 'client', contextId: driveId }).returning();
+      await db.insert(conversationCompactions).values({ conversationId: id, source: 'global', summary: 'x' });
+      const holder = await pool.connect();
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [id]);
+      const free = async () => { await holder.query('ROLLBACK'); holder.release(); };
+      return { id, free };
+    }
+
+    it('should wait until the chat is free, and then remove it', async () => {
+      const { free } = await locked();
+      const freed = new Promise((resolve) => setTimeout(resolve, 400)).then(free);
+      expect(await moveChatsOnUpgrade({ waitMs: 20_000, pollMs: 100 })).toBeNull();
+      await freed;
+      expect(await db.select().from(conversationCompactions)).toEqual([]);
+    });
+
+    it('should stop, with counts only, when the time is up', async () => {
+      const { id, free } = await locked();
+      const why = await moveChatsOnUpgrade(NO_WAIT);
+      await free();
+      expect(why).toMatch(/^0 chat\(s\) and 1 other\(s\) with a summary of the old kind are left \(failed 0, .*locked 1\)/);
+      expect(why).not.toContain(id);
+    });
   });
 });
