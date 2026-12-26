@@ -92,6 +92,14 @@ export async function PATCH(
       return refusal;
     }
 
+    // A 'streaming' row is mid-flight: the generation is about to overwrite its content, so an edit now would be lost.
+    if (message.status === 'streaming') {
+      return NextResponse.json(
+        { error: 'This message is still generating and cannot be edited yet' },
+        { status: 409 }
+      );
+    }
+
     // Store original content for activity logging
     const originalContent = message.content;
 
@@ -221,6 +229,14 @@ export async function DELETE(
     if (refusal) {
       auditRequest(request, { eventType: 'authz.access.denied', userId, resourceType: 'page_agent_message', resourceId: messageId, details: { reason: 'conversation_not_accessible', agentId, conversationId, method: 'DELETE' }, riskScore: 0.5 });
       return refusal;
+    }
+
+    // A 'streaming' row is mid-flight: the generation's last write would put the content back.
+    if (message.status === 'streaming') {
+      return NextResponse.json(
+        { error: 'This message is still generating and cannot be deleted yet' },
+        { status: 409 }
+      );
     }
 
     // Store content for audit trail before deletion
