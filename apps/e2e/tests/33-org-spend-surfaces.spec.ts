@@ -323,7 +323,7 @@ test.describe('UI-8 (partial) the spend surfaces for a member in an org drive', 
     await pausedRefusalAndSwitchJourney({ browser, baseURL, request });
   });
 
-  test('SPEND-2 (partial) SPEND-3 (partial) a fresh global draft chooses its wallet before the first message, remains out of history until sent, and charges the chosen personal wallet', async ({ browser, baseURL, request }) => {
+  test('SPEND-2 (partial) SPEND-3 (partial) a fresh chat chooses its wallet before the first message, remains out of history until sent, and charges the chosen personal wallet', async ({ browser, baseURL, request }) => {
     await freshGlobalChoiceJourney({ browser, baseURL, request });
   });
 
