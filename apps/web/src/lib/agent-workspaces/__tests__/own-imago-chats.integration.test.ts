@@ -7,7 +7,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
-import { db } from '@pagespace/db/db';
+import { db, pool } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { agentWorkspaceNodes } from '@pagespace/db/schema/agent-workspace-nodes';
 import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
@@ -42,6 +42,7 @@ import { productionResolveEnvironmentTarget, productionSandboxGate, resolveSandb
 import { buildSessionToolsDeps } from '@/lib/ai/tools/session-tools-runtime';
 import { createSessionTools } from '@/lib/ai/tools/session-tools';
 import { ensureTestDb } from '@/test/ensure-test-db';
+import { authorizePaneTargets, paneScopeDeps } from '../authorize-pane-scope';
 import { claimConversationInSession, createConversationInSession, endSession, findSessionRecord, spawnSession } from '../agent-workspaces-runtime';
 import { AgentNotInSessionDriveError, ConversationUnavailableError } from '../create-conversation-in-workspace';
 import { resolveSessionPayer } from '../session-payer';
@@ -218,6 +219,19 @@ describe.each(KINDS)('%s', { timeout: 20_000 }, (kind) => {
     expect(await deps.createWorkerSession({
       conversationId: createId(), callerConversationId: id, actor, agentPageId: null, name: 'Worker', workspace: workspaceId, allowedDriveIds: [],
     })).toMatchObject({ ok: false, reason: 'workspace_not_found' });
+  });
+
+  it('is judged by the write on the connection that holds the lock', async () => {
+    const workspaceId = await workspaceOf(world.host.id);
+    const targets = [{ kind: 'chat' as const, targetId: await looseChat(pageOf(kind)) }];
+    // On every pool: the packages and the app each have their own in a test.
+    const other = vi.spyOn(Object.getPrototypeOf(pool), 'query');
+    try {
+      expect(await db.transaction((tx) => authorizePaneTargets({ viewer: actorOf(world.person.id), workspaceId, targets }, paneScopeDeps(tx)))).toBe(true);
+      expect(other).not.toHaveBeenCalled();
+    } finally {
+      other.mockRestore();
+    }
   });
 
   it("runs on the plan of the workspace's drive, and follows it to a new owner", async () => {

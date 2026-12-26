@@ -105,7 +105,7 @@ describe('resolveDriveMembership', () => {
     mockDriveMemberFindFirst.mockResolvedValue(null);
     const result = await resolveDriveMembership({ actor: credentialActor('user-1', null), driveId: 'drive-1' });
     expect(result).toBe('none');
-    expect(mockDriveMemberFindFirst).toHaveBeenCalledWith('user-1', { id: 'drive-1', ownerId: 'someone-else' });
+    expect(mockDriveMemberFindFirst).toHaveBeenCalledWith('user-1', { id: 'drive-1', ownerId: 'someone-else' }, expect.objectContaining({ audit: true }));
   });
 });
 

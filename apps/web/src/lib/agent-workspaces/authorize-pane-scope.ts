@@ -44,6 +44,7 @@ import { decideAgentSessionAccess } from '@pagespace/lib/agent-workspaces/decide
 import { resolveDriveMembership } from '@pagespace/lib/services/agent-workspaces/agent-workspace-tenant';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { findWorkspaceOfChat } from '@pagespace/lib/services/agent-workspaces/workspace-membership-store';
+import { checkActorResourceAuthentication } from '@pagespace/lib/permissions/actor-authentication';
 import { getUserAccessLevel } from '@pagespace/lib/permissions/permissions';
 import type { PaneTargetKind, WorkspaceNode } from '@pagespace/lib/agent-workspaces/workspace-node';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
@@ -71,12 +72,11 @@ export interface PaneScopeAuthorityDeps {
   /** The workspace a shell belongs to, or `null` when there is no such shell. */
   findShellWorkspace: (shellId: string) => Promise<string | null>;
   canViewPage: (actor: AccessActor, pageId: string) => Promise<boolean>;
+  /** Whether the organization of a chat's page admits the credential. */
+  passesSignInPolicy: (actor: AccessActor, pageId: string) => Promise<boolean>;
   /** The one workspace-access decision (`decideAgentSessionAccess`), as it stands now. */
   canOpenWorkspace: (actor: AccessActor, workspaceId: string) => Promise<boolean>;
 }
-
-/** The slice of a Drizzle client the row lookups need — `db` and a transaction alike. */
-type PaneScopeExecutor = Pick<typeof db, 'select'>;
 
 /**
  * The production lookups, bound to an EXECUTOR.
@@ -87,12 +87,12 @@ type PaneScopeExecutor = Pick<typeof db, 'select'>;
  * cannot see an uncommitted row — so it would refuse exactly the write that
  * created the thing it is asking about.
  *
- * `canViewPage` and the drive membership are deliberately NOT executor-bound.
- * Neither is ever written by a layout transaction, so their reads have nothing to
- * miss, and threading an executor through the permission layer for a fact it
- * cannot be racing would be reach for its own sake.
+ * The workspace and sign-in questions, which every chat asks, go through it as
+ * well: the write holds the workspace's lock, and must not wait there for a
+ * second connection. `canViewPage` is NOT executor-bound: only a page, or a chat
+ * someone else shared, asks it, and the page resolver reads from the pool.
  */
-export function paneScopeDeps(executor: PaneScopeExecutor = db): PaneScopeAuthorityDeps {
+export function paneScopeDeps(executor: typeof db = db): PaneScopeAuthorityDeps {
   return {
     findConversation: async (conversationId) => {
       const [row] = await executor
@@ -121,6 +121,7 @@ export function paneScopeDeps(executor: PaneScopeExecutor = db): PaneScopeAuthor
       return row?.workspaceId ?? null;
     },
     canViewPage: async (actor, pageId) => (await getUserAccessLevel(actor, pageId)) !== null,
+    passesSignInPolicy: async (actor, pageId) => (await checkActorResourceAuthentication(actor, pageId, executor)).allowed,
     canOpenWorkspace: async (actor, workspaceId) => {
       const [session] = await executor
         .select({ ownerId: agentWorkspaces.ownerId, driveId: agentWorkspaces.driveId })
@@ -128,7 +129,7 @@ export function paneScopeDeps(executor: PaneScopeExecutor = db): PaneScopeAuthor
         .where(eq(agentWorkspaces.id, workspaceId))
         .limit(1);
       if (!session) return false;
-      const driveMembership = session.driveId === null ? null : await resolveDriveMembership({ actor, driveId: session.driveId });
+      const driveMembership = session.driveId === null ? null : await resolveDriveMembership({ actor, driveId: session.driveId, executor });
       return decideAgentSessionAccess({ requesterId: actor.userId, session, driveMembership }).allowed;
     },
   };
@@ -185,7 +186,8 @@ export async function authorizePaneScope(
       // (with its title redacted, if the listing rule says so).
       if (row.workspaceId === workspaceId) return true;
       return canAccessConversation(viewer, row, {
-        getPageAccess: (actor, pageId) => deps.canViewPage(actor, pageId),
+        getPageAccess: deps.canViewPage,
+        passesSignInPolicy: deps.passesSignInPolicy,
       });
     }
   }
@@ -237,10 +239,13 @@ export async function authorizePaneTargets(
   input: { viewer: AccessActor; workspaceId: string; targets: readonly AuthorizablePaneTarget[] },
   deps: PaneScopeAuthorityDeps = defaultDeps,
 ): Promise<boolean> {
+  // Every chat asks whether the viewer may open the workspace: one answer serves the whole write.
+  let opens: Promise<boolean> | undefined;
+  const once = { ...deps, canOpenWorkspace: (actor: AccessActor, workspaceId: string) => (opens ??= deps.canOpenWorkspace(actor, workspaceId)) };
   for (const scope of input.targets) {
     const allowed = await authorizePaneScope(
       { viewer: input.viewer, workspaceId: input.workspaceId, scope },
-      deps,
+      once,
     );
     if (!allowed) return false;
   }

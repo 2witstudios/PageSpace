@@ -5,6 +5,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { factories } from '@pagespace/db/test/factories';
+import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { db } from '@pagespace/db/db';
 import { inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -152,7 +153,7 @@ export type Fixture = Awaited<ReturnType<typeof northwind>>;
 export async function cleanupNorthwind(): Promise<void> {
   const orgIds = createdOrgIds.splice(0);
   if (orgIds.length > 0) {
-    await db.delete(drives).where(inArray(drives.orgId, orgIds));
+    await deleteDrives(inArray(drives.orgId, orgIds));
     // A suite that pays an org (factories.createOrgSubscription) leaves a row that RESTRICTs its org's delete.
     await db.delete(orgSubscriptions).where(inArray(orgSubscriptions.orgId, orgIds));
     await db.delete(organizations).where(inArray(organizations.id, orgIds));
