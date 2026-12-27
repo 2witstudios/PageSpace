@@ -118,7 +118,7 @@ function ApiModelIdCard({ pageId }: { pageId: string }) {
       </CardHeader>
       <CardContent>
         <div className="flex items-center gap-2">
-          <code className="flex-1 rounded-md bg-muted px-3 py-2 font-mono text-sm">{modelId}</code>
+          <code className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-sm">{modelId}</code>
           <Button type="button" size="sm" variant="outline" onClick={handleCopy}>
             {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
           </Button>
@@ -720,9 +720,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
         {config?.drivePrompt && (
           <Card>
             <CardHeader>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Bot className="h-5 w-5" />
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Bot className="h-5 w-5 shrink-0" />
                   <CardTitle className="text-lg">Include Drive Instructions</CardTitle>
                 </div>
                 <Controller
@@ -774,8 +774,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
         {/* Agent Definition & Global Assistant Visibility */}
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0 flex-1 basis-56">
                 <CardTitle className="text-lg">Imago Awareness</CardTitle>
                 <CardDescription>
                   Control how Imago discovers and interacts with this agent.
@@ -820,10 +820,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
         {/* Workspace Structure Context */}
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <FolderTree className="h-5 w-5" />
-                <div>
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <FolderTree className="h-5 w-5 shrink-0" />
+                <div className="min-w-0">
                   <CardTitle className="text-lg">Workspace Structure</CardTitle>
                   <CardDescription>
                     Include page tree in the AI&apos;s context for navigation awareness.
@@ -887,8 +887,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
-              <Shield className="h-5 w-5" />
-              <div>
+              <Shield className="h-5 w-5 shrink-0" />
+              <div className="min-w-0">
                 <CardTitle className="text-lg">Drive Membership</CardTitle>
                 <CardDescription>
                   This agent&apos;s role within the drive determines which pages it can read and write.
@@ -972,10 +972,10 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             automatically the first time the agent needs it. */}
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <TerminalSquare className="h-5 w-5" />
-                <div>
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <TerminalSquare className="h-5 w-5 shrink-0" />
+                <div className="min-w-0">
                   <CardTitle className="text-lg">Sandbox</CardTitle>
                   <CardDescription>
                     Let this agent run commands, edit files and use git in an isolated
@@ -998,8 +998,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
             </div>
           </CardHeader>
           <CardContent className="pt-0">
-            <div className="flex items-center justify-between gap-4">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0 flex-1 basis-56">
                 <p className="text-sm font-medium">Environment</p>
                 <p className="text-sm text-muted-foreground">
                   {sandboxEnabled
@@ -1016,7 +1016,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                     onValueChange={(value) => field.onChange(value === 'none' ? null : value)}
                     disabled={!sandboxEnabled || driveEnvOptionsLoading}
                   >
-                    <SelectTrigger className="w-48 h-8 text-sm">
+                    <SelectTrigger className="w-48 max-w-full h-8 text-sm">
                       <SelectValue placeholder="None" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1047,9 +1047,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
         {/* Tool Permissions */}
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
               <CardTitle className="text-lg">Default Tools</CardTitle>
-              <div className="flex space-x-2">
+              <div className="flex flex-wrap gap-2">
                 <Button 
                   type="button"
                   variant="outline" 
@@ -1107,7 +1107,7 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                           }}
                           className="mt-1"
                         />
-                        <div className="flex-1">
+                        <div className="min-w-0 flex-1 break-words">
                           <label
                             htmlFor={`${mountId}-${tool.name}`}
                             className="cursor-pointer text-sm font-medium"
@@ -1151,8 +1151,8 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
-              <Wrench className="h-5 w-5" />
-              <div>
+              <Wrench className="h-5 w-5 shrink-0" />
+              <div className="min-w-0">
                 <CardTitle className="text-lg">Tool Exposure</CardTitle>
                 <CardDescription>
                   How this agent&apos;s tools are presented to the model.
@@ -1209,9 +1209,9 @@ const PageAgentSettingsTab = forwardRef<PageAgentSettingsTabRef, PageAgentSettin
                 <Card>
                   <CardHeader>
                     <div className="flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-2">
-                        <Moon className="h-5 w-5" />
-                        <div>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Moon className="h-5 w-5 shrink-0" />
+                        <div className="min-w-0">
                           <CardTitle className="text-lg">Dreaming</CardTitle>
                           <CardDescription>
                             Each night while you&apos;re away, this agent looks back over its day with you, tidies its Agent Memory and writes a dream journal you can read. Dreams use your AI credits.

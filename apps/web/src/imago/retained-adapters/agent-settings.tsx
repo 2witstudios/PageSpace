@@ -3,7 +3,7 @@
 import { AssistantPreferences } from '@/imago/ui/settings/assistant-preferences/assistant-preferences';
 import { AssistantEnvironments } from '@/imago/ui/settings/assistant-environments/assistant-environments';
 import { ImagoAccounts } from '@/imago/ui/settings/imago-accounts/imago-accounts';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PageAgentSettingsTab, { type PageAgentSettingsTabRef } from '@/components/ai/page-agents/PageAgentSettingsTab';
 import type { AgentSettingsCategory } from '@/components/ai/page-agents/AgentSettingsMenu';
 import { useAgentConfig } from '@/lib/ai/shared/hooks/useAgentConfig';
@@ -39,6 +39,11 @@ export function AgentSettings({
   const form = useRef<PageAgentSettingsTabRef>(null);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  // One form serves every category, so its scroll position would carry over to the next one.
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [category]);
   const canEdit = permissions?.canEdit === true;
 
   // Scheduled lists the viewer's OWN wakeups and watches, so it needs view access only, never the form.
@@ -69,7 +74,7 @@ export function AgentSettings({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {canEdit ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           <PageAgentSettingsTab
             ref={form}
             pageId={pageId}
@@ -93,11 +98,10 @@ export function AgentSettings({
         <div
           role="region"
           aria-label="Unsaved changes"
-          className="flex flex-none items-center gap-2.5 border-t bg-background/90 px-9 py-3 backdrop-blur"
+          className="flex flex-none items-center gap-2.5 border-t bg-background/90 px-4 py-3 sm:px-9 backdrop-blur"
         >
-          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-warning" />
-          <span className="text-sm text-muted-foreground">Unsaved changes to {categoryTitle}</span>
-          <div className="flex-1" />
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-status-warning" />
+          <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">Unsaved changes to {categoryTitle}</span>
           <Button variant="outline" size="sm" disabled={saving} onClick={() => form.current?.discardChanges()}>
             Discard
           </Button>

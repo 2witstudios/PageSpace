@@ -94,6 +94,25 @@ const props = { page, driveId: 'd1', pageId: 'a1' };
 const strip = (container: HTMLElement) => container.querySelector('[role="toolbar"][aria-label="Agent views"]');
 const tabs = (container: HTMLElement) => Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Agent"] [role="tab"]'));
 
+describe('Agent views strip on a phone', () => {
+  test('uses short labels that fit the width', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    const container = mount(h(AgentPage, props));
+    const actual = {
+      tabs: tabs(container).map((tab) => tab.textContent),
+      names: tabs(container).map((tab) => tab.getAttribute('aria-label')),
+      link: strip(container)?.querySelector('a')?.textContent,
+    };
+    vi.unstubAllGlobals();
+    assert({
+      given: 'an agent page on a phone',
+      should: 'show a short Settings tab still named after the agent, and no words in the Open in Agents link',
+      actual,
+      expected: { tabs: ['Chat', 'History', 'Settings'], names: [null, null, 'Launch Agent settings'], link: '' },
+    });
+  });
+});
+
 describe('agentViewFrom', () => {
   test('reads a known tab from the URL and falls back to Chat', () => {
     assert({
