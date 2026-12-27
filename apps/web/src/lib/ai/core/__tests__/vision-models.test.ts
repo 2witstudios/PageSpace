@@ -218,12 +218,12 @@ describe('supportsToolResultMedia', () => {
 });
 
 describe('getToolMediaCapabilities', () => {
-  it('reports images but no PDF input for GLM 5.3 Flash on the admin-only Z.ai (glm) provider', () => {
+  it('reports full media for GLM 5.3 Flash on the admin-only Z.ai (glm) provider', () => {
     assert({
-      given: 'GLM 5.3 Flash on the admin-only Z.ai (glm) provider (text,image,video — no file input)',
-      should: 'keep its vision label, report tool-result media and no PDF input',
+      given: 'GLM 5.3 Flash on the admin-only Z.ai (glm) provider (Video / Image / Text / File input per docs.z.ai)',
+      should: 'report vision, PDF input and tool-result media, unlike the same model on OpenRouter',
       actual: getToolMediaCapabilities('glm-5.3-flash', 'glm'),
-      expected: { hasVision: true, hasPdfInput: false, hasToolResultMedia: true },
+      expected: { hasVision: true, hasPdfInput: true, hasToolResultMedia: true },
     });
   });
 

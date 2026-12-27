@@ -1,0 +1,1 @@
+- **Images and PDFs together in Z.ai (Admin) chats.** Z.ai does not accept images and PDFs in the same request, so a chat that had read both could lose both. PageSpace now sends one kind at a time, keeping whichever was read last (or whatever you attached yourself), and tells the model how to open the other. GLM-5.3 Flash now also reads whole PDFs on this plan.

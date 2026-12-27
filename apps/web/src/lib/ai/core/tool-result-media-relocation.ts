@@ -15,6 +15,12 @@
  * its media parts, and the rewrite runs again on every request, so a result
  * saved on an earlier turn is delivered the same way as this turn's.
  *
+ * One request never carries both images and PDFs: the same spec says `file` does
+ * "not support passing both the `file` and `image_url` or `video_url` parameters
+ * at the same time". It does not say whether that means one message or the whole
+ * request, so the whole request is held to one kind (deliverableKind) and the
+ * other kind leaves a note saying how to get it.
+ *
  * Works on the language-model prompt (what a middleware's transformParams sees),
  * where the SDK has already turned a tool result's image-data / file-data
  * parts into `file` items. Types are derived from `ai`'s own public
@@ -45,6 +51,18 @@ export const MEDIA_ATTACHED_NOTE =
  */
 export const MEDIA_REFUSED_NOTE =
   '[The images and files this tool returned could not be delivered: their provider refused them. To see them, call the tool again on a model that receives images in tool results.]';
+
+/** How to see a PDF that could not be sent whole: read_page renders its pages. */
+export const PDF_AS_IMAGES_HINT =
+  'To see a PDF from read_page as images instead, call read_page again with `pages` (for example "1-5").';
+
+/** Said in a tool result whose PDF is held back because the request carries images. */
+export const PDF_WITHHELD_NOTE =
+  `[The PDF this tool returned is not attached: this model cannot receive PDFs and images together, and this conversation has images. ${PDF_AS_IMAGES_HINT}]`;
+
+/** Said in a tool result whose images are held back because the request carries a PDF. */
+export const IMAGES_WITHHELD_NOTE =
+  '[The images this tool returned are not attached: this model cannot receive images and PDFs together, and this conversation has a PDF. If a tool returned the PDF, call this tool again to get the images; the PDF is then held back instead. If the user attached the PDF, calling again will not help.]';
 
 /**
  * The first part of the user message that carries a run's media. The user role
@@ -80,25 +98,69 @@ function toUserFilePart(item: ContentItem & MediaItem): UserFilePart {
   } as unknown as UserFilePart;
 }
 
+/** The two kinds Z.ai will not take together: `file` content and `image_url` content. */
+type MediaKind = 'pdf' | 'image';
+
+function mediaKind(mediaType: unknown): MediaKind {
+  return mediaType === 'application/pdf' ? 'pdf' : 'image';
+}
+
+/**
+ * The one kind of media this request may carry. What the user attached is never
+ * dropped, so it decides; otherwise the latest tool result does, which lets the
+ * model get a held-back file by asking for it again.
+ */
+function deliverableKind(prompt: Prompt): MediaKind | null {
+  let fromUser: MediaKind | null = null;
+  let fromTools: MediaKind | null = null;
+  for (const message of prompt) {
+    if (message.role === 'user') {
+      for (const part of message.content) {
+        // The SDK sends an attached text file as text, which goes with either kind.
+        if (part.type === 'file' && !part.mediaType.startsWith('text/')) fromUser = mediaKind(part.mediaType);
+      }
+    } else if (message.role === 'tool') {
+      for (const part of message.content) {
+        if (part.type !== 'tool-result' || part.output.type !== 'content') continue;
+        for (const item of part.output.value) if (isMediaItem(item)) fromTools = mediaKind(item.mediaType);
+      }
+    }
+  }
+  return fromUser ?? fromTools;
+}
+
+type SomeMedia = ReadonlyArray<ContentItem & MediaItem>;
+
 interface StrippedToolMessage {
   /** The same object when nothing changed, so untouched messages keep their identity. */
   message: Message;
-  /** Each result's media, behind its source label. Empty when there was none. */
+  /** Each result's delivered media, behind its source label. Empty when there was none. */
   parts: UserPart[];
 }
 
-/** Takes the media out of every tool result in one tool message, leaving `note` behind. */
-function stripToolMessageMedia(message: ToolMessage, note: string): StrippedToolMessage {
+/**
+ * Takes the media out of every tool result in one tool message. `place` says, for
+ * one result's media, what to deliver instead and which notes to leave behind.
+ */
+function stripToolMessageMedia(
+  message: ToolMessage,
+  place: (media: SomeMedia) => { deliver: SomeMedia; notes: string[] },
+): StrippedToolMessage {
+  let changed = false;
   const parts: UserPart[] = [];
   const content = message.content.map((part): ToolMessage['content'][number] => {
     if (part.type !== 'tool-result' || part.output.type !== 'content') return part;
     const media = part.output.value.filter(isMediaItem);
     if (media.length === 0) return part;
-    parts.push({ type: 'text', text: mediaSourceLabel(part.toolName, part.toolCallId) }, ...media.map(toUserFilePart));
-    const text = part.output.value.filter((item) => !isMediaItem(item));
-    return { ...part, output: { type: 'content', value: [...text, { type: 'text', text: note }] } } as unknown as ToolResult;
+    changed = true;
+    const { deliver, notes } = place(media);
+    if (deliver.length > 0) {
+      parts.push({ type: 'text', text: mediaSourceLabel(part.toolName, part.toolCallId) }, ...deliver.map(toUserFilePart));
+    }
+    const value = [...part.output.value.filter((item) => !isMediaItem(item)), ...notes.map((text) => ({ type: 'text', text }))];
+    return { ...part, output: { type: 'content', value } } as unknown as ToolResult;
   });
-  return { message: parts.length > 0 ? { ...message, content } : message, parts };
+  return { message: changed ? { ...message, content } : message, parts };
 }
 
 /** Whether any tool result in the prompt carries media. */
@@ -114,13 +176,14 @@ export function hasToolResultMedia(prompt: Prompt): boolean {
 
 /**
  * Every tool result keeps its text and loses its media; one user message with
- * all of it follows each run of consecutive tool messages (parallel calls land
+ * all of it that can be sent (one kind per request) follows each run of consecutive tool messages (parallel calls land
  * as several tool messages in a row, and a provider may require every tool
  * message to answer the tool calls before it without a user message between).
  * The same array when nothing changed.
  */
 export function relocateToolResultMedia(prompt: Prompt): Prompt {
   if (!hasToolResultMedia(prompt)) return prompt;
+  const kind = deliverableKind(prompt);
   const out: Message[] = [];
   let pending: UserPart[] = [];
   const flush = () => {
@@ -134,7 +197,12 @@ export function relocateToolResultMedia(prompt: Prompt): Prompt {
       out.push(message);
       continue;
     }
-    const stripped = stripToolMessageMedia(message, MEDIA_ATTACHED_NOTE);
+    const stripped = stripToolMessageMedia(message, (media) => {
+      const deliver = media.filter((item) => mediaKind(item.mediaType) === kind);
+      const notes = deliver.length > 0 ? [MEDIA_ATTACHED_NOTE] : [];
+      if (deliver.length < media.length) notes.push(kind === 'image' ? PDF_WITHHELD_NOTE : IMAGES_WITHHELD_NOTE);
+      return { deliver, notes };
+    });
     out.push(stripped.message);
     pending.push(...stripped.parts);
   }
@@ -149,9 +217,11 @@ export function relocateToolResultMedia(prompt: Prompt): Prompt {
  */
 export function stripToolResultMedia(prompt: Prompt): Prompt {
   if (!hasToolResultMedia(prompt)) return prompt;
-  return prompt.map((message) =>
-    message.role === 'tool' ? stripToolMessageMedia(message, MEDIA_REFUSED_NOTE).message : message,
-  ) as Prompt;
+  const refuse = (media: SomeMedia) => ({
+    deliver: [],
+    notes: [media.some((item) => mediaKind(item.mediaType) === 'pdf') ? `${MEDIA_REFUSED_NOTE} ${PDF_AS_IMAGES_HINT}` : MEDIA_REFUSED_NOTE],
+  });
+  return prompt.map((message) => (message.role === 'tool' ? stripToolMessageMedia(message, refuse).message : message));
 }
 
 /**

@@ -349,8 +349,10 @@ export function hasVisionCapability(model: string): boolean {
  * the admin-only Z.ai route to a `file` content item in the user message that
  * follows the tool messages, so only providers with supportsToolResultMedia qualify.
  * The families here are the ones OpenRouter lists with "file" input: Gemini, Claude
- * and GPT-4o/4.1/5/6 — plus GLM-5.4, whose input modality is "Video / Image / Text /
- * File" per docs.z.ai/guides/llm/glm-5.4 (GLM-5.3-Flash takes images only).
+ * and GPT-4o/4.1/5/6. On the Z.ai route, GLM-5.4 and the GLM-5.3-Flash series take
+ * files too: both model pages on docs.z.ai list "Video / Image / Text / File" input
+ * and its OpenAPI names both for `file` content. OpenRouter lists no file input for
+ * the same Flash models.
  * Every one of them also has vision, which is checked too so the two labels
  * cannot disagree. Codex and image-generation variants are listed without file
  * input, so they are left out.
@@ -362,7 +364,7 @@ export function hasPdfInputCapability(model: string, provider: string): boolean 
   if (bare.includes('-codex') || /-image(\b|-)/.test(bare)) return false;
   return bare.startsWith('gemini-') ||
     bare.startsWith('claude-') ||
-    bare === 'glm-5.4' ||
+    (provider === 'glm' && /^glm-5\.(4|3-flash(x(-legal)?)?)$/.test(bare)) ||
     /^gpt-(4o|4\.1|5|6)/.test(bare);
 }
 
