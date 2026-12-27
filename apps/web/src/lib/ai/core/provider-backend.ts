@@ -33,15 +33,29 @@ export function getBackendProvider(uiProvider: string): string {
 const NATIVE_TOOL_MEDIA_PROVIDERS = new Set<string>(['anthropic_direct']);
 
 /**
+ * Providers whose endpoint takes a tool result's media in the USER message that
+ * follows the tool messages, not inside the tool message. @ai-sdk/openai-compatible
+ * still stringifies the tool result (and Z.ai's OpenAPI says a Tool Message's
+ * `content` is a string), so provider-factory.ts wraps these models with
+ * tool-result-media-relocation.ts, which moves the media into a user message the
+ * SDK maps to real image_url / file content.
+ */
+const USER_MESSAGE_TOOL_MEDIA_PROVIDERS = new Set<string>(['glm']);
+
+/**
  * Whether a provider's backend delivers a tool result's media (image-data /
  * file-data parts) to the model as media. Checked in the installed SDKs:
- * @openrouter/ai-sdk-provider maps them to image_url / file content and
- * @ai-sdk/anthropic (anthropic_direct) maps them to image / document blocks, while
- * @ai-sdk/openai-compatible (glm, lmstudio, azure_openai) and ollama-ai-provider-v2
- * JSON.stringify the whole `content` output, so an image becomes megabytes of
- * base64 text. Tools that return media (read_page, browser_screenshot) and the
- * history guard both read this through getToolMediaCapabilities.
+ * @openrouter/ai-sdk-provider maps them to image_url / file content,
+ * @ai-sdk/anthropic (anthropic_direct) maps them to image / document blocks, and
+ * the admin-only Z.ai route (glm) carries them in a user message via
+ * tool-result-media-relocation.ts — while @ai-sdk/openai-compatible on its own
+ * (lmstudio, azure_openai) and ollama-ai-provider-v2 JSON.stringify the whole
+ * `content` output, so an image becomes megabytes of base64 text. Tools that
+ * return media (read_page, browser_screenshot) and the history guard both read
+ * this through getToolMediaCapabilities.
  */
 export function supportsToolResultMedia(provider: string): boolean {
-  return getBackendProvider(provider) === 'openrouter' || NATIVE_TOOL_MEDIA_PROVIDERS.has(provider);
+  return getBackendProvider(provider) === 'openrouter' ||
+    NATIVE_TOOL_MEDIA_PROVIDERS.has(provider) ||
+    USER_MESSAGE_TOOL_MEDIA_PROVIDERS.has(provider);
 }

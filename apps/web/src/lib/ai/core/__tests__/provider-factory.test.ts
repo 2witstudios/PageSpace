@@ -85,7 +85,8 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOllama } from 'ollama-ai-provider-v2';
 import { createAnthropic } from '@ai-sdk/anthropic';
-import { generateText, streamText } from 'ai';
+import { generateText, streamText, type ModelMessage } from 'ai';
+import { MEDIA_REFUSED_NOTE, MEDIA_USER_MESSAGE_LABEL, mediaSourceLabel } from '../tool-result-media-relocation';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { validateLocalProviderURL } from '@pagespace/lib/security/url-validator';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
@@ -99,6 +100,7 @@ const ENV_KEYS = [
   'AZURE_OPENAI_ENDPOINT',
   'ANTHROPIC_DEFAULT_API_KEY',
   'ANTHROPIC_BASE_URL',
+  'GLM_CODER_DEFAULT_API_KEY',
 ] as const;
 
 type MockFn = ReturnType<typeof vi.fn>;
@@ -525,6 +527,151 @@ describe('provider-factory', () => {
 
         expect(isProviderError(result)).toBe(true);
         if (isProviderError(result)) expect(result.error).toContain('blocked');
+      });
+    });
+
+    describe('glm (admin-only Z.ai route)', () => {
+      const PNG = Buffer.alloc(50_000, 0xab).toString('base64');
+      const PDF = Buffer.alloc(20_000, 0x25).toString('base64');
+      type Sent = { body: Record<string, unknown> };
+      const okResponse = () => new Response(JSON.stringify({
+        id: 'c1', object: 'chat.completion', created: 0, model: 'glm-5.4',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      const refusal = () => new Response(JSON.stringify({ error: { message: 'invalid messages' } }), {
+        status: 400, headers: { 'Content-Type': 'application/json' },
+      });
+      const okStream = () => new Response([
+        { choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: null }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+      ].map((chunk) => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: 'glm-5.4', ...chunk })}\n\n`).join('') + 'data: [DONE]\n\n', {
+        status: 200, headers: { 'Content-Type': 'text/event-stream' },
+      });
+
+      /** Builds the glm model through the factory, over the real SDK, recording every request and answering it as `reply` says. */
+      async function glmModel(reply: (sent: Sent[]) => Response) {
+        process.env.GLM_CODER_DEFAULT_API_KEY = 'zai-test';
+        const { createOpenAICompatible: realCreate } = await vi.importActual<typeof import('@ai-sdk/openai-compatible')>('@ai-sdk/openai-compatible');
+        const sent: Sent[] = [];
+        const real = realCreate({
+          name: 'glm',
+          apiKey: 'zai-test',
+          baseURL: 'https://api.z.ai/api/coding/paas/v4',
+          fetch: (async (_url: unknown, init?: RequestInit) => {
+            sent.push({ body: JSON.parse(String(init?.body)) });
+            return reply(sent);
+          }) as typeof fetch,
+        });
+        vi.mocked(createOpenAICompatible).mockReturnValueOnce(real as never);
+        const result = await createAIProvider('user-123', { selectedProvider: 'glm', selectedModel: 'glm-5.4' }, { driveId: null });
+        if (isProviderError(result)) throw new Error(result.error);
+        expect(result).toMatchObject({ provider: 'glm', modelName: 'glm-5.4' });
+        return { model: result.model, sent };
+      }
+
+      /** Two parallel read_page calls, answered with a page image and a whole PDF — the shapes read_page delivers. */
+      const toolResultMessages = (): ModelMessage[] => [
+        { role: 'user', content: 'look' },
+        { role: 'assistant', content: [
+          { type: 'tool-call', toolCallId: 't1', toolName: 'read_page', input: { title: 'Diagram.png' } },
+          { type: 'tool-call', toolCallId: 't2', toolName: 'read_page', input: { title: 'Paper.pdf' } },
+        ] },
+        { role: 'tool', content: [{ type: 'tool-result', toolCallId: 't1', toolName: 'read_page', output: { type: 'content', value: [
+          { type: 'text', text: 'Diagram.png' },
+          { type: 'image-data', data: PNG, mediaType: 'image/png' },
+        ] } }] },
+        { role: 'tool', content: [{ type: 'tool-result', toolCallId: 't2', toolName: 'read_page', output: { type: 'content', value: [
+          { type: 'text', text: 'Paper.pdf' },
+          { type: 'file-data', data: PDF, mediaType: 'application/pdf', filename: 'Paper.pdf' },
+        ] } }] },
+      ];
+      type Wire = { role: string; content: unknown };
+      const wire = (sent: Sent) => sent.body.messages as Wire[];
+      const toolMessages = (messages: Wire[]) => messages.filter((message) => message.role === 'tool');
+
+      it('sends the tool result\'s image and PDF as media in the user message after the tool messages, never as base64 text', async () => {
+        const { model, sent } = await glmModel(() => okResponse());
+        await generateText({ model, messages: toolResultMessages(), maxRetries: 0 });
+
+        expect(sent).toHaveLength(1);
+        const messages = wire(sent[0]);
+        expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool', 'user']);
+        // The tool messages carry text only: the shape Z.ai documents for them.
+        for (const tool of toolMessages(messages)) {
+          expect(typeof tool.content).toBe('string');
+          expect(tool.content).not.toContain(PNG.slice(0, 64));
+          expect(tool.content).not.toContain(PDF.slice(0, 64));
+        }
+        const media = messages[4].content as Array<Record<string, unknown>>;
+        expect(media).toEqual([
+          { type: 'text', text: MEDIA_USER_MESSAGE_LABEL },
+          { type: 'text', text: mediaSourceLabel('read_page', 't1') },
+          { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } },
+          { type: 'text', text: mediaSourceLabel('read_page', 't2') },
+          { type: 'file', file: { filename: 'Paper.pdf', file_data: `data:application/pdf;base64,${PDF}` } },
+        ]);
+      });
+
+      it('does the same for a streamed turn', async () => {
+        const { model, sent } = await glmModel(() => okStream());
+        const stream = await streamText({ model, messages: toolResultMessages(), maxRetries: 0 });
+        await stream.text;
+
+        const messages = wire(sent[0]);
+        expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool', 'user']);
+        expect(JSON.stringify(toolMessages(messages))).not.toContain(PNG.slice(0, 64));
+        expect((messages[4].content as Array<Record<string, unknown>>)[2]).toMatchObject({ type: 'image_url' });
+      });
+
+      it('retries once without the media when the endpoint refuses the request, and logs it', async () => {
+        const warn = vi.spyOn(loggers.ai, 'warn').mockImplementation(() => undefined);
+        const { model, sent } = await glmModel((s) => (s.length === 1 ? refusal() : okResponse()));
+
+        const text = await generateText({ model, messages: toolResultMessages(), maxRetries: 0 });
+
+        expect(text.text).toBe('ok');
+        expect(sent).toHaveLength(2);
+        const retry = wire(sent[1]);
+        // The media is gone and nothing replaced it; the tool messages still answer both calls.
+        expect(retry.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool']);
+        expect(JSON.stringify(retry)).not.toContain(PNG.slice(0, 64));
+        expect(JSON.stringify(retry)).not.toContain(PDF.slice(0, 64));
+        expect(JSON.stringify(retry)).toContain(MEDIA_REFUSED_NOTE);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][1]).toEqual(expect.objectContaining({ model: 'glm-5.4', statusCode: 400 }));
+        warn.mockRestore();
+      });
+
+      it('retries a streamed turn once without the media when the endpoint refuses it', async () => {
+        const warn = vi.spyOn(loggers.ai, 'warn').mockImplementation(() => undefined);
+        const { model, sent } = await glmModel((s) => (s.length === 1 ? refusal() : okStream()));
+
+        const stream = streamText({ model, messages: toolResultMessages(), maxRetries: 0 });
+
+        expect(await stream.text).toBe('ok');
+        expect(sent).toHaveLength(2);
+        expect(sent.map(({ body }) => body.stream)).toEqual([true, true]);
+        // The refused request carried the media; the retry does not.
+        expect(JSON.stringify(wire(sent[0]))).toContain(PNG.slice(0, 64));
+        const retry = wire(sent[1]);
+        expect(retry.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool']);
+        expect(JSON.stringify(retry)).not.toContain(PNG.slice(0, 64));
+        expect(JSON.stringify(retry)).not.toContain(PDF.slice(0, 64));
+        for (const tool of toolMessages(retry)) expect(tool.content).toContain(MEDIA_REFUSED_NOTE);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][1]).toEqual(expect.objectContaining({ model: 'glm-5.4', statusCode: 400 }));
+        warn.mockRestore();
+      });
+
+      it('does not retry a refusal of a request that carried no media', async () => {
+        const warn = vi.spyOn(loggers.ai, 'warn').mockImplementation(() => undefined);
+        const { model, sent } = await glmModel(() => refusal());
+
+        await expect(generateText({ model, prompt: 'hello', maxRetries: 0 })).rejects.toMatchObject({ statusCode: 400 });
+        expect(sent).toHaveLength(1);
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
       });
     });
 

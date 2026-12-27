@@ -345,9 +345,12 @@ export function hasVisionCapability(model: string): boolean {
 /**
  * Whether a model reads a PDF natively when read_page hands it one as a `file-data`
  * part (`application/pdf`). The OpenRouter provider maps that part to OpenRouter's
- * `file` content and @ai-sdk/anthropic (anthropic_direct) to a `document` block, so
- * only providers with supportsToolResultMedia qualify. The families here
- * are the ones OpenRouter lists with "file" input: Gemini, Claude and GPT-4o/4.1/5/6.
+ * `file` content, @ai-sdk/anthropic (anthropic_direct) to a `document` block, and
+ * the admin-only Z.ai route to a `file` content item in the user message that
+ * follows the tool messages, so only providers with supportsToolResultMedia qualify.
+ * The families here are the ones OpenRouter lists with "file" input: Gemini, Claude
+ * and GPT-4o/4.1/5/6 — plus GLM-5.4, whose input modality is "Video / Image / Text /
+ * File" per docs.z.ai/guides/llm/glm-5.4 (GLM-5.3-Flash takes images only).
  * Every one of them also has vision, which is checked too so the two labels
  * cannot disagree. Codex and image-generation variants are listed without file
  * input, so they are left out.
@@ -359,6 +362,7 @@ export function hasPdfInputCapability(model: string, provider: string): boolean 
   if (bare.includes('-codex') || /-image(\b|-)/.test(bare)) return false;
   return bare.startsWith('gemini-') ||
     bare.startsWith('claude-') ||
+    bare === 'glm-5.4' ||
     /^gpt-(4o|4\.1|5|6)/.test(bare);
 }
 
