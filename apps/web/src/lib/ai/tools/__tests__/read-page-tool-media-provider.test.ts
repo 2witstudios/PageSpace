@@ -1,8 +1,16 @@
 /**
  * End to end through a real provider SDK: a delivered read_page result must never
- * reach a provider that cannot take tool-result media as base64 text.
- * @ai-sdk/openai-compatible (glm, lmstudio, azure_openai) JSON.stringifies a
- * `content` tool output, so the guard has to strip the bytes first.
+ * reach a provider as base64 text inside a tool message.
+ *
+ * - A provider whose SDK stringifies a `content` tool output and has no route for
+ *   the media (lmstudio, azure_openai, ollama) is guarded: the guard strips the
+ *   bytes before the SDK sees them.
+ * - The admin-only Z.ai route (glm) now delivers the media — the guard passes it
+ *   through, and provider-factory.ts wraps that route's models so the SDK sends the
+ *   bytes as a real image in the user message after the tool messages. That wrap is
+ *   what keeps the base64 out of the tool message; the bare SDK still stringifies
+ *   it (the evidence test below). The wrapped route is covered in
+ *   core/__tests__/provider-factory.test.ts ("glm (admin-only Z.ai route)").
  */
 import { describe, it, expect } from 'vitest';
 import { generateText, type ModelMessage } from 'ai';
@@ -60,12 +68,21 @@ describe('read_page media through a provider without tool-result media', () => {
 
   it('guarded with the provider capability, never serializes base64', async () => {
     const tool = { toModelOutput: ({ output }: { toolCallId: string; input: unknown; output: unknown }) => toModelOutputForReadPage(output) };
-    const guarded = guardReadPageToolForVision(tool, getToolMediaCapabilities('glm-5.3-flash', 'glm'));
+    const guarded = guardReadPageToolForVision(tool, getToolMediaCapabilities('glm-5.3-flash', 'lmstudio'));
 
     const output = await guarded.toModelOutput!({ toolCallId: 't1', input: {}, output: visualParts });
     const body = await requestBodyFor(output);
 
     expect(body).not.toContain(PAGE_BYTES.slice(0, 64));
     expect(body).toContain('visual_content_metadata');
+  });
+
+  it('on glm the guard now passes the media through, for the factory-wrapped route to carry', async () => {
+    const tool = { toModelOutput: ({ output }: { toolCallId: string; input: unknown; output: unknown }) => toModelOutputForReadPage(output) };
+    const guarded = guardReadPageToolForVision(tool, getToolMediaCapabilities('glm-5.3-flash', 'glm'));
+
+    const output = await guarded.toModelOutput!({ toolCallId: 't1', input: {}, output: visualParts });
+    expect(output.type).toBe('content');
+    expect(JSON.stringify(output)).toContain(PAGE_BYTES.slice(0, 64));
   });
 });

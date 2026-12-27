@@ -157,3 +157,13 @@ export function stripToolResultMedia(prompt: Prompt): Prompt {
     message.role === 'tool' ? stripToolMessageMedia(message, MEDIA_REFUSED_NOTE).message : message,
   ) as Prompt;
 }
+
+/**
+ * The middleware that applies the relocation to every request (generate and
+ * stream) before it reaches the provider SDK. Used for the `glm` provider in
+ * provider-factory.ts, paired with withToolResultMediaFallback.
+ */
+export const toolResultMediaAsUserMessage: LanguageModelMiddleware = {
+  specificationVersion: 'v3',
+  transformParams: async ({ params }) => ({ ...params, prompt: relocateToolResultMedia(params.prompt) }),
+};

@@ -28,6 +28,8 @@ import { markManagedConversation, resolveModelKeySource, type ModelKeyDecision, 
 import { createPlaneInferenceFetch } from './plane-inference-fetch';
 import { BYOK_UNAVAILABLE_MESSAGE } from './byok-responses';
 import { getBackendProvider } from './provider-backend';
+import { toolResultMediaAsUserMessage } from './tool-result-media-relocation';
+import { withToolResultMediaFallback } from './tool-result-media-fallback';
 import { changedInputWarning } from './changed-input-warning';
 import { checksThinkingPrefix } from './thinking-guard';
 import { getAccountAuthority } from '@/lib/agent-accounts/account-authority-client';
@@ -318,7 +320,14 @@ export async function createAIProvider(
         apiKey: managed.apiKey,
         baseURL: 'https://api.z.ai/api/coding/paas/v4',
       });
-      model = glmProvider(currentModel);
+      // Z.ai takes a tool result's images and files in the user message after the
+      // tool messages, not in the tool message (its OpenAPI: tool content is a
+      // string). The SDK alone would send them as base64 text; the relocation
+      // carries them as media, and the fallback retries without them if the
+      // endpoint ever refuses that request (tool-result-media-relocation.ts).
+      model = withToolResultMediaFallback(
+        wrapLanguageModel({ model: glmProvider(currentModel), middleware: toolResultMediaAsUserMessage }),
+      );
     } else if (currentProvider === 'anthropic_direct') {
       // Native Anthropic API on the deployment's own credits. The catalog key is the
       // bare Anthropic model id (`claude-opus-5-5`), forwarded as-is.
