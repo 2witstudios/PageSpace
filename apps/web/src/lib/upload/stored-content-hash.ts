@@ -1,5 +1,5 @@
 import { db } from '@pagespace/db/db';
-import { inArray } from '@pagespace/db/operators';
+import { eq, inArray } from '@pagespace/db/operators';
 import { files } from '@pagespace/db/schema/storage';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { normalizeContentHash } from '@pagespace/lib/content-safety/policy';
@@ -29,6 +29,25 @@ export async function loadFileStoragePaths(fileIds: readonly string[]): Promise<
     .from(files)
     .where(inArray(files.id, [...fileIds]));
   return new Map(rows.map((row) => [row.id, row.storagePath]));
+}
+
+/**
+ * The exact byte count of the stored file a page's `filePath` points at, from
+ * `files.sizeBytes`, or null when no row records it.
+ *
+ * Looked up by content hash rather than through `file_pages`, so a page with no
+ * junction row (a bulk copy) resolves too. Use this wherever the number has to be
+ * right: `pages.fileSize` is a 32-bit float, which rounds sizes above 16 MiB.
+ */
+export async function loadStoredFileSize(filePath: string): Promise<number | null> {
+  const contentHash = resolveStoredContentHash(filePath);
+  if (!contentHash) return null;
+  const [row] = await db
+    .select({ sizeBytes: files.sizeBytes })
+    .from(files)
+    .where(eq(files.id, contentHash))
+    .limit(1);
+  return row?.sizeBytes ?? null;
 }
 
 /**

@@ -105,7 +105,6 @@ function scannedPdf(over: Partial<CopyPageRecord> = {}): CopyPageRecord {
     contentMode: 'html',
     content: '',
     filePath: 'f'.repeat(64),
-    fileSize: 72 * 1024 * 1024,
     ...over,
   });
 }

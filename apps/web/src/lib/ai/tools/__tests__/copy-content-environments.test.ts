@@ -22,7 +22,7 @@ const place = (id?: string) => PLACES[id ?? OWN];
 
 const folder: CopyPageRecord = { id: 'folder', title: 'Renders', type: 'FOLDER', contentMode: null, content: null, driveId: 'd1' };
 const doc: CopyPageRecord = { id: 'doc', title: 'Doc', type: 'DOCUMENT', contentMode: 'markdown', content: 'alpha\n', driveId: 'd1', revision: 1 };
-const upload: CopyPageRecord = { id: 'upload', title: 'Clip.mp4', type: 'FILE', contentMode: 'html', content: '', driveId: 'd1', filePath: 'f'.repeat(64), fileSize: 6 };
+const upload: CopyPageRecord = { id: 'upload', title: 'Clip.mp4', type: 'FILE', contentMode: 'html', content: '', driveId: 'd1', filePath: 'f'.repeat(64) };
 
 type Call = { op: string; environmentId: string | undefined; path?: string };
 

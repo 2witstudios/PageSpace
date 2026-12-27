@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   writeText: vi.fn(),
   copyInside: vi.fn(),
   fileIntoDrive: vi.fn(),
+  writeBinary: vi.fn(),
+  fetchOriginal: vi.fn(),
+  loadStoredFileSize: vi.fn(),
 }));
 
 vi.mock('../sandbox-tools-runtime', () => ({
@@ -32,11 +35,16 @@ vi.mock('@pagespace/lib/services/sandbox/tool-runners', async (original) => ({
   ...(await original<typeof import('@pagespace/lib/services/sandbox/tool-runners')>()),
   readSandboxBinaryFileForCopy: mocks.readBinary,
   writeSandboxFile: mocks.writeText,
+  writeSandboxBinaryFile: mocks.writeBinary,
   copySandboxFile: mocks.copyInside,
 }));
 vi.mock('@pagespace/lib/repositories/page-repository', () => ({
   pageRepository: {
-    findById: async (id: string) => ({
+    findById: async (id: string) => id === 'clip' ? {
+      id, title: 'clip.mov', type: 'FILE', contentMode: 'html', content: '', driveId: 'd1', revision: 1,
+      // What pages.fileSize, a 32-bit float, hands back for a 50,233,450-byte upload.
+      filePath: 'f'.repeat(64), fileSize: Math.fround(50_233_450),
+    } : ({
       id, title: 'Doc', type: id === 'folder' ? 'FOLDER' : 'DOCUMENT', contentMode: 'markdown', content: 'alpha\n', driveId: 'd1', revision: 1,
     }),
   },
@@ -55,8 +63,9 @@ vi.mock('../page-write-tools', () => ({ buildAiMutationContext: vi.fn() }));
 vi.mock('@/services/api/page-mutation-service', () => ({ applyPageMutation: vi.fn() }));
 vi.mock('@/lib/upload/create-file-page', () => ({ createFilePage: vi.fn() }));
 vi.mock('@/lib/upload/processor-effects', () => ({
-  enqueueProcessorJob: vi.fn(), fetchOriginalFromProcessor: vi.fn(), reclaimOrphanedOriginal: vi.fn(), storeOriginalViaProcessor: vi.fn(),
+  enqueueProcessorJob: vi.fn(), fetchOriginalFromProcessor: mocks.fetchOriginal, reclaimOrphanedOriginal: vi.fn(), storeOriginalViaProcessor: vi.fn(),
 }));
+vi.mock('@/lib/upload/stored-content-hash', () => ({ loadStoredFileSize: mocks.loadStoredFileSize }));
 vi.mock('@/lib/websocket', () => ({ broadcastPageEvent: vi.fn(), createPageEventPayload: vi.fn() }));
 vi.mock('@/lib/ai/core/user-assistant-identity', () => ({ resolveUserAssistantIdentity: vi.fn() }));
 
@@ -135,5 +144,26 @@ describe('copy_content on a named environment while the own sandbox is unavailab
     mocks.gate.mockResolvedValue({ ok: false, reason: 'quota', error: 'Too many runs.', retryAfter: 30 });
     expect(await run(fileIt(PIPELINE))).toMatchObject({ success: false, message: 'Too many runs.', retryAfter: 30, environment });
     expect(mocks.readBinary).not.toHaveBeenCalled();
+  });
+});
+
+describe('copy_content of an upload whose page size was rounded by the float column', () => {
+  const REAL_SIZE = 50_233_450;
+
+  it('copies the file, reserving its exact stored size', async () => {
+    expect(Math.fround(REAL_SIZE)).toBe(50_233_448);
+    mocks.loadStoredFileSize.mockResolvedValue(REAL_SIZE);
+    // The processor's contract: refuse, never truncate, above maxBytes.
+    mocks.fetchOriginal.mockImplementation(async ({ maxBytes }: { maxBytes: number }) =>
+      REAL_SIZE > maxBytes
+        ? { success: false, reason: 'over_limit', error: 'too large' }
+        : { success: true, bytes: Uint8Array.from([1, 2, 3]) });
+    mocks.writeBinary.mockResolvedValue({ success: true, path: 'clip.mov', bytesWritten: 3 });
+
+    const result = await run({ from: { kind: 'page', pageId: 'clip' }, to: { kind: 'file', path: 'clip.mov', environmentId: PIPELINE } });
+
+    expect(result).toMatchObject({ success: true, environment });
+    expect(mocks.loadStoredFileSize).toHaveBeenCalledWith('f'.repeat(64));
+    expect(mocks.fetchOriginal.mock.calls[0][0].maxBytes).toBe(REAL_SIZE);
   });
 });
