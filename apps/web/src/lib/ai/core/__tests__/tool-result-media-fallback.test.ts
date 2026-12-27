@@ -53,7 +53,7 @@ function fakeModel(first: () => Promise<never>) {
   const streamSentinel: StreamResult = { sentinel: 'stream' } as unknown as StreamResult;
   const doGenerate = vi.fn<LanguageModel['doGenerate']>().mockImplementationOnce(first).mockResolvedValue(generateSentinel);
   const doStream = vi.fn<LanguageModel['doStream']>().mockImplementationOnce(first).mockResolvedValue(streamSentinel);
-  const supportedUrls = {} as Awaited<LanguageModel['supportedUrls']>;
+  const supportedUrls: LanguageModel['supportedUrls'] = Promise.resolve({});
   const inner = { specificationVersion: 'v3', provider: 'glm', modelId: 'glm-5.4', supportedUrls, doGenerate, doStream } as unknown as LanguageModel;
   return { inner, doGenerate, doStream, generateSentinel, streamSentinel, supportedUrls };
 }
@@ -116,6 +116,6 @@ describe('withToolResultMediaFallback', () => {
     expect(fake.doGenerate).toHaveBeenCalledTimes(1);
     expect(fake.doGenerate.mock.calls[0][0]).toBe(options);
     expect(model).toMatchObject({ specificationVersion: 'v3', provider: 'glm', modelId: 'glm-5.4' });
-    await expect(model.supportedUrls).resolves.toBe(fake.supportedUrls);
+    expect(model.supportedUrls).toBe(fake.supportedUrls);
   });
 });
