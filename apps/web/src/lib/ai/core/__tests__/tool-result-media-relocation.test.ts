@@ -12,6 +12,9 @@ import {
   hasToolResultMedia,
   MEDIA_ATTACHED_NOTE,
   MEDIA_REFUSED_NOTE,
+  PDF_WITHHELD_NOTE,
+  PDF_AS_IMAGES_HINT,
+  IMAGES_WITHHELD_NOTE,
   MEDIA_USER_MESSAGE_LABEL,
   mediaSourceLabel,
 } from '../tool-result-media-relocation';
@@ -152,6 +155,58 @@ describe('relocateToolResultMedia', () => {
   });
 });
 
+// Z.ai's OpenAPI, on `file`: "Not support passing both the `file` and `image_url` or `video_url` parameters at the same time."
+describe('relocateToolResultMedia, never images and PDFs in one request', () => {
+  const image = (id: string, data: string) => result(id, 'read_page', [{ mediaType: 'image/png', data }]);
+  const pdf = (id: string, data: string) => result(id, 'read_page', [{ mediaType: 'application/pdf', data, filename: `${id}.pdf` }]);
+  const userImage = { role: 'user', content: [{ type: 'file', mediaType: 'image/png', data: 'USERPNG' }] } as unknown as PromptItem;
+  const filesIn = (prompt: Prompt) =>
+    prompt.flatMap((m) => (m.role === 'user' ? m.content : [])).flatMap((p) => (p.type === 'file' ? [p.data] : []));
+  const notesOf = (item: PromptItem) => (toolResultOf(item).value as Array<{ text: string }>).slice(1).map((v) => v.text);
+
+  it('keeps the later kind when one step returned both, and says what was held back', () => {
+    const pdfLast = relocateToolResultMedia([image('t1', 'IMG'), pdf('t2', 'DOC')]);
+    expect(filesIn(pdfLast)).toEqual(['DOC']);
+    expect(notesOf(pdfLast[0])).toEqual([IMAGES_WITHHELD_NOTE]);
+    expect(notesOf(pdfLast[1])).toEqual([MEDIA_ATTACHED_NOTE]);
+    expect(JSON.stringify(pdfLast)).not.toContain('IMG');
+    // A result whose media was held back gets no source label.
+    expect(JSON.stringify(pdfLast)).not.toContain(mediaSourceLabel('read_page', 't1'));
+
+    const imageLast = relocateToolResultMedia([pdf('t1', 'DOC'), image('t2', 'IMG')]);
+    expect(filesIn(imageLast)).toEqual(['IMG']);
+    expect(notesOf(imageLast[0])).toEqual([PDF_WITHHELD_NOTE]);
+    expect(PDF_WITHHELD_NOTE).toContain('`pages`');
+  });
+
+  it('applies across the whole conversation, with no media message for a run left empty', () => {
+    const prompt: Prompt = [image('t1', 'IMG1'), user('now the paper'), pdf('t2', 'DOC1'), user('and'), pdf('t3', 'DOC2')];
+    const moved = relocateToolResultMedia(prompt);
+    expect(moved.map((m) => m.role)).toEqual(['tool', 'user', 'tool', 'user', 'user', 'tool', 'user']);
+    expect(filesIn(moved)).toEqual(['DOC1', 'DOC2']);
+  });
+
+  it('never drops what the user attached: tool PDFs give way to a user image, even an earlier one', () => {
+    const moved = relocateToolResultMedia([userImage, image('t1', 'IMG'), pdf('t2', 'DOC')]);
+    expect(moved[0]).toBe(userImage);
+    expect(filesIn(moved)).toEqual(['USERPNG', 'IMG']);
+    expect(notesOf(moved[2])).toEqual([PDF_WITHHELD_NOTE]);
+  });
+
+  it('ignores a text file the user attached, which is sent as text', () => {
+    const textFile = { role: 'user', content: [{ type: 'file', mediaType: 'text/plain', data: 'TXT' }] } as unknown as PromptItem;
+    expect(filesIn(relocateToolResultMedia([textFile, pdf('t1', 'DOC')]))).toEqual(['TXT', 'DOC']);
+  });
+
+  it('splits a single result that holds both kinds', () => {
+    const moved = relocateToolResultMedia([
+      result('t1', 'read_page', [{ mediaType: 'application/pdf', data: 'DOC' }, { mediaType: 'image/png', data: 'IMG' }]),
+    ]);
+    expect(filesIn(moved)).toEqual(['IMG']);
+    expect(notesOf(moved[0])).toEqual([MEDIA_ATTACHED_NOTE, PDF_WITHHELD_NOTE]);
+  });
+});
+
 describe('hasToolResultMedia', () => {
   it('is true only for tool results with file parts', () => {
     expect(hasToolResultMedia([result('t1', 'read_page', [{ mediaType: 'image/png', data: PNG }])] as unknown as Prompt)).toBe(true);
@@ -171,6 +226,14 @@ describe('stripToolResultMedia', () => {
       value: [{ type: 'text', text: 'read_page returned:' }, { type: 'text', text: MEDIA_REFUSED_NOTE }],
     });
     expect(JSON.stringify(stripped)).not.toContain(PNG);
+  });
+
+  it('tells the model how to read a refused PDF as images', () => {
+    const stripped = stripToolResultMedia([result('t1', 'read_page', [{ mediaType: 'application/pdf', data: PDF }])]);
+    expect(toolResultOf(stripped[0])).toEqual({
+      type: 'content',
+      value: [{ type: 'text', text: 'read_page returned:' }, { type: 'text', text: `${MEDIA_REFUSED_NOTE} ${PDF_AS_IMAGES_HINT}` }],
+    });
   });
 
   it('returns the same prompt when there is nothing to strip', () => {

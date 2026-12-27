@@ -86,7 +86,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOllama } from 'ollama-ai-provider-v2';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { generateText, streamText, type ModelMessage } from 'ai';
-import { MEDIA_REFUSED_NOTE, MEDIA_USER_MESSAGE_LABEL, mediaSourceLabel } from '../tool-result-media-relocation';
+import { IMAGES_WITHHELD_NOTE, MEDIA_REFUSED_NOTE, MEDIA_USER_MESSAGE_LABEL, mediaSourceLabel } from '../tool-result-media-relocation';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { validateLocalProviderURL } from '@pagespace/lib/security/url-validator';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
@@ -590,7 +590,7 @@ describe('provider-factory', () => {
       const wire = (sent: Sent) => sent.body.messages as Wire[];
       const toolMessages = (messages: Wire[]) => messages.filter((message) => message.role === 'tool');
 
-      it('sends the tool result\'s image and PDF as media in the user message after the tool messages, never as base64 text', async () => {
+      it('sends a tool result\'s PDF as media in the user message after the tool messages, never as base64 text', async () => {
         const { model, sent } = await glmModel(() => okResponse());
         await generateText({ model, messages: toolResultMessages(), maxRetries: 0 });
 
@@ -606,10 +606,25 @@ describe('provider-factory', () => {
         const media = messages[4].content as Array<Record<string, unknown>>;
         expect(media).toEqual([
           { type: 'text', text: MEDIA_USER_MESSAGE_LABEL },
-          { type: 'text', text: mediaSourceLabel('read_page', 't1') },
-          { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } },
           { type: 'text', text: mediaSourceLabel('read_page', 't2') },
           { type: 'file', file: { filename: 'Paper.pdf', file_data: `data:application/pdf;base64,${PDF}` } },
+        ]);
+        // Z.ai takes no request with both `file` and `image_url`: the earlier image is held back and the model told.
+        expect(JSON.stringify(messages)).not.toContain('image_url');
+        expect(toolMessages(messages)[0].content).toContain(IMAGES_WITHHELD_NOTE);
+      });
+
+      it('sends an image tool result as image_url', async () => {
+        const { model, sent } = await glmModel(() => okResponse());
+        const messages: ModelMessage[] = [
+          { role: 'user', content: 'look' },
+          { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 't1', toolName: 'read_page', input: { title: 'Diagram.png' } }] },
+          toolResultMessages()[2],
+        ];
+        await generateText({ model, messages, maxRetries: 0 });
+
+        expect((wire(sent[0])[3].content as unknown[]).slice(2)).toEqual([
+          { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } },
         ]);
       });
 
@@ -621,7 +636,7 @@ describe('provider-factory', () => {
         const messages = wire(sent[0]);
         expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool', 'user']);
         expect(JSON.stringify(toolMessages(messages))).not.toContain(PNG.slice(0, 64));
-        expect((messages[4].content as Array<Record<string, unknown>>)[2]).toMatchObject({ type: 'image_url' });
+        expect((messages[4].content as Array<Record<string, unknown>>)[2]).toMatchObject({ type: 'file' });
       });
 
       it('retries once without the media when the endpoint refuses the request, and logs it', async () => {
@@ -653,7 +668,7 @@ describe('provider-factory', () => {
         expect(sent).toHaveLength(2);
         expect(sent.map(({ body }) => body.stream)).toEqual([true, true]);
         // The refused request carried the media; the retry does not.
-        expect(JSON.stringify(wire(sent[0]))).toContain(PNG.slice(0, 64));
+        expect(JSON.stringify(wire(sent[0]))).toContain(PDF.slice(0, 64));
         const retry = wire(sent[1]);
         expect(retry.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool']);
         expect(JSON.stringify(retry)).not.toContain(PNG.slice(0, 64));
