@@ -86,7 +86,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOllama } from 'ollama-ai-provider-v2';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { generateText, streamText, type ModelMessage } from 'ai';
-import { MEDIA_REFUSED_NOTE } from '../tool-result-media-relocation';
+import { MEDIA_REFUSED_NOTE, MEDIA_USER_MESSAGE_LABEL, mediaSourceLabel } from '../tool-result-media-relocation';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { validateLocalProviderURL } from '@pagespace/lib/security/url-validator';
 import { isOnPrem } from '@pagespace/lib/deployment-mode';
@@ -604,9 +604,13 @@ describe('provider-factory', () => {
           expect(tool.content).not.toContain(PDF.slice(0, 64));
         }
         const media = messages[4].content as Array<Record<string, unknown>>;
-        expect(media[0]).toMatchObject({ type: 'text' });
-        expect(media[1]).toEqual({ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } });
-        expect(media[2]).toEqual({ type: 'file', file: { filename: 'Paper.pdf', file_data: `data:application/pdf;base64,${PDF}` } });
+        expect(media).toEqual([
+          { type: 'text', text: MEDIA_USER_MESSAGE_LABEL },
+          { type: 'text', text: mediaSourceLabel('read_page', 't1') },
+          { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } },
+          { type: 'text', text: mediaSourceLabel('read_page', 't2') },
+          { type: 'file', file: { filename: 'Paper.pdf', file_data: `data:application/pdf;base64,${PDF}` } },
+        ]);
       });
 
       it('does the same for a streamed turn', async () => {
@@ -617,7 +621,7 @@ describe('provider-factory', () => {
         const messages = wire(sent[0]);
         expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool', 'user']);
         expect(JSON.stringify(toolMessages(messages))).not.toContain(PNG.slice(0, 64));
-        expect((messages[4].content as Array<Record<string, unknown>>)[1]).toMatchObject({ type: 'image_url' });
+        expect((messages[4].content as Array<Record<string, unknown>>)[2]).toMatchObject({ type: 'image_url' });
       });
 
       it('retries once without the media when the endpoint refuses the request, and logs it', async () => {
@@ -634,6 +638,27 @@ describe('provider-factory', () => {
         expect(JSON.stringify(retry)).not.toContain(PNG.slice(0, 64));
         expect(JSON.stringify(retry)).not.toContain(PDF.slice(0, 64));
         expect(JSON.stringify(retry)).toContain(MEDIA_REFUSED_NOTE);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][1]).toEqual(expect.objectContaining({ model: 'glm-5.4', statusCode: 400 }));
+        warn.mockRestore();
+      });
+
+      it('retries a streamed turn once without the media when the endpoint refuses it', async () => {
+        const warn = vi.spyOn(loggers.ai, 'warn').mockImplementation(() => undefined);
+        const { model, sent } = await glmModel((s) => (s.length === 1 ? refusal() : okStream()));
+
+        const stream = streamText({ model, messages: toolResultMessages(), maxRetries: 0 });
+
+        expect(await stream.text).toBe('ok');
+        expect(sent).toHaveLength(2);
+        expect(sent.map(({ body }) => body.stream)).toEqual([true, true]);
+        // The refused request carried the media; the retry does not.
+        expect(JSON.stringify(wire(sent[0]))).toContain(PNG.slice(0, 64));
+        const retry = wire(sent[1]);
+        expect(retry.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool']);
+        expect(JSON.stringify(retry)).not.toContain(PNG.slice(0, 64));
+        expect(JSON.stringify(retry)).not.toContain(PDF.slice(0, 64));
+        for (const tool of toolMessages(retry)) expect(tool.content).toContain(MEDIA_REFUSED_NOTE);
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls[0][1]).toEqual(expect.objectContaining({ model: 'glm-5.4', statusCode: 400 }));
         warn.mockRestore();
