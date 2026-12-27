@@ -193,6 +193,14 @@ describe('relocateToolResultMedia, never images and PDFs in one request', () => 
     expect(notesOf(moved[2])).toEqual([PDF_WITHHELD_NOTE]);
   });
 
+  it('does not promise that asking again brings images back when the PDF is the user\'s own', () => {
+    const userPdf = { role: 'user', content: [{ type: 'file', mediaType: 'application/pdf', data: 'USERDOC' }] } as unknown as PromptItem;
+    const moved = relocateToolResultMedia([userPdf, image('t1', 'IMG')]);
+    expect(filesIn(moved)).toEqual(['USERDOC']);
+    expect(notesOf(moved[1])).toEqual([IMAGES_WITHHELD_NOTE]);
+    expect(IMAGES_WITHHELD_NOTE).toContain('If the user attached the PDF, calling again will not help.');
+  });
+
   it('ignores a text file the user attached, which is sent as text', () => {
     const textFile = { role: 'user', content: [{ type: 'file', mediaType: 'text/plain', data: 'TXT' }] } as unknown as PromptItem;
     expect(filesIn(relocateToolResultMedia([textFile, pdf('t1', 'DOC')]))).toEqual(['TXT', 'DOC']);

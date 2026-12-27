@@ -62,7 +62,7 @@ export const PDF_WITHHELD_NOTE =
 
 /** Said in a tool result whose images are held back because the request carries a PDF. */
 export const IMAGES_WITHHELD_NOTE =
-  '[The images this tool returned are not attached: this model cannot receive images and PDFs together, and this conversation has a PDF. If you still need them, call the tool again; the PDF is then held back instead.]';
+  '[The images this tool returned are not attached: this model cannot receive images and PDFs together, and this conversation has a PDF. If a tool returned the PDF, call this tool again to get the images; the PDF is then held back instead. If the user attached the PDF, calling again will not help.]';
 
 /**
  * The first part of the user message that carries a run's media. The user role
