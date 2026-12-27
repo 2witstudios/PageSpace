@@ -31,11 +31,19 @@ function call(id: string, name: string): PromptItem {
   return { role: 'assistant', content: [{ type: 'tool-call', toolCallId: id, toolName: name, input: {} }] } as unknown as PromptItem;
 }
 
-/** A tool result whose `content` output carries text plus the given media parts. */
+/**
+ * A tool result whose `content` output carries text plus the given media parts, in
+ * the shape a tool's toModelOutput returns (read-page-vision-output.ts) and the
+ * SDK passes through to the language model: `image-data` for images, `file-data` for files.
+ */
 function result(id: string, name: string, media: Array<{ mediaType: string; data: string; filename?: string }>): PromptItem {
   const value: unknown[] = [{ type: 'text', text: `${name} returned:` }];
   for (const part of media) {
-    value.push({ type: 'file', mediaType: part.mediaType, data: part.data, ...(part.filename ? { filename: part.filename } : {}) });
+    if (part.mediaType === 'application/pdf') {
+      value.push({ type: 'file-data', data: part.data, mediaType: part.mediaType, ...(part.filename ? { filename: part.filename } : {}) });
+    } else {
+      value.push({ type: 'image-data', data: part.data, mediaType: part.mediaType });
+    }
   }
   return {
     role: 'tool',

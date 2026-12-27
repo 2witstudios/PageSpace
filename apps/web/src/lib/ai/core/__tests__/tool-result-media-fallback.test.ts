@@ -8,15 +8,16 @@
  * rethrown untouched, and only the model id and status are ever logged.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { APICallError, type LanguageModel } from 'ai';
+import { APICallError, type LanguageModelMiddleware } from 'ai';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { withToolResultMediaFallback } from '../tool-result-media-fallback';
 import { MEDIA_REFUSED_NOTE } from '../tool-result-media-relocation';
 
-type CallOptions = Parameters<LanguageModel['doGenerate']>[0];
+type Model = Parameters<NonNullable<LanguageModelMiddleware['transformParams']>>[0]['model'];
+type CallOptions = Parameters<Model['doGenerate']>[0];
 type Prompt = CallOptions['prompt'];
-type GenerateResult = Awaited<ReturnType<LanguageModel['doGenerate']>>;
-type StreamResult = Awaited<ReturnType<LanguageModel['doStream']>>;
+type GenerateResult = Awaited<ReturnType<Model['doGenerate']>>;
+type StreamResult = Awaited<ReturnType<Model['doStream']>>;
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
 
@@ -35,7 +36,7 @@ const withMedia: Prompt = [
     role: 'tool',
     content: [{
       type: 'tool-result', toolCallId: 't1', toolName: 'read_page',
-      output: { type: 'content', value: [{ type: 'text', text: 'read_page returned:' }, { type: 'file', mediaType: 'image/png', data: PNG }] },
+      output: { type: 'content', value: [{ type: 'text', text: 'read_page returned:' }, { type: 'image-data', data: PNG, mediaType: 'image/png' }] },
     }],
   },
 ];
@@ -51,10 +52,10 @@ const callOptions = (prompt: Prompt): CallOptions => ({ prompt, tools: [] } as u
 function fakeModel(first: () => Promise<never>) {
   const generateSentinel: GenerateResult = { sentinel: 'generate' } as unknown as GenerateResult;
   const streamSentinel: StreamResult = { sentinel: 'stream' } as unknown as StreamResult;
-  const doGenerate = vi.fn<LanguageModel['doGenerate']>().mockImplementationOnce(first).mockResolvedValue(generateSentinel);
-  const doStream = vi.fn<LanguageModel['doStream']>().mockImplementationOnce(first).mockResolvedValue(streamSentinel);
-  const supportedUrls: LanguageModel['supportedUrls'] = Promise.resolve({});
-  const inner = { specificationVersion: 'v3', provider: 'glm', modelId: 'glm-5.4', supportedUrls, doGenerate, doStream } as unknown as LanguageModel;
+  const doGenerate = vi.fn<Model['doGenerate']>().mockImplementationOnce(first).mockResolvedValue(generateSentinel);
+  const doStream = vi.fn<Model['doStream']>().mockImplementationOnce(first).mockResolvedValue(streamSentinel);
+  const supportedUrls: Model['supportedUrls'] = Promise.resolve({});
+  const inner = { specificationVersion: 'v3', provider: 'glm', modelId: 'glm-5.4', supportedUrls, doGenerate, doStream } as unknown as Model;
   return { inner, doGenerate, doStream, generateSentinel, streamSentinel, supportedUrls };
 }
 

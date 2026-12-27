@@ -587,7 +587,7 @@ describe('provider-factory', () => {
         ] } }] },
       ];
       type Wire = { role: string; content: unknown };
-      const wire = (sent: Sent[]) => sent.body.messages as Wire[];
+      const wire = (sent: Sent) => sent.body.messages as Wire[];
       const toolMessages = (messages: Wire[]) => messages.filter((message) => message.role === 'tool');
 
       it('sends the tool result\'s image and PDF as media in the user message after the tool messages, never as base64 text', async () => {

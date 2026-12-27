@@ -27,7 +27,7 @@ type Prompt = CallOptions['prompt'];
 type Message = Prompt[number];
 
 type ToolMessage = Extract<Message, { role: 'tool' }>;
-type ToolResult = ToolMessage['content'][number];
+type ToolResult = Extract<ToolMessage['content'][number], { type: 'tool-result' }>;
 type ContentOutput = Extract<ToolResult['output'], { type: 'content' }>;
 type ContentItem = ContentOutput['value'][number];
 
@@ -83,7 +83,7 @@ function stripToolMessageMedia(message: ToolMessage, note: string): StrippedTool
   let changed = false;
   const toolNames: string[] = [];
   const parts: UserFilePart[] = [];
-  const content = message.content.map((part): ToolResult => {
+  const content = message.content.map((part): ToolMessage['content'][number] => {
     if (part.type !== 'tool-result' || part.output.type !== 'content') return part;
     const media = part.output.value.filter(isMediaItem);
     if (media.length === 0) return part;

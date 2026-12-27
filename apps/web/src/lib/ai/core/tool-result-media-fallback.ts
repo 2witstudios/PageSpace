@@ -14,11 +14,18 @@
  * transformed params, so there is no way to re-run with different params from
  * inside one.
  */
-import { APICallError, type LanguageModel } from 'ai';
+import { APICallError, type LanguageModelMiddleware } from 'ai';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { hasToolResultMedia, stripToolResultMedia } from './tool-result-media-relocation';
 
-type CallOptions = Parameters<LanguageModel['doGenerate']>[0];
+/**
+ * The model a middleware sees. `ai`'s `LanguageModel` is a union (a model id or
+ * a V2 model besides V3), so the V3 type — the one `wrapLanguageModel` takes and
+ * returns — is taken from the public middleware instead of from
+ * `@ai-sdk/provider`, which only reaches this package transitively.
+ */
+type Model = Parameters<NonNullable<LanguageModelMiddleware['transformParams']>>[0]['model'];
+type CallOptions = Parameters<Model['doGenerate']>[0];
 type Prompt = CallOptions['prompt'];
 
 /** Z.ai's documented validation-refusal codes; a 5xx or 429 is not about the media. */
@@ -35,7 +42,7 @@ function isMediaRefusal(error: unknown, prompt: Prompt): error is APICallError {
  * media is retried once without it. The model's identity (provider, model id,
  * supportedUrls, specification version) is preserved.
  */
-export function withToolResultMediaFallback(model: LanguageModel): LanguageModel {
+export function withToolResultMediaFallback(model: Model): Model {
   /** Shared by doGenerate and doStream: `call` is the inner method to invoke. */
   async function withFallback<T>(options: CallOptions, call: (options: CallOptions) => PromiseLike<T>): Promise<T> {
     try {
