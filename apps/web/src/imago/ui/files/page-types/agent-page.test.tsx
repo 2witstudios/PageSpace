@@ -100,14 +100,15 @@ describe('Agent views strip on a phone', () => {
     const container = mount(h(AgentPage, props));
     const actual = {
       tabs: tabs(container).map((tab) => tab.textContent),
+      names: tabs(container).map((tab) => tab.getAttribute('aria-label')),
       link: strip(container)?.querySelector('a')?.textContent,
     };
     vi.unstubAllGlobals();
     assert({
       given: 'an agent page on a phone',
-      should: 'leave the agent name out of the Settings tab and the words out of the Open in Agents link',
+      should: 'show a short Settings tab still named after the agent, and no words in the Open in Agents link',
       actual,
-      expected: { tabs: ['Chat', 'History', 'Settings'], link: '' },
+      expected: { tabs: ['Chat', 'History', 'Settings'], names: [null, null, 'Launch Agent settings'], link: '' },
     });
   });
 });

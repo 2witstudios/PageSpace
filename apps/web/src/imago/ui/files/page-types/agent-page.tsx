@@ -81,8 +81,8 @@ const tabClass = (on: boolean): string =>
 
 /**
  * The 44px Agent views strip: Chat / History / settings tabs, Open in Agents, and a new conversation.
- * A phone's strip has no room for the agent's name (the head above says it) for the tabs'
- * icons, or for the link's words.
+ * A phone's strip has no room for the agent's name (the head above says it), the tabs'
+ * icons or the link's words. The settings tab and the link keep their full accessible names.
  */
 function AgentViewsStrip({
   title,
@@ -114,6 +114,7 @@ function AgentViewsStrip({
             type="button"
             role="tab"
             aria-selected={view === tab}
+            aria-label={phone && tab === 'settings' ? `${title} settings` : undefined}
             data-tour={tab === 'settings' ? 'agent-settings' : undefined}
             className={tabClass(view === tab)}
             onClick={() => onSelect(tab)}
