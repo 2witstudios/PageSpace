@@ -207,7 +207,10 @@ describe('supportsToolResultMedia', () => {
   it('is true for anthropic_direct, whose @ai-sdk/anthropic maps media to image/document blocks', () => {
     expect(supportsToolResultMedia('anthropic_direct')).toBe(true);
   });
-  for (const provider of ['glm', 'ollama', 'lmstudio', 'azure_openai']) {
+  it('is true for glm: the Z.ai route carries tool-result media in a user message (tool-result-media-relocation)', () => {
+    expect(supportsToolResultMedia('glm')).toBe(true);
+  });
+  for (const provider of ['ollama', 'lmstudio', 'azure_openai']) {
     it(`is false for ${provider}, whose SDK sends tool-result media as JSON text`, () => {
       expect(supportsToolResultMedia(provider)).toBe(false);
     });
@@ -215,12 +218,21 @@ describe('supportsToolResultMedia', () => {
 });
 
 describe('getToolMediaCapabilities', () => {
-  it('reports a vision model on a provider that cannot receive tool-result media', () => {
+  it('reports images but no PDF input for GLM 5.3 Flash on the admin-only Z.ai (glm) provider', () => {
     assert({
-      given: 'GLM 5.3 Flash on the admin-only Z.ai (glm) provider',
-      should: 'keep its vision label but report no tool-result media and no PDF input',
+      given: 'GLM 5.3 Flash on the admin-only Z.ai (glm) provider (text,image,video — no file input)',
+      should: 'keep its vision label, report tool-result media and no PDF input',
       actual: getToolMediaCapabilities('glm-5.3-flash', 'glm'),
-      expected: { hasVision: true, hasPdfInput: false, hasToolResultMedia: false },
+      expected: { hasVision: true, hasPdfInput: false, hasToolResultMedia: true },
+    });
+  });
+
+  it('reports full media for GLM-5.4 on the admin-only Z.ai (glm) provider', () => {
+    assert({
+      given: 'GLM-5.4 on the admin-only Z.ai (glm) provider (Video / Image / Text / File input per docs.z.ai)',
+      should: 'report vision, PDF input and tool-result media',
+      actual: getToolMediaCapabilities('glm-5.4', 'glm'),
+      expected: { hasVision: true, hasPdfInput: true, hasToolResultMedia: true },
     });
   });
 
