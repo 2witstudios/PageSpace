@@ -2238,6 +2238,12 @@
     .grow {
       flex-grow: 1;
     }
+    .basis-48 {
+      flex-basis: calc(var(--spacing) * 48);
+    }
+    .basis-56 {
+      flex-basis: calc(var(--spacing) * 56);
+    }
     .basis-\[calc\(100\%-2\.5rem\)\] {
       flex-basis: calc(100% - 2.5rem);
     }
@@ -2686,6 +2692,9 @@
     }
     .gap-y-2 {
       row-gap: calc(var(--spacing) * 2);
+    }
+    .gap-y-3 {
+      row-gap: calc(var(--spacing) * 3);
     }
     .divide-y {
       :where(& > :not(:last-child)) {
@@ -3929,9 +3938,6 @@
     }
     .px-8 {
       padding-inline: calc(var(--spacing) * 8);
-    }
-    .px-9 {
-      padding-inline: calc(var(--spacing) * 9);
     }
     .px-10 {
       padding-inline: calc(var(--spacing) * 10);
@@ -6932,6 +6938,11 @@
         border-left-width: 1px;
       }
     }
+    .sm\:p-6 {
+      @media (width >= 40rem) {
+        padding: calc(var(--spacing) * 6);
+      }
+    }
     .sm\:px-2\.5 {
       @media (width >= 40rem) {
         padding-inline: calc(var(--spacing) * 2.5);
@@ -6950,6 +6961,11 @@
     .sm\:px-6 {
       @media (width >= 40rem) {
         padding-inline: calc(var(--spacing) * 6);
+      }
+    }
+    .sm\:px-9 {
+      @media (width >= 40rem) {
+        padding-inline: calc(var(--spacing) * 9);
       }
     }
     .sm\:py-2 {

@@ -243,13 +243,13 @@ export function AgentIntegrationsPanel({ pageId, driveId }: AgentIntegrationsPan
 
                 return (
                   <div key={connection.id} className="border rounded-lg">
-                    <div className="flex items-center justify-between p-3">
+                    <div className="flex items-center justify-between gap-3 p-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="p-1.5 rounded-full bg-muted flex-shrink-0">
                           <Plug2 className="h-3.5 w-3.5 text-muted-foreground" />
                         </div>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className="text-sm font-medium truncate">{connection.name}</span>
                             <IntegrationStatusBadge status={connection.status} />
                             {connection.visibility && (
@@ -378,7 +378,7 @@ export function AgentIntegrationsPanel({ pageId, driveId }: AgentIntegrationsPan
                                               }
                                               className="mt-1"
                                             />
-                                            <div className="flex-1">
+                                            <div className="min-w-0 flex-1 break-words">
                                               <label
                                                 htmlFor={id}
                                                 className="text-sm font-medium cursor-pointer"

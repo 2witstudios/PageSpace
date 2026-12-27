@@ -129,8 +129,8 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-2">
-        <div>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-x-2 gap-y-3">
+        <div className="min-w-0 flex-1 basis-56">
           <CardTitle className="flex items-center gap-2">
             <KeyRound className="h-4 w-4" /> Accounts
           </CardTitle>
@@ -150,8 +150,8 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
         {error && <p className="text-sm text-destructive">Accounts could not be loaded.</p>}
         {configured && !isLoading && listedAccounts.length === 0 && <p className="text-sm text-muted-foreground">No accounts yet.</p>}
         {listedAccounts.map((account) => (
-          <div key={account.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
-            <div className="min-w-0 space-y-1">
+          <div key={account.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
+            <div className="min-w-0 flex-1 basis-48 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium truncate">{account.name}</span>
                 <Badge variant={account.status === 'active' ? 'secondary' : 'destructive'}>{account.status}</Badge>
@@ -183,7 +183,7 @@ export function AgentAccountsPanel({ scope }: { readonly scope: AgentAccountScop
               )}
             </div>
             {(account.status === 'active' || isExpiredLegacyGoogle(account)) && (
-              <div className="flex shrink-0 gap-2">
+              <div className="flex max-w-full flex-wrap gap-2">
                 {isExpiredLegacyGoogle(account) && replacementNeeded.has(account.id) && (
                   <Button type="button" size="sm" variant="outline" onClick={() => setAdding('google-replacement')}>
                     Add a new Google account

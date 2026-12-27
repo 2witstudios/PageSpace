@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { tierQueries } from '@/imago/ui/frame/viewport/viewport-tier';
 import { SettingsSubnav, type SettingsSubnavItem } from './settings-subnav';
 import { useSettingsSubnavStore } from './settings-subnav-store';
 
@@ -19,6 +20,14 @@ const rows = (container: HTMLElement): HTMLButtonElement[] =>
 const button = (container: HTMLElement, label: string): HTMLButtonElement | null =>
   container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
+const onPhone = (): void => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === tierQueries[0],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+};
+
 const render = (selected: Key = 'behavior', onSelect = vi.fn()) =>
   mount(
     <SettingsSubnav<Key> navLabel="Agent settings" heading="Settings" items={items} selected={selected} onSelect={onSelect}>
@@ -30,7 +39,10 @@ beforeEach(() => {
   useSettingsSubnavStore.setState({ open: true });
 });
 
-afterEach(unmountAll);
+afterEach(() => {
+  unmountAll();
+  vi.unstubAllGlobals();
+});
 
 describe('SettingsSubnav', () => {
   test('renders a persistent nav named by the caller with one row per category', () => {
@@ -112,6 +124,69 @@ describe('SettingsSubnav', () => {
       should: 'reopen the nav and return to the Close settings menu control',
       actual: { nav: nav(container) !== null, close: button(container, 'Close settings menu') !== null, store: useSettingsSubnavStore.getState().open },
       expected: { nav: true, close: true, store: true },
+    });
+  });
+});
+
+/** What a phone shows: the list, or the form with the way back. The form stays in the page behind the list. */
+const screen = (container: HTMLElement) => {
+  const form = container.querySelector('[data-testid="form"]');
+  return { list: nav(container) !== null, form: form !== null && form.closest('.hidden') === null, mounted: form !== null };
+};
+
+describe('SettingsSubnav on a phone', () => {
+  beforeEach(onPhone);
+
+  test('starts on the list alone', () => {
+    const container = render();
+    assert({
+      given: 'settings opened on a phone',
+      should: 'show only the category list, whatever the desktop nav was left at',
+      actual: screen(container),
+      expected: { list: true, form: false, mounted: true },
+    });
+  });
+
+  test('opens a picked category over the list, and goes back', () => {
+    const onSelect = vi.fn();
+    const container = render('tools', onSelect);
+    const form = container.querySelector('[data-testid="form"]');
+    const tools = rows(container)[2];
+    if (tools) click(tools);
+    const picked = { ...screen(container), focus: document.activeElement?.getAttribute('aria-label') };
+    const back = button(container, 'Show settings menu');
+    if (back) click(back);
+    assert({
+      given: 'the Tools row pressed, then the back control',
+      should: 'show the form alone, then the list, moving focus along and keeping the same form mounted',
+      actual: {
+        calls: onSelect.mock.calls,
+        picked,
+        returned: screen(container),
+        focus: document.activeElement === rows(container)[2],
+        sameForm: container.querySelector('[data-testid="form"]') === form,
+      },
+      expected: {
+        calls: [['tools']],
+        picked: { list: false, form: true, mounted: true, focus: 'Show settings menu' },
+        returned: { list: true, form: false, mounted: true },
+        focus: true,
+        sameForm: true,
+      },
+    });
+  });
+
+  test('opens on the form when the address names a category', () => {
+    const container = mount(
+      <SettingsSubnav<Key> navLabel="Agent settings" heading="Settings" items={items} selected="tools" onSelect={vi.fn()} linked>
+        <div data-testid="form">Tools form</div>
+      </SettingsSubnav>,
+    );
+    assert({
+      given: 'a link to one category',
+      should: 'show its form, not the list',
+      actual: screen(container),
+      expected: { list: false, form: true, mounted: true },
     });
   });
 });

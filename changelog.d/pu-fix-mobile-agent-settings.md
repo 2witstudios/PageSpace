@@ -1,0 +1,1 @@
+- **Imago on a phone:** agent settings are usable. The list of categories and the form you pick each take the whole screen, with a way back, and cards, buttons and the tab strip fit the width. Canvas settings work the same way.

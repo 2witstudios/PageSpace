@@ -65,8 +65,9 @@ export function CanvasSettingsPanel({ pageId, content, onContentChange }: Canvas
       items={categories}
       selected={category}
       onSelect={setCategory}
+      linked={raw !== null}
     >
-      <div className="mx-auto max-w-2xl space-y-4 p-6">
+      <div className="mx-auto max-w-2xl space-y-4 p-4 sm:p-6">
         <h2 className="text-lg font-medium">{title}</h2>
         {category === 'publish' && <CanvasPublishSettingsSection pageId={pageId} />}
         {category === 'appearance' && <CanvasAppearanceSettingsSection pageId={pageId} />}

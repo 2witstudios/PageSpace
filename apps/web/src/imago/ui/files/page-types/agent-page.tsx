@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from '@/imago/routing/navigation';
-import { AlarmClock, Bot, Cable, History, KeyRound, MessageSquare, Moon, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
+import { AlarmClock, ArrowUpRight, Bot, Cable, History, KeyRound, MessageSquare, Moon, Plus, Settings, Shield, Wrench, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import Link from '@/imago/retained-adapters/link';
 import { RetainedChat } from '@/imago/retained-adapters/retained-chat';
@@ -20,6 +20,7 @@ import { conversationRoom } from '@pagespace/lib/realtime/rooms';
 import type { AccessRevokedPayload } from '@pagespace/lib/realtime/kick-client';
 import { useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { useScrollToMessage } from '@/hooks/useScrollToMessage';
+import { usePhone } from '@/imago/ui/frame/viewport/use-viewport-tier';
 import type { PageTypeProps } from './shared';
 import { ChipsRow } from '@/imago/ui/chat/chips-row/chips-row';
 
@@ -76,9 +77,13 @@ const reportFailure = (error: unknown): void => {
 };
 
 const tabClass = (on: boolean): string =>
-  `flex h-segment cursor-pointer items-center gap-2 rounded-md border-0 px-3 text-xs ${on ? 'bg-background font-medium text-ink shadow-1' : 'bg-transparent text-ink-muted'}`;
+  `flex h-segment min-w-0 cursor-pointer items-center gap-2 rounded-md border-0 px-3 text-xs phone:h-phone-tap ${on ? 'bg-background font-medium text-ink shadow-1' : 'bg-transparent text-ink-muted'}`;
 
-/** The 44px Agent views strip: Chat / History / settings tabs, Open in Agents, and a new conversation. */
+/**
+ * The 44px Agent views strip: Chat / History / settings tabs, Open in Agents, and a new conversation.
+ * A phone's strip has no room for the agent's name (the head above says it) for the tabs'
+ * icons, or for the link's words.
+ */
 function AgentViewsStrip({
   title,
   driveId,
@@ -94,14 +99,15 @@ function AgentViewsStrip({
   readonly onSelect: (view: AgentView) => void;
   readonly onNewConversation: () => void;
 }) {
+  const phone = usePhone();
   const tabs: readonly { readonly view: AgentView; readonly label: string; readonly Icon: LucideIcon }[] = [
     { view: 'chat', label: 'Chat', Icon: MessageSquare },
     { view: 'history', label: 'History', Icon: History },
-    { view: 'settings', label: `${title} settings`, Icon: Settings },
+    { view: 'settings', label: phone ? 'Settings' : `${title} settings`, Icon: Settings },
   ];
   return (
     <ToolbarStrip label="Agent views">
-      <div role="tablist" aria-label="Agent" className="flex rounded-lg bg-fill p-px">
+      <div role="tablist" aria-label="Agent" className="flex min-w-0 rounded-lg bg-fill p-px">
         {tabs.map(({ view: tab, label, Icon }) => (
           <button
             key={tab}
@@ -112,24 +118,29 @@ function AgentViewsStrip({
             className={tabClass(view === tab)}
             onClick={() => onSelect(tab)}
           >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-            {label}
+            {!phone && <Icon className="h-4 w-4 flex-none" aria-hidden="true" />}
+            <span className="truncate">{label}</span>
           </button>
         ))}
       </div>
       <div className="flex-1" />
       <Link
         href={buildAgentSelectionUrl({ driveId, agentId: pageId })}
-        className="flex h-segment items-center gap-2 rounded-md px-3 text-xs text-ink-muted"
+        aria-label={phone ? 'Open in Agents' : undefined}
+        className={
+          phone
+            ? 'flex size-phone-tap flex-none items-center justify-center rounded-md text-ink-muted'
+            : 'flex h-segment flex-none items-center gap-2 rounded-md px-3 text-xs text-ink-muted'
+        }
       >
-        Open in Agents
+        {phone ? <ArrowUpRight className="h-4 w-4" aria-hidden="true" /> : 'Open in Agents'}
       </Link>
       <button
         type="button"
         aria-label="Start a new conversation"
         title="Start a new conversation"
         onClick={onNewConversation}
-        className="flex h-segment w-segment items-center justify-center rounded-md border-0 bg-transparent text-ink-muted"
+        className="flex h-segment w-segment flex-none items-center justify-center rounded-md border-0 bg-transparent text-ink-muted phone:size-phone-tap"
       >
         <Plus className="h-4 w-4" aria-hidden="true" />
       </button>
@@ -310,6 +321,7 @@ export function AgentPage({ page, driveId, pageId }: PageTypeProps) {
           items={settingsItems}
           selected={activeCategory}
           onSelect={selectCategory}
+          linked={searchParams?.has(CATEGORY_PARAM) === true}
         >
           <AgentSettings
             pageId={pageId}

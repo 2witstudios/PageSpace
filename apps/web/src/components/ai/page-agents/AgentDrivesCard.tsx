@@ -117,8 +117,8 @@ export function AgentDrivesCard({ agentPageId }: { agentPageId: string }) {
     <Card>
       <CardHeader>
         <div className="flex items-center gap-2">
-          <Network className="h-5 w-5" />
-          <div>
+          <Network className="h-5 w-5 shrink-0" />
+          <div className="min-w-0">
             <CardTitle className="text-lg">Drives this agent can access</CardTitle>
             <CardDescription>
               The agent can read and act in these drives using its tools, inheriting your access to each.
@@ -137,10 +137,10 @@ export function AgentDrivesCard({ agentPageId }: { agentPageId: string }) {
             {agentDrives.map((drive) => (
               <li
                 key={drive.driveId}
-                className="flex items-center justify-between rounded-md border px-3 py-2"
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border px-3 py-2"
               >
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">{drive.driveName}</span>
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="min-w-0 break-words text-sm font-medium">{drive.driveName}</span>
                   {drive.isHome ? (
                     <Badge variant="outline">Home</Badge>
                   ) : drive.role === 'ADMIN' || drive.role === 'OWNER' ? (
@@ -183,7 +183,7 @@ export function AgentDrivesCard({ agentPageId }: { agentPageId: string }) {
 
         <div className="flex items-center gap-2">
           <Select value={selected} onValueChange={setSelected} disabled={available.length === 0 || adding}>
-            <SelectTrigger className="h-8 flex-1 text-sm">
+            <SelectTrigger className="h-8 min-w-0 flex-1 text-sm">
               <SelectValue placeholder={available.length === 0 ? 'No more drives to add' : 'Add a drive…'} />
             </SelectTrigger>
             <SelectContent>

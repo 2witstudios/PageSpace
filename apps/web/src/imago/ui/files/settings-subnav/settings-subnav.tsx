@@ -1,9 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { paneHeaderClass } from '@/imago/ui/frame/pane/pane-class';
 import { headControlClass } from '@/imago/ui/frame/controls/controls-class';
+import { usePhone } from '@/imago/ui/frame/viewport/use-viewport-tier';
 import { useSettingsSubnavStore } from './settings-subnav-store';
 
 /** One category row of a settings sub-nav: the key it selects, its title and its one-line copy. */
@@ -21,6 +22,8 @@ export type SettingsSubnavProps<Key extends string> = {
   readonly items: readonly SettingsSubnavItem<Key>[];
   readonly selected: Key;
   readonly onSelect: (key: Key) => void;
+  /** The address already names a category, so a phone opens on its form instead of the list. */
+  readonly linked?: boolean;
   /** The selected category's form, drawn to the right of the nav. */
   readonly children: ReactNode;
 };
@@ -34,9 +37,87 @@ const rowClass = (current: boolean): string =>
  * The shared in-middle settings sub-nav (IMC-3.12): a persistent category nav on the left and the
  * selected category's form on the right. "Close settings menu" collapses the nav to a "Show
  * settings menu" button at the start of the area head; that state lives in the settings sub-nav
- * store, so every settings area (agent, canvas) opens and closes together.
+ * store, so every settings area (agent, canvas) opens and closes together. A phone shows one of the
+ * two at a time (PhoneSettingsSubnav).
  */
-export function SettingsSubnav<Key extends string>({
+export function SettingsSubnav<Key extends string>(props: SettingsSubnavProps<Key>) {
+  return usePhone() ? <PhoneSettingsSubnav {...props} /> : <SplitSettingsSubnav {...props} />;
+}
+
+/**
+ * The sub-nav on a phone: the full-width list of categories, then the picked one's form with a way
+ * back. The form stays mounted behind the list, so going back does not drop unsaved edits.
+ */
+function PhoneSettingsSubnav<Key extends string>({
+  navLabel,
+  heading,
+  items,
+  selected,
+  onSelect,
+  linked = false,
+  children,
+}: SettingsSubnavProps<Key>) {
+  const [listed, setListed] = useState(!linked);
+  const back = useRef<HTMLButtonElement>(null);
+  const selectedRow = useRef<HTMLButtonElement>(null);
+  // The control just pressed is gone from the screen, so focus moves to its counterpart.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    (listed ? selectedRow : back).current?.focus();
+  }, [listed]);
+  const show = (list: boolean): void => {
+    pressed.current = true;
+    setListed(list);
+  };
+
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      {listed && (
+        <nav aria-label={navLabel} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
+          {items.map((item) => (
+            <button
+              key={item.key}
+              ref={item.key === selected ? selectedRow : undefined}
+              type="button"
+              onClick={() => {
+                onSelect(item.key);
+                show(false);
+              }}
+              className="flex w-full flex-none cursor-pointer items-center gap-3 rounded-md border-0 bg-transparent px-2 py-3 text-left text-base text-ink hover:bg-fill"
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="font-medium">{item.title}</span>
+                <span className="text-sm text-ink-muted">{item.description}</span>
+              </span>
+              <ChevronRight className="h-4 w-4 flex-none text-ink-muted" aria-hidden="true" />
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className={listed ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col'}>
+        <div className={paneHeaderClass}>
+          <button
+            ref={back}
+            type="button"
+            aria-label="Show settings menu"
+            title="Show settings menu"
+            onClick={() => show(true)}
+            className={headControlClass}
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <span className="min-w-0 flex-1 truncate font-semibold text-ink">{heading}</span>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** The sub-nav above a phone: the nav and the form side by side. */
+function SplitSettingsSubnav<Key extends string>({
   navLabel,
   heading,
   items,

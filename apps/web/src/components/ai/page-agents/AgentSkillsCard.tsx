@@ -127,10 +127,10 @@ export function AgentSkillsCard({
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-5 w-5" />
-            <div>
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+            <BookOpen className="h-5 w-5 shrink-0" />
+            <div className="min-w-0">
               <CardTitle className="text-lg">Skills</CardTitle>
               <CardDescription>
                 Playbooks this agent may load. It never receives a skill outside this list.
