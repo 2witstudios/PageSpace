@@ -56,7 +56,6 @@ function jsonResult(id: string, name: string, value: unknown): PromptItem {
 }
 
 const toolResultOf = (item: PromptItem) => (item as { content: Array<{ output: { type: string; value: unknown } }> }).content[0].output;
-const filePartsOf = (item: PromptItem) => (item as { content: Array<{ type: string }> }).content.filter((part) => part.type === 'file');
 
 describe('relocateToolResultMedia', () => {
   it('moves an image out of the tool result into a user message after it, labelled with the tool', () => {
