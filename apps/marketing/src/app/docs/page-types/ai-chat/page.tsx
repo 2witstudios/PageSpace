@@ -39,7 +39,7 @@ By default each person gets their own private conversation with the agent on the
 ## Related
 
 - [AI in your Workspace](/docs/features/ai) — how AI works across every page, @mentions, and agent-to-agent consultation.
-- [Task Lists](/docs/page-types/task-list) — assigning an agent to a task so it picks up its own work.
+- [Task Lists](/docs/page-types/task-list) — assigning tasks to an agent, and adding a trigger to run it when a task is marked done.
 - [Sharing & Permissions](/docs/features/sharing) — the rules an agent inherits when it acts on your behalf.
 - [Pages](/docs/features/pages) — the universal page model an AI Chat page is built on.
 `;

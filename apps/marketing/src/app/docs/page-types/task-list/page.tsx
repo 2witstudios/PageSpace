@@ -3,7 +3,7 @@ import { createMetadata } from "@/lib/metadata";
 
 export const metadata = createMetadata({
   title: "Task Lists",
-  description: "How Task List pages work in PageSpace — table and kanban views, custom statuses, multi-assignee tasks, and AI agents that pick up their own work.",
+  description: "How Task List pages work in PageSpace — table and kanban views, custom statuses, multi-assignee tasks, and AI agents that run when a task is marked done.",
   path: "/docs/page-types/task-list",
   keywords: ["task lists", "kanban", "project management", "AI agents", "assignees", "due dates"],
 });
@@ -32,16 +32,16 @@ Every task on a Task List page gets its own child Document page underneath it. T
 
 Each Task List owns its statuses. When you first open a list, you get a standard set — **To Do**, **In Progress**, **Blocked**, **Done** — and you can add, rename, recolor, or delete statuses from there. Every status belongs to one of three groups: Not Started, In Progress, or Done. The group is what the checkbox and completion counters actually look at, so a custom status like "Awaiting review" still counts as In Progress if you put it in that group.
 
-Assignees are kept in a separate list per task, so adding and removing people or agents doesn't disturb anyone else on the task. An AI agent assigned to a task is the same AI Chat page you already have in your workspace — agents can see their own assignments, pick up work, change status, and post updates, using the same tools they'd use anywhere else.
+Assignees are kept in a separate list per task, so adding and removing people or agents doesn't disturb anyone else on the task. An AI agent assigned to a task is the same AI Chat page you already have in your workspace — when it runs, it can look up its assignments, change status, and post updates, using the task tools you've enabled for it. Assigning a task doesn't start the agent. To get it working, ask it in chat, @mention it, or attach a trigger.
 
-Agent triggers sit on top of that. When you attach one to a task, you pick an agent, write a short prompt (or point at a page that already has the instructions), and choose whether it fires when the due date arrives or when the task gets marked done. When the trigger fires, the agent runs with that prompt plus any pages you flagged as context.
+An agent trigger runs an agent without you asking. When you attach one to a task, you pick an agent, write a short prompt (or point at a page that already has the instructions), and choose whether it fires when the due date arrives or when the task gets marked done. When the trigger fires, the agent runs with that prompt plus any pages you flagged as context.
 
 Reordering uses the page tree. Because each task is backed by a Document page, dragging a task up or down changes the underlying page's position, so the order you see in the list is the same order you see in the Pages list.
 
 ## Related
 
 - [Pages](/docs/features/pages) — every task is backed by a Document page, and Task Lists follow the same permissions, sharing, and trash rules as any other page.
-- [AI in your Workspace](/docs/features/ai) — how agents pick up assigned work and run on triggers.
+- [AI in your Workspace](/docs/features/ai) — how agents work across your workspace, and what they can and can't touch.
 - [Channels](/docs/page-types/channel) — where task discussion usually happens.
 - [Page Types overview](/docs/page-types) — the full list of page types alongside Task List.
 `;
