@@ -1,0 +1,2 @@
+- Fixed the formatting buttons in channel, DM and thread message boxes: bold, italic, code and list now apply to the text you highlighted (or at your cursor) instead of adding placeholder text at the end, and pressing one again removes the formatting.
+- The shortcuts shown on those buttons (⌘B, ⌘I, ⌘E, ⌘⇧L, or Ctrl on Windows and Linux) now work while typing a message. ⌘B in the message box no longer closes the sidebar.

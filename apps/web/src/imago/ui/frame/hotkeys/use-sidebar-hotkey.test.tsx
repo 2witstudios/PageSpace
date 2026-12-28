@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { useHotkeyStore } from '@/stores/useHotkeyStore';
 import { useSidebarHotkey } from './use-sidebar-hotkey';
 
 afterEach(() => {
+  cleanup();
   useHotkeyStore.getState().reset();
   document.body.replaceChildren();
 });
@@ -31,6 +32,21 @@ describe('useSidebarHotkey', () => {
       should: 'toggle on the page and in the field, and leave ⌘B to the editor’s bold',
       actual: [handled, toggles],
       expected: [[true, false, true], 2],
+    });
+  });
+
+  test('a field that uses the key itself', () => {
+    let toggles = 0;
+    renderHook(() => useSidebarHotkey(() => (toggles += 1)));
+    const composer = document.createElement('textarea');
+    composer.addEventListener('keydown', (event) => event.preventDefault());
+    document.body.append(composer);
+    press({ key: 'b', code: 'KeyB', ctrlKey: true }, composer);
+    assert({
+      given: 'the toggle-sidebar key in a field that already handled it (the message composer’s bold)',
+      should: 'leave the sidebar alone',
+      actual: toggles,
+      expected: 0,
     });
   });
 

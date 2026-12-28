@@ -15,6 +15,29 @@ import { useEnterToSend } from '@/hooks/useEnterToSend';
 import { useCommandSuggestion } from '@/hooks/useCommandSuggestion';
 import { CommandPickerPortal } from '@/components/commands/CommandPickerPortal';
 import { commandResultsAnnouncement } from '@/lib/commands/command-picker-core';
+import {
+  FORMAT_BINDINGS,
+  formatMarkdown,
+  mergeEdits,
+  type MarkdownFormat,
+  type TextEdit,
+} from '@/lib/editor/markdown-format';
+import { matchesKeyEvent, resolvePlatformBinding } from '@/stores/useHotkeyStore';
+
+const FORMATS = Object.keys(FORMAT_BINDINGS) as MarkdownFormat[];
+
+/** Replace a range as if typed: the browser can undo it, and React's onChange sees it. */
+const typeEdit = (element: HTMLTextAreaElement, { start, end, insert }: TextEdit) => {
+  element.setSelectionRange(start, end);
+  if (
+    typeof document.execCommand === 'function' &&
+    document.execCommand(insert ? 'insertText' : 'delete', false, insert)
+  ) {
+    return;
+  }
+  element.setRangeText(insert, start, end, 'end');
+  element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' }));
+};
 
 // Typography classes applied to both the textarea and the mention overlay.
 // They must stay in sync — mismatched line-height causes the overlay text to
@@ -64,6 +87,8 @@ export interface ChatTextareaProps {
   popupPlacement?: 'top' | 'bottom';
   /** Handler for pasted image files (vision support) */
   onPasteFiles?: (files: File[]) => void;
+  /** Let ⌘B, ⌘I, ⌘E and ⌘⇧L (Ctrl off Apple) format the selection as markdown */
+  formattingShortcuts?: boolean;
   /** Additional class names */
   className?: string;
 }
@@ -73,6 +98,8 @@ export interface ChatTextareaRef {
   clear: () => void;
   /** Focus the input */
   focus: () => void;
+  /** Toggle a markdown format on the selection, or at the caret, and focus the input */
+  format: (format: MarkdownFormat) => void;
 }
 
 /**
@@ -96,6 +123,7 @@ const ChatTextareaInner = forwardRef<ChatTextareaRef, ChatTextareaProps>(
       variant = 'main',
       popupPlacement = 'top',
       onPasteFiles,
+      formattingShortcuts = false,
       className,
     },
     ref
@@ -169,9 +197,45 @@ const ChatTextareaInner = forwardRef<ChatTextareaRef, ChatTextareaProps>(
       [baseId]
     );
 
+    // Formatting isn't typing: while it edits the field, the pickers don't read it for triggers.
+    const isFormattingRef = useRef(false);
+
+    const applyFormat = (format: MarkdownFormat) => {
+      const element = textareaRef.current;
+      if (!element || element.disabled) return;
+      element.focus();
+
+      // Mentions and command chips are formatted whole; an edit inside one would dissolve it.
+      const chips = getTokens();
+      const text = element.value;
+      const selected = { start: element.selectionStart, end: element.selectionEnd };
+      const isCaret = selected.start === selected.end;
+      for (const chip of chips) {
+        if (chip.start < selected.end && selected.end < chip.end) selected.end = chip.end;
+        if (chip.start < selected.start && selected.start < chip.end) {
+          selected.start = isCaret ? chip.end : chip.start;
+        }
+      }
+
+      const { edits, selection } = formatMarkdown(text, selected, format);
+      const [merged] = mergeEdits(text, edits);
+      const coversChip =
+        merged !== undefined && chips.some((chip) => chip.start < merged.end && chip.end > merged.start);
+
+      isFormattingRef.current = true;
+      try {
+        // Last first, so the earlier positions still hold.
+        for (const edit of coversChip ? [...edits].reverse() : merged ? [merged] : []) typeEdit(element, edit);
+      } finally {
+        isFormattingRef.current = false;
+      }
+      element.setSelectionRange(selection.start, selection.end);
+    };
+
     useImperativeHandle(ref, () => ({
       clear: () => onChange(''),
       focus: () => textareaRef.current?.focus(),
+      format: applyFormat,
     }));
 
     // The command picker only intercepts Enter when it has a selectable item
@@ -182,6 +246,17 @@ const ChatTextareaInner = forwardRef<ChatTextareaRef, ChatTextareaProps>(
       command.isOpen && !command.loading && command.items.length > 0;
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (formattingShortcuts && !isComposing && !e.nativeEvent.isComposing) {
+        const format = FORMATS.find((id) =>
+          matchesKeyEvent(resolvePlatformBinding(FORMAT_BINDINGS[id]), e.nativeEvent)
+        );
+        if (format) {
+          e.preventDefault();
+          applyFormat(format);
+          return;
+        }
+      }
+
       // The command picker consumes navigation keys while open (spec §1.7)
       command.handleKeyDown(e);
       if (e.defaultPrevented) return;
@@ -248,6 +323,10 @@ const ChatTextareaInner = forwardRef<ChatTextareaRef, ChatTextareaProps>(
           ref={textareaRef}
           value={displayText}
           onChange={(e) => {
+            if (isFormattingRef.current) {
+              handleDisplayTextChange(e.target.value);
+              return;
+            }
             suggestion.handleValueChange(e.target.value);
             // Command trigger detection needs the native inputType to tell
             // typing insertions from paste/drop/autofill (spec §1.1)
