@@ -27,7 +27,9 @@ export interface RunCommandArgs {
   env?: Record<string, string>;
   /**
    * Hard wall-clock cap, in ms, enforced by the driver. On expiry the driver
-   * SIGKILLs the running command so no process keeps running past the cap.
+   * SIGKILLs the running command so no process keeps running past the cap,
+   * programs it started in the background included. After a normal finish
+   * those go on.
    */
   timeoutMs?: number;
   /**
@@ -87,6 +89,8 @@ export interface DuplexExecArgs {
   args?: readonly string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** The caller's own limit. A little after it the machine ends the run by itself, in case the caller's kill never arrived. */
+  timeoutMs?: number;
 }
 
 /**

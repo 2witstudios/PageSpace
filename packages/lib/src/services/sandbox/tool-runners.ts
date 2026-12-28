@@ -1560,7 +1560,7 @@ async function runRelayedBash({
   const startedAt = deps.now();
   let relayed: RelaySessionResult;
   try {
-    const exec = session.sandbox.openDuplexExec({ cmd: launch.cmd, args: launch.args, cwd, env: deps.buildEnv() });
+    const exec = session.sandbox.openDuplexExec({ cmd: launch.cmd, args: launch.args, cwd, env: deps.buildEnv(), timeoutMs });
     relayed = await runRelaySession({ exec, declaredAccountIds: relay.accountIds, forward: relay.forward, timeoutMs, maxOutputBytes: SANDBOX_MAX_OUTPUT_BYTES });
   } catch (error) {
     await safeAudit(deps, ctx, { profile: 'account-relay', code: command, exitCode: null, durationMs: deps.now().getTime() - startedAt.getTime(), anomaly: 'timeout' });

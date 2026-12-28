@@ -11,6 +11,7 @@ import { runBashInSandbox, type SandboxActorContext, type SandboxRunDeps } from 
 import type { DuplexExec, DuplexExecArgs, ExecutableSandbox } from '../sandbox-client/types';
 import type { CodeExecutionAuditInput } from '../audit';
 import { SANDBOX_ROOT } from '../sandbox-paths';
+import { SANDBOX_TIMEOUT_MS } from '../execution-policy';
 import { RELAY_GUEST_STUB } from '../../../agent-accounts/script-relay/guest-stub';
 import type { HttpRequestToolResult } from '../../../agent-accounts/to-http-request-tool-result';
 import type { RelayRequest } from '../../../agent-accounts/script-relay/decide-relay-request';
@@ -84,7 +85,7 @@ describe('runBashInSandbox with an account relay', () => {
     const forward = vi.fn(async (request: RelayRequest) => ok(request.accountId));
     const result = await runBashInSandbox({ command: 'python3 fetch.py', cwd: 'app', ctx, deps, relay: { accountIds: ['acct_1'], forward } });
 
-    expect(guest.opened).toEqual([{ cmd: 'python3', args: ['-u', '-c', RELAY_GUEST_STUB, 'python3 fetch.py'], cwd: `${SANDBOX_ROOT}/app`, env: { NODE_ENV: 'test' } }]);
+    expect(guest.opened).toEqual([{ cmd: 'python3', args: ['-u', '-c', RELAY_GUEST_STUB, 'python3 fetch.py'], cwd: `${SANDBOX_ROOT}/app`, env: { NODE_ENV: 'test' }, timeoutMs: SANDBOX_TIMEOUT_MS }]);
     expect(forward.mock.calls).toEqual([[{ accountId: 'acct_1', method: 'GET', url: 'https://api.example.com/items', headers: {}, body: '' }]]);
     expect(result).toEqual({
       success: true,
