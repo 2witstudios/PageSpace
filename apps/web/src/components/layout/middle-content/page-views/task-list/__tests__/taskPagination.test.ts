@@ -2,7 +2,8 @@
 import '@/test/imago-setup';
 import { describe, it } from 'vitest';
 import { assert } from '@/test/riteway';
-import { getHasMoreTasks, isLoadingNextTaskPage, redistributeTasksAcrossPages, getTaskLoadMoreState, getLoadMoreButtonLabel } from '@/components/layout/middle-content/page-views/task-list/TaskListView';
+import { getHasMoreTasks, isLoadingNextTaskPage, getTaskLoadMoreState, getLoadMoreButtonLabel } from '@/components/layout/middle-content/page-views/task-list/TaskListView';
+import { redistributeTasksAcrossPages } from '@/components/layout/middle-content/page-views/task-list/task-reorder';
 import type { TaskItem } from '@/components/layout/middle-content/page-views/task-list/task-list-types';
 
 // Minimal stand-ins — redistributeTasksAcrossPages only reads/copies `id` and `.tasks.length`.
