@@ -218,21 +218,6 @@ export const ChannelInput = forwardRef<ChannelInputRef, ChannelInputProps>(
       return FileIcon;
     };
 
-    // Handle formatting shortcuts
-    const handleFormatClick = (format: 'bold' | 'italic' | 'code' | 'list') => {
-      const formatMap = {
-        bold: { prefix: '**', suffix: '**', placeholder: 'bold text' },
-        italic: { prefix: '_', suffix: '_', placeholder: 'italic text' },
-        code: { prefix: '`', suffix: '`', placeholder: 'code' },
-        list: { prefix: '\n- ', suffix: '', placeholder: 'list item' },
-      };
-
-      const { prefix, suffix, placeholder: ph } = formatMap[format];
-      const newValue = value + prefix + ph + suffix;
-      onChange(newValue);
-      textareaRef.current?.focus();
-    };
-
     const handleMentionSelect = (suggestion: MentionSuggestion) => {
       const text = MentionFormatter.format(
         suggestion.label,
@@ -392,6 +377,7 @@ export const ChannelInput = forwardRef<ChannelInputRef, ChannelInputProps>(
               disabled={disabled}
               variant="main"
               popupPlacement="top"
+              formattingShortcuts
               onPasteFiles={canUpload ? handlePasteFiles : undefined}
             />
 
@@ -411,7 +397,7 @@ export const ChannelInput = forwardRef<ChannelInputRef, ChannelInputProps>(
 
           {/* Footer with formatting actions */}
           <ChannelInputFooter
-            onFormatClick={handleFormatClick}
+            onFormatClick={(format) => textareaRef.current?.format(format)}
             onMentionSelect={driveId ? handleMentionSelect : undefined}
             driveId={driveId}
             crossDrive={crossDrive}

@@ -25,10 +25,13 @@ import { cn } from '@/lib/utils';
 import { EmojiPicker } from '@/components/ui/emoji-picker';
 import { MentionPicker } from '@/components/mentions/MentionPicker';
 import type { MentionSuggestion, MentionType } from '@/types/mentions';
+import { FORMAT_BINDINGS, type MarkdownFormat } from '@/lib/editor/markdown-format';
+import { formatBindingForDisplay, isMacPlatform } from '@/lib/hotkeys/binding';
+import { resolvePlatformBinding } from '@/stores/useHotkeyStore';
 
 export interface ChannelInputFooterProps {
   /** Callback when formatting button clicked */
-  onFormatClick?: (format: 'bold' | 'italic' | 'code' | 'list') => void;
+  onFormatClick?: (format: MarkdownFormat) => void;
   /** Callback when attachment button clicked */
   onAttachmentClick?: () => void;
   /** Callback when emoji is selected */
@@ -58,17 +61,16 @@ export interface ChannelInputFooterProps {
 }
 
 interface FormatButton {
-  id: 'bold' | 'italic' | 'code' | 'list';
+  id: MarkdownFormat;
   icon: typeof Bold;
   label: string;
-  shortcut: string;
 }
 
 const FORMAT_BUTTONS: FormatButton[] = [
-  { id: 'bold', icon: Bold, label: 'Bold', shortcut: '⌘B' },
-  { id: 'italic', icon: Italic, label: 'Italic', shortcut: '⌘I' },
-  { id: 'code', icon: Code, label: 'Code', shortcut: '⌘E' },
-  { id: 'list', icon: List, label: 'List', shortcut: '⌘⇧L' },
+  { id: 'bold', icon: Bold, label: 'Bold' },
+  { id: 'italic', icon: Italic, label: 'Italic' },
+  { id: 'code', icon: Code, label: 'Code' },
+  { id: 'list', icon: List, label: 'List' },
 ];
 
 export function ChannelInputFooter({
@@ -148,7 +150,7 @@ export function ChannelInputFooter({
                   <TooltipContent side="top">
                     {btn.label}{' '}
                     <span className="text-muted-foreground ml-1">
-                      {btn.shortcut}
+                      {formatBindingForDisplay(resolvePlatformBinding(FORMAT_BINDINGS[btn.id]), isMacPlatform())}
                     </span>
                   </TooltipContent>
                 </Tooltip>
