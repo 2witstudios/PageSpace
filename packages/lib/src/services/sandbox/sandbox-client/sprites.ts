@@ -64,6 +64,7 @@
 // where Next.js handles the ESM import correctly. This module only holds the
 // pure transformation logic and type-safe wrappers; it never touches the SDK.
 import type { NetworkPolicy, SpriteConfig } from '@fly/sprites';
+import { endingWhenCut } from './ends-when-cut';
 import { buildSpriteNetworkPolicy } from '../egress';
 import { hashPolicy, egressLockdownToken, shouldApplyPolicy } from '../egress-lockdown';
 import { SANDBOX_ROOT } from '../sandbox-paths';
@@ -647,6 +648,18 @@ export function runSpawned(
     const fail = (error: unknown) => settle(() => reject(error));
     const succeed = (result: SandboxRunResult) => settle(() => resolve(result));
 
+    // The SDK drops a signal sent before the connection is open, and opening it is what starts the command. So a run
+    // cut that early is told again once it opens. If no signal arrives at all, the machine ends it (`endingWhenCut`).
+    let wasCut = false;
+    const cut = () => {
+      wasCut = true;
+      try {
+        command.kill('SIGKILL');
+      } catch {
+        // Best-effort: see above.
+      }
+    };
+
     const collect = (chunks: Buffer[], chunk: Buffer | string, len: number): number => {
       // Once settled (overflow / timeout / exit) stop retaining: late chunks from
       // a not-yet-dead command must not grow memory past the run we already ended.
@@ -657,13 +670,7 @@ export function runSpawned(
         // Output flood: SIGKILL the firehose and fail WITHOUT retaining the
         // overflowing chunk, so buffered memory never exceeds the cap (a DoS
         // guard on host memory).
-        try {
-          command.kill('SIGKILL');
-        } catch {
-          // Best-effort kill; if the signal is dropped, the run's own wall-clock
-          // timeout (when set) or the Sprite's own idle hibernation is the
-          // eventual backstop — there is no separate reaper.
-        }
+        cut();
         fail(new SandboxOutputLimitError(maxBuffer));
         return len;
       }
@@ -679,6 +686,7 @@ export function runSpawned(
     let opened = false;
     command.on('spawn', () => {
       opened = true;
+      if (wasCut) cut();
     });
 
     command.stdout.on('data', (chunk) => {
@@ -723,12 +731,7 @@ export function runSpawned(
         // The SDK exec API exposes no timeout, so we enforce it: SIGKILL the
         // command (not the Sprite) and reject. The warm session survives; the
         // runner records the anomaly and fails this run.
-        try {
-          command.kill('SIGKILL');
-        } catch {
-          // Best-effort; if SIGKILL is dropped, the Sprite's own idle
-          // hibernation is the eventual backstop — there is no separate reaper.
-        }
+        cut();
         fail(new SandboxCommandTimeoutError(timeoutMs, opened));
       }, timeoutMs);
     }
@@ -760,6 +763,13 @@ export function openSpawnedDuplex(
   let attempt = 0;
   let killed = false;
   let everOpened = false;
+  const kill = (command: SpriteCommandLike) => {
+    try {
+      command.kill('SIGKILL');
+    } catch {
+      // Best-effort: the socket closes on its own.
+    }
+  };
 
   const start = () => {
     attempt += 1;
@@ -770,6 +780,8 @@ export function openSpawnedDuplex(
     command.on('spawn', () => {
       opened = true;
       everOpened = true;
+      // A kill sent before the connection was open was dropped, and opening it started the command: end it now.
+      if (killed) kill(command);
     });
     command.stdout.on('data', (chunk) => {
       opened = true;
@@ -813,11 +825,7 @@ export function openSpawnedDuplex(
     started: () => everOpened,
     kill() {
       killed = true;
-      try {
-        current.kill('SIGKILL');
-      } catch {
-        // Best-effort: the socket closes on its own.
-      }
+      kill(current);
     },
   };
 }
@@ -1331,13 +1339,20 @@ function wrap(sprite: SpriteInstanceLike, egressPolicyToken?: string): Executabl
       // Self-healing cwd (see `spawnWithSelfHealingCwd`): a given cwd is never a
       // precondition — the wrapper recreates and enters it. With no cwd, spawn
       // directly as before.
+      //
+      // A run with a time limit also ends what it started when it is cut (`endingWhenCut`). Not one with a
+      // sentinel: we kill that one after it has answered, and what it started must go on.
+      if (timeoutMs !== undefined && timeoutMs > 0 && stdoutSentinel === undefined) {
+        ({ command: cmd, args } = endingWhenCut({ command: cmd, args, timeoutMs }));
+      }
       const spawnFn = cwd === undefined
         ? () => sprite.spawn(cmd, args, { env })
         : () => sprite.spawn(...spawnWithSelfHealingCwd({ command: cmd, args, cwd }), { env });
       return runSpawnedWithWakeRetry(spawnFn, maxBytes ?? 0, timeoutMs, stdoutSentinel);
     },
 
-    openDuplexExec({ cmd, args = [], cwd, env }: DuplexExecArgs): DuplexExec {
+    openDuplexExec({ cmd, args = [], cwd, env, timeoutMs }: DuplexExecArgs): DuplexExec {
+      if (timeoutMs !== undefined && timeoutMs > 0) ({ command: cmd, args } = endingWhenCut({ command: cmd, args, timeoutMs }));
       // Same structured spawn and self-healing cwd as `runCommand`; the stdin stays open for the relay.
       return openSpawnedDuplex(cwd === undefined
         ? () => sprite.spawn(cmd, [...args], { env })

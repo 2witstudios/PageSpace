@@ -16,7 +16,7 @@ If these tools are deferred in this conversation (listed by name, not callable d
 - **Where it runs.** Leave out \`environmentId\` and every call runs on this conversation's own machine: a cloud sandbox, a persistent cloud environment, or the person's own computer when the session was started in one. If a SESSION ENVIRONMENT block appears in your context, it says which. On the person's computer, load the \`local-computer\` skill as well.
 - **The root is \`/workspace\`.** Shells start there. \`readFile\`, \`writeFile\` and \`editFile\` resolve relative paths from it and refuse anything that escapes it (\`/tmp\`, \`../x\`, home directories). \`cwd: "."\` and \`./file\` are fine. Put everything you want to keep under \`/workspace\`, using either absolute \`/workspace/...\` paths or relative ones.
 - **Each \`bash\` call is a fresh process.** \`cd\`, \`export\` and shell variables don't carry over to the next call. Pass \`cwd\` on every call, or chain the steps in one command (\`cd app && bun test\`).
-- **The default limit is 120 s, and \`timeoutMs\` raises it to 200 s at most.** Anything longer is killed (exit 137) and reported as a timeout. Don't push installs, builds or test suites past that inside \`bash\`. Use a shell (see Long jobs).
+- **The default limit is 120 s, and \`timeoutMs\` raises it to 200 s at most.** Anything longer is killed (exit 137) and reported as a timeout, together with what that command started, ordinary background programs included. Don't push installs, builds or test suites past that inside \`bash\`. Use a shell (see Long jobs).
 
 ## Working on another machine, or when yours is unavailable
 
@@ -44,7 +44,7 @@ One machine being down doesn't take your other tools with it. \`list_environment
 
 ## Long jobs: shells, or a background job you poll
 
-\`bash\` is for one-shot commands that finish in seconds. For anything slow (installs, builds, test suites, scrapers, servers, watchers), don't block \`bash\` with \`sleep\` loops. Never sleep more than about 30 s in one call.
+\`bash\` is for one-shot commands that finish in seconds. For anything slow (installs, builds, test suites, scrapers, servers, watchers), don't block \`bash\` with \`sleep\` loops. Start a server in a command of its own, never in one that then runs something long: if that command is cut, the server ends with it. After a command that finishes, its background programs keep running. Never sleep more than about 30 s in one call.
 
 **Option A: a PTY shell.** It keeps running between your calls. You open it with \`spawn_shell\`, type into it with \`send_shell\` read it with \`read_shell\`, and close it with \`kill_shell\`.
 
