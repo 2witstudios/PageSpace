@@ -1,0 +1,1 @@
+- **A consulted agent uses its own skills.** An agent consulted through the API, CLI or SDK could load skills you had turned off for it, or ones it had no tools for. Now it follows its own settings and tools, whoever asks. Your own Imago still has every skill its tools support.

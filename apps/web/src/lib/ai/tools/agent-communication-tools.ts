@@ -54,6 +54,7 @@ import { gateUserCall } from '@/lib/ai/core/user-credit-hold';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { appendTurnContextToLastUserMessage } from '@/lib/ai/core/prompt-assembly';
 import { lostSkillsNotice } from './skill-tools';
+import { consultedAgentSkillAccess } from '@/lib/commands/agent-skill-settings-loader';
 import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 
 // Nesting cap. Intent is 3+ for richer agent-to-agent composition, but held at 2
@@ -848,6 +849,8 @@ export async function executeAskAgent(
           ...toolModelContext(providerResult),
           // So do its capabilities: read_page decides whether to show images and PDFs from these.
           modelCapabilities: targetModelCapabilities,
+          // And its skills: its owner's choice for it and the tools it has here (#3554).
+          skillAccess: await consultedAgentSkillAccess(targetAgent, { userId, toolNames: Object.keys(allAgentTools) }),
           // A caller's reserved hold is this call's alone: nothing nested inside it may reuse it.
           ...(executionContext?.creditSpend
             ? { creditSpend: { ...executionContext.creditSpend, reservedHoldId: undefined } }
