@@ -183,6 +183,11 @@ export function tunnelWebSocketUpgrade(input: TunnelWebSocketUpgradeInput): void
     failClient(status >= 400 && status < 600 ? status : 502, 'Upgrade Refused', 'upstream-rejected', status);
   });
   req.on('upgrade', (res, upstreamSocket, upstreamHead) => {
+    if (clientSocket.destroyed) {
+      upstreamSocket.destroy();
+      finish('upstream-error');
+      return;
+    }
     const relayed = selectForwardableResponseHeaders(flattenHeaders(res.headers));
     clientSocket.write(formatUpgradeResponse(relayed));
     if (upstreamHead.length > 0) {
@@ -236,8 +241,10 @@ export function tunnelWebSocketUpgrade(input: TunnelWebSocketUpgradeInput): void
     upstreamSocket.pipe(clientSocket);
   });
 
-  clientSocket.on('error', () => {
-    if (!finished) req.destroy();
-  });
+  // A client that leaves during the handshake, with an error or without, or had left before it.
+  const abandon = () => { if (!finished) req.destroy(); };
+  clientSocket.on('error', abandon);
+  clientSocket.on('close', abandon);
   req.end();
+  if (clientSocket.destroyed) abandon();
 }

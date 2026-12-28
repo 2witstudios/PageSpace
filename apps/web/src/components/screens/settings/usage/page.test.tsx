@@ -90,6 +90,7 @@ beforeEach(() => {
       byModel: [{ model: 'model-x', provider: 'OpenAI', spendCents: 800, tokens: 900, calls: 2, sharePct: 29 }],
       byAgentSession: [{ pageId: 'p1', label: 'Sandbox A', activeSeconds: 120, spendCents: 500, calls: 3, sharePct: 18 }],
       byEnvironment: [{ envId: 'e1', label: 'Workspace env', spendCents: 600, calls: 1, sharePct: 21 }],
+      byPreview: [{ holderId: 'e1', label: 'Preview in Workspace env', activeSeconds: 180, spendCents: 40, sharePct: 100 }],
     },
     '/api/credits/concurrency': { inFlightHolds: { count: 1, limit: 4 }, codeExecutionLimit: 2 },
     '/api/settings/automations': { pulse: { enabled: true }, memory: { enabled: false, available: false } },
@@ -144,22 +145,36 @@ describe('UsagePage (/account/usage)', () => {
     });
   });
 
-  test('lists agent sandboxes with runtime, calls and credits, plus environments and in-flight calls', () => {
+  test('shows the environments when the answer says nothing about previews', () => {
+    const { byPreview: _absent, ...breakdown } = fixtures['/api/credits/breakdown'] as Record<string, unknown>;
+    fixtures['/api/credits/breakdown'] = breakdown;
+    render(<UsagePage />);
+    assert({
+      given: 'a breakdown from a server that does not know previews yet',
+      should: 'list the environments and no previews',
+      actual: [screen.queryByText('Workspace env') !== null, screen.queryByText('Previews')],
+      expected: [true, null],
+    });
+  });
+
+  test('lists agent sandboxes with runtime, calls and credits, plus environments, previews and in-flight calls', () => {
     render(<UsagePage />);
     const table = screen.getByRole('table');
     assert({
-      given: 'one agent sandbox, one stored environment and one in-flight call',
-      should: 'render the sandbox table, the environment and the in-flight count',
+      given: 'one agent sandbox, one stored environment, one preview and one in-flight call',
+      should: 'render the sandbox table, the environment, the preview and the in-flight count',
       actual: {
         headers: within(table).getAllByRole('columnheader').map((th) => th.textContent),
         row: within(table).getByText('Sandbox A').closest('tr')?.textContent,
         environment: screen.getByText('Workspace env') !== null,
+        preview: screen.getByText('Preview in Workspace env').parentElement?.textContent,
         inFlight: screen.getByText('1 / 4') !== null,
       },
       expected: {
         headers: ['Agent', 'Runtime', 'Calls', 'Credits'],
         row: 'Sandbox A2m350',
         environment: true,
+        preview: 'Preview in Workspace env3m · 4 credits',
         inFlight: true,
       },
     });

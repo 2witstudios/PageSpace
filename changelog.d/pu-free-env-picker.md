@@ -1,0 +1,1 @@
+- **The new-session picker shows when a new environment needs Pro.** "New environment" and "Connect this computer" are marked Pro in drives whose plan doesn't include them, instead of refusing after you fill in the form.

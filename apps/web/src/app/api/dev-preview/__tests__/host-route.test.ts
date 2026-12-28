@@ -30,6 +30,7 @@ vi.mock('@/lib/dev-preview/preview-runtime', () => ({
     holder.kind === 'workspace' ? `/api/agent-workspaces/${holder.id}/preview/open` : `/api/drives/d1/envs/${holder.id}/preview/open`),
   resolvePreviewTargetForRequest: vi.fn(),
   previewMayContinue: vi.fn(async () => true),
+  beginPreviewActivity: vi.fn(() => () => undefined),
 }));
 
 import { GET, POST } from '../host/[kind]/[holderId]/[[...path]]/route';
@@ -37,8 +38,9 @@ import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { isDevPreviewEnabled } from '@pagespace/lib/services/sandbox/preview/dev-preview-env';
 import { forwardPreviewRequest } from '@/lib/dev-preview/preview-forward';
-import { getPreviewCookieKey, getPreviewGrantsStore, previewMayContinue, resolvePreviewOpenPath, resolvePreviewTargetForRequest } from '@/lib/dev-preview/preview-runtime';
+import { beginPreviewActivity, getPreviewCookieKey, getPreviewGrantsStore, previewMayContinue, resolvePreviewOpenPath, resolvePreviewTargetForRequest } from '@/lib/dev-preview/preview-runtime';
 
+const ACTIVITY = { machine: 's', driveId: 'd', ownerId: 'o', envId: 'env1', workspaceId: null };
 const APEX = 'pagespace-preview.app';
 const KEY = derivePreviewCookieKey('s'.repeat(40));
 const HOST = `env-env1.preview.${APEX}`;
@@ -193,20 +195,36 @@ describe('authorize + decide, per request', () => {
     expect(auditRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'authz.access.denied', details: expect.objectContaining({ reason: 'payer-ineligible', detail: 'tier_ineligible' }) }));
   });
 
+  it('someone opening a closed preview reads why, framed by the app only, with nothing scripted; a subresource still gets JSON', async () => {
+    const message = 'The credits that pay for this sandbox have run out, so this preview is closed. Your files are safe.';
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'refuse', reason: 'payer-ineligible', status: 403, message, detail: 'no_credits' }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' } });
+    const page = await GET(req('/', { headers: { cookie: cookie(), 'sec-fetch-dest': 'iframe' } }), ctx());
+    expect(page.status).toBe(403);
+    expect(page.headers.get('content-type')).toMatch(/^text\/html/);
+    expect(page.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors https://app.pagespace.ai");
+    const html = await page.text();
+    expect(html).toContain(message);
+    expect(html).not.toContain('<script');
+    const asset = await GET(req('/app.js', { headers: { cookie: cookie(), 'sec-fetch-dest': 'script' } }), ctx());
+    expect(await asset.json()).toEqual({ error: message, reason: 'payer-ineligible' });
+    vi.mocked(resolvePreviewTargetForRequest).mockReset();
+  });
+
   it('lets a long response ask about the payer again while it streams', async () => {
     const wakeSubject = { driveId: 'd', ownerId: 'o', envId: null };
-    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValueOnce({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValueOnce({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never, activity: ACTIVITY });
     vi.mocked(forwardPreviewRequest).mockResolvedValueOnce({ kind: 'response', response: new Response('x'), upstreamStatus: 200 });
     await GET(req('/hmr', { headers: { cookie: cookie() } }), ctx());
     const forwarded = vi.mocked(forwardPreviewRequest).mock.calls[0]![0];
     await forwarded.mayContinue?.();
-    expect(previewMayContinue).toHaveBeenCalledWith(wakeSubject);
+    expect(previewMayContinue).toHaveBeenCalledWith(wakeSubject, ACTIVITY);
+    expect(beginPreviewActivity).toHaveBeenCalledWith(ACTIVITY);
     forwarded.onCut?.();
     expect(loggers.security.info).toHaveBeenLastCalledWith('dev-preview.access', expect.objectContaining({ outcome: 'refused', reason: 'payer-ineligible', userId: 'u1' }));
   });
 
   it('forwards with the sprite URL the gather produced, the raw path+query, and the org token; passes the response through', async () => {
-    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: true }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: true }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never, activity: ACTIVITY });
     const upstream = new Response('body', { status: 201, headers: { 'x-dev': '1' } });
     vi.mocked(forwardPreviewRequest).mockResolvedValue({ kind: 'response', response: upstream, upstreamStatus: 201 });
     const res = await POST(req('/api/items?x=%2F', { method: 'POST', body: 'b', headers: { cookie: cookie(), 'content-type': 'text/plain' } }), ctx());
@@ -252,7 +270,7 @@ describe('authorize + decide, per request', () => {
   });
 
   it('turns forwarder failures into 413/502/504 and logs them as limit/upstream outcomes', async () => {
-    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never, activity: ACTIVITY });
     vi.mocked(forwardPreviewRequest).mockResolvedValueOnce({ kind: 'refused', status: 413, reason: 'request-too-large' });
     expect((await GET(req('/', { headers: { cookie: cookie() } }), ctx())).status).toBe(413);
     vi.mocked(forwardPreviewRequest).mockResolvedValueOnce({ kind: 'upstream-error', status: 504, reason: 'headers timeout' });
@@ -275,7 +293,7 @@ describe('after the middleware rewrite the handler sees the ORIGINAL pathname', 
     return new NextRequest(`https://${HOST}${path}`, { headers: h });
   };
   const forwardable = () => {
-    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never });
+    vi.mocked(resolvePreviewTargetForRequest).mockResolvedValue({ decision: { kind: 'forward', wake: false }, authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' }, spriteUrl: 'https://ps-x-org.sprites.app', handle: {} as never, activity: ACTIVITY });
     vi.mocked(forwardPreviewRequest).mockResolvedValue({ kind: 'response', response: new Response('ok'), upstreamStatus: 200 });
   };
 

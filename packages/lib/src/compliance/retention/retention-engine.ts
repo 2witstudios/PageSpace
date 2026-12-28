@@ -4,6 +4,7 @@ import { verificationTokens, socketTokens, emailUnsubscribeTokens } from '@pages
 import { pulseSummaries } from '@pagespace/db/schema/dashboard';
 import { pagePermissions } from '@pagespace/db/schema/members';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
+import { machineActivity } from '@pagespace/db/schema/machine-activity';
 import { sessions } from '@pagespace/db/schema/sessions';
 import { pageVersions, driveBackups } from '@pagespace/db/schema/versioning';
 import { messages, conversations } from '@pagespace/db/schema/conversations';
@@ -241,6 +242,19 @@ export async function cleanupExpiredAgentMessageDeliveries(database: DB): Promis
   return { table: 'agent_message_deliveries', deleted: result.length };
 }
 
+/** How long a machine-activity row is kept once its time is settled; the charge itself lives in the usage log. */
+export const MACHINE_ACTIVITY_RETENTION_DAYS = 30;
+
+/** Settled machine activity older than the window. An unsettled row is never removed: its time is still owed. */
+export async function cleanupSettledMachineActivity(database: DB): Promise<CleanupResult> {
+  const cutoff = new Date(Date.now() - MACHINE_ACTIVITY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const result = await database
+    .delete(machineActivity)
+    .where(and(isNotNull(machineActivity.settledAt), lt(machineActivity.settledAt, cutoff)))
+    .returning({ id: machineActivity.id });
+  return { table: 'machine_activity', deleted: result.length };
+}
+
 export async function runRetentionCleanup(database: DB): Promise<CleanupResult[]> {
   const [expiryResults, chatResults, monitoringResults] = await Promise.all([
     Promise.all([
@@ -254,6 +268,7 @@ export async function runRetentionCleanup(database: DB): Promise<CleanupResult[]
       cleanupExpiredPagePermissions(database),
       cleanupExpiredAiUsageLogs(database),
       cleanupExpiredAgentMessageDeliveries(database),
+      cleanupSettledMachineActivity(database),
     ]),
     cleanupSoftDeletedChatRecords(database),
     runMonitoringRetentionCleanup(),

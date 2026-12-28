@@ -20,6 +20,9 @@ vi.mock('@pagespace/db/schema/agent-messages', () => ({
   agentMessageDeliveries: { id: 'amd.id', createdAt: 'amd.createdAt', outcome: 'amd.outcome', notificationId: 'amd.notificationId' },
 }));
 
+vi.mock('@pagespace/db/schema/machine-activity', () => ({
+  machineActivity: { id: 'id', settledAt: 'settledAt' },
+}));
 vi.mock('@pagespace/db/schema/auth', () => ({
   verificationTokens: { id: 'vt.id', expiresAt: 'vt.expiresAt' },
   socketTokens: { id: 'st.id', expiresAt: 'st.expiresAt' },
@@ -307,7 +310,7 @@ describe('runRetentionCleanup', () => {
 
     const results = await runRetentionCleanup(db);
 
-    expect(results).toHaveLength(15);
+    expect(results).toHaveLength(16);
   });
 
   it('given_allCleanupsSucceed_includesBothExpiryAndMonitoringTables', async () => {
@@ -324,6 +327,7 @@ describe('runRetentionCleanup', () => {
       'conversations',
       'drive_backups',
       'email_unsubscribe_tokens',
+      'machine_activity',
       'messages',
       'page_permissions',
       'page_versions',

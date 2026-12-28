@@ -356,6 +356,7 @@ export function useSpawnSession(
     !targetDrive && directoryCanCreate === undefined;
   const canCreateEnv = !targetDrive?.isTrashed && (directoryCanCreate ?? canManageDrive(targetDrive));
   const canCreateLocalEnv = localEnvsEnabled;
+  const newEnvNeedsPro = targetDriveAgents?.environmentsNeedPro ?? false;
 
   // An environment row filters the roster by its substrate and Imago's access.
   // Wait for those inputs before rendering any of the target commands.
@@ -491,6 +492,7 @@ export function useSpawnSession(
       sandboxHomeOnly={sandboxHomeOnly}
       canCreateEnv={canCreateEnv}
       canCreateLocalEnv={canCreateLocalEnv}
+      newEnvNeedsPro={newEnvNeedsPro}
       onConnectComputer={() => {
         const driveId = spawnTarget?.driveId;
         if (driveId) void openComputerSetup(driveId);
@@ -563,6 +565,7 @@ function SpawnSessionPalette({
   sandboxHomeOnly,
   canCreateEnv,
   canCreateLocalEnv,
+  newEnvNeedsPro,
   onConnectComputer,
   enrollment,
   onDismissEnrollment,
@@ -634,6 +637,8 @@ function SpawnSessionPalette({
   canCreateEnv: boolean;
   /** Whether the create step may offer "This computer". */
   canCreateLocalEnv: boolean;
+  /** The drive's payer is on a plan that allows no new environment: both ways to make one are shown as Pro and not offered. */
+  newEnvNeedsPro: boolean;
   onConnectComputer: () => void;
   /** A just-created LOCAL env's one-time code, shown until dismissed; pre-empts every other step. */
   enrollment: PendingEnrollment | null;
@@ -916,18 +921,20 @@ function SpawnSessionPalette({
                 <CommandSeparator />
                 <CommandGroup>
                   {canCreateLocalEnv && (
-                    <CommandItem value="connect-computer-Connect this computer" disabled={spawning} onSelect={onConnectComputer}>
+                    <CommandItem value="connect-computer-Connect this computer" disabled={spawning || newEnvNeedsPro} onSelect={onConnectComputer}>
                       <Laptop className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span className="truncate">Connect this computer</span>
+                      {newEnvNeedsPro && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Pro</span>}
                     </CommandItem>
                   )}
                   <CommandItem
                     value="new-environment-New environment"
-                    disabled={spawning}
+                    disabled={spawning || newEnvNeedsPro}
                     onSelect={() => onStartNewEnv('env')}
                   >
                     <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="truncate">New environment…</span>
+                    {newEnvNeedsPro && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Pro</span>}
                   </CommandItem>
                 </CommandGroup>
               </>
@@ -973,7 +980,7 @@ function SpawnSessionPalette({
                     // to Pro" is wrong advice for all but the tier case
                     // (codex round 9, same class as the PanePicker tooltip).
                     toast.error('Sandbox terminals aren\'t available here', {
-                      description: 'They need a Pro-plan workspace with edit access.',
+                      description: 'They need your Home environment, or a Pro-plan workspace with edit access.',
                     });
                     return;
                   }
@@ -999,19 +1006,20 @@ function SpawnSessionPalette({
                 <CommandSeparator />
                 <CommandGroup>
                   {canCreateLocalEnv && (
-                    <CommandItem value="connect-computer-Connect this computer" disabled={spawning} onSelect={onConnectComputer}>
+                    <CommandItem value="connect-computer-Connect this computer" disabled={spawning || newEnvNeedsPro} onSelect={onConnectComputer}>
                       <Laptop className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span className="truncate">Connect this computer</span>
+                      {newEnvNeedsPro && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Pro</span>}
                     </CommandItem>
                   )}
                   <CommandItem
                     value="new-environment-New environment"
-                    disabled={spawning}
+                    disabled={spawning || newEnvNeedsPro}
                     onSelect={() => onStartNewEnv('target')}
                   >
                     <Boxes className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="truncate">New environment</span>
-                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">Setup</span>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{newEnvNeedsPro ? 'Pro' : 'Setup'}</span>
                   </CommandItem>
                 </CommandGroup>
               </>

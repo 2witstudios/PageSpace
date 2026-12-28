@@ -23,6 +23,7 @@ import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { MACHINE_RATES } from '../../billing/credit-pricing';
+import { MACHINE_ACTIVITY_MODELS, TERMINAL_MACHINE_MODEL } from '../../monitoring/usage-source';
 import {
   fetchProviderUsage,
   resolveProviderUsageConfig,
@@ -52,6 +53,8 @@ export interface RecordedUsage {
   /** Null when the row names no machine: browser usage, or a session deleted since. */
   machine: string | null;
   activeSeconds: number;
+  /** The part of `activeSeconds` charged for previews. The rest is terminals, commands and browsers. */
+  previewSeconds: number;
   /** Before markup. */
   costDollars: number;
 }
@@ -71,11 +74,13 @@ export const defaultComputeUsageReconcileDeps: ComputeUsageReconcileDeps = {
 
   async listRecordedUsage({ start, end }) {
     // A session bound to an env runs on the env's machine and holds no pointer of its own.
-    const machine = sql<string | null>`coalesce(${driveEnvs.sandboxId}, ${agentWorkspaces.sandboxId})`;
+    // A machine-activity charge names its machine itself.
+    const machine = sql<string | null>`coalesce(${aiUsageLogs.metadata}->>'machine', ${driveEnvs.sandboxId}, ${agentWorkspaces.sandboxId})`;
     return db
       .select({
         machine,
         activeSeconds: sql<number>`(coalesce(sum(${aiUsageLogs.duration}), 0) / 1000.0)::float8`,
+        previewSeconds: sql<number>`(coalesce(sum(${aiUsageLogs.duration}) filter (where ${aiUsageLogs.model} = ${MACHINE_ACTIVITY_MODELS.preview}), 0) / 1000.0)::float8`,
         costDollars: sql<number>`coalesce(sum(${aiUsageLogs.cost}::float8), 0)`,
       })
       .from(aiUsageLogs)
@@ -84,7 +89,7 @@ export const defaultComputeUsageReconcileDeps: ComputeUsageReconcileDeps = {
       .where(
         and(
           eq(aiUsageLogs.provider, 'sprites'),
-          inArray(aiUsageLogs.model, ['terminal-machine', 'browser-machine']),
+          inArray(aiUsageLogs.model, [TERMINAL_MACHINE_MODEL, 'browser-machine', ...Object.values(MACHINE_ACTIVITY_MODELS)]),
           gte(aiUsageLogs.timestamp, start),
           lt(aiUsageLogs.timestamp, end),
         ),
@@ -109,7 +114,7 @@ export const defaultComputeUsageReconcileDeps: ComputeUsageReconcileDeps = {
 
 export interface ComparedUsage {
   provider: { cpuHours: number; memoryGbHours: number; costDollars: number };
-  recorded: { activeHours: number; costDollars: number };
+  recorded: { activeHours: number; previewHours: number; costDollars: number };
   /** Provider minus recorded, at the same rates. Positive: the provider recorded more than we did. */
   differenceDollars: number;
 }
@@ -150,7 +155,7 @@ function compare(usage: Omit<MachineUsage, 'machine'>, recorded: Omit<RecordedUs
   const providerCost = cpuHours * MACHINE_RATES.usdPerCpuHour + memoryGbHours * MACHINE_RATES.usdPerMemGbHour;
   return {
     provider: { cpuHours: round(cpuHours), memoryGbHours: round(memoryGbHours), costDollars: round(providerCost) },
-    recorded: { activeHours: round(recorded.activeSeconds / SECONDS_PER_HOUR), costDollars: round(recorded.costDollars) },
+    recorded: { activeHours: round(recorded.activeSeconds / SECONDS_PER_HOUR), previewHours: round(recorded.previewSeconds / SECONDS_PER_HOUR), costDollars: round(recorded.costDollars) },
     differenceDollars: round(providerCost - recorded.costDollars),
   };
 }
@@ -175,10 +180,11 @@ export async function reconcileComputeUsage(
   // One row per machine: the query groups by it.
   const recordedRows = await deps.listRecordedUsage(window);
   const recordedByMachine = new Map<string, RecordedUsage>();
-  const recordedTotal = { activeSeconds: 0, costDollars: 0 };
+  const recordedTotal = { activeSeconds: 0, previewSeconds: 0, costDollars: 0 };
   let recordedWithoutMachineDollars = 0;
   for (const row of recordedRows) {
     recordedTotal.activeSeconds += row.activeSeconds;
+    recordedTotal.previewSeconds += row.previewSeconds;
     recordedTotal.costDollars += row.costDollars;
     if (row.machine === null) recordedWithoutMachineDollars += row.costDollars;
     else recordedByMachine.set(row.machine, row);
@@ -194,7 +200,7 @@ export async function reconcileComputeUsage(
   for (const machine of names) {
     const provider = providerByMachine.get(machine) ?? { cpuSeconds: 0, memoryByteSeconds: 0 };
     const kind = kinds.get(machine) ?? (BROWSER_MACHINE_NAME.test(machine) ? 'browser' : 'unknown');
-    const compared = compare(provider, recordedByMachine.get(machine) ?? { activeSeconds: 0, costDollars: 0 });
+    const compared = compare(provider, recordedByMachine.get(machine) ?? { activeSeconds: 0, previewSeconds: 0, costDollars: 0 });
     providerTotal.cpuSeconds += provider.cpuSeconds;
     providerTotal.memoryByteSeconds += provider.memoryByteSeconds;
     providerCostByKind[kind] = round(providerCostByKind[kind] + compared.provider.costDollars);

@@ -70,7 +70,7 @@ create_workflow({
 
 ## Scheduled runs start cold: write for that
 
-A workflow or trigger run is a **new conversation**. The agent doesn't remember this chat, and its sandbox is usually a **fresh sandbox** with an empty \`/workspace\`. So the instructions must be self-contained:
+A workflow or trigger run is a **new conversation**. The agent doesn't remember this chat, and its sandbox is usually a **fresh sandbox** with an empty \`/workspace\` (on the Free plan it has none, so it can't run code). So the instructions must be self-contained:
 
 - **What:** the goal, and the page ids and repo URLs it needs.
 - **Setup:** "clone https://github.com/owner/app.git into app, then install dependencies". Don't assume files from a previous run exist.

@@ -265,6 +265,8 @@ function statusDeps(over: Partial<DevPreviewStatusDeps> & { calls?: string[] } =
     resolveDriveMembership: async () => track('membership', 'member' as const),
     resolveDrivePayer: async () => track('payer', { payerId: 'owner' }),
     canPayerRunCode: async () => ({ ok: true }),
+    canRunCode: async () => ({ ok: true }),
+    peekPreviewFunding: async () => ({ ok: true }),
     attach: async () => track('attach', fakeHandle({ relay: relayService(5173), calls })),
     previewStore: fakeStore(row(5173), calls),
     readListeners: async () => track('readListeners', { detection: 'watching', listeners: [{ port: 5173, pid: 7 }, { port: SPRITE_HTTP_PORT, pid: 42 }] }),
@@ -292,6 +294,18 @@ describe('gatherDevPreviewStatus — authorize, attach, fold; never a probe', ()
     assert({ given: 'a plan refusal', should: 'be down, with no restart on offer', actual: await read('tier_ineligible'), expected: ['down', false, false, false] });
     assert({ given: 'a policy refusal', should: 'name the organization', actual: await read('org_policy'), expected: ['down', false, false, true] });
     assert({ given: 'a check that errored', should: 'stay live', actual: await read('error'), expected: ['live', true, false, false] });
+  });
+
+  it('a preview closed over credits says so to someone who may run code, and only that it is closed to someone who may not', async () => {
+    const read = async (over: Partial<DevPreviewStatusDeps>) => {
+      const result = await gatherDevPreviewStatus({ authorizeAs: ENV, holder: ENV, actor: credentialActor('u1', null), deps: statusDeps({ peekPreviewFunding: async () => ({ ok: false, reason: 'no_credits' }), ...over }) });
+      if (!result.ok) throw new Error('expected ok');
+      return [result.status.state.status, result.status.canOpen, result.status.state.message];
+    };
+    assert({ given: 'a member', should: 'say the credits ran out', actual: await read({}), expected: ['down', false, 'The credits that pay for this sandbox have run out, so this preview is closed. Your files are safe.'] });
+    assert({ given: 'a viewer', should: 'only say it is closed', actual: await read({ canRunCode: async () => ({ ok: false, reason: 'insufficient_role' }) }), expected: ['down', false, 'This preview is closed right now.'] });
+    const unknown = await read({ peekPreviewFunding: async () => ({ ok: false, reason: 'unknown' }) });
+    assert({ given: 'a check that could not be made', should: 'stay live', actual: unknown.slice(0, 2), expected: ['live', true] });
   });
 
   it('a payer check that closes previews takes back the offer to restart or share one', async () => {
