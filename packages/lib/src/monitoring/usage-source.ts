@@ -23,6 +23,7 @@ export const USAGE_SOURCES = [
   'compaction',
   'terminal',
   'preview',
+  'files',
   'other',
 ] as const;
 
@@ -56,6 +57,7 @@ export const USAGE_SOURCE_LABELS: Record<AIUsageSource, string> = {
   compaction: 'Context compaction',
   terminal: 'Terminal',
   preview: 'Previews',
+  files: 'Sandbox files',
   other: 'Other',
 };
 
@@ -104,6 +106,7 @@ export const PUBLISHED_APP_AWAKE_MODEL = 'published-app-awake';
  */
 export const MACHINE_ACTIVITY_MODELS = {
   preview: 'machine-preview',
+  files: 'machine-files',
 } as const satisfies Record<MachineActivityKind, string>;
 
 /** The `model` label of a terminal's or a command's machine time. */

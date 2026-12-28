@@ -50,7 +50,9 @@ import { checkSessionAccess } from '@/lib/agent-workspaces/agent-workspaces-runt
 import {
   resolveSessionSandboxHandle,
   type ResolveSessionSandboxHandleDenial,
+  type ResolveSessionSandboxHandleResult,
 } from '@/lib/agent-workspaces/workspace-sandbox-runtime';
+import { filesLimitedResponse } from '@/lib/agent-workspaces/files-limited-response';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -194,9 +196,11 @@ const RESOLVE_DENIAL_STATUS: Record<ResolveSessionSandboxHandleDenial, number> =
  * facts about the sandbox and say nothing about who asked.
  */
 function resolveDenialResponse(
-  reason: ResolveSessionSandboxHandleDenial,
+  denied: Extract<ResolveSessionSandboxHandleResult, { ok: false }>,
   audit: { request: Request; userId: string; workspaceId: string },
 ): NextResponse {
+  if (denied.reason === 'limited') return filesLimitedResponse(denied.nextAt);
+  const { reason } = denied;
   if (reason === 'not_authorized') {
     auditSessionAccessDenial(audit.request, audit.userId, audit.workspaceId, reason, ROUTE);
   }
@@ -307,7 +311,7 @@ export async function GET(request: Request, context: RouteContext) {
   const path = confined.value;
 
   const resolved = await resolveSessionSandboxHandle(workspaceId, actorFromAuth(auth));
-  if (!resolved.ok) return resolveDenialResponse(resolved.reason, { request, userId: auth.userId, workspaceId });
+  if (!resolved.ok) return resolveDenialResponse(resolved, { request, userId: auth.userId, workspaceId });
 
   const escape = await requireSandboxPathsWithinScope(resolved.handle, scope.value, [{ field: 'path', path }]);
   if (escape) return escape;
@@ -392,7 +396,7 @@ export async function POST(request: Request, context: RouteContext) {
 
   if (kind.value === 'directory') {
     const resolved = await resolveSessionSandboxHandle(workspaceId, actorFromAuth(auth));
-    if (!resolved.ok) return resolveDenialResponse(resolved.reason, { request, userId: auth.userId, workspaceId });
+    if (!resolved.ok) return resolveDenialResponse(resolved, { request, userId: auth.userId, workspaceId });
     const escape = await requireSandboxPathsWithinScope(resolved.handle, scope.value, [{ field: 'path', path }]);
     if (escape) return escape;
     const result = await createMachineDirectory({ handle: resolved.handle, path });
@@ -412,7 +416,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const resolved = await resolveSessionSandboxHandle(workspaceId, actorFromAuth(auth));
-  if (!resolved.ok) return resolveDenialResponse(resolved.reason, { request, userId: auth.userId, workspaceId });
+  if (!resolved.ok) return resolveDenialResponse(resolved, { request, userId: auth.userId, workspaceId });
   const escape = await requireSandboxPathsWithinScope(resolved.handle, scope.value, [{ field: 'path', path }]);
   if (escape) return escape;
   const result = await writeMachineFile({
@@ -458,7 +462,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (!toPath.ok) return toPath.error;
 
   const resolved = await resolveSessionSandboxHandle(workspaceId, actorFromAuth(auth));
-  if (!resolved.ok) return resolveDenialResponse(resolved.reason, { request, userId: auth.userId, workspaceId });
+  if (!resolved.ok) return resolveDenialResponse(resolved, { request, userId: auth.userId, workspaceId });
 
   const escape = await requireSandboxPathsWithinScope(resolved.handle, scope.value, [
     { field: 'fromPath', path: fromPath.value },
@@ -502,7 +506,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   const path = confinedPath.value;
 
   const resolved = await resolveSessionSandboxHandle(workspaceId, actorFromAuth(auth));
-  if (!resolved.ok) return resolveDenialResponse(resolved.reason, { request, userId: auth.userId, workspaceId });
+  if (!resolved.ok) return resolveDenialResponse(resolved, { request, userId: auth.userId, workspaceId });
 
   const escape = await requireSandboxPathsWithinScope(resolved.handle, scope.value, [{ field: 'path', path }]);
   if (escape) return escape;

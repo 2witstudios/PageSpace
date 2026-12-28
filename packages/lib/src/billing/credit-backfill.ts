@@ -27,6 +27,7 @@ import { errorLogFields } from '../logging/error-cause';
 const MARKUP_BPS_OVERRIDES_BY_SOURCE: Partial<Record<AIUsageSource, number>> = {
   terminal: MACHINE_MARKUP_BPS,
   preview: MACHINE_MARKUP_BPS,
+  files: MACHINE_MARKUP_BPS,
 };
 
 const BATCH = 200;

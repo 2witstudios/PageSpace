@@ -80,6 +80,17 @@ beforeEach(() => {
   mockDeleteMachinePath.mockResolvedValue({ ok: true });
 });
 
+describe('without credits, over the limit', () => {
+  it.each([['GET', () => get('')], ['POST', () => POST(jsonRequest('POST', { path: 'a', kind: 'directory' }), params)], ['DELETE', () => DELETE(jsonRequest('DELETE', { path: 'a' }), params)]])('%s says when to try again and does nothing on the sandbox', async (_method, call) => {
+    mockResolveSessionSandboxHandle.mockResolvedValue({ ok: false, reason: 'limited', nextAt: new Date(Date.now() + 90_000) });
+    const response = await call();
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({ reason: 'files_limited' });
+    expect(mockVerifyPaths).not.toHaveBeenCalled();
+    expect(mockListMachineDirectory).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /api/agent-workspaces/[workspaceId]/files', () => {
   it('should list the sandbox root when no repoPath and no path are given', async () => {
     const response = await get('');

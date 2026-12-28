@@ -16,7 +16,7 @@ interface EnvironmentRow {
   sharePct: number;
 }
 
-interface PreviewRow {
+interface MachineTimeRow {
   holderId: string | null;
   label: string;
   activeSeconds: number;
@@ -27,7 +27,8 @@ interface PreviewRow {
 interface EnvironmentUsageResponse {
   byEnvironment: EnvironmentRow[];
   /** Absent from a server that has not been updated yet. */
-  byPreview?: PreviewRow[];
+  byPreview?: MachineTimeRow[];
+  byFiles?: MachineTimeRow[];
 }
 
 const fetcher = async (url: string): Promise<EnvironmentUsageResponse> => {
@@ -37,7 +38,7 @@ const fetcher = async (url: string): Promise<EnvironmentUsageResponse> => {
 };
 
 /**
- * Per-environment persistence cost and preview time this billing period — reads the same
+ * Per-environment persistence cost, preview time and file time this billing period — reads the same
  * `GET /api/credits/breakdown` payload as `UsageBreakdownCard` and
  * `AgentSessionUsageCard` (its `byEnvironment` field), so all three share one
  * SWR cache entry rather than issuing three requests.
@@ -48,7 +49,7 @@ const fetcher = async (url: string): Promise<EnvironmentUsageResponse> => {
  * exists whether or not anyone ran anything. Folded into the agent list it
  * showed up as "Unattributed agent", which named the wrong thing entirely.
  *
- * No runtime on the storage rows, unlike the previews: those charges are metered
+ * No runtime on the storage rows, unlike previews and files: those charges are metered
  * per GB-month against a window, not a wall clock, so every one of them carries
  * a zero duration.
  */
@@ -92,8 +93,8 @@ export function EnvironmentUsageCard() {
     );
   }
 
-  const { byEnvironment, byPreview = [] } = data;
-  if (byEnvironment.length === 0 && byPreview.length === 0) {
+  const { byEnvironment, byPreview = [], byFiles = [] } = data;
+  if (byEnvironment.length === 0 && byPreview.length === 0 && byFiles.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
         No environment usage yet this period. Environments you create in a drive keep their files
@@ -114,17 +115,23 @@ export function EnvironmentUsageCard() {
           ))}
         </div>
       )}
-      {byPreview.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">Previews</h3>
-          <p className="text-xs text-muted-foreground">Sandbox time while a preview was open and nothing else was already paying for it.</p>
-          {byPreview.map((preview) => (
-            <UsageRow key={preview.holderId ?? preview.label} label={preview.label}>
-              {formatRuntime(preview.activeSeconds)} · {formatWholeCredits(preview.spendCents)} credits
-            </UsageRow>
-          ))}
-        </div>
-      )}
+      <MachineTime title="Previews" about="Sandbox time while a preview was open and nothing else was already paying for it." rows={byPreview} />
+      <MachineTime title="Files" about="Sandbox time while files and changes were opened or saved and nothing else was already paying for it." rows={byFiles} />
+    </div>
+  );
+}
+
+function MachineTime({ title, about, rows }: { title: string; about: string; rows: MachineTimeRow[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">{title}</h3>
+      <p className="text-xs text-muted-foreground">{about}</p>
+      {rows.map((row) => (
+        <UsageRow key={row.holderId ?? row.label} label={row.label}>
+          {formatRuntime(row.activeSeconds)} · {formatWholeCredits(row.spendCents)} credits
+        </UsageRow>
+      ))}
     </div>
   );
 }

@@ -25,8 +25,9 @@ export const ACTIVITY_HOLD_TTL_MS = 2 * 60_000;
 
 /**
  * How far behind the settle job stays. A terminal settles every 10 minutes and a command runs for at most 200
- * seconds, so by then the time they paid for is in the usage log. A terminal charge written later than this (its first
- * attempt failed) is not seen, and at most that one charge's time, ten minutes, is then paid twice.
+ * seconds, so by then the time they paid for is in the usage log. A terminal charge written later than this is not
+ * seen, and at most that one charge's own length is then paid twice. That is more than ten minutes: a charge is late
+ * because attempts before it failed, and it carries their time too (18 minutes after two failures).
  */
 export const ACTIVITY_SETTLE_LAG_MS = 12 * 60_000;
 
