@@ -33,6 +33,7 @@ import {
   DEFAULT_ELIDABLE_TOOLS,
   type ElisionMessage,
 } from '@pagespace/lib/ai/tool-result-eliding';
+import { SKILL_TOOL_NAME, requestedSkillName } from '@pagespace/lib/ai/skill-loads';
 import { WRITE_TOOLS } from '@/lib/ai/core/tool-filtering';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { withCacheBreakpoints } from '@/lib/ai/core/prompt-assembly';
@@ -118,18 +119,17 @@ export interface FinishRequestResult {
 
 /**
  * Distinct skill names passed to load_skill across a message array (SDK
- * UIMessage dialect: tool parts are `type: 'tool-load_skill'` with the
- * input under `input`). Used to detect skills whose loads were compacted
- * away entirely.
+ * UIMessage dialect: tool parts are `type: 'tool-{name}'` with the input
+ * under `input`), directly or through execute_tool. Used to detect skills
+ * whose loads were compacted away entirely.
  */
 function collectSkillNames(messages: readonly UIMessage[]): string[] {
   const names = new Set<string>();
   for (const message of messages) {
     if (message.role !== 'assistant') continue;
     for (const part of message.parts ?? []) {
-      if (part.type !== 'tool-load_skill') continue;
-      const input = (part as { input?: { name?: unknown } }).input;
-      if (typeof input?.name === 'string') names.add(input.name);
+      const name = requestedSkillName(part.type.replace(/^tool-/, ''), (part as { input?: unknown }).input);
+      if (name !== undefined) names.add(name);
     }
   }
   return [...names];
@@ -222,7 +222,7 @@ export async function prepareHistoryForModel(
           writeTools: WRITE_TOOLS,
           // The newest load of each skill is the agent's active instructions —
           // protected from elision (superseded loads of the same skill decay).
-          protectMostRecentByArgs: new Set(['load_skill']),
+          protectMostRecentByArgs: new Set([SKILL_TOOL_NAME]),
         }) as UIMessage[])
       : tailUIMessages;
 
@@ -293,7 +293,8 @@ export function cacheBoundaryFor(
  * for every earlier one on every later step (#2461). This composes the two things
  * every agent loop must do to the messages it is about to send:
  *
- *   1. capStepToolPayloads — bound the turn's own oversized tool payloads
+ *   1. capStepToolPayloads — bound the turn's own oversized tool payloads (the newest
+ *      load of each skill stays whole)
  *   2. trimModelMessagesToBudget (only when given a budget) — after a provider
  *      refused the context as too long, cut every step of the recovered call to
  *      the budget the retry shell computed, oldest steps first (CHAT-7)

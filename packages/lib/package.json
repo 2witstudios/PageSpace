@@ -41,6 +41,7 @@
     "./ai/summarization-prompt": "./dist/ai/summarization-prompt.js",
     "./ai/tool-result-eliding": "./dist/ai/tool-result-eliding.js",
     "./ai/tool-output-cap": "./dist/ai/tool-output-cap.js",
+    "./ai/skill-loads": "./dist/ai/skill-loads.js",
     "./agents/builtin-agents": "./dist/agents/builtin-agents.js",
     "./agents/orb-color": "./dist/agents/orb-color.js",
     "./agents/agent-drive-reach": "./dist/agents/agent-drive-reach.js",
@@ -869,6 +870,9 @@
       ],
       "ai/tool-output-cap": [
         "./dist/ai/tool-output-cap.d.ts"
+      ],
+      "ai/skill-loads": [
+        "./dist/ai/skill-loads.d.ts"
       ],
       "ai/model-defaults": [
         "./dist/ai/model-defaults.d.ts"

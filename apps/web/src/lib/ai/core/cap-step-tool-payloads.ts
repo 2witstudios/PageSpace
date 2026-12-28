@@ -36,12 +36,19 @@
  *   read four files in parallel and land four results in a single tool message.
  *   The number of steps kept is a heuristic; what matters is that retention is
  *   constant in the number of steps rather than growing with it.
+ * - SKILLS: the newest load of each skill, however many steps ago (#3073). Its
+ *   result is the instructions the agent is working from, not something it read
+ *   and moved past. Only a genuine load_skill result counts, called directly or
+ *   through `execute_tool`; an older load of the same skill is capped, with a stub
+ *   that names the call to reload it. This adds at most one body per skill, and
+ *   the overflow cut (context-overflow-trim.ts) still bounds the whole.
  *
  * Capping only ever rewrites the messages SENT for one step. The run's recorded
  * steps keep every payload at full size, so persistence and the activity log see
  * exactly what the agent really sent and received (asserted in the tests).
  */
 import type { ModelMessage, ToolCallPart, ToolResultPart } from 'ai';
+import { SKILL_TOOL_NAME, loadedSkillName, newestSkillLoads } from '@pagespace/lib/ai/skill-loads';
 import { WRITE_TOOLS } from './tool-filtering';
 import { budgetToolResultMedia } from './tool-result-media-budget';
 
@@ -106,7 +113,14 @@ const argumentsStub = (chars: number) =>
  * success or safety-to-retry. Read-tool errors are unaffected — "call it
  * again" was never wrong for those; retrying a failed read is exactly right.
  */
-const resultStub = (chars: number, toolName: string, isError: boolean) => {
+const resultStub = (chars: number, toolName: string, isError: boolean, skill?: string) => {
+  if (skill !== undefined) {
+    return elided(
+      'Skill instructions',
+      chars,
+      `unless they appear elsewhere in the conversation, call ${SKILL_TOOL_NAME}("${skill}") again before continuing work in that area.`,
+    );
+  }
   if (!WRITE_TOOLS.has(toolName)) {
     return elided('Result', chars, 'call it again with the same arguments if you still need it.');
   }
@@ -230,7 +244,9 @@ function cappedOutput(
     case 'error-text': {
       const chars = sizeOf(output.value);
       if (chars === null || chars <= maxChars || isElided(output.value)) return null;
-      return { ...output, value: resultStub(chars, toolName, output.type === 'error-text') };
+      // `toolName` is the tool that really ran (effectiveToolName), so no input is needed here.
+      const skill = loadedSkillName(toolName, undefined, output.value);
+      return { ...output, value: resultStub(chars, toolName, output.type === 'error-text', skill) };
     }
     case 'json':
     case 'error-json': {
@@ -259,14 +275,35 @@ function positionsOf(
 }
 
 /**
+ * Positions of the newest load of each skill. A result carries no input, so a dispatched
+ * load is recognised by its call: the latest one before it with the same id.
+ */
+function newestSkillLoadPositions(messages: ModelMessage[]): string[] {
+  const loads: Array<[string, string]> = [];
+  const callInputByCallId = new Map<string, unknown>();
+  messages.forEach((message, messageIdx) => {
+    if (!Array.isArray(message.content)) return;
+    message.content.forEach((part, partIdx) => {
+      if (isToolCallPart(part)) callInputByCallId.set(part.toolCallId, part.input);
+      if (!isToolResultPart(part) || part.output.type !== 'text') return;
+      const name = loadedSkillName(effectiveToolName(part, callInputByCallId), undefined, part.output.value);
+      if (name !== undefined) loads.push([name, `${messageIdx}:${partIdx}`]);
+    });
+  });
+  return newestSkillLoads(loads);
+}
+
+/**
  * Return a NEW message array in which oversized tool payloads from
- * already-executed steps are replaced by stubs. Pure: never mutates its input,
- * and returns the original array reference when nothing needed capping.
+ * already-executed steps are replaced by stubs, except the newest load of each
+ * skill. Pure: never mutates its input, and returns the original array
+ * reference when nothing needed capping.
  *
  * Byte stability: the cap is a pure function of the payload, a fixed threshold,
  * and a fixed retention window, so a payload that has been capped once caps
  * identically on every later step. Each oversized payload changes bytes exactly
- * once — when it falls out of the retention window — which is the same
+ * once — when it falls out of the retention window, or, for a skill load, when a
+ * newer load of the same skill supersedes it — which is the same
  * forward-only class of change the chunk-aligned elision boundary already makes,
  * and a far cheaper one than losing the turn.
  */
@@ -300,6 +337,7 @@ export function capStepToolPayloads(
   const exempt = new Set([
     ...callPositions.filter((position) => messageOf(position) === newestCallMessage),
     ...resultPositions.filter((position) => keptResultMessages.has(messageOf(position))),
+    ...newestSkillLoadPositions(messages),
   ]);
 
   return capPayloads(messages, maxChars, exempt);

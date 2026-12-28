@@ -1,0 +1,1 @@
+- **Agents keep a loaded skill's full instructions.** From the message after a skill was loaded, an agent saw only the first 8,000 characters of it, so longer skills were followed from partial instructions. The newest load of each skill now stays whole for as long as it fits the model's context window. A shortened older load tells the agent how to load it again.
