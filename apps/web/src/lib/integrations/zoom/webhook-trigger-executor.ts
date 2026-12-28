@@ -9,7 +9,7 @@ import type { WebhookTrigger } from '@pagespace/db/schema/webhook-triggers';
 import { executeWorkflow, type WorkflowExecutionResult, type WorkflowExecutionInput } from '@/lib/workflows/workflow-executor';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
-import { findDriveTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
+import { findWorkflowTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { runsOnOwnKey } from '@/lib/ai/core/model-key-source';
 import { automationSpend } from '@pagespace/lib/billing/spend-target';
@@ -62,10 +62,10 @@ export async function executeWebhookTrigger(
       return { success: false, skipped: true, durationMs: Date.now() - startTime, error: owner.error };
     }
 
-    // Nothing runs in a drive that is in the trash: skipped before any check, gate or hold.
-    const trashedReason = await findDriveTrashedReason(workflow.driveId);
+    // Nothing runs in a drive that is in the trash, nor with an agent of one: skipped before any check, gate or hold.
+    const trashedReason = await findWorkflowTrashedReason(workflow.driveId, workflow.agentPageId ? [workflow.agentPageId] : []);
     if (trashedReason) {
-      logger.info('Webhook trigger: skipped (drive in the trash)', { triggerId: trigger.id, workflowId: workflow.id });
+      logger.info('Webhook trigger: skipped (in the trash)', { triggerId: trigger.id, workflowId: workflow.id });
       return { success: false, skipped: true, durationMs: Date.now() - startTime, error: trashedReason };
     }
 

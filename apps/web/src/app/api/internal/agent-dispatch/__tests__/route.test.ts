@@ -13,6 +13,7 @@ import { messageRepository } from '@/lib/repositories/message-repository';
 import { dispatchChatTurn } from '@/lib/ai/chat-pipeline/handle-chat-turn';
 import { POST } from '../route';
 
+vi.mock('@pagespace/lib/services/trashed-drive-workflows', () => ({ agentsInTrashedDrives: vi.fn(async () => new Set()) }));
 vi.mock('@pagespace/lib/logging/logger-config', () => {
   const silent = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
   return { loggers: { ai: silent, auth: silent }, logSecurityEvent: vi.fn() };

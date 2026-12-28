@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 // (mention-credit-gate, unit-tested on its own). This suite covers other behaviour,
 // so the gate admits every reply here.
 // POL-9: the responder asks the channel drive's org whether agents may reply on their own; no org in these tests.
+vi.mock('@pagespace/lib/services/trashed-drive-workflows', () => ({ agentsInTrashedDrives: vi.fn(async () => new Set()), findDriveTrashedReason: vi.fn(async () => null) }));
 vi.mock('@pagespace/lib/organizations/policy-reader', () => ({ getDrivePolicies: vi.fn() }));
 
 vi.mock('@/lib/channels/mention-credit-gate', () => ({

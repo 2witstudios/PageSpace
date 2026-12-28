@@ -45,6 +45,8 @@ import { CHAT_BODY_TOO_LARGE_BODY, CHAT_MAX_BODY_BYTES } from '@/lib/ai/chat-pip
 import { readBodyWithCap } from '@/lib/http/read-body-with-cap';
 import { AGENT_DISPATCH_DEPTH_HEADER } from '@/lib/ai/core/agent-dispatch-depth';
 import { MESSAGE_SOURCE_AGENT, MESSAGE_SOURCE_WAKEUP } from '@pagespace/db/schema/conversations';
+import { AGENT_DRIVE_TRASHED_TURN_TEXT } from '@pagespace/lib/permissions/automation-ownership';
+import { agentsInTrashedDrives } from '@pagespace/lib/services/trashed-drive-workflows';
 import { parseVerifiedAuthentication } from '@pagespace/lib/auth/authentication-evidence';
 
 export const maxDuration = 300;
@@ -153,6 +155,11 @@ export async function POST(request: Request) {
   if (chatId === null) {
     loggers.ai.error('agent dispatch: the chat it writes to is on no page', undefined, { conversationId: payload.conversationId });
     return NextResponse.json({ error: 'This conversation is no longer available.' }, { status: 404 });
+  }
+
+  // No person sends these turns, so none runs an agent whose drive is in the trash. Refused before the turn reserves credits.
+  if ((await agentsInTrashedDrives([chatId])).size > 0) {
+    return NextResponse.json({ error: AGENT_DRIVE_TRASHED_TURN_TEXT }, { status: 409 });
   }
 
   // Depth comes from the SIGNED payload, and the header is rebuilt from it —

@@ -94,6 +94,7 @@ describe('wakeupScheduleText', () => {
     const quiet = (bar: WakeupListItem['quiet']) =>
       wakeupScheduleText(item({ kind: 'watch', fireAt: '2026-11-30T14:04:00.000Z', pendingChangeCount: 2, expiresAt: '2026-12-07T14:02:00.000Z', quiet: bar }), opts);
     expect(quiet('not-in-drive')).toBe("Quiet · the agent isn't in that drive · until Mon 7 Dec, 14:02");
+    expect(quiet('in-trash')).toBe('Quiet · its drive is in the trash · until Mon 7 Dec, 14:02');
     expect(quiet('imago-off')).toBe('Quiet · Imago is off in that drive · until Mon 7 Dec, 14:02');
     expect(quiet('not-their-imago')).toBe('Quiet · this Imago works only for the person it belongs to · until Mon 7 Dec, 14:02');
   });

@@ -5,8 +5,8 @@
  *
  * Every decision (envelope validation, the page-type → handler mapping) is
  * delegated to page-webhook-core.ts; this module only does I/O: the page
- * lookup (type + trashed state — a trashed/missing target 404s like an
- * unknown token), the handler invocation, and the lastFireError bookkeeping
+ * lookup (type + trashed state, its drive's included — a trashed/missing target
+ * 404s like an unknown token), the handler invocation, and the lastFireError bookkeeping
  * on the no-action / bad-envelope paths. Never throws — the route maps
  * outcomes to status codes without a try/catch of its own.
  *
@@ -81,13 +81,15 @@ export async function dispatchWebhookDelivery({
     const page = await db.query.pages.findFirst({
       where: eq(pages.id, pageId),
       columns: { type: true, isTrashed: true },
+      with: { drive: { columns: { isTrashed: true } } },
     });
     // Minting is blocked on trashed pages, but a page can be trashed after its
     // webhook was created — a delivery must not keep writing into the trash.
+    // Trashing a drive does not mark its pages, so the drive is asked too.
     // Checked before payload validation and with no bookkeeping write, so a
     // trashed target is indistinguishable from an unknown/disabled token (the
     // route maps 'not_found' to the same generic 404).
-    if (!page || page.isTrashed) {
+    if (!page || page.isTrashed || page.drive?.isTrashed) {
       return { kind: 'failed', error: 'not_found' };
     }
 

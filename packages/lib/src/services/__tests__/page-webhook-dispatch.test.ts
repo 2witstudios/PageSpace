@@ -41,7 +41,7 @@ const DELIVERY = { webhookId: 'wh-1', pageId: 'page-1', payload: { content: 'dep
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockPageFindFirst.mockResolvedValue({ type: 'CHANNEL', isTrashed: false });
+  mockPageFindFirst.mockResolvedValue({ type: 'CHANNEL', isTrashed: false, drive: { isTrashed: false } });
   mockPublish.mockResolvedValue({ ok: true });
   mockMarkFired.mockResolvedValue(undefined);
 });
@@ -96,6 +96,16 @@ describe('dispatchWebhookDelivery', () => {
     const result = await dispatchWebhookDelivery(DELIVERY);
 
     expect(result).toEqual({ kind: 'failed', error: 'not_found' });
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockMarkFired).not.toHaveBeenCalled();
+  });
+
+  it('reports not_found for a page of a trashed drive, whatever the payload, with no write and no bookkeeping', async () => {
+    mockPageFindFirst.mockResolvedValue({ type: 'CHANNEL', isTrashed: false, drive: { isTrashed: true } });
+
+    for (const payload of [DELIVERY.payload, null]) {
+      expect(await dispatchWebhookDelivery({ ...DELIVERY, payload })).toEqual({ kind: 'failed', error: 'not_found' });
+    }
     expect(mockPublish).not.toHaveBeenCalled();
     expect(mockMarkFired).not.toHaveBeenCalled();
   });

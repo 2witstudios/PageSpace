@@ -42,7 +42,7 @@ import { canUserViewPage, getBatchPagePermissions } from '@pagespace/lib/permiss
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { redactDbError } from '@pagespace/lib/logging/db-error-redaction';
-import { MAX_WORKFLOW_STEPS, hasAiStep, resolveSteps } from './core/step-plan';
+import { MAX_WORKFLOW_STEPS, hasAiStep, resolveSteps, stepAgentPageIds } from './core/step-plan';
 import { resolveStepArgs } from './core/resolve-step-args';
 import { applyImplicitStepArgs } from './core/implicit-step-args';
 import { frameWebhookPayloadPrompt } from '@/lib/webhooks/webhook-payload-framing';
@@ -53,7 +53,8 @@ import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { readWorkflowOwnership } from '@pagespace/lib/organizations/automation-ownership';
-import { AUTOMATION_UNRESERVED_ERROR, claimedRunOwner, DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_DRIVE_TRASHED_REASON, AUTOMATION_UNRESERVED_ERROR, claimedRunOwner, DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { agentsInTrashedDrives } from '@pagespace/lib/services/trashed-drive-workflows';
 import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import type { GateReason } from '@pagespace/lib/billing/credit-core';
 import {
@@ -276,13 +277,18 @@ export async function executeWorkflow(
       ? claimedRunOwner(ownership, input.source.table === 'calendarTriggers' ? null : input.createdBy)
       : null;
     // Nothing runs in a drive that is in the trash, a manual Run included. This is the one place every run passes, and
-    // the same fresh read, so a drive trashed after the run was scheduled is seen too.
+    // the same fresh read, so a drive trashed after the run was scheduled is seen too. An agent whose own drive is in
+    // the trash does not run from another drive either: one such agent refuses the whole run, before its first step.
+    const steps = resolveSteps({ steps: input.steps ?? null, prompt: input.prompt, agentPageId: input.agentPageId });
+    const refusedBecause = owner && !owner.runs ? owner.error
+      : ownership?.driveTrashed ? DRIVE_TRASHED_TRIGGER_REASON
+      : (await agentsInTrashedDrives(stepAgentPageIds(steps, input.agentPageId))).size > 0 ? AGENT_DRIVE_TRASHED_REASON
+      : null;
     // POL-9: an org can turn agents' autonomous runs off. A run with no person asking (every source but a manual
     // run) in an org drive is skipped before any credit is reserved or any model is built; the run row is finalized
     // as cancelled with the policy's message. Read now, every run: no cache, no restart.
-    const autonomy = owner && !owner.runs
-      ? { ok: false as const, message: owner.error }
-      : ownership?.driveTrashed ? { ok: false as const, message: DRIVE_TRASHED_TRIGGER_REASON }
+    const autonomy = refusedBecause !== null
+      ? { ok: false as const, message: refusedBecause }
       : input.source.table === 'manual' ? { ok: true as const } : agentsAutonomousDecision((await getDrivePolicies(input.driveId))?.policies ?? null);
     let admission: RunAdmission | undefined;
     if (autonomy.ok && options.admit) {
@@ -327,7 +333,7 @@ export async function executeWorkflow(
     } else {
       release = admission?.release;
       const creditSpend: RunCreditSpend = admission?.creditSpend ?? options.creditSpend ?? { spend: automationSpend(input.driveId) };
-      const runsModel = hasAiStep(resolveSteps({ steps: input.steps ?? null, prompt: input.prompt, agentPageId: input.agentPageId }));
+      const runsModel = hasAiStep(steps);
       if (runsModel && !creditSpend.onOwnKey && automationRunUnreserved({
         billingEnabled: isBillingEnabled(),
         target: creditSpend.spend,

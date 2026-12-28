@@ -93,8 +93,8 @@ vi.mock('@pagespace/db/schema/workflows', () => ({
   },
 }));
 
-const mockFindDriveTrashedReason = vi.hoisted(() => vi.fn<(driveId: string) => Promise<string | null>>(async () => null));
-vi.mock('@pagespace/lib/services/trashed-drive-workflows', () => ({ findDriveTrashedReason: mockFindDriveTrashedReason }));
+const mockFindWorkflowTrashedReason = vi.hoisted(() => vi.fn<(driveId: string) => Promise<string | null>>(async () => null));
+vi.mock('@pagespace/lib/services/trashed-drive-workflows', () => ({ findWorkflowTrashedReason: mockFindWorkflowTrashedReason }));
 vi.mock('@/lib/workflows/workflow-executor', () => ({
   executeWorkflow: mockExecuteWorkflow,
 }));
@@ -419,7 +419,7 @@ describe('executeCalendarTrigger', () => {
     const result = await executeCalendarTrigger(createTrigger(), createEvent());
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('agent');
+    expect(result.error).toBe('Agent page not found');
     expect(mockExecuteWorkflow).not.toHaveBeenCalled();
   });
 

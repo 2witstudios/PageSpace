@@ -7,14 +7,16 @@
  * Requires DATABASE_URL → a Postgres with migrations applied. Deliberately does
  * NOT skip when the database is unreachable.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { conversations } from '@pagespace/db/schema/conversations';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { agentWakeups, type AgentWakeup } from '@pagespace/db/schema/agent-wakeups';
 import { factories } from '@pagespace/db/test/factories';
+import { restoreDrive, trashDrive } from '@pagespace/lib/services/drive-service';
 import {
   claimDueWakeups,
   deliverDueWakeupsStep,
@@ -196,6 +198,72 @@ describe('deliverDueWakeupsStep', () => {
     expect(dispatched).toBe(1);
     expect((await reload(watch.id)).status).toBe('cancelled');
   });
+});
+
+describe('a drive in the trash', () => {
+  const REASON = 'Drive moved to trash';
+  const change = { at: new Date().toISOString(), actor: 'Ada', operation: 'update', pageId: 'p1', title: 'Roadmap' };
+  const makeDue = (id: string) => db.update(agentWakeups).set({ fireAt: new Date(Date.now() - 1000) }).where(eq(agentWakeups.id, id));
+
+  afterEach(async () => {
+    await db.update(drives).set({ isTrashed: false, trashedAt: null }).where(eq(drives.id, driveId));
+  });
+
+  it.each([['named on the wakeup', () => agentPageId], ['found through its chat', () => null]])(
+    'given its agent (%s) is in it, a timed wakeup that comes due is passed over once, says why, and does not fire after a restore',
+    async (_name, agent) => {
+      const wakeup = await seedWakeup({ agentPageId: agent() });
+      await trashDrive(driveId);
+      const { calls, deps } = recordingDeps();
+
+      await deliverDueWakeupsStep(deps).run(new Date());
+      expect(await reload(wakeup.id)).toMatchObject({ status: 'failed', error: REASON, firedAt: null, fireCount: 0 });
+
+      await restoreDrive(driveId);
+      await deliverDueWakeupsStep(deps).run(new Date());
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it('given a timed wakeup that is still to come, should keep it, and deliver it once after a restore', async () => {
+    const wakeup = await seedWakeup({ fireAt: new Date(Date.now() + 60_000) });
+    await trashDrive(driveId);
+    const { calls, deps } = recordingDeps();
+    await deliverDueWakeupsStep(deps).run(new Date());
+    expect((await reload(wakeup.id)).status).toBe('pending');
+
+    await restoreDrive(driveId);
+    await makeDue(wakeup.id);
+    await deliverDueWakeupsStep(deps).run(new Date());
+    await deliverDueWakeupsStep(deps).run(new Date());
+    expect(calls).toHaveLength(1);
+    expect((await reload(wakeup.id)).status).toBe('fired');
+  });
+
+  it.each(['its agent is in it', 'only the pages it watches are in it'])(
+    'given a watch and %s, should drop what it collected and stay active, so that only later changes wake it after a restore',
+    async (which) => {
+      const watched = which === 'its agent is in it' ? (await factories.createDrive(ownerId)).id : driveId;
+      const agent = which === 'its agent is in it' ? agentPageId : (await factories.createPage((await factories.createDrive(ownerId)).id, { type: 'AI_CHAT', userScopedAccess: true })).id;
+      await db.update(pages).set({ userScopedAccess: true }).where(eq(pages.id, agent));
+      const watch = await seedWakeup({ kind: 'watch', agentPageId: agent, driveId: watched, watch: { pageIds: ['p1'] }, pendingChanges: [change] });
+      await trashDrive(driveId);
+      const { calls, deps } = recordingDeps();
+
+      await deliverDueWakeupsStep(deps).run(new Date());
+      expect(calls).toEqual([]);
+      expect(await reload(watch.id)).toMatchObject({ status: 'pending', fireAt: null, pendingChanges: [], inflightChanges: [], attempts: 0, fireCount: 0 });
+
+      await restoreDrive(driveId);
+      await db.update(agentWakeups).set({ pendingChanges: [{ ...change, actor: 'Grace' }] }).where(eq(agentWakeups.id, watch.id));
+      await makeDue(watch.id);
+      await deliverDueWakeupsStep(deps).run(new Date());
+      await deliverDueWakeupsStep(deps).run(new Date());
+      expect(calls).toHaveLength(1);
+      expect(calls[0].turn.text).toContain('Grace');
+      expect(calls[0].turn.text).not.toContain('Ada');
+    },
+  );
 });
 
 describe('a watch whose delivery dies mid-flight (PR review P2)', () => {

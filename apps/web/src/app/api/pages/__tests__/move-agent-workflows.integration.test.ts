@@ -378,3 +378,27 @@ it('a calendar event of a drive in the trash is left alone tick after tick, and 
   expect(await runsOfDay()).toMatchObject([{ status: 'cancelled', error: 'Drive moved to trash' }]);
   expect(started()).not.toContain(id);
 });
+
+it.each([
+  ['the person who scheduled it can no longer open the drive', 'Scheduling user no longer has access to the drive', async (triggerId: string) => {
+    const other = (await factories.createUser()).id;
+    created.userIds.push(other);
+    await db.update(calendarTriggers).set({ scheduledById: other }).where(eq(calendarTriggers.id, triggerId));
+  }],
+  ['its agent is in the trash', 'Agent page is in trash', () => db.update(pages).set({ isTrashed: true }).where(eq(pages.id, w.agent))],
+  ['it has no agent', 'Workflow has no agent page (step-based workflows are not supported by calendar triggers)', async (triggerId: string) => {
+    const [{ workflowId }] = await db.select().from(calendarTriggers).where(eq(calendarTriggers.id, triggerId));
+    await db.update(workflows).set({ agentPageId: null }).where(eq(workflows.id, workflowId));
+  }],
+] as [string, string, (triggerId: string) => Promise<unknown>][])('a due calendar event is settled once, not tried again on every tick, when %s', async (_name, error, arrange) => {
+  const { id, triggerId } = await event();
+  await arrange(triggerId);
+  const runsOfDay = () => db.select().from(workflowRuns).where(eq(workflowRuns.sourceId, triggerId));
+
+  await calendarCron(post('cron/calendar-triggers', {}));
+  const settled = await runsOfDay();
+  expect(settled).toMatchObject([{ status: 'cancelled', error, endedAt: expect.any(Date) }]);
+  await calendarCron(post('cron/calendar-triggers', {}));
+  expect(await runsOfDay()).toEqual(settled);
+  expect(started()).not.toContain(id);
+});

@@ -1,6 +1,6 @@
 import { runRefusedReason } from '@pagespace/lib/billing/automation-run-record';
 import { AGENTS_AUTONOMOUS_REFUSED, MODEL_REFUSED, PROVIDER_REFUSED } from '@pagespace/lib/organizations/org-action-decisions';
-import { AGENT_LEFT_DRIVE_ERROR, AGENT_LEFT_DRIVE_TEXT, AUTOMATION_SKIP_ERRORS, DRIVE_TRASHED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON, type AutomationSkipCode } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_DRIVE_TRASHED_REASON, AGENT_DRIVE_TRASHED_TEXT, AGENT_LEFT_DRIVE_ERROR, AGENT_LEFT_DRIVE_TEXT, AUTOMATION_SKIP_ERRORS, DRIVE_TRASHED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON, type AutomationSkipCode } from '@pagespace/lib/permissions/automation-ownership';
 import { webhookFireErrorText } from '@pagespace/lib/services/page-webhook-core';
 import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
 import { BYOK_REFUSALS } from '@/lib/ai/core/plane-inference-fetch';
@@ -51,6 +51,8 @@ const KNOWN: ReadonlyMap<string, string> = new Map([
   ['Scheduling user no longer has access to the drive', 'The person who scheduled it can no longer open this drive.'],
   ['Connection owner no longer has access to the drive', 'The person whose Zoom account starts it can no longer open this drive.'],
   [AGENT_LEFT_DRIVE_ERROR, AGENT_LEFT_DRIVE_TEXT],
+  [AGENT_DRIVE_TRASHED_REASON, AGENT_DRIVE_TRASHED_TEXT],
+  ['Workflow has no agent page (step-based workflows are not supported by calendar triggers)', 'It has no agent, and a calendar event needs one.'],
   ['Workflow has no agent page (step-based workflows are not supported by Zoom triggers)', 'It has no agent, and a Zoom trigger needs one.'],
   ['Webhook page and workflow are in different drives (binding stale after a page move)', "Its webhook's page and its workflow are no longer in the same drive."],
   ...asWritten(Object.values(MODEL_ENTITLEMENT_MESSAGES)),
