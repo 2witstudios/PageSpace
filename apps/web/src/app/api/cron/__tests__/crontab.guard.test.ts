@@ -15,8 +15,8 @@ const DOCKER_CRON = resolve(__dirname, '../../../../../../../docker/cron');
 
 /** Routes the crontab leaves out on purpose. Remove a route from here when it is scheduled. */
 const NOT_SCHEDULED: Record<string, string> = {
-  'reclaim-app-hosting-stripe': 'Never scheduled so far. It cancels Stripe subscriptions, so switching it on is a decision of its own.',
-  'reconcile-ai-cost': 'Never scheduled so far. It corrects credit balances, so switching it on is a decision of its own.',
+  'reclaim-app-hosting-stripe': 'Gets its own change.',
+  'reconcile-ai-cost': 'Not scheduled: needs a decision first.',
 };
 
 const routes = readdirSync(CRON_ROUTES, { withFileTypes: true })

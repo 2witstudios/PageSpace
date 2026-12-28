@@ -49,6 +49,14 @@ describe('openSpawnedDuplex', () => {
     expect(seen).toEqual([['out', 'a'], ['err', 'b'], ['exit', 4]]);
   });
 
+  it('should say it has started only once the connection has opened', () => {
+    const command = fakeCommand();
+    const duplex = openSpawnedDuplex(() => command, noDelay);
+    expect(duplex.started?.()).toBe(false);
+    command.emit('spawn');
+    expect(duplex.started?.()).toBe(true);
+  });
+
   it('given a write, should send it to the command’s live stdin', () => {
     const command = fakeCommand();
     const duplex = openSpawnedDuplex(() => command, noDelay);
