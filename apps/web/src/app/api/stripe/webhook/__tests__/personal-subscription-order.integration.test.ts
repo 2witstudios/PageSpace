@@ -20,6 +20,7 @@ import { wallets } from '@pagespace/db/schema/wallets';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { APPLE_PRO_MONTHLY } from '@pagespace/lib/billing/apple/apple-products';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { stripe } from '@/lib/stripe';
 import { stripeConfig } from '@/lib/stripe-config';
 import { POST } from '../route';
@@ -275,18 +276,34 @@ describe('personal subscription events in any order (real Postgres, in-memory St
     expect(await tierOf(buyer.id)).toBe('pro');
   });
 
-  it('given Stripe has no such subscription, should acknowledge the event, cancel a mirrored row and never create one', async () => {
+  it.each(['created', 'updated'] as const)('given Stripe has no such subscription on %s, should log it, acknowledge and leave the active row and paid tier untouched', async (kind) => {
     const buyer = await person();
     const known = subscribe(buyer.customer);
     expect(await deliver(snapshot('created', known))).toBe(200);
+    const before = await rowOf(known.id);
     const unknown = subscribe(buyer.customer);
     live.clear();
-    expect(await deliver(snapshot('updated', unknown))).toBe(200);
+    const errorLog = vi.spyOn(loggers.api, 'error');
+    const event = snapshot(kind, known);
+    expect(await deliver(event)).toBe(200);
+    expect((await claimOf(event.id)).processedAt).not.toBeNull();
+    expect(errorLog).toHaveBeenCalledWith('Stripe has no such subscription', undefined, expect.objectContaining({ subscriptionId: known.id }));
+    expect(await rowOf(known.id)).toEqual(before);
+    expect(await deliver(snapshot(kind, unknown))).toBe(200);
     expect(await rowOf(unknown.id)).toBeUndefined();
     expect(await tierOf(buyer.id)).toBe('pro');
-    expect(await deliver(snapshot('updated', known))).toBe(200);
-    expect((await rowOf(known.id)).status).toBe('canceled');
-    expect(await tierOf(buyer.id)).toBe('free');
+  });
+
+  it('given Stripe has no such subscription on deleted, should cancel the row, and a later change event should leave it canceled', async () => {
+    const buyer = await person();
+    const subscription = subscribe(buyer.customer);
+    expect(await deliver(snapshot('created', subscription))).toBe(200);
+    live.clear();
+    for (const kind of ['deleted', 'updated', 'deleted'] as const) {
+      expect(await deliver(snapshot(kind, subscription))).toBe(200);
+      expect((await rowOf(subscription.id)).status).toBe('canceled');
+      expect(await tierOf(buyer.id)).toBe('free');
+    }
   });
 
   it('given a deleted subscription Stripe no longer lists items for, should still cancel it', async () => {

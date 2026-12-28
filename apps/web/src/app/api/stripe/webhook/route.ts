@@ -564,9 +564,11 @@ async function mirrorPersonalSubscription(event: Stripe.Subscription, { ended }:
 
     const live = await readSubscriptionNow(subscriptionId);
     if (!live) {
-      // Stripe keeps canceled subscriptions readable, so this is not an ordinary
-      // cancellation. Retrying cannot make it exist, and nothing backs a paid plan.
-      loggers.api.error('Stripe has no such subscription; any mirrored row is marked canceled', undefined, { subscriptionId, userId });
+      loggers.api.error('Stripe has no such subscription', undefined, { subscriptionId, userId, ended });
+      // Stripe keeps canceled subscriptions readable, so on a change event this most likely
+      // means the wrong account or key. Canceled is final here, so write nothing; and
+      // acknowledge, because retrying cannot make it exist. A deletion needs no read to be true.
+      if (!ended) return null;
     }
 
     const isOver = !live || ended || stored?.status === 'canceled' || live.status === 'canceled';
@@ -615,6 +617,8 @@ async function mirrorPersonalSubscription(event: Stripe.Subscription, { ended }:
       .where(eq(users.id, userId));
     return tier;
   });
+
+  if (subscriptionTier === null) return;
 
   // Storage limits are now computed dynamically from subscription tier - no sync needed
 
