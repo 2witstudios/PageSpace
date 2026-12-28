@@ -76,16 +76,42 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
     auditRequest: vi.fn(),
 }));
 
+const mockReadHead = vi.fn();
+vi.mock('@/lib/storage/s3-objects', () => ({
+  SNIFF_BYTES: 4096,
+  readS3ObjectBounded: (...args: unknown[]) => mockReadHead(...args),
+}));
+
 import { POST } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { db } from '@pagespace/db/db';
+import { broadcastPageEvent } from '@/lib/websocket';
 import { createPageServiceToken } from '@pagespace/lib/services/validated-service-token';
 import { canUserEditPage, canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 const mockUserId = 'user_123';
 const mockFileId = 'file-1';
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DOCX_HEAD = [0x50, 0x4b, 0x03, 0x04, 0x14, 0x00];
+const DOC_HEAD = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+const stored = (head: number[]) => ({ bytes: new Uint8Array(head), complete: false });
+
+const mockFile = (mimeType: string, filePath = 'hash-123') =>
+  vi.mocked(db.query.pages.findFirst).mockResolvedValue({
+    id: mockFileId,
+    title: 'test.docx',
+    type: 'FILE',
+    mimeType,
+    filePath,
+    position: 0,
+    driveId: 'drive-1',
+    drive: { id: 'drive-1' },
+    parentId: null,
+    originalFileName: 'test.docx',
+  } as never);
 
 const mockAuth = () => {
   vi.mocked(authenticateRequestWithOptions).mockResolvedValue({
@@ -102,17 +128,8 @@ describe('POST /api/files/[id]/convert-to-document audit', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuth();
-    vi.mocked(db.query.pages.findFirst).mockResolvedValue({
-      id: mockFileId,
-      title: 'test.docx',
-      type: 'FILE',
-      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      filePath: 'hash-123',
-      position: 0,
-      driveId: 'drive-1',
-      parentId: null,
-      originalFileName: 'test.docx',
-    } as never);
+    mockFile(DOCX_MIME);
+    mockReadHead.mockResolvedValue(stored(DOCX_HEAD));
     // Mock fetch for processor
     globalThis.fetch = vi.fn().mockResolvedValue(new Response('<p>Converted</p>'));
   });
@@ -164,6 +181,8 @@ describe('POST /api/files/[id]/convert-to-document conversion', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuth();
+    mockFile(DOCX_MIME);
+    mockReadHead.mockResolvedValue(stored(DOCX_HEAD));
     globalThis.fetch = vi.fn().mockResolvedValue(new Response('<p>Converted</p>'));
   });
 
@@ -229,9 +248,73 @@ describe('POST /api/files/[id]/convert-to-document conversion', () => {
         init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
         leaving.abort();
       }));
-    await convert(leaving.signal);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await convert(leaving.signal);
     expect(vi.mocked(globalThis.fetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
     expect(db.insert).not.toHaveBeenCalled();
+    expect(response.status).toBe(499);
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it('creates no page when the person leaves just after the conversion ended', async () => {
+    const leaving = new AbortController();
+    const converted = new Response('<p>Converted</p>');
+    vi.spyOn(converted, 'text').mockImplementation(async () => {
+      leaving.abort();
+      return '<p>Converted</p>';
+    });
+    vi.mocked(globalThis.fetch).mockResolvedValue(converted);
+    expect((await convert(leaving.signal)).status).toBe(499);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('keeps, and announces, the page when the person leaves while it is being saved', async () => {
+    const leaving = new AbortController();
+    vi.mocked(db.insert).mockReturnValueOnce({
+      values: () => ({
+        returning: async () => {
+          leaving.abort();
+          return [{ id: 'new-page-1', title: 'Converted', type: 'DOCUMENT' }];
+        },
+      }),
+    } as never);
+    expect((await convert(leaving.signal)).status).toBe(200);
+    expect(broadcastPageEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['an old .doc file', 'application/msword', DOC_HEAD],
+    ['an old .doc file stored with the .docx type', DOCX_MIME, DOC_HEAD],
+    ['rich text named .doc', 'application/msword', [...Buffer.from('{\\rtf1')]],
+  ])('says %s has to be saved as .docx, without asking the processor', async (_name, mimeType, head) => {
+    mockFile(mimeType);
+    mockReadHead.mockResolvedValue(stored(head));
+    const response = await convert();
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: expect.stringMatching(/save it as \.docx/) });
+    expect(createPageServiceToken).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('converts a .docx file that is stored with the .doc type', async () => {
+    const hash = 'a'.repeat(64);
+    mockFile('application/msword', `files/${hash}/original`);
+    expect((await convert()).status).toBe(200);
+    expect(mockReadHead.mock.calls[0][2]).toBe(`files/${hash}/original`);
+  });
+
+  it.each([
+    ['is missing', () => mockReadHead.mockResolvedValue(null)],
+    ['cannot be read', () => mockReadHead.mockRejectedValue(new Error('storage down'))],
+    ['is encrypted', () => mockReadHead.mockResolvedValue(stored([...Buffer.from('PSE1')]))],
+  ])('leaves the answer to the processor when the stored file %s', async (_name, arrange) => {
+    arrange();
+    processorAnswers(404, 'Original file not found');
+    const response = await convert();
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(await response.json()).toEqual({ error: 'Failed to convert document' });
   });
 });
 

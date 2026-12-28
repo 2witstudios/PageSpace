@@ -19,6 +19,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { post } from '@/lib/auth/auth-fetch';
+import { needsSavingAsDocx, SAVE_AS_DOCX_FIRST } from '@/lib/word-file';
 
 interface DocxViewerProps {
   page: TreePage;
@@ -32,9 +33,11 @@ export default function DocxViewer({ page }: DocxViewerProps) {
   const [newDocumentTitle, setNewDocumentTitle] = useState('');
   const [docxData, setDocxData] = useState<ArrayBuffer | null>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
+  const conversionRef = useRef<AbortController | null>(null);
   const router = useRouter();
   const params = useParams();
   const driveId = params.driveId as string;
+  const isOldFormat = docxData !== null && needsSavingAsDocx(new Uint8Array(docxData));
 
   // Load the DOCX file data
   useEffect(() => {
@@ -103,17 +106,28 @@ export default function DocxViewer({ page }: DocxViewerProps) {
       });
   }, [docxData]);
 
+  /** Closing the dialog, in any way, cancels a conversion that is still running. */
+  const closeConvertDialog = () => {
+    conversionRef.current?.abort();
+    setIsConverting(false);
+    setShowConvertDialog(false);
+  };
+
   const handleConvertToDocument = async () => {
     if (!newDocumentTitle.trim()) {
       toast.error('Please enter a title for the new document');
       return;
     }
 
+    const conversion = new AbortController();
+    conversionRef.current = conversion;
     setIsConverting(true);
     try {
       const { pageId } = await post<{ pageId: string }>(`/api/files/${page.id}/convert-to-document`, {
         title: newDocumentTitle,
-      });
+      }, { signal: conversion.signal });
+      // Cancelled when the answer was already on its way: the new page exists, but is not opened.
+      if (conversion.signal.aborted) return;
 
       toast.success('Document converted successfully!');
       setShowConvertDialog(false);
@@ -121,10 +135,11 @@ export default function DocxViewer({ page }: DocxViewerProps) {
       // Navigate to the new document
       router.push(`/dashboard/${driveId}/${pageId}`);
     } catch (error) {
+      if (conversion.signal.aborted) return;
       console.error('Conversion error:', error);
       toast.error(error instanceof Error ? error.message : 'Failed to convert document');
     } finally {
-      setIsConverting(false);
+      if (!conversion.signal.aborted) setIsConverting(false);
     }
   };
 
@@ -145,6 +160,17 @@ export default function DocxViewer({ page }: DocxViewerProps) {
         <FileText className="h-12 w-12 text-muted-foreground mb-4" />
         <p className="text-muted-foreground mb-2">Error loading document</p>
         <p className="text-sm text-muted-foreground">{error}</p>
+      </div>
+    );
+  }
+
+  if (isOldFormat) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full p-8">
+        <FileText className="h-12 w-12 text-muted-foreground mb-4" />
+        <p className="text-sm text-muted-foreground mb-1">{page.originalFileName || page.title}</p>
+        <p className="text-muted-foreground mb-2">Preview not available for this file type</p>
+        <p className="text-sm text-muted-foreground text-center max-w-md">{SAVE_AS_DOCX_FIRST}</p>
       </div>
     );
   }
@@ -191,7 +217,7 @@ export default function DocxViewer({ page }: DocxViewerProps) {
       </div>
 
       {/* Conversion dialog */}
-      <Dialog open={showConvertDialog} onOpenChange={setShowConvertDialog}>
+      <Dialog open={showConvertDialog} onOpenChange={(open) => { if (!open) closeConvertDialog(); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Convert to PageSpace Document</DialogTitle>
@@ -214,8 +240,7 @@ export default function DocxViewer({ page }: DocxViewerProps) {
           <DialogFooter>
             <Button
               variant="outline"
-              onClick={() => setShowConvertDialog(false)}
-              disabled={isConverting}
+              onClick={closeConvertDialog}
             >
               Cancel
             </Button>
