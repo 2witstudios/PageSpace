@@ -465,8 +465,6 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     } };
     const result = await tools.bash.execute?.({ command: 'pwd' }, options);
     expect(result, JSON.stringify(result)).toMatchObject({ success: true, stdout: 'ok' });
-    expect(resolveCharge).toHaveBeenCalledWith({ driveId: targetDrive.id, ownerId: owner.id, actorId: owner.id });
-    expect(gate).toHaveBeenCalledWith({ charge: { kind: 'user', userId: payer.id } });
     expect(localBridge.sendGrant).toHaveBeenCalledWith(expect.objectContaining({
       envId: machine.id, principal: { userId: owner.id, sessionId: bound.id, conversationId }, assistant: true,
     }));
@@ -477,7 +475,9 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     await storeImagoDriveChoice(db, owner.id, targetDrive.id, false);
     expect(await tools.bash.execute?.({ command: 'pwd' }, options)).toMatchObject({ success: false });
     expect(localBridge.sendGrant).toHaveBeenCalledOnce();
-    expect(resolveCharge).toHaveBeenCalledOnce();
+    // It ran on their own computer: nobody is charged, so nobody's credits are looked at.
+    expect(resolveCharge).not.toHaveBeenCalled();
+    expect(gate).not.toHaveBeenCalled();
     expect(await findSessionForConversation(conversationId)).toMatchObject({ id: bound.id, envId: machine.id });
   });
 

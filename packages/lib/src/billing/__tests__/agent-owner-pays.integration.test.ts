@@ -379,6 +379,23 @@ describe('machine time of an agent whose owner pays (real gate and settle)', () 
     expect([(await walletOf(ownerId))?.topup, (await walletOf(other.ownerId))?.topup]).toEqual([OWNER_TOPUP_CENTS, OWNER_TOPUP_CENTS]);
   });
 
+  it("the agent's own hold on a drive's wallet is refused too: that wallet does not pay a personal charge", async () => {
+    if (!dbAvailable) return;
+    const { ownerId, ownerWalletId, agentId, charge } = await seed();
+    const [driveWallet] = await db.insert(wallets)
+      .values({ ownerType: 'user', userId: ownerId, subjectType: 'drive', subjectId: `drive-${agentId}`, parentWalletId: ownerWalletId })
+      .returning();
+    const [hold] = await db.insert(creditHolds)
+      .values({ userId: agentId, walletId: driveWallet.id, estCents: 5, spendKind: 'compute', expiresAt: new Date(Date.now() + HOUR * 1000) })
+      .returning();
+
+    expect(await computeSettleWalletId(charge, hold.id)).toBe(ownerWalletId);
+    expect(await defaultSandboxBillingDeps.trackUsage({ charge, holdId: hold.id, activeSeconds: HOUR })).toEqual({ persisted: false, creditsSettled: false });
+    expect(await usageOf(agentId)).toEqual([]);
+    expect((await db.select().from(wallets).where(eq(wallets.id, driveWallet.id)))[0]).toEqual(driveWallet);
+    expect((await walletOf(ownerId))?.topup).toBe(OWNER_TOPUP_CENTS);
+  });
+
   it("a tool run is charged on a machine of ours and not on a person's own computer", async () => {
     if (!dbAvailable) return;
     const { ownerId, agentId } = await seed();
