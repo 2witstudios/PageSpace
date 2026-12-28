@@ -26,7 +26,7 @@ import { PageWebhooksDialog } from '@/components/shared/PageWebhooksDialog';
 import { MessageAttachments } from '@/components/shared/MessageAttachments';
 import type { MessageAttachmentLike } from '@/lib/attachment-utils';
 import { createId } from '@paralleldrive/cuid2';
-import { reconcileOptimistic, sameAttachmentBatch } from '@/lib/messages/reconcile-optimistic';
+import { sameAttachmentBatch } from '@/lib/messages/reconcile-optimistic';
 import MessageQuoteBlock from '@/components/messages/MessageQuoteBlock';
 import { ThreadOriginBadge } from '@/components/messages/ThreadOriginBadge';
 import { CommandExecutionIndicator } from '@/components/messages/CommandExecutionIndicator';
@@ -34,9 +34,10 @@ import { isCommandInertForMessage } from '@/lib/commands/command-chip-model';
 import { normalizeCommandExecutionList } from '@/lib/commands/execution-indicator-model';
 import type { QuotedMessageSnapshot } from '@pagespace/lib/services/quote-enrichment';
 import { buildThreadPreview } from '@pagespace/lib/services/preview';
-import { post, del, patch, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { post, del, patch } from '@/lib/auth/auth-fetch';
 import { mayKeepFor } from '@/lib/auth/current-person';
 import { useSocketStore } from '@/stores/useSocketStore';
+import { CHANNEL_ROOM, useRoom } from '@/imago/realtime/realtime-provider';
 import { refetchNotificationsIfMarkedRead } from '@/stores/useNotificationStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
 import { keepThreadOnEditEscape, ThreadPanel } from '@/components/layout/middle-content/page-views/thread/ThreadPanel';
@@ -48,6 +49,7 @@ import {
 } from '@/lib/attachment-utils';
 import { isFirstInGroup, formatMessageDate } from '@/lib/messages/grouping';
 import { unreadBoundary } from './unread-boundary';
+import { useChannelMessages } from './useChannelMessages';
 import { MessageDateSeparator } from '@/components/messages/MessageDateSeparator';
 import { cn } from '@/lib/utils';
 import { useFindStore } from '@/stores/useFindStore';
@@ -137,10 +139,73 @@ interface MessageWithReactions extends MessageWithUser {
 
 function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
   const { user } = useAuth();
-  const [messages, setMessages] = useState<MessageWithReactions[]>([]);
   const { draft: inputValue, setDraft: setInputValue, clearDraft: clearInputDraft } = useDraft(
     buildDraftKey('channel', page.id),
   );
+
+  const markChannelRead = useCallback(() => {
+    post<{ success: boolean; notificationsMarkedRead: number }>(`/api/channels/${page.id}/read`, {})
+      .then((res) => refetchNotificationsIfMarkedRead(res.notificationsMarkedRead))
+      .catch(() => {
+        // Silently ignore errors - marking as read is not critical
+      });
+  }, [page.id]);
+
+  // Advancing the watermark only on open left every message that arrived while
+  // you sat reading the channel counted as unread, inflating the sidebar badge
+  // until you navigated away and back. Re-mark as messages land, debounced so a
+  // busy channel does not POST per message, and only while the tab is actually
+  // visible — a backgrounded tab must not silently clear unread you never saw.
+  const markReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleMarkChannelRead = useCallback(() => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (markReadTimerRef.current) clearTimeout(markReadTimerRef.current);
+    markReadTimerRef.current = setTimeout(() => {
+      markReadTimerRef.current = null;
+      markChannelRead();
+    }, MARK_READ_DEBOUNCE_MS);
+  }, [markChannelRead]);
+
+  // Keyed on page.id, not [], because CenterPanel reuses this component across
+  // channels: a timer left pending from the channel you just left would post a
+  // read for it a second after it stopped being on screen.
+  useEffect(() => () => {
+    if (markReadTimerRef.current) {
+      clearTimeout(markReadTimerRef.current);
+      markReadTimerRef.current = null;
+    }
+  }, [page.id]);
+
+  // Coming back to a tab that was hidden while messages arrived: those are on
+  // screen now, so clear them rather than waiting for the next message.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') markChannelRead();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [markChannelRead]);
+
+  // Before the messages: the join has to be out when they ask for what was missed.
+  useRoom(CHANNEL_ROOM, user ? page.id : null);
+  // `lastReadAt` drives the "<n> new" divider.
+  const {
+    messages,
+    lastReadAt,
+    hasMore,
+    loadingOlder,
+    loadOlder,
+    changeMessages,
+    changeWhile,
+    addPending,
+    confirm,
+    receive,
+  } = useChannelMessages<MessageWithReactions>(page.id, {
+    authorOf,
+    looksLikeSameSend,
+    onOpened: markChannelRead,
+    onMissedShown: scheduleMarkChannelRead,
+  });
 
   // Find in page
   const findQuery = useFindStore((s) => s.query);
@@ -189,11 +254,6 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
   const { permissions } = usePermissions(page.id);
   const canEdit = permissions?.canEdit || false;
   const [webhooksOpen, setWebhooksOpen] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  // The viewer's read watermark as the channel opened; drives the "<n> new" divider.
-  const [lastReadAt, setLastReadAt] = useState<string | null>(null);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingOlder, setLoadingOlder] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState('');
   // Active inline quote-reply target. Set when the user picks "Quote reply" from
@@ -220,64 +280,6 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page.id]);
 
-  const markChannelRead = useCallback(() => {
-    post<{ success: boolean; notificationsMarkedRead: number }>(`/api/channels/${page.id}/read`, {})
-      .then((res) => refetchNotificationsIfMarkedRead(res.notificationsMarkedRead))
-      .catch(() => {
-        // Silently ignore errors - marking as read is not critical
-      });
-  }, [page.id]);
-
-  // Advancing the watermark only on open left every message that arrived while
-  // you sat reading the channel counted as unread, inflating the sidebar badge
-  // until you navigated away and back. Re-mark as messages land, debounced so a
-  // busy channel does not POST per message, and only while the tab is actually
-  // visible — a backgrounded tab must not silently clear unread you never saw.
-  const markReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scheduleMarkChannelRead = useCallback(() => {
-    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-    if (markReadTimerRef.current) clearTimeout(markReadTimerRef.current);
-    markReadTimerRef.current = setTimeout(() => {
-      markReadTimerRef.current = null;
-      markChannelRead();
-    }, MARK_READ_DEBOUNCE_MS);
-  }, [markChannelRead]);
-
-  // Keyed on page.id, not [], because CenterPanel reuses this component across
-  // channels: a timer left pending from the channel you just left would post a
-  // read for it a second after it stopped being on screen.
-  useEffect(() => () => {
-    if (markReadTimerRef.current) {
-      clearTimeout(markReadTimerRef.current);
-      markReadTimerRef.current = null;
-    }
-  }, [page.id]);
-
-  // Coming back to a tab that was hidden while messages arrived: those are on
-  // screen now, so clear them rather than waiting for the next message.
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') markChannelRead();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [markChannelRead]);
-
-  useEffect(() => {
-    const fetchMessages = async () => {
-      const res = await fetchWithAuth(`/api/channels/${page.id}/messages`);
-      const data = await res.json();
-      setMessages(data.messages ?? data);
-      setLastReadAt(data.lastReadAt ?? null);
-      setHasMore(data.hasMore ?? false);
-      setNextCursor(data.nextCursor ?? null);
-
-      // Mark channel as read when viewed
-      markChannelRead();
-    };
-    fetchMessages();
-  }, [page.id, markChannelRead]);
-
   // Connect to socket store when user is available
   useEffect(() => {
     if (!user) return;
@@ -288,11 +290,9 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     }
   }, [user, connectionStatus, connect]);
 
-  // Join channel and handle messages when socket is connected
+  // Live messages from the room
   useEffect(() => {
-    if (!socket || connectionStatus !== 'connected') return;
-
-    socket.emit('join_channel', page.id);
+    if (!socket) return;
 
     const handleNewMessage = (message: MessageWithUser & { parentId?: string | null }) => {
       // Thread replies belong to the panel; the main channel stream renders
@@ -300,9 +300,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       // the ThreadPanel; until then, drop them here so the thread API does
       // not pollute the live channel view of older clients.
       if (message.parentId) return;
-      setMessages((prev) =>
-        reconcileOptimistic(prev, message, authorOf, looksLikeSameSend),
-      );
+      receive(message);
       // It is on screen now, so it is not unread.
       scheduleMarkChannelRead();
     };
@@ -312,7 +310,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       replyCount: number;
       lastReplyAt: string;
     }) => {
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) =>
           m.id === data.rootId
             ? { ...m, replyCount: data.replyCount, lastReplyAt: data.lastReplyAt }
@@ -325,11 +323,10 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     socket.on('thread_reply_count_updated', handleThreadCountUpdated);
 
     return () => {
-      socket.emit('leave_channel', page.id);
       socket.off('new_message', handleNewMessage);
       socket.off('thread_reply_count_updated', handleThreadCountUpdated);
     };
-  }, [socket, connectionStatus, page.id, scheduleMarkChannelRead]);
+  }, [socket, receive, changeMessages, scheduleMarkChannelRead]);
 
   const handleStartQuote = useCallback((m: MessageWithReactions) => {
     if (m.id.startsWith('temp-')) return;
@@ -417,7 +414,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       quotedMessage: activeQuoteSnapshot ?? null,
     };
 
-    setMessages((prev) => [...prev, optimisticMessage]);
+    addPending(optimisticMessage);
 
     try {
       const persistedMessage = await post<MessageWithReactions | null>(
@@ -437,13 +434,11 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       // message the broadcast carries, nonce included, so reconcile with it
       // too; whichever lands second is deduped by id.
       if (persistedMessage?.id) {
-        setMessages((prev) =>
-          reconcileOptimistic(prev, persistedMessage, authorOf, looksLikeSameSend),
-        );
+        confirm(persistedMessage);
       }
     } catch (error) {
       // If the API call fails, remove the optimistic message
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      changeMessages((prev) => prev.filter((m) => m.id !== tempId));
       console.error('Error sending message:', error);
       toast.error('Failed to send message. Please try again.');
       // Someone else's field now.
@@ -482,50 +477,34 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     handleSubmit(content, attachments, activeQuoteId, activeQuoteSnapshot);
   };
 
-  // Load older messages when scrolling to top
-  const handleLoadOlder = useCallback(async () => {
-    if (!hasMore || loadingOlder || !nextCursor) return;
-    setLoadingOlder(true);
-    try {
-      const res = await fetchWithAuth(`/api/channels/${page.id}/messages?cursor=${encodeURIComponent(nextCursor)}`);
-      const data = await res.json();
-      const olderMessages: MessageWithReactions[] = data.messages ?? data;
-      setMessages((prev) => [...olderMessages, ...prev]);
-      setHasMore(data.hasMore ?? false);
-      setNextCursor(data.nextCursor ?? null);
-    } catch (error) {
-      console.error('Failed to load older messages:', error);
-    } finally {
-      setLoadingOlder(false);
-    }
-  }, [page.id, hasMore, loadingOlder, nextCursor]);
-
   // Reaction handlers
   const handleAddReaction = useCallback(async (messageId: string, emoji: string) => {
     if (!user) return;
 
-    // Optimistic update
-    setMessages((prev) =>
-      prev.map((m) => {
-        if (m.id !== messageId) return m;
-        const optimisticReaction: Reaction = {
-          id: `temp-${createId()}`,
-          emoji,
-          userId: user.id,
-          user: { id: user.id, name: user.name || 'You' },
-        };
-        return {
-          ...m,
-          reactions: [...(m.reactions || []), optimisticReaction],
-        };
-      })
-    );
+    const optimisticReaction: Reaction = {
+      id: `temp-${createId()}`,
+      emoji,
+      userId: user.id,
+      user: { id: user.id, name: user.name || 'You' },
+    };
 
     try {
-      await post(`/api/channels/${page.id}/messages/${messageId}/reactions`, { emoji });
+      await changeWhile(
+        (prev) =>
+          prev.map((m) => {
+            if (m.id !== messageId) return m;
+            // Made again over a refresh, the server's list may already have it.
+            if (m.reactions?.some((r) => r.emoji === emoji && r.userId === user.id)) return m;
+            return {
+              ...m,
+              reactions: [...(m.reactions || []), optimisticReaction],
+            };
+          }),
+        () => post(`/api/channels/${page.id}/messages/${messageId}/reactions`, { emoji }),
+      );
     } catch {
       // Revert optimistic update on error
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) => {
           if (m.id !== messageId) return m;
           return {
@@ -538,37 +517,38 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       );
       toast.error('Failed to add reaction');
     }
-  }, [page.id, user]);
+  }, [page.id, user, changeMessages, changeWhile]);
 
   const handleRemoveReaction = useCallback(async (messageId: string, emoji: string) => {
     if (!user) return;
 
     // Capture removedReaction inside the updater so messages isn't a dependency
     let removedReaction: Reaction | undefined;
-    setMessages((prev) =>
-      prev.map((m) => {
-        if (m.id !== messageId) return m;
-        removedReaction ??= m.reactions?.find(
-          (r) => r.emoji === emoji && r.userId === user.id
-        );
-        return {
-          ...m,
-          reactions: (m.reactions || []).filter(
-            (r) => !(r.emoji === emoji && r.userId === user.id)
-          ),
-        };
-      })
-    );
-
     try {
-      await del(`/api/channels/${page.id}/messages/${messageId}/reactions`, { emoji });
+      await changeWhile(
+        (prev) =>
+          prev.map((m) => {
+            if (m.id !== messageId) return m;
+            removedReaction ??= m.reactions?.find(
+              (r) => r.emoji === emoji && r.userId === user.id
+            );
+            return {
+              ...m,
+              reactions: (m.reactions || []).filter(
+                (r) => !(r.emoji === emoji && r.userId === user.id)
+              ),
+            };
+          }),
+        () => del(`/api/channels/${page.id}/messages/${messageId}/reactions`, { emoji }),
+      );
     } catch {
       // Revert optimistic update on error
       if (removedReaction) {
         const reactionToRestore = removedReaction;
-        setMessages((prev) =>
+        changeMessages((prev) =>
           prev.map((m) => {
             if (m.id !== messageId) return m;
+            if (m.reactions?.some((r) => r.id === reactionToRestore.id)) return m;
             return {
               ...m,
               reactions: [...(m.reactions || []), reactionToRestore],
@@ -578,14 +558,14 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       }
       toast.error('Failed to remove reaction');
     }
-  }, [page.id, user]);
+  }, [page.id, user, changeMessages, changeWhile]);
 
   // Handle real-time reaction updates
   useEffect(() => {
-    if (!socket || connectionStatus !== 'connected') return;
+    if (!socket) return;
 
     const handleReactionAdded = (data: { messageId: string; reaction: Reaction }) => {
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) => {
           if (m.id !== data.messageId) return m;
           // Avoid duplicates - check if this exact reaction already exists
@@ -607,7 +587,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     };
 
     const handleReactionRemoved = (data: { messageId: string; emoji: string; userId: string }) => {
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) => {
           if (m.id !== data.messageId) return m;
           return {
@@ -627,14 +607,14 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       socket.off('reaction_added', handleReactionAdded);
       socket.off('reaction_removed', handleReactionRemoved);
     };
-  }, [socket, connectionStatus]);
+  }, [socket, changeMessages]);
 
   // Handle real-time edit/delete events
   useEffect(() => {
-    if (!socket || connectionStatus !== 'connected') return;
+    if (!socket) return;
 
     const handleMessageEdited = (data: { messageId: string; content: string; editedAt: string }) => {
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) =>
           m.id === data.messageId ? { ...m, content: data.content, editedAt: data.editedAt } : m
         )
@@ -642,7 +622,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     };
 
     const handleMessageDeleted = (data: { messageId: string }) => {
-      setMessages((prev) => prev.filter((m) => m.id !== data.messageId));
+      changeMessages((prev) => prev.filter((m) => m.id !== data.messageId));
     };
 
     socket.on('message_edited', handleMessageEdited);
@@ -652,29 +632,31 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       socket.off('message_edited', handleMessageEdited);
       socket.off('message_deleted', handleMessageDeleted);
     };
-  }, [socket, connectionStatus]);
+  }, [socket, changeMessages]);
 
   const handleEditMessage = useCallback(async (messageId: string, content: string) => {
     const editedAt = new Date().toISOString();
-    setMessages((prev) =>
-      prev.map((m) => m.id === messageId ? { ...m, content, editedAt } : m)
-    );
     setEditingMessageId(null);
     try {
-      await patch(`/api/channels/${page.id}/messages/${messageId}`, { content });
+      await changeWhile(
+        (prev) => prev.map((m) => m.id === messageId ? { ...m, content, editedAt } : m),
+        () => patch(`/api/channels/${page.id}/messages/${messageId}`, { content }),
+      );
     } catch {
       toast.error('Failed to edit message');
     }
-  }, [page.id]);
+  }, [page.id, changeWhile]);
 
   const handleDeleteMessage = useCallback(async (messageId: string) => {
-    setMessages((prev) => prev.filter((m) => m.id !== messageId));
     try {
-      await del(`/api/channels/${page.id}/messages/${messageId}`, {});
+      await changeWhile(
+        (prev) => prev.filter((m) => m.id !== messageId),
+        () => del(`/api/channels/${page.id}/messages/${messageId}`, {}),
+      );
     } catch {
       toast.error('Failed to delete message');
     }
-  }, [page.id]);
+  }, [page.id, changeWhile]);
 
   const unread = useMemo(
     () => unreadBoundary(messages, lastReadAt, user?.id ?? null),
@@ -795,7 +777,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
                     {hasMore && (
                       <div className="flex justify-center py-2">
                         <button
-                          onClick={handleLoadOlder}
+                          onClick={loadOlder}
                           disabled={loadingOlder}
                           className="text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
                         >
