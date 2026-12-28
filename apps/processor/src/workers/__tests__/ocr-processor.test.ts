@@ -1,19 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock tesseract.js
-const mockWorkerRecognize = vi.fn().mockResolvedValue({ data: { text: 'OCR extracted text' } });
-const mockWorkerTerminate = vi.fn().mockResolvedValue(undefined);
-const mockCreateWorker = vi.fn().mockResolvedValue({
-  recognize: mockWorkerRecognize,
-  terminate: mockWorkerTerminate,
-});
-
-vi.mock('tesseract.js', () => ({
-  default: {
-    createWorker: (...args: unknown[]) => mockCreateWorker(...args),
-  },
-  createWorker: (...args: unknown[]) => mockCreateWorker(...args),
-}));
+const mockReadImageText = vi.hoisted(() => vi.fn());
+vi.mock('../../services/ocr-reader', () => ({ readImageTextInChild: mockReadImageText }));
 
 // Mock content store
 const mockGetOriginal = vi.fn();
@@ -37,12 +25,7 @@ describe('processOCR', () => {
     vi.clearAllMocks();
     mockGetOriginal.mockResolvedValue(Buffer.from('image-data'));
     mockGetCache.mockResolvedValue(null); // No cache by default
-    mockWorkerRecognize.mockResolvedValue({ data: { text: 'OCR text result' } });
-    mockWorkerTerminate.mockResolvedValue(undefined);
-    mockCreateWorker.mockResolvedValue({
-      recognize: mockWorkerRecognize,
-      terminate: mockWorkerTerminate,
-    });
+    mockReadImageText.mockResolvedValue('OCR text result');
   });
 
   it('performs OCR on image using tesseract', async () => {
@@ -69,7 +52,7 @@ describe('processOCR', () => {
     expect(result.success).toBe(true);
     expect(result.cached).toBe(true);
     expect(result.text).toBe(cachedText);
-    expect(mockCreateWorker).not.toHaveBeenCalled();
+    expect(mockReadImageText).not.toHaveBeenCalled();
   });
 
   it('uses specified language', async () => {
@@ -79,7 +62,7 @@ describe('processOCR', () => {
       language: 'fra',
     });
 
-    expect(mockCreateWorker).toHaveBeenCalledWith('fra');
+    expect(mockReadImageText).toHaveBeenCalledWith(Buffer.from('image-data'), 'fra');
   });
 
   it('defaults to english language', async () => {
@@ -88,7 +71,7 @@ describe('processOCR', () => {
       fileId: 'page-1',
     });
 
-    expect(mockCreateWorker).toHaveBeenCalledWith('eng');
+    expect(mockReadImageText).toHaveBeenCalledWith(Buffer.from('image-data'), 'eng');
   });
 
   it('throws when original file not found', async () => {
@@ -100,21 +83,11 @@ describe('processOCR', () => {
   });
 
   it('throws when tesseract fails', async () => {
-    mockWorkerRecognize.mockRejectedValueOnce(new Error('Tesseract error'));
-    mockCreateWorker.mockResolvedValue({
-      recognize: mockWorkerRecognize,
-      terminate: mockWorkerTerminate,
-    });
+    mockReadImageText.mockRejectedValueOnce(new Error('Tesseract error'));
 
     await expect(
       processOCR({ contentHash: VALID_HASH, fileId: 'page-1' })
     ).rejects.toThrow('Tesseract error');
-  });
-
-  it('terminates worker after OCR', async () => {
-    await processOCR({ contentHash: VALID_HASH, fileId: 'page-1' });
-
-    expect(mockWorkerTerminate).toHaveBeenCalledTimes(1);
   });
 
   it('writes OCR result to cache via saveCache', async () => {
@@ -130,11 +103,7 @@ describe('processOCR', () => {
 
   it('includes textLength in result', async () => {
     const ocrText = 'OCR text result';
-    mockWorkerRecognize.mockResolvedValue({ data: { text: ocrText } });
-    mockCreateWorker.mockResolvedValue({
-      recognize: mockWorkerRecognize,
-      terminate: mockWorkerTerminate,
-    });
+    mockReadImageText.mockResolvedValue(ocrText);
 
     const result = await processOCR({ contentHash: VALID_HASH, fileId: 'page-1' });
 
@@ -152,7 +121,7 @@ describe('processOCR', () => {
 
     // ai-vision falls back to tesseract since it's not implemented
     expect(result.success).toBe(true);
-    expect(mockCreateWorker).toHaveBeenCalledWith('eng');
+    expect(mockReadImageText).toHaveBeenCalledWith(Buffer.from('image-data'), 'eng');
 
     delete process.env.ENABLE_EXTERNAL_OCR;
   });
@@ -167,7 +136,7 @@ describe('processOCR', () => {
     });
 
     expect(result.provider).toBe('tesseract');
-    expect(mockCreateWorker).toHaveBeenCalledWith('eng');
+    expect(mockReadImageText).toHaveBeenCalledWith(Buffer.from('image-data'), 'eng');
 
     delete process.env.ENABLE_EXTERNAL_OCR;
   });

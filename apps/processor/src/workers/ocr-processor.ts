@@ -1,6 +1,6 @@
-import Tesseract from 'tesseract.js';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
+import { readImageTextInChild } from '../services/ocr-reader';
 import type { OCRJobData, OCRResult } from '../types';
 
 // Rate limiting for external OCR APIs
@@ -84,15 +84,7 @@ export async function processOCR(data: OCRJobData): Promise<OCRResult> {
 
 async function performTesseractOCR(imageBuffer: Buffer, language: string): Promise<string> {
   loggers.processor.debug('Running Tesseract OCR', { language });
-
-  const worker = await Tesseract.createWorker(language);
-
-  try {
-    const { data: { text } } = await worker.recognize(imageBuffer);
-    return text;
-  } finally {
-    await worker.terminate();
-  }
+  return readImageTextInChild(imageBuffer, language);
 }
 
 async function performAIVisionOCR(contentHash: string): Promise<string> {

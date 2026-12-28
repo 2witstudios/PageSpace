@@ -1,27 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock sharp
-const mockMetadata = vi.fn().mockResolvedValue({ width: 1920, height: 1080, format: 'jpeg' });
-const mockResize = vi.fn().mockReturnThis();
-const mockJpeg = vi.fn().mockReturnThis();
-const mockWebp = vi.fn().mockReturnThis();
-const mockPng = vi.fn().mockReturnThis();
-const mockRotate = vi.fn().mockReturnThis();
-const mockToBuffer = vi.fn().mockResolvedValue(Buffer.from('processed'));
+// prepareImageForAI looks at the original's format.
+const mockMetadata = vi.fn();
+vi.mock('sharp', () => ({ default: () => ({ metadata: mockMetadata }) }));
 
-const sharpInstance = {
-  metadata: mockMetadata,
-  resize: mockResize,
-  jpeg: mockJpeg,
-  webp: mockWebp,
-  png: mockPng,
-  rotate: mockRotate,
-  toBuffer: mockToBuffer,
-};
+const mockRender = vi.hoisted(() => vi.fn());
+vi.mock('../../services/image-renderer', () => ({ renderImageInChild: mockRender }));
 
-vi.mock('sharp', () => ({
-  default: vi.fn(() => sharpInstance),
-}));
+/** Gives `buffer` for each size asked for, a WebP thumbnail and JPEGs. */
+const renders = (buffer: Buffer) => async (_bytes: Buffer, presets: string[]) =>
+  Object.fromEntries(presets.map((name) => [name, { buffer, mimeType: name === 'thumbnail' ? 'image/webp' : 'image/jpeg' }]));
 
 // Mock content store
 const mockCacheExists = vi.fn();
@@ -41,7 +29,6 @@ vi.mock('../../server', () => ({
 }));
 
 import { processImage, optimizeImageForAllPresets, prepareImageForAI } from '../image-processor';
-import sharp from 'sharp';
 
 const VALID_HASH = 'a'.repeat(64);
 
@@ -51,15 +38,8 @@ describe('processImage', () => {
     mockCacheExists.mockResolvedValue(false);
     mockGetOriginal.mockResolvedValue(Buffer.from('original-image'));
     mockMetadata.mockResolvedValue({ width: 1920, height: 1080, format: 'jpeg' });
-    mockToBuffer.mockResolvedValue(Buffer.from('processed'));
+    mockRender.mockImplementation(renders(Buffer.from('processed')));
     mockGetCacheUrl.mockResolvedValue(`/cache/${VALID_HASH}/ai-chat`);
-
-    // Make chained methods return the sharp instance
-    mockResize.mockReturnValue(sharpInstance);
-    mockJpeg.mockReturnValue(sharpInstance);
-    mockWebp.mockReturnValue(sharpInstance);
-    mockPng.mockReturnValue(sharpInstance);
-    mockRotate.mockReturnValue(sharpInstance);
   });
 
   it('returns cached result when cache exists', async () => {
@@ -79,6 +59,7 @@ describe('processImage', () => {
     expect(result.success).toBe(true);
     expect(result.cached).toBe(false);
     expect(result.size).toBeDefined();
+    expect(mockRender).toHaveBeenCalledWith(Buffer.from('original-image'), ['ai-chat']);
     expect(mockSaveCache).toHaveBeenCalledWith(
       VALID_HASH,
       'ai-chat',
@@ -99,42 +80,6 @@ describe('processImage', () => {
     );
   });
 
-  it('processes image with png preset', async () => {
-    // We need a custom preset that uses png
-    // Using preview which is jpeg, let's override the test by adding a mock preset
-    // Actually, let's just test the function with the existing presets
-    // The png branch would need a png format preset, which doesn't exist in default IMAGE_PRESETS
-    // Let's make sure the jpeg path is thoroughly tested
-    mockMetadata.mockResolvedValue({ width: 100, height: 100, format: 'jpeg' });
-
-    const result = await processImage({ contentHash: VALID_HASH, preset: 'preview' });
-    expect(result.success).toBe(true);
-    expect(mockSaveCache).toHaveBeenCalledWith(VALID_HASH, 'preview', Buffer.from('processed'), 'image/jpeg');
-  });
-
-  it('skips resize when image smaller than maxWidth', async () => {
-    mockMetadata.mockResolvedValue({ width: 100, height: 100 });
-
-    const result = await processImage({ contentHash: VALID_HASH, preset: 'ai-chat' });
-
-    expect(result.success).toBe(true);
-    // resize should not be called since width 100 < maxWidth 1920
-    expect(mockResize).not.toHaveBeenCalled();
-  });
-
-  it('resizes image when wider than preset maxWidth', async () => {
-    mockMetadata.mockResolvedValue({ width: 3000, height: 2000 });
-
-    const result = await processImage({ contentHash: VALID_HASH, preset: 'ai-chat' });
-
-    expect(result.success).toBe(true);
-    expect(mockResize).toHaveBeenCalledWith(
-      1920,
-      undefined,
-      expect.objectContaining({ fit: 'inside', withoutEnlargement: true })
-    );
-  });
-
   it('throws when preset not found', async () => {
     await expect(
       processImage({ contentHash: VALID_HASH, preset: 'unknown-preset' })
@@ -150,7 +95,7 @@ describe('processImage', () => {
   });
 
   it('throws when sharp processing fails', async () => {
-    mockToBuffer.mockRejectedValueOnce(new Error('Sharp processing error'));
+    mockRender.mockRejectedValueOnce(new Error('Sharp processing error'));
 
     await expect(
       processImage({ contentHash: VALID_HASH, preset: 'ai-chat' })
@@ -159,7 +104,7 @@ describe('processImage', () => {
 
   it('includes compressionRatio in result', async () => {
     mockGetOriginal.mockResolvedValue(Buffer.from('a'.repeat(1000)));
-    mockToBuffer.mockResolvedValue(Buffer.from('b'.repeat(500)));
+    mockRender.mockImplementation(renders(Buffer.from('b'.repeat(500))));
 
     const result = await processImage({ contentHash: VALID_HASH, preset: 'ai-chat' });
 
@@ -167,14 +112,6 @@ describe('processImage', () => {
     expect(result.compressionRatio).toContain('%');
   });
 
-  it('handles metadata with undefined width', async () => {
-    mockMetadata.mockResolvedValue({ width: undefined, height: undefined });
-
-    const result = await processImage({ contentHash: VALID_HASH, preset: 'ai-chat' });
-    expect(result.success).toBe(true);
-    // resize shouldn't be called since width is undefined
-    expect(mockResize).not.toHaveBeenCalled();
-  });
 });
 
 describe('optimizeImageForAllPresets', () => {
@@ -183,14 +120,8 @@ describe('optimizeImageForAllPresets', () => {
     mockCacheExists.mockResolvedValue(false);
     mockGetOriginal.mockResolvedValue(Buffer.from('original-image'));
     mockMetadata.mockResolvedValue({ width: 100, height: 100, format: 'jpeg' });
-    mockToBuffer.mockResolvedValue(Buffer.from('processed'));
+    mockRender.mockImplementation(renders(Buffer.from('processed')));
     mockGetCacheUrl.mockResolvedValue('/cache/hash/preset');
-
-    mockResize.mockReturnValue(sharpInstance);
-    mockJpeg.mockReturnValue(sharpInstance);
-    mockWebp.mockReturnValue(sharpInstance);
-    mockPng.mockReturnValue(sharpInstance);
-    mockRotate.mockReturnValue(sharpInstance);
   });
 
   it('processes all standard presets', async () => {
@@ -213,7 +144,7 @@ describe('optimizeImageForAllPresets', () => {
   });
 
   it('returns error for failed preset without throwing', async () => {
-    mockToBuffer.mockRejectedValue(new Error('Processing failed'));
+    mockRender.mockRejectedValue(new Error('Processing failed'));
 
     const results = await optimizeImageForAllPresets(VALID_HASH);
 
@@ -228,20 +159,12 @@ describe('optimizeImageForAllPresets', () => {
 describe('prepareImageForAI', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    // Restore the sharp mock factory after resetAllMocks wipes it
-    vi.mocked(sharp).mockReturnValue(sharpInstance as unknown as ReturnType<typeof sharp>);
     mockMetadata.mockResolvedValue({ width: 100, height: 100, format: 'jpeg' });
-    mockToBuffer.mockResolvedValue(Buffer.from('processed'));
+    mockRender.mockImplementation(renders(Buffer.from('processed')));
     mockGetCacheUrl.mockResolvedValue('/cache/hash/ai-chat');
     mockGetOriginal.mockResolvedValue(Buffer.from('original-image'));
     mockCacheExists.mockResolvedValue(false);
     mockSaveCache.mockResolvedValue({});
-
-    mockResize.mockReturnValue(sharpInstance);
-    mockJpeg.mockReturnValue(sharpInstance);
-    mockWebp.mockReturnValue(sharpInstance);
-    mockPng.mockReturnValue(sharpInstance);
-    mockRotate.mockReturnValue(sharpInstance);
   });
 
   it('returns cached AI-optimized version when available and small enough', async () => {

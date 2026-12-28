@@ -1,0 +1,2 @@
+- **One bad Word file or image no longer holds up everyone's uploads.** Like a PDF, a Word document that never finishes being read is now stopped after 2 minutes, and an image after 5, and the page is marked failed with the reason. The next file starts, and the file itself is kept.
+- **Reading text in images (OCR) can no longer stop the file processor.** Where OCR is turned on, an OCR error could restart the processor in the middle of its work. Now only that image's OCR fails, and one image gets at most 10 minutes.

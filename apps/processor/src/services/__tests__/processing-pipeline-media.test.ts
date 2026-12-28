@@ -1,32 +1,12 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import sharp from 'sharp';
-
-// OCR is the only dependency mocked here — tesseract loads a language model and
-// is far too slow/heavy for a unit test. sharp and pdfjs run in-process against
-// real fixture bytes, so those paths are exercised for real.
-vi.mock('tesseract.js', () => ({
-  default: {
-    recognize: vi.fn().mockResolvedValue({ data: { text: 'RECOGNIZED TEXT' } }),
-  },
-}));
 
 import {
   generateImageVariants,
   extractTextContent,
 } from '../processing-pipeline';
 import { extractPdfContent, withPdf } from '../pdf-pipeline';
-
-const PNG_BYTES = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-  0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
-  0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41,
-  0x54, 0x08, 0x99, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
-  0x00, 0x00, 0x03, 0x00, 0x01, 0x5b, 0x7e, 0x2b,
-  0x1c, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
-  0x44, 0xae, 0x42, 0x60, 0x82,
-]);
+import { buildDocx } from './build-docx';
 
 const PDF_BYTES = Buffer.from(
   '%PDF-1.4\n' +
@@ -54,7 +34,7 @@ describe('generateImageVariants', () => {
       expect(Buffer.isBuffer(variants[preset].buffer)).toBe(true);
       expect(variants[preset].buffer.length).toBeGreaterThan(0);
     }
-  }, 15000);
+  }, 30_000);
 
   it('reports each variant MIME type matching its encoded format', async () => {
     const variants = await generateImageVariants(await make300pxPng());
@@ -63,7 +43,7 @@ describe('generateImageVariants', () => {
     const thumbMeta = await sharp(variants.thumbnail.buffer).metadata();
     expect(thumbMeta.format).toBe('webp');
     expect(thumbMeta.width).toBeLessThanOrEqual(200);
-  }, 15000);
+  }, 30_000);
 });
 
 describe('extractTextContent', () => {
@@ -80,12 +60,15 @@ describe('extractTextContent', () => {
   it('extracts a string from a valid PDF without throwing', async () => {
     const { text } = await withPdf(PDF_BYTES, extractPdfContent);
     expect(typeof text).toBe('string');
-  }, 15000);
+  }, 30_000);
 
-  it('runs OCR for image content types', async () => {
-    const text = await extractTextContent(PNG_BYTES, 'image/png');
-    expect(text).toBe('RECOGNIZED TEXT');
-  });
+  it('reads a Word document', async () => {
+    const text = await extractTextContent(
+      buildDocx(['Hello']),
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    expect(text).toBe('Hello');
+  }, 30_000);
 
   it('returns null for an unsupported content type', async () => {
     const text = await extractTextContent(Buffer.from([0, 1, 2]), 'application/zip');

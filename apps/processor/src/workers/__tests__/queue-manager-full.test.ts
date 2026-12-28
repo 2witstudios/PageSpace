@@ -78,7 +78,7 @@ vi.mock('../../api/s3-pull-adapter', () => ({
   processPdfPage: mockProcessPdfPage,
 }));
 
-import { PdfTimeLimitError } from '../../services/pdf-reader';
+import { FileTimeLimitError } from '../../services/file-child';
 import { QueueManager, mapJobState } from '../queue-manager';
 import { setPageProcessing, setPageCompleted, setPageFailed, setPageVisual } from '../../db';
 import { needsTextExtraction, extractText } from '../text-extractor';
@@ -137,26 +137,26 @@ describe('QueueManager', () => {
       await qm.initialize();
 
       expect(mockBossStart).toHaveBeenCalledTimes(1);
-      expect(mockBossWork).toHaveBeenCalledTimes(14);
+      expect(mockBossWork).toHaveBeenCalledTimes(13);
       expect(mockBossWork.mock.calls[0][0]).toBe('ingest-file');
       expect(mockBossWork.mock.calls[1][0]).toBe('image-optimize');
-      expect(mockBossWork.mock.calls[2][0]).toBe('text-extract');
-      expect(mockBossWork.mock.calls[3][0]).toBe('ocr-process');
-      expect(mockBossWork.mock.calls[4][0]).toBe('video-process');
-      expect(mockBossWork.mock.calls[5][0]).toBe('siem-delivery');
-      expect(mockBossWork.mock.calls[6][0]).toBe('pull-verify');
-      expect(mockBossWork.mock.calls[7][0]).toBe('account-erasure');
-      expect(mockBossWork.mock.calls[8][0]).toBe('audit-chainer');
-      expect(mockBossWork.mock.calls[9][0]).toBe('email-broadcast');
-      expect(mockBossWork.mock.calls[10][0]).toBe('stuck-page-reconciler');
-      expect(mockBossWork.mock.calls[11][0]).toBe('app-build');
-      expect(mockBossWork.mock.calls[12][0]).toBe('app-build-reconciler');
-      expect(mockBossWork.mock.calls[13][0]).toBe('app-build-source-retention');
-      expect(mockBossCreateQueue).toHaveBeenCalledTimes(14);
+      expect(mockBossWork.mock.calls[2][0]).toBe('ocr-process');
+      expect(mockBossWork.mock.calls[3][0]).toBe('video-process');
+      expect(mockBossWork.mock.calls[4][0]).toBe('siem-delivery');
+      expect(mockBossWork.mock.calls[5][0]).toBe('pull-verify');
+      expect(mockBossWork.mock.calls[6][0]).toBe('account-erasure');
+      expect(mockBossWork.mock.calls[7][0]).toBe('audit-chainer');
+      expect(mockBossWork.mock.calls[8][0]).toBe('email-broadcast');
+      expect(mockBossWork.mock.calls[9][0]).toBe('stuck-page-reconciler');
+      expect(mockBossWork.mock.calls[10][0]).toBe('app-build');
+      expect(mockBossWork.mock.calls[11][0]).toBe('app-build-reconciler');
+      expect(mockBossWork.mock.calls[12][0]).toBe('app-build-source-retention');
+      expect(mockBossCreateQueue).toHaveBeenCalledTimes(13);
       expect(mockBossCreateQueue).toHaveBeenCalledWith('ingest-file');
       expect(mockBossCreateQueue).toHaveBeenCalledWith('pull-verify');
       expect(mockBossCreateQueue).toHaveBeenCalledWith('image-optimize');
-      expect(mockBossCreateQueue).toHaveBeenCalledWith('text-extract');
+      // Nothing sent it jobs (#3566).
+      expect(mockBossCreateQueue).not.toHaveBeenCalledWith('text-extract');
       expect(mockBossCreateQueue).toHaveBeenCalledWith('ocr-process');
       expect(mockBossCreateQueue).toHaveBeenCalledWith('video-process');
       expect(mockBossCreateQueue).toHaveBeenCalledWith('siem-delivery');
@@ -321,24 +321,6 @@ describe('QueueManager', () => {
       );
     });
 
-    it('sets medium priority for text-extract queue', async () => {
-      const qm = new QueueManager();
-      await qm.initialize();
-
-      await qm.addJob('text-extract', {
-        contentHash: VALID_HASH,
-        fileId: 'page-1',
-        mimeType: 'text/plain',
-        originalName: 'test.txt',
-      });
-
-      expect(mockBossSend).toHaveBeenCalledWith(
-        'text-extract',
-        expect.objectContaining({ contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'text/plain' }),
-        expect.objectContaining({ priority: 50 })
-      );
-    });
-
     it('sets ingest-file priority correctly', async () => {
       const qm = new QueueManager();
       await qm.initialize();
@@ -437,7 +419,6 @@ describe('QueueManager', () => {
       const status = qm.getQueueStatus();
       expect(status['ingest-file']).toEqual({ active: 0, pending: 0, completed: 0, failed: 0 });
       expect(status['image-optimize']).toEqual({ active: 0, pending: 0, completed: 0, failed: 0 });
-      expect(status['text-extract']).toEqual({ active: 0, pending: 0, completed: 0, failed: 0 });
       expect(status['ocr-process']).toEqual({ active: 0, pending: 0, completed: 0, failed: 0 });
       expect(status['siem-delivery']).toEqual({ active: 0, pending: 0, completed: 0, failed: 0 });
       expect(status['audit-chainer']).toEqual({ active: 0, pending: 0, completed: 0, failed: 0 });
@@ -594,7 +575,7 @@ describe('QueueManager', () => {
 
     it('does not retry a PDF that ran out of time, which would hold up the line again', async () => {
       mockFetchObjectFromS3.mockResolvedValue(Buffer.from('%PDF-1.4'));
-      const error = new PdfTimeLimitError(5 * 60_000);
+      const error = new FileTimeLimitError('PDF', 'read', 5 * 60_000);
       mockProcessPdfPage.mockRejectedValue(error);
       const qm = new QueueManager();
       await qm.initialize();
@@ -744,31 +725,17 @@ describe('QueueManager', () => {
       expect(processImage).toHaveBeenCalledWith(job.data);
       expect(result).toEqual({ success: true, cached: false, url: '/cache/hash/preset' });
     });
-  });
 
-  describe('text-extract worker', () => {
-    let textWorker: (jobs: unknown[]) => Promise<unknown>;
+    it('does not retry an image that ran out of time, but does retry any other failure', async () => {
+      await new QueueManager().initialize();
+      const job = { id: 'job-1', data: { contentHash: VALID_HASH, preset: 'ai-chat', fileId: 'page-1' } };
+      const error = new FileTimeLimitError('image', 'process', 5 * 60_000);
 
-    beforeEach(async () => {
-      mockBossWork.mockImplementation((queueName: string, handler: (jobs: unknown[]) => Promise<unknown>) => {
-        if (queueName === 'text-extract') {
-          textWorker = handler;
-        }
-        return Promise.resolve(undefined);
-      });
-    });
+      vi.mocked(processImage).mockRejectedValueOnce(error);
+      await expect(imageWorker([job])).resolves.toEqual({ success: false, error: error.message });
 
-    it('calls extractText with job data', async () => {
-      const qm = new QueueManager();
-      await qm.initialize();
-
-      const job = {
-        id: 'job-1',
-        data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'application/pdf', originalName: 'test.pdf' },
-      };
-
-      await textWorker([job]);
-      expect(extractText).toHaveBeenCalledWith(job.data);
+      vi.mocked(processImage).mockRejectedValueOnce(new Error('S3 down'));
+      await expect(imageWorker([job])).rejects.toThrow('S3 down');
     });
   });
 
@@ -795,6 +762,15 @@ describe('QueueManager', () => {
 
       await ocrWorker([job]);
       expect(processOCR).toHaveBeenCalledWith(job.data);
+    });
+
+    it('does not retry an image that ran out of time', async () => {
+      await new QueueManager().initialize();
+      const error = new FileTimeLimitError('image', 'read', 10 * 60_000);
+      vi.mocked(processOCR).mockRejectedValueOnce(error);
+
+      await expect(ocrWorker([{ id: 'job-1', data: { contentHash: VALID_HASH, fileId: 'page-1' } }]))
+        .resolves.toEqual({ success: false, error: error.message });
     });
   });
 });

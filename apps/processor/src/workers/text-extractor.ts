@@ -1,11 +1,7 @@
-// pdfjs-dist is loaded lazily in extractPdfText — v5+ uses DOMMatrix at module
-// init time which crashes Node.js on import. Dynamic import avoids the issue.
-import mammoth from 'mammoth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
 import type { TextExtractJobData, TextExtractResult } from '../types';
-import type { PDFLoadingTask, PDFInfo } from '../types/pdfjs';
-import { composePageText, composeDocumentText } from '../services/pdf-text-layout';
+import { readWordDocument } from '../services/word-reader';
 import { cleanExtractedText, shouldPersistExtractedText } from './extracted-text-policy';
 
 export async function extractText(data: TextExtractJobData): Promise<TextExtractResult> {
@@ -20,16 +16,9 @@ export async function extractText(data: TextExtractJobData): Promise<TextExtract
   }
 
   let extractedText = '';
-  let metadata: Record<string, unknown> = {};
 
   try {
     switch (mimeType) {
-      case 'application/pdf':
-        const result = await extractPdfText(fileBuffer);
-        extractedText = result.text;
-        metadata = result.metadata;
-        break;
-
       case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
       case 'application/msword':
         extractedText = await extractDocxText(fileBuffer);
@@ -81,7 +70,7 @@ export async function extractText(data: TextExtractJobData): Promise<TextExtract
       success: true,
       text: extractedText,
       textLength: extractedText.length,
-      metadata,
+      metadata: {},
       cached: persisted
     };
 
@@ -99,53 +88,20 @@ export async function extractText(data: TextExtractJobData): Promise<TextExtract
   }
 }
 
-async function extractPdfText(buffer: Buffer): Promise<{ text: string; metadata: Record<string, unknown> }> {
-  const pdfjsLib = await import('pdfjs-dist');
-  const uint8Array = new Uint8Array(buffer);
-  const getDocument = pdfjsLib.getDocument as unknown as
-    (params: { data: Uint8Array; disableWorker: boolean }) => PDFLoadingTask;
-  const loadingTask = getDocument({ data: uint8Array, disableWorker: true });
-  const pdf = await loadingTask.promise;
-
-  const metadata = await pdf.getMetadata();
-  const numPages = pdf.numPages;
-  const textParts: string[] = [];
-
-  for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-    const page = await pdf.getPage(pageNum);
-    const textContent = await page.getTextContent();
-
-    textParts.push(composePageText(textContent.items));
-  }
-
-  const info: PDFInfo | null = metadata.info;
-
-  return {
-    text: composeDocumentText(textParts),
-    metadata: {
-      title: info?.Title || '',
-      author: info?.Author || '',
-      subject: info?.Subject || '',
-      creator: info?.Creator || '',
-      numPages
-    }
-  };
-}
-
 async function extractDocxText(buffer: Buffer): Promise<string> {
-  const result = await mammoth.extractRawText({ buffer });
+  const { text, warningCount } = await readWordDocument(buffer);
 
-  if (result.messages.length > 0) {
-    loggers.processor.warn('DOCX extraction warnings', { messageCount: result.messages.length });
+  if (warningCount > 0) {
+    loggers.processor.warn('DOCX extraction warnings', { messageCount: warningCount });
   }
 
-  return result.value;
+  return text;
 }
 
-// Export function to check if a file needs text extraction
+// Export function to check if a file needs text extraction. A PDF does not: it
+// goes to processPdfPage.
 export function needsTextExtraction(mimeType: string): boolean {
   const supportedTypes = [
-    'application/pdf',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'application/msword',
     'text/plain',

@@ -49,6 +49,7 @@ export interface ImageOptimizeJobData {
   fileId?: string;
 }
 
+/** Not a queue of its own: the part of an ingest-file job that reads a document's text. */
 export interface TextExtractJobData {
   contentHash: string;
   fileId: string;
@@ -132,7 +133,6 @@ export interface AppBuildJobData {
 export type JobDataMap = {
   'ingest-file': IngestFileJobData;
   'image-optimize': ImageOptimizeJobData;
-  'text-extract': TextExtractJobData;
   'ocr-process': OCRJobData;
   'video-process': VideoProcessJobData;
   'pull-verify': PullVerifyJobData;

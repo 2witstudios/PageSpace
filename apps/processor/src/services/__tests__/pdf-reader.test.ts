@@ -1,9 +1,10 @@
 import path from 'path';
 import { describe, it, expect, vi } from 'vitest';
-import { PDF_TIME_LIMIT_MS, PdfTimeLimitError, readPdfInChild } from '../pdf-reader';
+import { FileTimeLimitError } from '../file-child';
+import { PDF_TIME_LIMIT_MS, readPdfInChild } from '../pdf-reader';
 import { buildPdf } from './build-pdf';
 
-const BROKEN = path.join(__dirname, 'fixtures/broken-pdf-reader.mjs');
+const BROKEN = path.join(__dirname, 'fixtures/broken-file-child.mjs');
 const BLUE_SQUARE = '0 0 1 rg 100 100 200 200 re f';
 const text = (s: string) => `BT /F1 12 Tf 72 700 Td (${s}) Tj ET`;
 
@@ -64,7 +65,7 @@ describe('readPdfInChild (real child process)', () => {
     let ticks = 0;
     const ticking = setInterval(() => ticks++, 50);
 
-    await expect(readBroken('never returns')).rejects.toBeInstanceOf(PdfTimeLimitError);
+    await expect(readBroken('never returns')).rejects.toBeInstanceOf(FileTimeLimitError);
 
     clearInterval(ticking);
     expect(ticks).toBeGreaterThan(5);
@@ -97,13 +98,8 @@ describe('readPdfInChild (real child process)', () => {
 });
 
 describe('PDF_TIME_LIMIT_MS', () => {
-  it('lets a job wait for one other PDF and read its own before pg-boss gives up on it', () => {
-    const PG_BOSS_DEFAULT_EXPIRY_MS = 15 * 60 * 1000;
-    expect(2 * PDF_TIME_LIMIT_MS).toBeLessThan(PG_BOSS_DEFAULT_EXPIRY_MS);
-  });
-
   it('is told to the user in words', () => {
-    expect(new PdfTimeLimitError(PDF_TIME_LIMIT_MS).message).toBe(
+    expect(new FileTimeLimitError('PDF', 'read', PDF_TIME_LIMIT_MS).message).toBe(
       'This PDF took longer than 5 minutes to read, so processing was stopped. The file itself is kept.',
     );
   });

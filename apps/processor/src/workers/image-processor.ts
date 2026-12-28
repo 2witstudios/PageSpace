@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { contentStore } from '../server';
+import { renderImageInChild } from '../services/image-renderer';
 import { IMAGE_PRESETS } from '../types';
 import type { ImageOptimizeJobData, ImageProcessResult } from '../types';
 
@@ -22,9 +23,7 @@ export async function processImage(data: ImageOptimizeJobData): Promise<ImagePro
     };
   }
 
-  // Get preset configuration
-  const preset = IMAGE_PRESETS[presetName];
-  if (!preset) {
+  if (!Object.hasOwn(IMAGE_PRESETS, presetName)) {
     throw new Error(`Unknown preset: ${presetName}`);
   }
 
@@ -37,54 +36,11 @@ export async function processImage(data: ImageOptimizeJobData): Promise<ImagePro
   console.log('Processing image %s with preset %s', sanitizeLogValue(contentHash), sanitizeLogValue(presetName));
 
   try {
-    // Process image with Sharp
-    let pipeline = sharp(originalBuffer);
-
-    // Get metadata to check dimensions
-    const metadata = await pipeline.metadata();
-
-    // Resize if needed
-    if (metadata.width && metadata.width > preset.maxWidth) {
-      pipeline = pipeline.resize(preset.maxWidth, preset.maxHeight, {
-        fit: 'inside',
-        withoutEnlargement: true
-      });
-    }
-
-    // Convert format and set quality
-    switch (preset.format) {
-      case 'jpeg':
-        pipeline = pipeline.jpeg({ 
-          quality: preset.quality,
-          progressive: true,
-          mozjpeg: true // Better compression
-        });
-        break;
-      case 'webp':
-        pipeline = pipeline.webp({ 
-          quality: preset.quality,
-          effort: 4 // Balance between speed and compression
-        });
-        break;
-      /* c8 ignore next 7 */
-      case 'png':
-        pipeline = pipeline.png({
-          quality: preset.quality,
-          compressionLevel: 9,
-          adaptiveFiltering: true
-        });
-        break;
-    }
-
-    // Auto-rotate based on EXIF
-    pipeline = pipeline.rotate();
-
-    // Process the image
-    const processedBuffer = await pipeline.toBuffer();
+    const { [presetName]: variant } = await renderImageInChild(originalBuffer, [presetName]);
+    const processedBuffer = variant.buffer;
 
     // Save to cache
-    const mimeType = `image/${preset.format}`;
-    await contentStore.saveCache(contentHash, presetName, processedBuffer, mimeType);
+    await contentStore.saveCache(contentHash, presetName, processedBuffer, variant.mimeType);
 
     const url = await contentStore.getCacheUrl(contentHash, presetName);
 
