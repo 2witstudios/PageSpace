@@ -89,7 +89,18 @@ export async function processZoomWebhook(
   // Zoom may deliver a recording again: the first delivery to file it is the only one that does any of the work.
   const recordingKey = zoomEventKey(event);
   const target = { connection, targetDriveId: connection.targetDriveId, recordingKey };
-  const turn = await inRecordingTurn(connection.userId, recordingKey, (lock) => fileRecording(event.payload.object, target, lock));
+  await takeTurn(target, (lock) => fileRecording(event.payload.object, target, lock));
+}
+
+interface RecordingTarget {
+  connection: ZoomConnection;
+  targetDriveId: string;
+  recordingKey: string;
+}
+
+/** Runs `file` when no other delivery of the recording is at work, and logs it if that never comes. */
+async function takeTurn({ connection, recordingKey }: RecordingTarget, file: (lock: AbortSignal) => Promise<void>): Promise<void> {
+  const turn = await inRecordingTurn(connection.userId, recordingKey, file);
   if (turn.outcome !== 'acquired') {
     loggers.api.error('Zoom webhook: recording not filed, its turn never came', {
       userId: connection.userId,
@@ -99,12 +110,17 @@ export async function processZoomWebhook(
   }
 }
 
-/** Files one recording's transcript page, unless an earlier delivery did. `lock` aborts if another could now be filing it. */
+/**
+ * Files one recording's transcript page, unless an earlier delivery did. `lock` aborts if its connection drops, when
+ * another delivery could take the turn. There may be no other, so the work isn't abandoned: it waits for a new turn.
+ */
 async function fileRecording(
-  { uuid: meetingUuid, host_email, topic, start_time, duration }: ZoomTranscriptPayload['payload']['object'],
-  { connection, targetDriveId, recordingKey }: { connection: ZoomConnection; targetDriveId: string; recordingKey: string },
+  recording: ZoomTranscriptPayload['payload']['object'],
+  target: RecordingTarget,
   lock: AbortSignal,
 ): Promise<void> {
+  const { uuid: meetingUuid, host_email, topic, start_time, duration } = recording;
+  const { connection, targetDriveId, recordingKey } = target;
   const alreadyFiled = async (): Promise<boolean> => {
     const filed = await recordingFiled(connection.userId, recordingKey, new Date(start_time));
     if (filed) loggers.api.info('Zoom webhook: recording already filed', { userId: connection.userId, meetingUuid });
@@ -158,6 +174,9 @@ async function fileRecording(
   const transcriptHtml = connection.includeTranscript ? vttToHtml(segments) : '';
   const plainText = segments.map((s) => `${s.speaker}: ${s.text}`).join('\n');
 
+  // Nothing is paid for yet: start over in a new turn.
+  if (lock.aborted) return takeTurn(target, (next) => fileRecording(recording, target, next));
+
   // AI enrichment (fail-safe — never blocks page creation). It passes the credit
   // gate first; a refusal still creates the page, just without the summary/action
   // items, and records why. A webhook trigger has no person present (SPEND-6), so
@@ -175,48 +194,54 @@ async function fileRecording(
   const datePrefix = new Date(start_time).toISOString().slice(0, 10);
   const title = `${datePrefix} — ${topic}`;
 
-  if (lock.aborted && (await alreadyFiled())) return;
-
-  const result = await pageService.createPage(
-    // A recording webhook files the page as the connection owner, an automation confined to its target drive (D-OW-34, D-OW-62).
-    automationActor(connection.userId, 'zoom-recording', inDrives(targetDriveId)),
-    {
-      title,
-      type: 'DOCUMENT',
-      driveId: targetDriveId,
-      parentId: connection.targetFolderId ?? null,
-      content: html,
-      contentMode: 'html',
-    },
-    {
-      context: {
-        metadata: {
-          source: 'zoom_transcript',
-          meetingUuid,
-          recordingKey,
-          ...(enrichment.failures ? { aiEnrichmentFailed: enrichment.failures } : {}),
-          ...(enrichment.skippedReason ? { aiEnrichmentSkipped: enrichment.skippedReason } : {}),
-          ...(enrichment.skippedRefusal ? { aiEnrichmentRefusal: enrichment.skippedRefusal } : {}),
-        },
+  const createTranscriptPage = async (): Promise<void> => {
+    const result = await pageService.createPage(
+      // A recording webhook files the page as the connection owner, an automation confined to its target drive (D-OW-34, D-OW-62).
+      automationActor(connection.userId, 'zoom-recording', inDrives(targetDriveId)),
+      {
+        title,
+        type: 'DOCUMENT',
+        driveId: targetDriveId,
+        parentId: connection.targetFolderId ?? null,
+        content: html,
+        contentMode: 'html',
       },
-    }
-  );
+      {
+        context: {
+          metadata: {
+            source: 'zoom_transcript',
+            meetingUuid,
+            recordingKey,
+            ...(enrichment.failures ? { aiEnrichmentFailed: enrichment.failures } : {}),
+            ...(enrichment.skippedReason ? { aiEnrichmentSkipped: enrichment.skippedReason } : {}),
+            ...(enrichment.skippedRefusal ? { aiEnrichmentRefusal: enrichment.skippedRefusal } : {}),
+          },
+        },
+      }
+    );
 
-  if (!result.success) {
-    loggers.api.error('Zoom webhook: failed to create transcript page', {
-      error: result.error,
+    if (!result.success) {
+      loggers.api.error('Zoom webhook: failed to create transcript page', {
+        error: result.error,
+        userId: connection.userId,
+        topic,
+      });
+      return;
+    }
+
+    loggers.api.info('Zoom transcript page created', {
       userId: connection.userId,
-      topic,
+      pageId: result.page.id,
+      title,
+      meetingUuid,
     });
+  };
+
+  if (lock.aborted) {
+    await takeTurn(target, async () => { if (!(await alreadyFiled())) await createTranscriptPage(); });
     return;
   }
-
-  loggers.api.info('Zoom transcript page created', {
-    userId: connection.userId,
-    pageId: result.page.id,
-    title,
-    meetingUuid,
-  });
+  await createTranscriptPage();
 }
 
 interface TranscriptEnrichment {

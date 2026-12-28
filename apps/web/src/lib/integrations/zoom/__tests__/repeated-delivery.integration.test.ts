@@ -47,7 +47,7 @@ vi.mock('../token-refresh', () => ({ getValidZoomAccessToken: vi.fn(async () => 
 vi.mock('../zoom-api-client', () => ({ getRecordings: mockRecordings, downloadTranscript: mockDownload }));
 
 import { db } from '@pagespace/db/db';
-import { and, eq } from '@pagespace/db/operators';
+import { and, eq, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { webhookTriggers } from '@pagespace/db/schema/webhook-triggers';
@@ -59,6 +59,7 @@ import { deleteDrives } from '@pagespace/db/test/cleanup';
 import '@/lib/ai/core/ai-tools';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { POST } from '@/app/api/integrations/zoom/webhook/route';
+import { zoomEventKey } from '../event-once';
 import { findSummarySkipped } from '../summary-skipped';
 
 const SECRET = 'test-zoom-webhook-secret';
@@ -214,6 +215,43 @@ describe('a delivery that failed before its page was made', () => {
     const uuid = createId();
     failures[failure]();
     await Promise.all([deliver({ uuid }), deliver({ uuid })]);
+    expect(await transcripts()).toHaveLength(1);
+  });
+});
+
+describe('a delivery whose lock connection drops during the AI calls', () => {
+  /** Ends the database session that holds the lock on this recording, as a failover would. */
+  async function dropLock(uuid: string) {
+    const recordingKey = zoomEventKey({ event: TRANSCRIPT_EVENT, payload: { object: { uuid, recording_files: [{ id: 'file-1' }] } } });
+    const { rows } = await db.execute(sql`
+      select pg_terminate_backend(pid) from pg_locks
+      where locktype = 'advisory' and granted and database = (select oid from pg_database where datname = current_database())
+        and (classid::bigint << 32 | objid::bigint) = hashtext(${`zoom-recording:${userId}:${recordingKey}`})::bigint`);
+    expect(rows).toHaveLength(1);
+  }
+
+  /** `then` runs once, when the first AI call has started and the lock is gone. */
+  function dropLockAtFirstCall(uuid: string, then: () => void = () => {}) {
+    let dropped: Promise<void> | undefined;
+    mockGenerateText.mockImplementation(async (call: { system?: unknown }) => {
+      await (dropped ??= dropLock(uuid).then(then));
+      return answers(call);
+    });
+  }
+
+  it('should still file the transcript', async () => {
+    const uuid = createId();
+    dropLockAtFirstCall(uuid);
+    await deliver({ uuid });
+    expect(await transcripts()).toHaveLength(1);
+  });
+
+  it('should leave it to a repeat that took the lock meanwhile', async () => {
+    const uuid = createId();
+    let repeat: Promise<void> | undefined;
+    dropLockAtFirstCall(uuid, () => { repeat = deliver({ uuid }); });
+    await deliver({ uuid });
+    await repeat;
     expect(await transcripts()).toHaveLength(1);
   });
 });

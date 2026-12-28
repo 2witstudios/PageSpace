@@ -202,6 +202,7 @@ describe('processZoomWebhook AI enrichment credit gate', () => {
     ['something other than JSON', { items: 'Sorry, I cannot' }, { actionItems: 'ai_failed' }],
     ['something other than a list', { items: '{"text":"Ship it"}' }, { actionItems: 'ai_failed' }],
     ['a list with nothing usable in it', { items: '["Ship it"]' }, { actionItems: 'ai_failed' }],
+    ['a list of blank items', { items: '[{"text":" "}]' }, { actionItems: 'ai_failed' }],
     ['an empty list, as no one took an action', { items: '[]' }, undefined],
   ])('given the model returned %s, should record what is missing', async (_what, given: { summary?: string; items?: string }, failed) => {
     mockCanConsumeAI.mockResolvedValue({ allowed: true, reason: 'ok', holdId: 'hold-7', walletId: 'w-drive-1' });

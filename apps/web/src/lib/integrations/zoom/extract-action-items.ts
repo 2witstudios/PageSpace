@@ -65,7 +65,7 @@ export async function extractActionItems(
     const items = parsed.flatMap((item: unknown): ActionItem[] => {
       if (typeof item !== 'object' || item === null) return [];
       const { text, assignee } = item as Record<string, unknown>;
-      if (typeof text !== 'string') return [];
+      if (typeof text !== 'string' || !text.trim()) return [];
       return [{ text, ...(typeof assignee === 'string' ? { assignee } : {}) }];
     });
     // An empty list means the meeting had none. A list of anything else is not an answer.
