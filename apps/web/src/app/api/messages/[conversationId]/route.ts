@@ -7,6 +7,7 @@ import { isEmailVerified } from '@pagespace/lib/auth/verification-utils';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { dmMessageRepository } from '@pagespace/lib/services/dm-message-repository';
 import { buildLastMessagePreview } from '@pagespace/lib/services/message-derived-state';
+import { pageOf, parseMessageCursor } from '@pagespace/lib/services/message-cursor';
 import { attachQuotedMessages } from '@pagespace/lib/services/quote-enrichment';
 import { broadcastInboxEvent, broadcastThreadReplyCountUpdated } from '@/lib/websocket/socket-utils';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
@@ -125,18 +126,9 @@ export async function GET(
       }
     }
 
-    let parsedAfter: { createdAt: Date; id: string } | undefined;
-    if (cursorParam) {
-      const sep = cursorParam.lastIndexOf('|');
-      if (sep === -1) {
-        return NextResponse.json({ error: 'Invalid cursor format' }, { status: 400 });
-      }
-      const cursorDate = new Date(cursorParam.slice(0, sep));
-      const cursorId = cursorParam.slice(sep + 1);
-      if (Number.isNaN(cursorDate.getTime()) || !cursorId) {
-        return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 });
-      }
-      parsedAfter = { createdAt: cursorDate, id: cursorId };
+    const cursor = cursorParam ? parseMessageCursor(cursorParam) : undefined;
+    if (cursor === null) {
+      return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 });
     }
 
     const conversation = await dmMessageRepository.findConversationForParticipant(
@@ -179,17 +171,12 @@ export async function GET(
         dmMessageRepository.listDmThreadReplies({
           rootId: parentId,
           limit: limit + 1,
-          after: parsedAfter,
+          after: cursor,
         }),
         dmMessageRepository.listDmThreadFollowers(parentId),
       ]);
 
-      const hasMore = replies.length > limit;
-      const page = hasMore ? replies.slice(0, limit) : replies;
-      const last = page[page.length - 1];
-      const nextCursor = hasMore && last
-        ? `${last.createdAt.toISOString()}|${last.id}`
-        : null;
+      const { messages: page, nextCursor, hasMore } = pageOf(replies, limit);
 
       const isFollowing = followers.includes(userId);
 
@@ -204,11 +191,14 @@ export async function GET(
       return NextResponse.json({ messages: page, nextCursor, hasMore, isFollowing });
     }
 
-    const messages = await dmMessageRepository.listActiveMessages({
+    // `before` is a plain time and can skip a message stored in its millisecond; `cursor` cannot.
+    const rows = await dmMessageRepository.listActiveMessages({
       conversationId,
-      limit,
+      limit: limit + 1,
       before,
+      cursor,
     });
+    const { messages, nextCursor, hasMore } = pageOf(rows, limit);
 
     const otherUserId = conversation.participant1Id === userId
       ? conversation.participant2Id
@@ -242,7 +232,7 @@ export async function GET(
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'message', resourceId: conversationId });
 
-    return NextResponse.json({ messages: enriched, notificationsMarkedRead });
+    return NextResponse.json({ messages: enriched, nextCursor, hasMore, notificationsMarkedRead });
   } catch (error) {
     loggers.api.error('Error fetching messages:', error as Error);
     return NextResponse.json(

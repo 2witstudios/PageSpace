@@ -67,6 +67,18 @@ describe('useDraft', () => {
     act(() => result.current.setDraft((current) => `${current} world`));
     expect(result.current.draft).toBe('hello world');
   });
+
+  it('given text for a place the field has moved off, stores it there and leaves the field alone', async () => {
+    const { result, rerender } = renderHook(({ key }) => useDraft(key), { initialProps: { key: 'ai:c1' } });
+    const putBackInFirst = result.current.setDraft;
+    rerender({ key: 'ai:c2' });
+    act(() => result.current.setDraft('typing in the second'));
+    act(() => putBackInFirst((current) => `${current}could not be sent`));
+    expect(result.current.draft).toBe('typing in the second');
+    expect(saveDraft).toHaveBeenCalledWith('ai:c1', 'could not be sent');
+    rerender({ key: 'ai:c1' });
+    expect(result.current.draft).toBe('could not be sent');
+  });
 });
 
 describe('useDraft, before the browser has asked who is signed in', () => {

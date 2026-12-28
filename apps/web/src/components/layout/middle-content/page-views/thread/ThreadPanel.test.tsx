@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { createElement, type ReactNode } from 'react';
+import { createElement, useState, type ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { SWRConfig } from 'swr';
 import { click, mount, press, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
+import { del, patch } from '@/lib/auth/auth-fetch';
 import { useSocketStore } from '@/stores/useSocketStore';
 import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
@@ -537,6 +538,153 @@ describe('ThreadPanel text of a reply being edited', () => {
       should: 'show the edit to its writer only',
       actual: [theirs, shown()],
       expected: [null, '1: My reply, longer'],
+    });
+  });
+});
+
+describe('ThreadPanel, a change the server refuses', () => {
+  const OWN = { ...CHANNEL_REPLY, id: 'mine', content: 'My reply', userId: 'me', editedAt: null };
+  const LAST = { ...CHANNEL_REPLY, id: 'r3', content: 'Last' };
+  const listeners = new Map<string, (data: unknown) => void>();
+  const replies = () => [...document.querySelectorAll('[data-testid="thread-reply"]')].map((row) => row.querySelector('span:not([class])')?.textContent ?? null);
+  const refusal = () => {
+    let refuse: (error: Error) => void = () => {};
+    const request = new Promise<never>((_, no) => { refuse = no; });
+    return { request, refuse: async (error = new Error('busy')) => { refuse(error); await flush(); } };
+  };
+  const threads = new Map<string, unknown[]>();
+  let showThread: (parentId: string) => void = () => {};
+  const openThread = async () => {
+    const Host = () => {
+      const [parentId, setParentId] = useState('root-1');
+      showThread = (id) => act(() => setParentId(id));
+      return createElement(ThreadPanel, {
+        source: 'channel', contextId: 'page-1', parentId, currentUserId: 'me', driveId: 'd', parentSlot,
+        resolveAuthor: () => ({ name: 'Member', image: null }), contextLabel: '#x', alsoSendToParentLabel: 'x', onClose: () => {},
+        fetcher: async (url: string) => listing({ messages: threads.get(url.split('parentId=')[1]) ?? [] }),
+      });
+    };
+    mount(createElement(SWRConfig, { value: { provider: () => new Map(), dedupingInterval: 0 } }, createElement(Host)));
+    await flush();
+  };
+  const save = (text: string) => {
+    click(findButton('Edit reply') as HTMLButtonElement);
+    typeInto(document.querySelector('textarea') as HTMLTextAreaElement, text);
+    click([...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Save') as HTMLButtonElement);
+  };
+  const live = (event: string, data: unknown) => act(() => listeners.get(event)?.(data));
+
+  beforeEach(() => {
+    listeners.clear();
+    threads.clear();
+    threads.set('root-1', [CHANNEL_REPLY, OWN, LAST]);
+    threads.set('root-2', [{ ...CHANNEL_REPLY, id: 'elsewhere', content: 'Another thread' }]);
+    vi.mocked(patch).mockReset().mockResolvedValue(undefined);
+    vi.mocked(del).mockReset().mockResolvedValue(undefined);
+    const socket = { on: (name: string, on: (data: unknown) => void) => listeners.set(name, on), off: () => {}, emit: () => {} };
+    useSocketStore.setState({ socket: socket as never, connectionStatus: 'connected' });
+  });
+  afterEach(() => {
+    unmountAll();
+    useSocketStore.setState({ socket: null, connectionStatus: 'disconnected' });
+    useThreadPanelStore.setState({ replyEdits: {} });
+  });
+
+  test('an edit goes back to the old text', async () => {
+    const { request, refuse } = refusal();
+    vi.mocked(patch).mockReturnValueOnce(request);
+    await openThread();
+    save('Changed');
+    await flush();
+    const during = replies();
+    await refuse();
+    assert({
+      given: 'an edited reply, and a server that refuses the edit',
+      should: 'show the edit, then the old text and why',
+      actual: [during, replies(), document.body.textContent?.includes('Failed to edit reply')],
+      expected: [
+        ['Screens are in the doc', 'Changed', 'Last'],
+        ['Screens are in the doc', 'My reply', 'Last'],
+        true,
+      ],
+    });
+  });
+
+  test('an edit leaves a newer one alone', async () => {
+    const { request, refuse } = refusal();
+    vi.mocked(patch).mockReturnValueOnce(request);
+    await openThread();
+    save('Changed');
+    live('message_edited', { messageId: 'mine', content: 'From my phone', editedAt: '2026-10-12T10:00:00.000Z' });
+    await refuse();
+    assert({
+      given: 'a newer edit of the same reply before the refusal',
+      should: 'keep the newer text',
+      actual: replies()[1],
+      expected: 'From my phone',
+    });
+  });
+
+  test('a deletion puts the reply back in its place', async () => {
+    const { request, refuse } = refusal();
+    vi.mocked(del).mockReturnValueOnce(request);
+    await openThread();
+    click(findButton('Delete reply') as HTMLButtonElement);
+    await flush();
+    const during = replies();
+    await refuse();
+    assert({
+      given: 'a deleted reply, and a server that refuses the deletion',
+      should: 'hide it, then show it where it was',
+      actual: [during, replies()],
+      expected: [['Screens are in the doc', 'Last'], ['Screens are in the doc', 'My reply', 'Last']],
+    });
+  });
+
+  test('a deletion leaves a reply gone that is gone', async () => {
+    await openThread();
+    const { request, refuse } = refusal();
+    vi.mocked(del).mockReturnValueOnce(request);
+    click(findButton('Delete reply') as HTMLButtonElement);
+    await refuse(Object.assign(new Error('Message not found'), { status: 404 }));
+    assert({
+      given: 'a reply that was already deleted elsewhere',
+      should: 'not bring it back, nor report a failure',
+      actual: [replies(), document.body.textContent?.includes('Failed')],
+      expected: [['Screens are in the doc', 'Last'], false],
+    });
+  });
+
+  test('after another thread was opened, only its own thread changes', async () => {
+    const { request, refuse } = refusal();
+    vi.mocked(patch).mockReturnValueOnce(request);
+    await openThread();
+    save('Changed');
+    showThread('root-2');
+    await flush();
+    await refuse();
+    const open = [replies(), document.body.textContent?.includes('Failed')];
+    // Its replies as this page holds them, before the server is asked again.
+    threads.delete('root-1');
+    showThread('root-1');
+    assert({
+      given: 'an edit refused once another thread is open',
+      should: 'say nothing there, and undo it in the thread it was made in',
+      actual: [open, replies()],
+      expected: [[['Another thread'], false], ['Screens are in the doc', 'My reply', 'Last']],
+    });
+  });
+
+  test('a live reply of another channel is not shown', async () => {
+    await openThread();
+    const reply = (id: string, pageId: string) => ({ ...CHANNEL_REPLY, id, content: id, pageId, parentId: 'root-1' });
+    live('new_message', reply('stray', 'page-2'));
+    live('new_message', reply('own', 'page-1'));
+    assert({
+      given: 'replies that name another channel and this one',
+      should: 'show this channel’s only',
+      actual: replies().slice(3),
+      expected: ['own'],
     });
   });
 });

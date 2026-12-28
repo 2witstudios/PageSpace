@@ -732,7 +732,8 @@ describe('GET /api/messages/[conversationId]', () => {
     expect(mockListActiveMessages).toHaveBeenCalledWith(
       expect.objectContaining({
         conversationId: CONVERSATION_ID,
-        limit: 50,
+        // One more than the page, to know whether there is an older one.
+        limit: 51,
       })
     );
     const body = await res.json();

@@ -48,6 +48,18 @@ describe('fetchBackTo', () => {
     expect(page).toHaveBeenCalledTimes(3);
   });
 
+  it('given the page starts in the same millisecond as the last message seen, should look one page further', async () => {
+    // m20 was seen; `missed` was stored just after it, and falls on the page before.
+    const missed = row(20, { id: 'missed' });
+    const pages: HistoryPage<Row>[] = [
+      { messages: [row(20, { id: 'missed-too' }), row(21)], nextCursor: 'second' },
+      { messages: [row(19), row(20), missed], nextCursor: 'third' },
+    ];
+    const range = await fetchBackTo(async (cursor) => pages[cursor === null ? 0 : 1], at(20));
+    expect(ids(range.rows)).toEqual(['m19', 'm20', 'missed', 'missed-too', 'm21']);
+    expect(range).toMatchObject({ nextCursor: 'third', joins: true });
+  });
+
   it('given the start of the history is reached, should leave nothing older to keep', async () => {
     expect(await fetchBackTo(server(rows(1, 5)), at(3))).toMatchObject({ nextCursor: null, joins: false });
   });

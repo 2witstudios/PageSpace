@@ -1,0 +1,3 @@
+- **Messages stay in their own channel.** With two channels open side by side, each now shows only its own messages. A message you send belongs to the channel, direct message or thread you sent it in, even if you move on before it arrives. If it can't be sent, its text goes back to that place's draft, and anything you have typed there since is kept.
+  - **Failed edits and deletions are undone.** When an edit or deletion can't be saved, the message goes back to how it was, unless it has changed again since. This covers channels, direct messages and thread replies.
+  - **No skipped messages.** Loading older messages, or catching up after a lost connection, no longer misses messages sent at almost the same moment.

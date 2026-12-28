@@ -154,6 +154,7 @@ const renderPanel = (overrides: Partial<React.ComponentProps<typeof ThreadPanel>
           content: 'first reply',
           createdAt: new Date('2026-05-05T12:00:00Z').toISOString(),
           userId: 'u-other',
+          pageId: 'page-1',
           parentId: 'p1',
         },
       ],
@@ -215,6 +216,7 @@ describe('ThreadPanel', () => {
             content: 'the checklist is done',
             createdAt: new Date('2026-05-05T12:00:00Z').toISOString(),
             userId: 'u-other',
+            pageId: 'page-1',
             parentId: 'p1',
             aiMeta: {
               senderName: 'Helper',
@@ -241,6 +243,7 @@ describe('ThreadPanel', () => {
             content: 'done and done',
             createdAt: new Date('2026-05-05T12:00:00Z').toISOString(),
             userId: 'u-other',
+            pageId: 'page-1',
             parentId: 'p1',
             aiMeta: {
               senderName: 'Helper',
@@ -337,6 +340,7 @@ describe('ThreadPanel', () => {
         content: 'live reply',
         createdAt: new Date().toISOString(),
         userId: 'u-other',
+        pageId: 'page-1',
         parentId: 'p1',
       });
     });
@@ -374,6 +378,7 @@ describe('ThreadPanel', () => {
         content: 'reply-body-A',
         createdAt: new Date('2026-05-05T12:00:00Z').toISOString(),
         userId: 'u-other',
+        pageId: 'page-1',
         parentId: 'p1',
         mirroredFromId: null,
       });
@@ -382,6 +387,7 @@ describe('ThreadPanel', () => {
         content: 'mirror-body-B',
         createdAt: new Date('2026-05-05T12:00:01Z').toISOString(),
         userId: 'u-other',
+        pageId: 'page-1',
         parentId: null,
         mirroredFromId: 'reply-1',
       });
@@ -425,6 +431,7 @@ describe('ThreadPanel', () => {
       content: 'doubled echo',
       createdAt: new Date('2026-05-05T12:02:00Z').toISOString(),
       userId: 'u-other',
+      pageId: 'page-1',
       parentId: 'p1',
     };
 
@@ -461,6 +468,7 @@ describe('ThreadPanel', () => {
         content: 'unrelated',
         createdAt: new Date().toISOString(),
         userId: 'u-other',
+        pageId: 'page-1',
         parentId: 'different-root',
       });
     });
@@ -507,6 +515,7 @@ describe('ThreadPanel', () => {
       content: 'no echo reply',
       createdAt: new Date('2026-05-05T12:30:00Z').toISOString(),
       userId: 'u-self',
+      pageId: 'page-1',
       parentId: 'p1',
       reactions: [],
     }));
@@ -573,6 +582,7 @@ describe('ThreadPanel', () => {
         content: 'wrapped reply',
         createdAt: new Date('2026-05-05T12:31:00Z').toISOString(),
         senderId: 'u-self',
+        pageId: 'page-1',
         parentId: 'p1',
       },
     }));
@@ -630,6 +640,7 @@ describe('ThreadPanel', () => {
         content: 'dup',
         createdAt: new Date().toISOString(),
         userId: 'u-self',
+        pageId: 'page-1',
         parentId: 'p1',
       });
     });

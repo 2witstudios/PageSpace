@@ -23,7 +23,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { Bell, BellOff, Check, X } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -48,7 +48,8 @@ import type { AttachmentMeta, FileRelation } from '@/lib/attachment-utils';
 import { useMobileKeyboard } from '@/hooks/useMobileKeyboard';
 import { cn } from '@/lib/utils';
 import { useDraft } from '@/hooks/useDraft';
-import { buildDraftKey } from '@/lib/draft/draft';
+import { buildDraftKey, putBack } from '@/lib/draft/draft';
+import { hideDeleted, isGone, isOnScreen, showEdit, showStoredEdit, undoDelete, undoEdit, withoutMessage, type UnsavedMarks } from '@/lib/messages/unsaved-change';
 import { AgentBadge } from '@/components/shared/AgentBadge';
 
 export type ThreadSource = 'channel' | 'dm';
@@ -134,11 +135,12 @@ interface ListResponse {
   isFollowing?: boolean;
 }
 
-interface RawReply {
+interface RawReply extends UnsavedMarks {
   id: string;
   content: string;
   createdAt: string | Date;
   // channel shape
+  pageId?: string;
   userId?: string | null;
   user?: { id: string; name: string | null; image: string | null; accountType?: 'human' | 'agent' } | null;
   // Rows persisted before multi-command support shipped still carry a
@@ -153,6 +155,7 @@ interface RawReply {
   } | null;
   editedAt?: string | Date | null;
   // dm shape
+  conversationId?: string;
   senderId?: string | null;
   sender?: { id: string; name: string | null; image: string | null; accountType?: 'human' | 'agent' } | null;
   // common
@@ -274,6 +277,16 @@ export function ThreadPanel({
 
   const { data, error, mutate, isLoading } = useSWR<ListResponse>(listUrl, swrFetcher);
 
+  const { mutate: mutateCache } = useSWRConfig();
+  /** Changes this thread's replies, also once another one is open: `mutate` would then reach that one. */
+  const changeReplies = useCallback((change: (replies: RawReply[]) => RawReply[]) => {
+    void mutateCache<ListResponse>(
+      listUrl,
+      (current) => (current ? { ...current, messages: change(current.messages) } : current),
+      { revalidate: false },
+    );
+  }, [mutateCache, listUrl]);
+
   // Reset optimistic state when the open thread switches.
   useEffect(() => {
     setOptimisticReplies([]);
@@ -355,6 +368,7 @@ export function ThreadPanel({
 
     const handler = (raw: RawReply) => {
       if (!raw || raw.parentId !== parentId) return;
+      if ((source === 'channel' ? raw.pageId : raw.conversationId) !== contextId) return;
       // The reply may have been seen via SWR already; mutate dedupes by id.
       mutate(
         (current) => {
@@ -380,31 +394,12 @@ export function ThreadPanel({
     };
 
     const handleEdited = (data: { messageId: string; content: string; editedAt: string }) => {
-      mutate(
-        (current) => {
-          if (!current) return current;
-          let touched = false;
-          const next = current.messages.map((m) => {
-            if (m.id !== data.messageId) return m;
-            touched = true;
-            return { ...m, content: data.content };
-          });
-          return touched ? { ...current, messages: next } : current;
-        },
-        { revalidate: false },
-      );
+      changeReplies((prev) => showStoredEdit(prev, data.messageId, { content: data.content, editedAt: data.editedAt }));
     };
 
     const handleDeleted = (data: { messageId: string }) => {
       editReply(data.messageId, null);
-      mutate(
-        (current) => {
-          if (!current) return current;
-          const next = current.messages.filter((m) => m.id !== data.messageId);
-          return next.length === current.messages.length ? current : { ...current, messages: next };
-        },
-        { revalidate: false },
-      );
+      changeReplies((prev) => withoutMessage(prev, data.messageId));
     };
 
     const handleReactionAdded = (payload: { messageId: string; reaction: Reaction }) => {
@@ -471,10 +466,10 @@ export function ThreadPanel({
       socket.off('reaction_added', handleReactionAdded);
       socket.off('reaction_removed', handleReactionRemoved);
     };
-  }, [socket, connectionStatus, source, parentId, mutate, editReply]);
+  }, [socket, connectionStatus, source, contextId, parentId, mutate, changeReplies, editReply]);
 
   const replies = useMemo<ThreadReply[]>(() => {
-    const fromServer = (data?.messages ?? []).map(normalizeReply);
+    const fromServer = (data?.messages ?? []).filter(isOnScreen).map(normalizeReply);
     const seen = new Set(fromServer.map((r) => r.id));
     const merged = [...fromServer, ...optimisticReplies.filter((r) => !seen.has(r.id))];
     return merged;
@@ -545,15 +540,17 @@ export function ThreadPanel({
         }
       } catch (err) {
         console.error('Thread reply failed', err);
-        if (activeThreadKeyRef.current !== submitThreadKey) return;
-        setOptimisticReplies((prev) => prev.filter((r) => r.id !== tempId));
+        const stillOpen = activeThreadKeyRef.current === submitThreadKey;
+        if (stillOpen) setOptimisticReplies((prev) => prev.filter((r) => r.id !== tempId));
         // Someone else's field now.
         if (!mayKeepFor(currentUserId)) return;
-        setDraft(content);
+        // To this thread's draft, whichever one is open by now.
+        setDraft(putBack(content));
+        if (!stillOpen) return;
         setSubmitError('Failed to send reply');
       }
     },
-    [currentUserId, source, contextId, parentId, mutate],
+    [currentUserId, source, contextId, parentId, mutate, setDraft, clearDraft],
   );
 
   // Per-reply mutation endpoints. Replies are ordinary message rows, so the
@@ -576,48 +573,41 @@ export function ThreadPanel({
 
   const handleEditReply = useCallback(
     async (id: string, content: string) => {
-      mutate(
-        (current) =>
-          current
-            ? {
-                ...current,
-                messages: current.messages.map((m) =>
-                  m.id === id ? { ...m, content } : m,
-                ),
-              }
-            : current,
-        { revalidate: false },
-      );
+      const editThreadKey = activeThreadKeyRef.current;
+      const edit = createId();
+      const editedAt = new Date().toISOString();
+      changeReplies((prev) => showEdit(prev, id, edit, { content, editedAt }));
       editReply(id, null);
       try {
         await patch(buildReplyUrl(id), { content });
       } catch (err) {
         console.error('Thread reply edit failed', err);
-        setSubmitError('Failed to edit reply');
+        changeReplies((prev) => undoEdit(prev, id, edit));
+        if (activeThreadKeyRef.current === editThreadKey) setSubmitError('Failed to edit reply');
       }
     },
-    [mutate, buildReplyUrl, editReply],
+    [changeReplies, buildReplyUrl, editReply],
   );
 
   const handleDeleteReply = useCallback(
     async (id: string) => {
       editReply(id, null);
-      mutate(
-        (current) =>
-          current
-            ? { ...current, messages: current.messages.filter((m) => m.id !== id) }
-            : current,
-        { revalidate: false },
-      );
-      setOptimisticReplies((prev) => prev.filter((r) => r.id !== id));
+      const deleteThreadKey = activeThreadKeyRef.current;
+      changeReplies((prev) => hideDeleted(prev, id));
       try {
         await del(buildReplyUrl(id), {});
+        changeReplies((prev) => withoutMessage(prev, id));
       } catch (err) {
+        if (isGone(err)) {
+          changeReplies((prev) => withoutMessage(prev, id));
+          return;
+        }
         console.error('Thread reply delete failed', err);
-        setSubmitError('Failed to delete reply');
+        changeReplies((prev) => undoDelete(prev, id));
+        if (activeThreadKeyRef.current === deleteThreadKey) setSubmitError('Failed to delete reply');
       }
     },
-    [mutate, buildReplyUrl, editReply],
+    [changeReplies, buildReplyUrl, editReply],
   );
 
   const handleAddReaction = useCallback(

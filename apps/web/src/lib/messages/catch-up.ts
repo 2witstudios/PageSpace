@@ -35,7 +35,8 @@ export async function fetchBackTo<T extends { createdAt: string | Date }>(
   const latest = await fetchPage(null);
   let { messages: rows, nextCursor } = latest;
   for (let pages = 1; ; pages += 1) {
-    const joins = since !== null && rows.length > 0 && sentAt(rows[0]) <= since;
+    // Earlier, not equal: a missed message can be stored in the same millisecond as the last one seen.
+    const joins = since !== null && rows.length > 0 && sentAt(rows[0]) < since;
     // With no older page, the range is the whole history: a row before it no longer exists.
     if (since === null || joins || nextCursor === null) return { rows, nextCursor, joins: joins && nextCursor !== null };
     if (pages === MAX_CATCH_UP_PAGES || !wanted()) return { rows: latest.messages, nextCursor: latest.nextCursor, joins: false };

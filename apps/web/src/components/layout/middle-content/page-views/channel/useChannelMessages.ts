@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { useSocketReconnected } from '@/imago/realtime/realtime-provider';
 import { fetchBackTo, mergeRange, sentAt, type HistoryPage } from '@/lib/messages/catch-up';
-import { isPending, reconcileOptimistic } from '@/lib/messages/reconcile-optimistic';
+import { reconcileOptimistic } from '@/lib/messages/reconcile-optimistic';
+import { isOnScreen, type UnsavedMarks } from '@/lib/messages/unsaved-change';
 
-interface ChannelRow {
+interface ChannelRow extends UnsavedMarks {
   id: string;
-  pageId?: string | null;
   createdAt: string | Date;
   clientNonce?: string;
 }
@@ -41,20 +41,38 @@ async function fetchChannelPage<T>(pageId: string, cursor: string | null): Promi
   return { messages: data.messages ?? [], nextCursor: data.nextCursor ?? null, lastReadAt: data.lastReadAt ?? null };
 }
 
+interface ChannelHistory<T> extends HistoryPage<T> {
+  /** The channel these messages are in. */
+  pageId: string;
+  /** The viewer's read watermark as the channel opened. */
+  lastReadAt: string | null;
+}
+
+const nothingYet = <T>(pageId: string): ChannelHistory<T> => ({ pageId, messages: [], nextCursor: null, lastReadAt: null });
+
 /**
  * A channel's top-level messages: the latest page when it opens, older pages on request, and after
  * a lost connection whatever was missed. Mount it after the hook that joins the channel's room, so
  * a live message sent while the missed ones are being asked for is not lost.
+ *
+ * What it returns changes only the channel it was returned for. A request can outlast the channel's
+ * time on screen, and its answer then finds no list to change.
  */
 export function useChannelMessages<T extends ChannelRow>(pageId: string, options: ChannelMessagesOptions<T>) {
-  const [history, setHistory] = useState<HistoryPage<T>>({ messages: [], nextCursor: null });
-  // The viewer's read watermark as the channel opened.
-  const [lastReadAt, setLastReadAt] = useState<string | null>(null);
+  const [stored, setStored] = useState(() => nothingYet<T>(pageId));
+  // Another channel: its list starts empty, before anything of the last one is drawn under its name.
+  const history = stored.pageId === pageId ? stored : nothingYet<T>(pageId);
+  if (history !== stored) setStored(history);
+  const setHistory = useCallback((change: (held: ChannelHistory<T>) => ChannelHistory<T>) => {
+    setStored((held) => (held.pageId === pageId ? change(held) : held));
+  }, [pageId]);
   const [loadingOlder, setLoadingOlder] = useState(false);
 
   const latest = useRef(options);
   useEffect(() => { latest.current = options; });
 
+  /** The channel the refs below are about. */
+  const open = useRef(pageId);
   /**
    * The changes made to the list since a refresh went out. Its answer may predate them, so they are
    * made again on top of it; each one is safe to make twice. Null while no refresh is out. The array
@@ -76,12 +94,12 @@ export function useChannelMessages<T extends ChannelRow>(pageId: string, options
   const start = useRef({});
 
   const changeMessages = useCallback((change: Change<T>) => {
-    changesSinceRefresh.current?.push(change);
+    if (open.current === pageId) changesSinceRefresh.current?.push(change);
     setHistory((held) => {
       const messages = change(held.messages);
       return messages === held.messages ? held : { ...held, messages };
     });
-  }, []);
+  }, [pageId, setHistory]);
 
   /** Makes a change now and holds it over any refresh until the server has answered `request`. */
   const changeWhile = useCallback(async (change: Change<T>, request: () => Promise<unknown>) => {
@@ -97,7 +115,7 @@ export function useChannelMessages<T extends ChannelRow>(pageId: string, options
   /** Shows a message just sent. Not repeated over a refresh, which keeps unfinished sends itself. */
   const addPending = useCallback((message: T) => {
     setHistory((held) => ({ ...held, messages: [...held.messages, message] }));
-  }, []);
+  }, [setHistory]);
 
   /** Shows a stored message, in place of the unfinished send it confirms. */
   const confirm = useCallback((message: T) => {
@@ -131,16 +149,20 @@ export function useChannelMessages<T extends ChannelRow>(pageId: string, options
       const seenUpTo = completeUpTo.current;
       const newest = range.rows.at(-1);
       if (!range.joins) start.current = {};
+      const opening = !opened.current;
       setHistory((held) => {
-        const own = held.messages.filter((row) => !isPending(row) || row.pageId === pageId);
-        const merged = mergeRange({ ...held, messages: own }, range, authorOf, looksLikeSameSend);
-        return { ...merged, messages: since.reduce((list, change) => change(list), merged.messages) };
+        const merged = mergeRange(held, range, authorOf, looksLikeSameSend);
+        return {
+          ...held,
+          nextCursor: merged.nextCursor,
+          messages: since.reduce((list, change) => change(list), merged.messages),
+          lastReadAt: opening ? readAt : held.lastReadAt,
+        };
       });
       completeUpTo.current = newest ? sentAt(newest) : seenUpTo;
       mayMissSome.current = false;
-      if (!opened.current) {
+      if (opening) {
         opened.current = true;
-        setLastReadAt(readAt);
         onOpened();
       } else if (newest && sentAt(newest) > (seenUpTo ?? 0)) {
         onMissedShown();
@@ -148,7 +170,7 @@ export function useChannelMessages<T extends ChannelRow>(pageId: string, options
     } finally {
       if (wanted()) changesSinceRefresh.current = null;
     }
-  }, [pageId]);
+  }, [pageId, setHistory]);
 
   // Retries belong to the refresh that started them; the next refresh, or leaving, ends them.
   const refreshing = useRef({});
@@ -171,6 +193,7 @@ export function useChannelMessages<T extends ChannelRow>(pageId: string, options
   }, [attempt]);
 
   useEffect(() => {
+    open.current = pageId;
     opened.current = false;
     completeUpTo.current = null;
     mayMissSome.current = false;
@@ -180,7 +203,7 @@ export function useChannelMessages<T extends ChannelRow>(pageId: string, options
       changesSinceRefresh.current = null;
       refreshing.current = {};
     };
-  }, [refresh]);
+  }, [pageId, refresh]);
 
   // Whatever was sent, edited or deleted while the socket was down is never sent again: ask for it.
   // The room's own `connect` listener may be the later one (it is renewed when the channel changes),
@@ -192,7 +215,8 @@ export function useChannelMessages<T extends ChannelRow>(pageId: string, options
     queueMicrotask(() => void refresh());
   });
 
-  const { messages, nextCursor } = history;
+  const { nextCursor, lastReadAt } = history;
+  const messages = useMemo(() => history.messages.filter(isOnScreen), [history.messages]);
   const loadOlder = useCallback(async () => {
     if (loadingOlder || nextCursor === null) return;
     setLoadingOlder(true);
@@ -203,6 +227,7 @@ export function useChannelMessages<T extends ChannelRow>(pageId: string, options
       setHistory((held) => {
         const known = new Set(held.messages.map((row) => row.id));
         return {
+          ...held,
           messages: [...older.messages.filter((row) => !known.has(row.id)), ...held.messages],
           nextCursor: older.nextCursor,
         };
@@ -212,7 +237,7 @@ export function useChannelMessages<T extends ChannelRow>(pageId: string, options
     } finally {
       setLoadingOlder(false);
     }
-  }, [pageId, loadingOlder, nextCursor]);
+  }, [pageId, loadingOlder, nextCursor, setHistory]);
 
   return { messages, lastReadAt, hasMore: nextCursor !== null, loadingOlder, loadOlder, changeMessages, changeWhile, addPending, confirm, receive };
 }

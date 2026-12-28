@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState, useRef, useCallback, Fragment } from 'react';
+import { useEffect, useState, useRef, useCallback, useMemo, Fragment } from 'react';
 import { useParams } from '@/imago/retained-adapters/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { useDraft } from '@/hooks/useDraft';
-import { buildDraftKey } from '@/lib/draft/draft';
+import { buildDraftKey, putBack } from '@/lib/draft/draft';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Conversation,
@@ -20,6 +20,7 @@ import type { MessageAttachmentLike } from '@/lib/attachment-utils';
 import { createId } from '@paralleldrive/cuid2';
 import { reconcileOptimistic, sameAttachmentBatch } from '@/lib/messages/reconcile-optimistic';
 import { mergeSnapshot } from '@/lib/messages/merge-snapshot';
+import { hideDeleted, isGone, isOnScreen, showEdit, showStoredEdit, undoDelete, undoEdit, withoutMessage, type UnsavedMarks } from '@/lib/messages/unsaved-change';
 import { MessageReactions, type Reaction } from '@/components/shared/MessageReactions';
 import { MessageHoverToolbar } from '@/components/shared/MessageHoverToolbar';
 import { RichText, addHardLineBreaks } from '@/components/messages/RichText';
@@ -81,7 +82,7 @@ const fetcher = async (url: string) => {
   return response.json();
 };
 
-interface Message {
+interface Message extends UnsavedMarks {
   id: string;
   conversationId: string;
   senderId: string;
@@ -137,7 +138,12 @@ export default function InboxDMPage() {
   const params = useParams();
   const conversationId = params.conversationId as string;
   const { user } = useAuth();
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [held, setMessages] = useState<Message[]>([]);
+  // This conversation's only: until its own are loaded, or when a send answers late, `held` has another's.
+  const messages = useMemo(
+    () => held.filter((m) => m.conversationId === conversationId && isOnScreen(m)),
+    [held, conversationId],
+  );
   const { draft: inputValue, setDraft: setInputValue, clearDraft: clearInputDraft } = useDraft(
     conversationId ? buildDraftKey('dm', conversationId) : '',
   );
@@ -156,6 +162,9 @@ export default function InboxDMPage() {
       }
     : null;
   const chatInputRef = useRef<ChannelInputRef>(null);
+  // Which conversation the composer belongs to now, for a send that fails after the viewer has moved on.
+  const composingIn = useRef(conversationId);
+  useEffect(() => { composingIn.current = conversationId; }, [conversationId]);
   const socket = useSocket();
   const isMobile = useMobile();
 
@@ -348,14 +357,12 @@ export default function InboxDMPage() {
 
     const handleMessageEdited = (data: { messageId: string; content: string; editedAt: string }) => {
       changeMessages((prev) =>
-        prev.map((m) =>
-          m.id === data.messageId ? { ...m, content: data.content, isEdited: true, editedAt: data.editedAt } : m
-        )
+        showStoredEdit(prev, data.messageId, { content: data.content, isEdited: true, editedAt: data.editedAt }),
       );
     };
 
     const handleMessageDeleted = (data: { messageId: string }) => {
-      changeMessages((prev) => prev.filter((m) => m.id !== data.messageId));
+      changeMessages((prev) => withoutMessage(prev, data.messageId));
     };
 
     socket.on('new_dm_message', handleNewMessage);
@@ -450,23 +457,29 @@ export default function InboxDMPage() {
   }, [conversationId, user]);
 
   const handleEditMessage = useCallback(async (messageId: string, content: string) => {
+    const edit = createId();
     const editedAt = new Date().toISOString();
-    changeMessages((prev) =>
-      prev.map((m) => m.id === messageId ? { ...m, content, isEdited: true, editedAt } : m)
-    );
+    changeMessages((prev) => showEdit(prev, messageId, edit, { content, isEdited: true, editedAt }));
     setEditingMessageId(null);
     try {
       await patch(`/api/messages/${conversationId}/${messageId}`, { content });
     } catch {
+      changeMessages((prev) => undoEdit(prev, messageId, edit));
       toast.error('Failed to edit message');
     }
   }, [conversationId, changeMessages]);
 
   const handleDeleteMessage = useCallback(async (messageId: string) => {
-    changeMessages((prev) => prev.filter((m) => m.id !== messageId));
+    changeMessages((prev) => hideDeleted(prev, messageId));
     try {
       await del(`/api/messages/${conversationId}/${messageId}`, {});
-    } catch {
+      changeMessages((prev) => withoutMessage(prev, messageId));
+    } catch (error) {
+      if (isGone(error)) {
+        changeMessages((prev) => withoutMessage(prev, messageId));
+        return;
+      }
+      changeMessages((prev) => undoDelete(prev, messageId));
       toast.error('Failed to delete message');
     }
   }, [conversationId, changeMessages]);
@@ -580,7 +593,10 @@ export default function InboxDMPage() {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       // Someone else's field now.
       if (!mayKeepFor(user.id)) return;
-      setInputValue(content);
+      // To this conversation's draft, wherever the viewer is by now.
+      setInputValue(putBack(content));
+      // The files and the quote are kept by the composer only, which may show another conversation now.
+      if (composingIn.current !== conversationId) return;
       // Put the files back too — the composer cleared them on send, and they
       // would otherwise have to be picked and re-uploaded.
       chatInputRef.current?.restoreAttachments(attachments);
