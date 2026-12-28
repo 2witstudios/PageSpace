@@ -1,0 +1,1 @@
+- **A task edit that failed no longer stays on screen as if it was saved.** If you were typing somewhere else when a task edit failed, the task could keep the value that was never saved. The list now checks with the server as soon as you finish typing, for sub-tasks too.

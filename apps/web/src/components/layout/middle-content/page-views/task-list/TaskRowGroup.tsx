@@ -275,12 +275,10 @@ function TaskSubTaskRows({
     // machinery (its socket effect needs it) and hands it down on the tree
     // context, so there is no second provider in the tree to read from.
     machinery: tree.writeMachinery,
-    // Nothing revalidates in this cache by design, so a conflict is resolved by
-    // re-requesting the pages already loaded.
-    onRevisionConflict: retry,
-    // ...and for the same reason, a deferred foreign echo has to reach this
-    // cache explicitly: the machinery's revalidation refreshes the ROOT list.
-    refreshOwnCache: retry,
+    // Nothing revalidates in this cache by design, so a failed write or a
+    // deferred foreign echo has to reach it explicitly: the machinery's own
+    // revalidation refreshes the ROOT list.
+    nodeCacheKey: listPageId,
   });
 
   const patchCounts = useCallback((childId: string, delta: { total?: number; completed?: number }) => {

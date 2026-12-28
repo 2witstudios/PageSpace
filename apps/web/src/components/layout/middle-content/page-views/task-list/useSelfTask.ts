@@ -83,8 +83,11 @@ export function useSelfTask(
 
   // This key is its own cache, so a deferred foreign echo has to reach it —
   // whichever writer ends up performing the flush.
-  const refresh = useCallback(() => { void mutate(); }, [mutate]);
-  useEffect(() => machinery.registerCacheRefresher(refresh), [machinery, refresh]);
+  const cacheKey = selfTaskKey(pageId);
+  useEffect(
+    () => machinery.registerCache(cacheKey, () => { void mutate(); }),
+    [machinery, cacheKey, mutate],
+  );
 
   const task = data?.task ?? null;
   // Memoized because `?? []` mints a new array on every render where `data` has
@@ -167,12 +170,12 @@ export function useSelfTask(
           ? applyStatus(current, { status: undo.status ?? row.status, completedAt: undo.completedAt ?? null })
           : current;
       }, { revalidate: false });
-      void mutate();
+      machinery.requestRefetch(cacheKey);
       toast.error(taskWriteErrorMessage(e, 'Failed to update status'));
     } finally {
       machinery.flushDeferredRevalidate();
     }
-  }, [task, listPageId, canEdit, data, statusConfigs, mutate, machinery]);
+  }, [task, listPageId, canEdit, data, statusConfigs, mutate, machinery, cacheKey]);
 
   const toggleComplete = useCallback(async () => {
     if (!task) return;

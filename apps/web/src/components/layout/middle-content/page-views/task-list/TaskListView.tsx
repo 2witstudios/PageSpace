@@ -24,7 +24,6 @@ import { useFindStore } from '@/stores/useFindStore';
 import { useEditingSession } from '@/stores/useEditingSession';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useTaskListPageFilter } from './useTaskListPageFilter';
-import { useDeferredRefresh } from './use-deferred-refresh';
 import { applyTaskMove, findTaskOrigin, revertTaskMove, type TaskMove, type TaskOrigin } from './task-reorder';
 import type { DescriptionPage } from './description-seed';
 import { groupTasksByStatus, type TaskStatusGroup } from './task-groups';
@@ -605,7 +604,6 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
   // `_i` "revalidate all" flag) reaches the right key.
   const { mutate: globalMutate } = useSWRConfig();
   const revalidateTasks = useCallback(() => { void mutateTaskPages(); }, [mutateTaskPages]);
-  const mutateTasks = useDeferredRefresh(revalidateTasks, isRefreshPaused);
   // The native list meter/detail reads a different projection of the same API.
   // Refresh it when the retained list hydrates or confirms an edit, so navigating
   // to a newly created task cannot reuse the meter's earlier empty tree.
@@ -639,8 +637,11 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
 
   // View-wide: the log of writes this tab made (so its own socket echoes can be
   // told apart from everyone else's — including the same account in another
-  // tab), plus the queue of echoes that arrived too early to classify.
-  const writeMachinery = useTaskWriteMachinery(user?.id, mutateTasks);
+  // tab), the queue of echoes that arrived too early to classify, and the
+  // refetches waiting for editing and open writes to end.
+  const writeMachinery = useTaskWriteMachinery(user?.id, revalidateTasks);
+  const { requestRefetch } = writeMachinery;
+  const mutateTasks = useCallback(() => requestRefetch(), [requestRefetch]);
 
   /**
    * Task field writes that show their result before the network answers.
@@ -655,7 +656,6 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
    */
   const { writeTaskField } = useTaskWriter({
     mutatePages: mutateTaskPages,
-    onRevisionConflict: mutateTasks,
     machinery: writeMachinery,
   });
 

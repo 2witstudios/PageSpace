@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { SWRInfiniteKeyedMutator } from 'swr/infinite';
 import { toast } from 'sonner';
 import { patch } from '@/lib/auth/auth-fetch';
+import { useEditingStore } from '@/stores/useEditingStore';
 import type {
   TaskItem,
   TaskListData,
@@ -23,18 +24,21 @@ import {
   type SelfWrite,
   type InboundTaskEvent,
 } from './self-echo-core';
-import { taskWriteErrorMessage, isRevisionConflict } from './task-write-errors';
+import { taskWriteErrorMessage } from './task-write-errors';
+import { useDeferredRefresh } from './use-deferred-refresh';
 
 /**
  * Shared machinery for task field writes across a whole task view.
  *
- * Two things have to be view-wide rather than per-row:
+ * Three things have to be view-wide rather than per-row:
  *
  *  - The self-write log. Echo suppression asks "did THIS TAB make this write",
  *    and a nested row's write echoes to the same sockets as a top-level one, so
  *    one log serves every depth.
  *  - The deferred revalidation flag, for the case where an echo arrives before
  *    our own response and we cannot yet tell it from a foreign edit.
+ *  - The set of caches owed a refetch, because what a refetch waits for (any
+ *    open editor, any open write) is not specific to a cache.
  *
  * What is per-row is the CACHE a write patches: the top-level list owns one
  * `TaskListData[]`, and every expanded node owns its own. `useTaskWriter` binds
@@ -50,6 +54,9 @@ type MutatePages = SWRInfiniteKeyedMutator<TaskListData[]>;
 
 /** Cap on queued-but-unclassified echoes; see where it is applied. */
 const MAX_DEFERRED_ECHOES = 200;
+
+/** The viewed list's own cache, as opposed to one belonging to an expanded node. */
+const VIEW_CACHE = 'view';
 
 export interface TaskWriteMachinery {
   /** Registers a write and returns its id; pass that id back to settle it. */
@@ -70,21 +77,31 @@ export interface TaskWriteMachinery {
    */
   stillOwnsTask: (writeId: number, taskId: string) => boolean;
   /**
-   * Register a cache to refresh when a deferred echo turns out to be foreign.
+   * Make a cache refetchable under `cacheKey` for as long as it is on screen.
+   * Returns an unregister function.
    *
-   * The queue is view-wide but each writer owns a different cache, and only one
-   * writer's `finally` performs the flush — so a per-writer callback would miss
-   * every other cache. Whoever flushes refreshes them all.
-   *
-   * That fan-out is the cost of not knowing WHICH cache the echo belonged to:
-   * one such flush refreshes every expanded node, not one. It is bounded by how
-   * many nodes are open and only happens when an echo arrived mid-write and
-   * then failed to match any write this tab made. Returns an unregister
-   * function.
+   * The key names the cache, not the component: a refetch still owed when a
+   * node is collapsed is dropped, because nothing is there to refetch into, but
+   * the debt is remembered and paid when the same cache is registered again. A
+   * node's cache never refetches on its own, so forgetting it would let a
+   * refused edit reappear, for good, on the next expand.
    */
-  registerCacheRefresher: (refresh: () => void) => () => void;
+  registerCache: (cacheKey: string, refetch: () => void) => () => void;
   /**
-   * Refresh every registered node cache.
+   * Ask for one refetch of a cache; no argument means the viewed list.
+   *
+   * It runs at once unless an editor or one of this tab's writes is open. Then
+   * it runs once, when the last of them closes, however often it was asked for:
+   *
+   *  - an editor, because the root list's SWR is `isPaused` meanwhile and DROPS
+   *    a refetch rather than keeping it, and because a refetch may remove the
+   *    row an editor lives in;
+   *  - a write, because the refetch and the write's commit would overwrite each
+   *    other. See flushDeferredRevalidate.
+   */
+  requestRefetch: (cacheKey?: string) => void;
+  /**
+   * Ask for a refetch of every registered node cache, on the same terms.
    *
    * For changes made through a surface that does not own the cache the result
    * renders from — the trigger dialog is the case: it is opened from a nested
@@ -99,8 +116,14 @@ export interface TaskWriteMachinery {
    */
   refreshNodeCaches: () => void;
   /**
-   * Run the revalidation an echo deferred, if one is pending and no write is
-   * still open. Refreshes the view and every registered cache.
+   * Call when a write has settled. If no other write is still open, runs the
+   * refetches that were waiting for that, and the revalidation an echo deferred,
+   * if one is pending.
+   *
+   * An echo refreshes the view and every registered cache, because the queue
+   * does not say WHICH cache the event belonged to. That is bounded by how many
+   * nodes are open and only happens when an echo arrived mid-write and then
+   * failed to match any write this tab made.
    *
    * Separate from noteSelfWriteSettled, and called only AFTER the cache write
    * has committed. Revalidating from inside SWR's updater starts a refetch that
@@ -152,22 +175,52 @@ export function useTaskWriteMachinery(
    */
   const deferredOverflowRef = useRef(false);
   const nextWriteIdRef = useRef(0);
-  const cacheRefreshersRef = useRef(new Set<() => void>());
+  /** Refetchers on screen, by cache. One cache can be on screen more than once. */
+  const cachesRef = useRef(new Map<string, Set<() => void>>());
+  /** Caches still owed a refetch; see registerCache for why it can outlive one. */
+  const owedRef = useRef(new Set<string>());
 
-  const registerCacheRefresher = useCallback((refresh: () => void) => {
-    const set = cacheRefreshersRef.current;
-    set.add(refresh);
-    return () => { set.delete(refresh); };
-  }, []);
-
-  const refreshNodeCaches = useCallback((): void => {
-    // Guarded individually: one caller runs this from a `finally`, so a single
-    // throwing refresher would otherwise skip the rest and replace that
-    // function's result with a rejection.
-    for (const refresh of cacheRefreshersRef.current) {
-      try { refresh(); } catch { /* one stale cache must not block the others */ }
+  const refetchOwed = useCallback((): void => {
+    for (const cacheKey of [...owedRef.current]) {
+      // Any one of them will do: they share the cache.
+      const [refetch] = cachesRef.current.get(cacheKey) ?? [];
+      if (!refetch) continue;
+      owedRef.current.delete(cacheKey);
+      // Guarded individually: one caller runs this from a `finally`, so a single
+      // throwing refetch would otherwise skip the rest and replace that
+      // function's result with a rejection.
+      try { refetch(); } catch { /* one stale cache must not block the others */ }
     }
   }, []);
+
+  const refetchWhenQuiet = useDeferredRefresh(refetchOwed, () =>
+    useEditingStore.getState().isAnyEditing()
+    || hasAnyInFlightSelfWrite(selfWritesRef.current, Date.now()));
+
+  const requestRefetch = useCallback((cacheKey: string = VIEW_CACHE): void => {
+    owedRef.current.add(cacheKey);
+    refetchWhenQuiet();
+  }, [refetchWhenQuiet]);
+
+  const registerCache = useCallback((cacheKey: string, refetch: () => void) => {
+    const caches = cachesRef.current;
+    const refetchers = caches.get(cacheKey) ?? new Set();
+    caches.set(cacheKey, refetchers.add(refetch));
+    if (owedRef.current.has(cacheKey)) refetchWhenQuiet();
+    return () => {
+      refetchers.delete(refetch);
+      if (refetchers.size === 0) caches.delete(cacheKey);
+    };
+  }, [refetchWhenQuiet]);
+
+  useEffect(() => registerCache(VIEW_CACHE, revalidateAll), [registerCache, revalidateAll]);
+
+  const refreshNodeCaches = useCallback((): void => {
+    for (const cacheKey of cachesRef.current.keys()) {
+      if (cacheKey !== VIEW_CACHE) owedRef.current.add(cacheKey);
+    }
+    refetchWhenQuiet();
+  }, [refetchWhenQuiet]);
 
   const noteSelfWriteStart = useCallback((taskId: string) => {
     const now = Date.now();
@@ -189,12 +242,11 @@ export function useTaskWriteMachinery(
     isNewestWriteForTask(selfWritesRef.current, taskId, writeId), []);
 
   const flushDeferredRevalidate = useCallback((): void => {
-    if (deferredEchoesRef.current.length === 0) return;
     // Not while ANY write is still open. The queue is view-wide, so an unrelated
     // write settling would otherwise start the refetch while this one is still
     // inside its updater — and its commit would then overwrite the foreign
-    // change the refetch just fetched. The queue survives, so whichever write
-    // settles last performs the flush.
+    // change the refetch just fetched. The queue survives, and so does what is
+    // owed, so whichever write settles last performs the flush.
     const now = Date.now();
     if (hasAnyInFlightSelfWrite(selfWritesRef.current, now)) return;
 
@@ -207,12 +259,11 @@ export function useTaskWriteMachinery(
     // concurrent edit worth refetching for.
     const unaccountedFor = overflowed
       || deferredEchoesNeedRevalidation(selfWritesRef.current, queued, currentUserId, now);
-    if (!unaccountedFor) return;
-    revalidateAll();
     // Every open node's cache, not just the writer that happened to flush: the
     // echo could have belonged to any of them.
-    refreshNodeCaches();
-  }, [revalidateAll, currentUserId, refreshNodeCaches]);
+    if (unaccountedFor) for (const cacheKey of cachesRef.current.keys()) owedRef.current.add(cacheKey);
+    if (owedRef.current.size > 0) refetchWhenQuiet();
+  }, [currentUserId, refetchWhenQuiet]);
 
   const shouldRevalidateForEvent = useCallback((event: InboundTaskEvent): boolean => {
     const verdict = classifyTaskEcho(selfWritesRef.current, event, currentUserId, Date.now());
@@ -236,13 +287,15 @@ export function useTaskWriteMachinery(
       noteSelfWriteSettled,
       canCaptureInverse,
       stillOwnsTask,
-      registerCacheRefresher,
+      registerCache,
+      requestRefetch,
       refreshNodeCaches,
       flushDeferredRevalidate,
       shouldRevalidateForEvent,
     }),
     [noteSelfWriteStart, noteSelfWriteSettled, canCaptureInverse, stillOwnsTask,
-     registerCacheRefresher, refreshNodeCaches, flushDeferredRevalidate, shouldRevalidateForEvent],
+     registerCache, requestRefetch, refreshNodeCaches, flushDeferredRevalidate,
+     shouldRevalidateForEvent],
   );
 }
 
@@ -294,41 +347,39 @@ export interface TaskWriter {
  * it. Overlapping writes then compose in the order they land.
  *
  * The cost is rollback: `rollbackOnError` only exists for the optimistic path.
- * A failed write therefore revalidates its cache instead of being reversed —
- * one refetch on a path that is already showing the user an error toast, in
- * exchange for a success path that cannot silently lose a write.
- *
- * `onRevisionConflict` is the escape hatch for 409/428, where the caller wants
- * more than a refetch of this one cache.
+ * A failed write is therefore reversed by hand where that is honest, and its
+ * cache refetched either way — a 409/428 conflict included, where what the paint
+ * displaced was already out of date. One refetch on a path that is already
+ * showing the user an error toast, in exchange for a success path that cannot
+ * silently lose a write.
  */
 export function useTaskWriter(params: {
   mutatePages: MutatePages;
   /** The view-wide machinery from useTaskWriteMachinery. */
   machinery: TaskWriteMachinery;
-  onRevisionConflict?: () => void;
   /**
-   * Refresh THIS writer's own cache.
+   * Names THIS writer's cache when it is not the viewed list's.
    *
    * The machinery's revalidation is the view's — the root list. A nested writer
    * patches a per-node cache that has every automatic revalidation turned off,
-   * so without this a foreign edit that raced a nested write is dropped for
-   * good rather than deferred, which is the opposite of what the deferral
-   * promises. Registered with the machinery rather than called here, because
-   * the writer that performs the flush is not necessarily the one whose cache
-   * the echo belonged to. Omitted at the root, where the two are one cache.
+   * so without this neither a failed write nor a foreign edit that raced one
+   * would ever be repaired there. Registered with the machinery rather than
+   * refetched here, because the writer that performs the flush is not
+   * necessarily the one whose cache the echo belonged to. Omitted at the root,
+   * where the two are one cache.
    */
-  refreshOwnCache?: () => void;
+  nodeCacheKey?: string;
 }): TaskWriter {
   const {
     noteSelfWriteStart, noteSelfWriteSettled, canCaptureInverse, stillOwnsTask,
-    flushDeferredRevalidate, registerCacheRefresher,
+    flushDeferredRevalidate, registerCache, requestRefetch,
   } = params.machinery;
-  const { mutatePages, onRevisionConflict, refreshOwnCache } = params;
+  const { mutatePages, nodeCacheKey } = params;
 
   useEffect(() => {
-    if (!refreshOwnCache) return;
-    return registerCacheRefresher(refreshOwnCache);
-  }, [registerCacheRefresher, refreshOwnCache]);
+    if (nodeCacheKey === undefined) return;
+    return registerCache(nodeCacheKey, () => { void mutatePages(); });
+  }, [registerCache, nodeCacheKey, mutatePages]);
 
   const writeTaskField = useCallback(async ({
     loc, body, optimistic, fallbackMessage,
@@ -387,8 +438,8 @@ export function useTaskWriter(params: {
       // A refetch alone is not an undo: the root list's SWR is configured
       // `isPaused: () => isAnyEditing`, and SWR returns early from every
       // revalidation while that holds — so with any editor open anywhere in the
-      // app, the request is never issued and a fabricated completion would sit
-      // on screen until the 5-minute interval, which is gated the same way.
+      // app, the request has to wait (requestRefetch), and a fabricated
+      // completion would sit on screen until the editor closes.
       // The local revert is conditional twice over — the row must still hold
       // exactly what this write painted (revertTaskPatch), and no LATER write
       // may have taken the row since. Where either fails there is no honest
@@ -399,16 +450,15 @@ export function useTaskWriter(params: {
           : current),
         { revalidate: false },
       );
-      void mutatePages();
-      if (isRevisionConflict(e)) onRevisionConflict?.();
+      requestRefetch(nodeCacheKey);
       toast.error(taskWriteErrorMessage(e, fallbackMessage));
       return false;
     } finally {
       // After the cache write has committed, never from inside the updater.
       flushDeferredRevalidate();
     }
-  }, [mutatePages, onRevisionConflict, noteSelfWriteStart, noteSelfWriteSettled,
-      canCaptureInverse, stillOwnsTask, flushDeferredRevalidate]);
+  }, [mutatePages, nodeCacheKey, noteSelfWriteStart, noteSelfWriteSettled,
+      canCaptureInverse, stillOwnsTask, requestRefetch, flushDeferredRevalidate]);
 
   return { writeTaskField };
 }
