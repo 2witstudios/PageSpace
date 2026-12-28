@@ -4,7 +4,7 @@
  * A `load_skill` result is not ordinary tool output: the newest load of each skill is the
  * agent's active instructions. Everything that shortens a transcript (capToolResultSize,
  * trimTailSteps, elideStaleToolOutputs, and in apps/web capStepToolPayloads,
- * trimModelMessagesToBudget and the reload notice in prepareHistoryForModel) must agree on
+ * trimModelMessagesToBudget), the skill router, and the notice of what was lost must agree on
  * what a load is, so the rule lives here:
  *
  * - Only a successful load counts. A failed one is ordinary tool output, and never replaces
@@ -106,4 +106,21 @@ export function skillLoadsIn(
     });
   });
   return loads;
+}
+
+/** The skills whose instructions these messages hold whole. */
+export function wholeSkillsIn(messages: Parameters<typeof skillLoadsIn>[0]): Set<string> {
+  return new Set(skillLoadsIn(messages).flatMap(([load]) => (load.whole ? [load.name] : [])));
+}
+
+/**
+ * The skills loaded somewhere in the full history and not held whole by what the model will
+ * receive (`wholeSkillsIn` of it), in the order they were first loaded. A skill that only ever
+ * failed to load was never lost.
+ */
+export function lostSkillsIn(
+  history: Parameters<typeof skillLoadsIn>[0],
+  received: ReadonlySet<string>,
+): string[] {
+  return [...new Set(skillLoadsIn(history).map(([load]) => load.name))].filter((name) => !received.has(name));
 }

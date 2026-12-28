@@ -127,6 +127,7 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
   createAIProvider: vi.fn().mockResolvedValue({ model: {}, provider: 'openai', modelName: 'openai/gpt-5.4-nano' }),
   isProviderError: vi.fn().mockReturnValue(false),
 }));
+vi.mock('@/lib/ai/tools/skill-tools', () => ({ lostSkillsNotice: vi.fn(async () => '') }));
 vi.mock('@/lib/ai/core/ai-tools', () => ({
   pageSpaceTools: {},
 }));

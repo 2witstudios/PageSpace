@@ -136,114 +136,85 @@ describe('prepareHistoryForModel — summary detection', () => {
   });
 });
 
-describe('prepareHistoryForModel — skill loads lost to compaction', () => {
-  function skillLoadMsg(id: string, name: string): UIMessage {
-    return {
-      id,
-      role: 'assistant',
-      parts: [
-        {
-          type: 'tool-load_skill',
-          toolCallId: `call-${id}`,
-          input: { name },
-          output: `<skill_instructions name="${name}">…</skill_instructions>`,
-          state: 'output-available',
-        },
-      ],
-    } as unknown as UIMessage;
-  }
+describe('prepareHistoryForModel — skills lost from what the model receives (#3548)', () => {
+  const loaded = (name: string) => `<skill_instructions name="${name}">\nrules\n</skill_instructions>`;
+  const failed = 'Loading "spreadsheets" failed unexpectedly. Proceed without it or try again.';
 
-  it('appends a re-load pointer for skills whose loads were compacted away', async () => {
-    const history = [
-      userMsg('u0', 'build a sheet'),
-      skillLoadMsg('a0', 'spreadsheets'),
-      ...pairs(4),
-    ];
-    // Compaction cut the load_skill turn: summary + tail without it.
-    mockPrepare.mockResolvedValue({
-      messages: [summaryMsg(), ...pairs(4)] as never,
-      scheduleCompaction: vi.fn(),
-      scheduleOverflowCompaction: vi.fn(),
-      pendingCompaction: null,
-    });
-
-    const result = await prepareHistoryForModel({ history, ...baseParams });
-
-    expect(result.summaryText).toContain('"spreadsheets"');
-    expect(result.summaryText).toContain('load_skill');
-  });
-
-  it('does not append a pointer when the load survives in the tail', async () => {
-    const tail = [skillLoadMsg('a9', 'spreadsheets'), ...pairs(2)];
-    mockPrepare.mockResolvedValue({
-      messages: [summaryMsg(), ...tail] as never,
-      scheduleCompaction: vi.fn(),
-      scheduleOverflowCompaction: vi.fn(),
-      pendingCompaction: null,
-    });
-
-    const result = await prepareHistoryForModel({
-      history: [userMsg('u0', 'q'), skillLoadMsg('a9', 'spreadsheets'), ...pairs(2)],
-      ...baseParams,
-    });
-
-    expect(result.summaryText).not.toContain('load_skill');
-  });
-
-  // #3539: only a whole, successful load holds a skill's instructions.
   describe.each([
     ['direct', (name: string) => ({ type: 'tool-load_skill', input: { name } })],
     ['through execute_tool', (name: string) => ({ type: 'tool-execute_tool', input: { tool_name: 'load_skill', parameters: { name } } })],
   ])('a load called %s', (_label, call) => {
-    const loadMsg = (id: string, output: string) =>
+    const loadMsg = (id: string, output: string, name = 'spreadsheets') =>
       ({
         id,
         role: 'assistant',
-        parts: [{ ...call('spreadsheets'), toolCallId: `call-${id}`, state: 'output-available', output }],
+        parts: [{ ...call(name), toolCallId: `call-${id}`, state: 'output-available', output }],
       }) as unknown as UIMessage;
-    const loaded = '<skill_instructions name="spreadsheets">\nrules\n</skill_instructions>';
-    const failed = 'Loading "spreadsheets" failed unexpectedly. Proceed without it or try again.';
-    const summaryTextFor = async (head: UIMessage[], tail: UIMessage[]) => {
-      mockPrepare.mockResolvedValue({
-        messages: [summaryMsg(), ...tail] as never,
-        scheduleCompaction: vi.fn(),
-        scheduleOverflowCompaction: vi.fn(),
-        pendingCompaction: null,
+
+    describe.each([
+      ['with a summary', [summaryMsg()]],
+      ['without a summary', []],
+    ])('%s', (_summary, summary) => {
+      const prepared = (history: UIMessage[], tail: UIMessage[]) => {
+        mockPrepare.mockResolvedValue({
+          messages: [...summary, ...tail] as never,
+          scheduleCompaction: vi.fn(),
+          scheduleOverflowCompaction: vi.fn(),
+          pendingCompaction: null,
+        });
+        return prepareHistoryForModel({ history: [userMsg('u0', 'q'), ...history], ...baseParams });
+      };
+      const lost = async (head: UIMessage[], tail: UIMessage[]) => (await prepared([...head, ...tail], tail)).lostSkills;
+
+      it('is lost when its turn was dropped, and each lost skill is named once', async () => {
+        const head = [loadMsg('a0', loaded('spreadsheets')), loadMsg('a1', loaded('writing'), 'writing'), loadMsg('a2', loaded('spreadsheets'))];
+        expect(await lost(head, pairs(4))).toEqual(['spreadsheets', 'writing']);
       });
-      return (await prepareHistoryForModel({ history: [userMsg('u0', 'q'), ...head, ...tail], ...baseParams })).summaryText;
-    };
 
-    it('is pointed at when it was compacted away and only a failed reload survives', async () => {
-      expect(await summaryTextFor([loadMsg('a0', loaded)], [...pairs(1), loadMsg('a9', failed)])).toContain('"spreadsheets"');
-    });
-
-    it('is not pointed at when it survives and only a failed reload follows', async () => {
-      expect(await summaryTextFor([], [loadMsg('a0', loaded), ...pairs(1), loadMsg('a9', failed)])).not.toContain('load_skill');
-    });
-
-    it('is not pointed at when it only ever failed', async () => {
-      expect(await summaryTextFor([loadMsg('a0', failed)], pairs(1))).not.toContain('load_skill');
-    });
-
-    it.each([
-      ['cut to its start', '<skill_instructions name="spreadsheets">\nru\n[truncated: showing 2 of 9000 chars]'],
-      ['replaced by a stub', "[Skill instructions removed to fit the model's context window. Call load_skill again.]"],
-    ])('is pointed at when what survives was %s', async (_how, left) => {
-      mockPrepare.mockResolvedValue({
-        messages: [summaryMsg(), loadMsg('a0', left)] as never,
-        scheduleCompaction: vi.fn(),
-        scheduleOverflowCompaction: vi.fn(),
-        pendingCompaction: null,
+      it('is lost when only a failed reload survives', async () => {
+        expect(await lost([loadMsg('a0', loaded('spreadsheets'))], [...pairs(1), loadMsg('a9', failed)])).toEqual(['spreadsheets']);
       });
-      const { summaryText } = await prepareHistoryForModel({ history: [userMsg('u0', 'q'), loadMsg('a0', loaded)], ...baseParams });
-      expect(summaryText).toContain('"spreadsheets"');
+
+      it('is held, not lost, when it survives and only a failed reload follows', async () => {
+        const tail = [loadMsg('a0', loaded('spreadsheets')), ...pairs(1), loadMsg('a9', failed)];
+        const { lostSkills, wholeSkills } = await prepared(tail, tail);
+        expect([lostSkills, [...wholeSkills]]).toEqual([[], ['spreadsheets']]);
+      });
+
+      it('was never lost when it only ever failed', async () => {
+        expect(await lost([loadMsg('a0', failed)], pairs(1))).toEqual([]);
+      });
+
+      it.each([
+        ['cut to its start', '<skill_instructions name="spreadsheets">\nru\n[truncated: showing 2 of 9000 chars]'],
+        ['replaced by a stub', "[Skill instructions removed to fit the model's context window. Call load_skill again.]"],
+      ])('is lost when what survives was %s', async (_how, left) => {
+        const { lostSkills, wholeSkills } = await prepared([loadMsg('a0', loaded('spreadsheets'))], [loadMsg('a0', left)]);
+        expect([lostSkills, [...wholeSkills]]).toEqual([['spreadsheets'], []]);
+      });
+    });
+
+    it('is lost when it was left out before the history reached this seam', async () => {
+      const { lostSkills } = await prepareHistoryForModel({
+        history: [userMsg('u0', 'q')],
+        storedHistory: [userMsg('u0', 'q'), loadMsg('a0', loaded('spreadsheets'))],
+        ...baseParams,
+      });
+      expect(lostSkills).toEqual(['spreadsheets']);
     });
   });
 
-  it('does not touch summaryText when there is no summary', async () => {
-    const history = [userMsg('u0', 'q'), skillLoadMsg('a0', 'spreadsheets')];
-    const result = await prepareHistoryForModel({ history, ...baseParams });
-    expect(result.summaryText).toBe('');
+  it('leaves the summary, which is in the cached prefix, as it was stored', async () => {
+    const load = { id: 'a0', role: 'assistant', parts: [{ type: 'tool-load_skill', toolCallId: 'c', state: 'output-available', input: { name: 'spreadsheets' }, output: loaded('spreadsheets') }] } as unknown as UIMessage;
+    mockPrepare.mockResolvedValue({
+      messages: [summaryMsg(), ...pairs(1)] as never,
+      scheduleCompaction: vi.fn(),
+      scheduleOverflowCompaction: vi.fn(),
+      pendingCompaction: null,
+    });
+    const { summaryText, lostSkills } = await prepareHistoryForModel({ history: [load, ...pairs(1)], ...baseParams });
+    expect(lostSkills).toEqual(['spreadsheets']);
+    expect(summaryText).toBe((summaryMsg().parts[0] as { text: string }).text);
   });
 });
 

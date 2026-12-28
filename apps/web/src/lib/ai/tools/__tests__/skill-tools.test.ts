@@ -34,7 +34,7 @@ vi.mock('../actor-permissions', async (importOriginal) => ({
   pageDeniedForActor: mockPageDenied,
 }));
 
-import { planPermittedSkill, skillTools } from '../skill-tools';
+import { lostSkillsNotice, planPermittedSkill, skillTools } from '../skill-tools';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
 type ExecuteFn = (
@@ -332,5 +332,56 @@ describe('planPermittedSkill', () => {
     expect(await planPermittedSkill(personal, baseContext)).toBeNull();
     expect(mockPageDenied).toHaveBeenCalledWith(baseContext, 'page-7');
     expect(mockResolveById).not.toHaveBeenCalled();
+  });
+});
+
+describe('lostSkillsNotice (#3548)', () => {
+  const tools = ['load_skill', 'edit_sheet_cells'];
+
+  beforeEach(() => {
+    mockPageDenied.mockResolvedValue(false);
+    mockLoadAvailableCommands.mockResolvedValue({
+      winners: [builtinWinner('spreadsheets'), builtinWinner('writing-documents'), { ...userWinner('mine'), entryPageId: 'page-1' }],
+      shadowed: [],
+    });
+    mockResolveBuiltin.mockImplementation(async (name: string) => injectPlan(name, 'body'));
+    mockResolveById.mockImplementation(async (_id: string, _actor: unknown, name: string) => injectPlan(name));
+  });
+
+  it('is empty, and reads nothing, when no skill was lost', async () => {
+    expect(await lostSkillsNotice([], baseContext, tools)).toBe('');
+    expect(mockLoadAvailableCommands).not.toHaveBeenCalled();
+  });
+
+  it('names every lost skill in one notice that says to call load_skill', async () => {
+    const notice = await lostSkillsNotice(['spreadsheets', 'mine'], baseContext, tools);
+    expect(notice).toContain('"spreadsheets", "mine"');
+    expect(notice).toContain('Call load_skill again');
+  });
+
+  it('is empty, and reads nothing, for an agent without load_skill', async () => {
+    expect(await lostSkillsNotice(['spreadsheets'], baseContext, ['edit_sheet_cells'])).toBe('');
+    expect(mockLoadAvailableCommands).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => void]>([
+    ['is no longer offered to the person', () => mockLoadAvailableCommands.mockResolvedValue({ winners: [builtinWinner('spreadsheets')], shadowed: [] })],
+    ['sits on a page the agent is kept out of', () => mockPageDenied.mockResolvedValue(true)],
+    ['no longer resolves', () => mockResolveById.mockResolvedValue({ kind: 'skip', commandId: 'c', label: 'mine', reason: 'no_access' })],
+  ])('does not name a skill that %s', async (_why, remove) => {
+    remove();
+    const notice = await lostSkillsNotice(['spreadsheets', 'mine'], baseContext, tools);
+    expect(notice).toContain('"spreadsheets"');
+    expect(notice).not.toContain('"mine"');
+  });
+
+  it("does not name a skill the agent's owner deselected", async () => {
+    const context = { ...baseContext, skillAccess: { settings: { enabledSkills: ['mine'], pinnedSkills: [] }, availableTools: tools } } as ToolExecutionContext;
+    expect(await lostSkillsNotice(['spreadsheets'], context, tools)).toBe('');
+  });
+
+  it('still names a skill when whether it loads cannot be checked: silence is the worse mistake', async () => {
+    mockResolveById.mockRejectedValue(new Error('db down'));
+    expect(await lostSkillsNotice(['mine'], baseContext, tools)).toContain('"mine"');
   });
 });

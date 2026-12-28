@@ -311,6 +311,11 @@ export interface VolatileTurnContextInput {
    */
   firstConversationPrompt?: string;
   /**
+   * The skills whose instructions this turn no longer carries whole (`lostSkillsNotice`). Lives
+   * here because it comes and goes between turns as skills are dropped and loaded again.
+   */
+  lostSkillsPrompt?: string;
+  /**
    * The conversation so far and the agent's tools, for the EXPERIENCE CHECK
    * about the previous turn (see experience-nudge.ts): offer to save a skill
    * after real work, or fix a user skill that failed. Rendered last, because
@@ -341,6 +346,7 @@ export function buildVolatileTurnContext(input: VolatileTurnContextInput): strin
   if (input.mentionPrompt.trim()) parts.push(input.mentionPrompt.trim());
   if (input.commandCatalogPrompt?.trim()) parts.push(input.commandCatalogPrompt.trim());
   if (input.commandPrompt.trim()) parts.push(input.commandPrompt.trim());
+  if (input.lostSkillsPrompt?.trim()) parts.push(input.lostSkillsPrompt.trim());
   if (input.experience && !input.firstConversationPrompt?.trim()) {
     const nudge = buildExperienceNudge(input.experience.history, input.experience.availableTools);
     if (nudge) parts.push(nudge);

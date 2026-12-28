@@ -1,0 +1,2 @@
+- **Agents always know when they've lost a skill's instructions.** In a long conversation, a skill the agent loaded earlier can be trimmed to make room. The agent is now told to load it again whenever that happens. Before, it was only told if the conversation had already been summarized, and otherwise carried on without the instructions.
+  - **Skills can be picked again.** The skill router no longer skips a skill just because it was loaded once, if its instructions have since been trimmed away.

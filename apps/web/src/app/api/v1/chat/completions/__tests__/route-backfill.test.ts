@@ -124,6 +124,7 @@ vi.mock('@/lib/ai/core/message-utils', () => ({
   extractToolResults: vi.fn().mockReturnValue([]),
 }));
 
+vi.mock('@/lib/ai/tools/skill-tools', () => ({ lostSkillsNotice: vi.fn(async () => '') }));
 vi.mock('@/lib/ai/core/ai-tools', () => ({
   pageSpaceTools: {},
 }));

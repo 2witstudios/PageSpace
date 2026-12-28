@@ -144,6 +144,10 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
   isProviderError: vi.fn().mockReturnValue(false),
 }));
 vi.mock('@/lib/ai/core/ai-tools', () => ({ pageSpaceTools: {} }));
+const { lostSkillsNotice } = vi.hoisted(() => ({
+  lostSkillsNotice: vi.fn(async (names: readonly string[]) => (names.length > 0 ? `LOST ${names.join()}` : '')),
+}));
+vi.mock('@/lib/ai/tools/skill-tools', () => ({ skillTools: {}, lostSkillsNotice }));
 vi.mock('@/lib/ai/core/timestamp-utils', () => ({
   buildTimestampSystemPrompt: vi.fn().mockReturnValue(''),
 }));
@@ -303,6 +307,27 @@ describe('POST /api/ai/page-agents/consult — conversation continuity', () => {
       .find((args) => args.role === 'assistant');
     expect(assistantSave?.uiMessage?.parts.map((p) => p.type)).toEqual(['tool-read_page', 'text']);
     expect(assistantSave?.toolCalls?.map((c) => c.toolName)).toEqual(['read_page']);
+  });
+
+  it.each([
+    ['directly', 'load_skill', { name: 'spreadsheets' }],
+    ['through execute_tool', 'execute_tool', { tool_name: 'load_skill', parameters: { name: 'spreadsheets' } }],
+  ])('names a skill an earlier turn loaded %s: earlier turns are replayed as text alone (#3548)', async (_label, toolName, input) => {
+    const output = '<skill_instructions name="spreadsheets">\nrules\n</skill_instructions>';
+    vi.mocked(messageRepository.getPageConversationMessages).mockResolvedValueOnce([
+      ALL_MESSAGES[0],
+      {
+        ...ALL_MESSAGES[1],
+        toolCalls: [{ toolCallId: 'c1', toolName, input, state: 'output-available' }],
+        toolResults: [{ toolCallId: 'c1', toolName, output, state: 'output-available' }],
+      },
+    ] as never);
+    await POST(makeRequest({ agentId: 'agent-1', question: 'Follow-up', conversationId: 'conv-a' }));
+
+    const { messages } = vi.mocked((await import('ai')).generateText).mock.calls.at(-1)![0] as unknown as { messages: Array<{ content: string }> };
+    expect(messages.map((m) => m.content)).toEqual(['conv-a question 1', 'conv-a answer 1', 'Follow-up\n\nLOST spreadsheets']);
+    // Said to the model only: the stored question is the caller's own words.
+    expect(saveMessageToDatabase.mock.calls[0][0]).toMatchObject({ role: 'user', content: 'Follow-up' });
   });
 
   it('scopes history to the given conversationId instead of blending all page history', async () => {

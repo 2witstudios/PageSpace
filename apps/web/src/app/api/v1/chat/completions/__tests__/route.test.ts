@@ -122,6 +122,10 @@ vi.mock('@/lib/ai/core/message-utils', () => ({
   extractToolResults: vi.fn().mockReturnValue([]),
   screenFilePartsAgainstBlocklist: vi.fn(async (parts: unknown[]) => ({ parts, blockedHashes: [] })),
 }));
+const { lostSkillsNotice } = vi.hoisted(() => ({
+  lostSkillsNotice: vi.fn(async (names: readonly string[]) => (names.length > 0 ? `LOST ${names.join()}` : '')),
+}));
+vi.mock('@/lib/ai/tools/skill-tools', () => ({ skillTools: {}, lostSkillsNotice }));
 vi.mock('@/lib/ai/core/ai-tools', async () => {
   const { toModelOutputForReadPage } = await import('@/lib/ai/tools/read-page-vision-output');
   return {
@@ -216,7 +220,7 @@ import { db } from '@pagespace/db/db';
 import { canPrincipalViewPage, canPrincipalEditPage } from '@/lib/auth';
 import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 
-import { sanitizeMessagesForModel, extractMessageContent, screenFilePartsAgainstBlocklist } from '@/lib/ai/core/message-utils';
+import { sanitizeMessagesForModel, convertDbMessageToUIMessage, extractMessageContent, screenFilePartsAgainstBlocklist } from '@/lib/ai/core/message-utils';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import type { UIMessage } from 'ai';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
@@ -973,6 +977,27 @@ describe('POST /api/v1/chat/completions', () => {
       should: 'pass 3 messages to sanitizeMessagesForModel (2 history + 1 new)',
       actual: sanitizeCalls[0]?.[0]?.length,
       expected: 3,
+    });
+  });
+
+  test('thread mode: names the skills the thread lost on the new user message (#3548)', async () => {
+    const load = (id: string, output: string) => ({
+      id, role: 'assistant' as const,
+      parts: [{ type: 'tool-load_skill', toolCallId: id, state: 'output-available', input: { name: 'spreadsheets' }, output }],
+    }) as unknown as UIMessage;
+    const row = { id: 'db-1', pageId: 'page-123', conversationId: 'conv-abc', userId: null, role: 'assistant', content: '', messageType: 'standard' as const, isActive: true, createdAt: new Date(), editedAt: null, toolCalls: null, toolResults: null, status: 'complete' as const, source: null };
+    const whole = '<skill_instructions name="spreadsheets">\nrules\n</skill_instructions>';
+    const lastSent = async (output: string) => {
+      vi.mocked(messageRepository.getMessagesForPage).mockResolvedValueOnce([{ ...row, id: 'db-0', role: 'user', content: 'Prior question' }, row]);
+      vi.mocked(convertDbMessageToUIMessage).mockResolvedValueOnce({ id: 'db-0', role: 'user', parts: [{ type: 'text', text: 'Prior question' }] }).mockResolvedValueOnce(load('db-1', output));
+      await POST(makeRequest({ ...validBody, conversation_id: 'conv-abc' }));
+      return JSON.stringify(vi.mocked(streamText).mock.calls.at(-1)?.[0]?.messages?.at(-1));
+    };
+    assert({
+      given: 'a thread whose skill was only ever cut short, and one that still holds it whole',
+      should: 'carry the notice only when the instructions are not whole',
+      actual: [(await lastSent(whole.slice(0, 45))).includes('LOST spreadsheets'), (await lastSent(whole)).includes('LOST')],
+      expected: [true, false],
     });
   });
 

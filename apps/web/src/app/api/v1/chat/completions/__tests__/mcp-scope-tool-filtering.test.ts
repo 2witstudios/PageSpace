@@ -120,6 +120,7 @@ vi.mock('@/lib/ai/core/message-utils', () => ({
   extractToolResults: vi.fn().mockReturnValue([]),
 }));
 // pageSpaceTools includes create_drive so filtering behavior is observable.
+vi.mock('@/lib/ai/tools/skill-tools', () => ({ lostSkillsNotice: vi.fn(async () => '') }));
 vi.mock('@/lib/ai/core/ai-tools', () => ({
   pageSpaceTools: {
     create_drive: { description: 'create_drive' },

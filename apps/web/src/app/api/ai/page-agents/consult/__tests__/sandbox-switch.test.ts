@@ -130,6 +130,7 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
   isProviderError: vi.fn().mockReturnValue(false),
 }));
 // A real sandbox-family name, so `SANDBOX_TOOL_NAMES` recognises it.
+vi.mock('@/lib/ai/tools/skill-tools', () => ({ lostSkillsNotice: vi.fn(async () => '') }));
 vi.mock('@/lib/ai/core/ai-tools', () => ({
   pageSpaceTools: {
     spawn_session: { description: 'spawn_session' },

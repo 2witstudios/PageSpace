@@ -6,9 +6,12 @@
  * named (see skill-router/access.ts) the router reads the message, and the
  * matching playbooks are added after the command catalog in that context.
  *
+ * The turn also says which skills it lost from the conversation, whoever it is for: that notice
+ * needs to know what the router just added.
+ *
  * It only ever adds. The system prompt and both skill catalogs are the same on
  * or off, so a turn where it abstains, times out or fails is exactly the turn
- * the agent would have had without it. A turn never waits for it longer than
+ * the agent would have had without it. A turn never waits for the router longer than
  * ROUTER_DEADLINE_MS.
  */
 
@@ -22,8 +25,9 @@ import {
   buildVolatileTurnContext,
   type VolatileTurnContextInput,
 } from '@/lib/ai/core/prompt-assembly';
+import type { PrepareHistoryResult } from '@/lib/ai/core/context-assembly';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
-import { planPermittedSkill } from '@/lib/ai/tools/skill-tools';
+import { lostSkillsNotice, planPermittedSkill } from '@/lib/ai/tools/skill-tools';
 import { isRouterOn, routerBlockedReason, type RouterAccessInput } from '@/lib/ai/skill-router/access';
 import { buildRouterQuery } from '@/lib/ai/skill-router/query';
 import {
@@ -42,7 +46,7 @@ const ROUTED_HEADER =
 export interface TurnSkills {
   /**
    * Adds the turn's volatile context (time, location, mentions, commands,
-   * routed playbooks) to the last user message, so the system prefix stays
+   * routed playbooks, skills lost from the conversation) to the last user message, so the system prefix stays
    * byte-stable and provider prefix caches survive. Resolved once per turn: the
    * abort-billing estimate prices exactly what every attempt was sent.
    */
@@ -51,7 +55,7 @@ export interface TurnSkills {
   finished(assistantMessageId: string | null | undefined, steps: readonly unknown[]): void;
 }
 
-type TurnFragments = Omit<VolatileTurnContextInput, 'commandCatalogPrompt' | 'experience'>;
+type TurnFragments = Omit<VolatileTurnContextInput, 'commandCatalogPrompt' | 'lostSkillsPrompt' | 'experience'>;
 
 export interface TurnSkillsInput extends RouterAccessInput {
   readonly surface: 'page' | 'imago';
@@ -64,6 +68,14 @@ export interface TurnSkillsInput extends RouterAccessInput {
   readonly firstConversation?: boolean;
   /** This turn's chip-invoked commands: their instructions are already in it. */
   readonly commandPlans: readonly CommandExecutionPlan[];
+  /** The PINNED SKILLS section of this turn's system prompt. */
+  readonly pinnedSkillsPrompt: string;
+  /**
+   * The history as the model will receive it. A promise, so the router's own reads overlap its
+   * preparation: only the choice of candidates needs the answer. The caller awaits it too, and
+   * a failure is the caller's to handle.
+   */
+  readonly prepared: Promise<Pick<PrepareHistoryResult, 'wholeSkills' | 'lostSkills'>>;
 }
 
 interface Route {
@@ -102,18 +114,10 @@ function loadedNames(toolCalls: readonly unknown[]): string[] {
   });
 }
 
-/** Skills whose instructions the conversation already holds. */
-function skillsInHistory(history: readonly UIMessage[]): string[] {
-  return history.flatMap((message) =>
-    message.parts.flatMap((part) => {
-      const { output, input } = part as { output?: unknown; input?: unknown };
-      if (typeof output !== 'string' || !output.includes('<skill_instructions')) return [];
-      return loadedNames([{ toolName: part.type.replace(/^tool-/, ''), input }]);
-    }),
-  );
-}
+type Step = 'flag' | 'access' | 'history' | 'model';
 
-type Step = 'flag' | 'access' | 'model';
+const chipSkills = (plans: readonly CommandExecutionPlan[]): string[] =>
+  plans.flatMap((plan) => (plan.kind === 'inject' ? [plan.injection.trigger] : []));
 
 async function decide(input: TurnSkillsInput, signal: AbortSignal, reached: (step: Step) => void): Promise<Route> {
   reached('flag');
@@ -123,10 +127,9 @@ async function decide(input: TurnSkillsInput, signal: AbortSignal, reached: (ste
   const blocked = await routerBlockedReason(input);
   if (blocked) return { status: 'not-allowed', selected: [], reason: blocked };
 
-  const already = new Set([
-    ...skillsInHistory(input.history),
-    ...input.commandPlans.flatMap((plan) => (plan.kind === 'inject' ? [plan.injection.trigger] : [])),
-  ]);
+  reached('history');
+  // What the model will hold whole, not what was once loaded: a skill lost on the way can be chosen again.
+  const already = new Set([...(await input.prepared).wholeSkills, ...chipSkills(input.commandPlans)]);
   const candidates = input.allowedToolNames.includes('load_skill')
     ? // Pinned skills are in the system prompt already.
       input.catalog.permittedSkills.filter((skill) => !skill.pinned && !already.has(skill.name))
@@ -191,13 +194,18 @@ export function startTurnSkills(input: TurnSkillsInput): TurnSkills {
             selected.map(async (skill) => ({ skill, plan: await planPermittedSkill(skill, toolContext as ToolExecutionContext) })),
           );
           return plans.flatMap(({ skill, plan }) =>
-            plan?.kind === 'inject' ? [{ id: skill.commandId, body: buildSkillLoadResult(plan.injection) }] : [],
+            plan?.kind === 'inject' ? [{ id: skill.commandId, name: skill.name, body: buildSkillLoadResult(plan.injection) }] : [],
           );
         })(),
         () => [],
       );
       waitedMs = Math.round(performance.now() - asked);
       injected = bodies.map(({ id }) => id);
+      // Not named: a skill this very message carries, or the system prompt does.
+      const present = new Set([...bodies.map(({ name }) => name), ...chipSkills(input.commandPlans)]);
+      const lostSkills = (await input.prepared).lostSkills.filter(
+        (name) => !present.has(name) && !input.pinnedSkillsPrompt.includes(`<skill_instructions name="${name}">`),
+      );
       const catalog = input.catalog.catalogPrompt;
       const turnContext = buildVolatileTurnContext({
         ...fragments,
@@ -205,6 +213,7 @@ export function startTurnSkills(input: TurnSkillsInput): TurnSkills {
           bodies.length === 0
             ? catalog
             : [catalog, ROUTED_HEADER, ...bodies.map(({ body }) => body)].filter(Boolean).join('\n\n'),
+        lostSkillsPrompt: await lostSkillsNotice(lostSkills, toolContext as ToolExecutionContext, input.allowedToolNames),
         experience: { history: input.history, availableTools: input.allowedToolNames },
       });
       return (messages) => appendTurnContextToLastUserMessage(messages, turnContext);
