@@ -170,6 +170,13 @@
 # makes any start a refusal) and never wakes a sprite. Dark deployments no-op.
 */5 * * * * flock -n /run/reconcile-dev-previews.lock cron-curl GET __WEB_URL__/api/cron/reconcile-dev-previews >> /var/log/cron/reconcile-dev-previews.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/reconcile-dev-previews.log
 
+# Machine activity - Every 5 minutes
+# Charges the machine time a preview used to whoever pays for the machine, some
+# minutes after the fact and only for time nothing else has paid for. Billing-off
+# deployments no-op. The route holds a database lock, so a second container or a
+# manual call is a no-op too.
+*/5 * * * * flock -n /run/settle-machine-activity.lock cron-curl GET __WEB_URL__/api/cron/settle-machine-activity >> /var/log/cron/settle-machine-activity.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/settle-machine-activity.log
+
 
 # Expired row sweep - Every 15 minutes
 # Reaps expired tombstones from append-with-TTL tables (revoked_service_tokens;

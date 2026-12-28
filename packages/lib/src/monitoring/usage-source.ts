@@ -7,6 +7,8 @@
  * usage-breakdown query. Pure module: no I/O, safe to import anywhere.
  */
 
+import type { MachineActivityKind } from '@pagespace/db/schema/machine-activity';
+
 export const USAGE_SOURCES = [
   'chat',
   'page_agent',
@@ -20,6 +22,7 @@ export const USAGE_SOURCES = [
   'image_generation',
   'compaction',
   'terminal',
+  'preview',
   'other',
 ] as const;
 
@@ -52,6 +55,7 @@ export const USAGE_SOURCE_LABELS: Record<AIUsageSource, string> = {
   image_generation: 'Image generation',
   compaction: 'Context compaction',
   terminal: 'Terminal',
+  preview: 'Previews',
   other: 'Other',
 };
 
@@ -93,3 +97,14 @@ export const SANDBOX_STORAGE_MODELS = {
  * by `defaultAppBillingDeps.trackUsage` and read by the usage breakdown.
  */
 export const PUBLISHED_APP_AWAKE_MODEL = 'published-app-awake';
+
+/**
+ * The `model` label for machine time charged from the machine-activity record, one per kind of activity. The row's
+ * `sessionId` is the machine's holder: a `drive_envs` id, or an `agent_workspaces` id for a session's own machine.
+ */
+export const MACHINE_ACTIVITY_MODELS = {
+  preview: 'machine-preview',
+} as const satisfies Record<MachineActivityKind, string>;
+
+/** The `model` label of a terminal's or a command's machine time. */
+export const TERMINAL_MACHINE_MODEL = 'terminal-machine';

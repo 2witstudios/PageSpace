@@ -354,6 +354,12 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     // session/env, already exported under `agentWorkspaces`). Same shape and
     // reasoning as `dev_preview_services` above; cascades with the user.
     'dev_preview_grants',
+    // Machine activity: which machine was in use, from when to when, and who
+    // pays. It is the working record the machine-time charge is computed from;
+    // the charge itself, with the same machine and times, is in the exported
+    // `ai_usage_logs`. It records nothing that was opened, cascades with the
+    // payer, and settled rows are removed after 30 days.
+    'machine_activity',
     'rate_limit_buckets',
     'siem_delivery_cursors',
     'siem_delivery_receipts',

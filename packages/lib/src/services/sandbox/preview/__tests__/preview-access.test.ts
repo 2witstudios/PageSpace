@@ -58,6 +58,7 @@ function deps(over: Partial<PreviewAccessDeps> & { calls?: string[] } = {}): Pre
     resolveDrivePayer: async () => track('payer', { payerId: OWNER }),
     canRunCode: async () => track('canRunCode', { ok: true as const }),
     canPayerRunCode: async () => track('canPayerRunCode', { ok: true as const }),
+    fundPreview: async () => track('fundPreview', { ok: true as const }),
     loadSessionActor: async (input) => track('loadSessionActor', credentialActor(input.userId, null)),
     attach: async () => track('attach', fakeHandle({ relay: runningRelay() })),
     previewStore: { findByHolder: async () => track('findRow', liveRow()), upsert: async () => true, setStoppedByUser: async () => null, approvePort: async () => null,
@@ -136,6 +137,37 @@ describe('resolvePreviewTarget — the gather, in order', () => {
     const target = await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: d });
     assert({ given: 'payer refused', should: 'payer-ineligible 403', actual: target.decision.kind === 'refuse' && [target.decision.reason, target.decision.status, target.decision.detail], expected: ['payer-ineligible', 403, 'tier_ineligible'] });
     expect('spriteUrl' in target).toBe(false);
+  });
+
+  it('holds the payer\'s credits last, for the machine and its environment, never the viewer', async () => {
+    let seen: unknown;
+    const d = deps();
+    const target = await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: { ...d, fundPreview: async (place) => { seen = place; d.calls.push('fundPreview'); return { ok: true }; } } });
+    const place = { machine: 'sbx-env', driveId: 'd1', ownerId: OWNER, envId: 'env1', workspaceId: null };
+    assert({ given: 'a forward', should: 'ask for this machine', actual: seen, expected: place });
+    assert({ given: 'a forward', should: 'say what to record while it is open', actual: 'spriteUrl' in target && target.activity, expected: place });
+    assert({ given: 'the order', should: 'ask last', actual: d.calls.at(-1), expected: 'fundPreview' });
+
+    for (const over of [{ url: null }, { auth: 'public' as const }, { relay: null }]) {
+      const refused = deps({ attach: async () => fakeHandle({ relay: runningRelay(), ...over }) });
+      await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: refused });
+      assert({ given: 'a preview refused for another reason', should: 'hold nothing', actual: refused.calls.includes('fundPreview'), expected: false });
+    }
+  });
+
+  it('closes when the credits run out, and tells only someone who may run code here why', async () => {
+    const closed = async (canRunCode: PreviewAccessDeps['canRunCode']) => {
+      const { decision } = await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: deps({ canRunCode, fundPreview: async () => ({ ok: false, reason: 'no_credits' }) }) });
+      return decision.kind === 'refuse' && [decision.reason, decision.status, decision.message];
+    };
+    const told = ['payer-ineligible', 403, 'The credits that pay for this sandbox have run out, so this preview is closed. Your files are safe.'];
+    assert({ given: 'someone who may run code', should: 'say the credits ran out and the files are safe', actual: await closed(async () => ({ ok: false, reason: 'no_credits' })), expected: told });
+    assert({ given: 'someone who may only view', should: 'only say it is closed', actual: await closed(async () => ({ ok: false, reason: 'insufficient_role' })), expected: ['payer-ineligible', 403, 'This preview is closed right now.'] });
+  });
+
+  it('stays open when the credit check could not be made', async () => {
+    const target = await resolvePreviewTarget({ holder, userId: USER, sessionId: SESSION, deps: deps({ fundPreview: async () => ({ ok: false, reason: 'unknown' }) }) });
+    assert({ given: 'a check that failed', should: 'forward', actual: target.decision, expected: { kind: 'forward', wake: false } });
   });
 
   it('a page load of many requests looks the payer up once; a paused machine asks the wake gate instead', async () => {

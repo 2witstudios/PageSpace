@@ -45,6 +45,8 @@ export interface ForwardPreviewRequestInput {
   /** Called once when `mayContinue` ends the response, for the caller's access log. */
   onCut?: () => void;
   recheckEveryMs?: number;
+  /** Called once when nothing more flows either way, however the request ended. */
+  onDone?: () => void;
   fetchImpl?: typeof fetch;
   limits?: Readonly<PreviewProxyLimits>;
 }
@@ -80,7 +82,47 @@ function boundedStream(maxBytes: number, onChunk: () => void, onLimit: () => voi
   });
 }
 
-export async function forwardPreviewRequest({
+/** `body`, calling `onEnd` once when it is read to the end, fails, or its reader gives up on it. */
+function endingWith(body: ReadableStream<Uint8Array>, onEnd: () => void): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) return controller.enqueue(value);
+        onEnd();
+        controller.close();
+      } catch (error) {
+        onEnd();
+        controller.error(error);
+      }
+    },
+    async cancel(reason) {
+      onEnd();
+      await reader.cancel(reason);
+    },
+  });
+}
+
+/** The request, and `onDone` once whichever way it ends. */
+export async function forwardPreviewRequest(input: ForwardPreviewRequestInput): Promise<ForwardPreviewOutcome> {
+  let ended = false;
+  const done = () => {
+    if (ended) return;
+    ended = true;
+    input.onDone?.();
+  };
+  try {
+    const outcome = await forward({ ...input, onDone: done });
+    if (outcome.kind !== 'response' || outcome.response.body === null) done();
+    return outcome;
+  } catch (error) {
+    done();
+    throw error;
+  }
+}
+
+async function forward({
   request,
   pathAndQuery,
   spriteUrl,
@@ -89,6 +131,7 @@ export async function forwardPreviewRequest({
   mayContinue,
   onCut,
   recheckEveryMs,
+  onDone,
   fetchImpl = fetch,
   limits = PREVIEW_PROXY_LIMITS,
 }: ForwardPreviewRequestInput): Promise<ForwardPreviewOutcome> {
@@ -169,18 +212,15 @@ export async function forwardPreviewRequest({
   const stopRecheck = streamed !== null && mayContinue !== undefined
     ? startPreviewRecheck({ mayContinue, onRefused: () => { controller.abort(new Error('preview no longer available')); onCut?.(); }, everyMs: recheckEveryMs })
     : undefined;
-  // The idle timer dies with the stream. On a client cancel it fires once
-  // more against an already-aborted fetch, which is a harmless no-op
-  // (`Transformer.cancel` is not in the TS lib yet) — and which also ends the
-  // re-check, so neither outlives the stream by more than the idle limit.
+  // The idle timer and the re-check die with the stream: at its end, on a
+  // failure, and when the client goes away.
   if (stopRecheck !== undefined) controller.signal.addEventListener('abort', stopRecheck, { once: true });
   const finish = () => {
     if (idleTimer) clearTimeout(idleTimer);
     stopRecheck?.();
+    onDone?.();
   };
-  const bodyWithCleanup = streamed === null
-    ? null
-    : streamed.pipeThrough(new TransformStream({ flush: finish }));
+  const bodyWithCleanup = streamed === null ? null : endingWith(streamed, finish);
   if (bodyWithCleanup === null) finish();
 
   return {

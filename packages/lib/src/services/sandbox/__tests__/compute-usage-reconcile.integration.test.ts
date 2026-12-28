@@ -51,6 +51,7 @@ beforeAll(async () => {
     { ...row, sessionId: envSession },
     { ...row, sessionId: ownSession },
     { ...row, model: 'browser-machine' },
+    { ...row, model: 'machine-preview', sessionId: envId, metadata: { machine: envMachine } },
     { ...row, sessionId: createId() },
     // Not counted: the next day, storage, and an AI call.
     { ...row, sessionId: envSession, timestamp: window.end },
@@ -74,10 +75,10 @@ describe('compute usage reconcile queries', () => {
     expect(rows).toHaveLength(3);
     expect(rows).toEqual(
       expect.arrayContaining([
-        { machine: envMachine, activeSeconds: 3, costDollars: 1 },
-        { machine: ownMachine, activeSeconds: 1.5, costDollars: 0.5 },
+        { machine: envMachine, activeSeconds: 4.5, previewSeconds: 1.5, costDollars: 1.5 },
+        { machine: ownMachine, activeSeconds: 1.5, previewSeconds: 0, costDollars: 0.5 },
         // The browser row and the row of a session that no longer exists.
-        { machine: null, activeSeconds: 3, costDollars: 1 },
+        { machine: null, activeSeconds: 3, previewSeconds: 0, costDollars: 1 },
       ]),
     );
   });

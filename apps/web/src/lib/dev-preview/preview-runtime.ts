@@ -29,7 +29,7 @@ import {
   type PreviewTarget,
   type PreviewWakeSubject,
 } from '@pagespace/lib/services/sandbox/preview/preview-access';
-import { createPreviewPayerGate, endsRunningPreview } from '@pagespace/lib/services/sandbox/preview/preview-payer-gate';
+import { closesForCredits, createPreviewPayerGate, endsRunningPreview } from '@pagespace/lib/services/sandbox/preview/preview-payer-gate';
 import {
   buildPreviewAuthRedirect,
   buildPreviewHost,
@@ -50,6 +50,8 @@ import { createRequestScopedSandboxHost } from '@/lib/sandbox/sprites-client';
 import { findSessionRecord } from '@/lib/agent-workspaces/agent-workspaces-runtime';
 import { getDriveEnvStore, resolveDriveEnvPayer } from '@/lib/drive-envs/drive-envs-runtime';
 import { readDevPreviewListeners } from './listeners-source';
+import type { MachineActivityPlace } from '@pagespace/lib/services/sandbox/activity/activity-core';
+import { machineActivityMeter } from '@pagespace/lib/services/sandbox/activity/activity-meter';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 let previewStore: DevPreviewStore | null = null;
@@ -98,10 +100,13 @@ const checkPayer = createPreviewPayerGate({
   check: ({ driveId, ownerId, envId }) => canPayerRunCode({ driveId: driveId ?? undefined, ownerId, envId }),
 });
 
-/** Asked while a forwarded response is still streaming: may it go on? */
-export async function previewMayContinue(subject: PreviewWakeSubject): Promise<boolean> {
-  return !endsRunningPreview(await checkPayer(subject));
+/** Asked while a forwarded response is still streaming: may it go on? Renews the credit hold for as long as it may. */
+export async function previewMayContinue(subject: PreviewWakeSubject, activity: MachineActivityPlace): Promise<boolean> {
+  return !endsRunningPreview(await checkPayer(subject)) && !closesForCredits(await machineActivityMeter().fund('preview', activity));
 }
+
+/** The preview is using its machine until the returned function is called. */
+export const beginPreviewActivity = (activity: MachineActivityPlace): (() => void) => machineActivityMeter().begin('preview', activity);
 
 function buildPreviewAccessDeps(): PreviewAccessDeps {
   return {
@@ -124,6 +129,7 @@ function buildPreviewAccessDeps(): PreviewAccessDeps {
     },
     canRunCode: ({ actor, driveId, ownerId, envId }) => canRunCode({ actor, driveId: driveId ?? undefined, ownerId, envId, startsMachine: true, requestOrigin: 'user' }),
     canPayerRunCode: checkPayer,
+    fundPreview: (place) => machineActivityMeter().fund('preview', place),
     loadSessionActor: ({ sessionId, userId }) => sessionService.loadUsableSessionActor(sessionId, userId),
     attach: async (sandboxId) => {
       const host = await createRequestScopedSandboxHost();
@@ -237,7 +243,7 @@ export function readDevPreviewStatusForUser({
   holder?: DevPreviewHolderRef;
   actor: AccessActor;
 }): Promise<DevPreviewStatusResult> {
-  return gatherDevPreviewStatus({ authorizeAs, holder, actor, deps: { ...buildPreviewAccessDeps(), readListeners: readDevPreviewListeners } });
+  return gatherDevPreviewStatus({ authorizeAs, holder, actor, deps: { ...buildPreviewAccessDeps(), readListeners: readDevPreviewListeners, peekPreviewFunding: (place) => machineActivityMeter().peek('preview', place) } });
 }
 
 /** The rows-only access decision for a holder, as the write routes ask it before applying a user action. */

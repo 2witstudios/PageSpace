@@ -128,7 +128,7 @@ describe('forwardPreviewRequest', () => {
     expect(abortedAtCut).toBe(true);
   });
 
-  it('stops asking after the reader cancels, once the idle limit passes', async () => {
+  it('stops asking as soon as the reader cancels', async () => {
     const { fetchImpl } = await upstream((_req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: first\n\n'); });
     let asked = 0;
     const limits = Object.freeze({ ...PREVIEW_PROXY_LIMITS, streamIdleTimeoutMs: 120 });
@@ -136,12 +136,30 @@ describe('forwardPreviewRequest', () => {
     if (outcome.kind !== 'response') throw new Error('expected a response');
     const reader = outcome.response.body!.getReader();
     await reader.read();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await reader.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 250));
     const settled = asked;
     expect(settled).toBeGreaterThan(0);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(asked).toBe(settled);
+  });
+
+  it('says once that it is done, however the request ends', async () => {
+    const run = async (handler: http.RequestListener, over: Partial<Parameters<typeof forwardPreviewRequest>[0]>, read: (body: ReadableStream<Uint8Array>) => Promise<unknown>) => {
+      const { fetchImpl } = await upstream(handler);
+      let done = 0;
+      const outcome = await forwardPreviewRequest({ request: new Request('https://x/'), pathAndQuery: '/', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, ...over, onDone: () => { done += 1; } });
+      const before = done;
+      if (outcome.kind === 'response' && outcome.response.body) await read(outcome.response.body);
+      return [before, done];
+    };
+    const drain = async (body: ReadableStream<Uint8Array>) => { await new Response(body).text(); };
+    const small = Object.freeze({ ...PREVIEW_PROXY_LIMITS, maxResponseBodyBytes: 2 });
+    expect(await run((_q, res) => { res.end('done'); }, {}, drain)).toEqual([0, 1]);
+    expect(await run((_q, res) => { res.end('done'); }, { limits: small }, (body) => drain(body).catch(() => undefined))).toEqual([0, 1]);
+    expect(await run((_q, res) => { res.write('first'); }, {}, async (body) => { const reader = body.getReader(); await reader.read(); await reader.cancel(); })).toEqual([0, 1]);
+    expect(await run((_q, res) => { res.end(); }, { request: new Request('https://x/', { method: 'HEAD' }) }, drain)).toEqual([1, 1]);
+    expect(await run((_q, res) => { res.end(); }, { fetchImpl: async () => { throw new Error('unreachable'); } }, drain)).toEqual([1, 1]);
   });
 
   it('stops asking when the response has ended', async () => {

@@ -56,7 +56,7 @@ import { resolveSpritesToken } from '@pagespace/lib/services/sandbox/sandbox-cli
 import type { DevPreviewHolderRef } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import { forwardPreviewRequest } from '@/lib/dev-preview/preview-forward';
 import { DEV_PREVIEW_PATH_HEADER } from '@/lib/dev-preview/preview-path-header';
-import { getPreviewCookieKey, getPreviewGrantsStore, previewMayContinue, resolveAppOrigin, resolvePreviewOpenPath, resolvePreviewTargetForRequest } from '@/lib/dev-preview/preview-runtime';
+import { beginPreviewActivity, getPreviewCookieKey, getPreviewGrantsStore, previewMayContinue, resolveAppOrigin, resolvePreviewOpenPath, resolvePreviewTargetForRequest } from '@/lib/dev-preview/preview-runtime';
 
 type RouteContext = { params: Promise<{ kind: string; holderId: string; path?: string[] }> };
 
@@ -85,6 +85,13 @@ function buildReauthPage({ appOrigin, openPath, holder }: { appOrigin: string; o
   return `<!doctype html><meta charset="utf-8"><title>Preview session expired</title>`
     + `<p>Your preview session expired. <a href="${escapeAttribute(openUrl)}" target="_top">Reopen the preview</a> from PageSpace.</p>`
     + `<script data-kind="${escapeAttribute(holder.kind)}" data-id="${escapeAttribute(holder.id)}" data-app-origin="${escapeAttribute(appOrigin)}" data-open-url="${escapeAttribute(openUrl)}">${REAUTH_SCRIPT}</script>`;
+}
+
+/** What a person opening a closed preview reads, in place of the API's JSON. No script, nothing from the request. */
+function buildClosedPage(message: string): string {
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Preview closed</title>`
+    + `<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif}p{max-width:26rem;padding:1.5rem;text-align:center}</style>`
+    + `<p>${escapeAttribute(message)}</p>`;
 }
 
 const ROUTE = 'dev-preview/host';
@@ -244,6 +251,17 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Resp
       }
     }
 
+    if ((reason === 'payer-ineligible' || reason === 'wake-denied') && isNavigation(request)) {
+      return new NextResponse(buildClosedPage(message), {
+        status,
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors ${resolveAppOrigin() ?? "'none'"}`,
+          'cache-control': 'no-store',
+        },
+      });
+    }
+
     const headers: Record<string, string> = { 'cache-control': 'no-store' };
     if (status === 503) headers['retry-after'] = '2';
     if (staleSession) headers['set-cookie'] = buildClearPreviewCookieHeader();
@@ -258,7 +276,8 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Resp
     spriteUrl: target.spriteUrl,
     token: resolveSpritesToken(),
     appOrigin: resolveAppOrigin(),
-    mayContinue: () => previewMayContinue(wakeSubject),
+    mayContinue: () => previewMayContinue(wakeSubject, target.activity),
+    onDone: beginPreviewActivity(target.activity),
     onCut: () => loggers.security.info('dev-preview.access', buildPreviewAccessLog({ userId, holder, method: request.method, path, outcome: 'refused', reason: 'payer-ineligible', status: 403, durationMs: Date.now() - startedAt, transport: 'http' })),
   });
   const wake = target.decision.wake;

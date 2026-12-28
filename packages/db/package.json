@@ -387,6 +387,10 @@
       "types": "./dist/schema/dev-preview-grants.d.ts",
       "default": "./dist/schema/dev-preview-grants.js"
     },
+    "./schema/machine-activity": {
+      "types": "./dist/schema/machine-activity.d.ts",
+      "default": "./dist/schema/machine-activity.js"
+    },
     "./schema/drive-env-local": {
       "types": "./dist/schema/drive-env-local.d.ts",
       "default": "./dist/schema/drive-env-local.js"

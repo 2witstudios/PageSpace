@@ -54,7 +54,9 @@ import { applyDevServerServicePlan, type AppliedDevServerServicePlan } from './d
 import { probeListeningPorts, type PortProbeFailure, type PortProbeResult } from './port-probe';
 import { unlocked, type DevPreviewLock } from './dev-preview-lock';
 import type { DevPreviewStore } from './dev-preview-store';
-import { authorizePreviewHolder, type PreviewAccessDeps, type PreviewAuthorization, type PreviewWakeSubject } from './preview-access';
+import type { MachineActivityPlace } from '../activity/activity-core';
+import type { ActivityFunding } from '../activity/activity-meter';
+import { authorizePreviewHolder, closedForCreditsMessage, previewActivityPlace, type PreviewAccessDeps, type PreviewAuthorization, type PreviewWakeSubject } from './preview-access';
 import { buildPreviewOpenPath } from './preview-grant';
 import { closedPreviewMessage, endsRunningPreview } from './preview-payer-gate';
 import { PREVIEW_RELAY_SERVICE_NAME, SPRITE_HTTP_PORT } from './preview-relay';
@@ -104,7 +106,7 @@ export interface DevPreviewStatus {
   holder: DevPreviewHolderRef;
   sandbox: DevPreviewSandboxReach;
   state: DevPreviewServiceState;
-  /** Why previews here are closed to everyone right now (the payer's plan or the organization's policy); null when they are not. */
+  /** Why previews here are closed to everyone right now (the payer's plan or credits, or the organization's policy); null when they are not. */
   closedMessage: string | null;
   slot: DevPreviewSlotReport;
   /**
@@ -283,9 +285,11 @@ export type DevPreviewListenersReader = (holder: DevPreviewHolderRef) => Promise
 
 export type DevPreviewStatusDeps = Pick<
   PreviewAccessDeps,
-  'findSession' | 'findEnv' | 'resolveDriveMembership' | 'resolveDrivePayer' | 'canPayerRunCode' | 'attach' | 'previewStore'
+  'findSession' | 'findEnv' | 'resolveDriveMembership' | 'resolveDrivePayer' | 'canPayerRunCode' | 'canRunCode' | 'attach' | 'previewStore'
 > & {
   readListeners: DevPreviewListenersReader;
+  /** Whether the payer's credits cover this preview, holding nothing (`ActivityMeter.peek`). */
+  peekPreviewFunding(place: MachineActivityPlace): Promise<ActivityFunding>;
 };
 
 export type DevPreviewStatusResult =
@@ -324,11 +328,12 @@ export async function gatherDevPreviewStatus({
     return { ok: true, status: buildDevPreviewStatus({ holder, sandbox: 'absent', liveInstanceId: null, row, relay: null, listeners: null, detection: 'unavailable', openPath }) };
   }
 
-  const [handle, row, read, payer] = await Promise.all([
+  const [handle, row, read, payer, funding] = await Promise.all([
     deps.attach(authorization.sandboxId),
     deps.previewStore.findByHolder(holder),
     deps.readListeners(holder),
     deps.canPayerRunCode(authorization.wakeSubject),
+    deps.peekPreviewFunding(previewActivityPlace(holder, authorization, authorization.sandboxId)),
   ]);
   if (handle === null) {
     return { ok: true, status: buildDevPreviewStatus({ holder, sandbox: 'unreachable', liveInstanceId: null, row, relay: null, listeners: null, detection: read.detection, openPath }) };
@@ -340,9 +345,12 @@ export async function gatherDevPreviewStatus({
   // API's own 63-char limit); a local env's id is short and never trips it.
   // The proxy judges the real URL before forwarding (`preview-access`).
   const urlRoutable = handle.sandboxId.length <= SPRITE_NAME_MAX;
+  const closedMessage = !payer.ok && endsRunningPreview(payer)
+    ? closedPreviewMessage(payer.reason)
+    : funding.ok ? null : await closedForCreditsMessage({ funding, actor, wakeSubject: authorization.wakeSubject, canRunCode: deps.canRunCode });
   return {
     ok: true,
-    status: buildDevPreviewStatus({ holder, sandbox: 'attached', liveInstanceId: handle.spriteInstanceId, row, relay, listeners: read.listeners, detection: read.detection, openPath, urlRoutable, closedMessage: !payer.ok && endsRunningPreview(payer) ? closedPreviewMessage(payer.reason) : null }),
+    status: buildDevPreviewStatus({ holder, sandbox: 'attached', liveInstanceId: handle.spriteInstanceId, row, relay, listeners: read.listeners, detection: read.detection, openPath, urlRoutable, closedMessage }),
   };
 }
 
