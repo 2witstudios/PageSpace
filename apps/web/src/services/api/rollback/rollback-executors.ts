@@ -309,16 +309,16 @@ export async function rollbackMessageChange(
   const metadata = activity.metadata as Record<string, unknown> | null;
   const conversationType = metadata?.conversationType as string | undefined;
 
-  const { isChannel, label: tableLabel } = pickConversationTable({
+  const target = pickConversationTable({
     conversationType,
     hasPageId: !!activity.pageId,
   });
 
   const plan = planMessageRollback(activity);
 
-  await writeMessage(deps, isChannel, messageId, plan.set);
+  await writeMessage(deps, target, messageId, plan.set);
 
-  deps.logger.info(`[RollbackService] Applied message rollback (${tableLabel})`, {
+  deps.logger.info(`[RollbackService] Applied message rollback (${target.label})`, {
     messageId,
     operation: activity.operation,
     pageId: activity.pageId,

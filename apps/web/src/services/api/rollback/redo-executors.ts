@@ -293,11 +293,11 @@ export async function redoMessageChange(
 ): Promise<Record<string, unknown>> {
   const metadata = activity.metadata as Record<string, unknown> | null;
   const conversationType = metadata?.conversationType as string | undefined;
-  const { isChannel } = pickConversationTable({ conversationType, hasPageId: !!activity.pageId });
+  const target = pickConversationTable({ conversationType, hasPageId: !!activity.pageId });
 
   const updateData = planMessageRedo(targetValues, sourceOperation, deps.clock());
 
-  await writeMessage(deps, isChannel, activity.resourceId, updateData);
+  await writeMessage(deps, target, activity.resourceId, updateData);
 
   return updateData;
 }
