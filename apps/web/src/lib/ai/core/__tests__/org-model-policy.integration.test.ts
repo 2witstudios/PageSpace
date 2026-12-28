@@ -210,11 +210,11 @@ describe('POL-8 the org model and provider allowlists govern every model use in 
     const { provider, model } = resolveProviderModel(undefined, undefined, ALLOWED.provider, ALLOWED.model);
 
     await setPolicies({ modelAllowlist: [REFUSED.model] });
-    expect(await zoom()).toBe('');
+    expect(await zoom()).toEqual({ ok: false, reason: 'no_model' });
     expect(generateText).not.toHaveBeenCalled();
 
     await setPolicies({ modelAllowlist: [model], providerAllowlist: [provider] });
-    expect(await zoom()).toBe('- decided');
+    expect(await zoom()).toEqual({ ok: true, value: '- decided' });
     expect(generateText).toHaveBeenCalledTimes(1);
   });
 

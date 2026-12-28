@@ -1,5 +1,6 @@
 import { generateText } from 'ai';
 import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factory';
+import type { AiOutcome } from './summary-skipped';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 
@@ -15,7 +16,7 @@ export async function generateTranscriptSummary(
    * that drive, SPEND-6).
    */
   billing: { driveId: string; userId: string; walletId?: string; automationRef?: string },
-): Promise<string> {
+): Promise<AiOutcome<string>> {
   try {
     // BYOK (ADR 0009): the key may only be the billed person's; recorded under anyone else, the call stays managed.
     const provider = await createAIProvider(userId, {}, {
@@ -24,7 +25,7 @@ export async function generateTranscriptSummary(
     });
     if (isProviderError(provider)) {
       loggers.api.warn('Zoom summary: AI provider unavailable', { userId, error: provider.error });
-      return '';
+      return { ok: false, reason: 'no_model' };
     }
 
     const result = await generateText({
@@ -51,9 +52,12 @@ export async function generateTranscriptSummary(
       metadata: { feature: 'zoom_summary' },
     }));
 
-    return result.text.trim();
+    const summary = result.text.trim();
+    if (summary) return { ok: true, value: summary };
+    loggers.api.warn('Zoom summary: the model returned no text', { userId, finishReason: result.finishReason });
+    return { ok: false, reason: 'ai_failed' };
   } catch (err) {
     loggers.api.warn('Zoom summary: generation failed', { error: err instanceof Error ? err.message : String(err) });
-    return '';
+    return { ok: false, reason: 'ai_failed' };
   }
 }

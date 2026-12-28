@@ -1,0 +1,2 @@
+- **A Zoom recording is saved once.** When Zoom sends the same recording again, you no longer get a second transcript page, a second charge for its summary, or a second run of the workflows it starts.
+- **A meeting transcript says when its AI summary failed.** If the AI call failed or no AI model was available, the line under the page's title now says so and names what is missing: the summary, the action items or both.

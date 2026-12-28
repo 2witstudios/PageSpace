@@ -6,6 +6,7 @@ import {
   claimTriggerFired,
   setTriggerError,
 } from './webhook-trigger-queries';
+import { runOncePerEvent } from './event-once';
 import { executeWebhookTrigger, type ZoomWebhookEvent } from './webhook-trigger-executor';
 
 const logger = loggers.api.child({ module: 'fire-webhook-triggers' });
@@ -17,7 +18,8 @@ const logger = loggers.api.child({ module: 'fire-webhook-triggers' });
  * once and shares it with processZoomWebhook), so this makes zero connection
  * lookups. Composed from the pure query functions; never throws — a failing
  * lookup is logged and swallowed, and per-trigger failures are recorded via
- * setTriggerError without blocking the rest (Promise.allSettled).
+ * setTriggerError without blocking the rest (Promise.allSettled). An event Zoom
+ * delivers again runs nothing again, and leaves what the trigger recorded alone.
  */
 export async function fireZoomWebhookTriggers(
   event: ZoomWebhookEvent,
@@ -38,8 +40,10 @@ export async function fireZoomWebhookTriggers(
   await Promise.allSettled(
     matched.data.map(async (trigger) => {
       try {
-        const result = await executeWebhookTrigger(trigger, event, connection);
-        if (result.success) {
+        const result = await runOncePerEvent(trigger.id, event, (once) => executeWebhookTrigger(trigger, event, connection, once));
+        if (result === null) {
+          logger.info('Webhook trigger: event already handled', { triggerId: trigger.id, event: event.event });
+        } else if (result.success) {
           await claimTriggerFired(trigger.id);
         } else {
           await setTriggerError(trigger.id, result.error ?? 'Workflow execution failed');

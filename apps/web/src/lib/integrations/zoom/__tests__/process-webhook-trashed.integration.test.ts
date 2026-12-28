@@ -119,7 +119,7 @@ async function finishRecording(driveId: string, folderId: string | null) {
     event: 'recording.transcript_completed',
     payload: {
       account_id: 'acct',
-      object: { uuid: 'meeting', host_id: 'host', host_email: 'host@example.com', topic: 'Standup', start_time: '2026-09-01T10:00:00Z', duration: 15 },
+      object: { uuid: createId(), host_id: 'host', host_email: 'host@example.com', topic: 'Standup', start_time: '2026-09-01T10:00:00Z', duration: 15 },
     },
   }, connection);
   const [page] = await db.select().from(pages).where(and(eq(pages.driveId, driveId), eq(pages.type, 'DOCUMENT')));

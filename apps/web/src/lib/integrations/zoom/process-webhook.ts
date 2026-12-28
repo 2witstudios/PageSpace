@@ -3,6 +3,7 @@ import { and, eq } from '@pagespace/db/operators';
 import { zoomConnections, type ZoomConnection } from '@pagespace/db/schema/zoom';
 import { CREDIT_HOLD_ESTIMATE_CENTS } from '@pagespace/lib/billing/credit-pricing';
 import type { SpendRefusal } from '@pagespace/lib/billing/credit-gate';
+import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { pageService } from '@/services/api';
 import { acquireUserCreditHold } from '@/lib/ai/core/user-credit-hold';
@@ -13,16 +14,18 @@ import { isBillingEnabled } from '@pagespace/lib/deployment-mode';
 import { getRecordings, downloadTranscript } from './zoom-api-client';
 import { getValidZoomAccessToken } from './token-refresh';
 import { parseVtt, vttToHtml } from './parse-vtt';
-import { buildDocumentHtml } from './build-document';
+import { buildDocumentHtml, type ActionItem } from './build-document';
 import { generateTranscriptSummary } from './generate-summary';
 import { extractActionItems } from './extract-action-items';
-import type { SummarySkipReason } from './summary-skipped';
+import { inRecordingTurn, recordingFiled, transcriptPageId, zoomEventKey } from './event-once';
+import type { SummaryFailures, SummarySkipReason } from './summary-skipped';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { findDriveTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
 
 interface ZoomTranscriptPayload {
   event: string;
+  event_ts?: unknown;
   payload: {
     account_id: string;
     object: {
@@ -50,7 +53,7 @@ export async function processZoomWebhook(
   }
 
   const { account_id } = event.payload;
-  const { uuid: meetingUuid, host_id, host_email, topic, start_time, duration } = event.payload.object;
+  const { host_id } = event.payload.object;
 
   // The webhook route resolves the connection once and shares it with both
   // handlers; fall back to a self-contained lookup for direct callers/tests.
@@ -82,6 +85,48 @@ export async function processZoomWebhook(
     });
     return;
   }
+
+  // Zoom may deliver a recording again: the first delivery to file it is the only one that does any of the work.
+  const recordingKey = zoomEventKey(event);
+  const target = { connection, targetDriveId: connection.targetDriveId, recordingKey };
+  await takeTurn(target, (lock) => fileRecording(event.payload.object, target, lock));
+}
+
+interface RecordingTarget {
+  connection: ZoomConnection;
+  targetDriveId: string;
+  recordingKey: string;
+}
+
+/** Runs `file` when no other delivery of the recording is at work, and logs it if that never comes. */
+async function takeTurn({ connection, recordingKey }: RecordingTarget, file: (lock: AbortSignal) => Promise<void>): Promise<void> {
+  const turn = await inRecordingTurn(connection.userId, recordingKey, file);
+  if (turn.outcome !== 'acquired') {
+    loggers.api.error('Zoom webhook: recording not filed, its turn never came', {
+      userId: connection.userId,
+      outcome: turn.outcome,
+      ...(turn.outcome === 'connection_error' ? errorLogFields(turn.error) : {}),
+    });
+  }
+}
+
+/**
+ * Files one recording's transcript page, unless an earlier delivery did. `lock` aborts if its connection drops, when
+ * another delivery could take the turn. There may be no other, so the work isn't abandoned: it waits for a new turn.
+ */
+async function fileRecording(
+  recording: ZoomTranscriptPayload['payload']['object'],
+  target: RecordingTarget,
+  lock: AbortSignal,
+): Promise<void> {
+  const { uuid: meetingUuid, host_email, topic, start_time, duration } = recording;
+  const { connection, targetDriveId, recordingKey } = target;
+  const alreadyFiled = async (): Promise<boolean> => {
+    const filed = await recordingFiled(connection.userId, recordingKey, new Date(start_time));
+    if (filed) loggers.api.info('Zoom webhook: recording already filed', { userId: connection.userId, meetingUuid });
+    return filed;
+  };
+  if (await alreadyFiled()) return;
 
   const tokenResult = await getValidZoomAccessToken(connection.userId);
   if (!tokenResult.success) {
@@ -129,12 +174,15 @@ export async function processZoomWebhook(
   const transcriptHtml = connection.includeTranscript ? vttToHtml(segments) : '';
   const plainText = segments.map((s) => `${s.speaker}: ${s.text}`).join('\n');
 
+  // Nothing is paid for yet: start over in a new turn.
+  if (lock.aborted) return takeTurn(target, (next) => fileRecording(recording, target, next));
+
   // AI enrichment (fail-safe — never blocks page creation). It passes the credit
   // gate first; a refusal still creates the page, just without the summary/action
   // items, and records why. A webhook trigger has no person present (SPEND-6), so
   // it spends the DESTINATION drive's wallet only, run as the connection's owner —
   // never anyone's own credits, on an org drive or a personal one.
-  const enrichment = await enrichTranscript(connection, connection.targetDriveId, plainText);
+  const enrichment = await enrichTranscript(connection, targetDriveId, plainText);
   const { summary, actionItems } = enrichment;
 
   const html = buildDocumentHtml(
@@ -146,49 +194,67 @@ export async function processZoomWebhook(
   const datePrefix = new Date(start_time).toISOString().slice(0, 10);
   const title = `${datePrefix} — ${topic}`;
 
-  const result = await pageService.createPage(
-    // A recording webhook files the page as the connection owner, an automation confined to its target drive (D-OW-34, D-OW-62).
-    automationActor(connection.userId, 'zoom-recording', inDrives(connection.targetDriveId)),
-    {
-      title,
-      type: 'DOCUMENT',
-      driveId: connection.targetDriveId,
-      parentId: connection.targetFolderId ?? null,
-      content: html,
-      contentMode: 'html',
-    },
-    {
-      context: {
-        metadata: {
-          source: 'zoom_transcript',
-          meetingUuid,
-          ...(enrichment.skippedReason ? { aiEnrichmentSkipped: enrichment.skippedReason } : {}),
-          ...(enrichment.skippedRefusal ? { aiEnrichmentRefusal: enrichment.skippedRefusal } : {}),
-        },
+  const createTranscriptPage = async (): Promise<void> => {
+    const result = await pageService.createPage(
+      // A recording webhook files the page as the connection owner, an automation confined to its target drive (D-OW-34, D-OW-62).
+      automationActor(connection.userId, 'zoom-recording', inDrives(targetDriveId)),
+      {
+        title,
+        type: 'DOCUMENT',
+        driveId: targetDriveId,
+        parentId: connection.targetFolderId ?? null,
+        content: html,
+        contentMode: 'html',
       },
-    }
-  );
-
-  if (!result.success) {
-    loggers.api.error('Zoom webhook: failed to create transcript page', {
-      error: result.error,
-      userId: connection.userId,
-      topic,
+      {
+        pageId: transcriptPageId(connection.userId, recordingKey),
+        context: {
+          metadata: {
+            source: 'zoom_transcript',
+            meetingUuid,
+            recordingKey,
+            ...(enrichment.failures ? { aiEnrichmentFailed: enrichment.failures } : {}),
+            ...(enrichment.skippedReason ? { aiEnrichmentSkipped: enrichment.skippedReason } : {}),
+            ...(enrichment.skippedRefusal ? { aiEnrichmentRefusal: enrichment.skippedRefusal } : {}),
+          },
+        },
+      }
+    ).catch(async (error: unknown) => {
+      // The lock was lost while two deliveries were writing: the page's id let only one through.
+      if (await alreadyFiled()) return null;
+      throw error;
     });
+    if (!result) return;
+
+    if (!result.success) {
+      loggers.api.error('Zoom webhook: failed to create transcript page', {
+        error: result.error,
+        userId: connection.userId,
+        topic,
+      });
+      return;
+    }
+
+    loggers.api.info('Zoom transcript page created', {
+      userId: connection.userId,
+      pageId: result.page.id,
+      title,
+      meetingUuid,
+    });
+  };
+
+  if (lock.aborted) {
+    await takeTurn(target, async () => { if (!(await alreadyFiled())) await createTranscriptPage(); });
     return;
   }
-
-  loggers.api.info('Zoom transcript page created', {
-    userId: connection.userId,
-    pageId: result.page.id,
-    title,
-    meetingUuid,
-  });
+  await createTranscriptPage();
 }
 
 interface TranscriptEnrichment {
   summary: string;
-  actionItems: Awaited<ReturnType<typeof extractActionItems>>;
+  actionItems: ActionItem[];
+  /** Set when a call that ran gave nothing back. The page says so, as it does for a skip. */
+  failures?: SummaryFailures;
   /**
    * Set when the credit gate refused the enrichment calls, could not be checked, or
    * reserved no drive wallet for them (SPEND-6, fail closed), and when the drive is in the trash.
@@ -267,10 +333,18 @@ async function enrichTranscript(
     // SPEND-10: listed on the drive's spend as this connection's "Zoom transcripts", not its owner's own.
     const settleOn = { driveId: targetDriveId, userId: billing.userId, walletId: hold.walletId, automationRef: encodeAutomationRef({ kind: 'zoom', connectionId: connection.id }) };
     const [summary, actionItems] = await Promise.all([
-      connection.includeAiSummary ? generateTranscriptSummary(connection.userId, plainText, settleOn) : Promise.resolve(''),
-      connection.includeActionItems ? extractActionItems(connection.userId, plainText, settleOn) : Promise.resolve([]),
+      connection.includeAiSummary ? generateTranscriptSummary(connection.userId, plainText, settleOn) : null,
+      connection.includeActionItems ? extractActionItems(connection.userId, plainText, settleOn) : null,
     ]);
-    return { summary, actionItems };
+    const failures: SummaryFailures = {
+      ...(summary?.ok === false ? { summary: summary.reason } : {}),
+      ...(actionItems?.ok === false ? { actionItems: actionItems.reason } : {}),
+    };
+    return {
+      summary: summary?.ok ? summary.value : '',
+      actionItems: actionItems?.ok ? actionItems.value : [],
+      ...(Object.keys(failures).length > 0 ? { failures } : {}),
+    };
   } finally {
     hold.release();
   }

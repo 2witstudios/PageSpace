@@ -128,6 +128,22 @@ export function getSiteLockPool(): Pool {
 }
 
 /**
+ * Dedicated pool for Zoom recording locks. Filing a recording holds a session-level advisory lock on it through its AI
+ * calls, so a repeated delivery can't file it again. As with sites, chat sends, storage and billing must not wait for a
+ * connection because of that. Lazily constructed, like the advisory-lock pool.
+ */
+let zoomRecordingLockPool: Pool | null = null;
+
+export function getZoomRecordingLockPool(): Pool {
+  if (!zoomRecordingLockPool) {
+    zoomRecordingLockPool = new Pool({ ...basePoolConfig(), max: 6 });
+    zoomRecordingLockPool.on('error', (_err, _client) => {});
+    registerPool(zoomRecordingLockPool, 'zoom-recording-lock');
+  }
+  return zoomRecordingLockPool;
+}
+
+/**
  * Dedicated pool for the main-DB migration entrypoint (migrate.ts) and other
  * one-shot maintenance/backfill scripts (e.g. migrate-pending-invites.ts) —
  * deliberately built from basePoolConfig() with NO `options`, so it never

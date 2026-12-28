@@ -60,6 +60,16 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
   isProviderError: (p: unknown) => typeof p === 'object' && p !== null && 'error' in p,
 }));
 vi.mock('@/services/api', () => ({ pageService: { createPage: mockCreatePage } }));
+// Repeated deliveries have their own test against Postgres (repeated-delivery.integration.test.ts).
+vi.mock('../event-once', () => ({
+  zoomEventKey: () => 'recording-1',
+  recordingFiled: async () => false,
+  transcriptPageId: () => 'page-1',
+  inRecordingTurn: async (_userId: string, _key: string, file: (lock: AbortSignal) => Promise<void>) => {
+    await file(new AbortController().signal);
+    return { outcome: 'acquired', result: undefined, lockLost: false };
+  },
+}));
 vi.mock('../token-refresh', () => ({
   getValidZoomAccessToken: vi.fn(async () => ({ success: true, accessToken: 'tok' })),
 }));
@@ -177,7 +187,7 @@ describe('processZoomWebhook AI enrichment credit gate', () => {
   });
 
   it('given a model call that throws, should still release the hold exactly once', async () => {
-    mockCanConsumeAI.mockResolvedValue({ allowed: true, reason: 'ok', holdId: 'hold-2' });
+    mockCanConsumeAI.mockResolvedValue({ allowed: true, reason: 'ok', holdId: 'hold-2', walletId: 'w-drive-1' });
     mockGenerateText.mockRejectedValue(new Error('provider down'));
 
     await processZoomWebhook(event, connection);
@@ -185,6 +195,34 @@ describe('processZoomWebhook AI enrichment credit gate', () => {
     expect(mockReleaseHold).toHaveBeenCalledTimes(1);
     expect(mockReleaseHold).toHaveBeenCalledWith('hold-2');
     expect(mockCreatePage).toHaveBeenCalledTimes(1);
+    expect(createdMetadata()).toMatchObject({ aiEnrichmentFailed: { summary: 'ai_failed', actionItems: 'ai_failed' } });
+  });
+
+  it.each([
+    ['no text for the summary', { summary: '  ' }, { summary: 'ai_failed' }],
+    ['something other than JSON', { items: 'Sorry, I cannot' }, { actionItems: 'ai_failed' }],
+    ['something other than a list', { items: '{"text":"Ship it"}' }, { actionItems: 'ai_failed' }],
+    ['a list with nothing usable in it', { items: '["Ship it"]' }, { actionItems: 'ai_failed' }],
+    ['a list of blank items', { items: '[{"text":" "}]' }, { actionItems: 'ai_failed' }],
+    ['an empty list, as no one took an action', { items: '[]' }, undefined],
+  ])('given the model returned %s, should record what is missing', async (_what, given: { summary?: string; items?: string }, failed) => {
+    mockCanConsumeAI.mockResolvedValue({ allowed: true, reason: 'ok', holdId: 'hold-7', walletId: 'w-drive-1' });
+    mockGenerateText.mockImplementation(async ({ system }: { system: string }) => ({
+      text: system.startsWith('Extract') ? given.items ?? '[]' : given.summary ?? '- Decided to ship Friday',
+    }));
+
+    await processZoomWebhook(event, connection);
+
+    expect(createdMetadata().aiEnrichmentFailed).toEqual(failed);
+  });
+
+  it('given no summary was asked for, should not record one as missing', async () => {
+    mockCanConsumeAI.mockResolvedValue({ allowed: true, reason: 'ok', holdId: 'hold-8', walletId: 'w-drive-1' });
+    mockCreateAIProvider.mockResolvedValue({ error: 'not configured', status: 503 });
+
+    await processZoomWebhook(event, { ...connection, includeAiSummary: false });
+
+    expect(createdMetadata().aiEnrichmentFailed).toEqual({ actionItems: 'no_model' });
   });
 
   it('given the credit gate itself throws, should still create the page without enrichment or charge', async () => {

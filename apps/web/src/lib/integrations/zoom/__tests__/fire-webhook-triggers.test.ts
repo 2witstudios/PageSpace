@@ -11,6 +11,9 @@ vi.mock('../webhook-trigger-executor', () => ({
   executeWebhookTrigger: vi.fn(),
 }));
 
+const { mockOnce } = vi.hoisted(() => ({ mockOnce: vi.fn() }));
+vi.mock('../event-once', () => ({ runOncePerEvent: mockOnce }));
+
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { api: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) } },
 }));
@@ -34,6 +37,7 @@ const aTrigger = (id: string) => ({ id, workflowId: `wf_${id}` });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockOnce.mockImplementation((_triggerId, _event, start: (once: unknown) => unknown) => start({ runId: 'run-1', onClaimed: () => {} }));
   mockClaim.mockResolvedValue({ success: true, data: undefined });
   mockSetError.mockResolvedValue({ success: true, data: undefined });
 });
@@ -78,6 +82,17 @@ describe('fireZoomWebhookTriggers', () => {
 
     expect(mockSetError).toHaveBeenCalledWith('t1', 'Failed query: select\nparams: [redacted]');
     expect(mockClaim).toHaveBeenCalledWith('t2');
+  });
+
+  it('leaves what the trigger recorded alone when the event was already handled', async () => {
+    mockFind.mockResolvedValue({ success: true, data: [aTrigger('t1')] });
+    mockOnce.mockResolvedValue(null);
+
+    await fireZoomWebhookTriggers(event, connection);
+
+    expect(mockExecute).not.toHaveBeenCalled();
+    expect(mockClaim).not.toHaveBeenCalled();
+    expect(mockSetError).not.toHaveBeenCalled();
   });
 
   it('does nothing when there are no matching triggers', async () => {

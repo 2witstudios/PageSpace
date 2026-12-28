@@ -15,6 +15,7 @@ import { runsOnOwnKey } from '@/lib/ai/core/model-key-source';
 import { automationSpend } from '@pagespace/lib/billing/spend-target';
 import { creditDeniedError } from '@/lib/workflows/workflow-credit-gate';
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
+import type { ClaimedOnce } from './event-once';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
@@ -23,6 +24,8 @@ const logger = loggers.api.child({ module: 'webhook-trigger-executor' });
 
 export interface ZoomWebhookEvent {
   event: string;
+  /** When it happened, in milliseconds. */
+  event_ts?: unknown;
   payload: unknown;
 }
 
@@ -39,6 +42,8 @@ export async function executeWebhookTrigger(
   trigger: WebhookTrigger,
   event: ZoomWebhookEvent,
   connection: ZoomConnection,
+  /** Given when the event may be delivered again: what to record the run under (runOncePerEvent). */
+  once?: ClaimedOnce,
 ): Promise<WorkflowExecutionResult> {
   const startTime = Date.now();
 
@@ -131,6 +136,7 @@ export async function executeWebhookTrigger(
     // 6. Compose execution input — the executor writes workflow_runs
     const input: WorkflowExecutionInput = {
       workflowId: workflow.id,
+      ...(once ? { runId: once.runId } : {}),
       workflowName: `webhook-trigger-${trigger.id}`,
       driveId: workflow.driveId,
       createdBy: ownerId,
@@ -148,7 +154,11 @@ export async function executeWebhookTrigger(
     // Awaited, or the trigger would report done while the hold still counts (and never throws: a failed release is the hold's TTL to clean up).
     let result: WorkflowExecutionResult;
     try {
-      result = await executeWorkflow(input, { creditSpend: { spend, walletId: gate.walletId, ...(onOwnKey ? { onOwnKey: true as const } : {}) } });
+      result = await executeWorkflow(input, {
+        creditSpend: { spend, walletId: gate.walletId, ...(onOwnKey ? { onOwnKey: true as const } : {}) },
+        // The executor asks once the run is on record. The credit gate above already admitted it.
+        ...(once ? { admit: async () => { once.onClaimed(); return { admitted: true as const, release: () => {} }; } } : {}),
+      });
     } finally {
       if (holdId) await releaseHold(holdId).catch(() => {});
     }
