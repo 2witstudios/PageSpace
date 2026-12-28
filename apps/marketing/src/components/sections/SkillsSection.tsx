@@ -1,13 +1,13 @@
 import { Ico } from "./landing/icons";
 
-/** "Teach it new skills" — skills on every plan; code-execution is the Pro tier. */
+/** "Teach it new skills" — skills on every plan; code runs in Home on Free and anywhere on Pro. */
 export function SkillsSection() {
   return (
     <section className="band" style={{ borderTop: "1px solid var(--border)" }}>
       <div className="wrap">
         <div className="center">
           <h2 className="sec">Teach it how you work</h2>
-          <p className="sub">Write the steps once, save them as a skill, and anyone on the drive can run it. Pro skills can also run code.</p>
+          <p className="sub">Write the steps once, save them as a skill, and anyone on the drive can run it. Skills can run code too: in your Home environment on Free, anywhere on Pro.</p>
         </div>
         <div className="byo-grid">
           <div className="byo-copy">
@@ -22,7 +22,7 @@ export function SkillsSection() {
               </li>
               <li>
                 <Ico name="terminal" size="i18" />
-                <span><b>Pro: skills that run code.</b> <span className="d">Give a skill the sandbox and it executes code, runs programs, and pulls tools from GitHub.</span></span>
+                <span><b>Pro: skills that run code anywhere.</b> <span className="d">Give a skill the sandbox and it executes code, runs programs, and pulls tools from GitHub.</span></span>
               </li>
             </ul>
             <a className="pro-cta" href="/pricing">See what Pro adds<Ico name="arrowRight" /></a>
@@ -31,7 +31,7 @@ export function SkillsSection() {
             <div className="sk-head">
               <span className="sk-badge"><Ico name="sparkle" size="i14" style={{ stroke: "currentColor" }} />Skill</span>
               <span className="sk-name">Weekly Report</span>
-              <span className="sk-pro"><Ico name="terminal" size="i14" />Pro · runs code</span>
+              <span className="sk-pro"><Ico name="terminal" size="i14" />Runs code</span>
             </div>
             <div className="sk-body">
               <p className="sk-desc">&ldquo;Pull this week&rsquo;s numbers, build the chart, and post the summary to #leadership.&rdquo;</p>
