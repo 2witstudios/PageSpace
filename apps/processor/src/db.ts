@@ -12,6 +12,7 @@ interface PgPool {
 import pg from 'pg';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { buildAdminPgTypes, type PgTypesConfig } from './admin-pg-types';
+import { toStorableText } from './utils/storable-text';
 import { decideExtractionWrite, EXTRACTABLE_PAGE_TYPE } from './extraction-write-guard';
 const { Pool } = pg as unknown as {
   Pool: new (config: { connectionString: string; max: number; types?: PgTypesConfig }) => PgPool;
@@ -159,10 +160,19 @@ export async function setPageVisual(pageId: string): Promise<void> {
   }
 }
 
-export async function setPageVideoProcessed(
-  pageId: string,
-  meta: { duration?: number; width?: number; height?: number; thumbnailKey?: string },
-): Promise<void> {
+export interface VideoMetadataRecord {
+  duration?: number;
+  width?: number;
+  height?: number;
+  thumbnailKey?: string;
+}
+
+/**
+ * Add the metadata a `video-process` job found. It leaves `processingStatus`
+ * alone: ingest-file already settled the page, and a late job must not
+ * overwrite the status of a newer attempt.
+ */
+export async function setPageVideoProcessed(pageId: string, meta: VideoMetadataRecord): Promise<void> {
   const client = await getPool().connect();
   try {
     await client.query(
@@ -174,12 +184,30 @@ export async function setPageVideoProcessed(
   }
 }
 
+/**
+ * Finish an uploaded video: its metadata and its final status, in one
+ * statement. The upload pipeline writes nothing after this. It used to call
+ * setPageVideoProcessed, so every uploaded video stayed 'processing' until the
+ * stuck-page reconciler marked it failed (#3552).
+ */
+export async function setPageVisualVideo(pageId: string, meta: VideoMetadataRecord): Promise<void> {
+  const client = await getPool().connect();
+  try {
+    await client.query(
+      'UPDATE pages SET "processingStatus" = $1, "extractionMethod" = $2, "extractionMetadata" = $3::jsonb, "processedAt" = NOW() WHERE id = $4',
+      ['visual', 'visual', JSON.stringify(meta), pageId],
+    );
+  } finally {
+    client.release();
+  }
+}
+
 export async function setPageFailed(pageId: string, errorMessage: string): Promise<void> {
   const client = await getPool().connect();
   try {
     await client.query(
       'UPDATE pages SET "processingStatus" = $1, "processingError" = $2, "processedAt" = NOW() WHERE id = $3',
-      ['failed', errorMessage, pageId]
+      ['failed', toStorableText(errorMessage), pageId]
     );
   } finally {
     client.release();

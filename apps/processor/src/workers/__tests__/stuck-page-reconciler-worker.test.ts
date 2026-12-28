@@ -43,6 +43,8 @@ function makeFakeDb(data: {
   locked?: boolean;
   candidates?: Record<string, unknown>[];
   attempts?: Record<string, number>;
+  /** Rows the job-history query returns, or an Error it rejects with. */
+  lastJobs?: Record<string, unknown>[] | Error;
   /** pageId -> rowCount the mark-failed UPDATE reports (default 1 = succeeded). */
   failUpdateRowCounts?: Record<string, number>;
 }): FakeDb {
@@ -59,6 +61,10 @@ function makeFakeDb(data: {
       const pageId = String(values?.[1]);
       const rowCount = data.failUpdateRowCounts?.[pageId] ?? 1;
       return { rows: [], rowCount };
+    }
+    if (text.includes('started_on')) {
+      if (data.lastJobs instanceof Error) throw data.lastJobs;
+      return { rows: data.lastJobs ?? [], rowCount: data.lastJobs?.length ?? 0 };
     }
     if (text.includes('FROM pages')) {
       return { rows: data.candidates ?? [], rowCount: (data.candidates ?? []).length };
@@ -80,6 +86,7 @@ function candidate(overrides: Record<string, unknown> = {}): Record<string, unkn
     id: 'page_1',
     processingStatus: 'pending',
     contentHash: 'a'.repeat(64),
+    mimeType: 'video/mp4',
     ageMs: String(60 * 60 * 1000),
     ...overrides,
   };
@@ -156,7 +163,11 @@ describe('runStuckPageReconciler', () => {
   });
 
   it('marks a page failed and alerts once reconcile attempts are exhausted', async () => {
-    const db = makeFakeDb({ candidates: [candidate()], attempts: { page_1: 3 } });
+    const db = makeFakeDb({
+      candidates: [candidate({ processingStatus: 'processing' })],
+      attempts: { page_1: 3 },
+      lastJobs: [{ pageId: 'page_1', name: 'pull-verify', state: 'completed', started: true, output: { success: true } }],
+    });
     const deps = makeDeps(db);
 
     const summary = await runStuckPageReconciler(deps);
@@ -168,7 +179,49 @@ describe('runStuckPageReconciler', () => {
     expect(deps.alert).toHaveBeenCalledTimes(1);
     expect(deps.alert).toHaveBeenCalledWith(
       expect.stringContaining('1 page(s) failed'),
-      expect.objectContaining({ failedPages: [{ pageId: 'page_1', reason: 'attempts-exhausted' }] }),
+      expect.objectContaining({
+        failedPages: [
+          {
+            pageId: 'page_1',
+            reason: 'attempts-exhausted',
+            status: 'processing',
+            mimeType: 'video/mp4',
+            lastAttempt: 'pull-verify completed without recording a final status',
+          },
+        ],
+      }),
+    );
+    expect(loggers.processor.error).toHaveBeenCalledWith(
+      'stuck-page reconciler: marked page page_1 failed (reason=attempts-exhausted, status=processing, mimeType=video/mp4, last attempt: pull-verify completed without recording a final status)',
+    );
+  });
+
+  it('reads the job history before failing the page, so a job queued afterwards is not described', async () => {
+    const db = makeFakeDb({ candidates: [candidate()], attempts: { page_1: 3 } });
+
+    await runStuckPageReconciler(makeDeps(db));
+
+    const historyRead = db.queries.findIndex((q) => q.includes('started_on'));
+    expect(historyRead).toBeGreaterThan(-1);
+    expect(historyRead).toBeLessThan(db.queries.findIndex((q) => q.includes('UPDATE pages')));
+  });
+
+  it('still fails the page and alerts when the job history cannot be read', async () => {
+    const db = makeFakeDb({
+      candidates: [candidate()],
+      attempts: { page_1: 3 },
+      lastJobs: new Error('history unavailable'),
+    });
+    const deps = makeDeps(db);
+
+    const summary = await runStuckPageReconciler(deps);
+
+    expect(summary).toMatchObject({ failed: 1, failUpdateErrors: 0 });
+    expect(deps.alert).toHaveBeenCalledWith(
+      expect.stringContaining('1 page(s) failed'),
+      expect.objectContaining({
+        failedPages: [expect.objectContaining({ lastAttempt: 'unknown (job history could not be read)' })],
+      }),
     );
   });
 

@@ -38,6 +38,8 @@ import { isValidContentHash } from '../cache/content-store';
 import { EXTRACTABLE_PAGE_TYPE } from '../extraction-write-guard';
 import {
   classifyStalePage,
+  describeLastAttempt,
+  loggableMimeType,
   resolveReconcilerPolicy,
   type ReconcilerPolicy,
   type StalePageEvidence,
@@ -91,6 +93,59 @@ export function defaultReconcilerAlert(
   Sentry.captureMessage(message, { level: 'error', extra: context });
 }
 
+interface FailedPage {
+  pageId: string;
+  reason: string;
+  /** The status the page was stuck in. */
+  status: StuckPageStatus;
+  mimeType: string;
+  lastAttempt: string;
+}
+
+/**
+ * Why each page's last attempt left it stuck, from pg-boss's own record of the
+ * job. Read before any page is marked failed, so a job someone queues in
+ * response cannot be the one described. Diagnostic only: a query error is
+ * reported as such and never fails the run.
+ */
+async function readLastAttempts(
+  client: ReconcilerDbClient,
+  pageIds: string[],
+): Promise<(pageId: string) => string> {
+  try {
+    const { rows } = await client.query(
+      `SELECT DISTINCT ON (jobs."pageId") jobs.*
+         FROM (SELECT COALESCE(data->>'pageId', data->>'fileId') AS "pageId",
+                      name, state::text AS state, started_on IS NOT NULL AS started, output,
+                      COALESCE(completed_on, started_on, created_on) AS "lastMovedAt"
+                 FROM (SELECT name, data, state, output, created_on, started_on, completed_on FROM pgboss.job
+                       UNION ALL
+                       SELECT name, data, state, output, created_on, started_on, completed_on FROM pgboss.archive) recorded
+                WHERE name = ANY($1::text[])
+                  AND COALESCE(data->>'pageId', data->>'fileId') = ANY($2::text[])) jobs
+        ORDER BY jobs."pageId", jobs."lastMovedAt" DESC`,
+      [OWNING_QUEUES, pageIds],
+    );
+    const lastJobs = new Map(
+      rows.map((row) => [
+        String(row.pageId),
+        {
+          name: String(row.name),
+          state: String(row.state),
+          started: row.started === true,
+          output: row.output,
+        },
+      ]),
+    );
+    return (pageId) => describeLastAttempt(lastJobs.get(pageId) ?? null);
+  } catch (err) {
+    loggers.processor.warn(
+      `stuck-page reconciler: could not read job history: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return () => 'unknown (job history could not be read)';
+  }
+}
+
 export async function runStuckPageReconciler(
   deps: StuckPageReconcilerDeps,
 ): Promise<ReconcilerRunSummary> {
@@ -128,6 +183,7 @@ export async function runStuckPageReconciler(
         `SELECT p.id,
                 p."processingStatus",
                 p."filePath" AS "contentHash",
+                p."mimeType",
                 EXTRACT(EPOCH FROM (NOW() - GREATEST(p."createdAt", p."updatedAt"))) * 1000 AS "ageMs"
            FROM pages p
           WHERE p.type = $4
@@ -172,7 +228,9 @@ export async function runStuckPageReconciler(
         attempts.rows.map((row) => [String(row.pageId), Number(row.attempts)]),
       );
 
-      const failedPages: { pageId: string; reason: string }[] = [];
+      const lastAttemptOf = await readLastAttempts(client, pageIds);
+
+      const failedPages: FailedPage[] = [];
 
       for (const row of candidates.rows) {
         const pageId = String(row.id);
@@ -230,7 +288,13 @@ export async function runStuckPageReconciler(
               );
               if (result.rowCount && result.rowCount > 0) {
                 summary.failed += 1;
-                failedPages.push({ pageId, reason: decision.reason });
+                failedPages.push({
+                  pageId,
+                  reason: decision.reason,
+                  status: evidence.processingStatus,
+                  mimeType: loggableMimeType(row.mimeType),
+                  lastAttempt: lastAttemptOf(pageId),
+                });
               } else {
                 // The owning worker completed the page, or it was converted
                 // away from FILE, between the candidate scan and this update —
@@ -248,6 +312,13 @@ export async function runStuckPageReconciler(
       }
 
       if (failedPages.length > 0) {
+        // One self-contained line per page: the job rows it is read from are
+        // archived and dropped, and earlier log lines may be gone too.
+        for (const page of failedPages) {
+          loggers.processor.error(
+            `stuck-page reconciler: marked page ${page.pageId} failed (reason=${page.reason}, status=${page.status}, mimeType=${page.mimeType}, last attempt: ${page.lastAttempt})`,
+          );
+        }
         deps.alert(
           `stuck-page reconciler marked ${failedPages.length} page(s) failed — enqueues are being dropped or re-enqueues cannot succeed`,
           { failedPages, summary: { ...summary } },

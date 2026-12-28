@@ -19,6 +19,7 @@ import type {
 import { setPageCompleted, setPageFailed, setPageProcessing, setPageVideoProcessed, setPageVisual } from '../db';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { needsTextExtraction } from './text-extractor';
+import { toStorableError } from '../utils/storable-text';
 
 export function mapJobState(state: string): ProcessingJob['status'] {
   switch (state) {
@@ -126,17 +127,17 @@ export class QueueManager {
           // Set page status to processing
           await setPageProcessing(fileId);
 
-          // Videos → mark visual and queue thumbnail/metadata extraction
+          // Videos → queue thumbnail/metadata extraction and mark visual.
+          // `visual` is final to readers, which stop polling on it, so it is
+          // written only once the follow-up jobs are queued.
           if (mimeType && mimeType.startsWith('video/')) {
-            await setPageVisual(fileId);
             await this.addJob('video-process', { contentHash, fileId, mimeType });
+            await setPageVisual(fileId);
             return { success: true, status: 'visual' } satisfies IngestResult;
           }
 
-          // Images → mark visual and queue optimizations
+          // Images → queue optimizations and mark visual
           if (mimeType && mimeType.startsWith('image/')) {
-            await setPageVisual(fileId);
-
             // Kick off optimizations asynchronously
             await this.addJob('image-optimize', { contentHash, preset: 'ai-chat', fileId });
             await this.addJob('image-optimize', { contentHash, preset: 'thumbnail', fileId });
@@ -146,6 +147,7 @@ export class QueueManager {
               await this.addJob('ocr-process', { contentHash, fileId });
             }
 
+            await setPageVisual(fileId);
             return { success: true, status: 'visual' } satisfies IngestResult;
           }
 
@@ -195,7 +197,7 @@ export class QueueManager {
           if (fileId) {
             await setPageFailed(fileId, error instanceof Error ? error.message : 'Unknown error');
           }
-          throw error;
+          throw toStorableError(error);
         }
       }
     );

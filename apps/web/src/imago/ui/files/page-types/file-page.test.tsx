@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import type { TreePage } from '@/hooks/usePageTree';
 import { FilePage } from './file-page';
 
@@ -73,6 +73,20 @@ describe('FilePage processing status', () => {
     state.fetch.mockResolvedValue(jsonResponse({ status: 'failed' }));
     renderFile('file-failed');
     expect(await screen.findByText('Processing failed')).toBeTruthy();
+  });
+
+  it('shows no chip, and stops asking, once a file with no text (an image, a video) is processed', async () => {
+    vi.useFakeTimers();
+    try {
+      state.tree = [fileNode('file-visual')];
+      state.fetch.mockResolvedValue(jsonResponse({ status: 'visual' }));
+      renderFile('file-visual');
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.queryByText(/Processing|Text extracted/)).toBeNull();
+      expect(state.fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows no chip when the status cannot be read', async () => {
