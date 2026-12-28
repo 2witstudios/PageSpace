@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { VerificationRequiredAlert } from '@/components/VerificationRequiredAlert';
 import { post, patch, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { connectionRefusal } from '@/lib/users/connection-refusal';
 import { useSocket } from '@/hooks/useSocket';
 import { useNotificationStore } from '@/stores/useNotificationStore';
 import {
@@ -146,6 +147,19 @@ export default function ConnectionsPage() {
     mutate('/api/connections?status=PENDING');
   };
 
+  const refreshLists = () => {
+    mutate('/api/connections?status=ACCEPTED');
+    mutate('/api/connections?status=PENDING');
+    mutate('/api/connections?status=BLOCKED');
+  };
+
+  /** A 409 means these lists are out of date: say so and reload them. */
+  const reportFailure = (error: unknown, fallback: string) => {
+    const refusal = connectionRefusal(error);
+    toast.error(refusal ?? fallback);
+    if (refusal) refreshLists();
+  };
+
   const handleBlockUser = async (userId: string, name: string) => {
     if (!window.confirm(`Block ${name}? Neither of you will be able to send the other direct messages.`)) return;
     try {
@@ -154,7 +168,7 @@ export default function ConnectionsPage() {
       mutate('/api/connections?status=ACCEPTED');
       mutate('/api/connections?status=BLOCKED');
     } catch (error) {
-      toast.error('Failed to block user');
+      reportFailure(error, 'Failed to block user');
       console.error('Block user error:', error);
     }
   };
@@ -164,8 +178,8 @@ export default function ConnectionsPage() {
       await del(`/api/users/${encodeURIComponent(userId)}/block`);
       toast.success(`${name} is unblocked`);
       mutate('/api/connections?status=BLOCKED');
-    } catch {
-      toast.error(`Could not unblock ${name}`);
+    } catch (error) {
+      reportFailure(error, `Could not unblock ${name}`);
     }
   };
 
@@ -205,7 +219,7 @@ export default function ConnectionsPage() {
       mutate('/api/connections?status=ACCEPTED');
       mutate('/api/connections?status=PENDING');
     } catch (error) {
-      toast.error(`Failed to ${action} connection`);
+      reportFailure(error, `Failed to ${action} connection`);
       console.error('Connection action error:', error);
     }
   };

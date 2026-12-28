@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useSWRConfig } from 'swr';
 import { isConnectionRequest } from '@pagespace/lib/notifications/guards';
 import { patch } from '@/lib/auth/auth-fetch';
+import { connectionRefusal } from '@/lib/users/connection-refusal';
 import { useNotificationStore } from '@/stores/useNotificationStore';
 import { useSocketStore } from '@/stores/useSocketStore';
 import type { StoredNotification } from '@/lib/notifications/notification-groups';
@@ -55,6 +56,11 @@ export function useNotificationFeed() {
     revalidateCount();
   };
 
+  const refresh = async () => {
+    await fetchNotifications();
+    revalidateCount();
+  };
+
   /** Accept or decline a connection request; the row then reads Accepted or Declined. */
   const respond = async (notification: StoredNotification, action: 'accept' | 'reject') => {
     if (!isConnectionRequest(notification)) return;
@@ -71,13 +77,10 @@ export function useNotificationFeed() {
       revalidateCount();
     } catch (error) {
       console.error(`Error ${action === 'accept' ? 'accepting' : 'declining'} connection:`, error);
-      toast.error(`Failed to ${action === 'accept' ? 'accept' : 'decline'} connection request. Please try again.`);
+      const refusal = connectionRefusal(error);
+      toast.error(refusal ?? `Failed to ${action === 'accept' ? 'accept' : 'decline'} connection request. Please try again.`);
+      if (refusal) await refresh();
     }
-  };
-
-  const refresh = async () => {
-    await fetchNotifications();
-    revalidateCount();
   };
 
   return {

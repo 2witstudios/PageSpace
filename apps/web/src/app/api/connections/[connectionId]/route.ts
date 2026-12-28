@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
-import { eq } from '@pagespace/db/operators'
+import { and, eq } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { userProfiles } from '@pagespace/db/schema/members'
 import { connections } from '@pagespace/db/schema/social';
@@ -9,9 +9,32 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { decryptField } from '@pagespace/lib/encryption/field-crypto';
 import { createNotification, markConnectionRequestActioned } from '@pagespace/lib/notifications/notifications';
+import { blockUser, CONNECTION_CHANGE_REFUSED } from '@/lib/repositories/user-block-repository';
 import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
+
+type Connection = typeof connections.$inferSelect;
+
+/** A block may be changed only by the person who placed it. */
+const isBlockedByOther = (connection: Connection, userId: string) =>
+  connection.status === 'BLOCKED' && connection.blockedBy !== userId;
+
+/** The row, only while it is still in the state it was read in: a change that lost a race matches nothing. */
+const unchanged = (connection: Connection) =>
+  and(
+    eq(connections.id, connection.id),
+    eq(connections.status, connection.status),
+    connection.blockedBy === null ? undefined : eq(connections.blockedBy, connection.blockedBy),
+  );
+
+const refused = () => NextResponse.json({ error: CONNECTION_CHANGE_REFUSED }, { status: 409 });
+
+/** Delete the row as it was read. False when it changed in the meantime. */
+const deleteUnchanged = async (connection: Connection): Promise<boolean> => {
+  const removed = await db.delete(connections).where(unchanged(connection)).returning({ id: connections.id });
+  return removed.length > 0;
+};
 
 // PATCH /api/connections/[connectionId] - Accept, reject, or block a connection
 export async function PATCH(
@@ -58,6 +81,8 @@ export async function PATCH(
       );
     }
 
+    if (isBlockedByOther(connection, userId)) return refused();
+
     let updateData: Record<string, unknown> = {};
     let notificationType: string | null = null;
     let notifyUserId: string | null = null;
@@ -100,7 +125,7 @@ export async function PATCH(
           );
         }
         // Delete the connection request instead of updating status
-        await db.delete(connections).where(eq(connections.id, connectionId));
+        if (!(await deleteUnchanged(connection))) return refused();
 
         // Get the name of the person rejecting
         const [rejectUser] = await db
@@ -137,13 +162,15 @@ export async function PATCH(
 
         return NextResponse.json({ success: true });
 
-      case 'block':
-        updateData = {
-          status: 'BLOCKED',
-          blockedBy: userId,
-          blockedAt: new Date(),
-        };
-        break;
+      case 'block': {
+        const otherUserId = connection.user1Id === userId ? connection.user2Id : connection.user1Id;
+        const result = await blockUser(userId, otherUserId);
+        if (!result.blocked) return refused();
+
+        auditRequest(request, { eventType: 'data.write', userId, resourceType: 'connection', resourceId: connectionId, details: { action: 'block' } });
+
+        return NextResponse.json({ connection: result.connection });
+      }
 
       case 'unblock':
         if (connection.status !== 'BLOCKED') {
@@ -152,14 +179,8 @@ export async function PATCH(
             { status: 400 }
           );
         }
-        if (connection.blockedBy !== userId) {
-          return NextResponse.json(
-            { error: 'Only the blocker can unblock' },
-            { status: 400 }
-          );
-        }
         // Reset to pending or delete based on your preference
-        await db.delete(connections).where(eq(connections.id, connectionId));
+        if (!(await deleteUnchanged(connection))) return refused();
 
         auditRequest(request, { eventType: 'data.write', userId, resourceType: 'connection', resourceId: connectionId, details: { action: 'unblock' } });
 
@@ -170,8 +191,9 @@ export async function PATCH(
     const [updatedConnection] = await db
       .update(connections)
       .set(updateData)
-      .where(eq(connections.id, connectionId))
+      .where(unchanged(connection))
       .returning();
+    if (!updatedConnection) return refused();
 
     // Mark the CONNECTION_REQUEST notification as actioned for the accepting user
     if (action === 'accept') {
@@ -262,8 +284,9 @@ export async function DELETE(
       );
     }
 
-    // Delete the connection
-    await db.delete(connections).where(eq(connections.id, connectionId));
+    if (isBlockedByOther(connection, userId)) return refused();
+
+    if (!(await deleteUnchanged(connection))) return refused();
 
     auditRequest(request, { eventType: 'data.delete', userId, resourceType: 'connection', resourceId: connectionId });
 

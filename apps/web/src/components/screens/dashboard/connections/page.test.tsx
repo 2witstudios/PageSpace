@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import ConnectionsPage from './page';
 import { toast } from 'sonner';
-import { post } from '@/lib/auth/auth-fetch';
+import { patch, post } from '@/lib/auth/auth-fetch';
 
-const swr = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
+const swr = vi.hoisted(() => ({ data: {} as Record<string, unknown>, mutate: vi.fn() }));
 
 vi.mock('swr', () => ({
   default: (key: string) => ({ data: swr.data[key], error: undefined, isLoading: false }),
-  useSWRConfig: () => ({ mutate: vi.fn() }),
+  useSWRConfig: () => ({ mutate: swr.mutate }),
 }));
 
 vi.mock('@/hooks/useAuth', () => ({
@@ -144,5 +144,26 @@ describe('ConnectionsPage (/account/connections)', () => {
     });
     expect(toast.error).not.toHaveBeenCalled();
     expect(screen.queryByText(new RegExp(refusal))).toBeNull();
+  });
+
+  test('a 409 shows the server’s message and reloads every list', async () => {
+    const refusal = 'That change could not be made. Nothing was updated.';
+    vi.mocked(patch).mockRejectedValueOnce(Object.assign(new Error(refusal), { status: 409 }));
+    setup({ '/api/connections?status=PENDING': { connections: [requester] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept request' }));
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith(refusal));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(swr.mutate.mock.calls.map(([key]) => key)).toEqual([
+      '/api/connections?status=ACCEPTED',
+      '/api/connections?status=PENDING',
+      '/api/connections?status=BLOCKED',
+    ]);
+  });
+
+  test('any other failure keeps the plain message', async () => {
+    vi.mocked(patch).mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }));
+    setup({ '/api/connections?status=PENDING': { connections: [requester] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept request' }));
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to accept connection'));
   });
 });

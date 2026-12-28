@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
-import { eq, and, or, desc, inArray } from '@pagespace/db/operators'
+import { eq, ne, and, or, desc, inArray } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { userProfiles } from '@pagespace/db/schema/members'
 import { connections } from '@pagespace/db/schema/social';
@@ -48,7 +48,9 @@ export async function GET(request: Request) {
             eq(connections.user1Id, userId),
             eq(connections.user2Id, userId)
           ),
-          eq(connections.status, status as 'PENDING' | 'ACCEPTED' | 'BLOCKED')
+          eq(connections.status, status as 'PENDING' | 'ACCEPTED' | 'BLOCKED'),
+          // A block is shown only to the person who placed it.
+          or(ne(connections.status, 'BLOCKED'), eq(connections.blockedBy, userId))
         )
       )
       .orderBy(desc(connections.acceptedAt), desc(connections.requestedAt));
