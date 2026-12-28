@@ -48,7 +48,7 @@
  * exactly what the agent really sent and received (asserted in the tests).
  */
 import type { ModelMessage, ToolCallPart, ToolResultPart } from 'ai';
-import { SKILL_TOOL_NAME, loadedSkillName, newestSkillLoads } from '@pagespace/lib/ai/skill-loads';
+import { SKILL_TOOL_NAME, newestSkillLoads, skillLoad, type SkillLoad } from '@pagespace/lib/ai/skill-loads';
 import { WRITE_TOOLS } from './tool-filtering';
 import { budgetToolResultMedia } from './tool-result-media-budget';
 
@@ -245,7 +245,7 @@ function cappedOutput(
       const chars = sizeOf(output.value);
       if (chars === null || chars <= maxChars || isElided(output.value)) return null;
       // `toolName` is the tool that really ran (effectiveToolName), so no input is needed here.
-      const skill = loadedSkillName(toolName, undefined, output.value);
+      const skill = skillLoad(toolName, undefined, output.value)?.name;
       return { ...output, value: resultStub(chars, toolName, output.type === 'error-text', skill) };
     }
     case 'json':
@@ -275,19 +275,20 @@ function positionsOf(
 }
 
 /**
- * Positions of the newest load of each skill. A result carries no input, so a dispatched
- * load is recognised by its call: the latest one before it with the same id.
+ * Positions (`messageIndex:partIndex`) of the newest load of each skill. A result carries no
+ * input, so a dispatched load is recognised by its call: the latest one before it with the
+ * same id.
  */
-function newestSkillLoadPositions(messages: ModelMessage[]): string[] {
-  const loads: Array<[string, string]> = [];
+export function newestSkillLoadPositions(messages: ModelMessage[]): string[] {
+  const loads: Array<[SkillLoad, string]> = [];
   const callInputByCallId = new Map<string, unknown>();
   messages.forEach((message, messageIdx) => {
     if (!Array.isArray(message.content)) return;
     message.content.forEach((part, partIdx) => {
       if (isToolCallPart(part)) callInputByCallId.set(part.toolCallId, part.input);
       if (!isToolResultPart(part) || part.output.type !== 'text') return;
-      const name = loadedSkillName(effectiveToolName(part, callInputByCallId), undefined, part.output.value);
-      if (name !== undefined) loads.push([name, `${messageIdx}:${partIdx}`]);
+      const load = skillLoad(effectiveToolName(part, callInputByCallId), undefined, part.output.value);
+      if (load) loads.push([load, `${messageIdx}:${partIdx}`]);
     });
   });
   return newestSkillLoads(loads);

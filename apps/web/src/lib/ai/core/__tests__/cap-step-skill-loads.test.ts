@@ -108,3 +108,52 @@ describe('capStepToolPayloads — skill loads', () => {
     });
   });
 });
+
+/** #3539: a failed reload is not a load. */
+describe('a successful load, then a failed reload', () => {
+  const FAILURE = `Loading "writing" failed unexpectedly. Proceed without it or try again. ${'detail '.repeat(40)}`;
+  const failures: Array<[string, ModelMessage[]]> = [
+    ['direct', step('bad', 'load_skill', { name: 'writing' }, FAILURE)],
+    ['through execute_tool', step('bad', 'execute_tool', { tool_name: 'load_skill', parameters: { name: 'writing' } }, FAILURE)],
+  ];
+  const successes: Array<[string, ModelMessage[]]> = [
+    ['direct', direct('ok', 'writing')],
+    ['through execute_tool', dispatched('ok', 'writing')],
+  ];
+  const cases = successes.flatMap(([s, success]) => failures.map(([f, failure]) => [s, f, success, failure] as const));
+
+  it.each(cases)('keeps the success whole at every step cut (success %s, failure %s)', (_s, _f, success, failure) => {
+    const messages = [user, ...success, ...reads(1), ...failure, ...later];
+    const capped = capStepToolPayloads(messages);
+    const cut = trimModelMessagesToBudget(messages, 500);
+    assert({
+      given: 'a load, a failed reload of the same skill, large reads, and a budget nothing can meet',
+      should: 'keep the instructions whole in the per-step cap and the overflow cut, which gives up the failure',
+      actual: [outputOf(capped, 'ok') === skill('writing'), outputOf(cut, 'ok') === skill('writing'), outputOf(cut, 'bad') === FAILURE],
+      expected: [true, true, false],
+    });
+  });
+
+  it('gives up a superseded success, not the newest one before the failure', () => {
+    const cut = trimModelMessagesToBudget(
+      [user, ...direct('old', 'writing'), ...dispatched('ok', 'writing'), ...failures[0][1], ...later],
+      500,
+    );
+    assert({
+      given: 'two successful loads and then a failed one',
+      should: 'keep only the second success whole',
+      actual: [outputOf(cut, 'old') === skill('writing'), outputOf(cut, 'ok') === skill('writing')],
+      expected: [false, true],
+    });
+  });
+
+  it('does not hold on to a load that only ever failed', () => {
+    const cut = trimModelMessagesToBudget([user, ...failures[0][1], ...later], 500);
+    assert({
+      given: 'a failed load and a budget nothing can meet',
+      should: 'cut it like any other tool output',
+      actual: outputOf(cut, 'bad') === FAILURE,
+      expected: false,
+    });
+  });
+});

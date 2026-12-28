@@ -2,7 +2,7 @@ import {
   estimateMessageTokens,
   getContextWindowSize,
 } from '../monitoring/ai-context-calculator';
-import { SKILL_TOOL_NAME, loadedSkillName, newestSkillLoads, requestedSkillName } from './skill-loads';
+import { SKILL_TOOL_NAME, newestSkillLoads, skillLoadsIn } from './skill-loads';
 import { capToolOutput } from './tool-output-cap';
 import { APPROVED_IMAGE_NOT_KEPT_NOTE, describeApprovedRead, isShowableApprovedImage } from '../env-bridge/approved-read';
 
@@ -251,35 +251,9 @@ function isToolOutputPartForCap(part: CompactionMessagePart): boolean {
   return false;
 }
 
-/** The skill whose instructions a tool-output part holds; `call` is a canonical result's own call. */
-function resultSkillName(part: CompactionMessagePart, call: CompactionMessagePart | undefined): string | undefined {
-  if (part.type !== 'tool-result') return loadedSkillName(part.type.replace(/^tool-/, ''), part.input, part.output);
-  const toolName = part.toolName ?? call?.toolName;
-  return loadedSkillName(toolName, call?.toolName === toolName ? call?.args : undefined, part.result);
-}
-
-/**
- * Every skill load in these messages: its position (`messageIndex:partIndex`) and skill
- * name, in order. A canonical `tool-result` carries no input, so its call is found by
- * `toolCallId`: the latest one before it, since some providers reuse ids.
- */
-function skillLoadsByPosition(messages: CompactionMessage[]): Map<string, string> {
-  const loads = new Map<string, string>();
-  const calls = new Map<string | undefined, CompactionMessagePart>();
-  messages.forEach((msg, messageIndex) => {
-    msg.parts?.forEach((part, partIndex) => {
-      if (part.type === 'tool-call') calls.set(part.toolCallId, part);
-      if (!isToolOutputPartForCap(part)) return;
-      const name = resultSkillName(part, calls.get(part.toolCallId));
-      if (name) loads.set(`${messageIndex}:${partIndex}`, name);
-    });
-  });
-  return loads;
-}
-
-/** Positions of the newest load of each skill, oldest first. */
-const newestSkillLoadPositions = (loads: ReadonlyMap<string, string>): string[] =>
-  newestSkillLoads([...loads].map(([position, name]) => [name, position] as const));
+/** The skill at each of these loads' positions. */
+const skillNamesByPosition = (loads: ReturnType<typeof skillLoadsIn>): Map<string, string> =>
+  new Map(loads.map(([{ name }, position]) => [position, name]));
 
 /** A skill load cut to `maxChars`, ending with how to get it back: the cut takes the load's own reload line. */
 function capSkillLoad(instructions: string, name: string, maxChars: number): string {
@@ -309,7 +283,7 @@ function capSkillLoad(instructions: string, name: string, maxChars: number): str
  *
  * - The newest load of each skill (#3073). Those are the agent's active
  *   instructions, not context it has moved past. Only a genuine load_skill
- *   result counts (loadedSkillName). An older load of the same skill is capped
+ *   result counts (skillLoad). An older load of the same skill is capped
  *   like any result, but what is left ends with how to reload it.
  *   buildModelContext withdraws this exception when the skills themselves
  *   would overflow the window.
@@ -323,8 +297,8 @@ export function capToolResultSize(
   messages: CompactionMessage[],
   maxChars = TOOL_RESULT_MAX_CHARS,
 ): CompactionMessage[] {
-  const loads = skillLoadsByPosition(messages);
-  return capToolResultsExcept(messages, maxChars, loads, new Set(newestSkillLoadPositions(loads)));
+  const loads = skillLoadsIn(messages);
+  return capToolResultsExcept(messages, maxChars, skillNamesByPosition(loads), new Set(newestSkillLoads(loads)));
 }
 
 /** capToolResultSize, given the skill loads and which of them to leave whole. */
@@ -450,43 +424,38 @@ export function planOldestFirstTrim(units: TrimUnit[], excessTokens: number): Tr
 
 const TRIM_STUB_MIN_CHARS = 200;
 
-const trimStub = (what: 'input' | 'output', toolName: string) =>
-  toolName === SKILL_TOOL_NAME
-    ? `[Skill instructions removed to fit the model's context window. Call ${SKILL_TOOL_NAME} again ` +
-      `for this skill before continuing work in that area.]`
+/** `isSkillLoad`: the part holds skill instructions. A failed load is stubbed like any tool's output. */
+const trimStub = (what: 'input' | 'output', toolName: string, isSkillLoad: boolean) =>
+  isSkillLoad
+    ? `[Skill instructions removed to fit the model's context window. Unless they appear elsewhere in the ` +
+      `conversation, call ${SKILL_TOOL_NAME} again for this skill before continuing work in that area.]`
     : `[${toolName} ${what} removed to fit the model's context window. This call already ran: ` +
       `do not repeat a change it made; read the current state again if you need it.]`;
-
-/** The skill a call part loads: an SDK `tool-{name}` part's input, or a canonical call's args. */
-const skillLoaded = (part: CompactionMessagePart): string | undefined =>
-  part.type === 'tool-call'
-    ? requestedSkillName(part.toolName, part.args)
-    : requestedSkillName(part.type.replace(/^tool-/, ''), part.input);
 
 const payloadChars = (value: unknown): number =>
   value === undefined ? 0 : typeof value === 'string' ? value.length : (JSON.stringify(value) ?? '').length;
 
 /** The part with its tool input and output (either dialect) replaced by short stubs. */
-function stubToolPart(part: CompactionMessagePart): CompactionMessagePart {
+function stubToolPart(part: CompactionMessagePart, isSkillLoad: boolean): CompactionMessagePart {
   // Both dialects: canonical `tool-call`/`tool-result` (args/result) and SDK `tool-{name}` (input/output).
   if (!part.type.startsWith('tool-')) return part;
   const toolName = part.toolName ?? part.type.replace(/^tool-/, '');
   const next: CompactionMessagePart = { ...part };
   let changed = false;
   if (payloadChars(part.args) > TRIM_STUB_MIN_CHARS) {
-    next.args = { elided: trimStub('input', toolName) };
+    next.args = { elided: trimStub('input', toolName, isSkillLoad) };
     changed = true;
   }
   if (payloadChars(part.result) > TRIM_STUB_MIN_CHARS) {
-    next.result = trimStub('output', toolName);
+    next.result = trimStub('output', toolName, isSkillLoad);
     changed = true;
   }
   if (payloadChars(part.input) > TRIM_STUB_MIN_CHARS) {
-    next.input = { elided: trimStub('input', toolName) };
+    next.input = { elided: trimStub('input', toolName, isSkillLoad) };
     changed = true;
   }
   if (payloadChars(part.output) > TRIM_STUB_MIN_CHARS) {
-    next.output = trimStub('output', toolName);
+    next.output = trimStub('output', toolName, isSkillLoad);
     changed = true;
   }
   return changed ? next : part;
@@ -563,26 +532,28 @@ export function trimTailSteps(
   const units: TrimUnit[] = [];
   // The newest load of each skill is the agent's active instructions: the cut leaves those
   // units whole (as elision does), and superseded loads decay with a pointer to load_skill.
-  const skillLoads: Array<[string, number]> = [];
+  const skillLoads = skillLoadsIn(tail);
+  const skillNames = skillNamesByPosition(skillLoads);
+  const active = new Set(newestSkillLoads(skillLoads));
+  const stubStep = (m: number, [start, end]: [number, number]) =>
+    (tail[m].parts ?? []).slice(start, end).map((part, i) => stubToolPart(part, skillNames.has(`${m}:${start + i}`)));
   tail.forEach((message, m) => {
     const parts = message.parts ?? [];
     ranges[m].forEach((range, r) => {
       const slice = parts.slice(range[0], range[1]);
-      for (const part of slice) {
-        const skill = skillLoaded(part);
-        if (skill) skillLoads.push([skill, units.length]);
+      const tokens = partsTokens(message.role, slice);
+      if (slice.some((_, i) => active.has(`${m}:${range[0] + i}`))) {
+        units.push({ role: message.role, tokens, stubbedTokens: tokens, droppable: false });
+        return;
       }
       units.push({
         role: message.role,
-        tokens: partsTokens(message.role, slice),
-        stubbedTokens: partsTokens(message.role, slice.map(stubToolPart)),
+        tokens,
+        stubbedTokens: partsTokens(message.role, stubStep(m, range)),
         droppable: options.dropWholeMessages || (message.role === 'assistant' && r < ranges[m].length - 1),
       });
     });
   });
-  for (const u of newestSkillLoads(skillLoads)) {
-    units[u] = { ...units[u], stubbedTokens: units[u].tokens, droppable: false };
-  }
 
   const actions = planOldestFirstTrim(units, excess);
   if (actions.every((a) => a === 'keep')) return tail;
@@ -599,8 +570,7 @@ export function trimTailSteps(
     const kept: CompactionMessagePart[] = [];
     for (const { range, action } of mine) {
       if (action === 'drop') continue;
-      const slice = parts.slice(range[0], range[1]);
-      kept.push(...(action === 'stub' ? slice.map(stubToolPart) : slice));
+      kept.push(...(action === 'stub' ? stubStep(m, range) : parts.slice(range[0], range[1])));
     }
     if (kept.length > 0) out.push({ ...message, parts: kept });
   });
@@ -809,9 +779,10 @@ export function buildModelContext(params: BuildModelContextParams): BuildModelCo
   // the skills themselves are what overflows the window, nothing has cut them yet: give the
   // exemption up, oldest load first, only as far as needed.
   const uncapped = tailMessages;
-  const skillLoads = skillLoadsByPosition(uncapped);
-  const whole = newestSkillLoadPositions(skillLoads);
-  const cap = () => capToolResultsExcept(uncapped, TOOL_RESULT_MAX_CHARS, skillLoads, new Set(whole));
+  const skillLoads = skillLoadsIn(uncapped);
+  const skillNames = skillNamesByPosition(skillLoads);
+  const whole = newestSkillLoads(skillLoads);
+  const cap = () => capToolResultsExcept(uncapped, TOOL_RESULT_MAX_CHARS, skillNames, new Set(whole));
   const overWindow = () =>
     (systemPromptTokens + toolTokens + summaryTokens + estimateTailTokens(tailMessages)) / contextWindow >= config.hardRatio;
   tailMessages = cap();
