@@ -244,6 +244,11 @@ export interface CreatePageOptions {
    * drive-membership role decides instead of the owning user's.
    */
   authorizeEdit?: (targetId: string) => Promise<boolean>;
+  /**
+   * The new page's id, from a source that may ask twice for one page: the second create fails on the primary key
+   * (it throws). Never from a request.
+   */
+  pageId?: string;
 }
 
 /**
@@ -831,7 +836,7 @@ export const pageService = {
       }
 
       const pageData: PageInsertData = {
-        id: createId(),
+        id: options?.pageId ?? createId(),
         title: params.title,
         type: params.type,
         parentId: params.parentId ?? null,

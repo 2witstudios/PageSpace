@@ -17,7 +17,7 @@ import { parseVtt, vttToHtml } from './parse-vtt';
 import { buildDocumentHtml, type ActionItem } from './build-document';
 import { generateTranscriptSummary } from './generate-summary';
 import { extractActionItems } from './extract-action-items';
-import { inRecordingTurn, recordingFiled, zoomEventKey } from './event-once';
+import { inRecordingTurn, recordingFiled, transcriptPageId, zoomEventKey } from './event-once';
 import type { SummaryFailures, SummarySkipReason } from './summary-skipped';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
@@ -207,6 +207,7 @@ async function fileRecording(
         contentMode: 'html',
       },
       {
+        pageId: transcriptPageId(connection.userId, recordingKey),
         context: {
           metadata: {
             source: 'zoom_transcript',
@@ -218,7 +219,12 @@ async function fileRecording(
           },
         },
       }
-    );
+    ).catch(async (error: unknown) => {
+      // The lock was lost while two deliveries were writing: the page's id let only one through.
+      if (await alreadyFiled()) return null;
+      throw error;
+    });
+    if (!result) return;
 
     if (!result.success) {
       loggers.api.error('Zoom webhook: failed to create transcript page', {

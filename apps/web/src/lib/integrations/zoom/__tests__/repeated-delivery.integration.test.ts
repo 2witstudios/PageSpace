@@ -13,12 +13,13 @@ import crypto from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 
-const { mockGenerateText, mockGate, mockProvider, mockRecordings, mockDownload, afterTasks } = vi.hoisted(() => ({
+const { mockGenerateText, mockGate, mockProvider, mockRecordings, mockDownload, mockPageVersion, afterTasks } = vi.hoisted(() => ({
   mockGenerateText: vi.fn(),
   mockGate: vi.fn(),
   mockProvider: vi.fn(),
   mockRecordings: vi.fn(),
   mockDownload: vi.fn(),
+  mockPageVersion: vi.fn(),
   afterTasks: [] as Promise<unknown>[],
 }));
 
@@ -41,7 +42,7 @@ vi.mock('@pagespace/lib/monitoring/ai-monitoring', async (importOriginal) => ({
 }));
 vi.mock('@pagespace/lib/services/page-version-service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@pagespace/lib/services/page-version-service')>()),
-  createPageVersion: vi.fn(async () => ({ id: 'test-version', contentRef: 'test-ref', contentSize: 0, compressed: false })),
+  createPageVersion: mockPageVersion,
 }));
 vi.mock('../token-refresh', () => ({ getValidZoomAccessToken: vi.fn(async () => ({ success: true, accessToken: 'tok' })) }));
 vi.mock('../zoom-api-client', () => ({ getRecordings: mockRecordings, downloadTranscript: mockDownload }));
@@ -129,6 +130,7 @@ beforeEach(async () => {
   mockProvider.mockReset().mockResolvedValue({ model: {}, provider: 'anthropic', modelName: 'm', keySource: 'managed' });
   mockRecordings.mockReset().mockResolvedValue({ success: true, data: { recording_files: [{ id: 'file-1', file_type: 'TRANSCRIPT', download_url: 'https://zoom.example/t.vtt' }] } });
   mockDownload.mockReset().mockResolvedValue({ success: true, data: 'WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\nAda: We ship Friday.\n' });
+  mockPageVersion.mockReset().mockResolvedValue({ id: 'test-version', contentRef: 'test-ref', contentSize: 0, compressed: false });
   host = createId();
   userId = (await factories.createUser({ subscriptionTier: 'pro' })).id;
   driveId = (await factories.createDrive(userId, { name: 'Meetings', slug: `meetings-${createId()}` })).id;
@@ -219,7 +221,7 @@ describe('a delivery that failed before its page was made', () => {
   });
 });
 
-describe('a delivery whose lock connection drops during the AI calls', () => {
+describe('a delivery whose lock connection drops', () => {
   /** Ends the database session that holds the lock on this recording, as a failover would. */
   async function dropLock(uuid: string) {
     const recordingKey = zoomEventKey({ event: TRANSCRIPT_EVENT, payload: { object: { uuid, recording_files: [{ id: 'file-1' }] } } });
@@ -252,6 +254,22 @@ describe('a delivery whose lock connection drops during the AI calls', () => {
     dropLockAtFirstCall(uuid, () => { repeat = deliver({ uuid }); });
     await deliver({ uuid });
     await repeat;
+    expect(await transcripts()).toHaveLength(1);
+  });
+
+  it('should file one page when a repeat gets as far as writing it at the same time', async () => {
+    const uuid = createId();
+    let repeat: Promise<void> | undefined;
+    // Runs inside the page's transaction, before it commits.
+    mockPageVersion.mockImplementationOnce(async () => {
+      await dropLock(uuid);
+      repeat = deliver({ uuid });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    await deliver({ uuid });
+    await repeat;
+    // Both wrote: the repeat paid for its own calls before the first page was there to see.
+    expect(enrichmentCalls()).toHaveLength(4);
     expect(await transcripts()).toHaveLength(1);
   });
 });

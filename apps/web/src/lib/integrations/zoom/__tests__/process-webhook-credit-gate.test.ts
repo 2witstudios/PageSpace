@@ -64,6 +64,7 @@ vi.mock('@/services/api', () => ({ pageService: { createPage: mockCreatePage } }
 vi.mock('../event-once', () => ({
   zoomEventKey: () => 'recording-1',
   recordingFiled: async () => false,
+  transcriptPageId: () => 'page-1',
   inRecordingTurn: async (_userId: string, _key: string, file: (lock: AbortSignal) => Promise<void>) => {
     await file(new AbortController().signal);
     return { outcome: 'acquired', result: undefined, lockLost: false };

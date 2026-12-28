@@ -38,6 +38,12 @@ export function zoomEventKey({ event, event_ts, payload }: ZoomWebhookEvent): st
   return createHash('sha256').update(JSON.stringify([event, occurrence])).digest('hex');
 }
 
+/** An id that is always the same for `seed`, shaped like any other: a letter, then lowercase letters and digits. */
+const idFrom = (seed: string): string => `z${createHash('sha256').update(seed).digest('hex').slice(0, 31)}`;
+
+/** The id of a recording's transcript page, so the database itself refuses a second one. */
+export const transcriptPageId = (userId: string, recordingKey: string): string => idFrom(`${userId}:${recordingKey}`);
+
 /**
  * Whether the person's Zoom connection already filed this recording. The entry outlives the page, so a transcript they
  * deleted stays deleted. A page can't be older than its meeting, which keeps the search to the entries since then.
@@ -91,8 +97,7 @@ export async function runOncePerEvent<T>(
   event: ZoomWebhookEvent,
   start: (once: ClaimedOnce) => Promise<T>,
 ): Promise<T | null> {
-  // Shaped like any other run id: a letter, then lowercase letters and digits.
-  const runId = `z${createHash('sha256').update(`${triggerId}:${zoomEventKey(event)}`).digest('hex').slice(0, 31)}`;
+  const runId = idFrom(`${triggerId}:${zoomEventKey(event)}`);
   const turn = await withBlockingAdvisoryLock(
     getAdvisoryLockPool(),
     `zoom-run:${runId}`,
