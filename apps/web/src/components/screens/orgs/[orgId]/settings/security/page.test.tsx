@@ -72,10 +72,10 @@ describe('org Security page', () => {
     expect(screen.getByText('pagespace-domain-verification=b')).toBeTruthy();
   });
 
-  it('SEC-4 the Security page names SSO and SCIM as out of scope', () => {
+  it('SEC-4 the Security page says SSO is not available yet and SCIM is not available', () => {
     render(<OrgSecurityPage />);
     const section = screen.getByRole('region', { name: 'Single sign-on and SCIM' });
-    expect(section.textContent).toContain('Single sign-on (SSO) and SCIM user provisioning are out of scope for organizations.');
+    expect(section.textContent).toContain('Single sign-on (SSO) is not available yet. SCIM user provisioning is not available. Members sign in with their own PageSpace sign-in methods.');
   });
 
   it('SEC-1 (partial): adds a domain, checks DNS, or sends a verification email to a chosen mailbox', async () => {
@@ -109,7 +109,9 @@ describe('org Security page: sign-in requirements (D-OW-45, D-OW-47)', () => {
   it('UI-7 (partial) SEC-2 (partial) SEC-3 (partial) shows both controls with the stored values and the allowed age range in human units', () => {
     mocks.policies = { ...DEFAULT_ORG_POLICIES, maximumSessionAgeMinutes: 60 };
     render(<OrgSecurityPage />);
-    expect(screen.queryByText(/not available yet/)).toBeNull();
+    // Only the SSO notice may say this; the sign-in controls are live.
+    const ssoNotice = screen.getByRole('region', { name: 'Single sign-on and SCIM' });
+    expect(screen.queryAllByText(/not available yet/).filter((el) => !ssoNotice.contains(el))).toEqual([]);
     expect((screen.getByRole('switch', { name: 'Require strong sign-in (passkey)' }) as HTMLButtonElement).getAttribute('aria-checked')).toBe('false');
     expect(screen.getByRole('combobox', { name: 'Maximum sign-in age' }).textContent).toBe('1 hour');
     expect(screen.getByText(new RegExp(SESSION_AGE_RANGE_TEXT.replace('.', '\\.')))).toBeTruthy();

@@ -119,7 +119,7 @@ Each line must be true for the epic to be complete. IDs are stable for task list
 - SEC-1 Verified email domains (DNS or email verification) with auto-join for new signups on a verified domain, subject to seats.
 - SEC-2 Require two-step sign-in for org members: a user-verified passkey ceremony (D-OW-45). Enforcement blocks org drive access for every credential that opens an org drive, members and guests alike, not the account.
 - SEC-3 Session maximum age for org members: a credential older than the org's limit since its sign-in ceremony is refused org drive access until the person signs in again (D-OW-45).
-- SEC-4 SSO and SCIM are out of scope and named as such in the org Security page.
+- SEC-4 SSO and SCIM are not part of this epic. The org Security page says SSO is not available yet and SCIM is not available.
 
 ### AUD — Audit log
 - AUD-1 Org-scoped events: membership, seats, invites, policy changes, visibility changes, drive moves, admin access to a Private drive, wallet allocation changes, donations, billing events.
