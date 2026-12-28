@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('@pagespace/db/db', () => ({
   db: {
     update: vi.fn(),
+    transaction: vi.fn(),
     query: {
       drives: {
         findFirst: vi.fn(),
@@ -21,6 +22,8 @@ vi.mock('@pagespace/db/db', () => ({
   },
 }));
 
+// Its effect on the rows is proven against Postgres in apps/web's trashed-page-triggers.integration.test.ts
+vi.mock('../trashed-task-triggers', () => ({ disableTriggersOfTrashedDrive: vi.fn(async () => undefined) }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((col, val) => ({ op: 'eq', col, val })),
   ne: vi.fn((col, val) => ({ op: 'ne', col, val })),
@@ -56,6 +59,8 @@ import { eq, ne, and } from '@pagespace/db/operators';
 import { drives } from '@pagespace/db/schema/core';
 import { trashDrive, updateDrive, getHomeDrive } from '../drive-service';
 
+import { disableTriggersOfTrashedDrive } from '../trashed-task-triggers';
+
 const mockDb = vi.mocked(db);
 
 describe('trashDrive — Home kind guard', () => {
@@ -65,6 +70,7 @@ describe('trashDrive — Home kind guard', () => {
     const whereChain = { where: vi.fn().mockReturnValue(chainEnd) };
     const setChain = { set: vi.fn().mockReturnValue(whereChain) };
     mockDb.update.mockReturnValue(setChain as unknown as ReturnType<typeof db.update>);
+    mockDb.transaction.mockImplementation(async (run) => run(db as unknown as Parameters<typeof run>[0]));
   });
 
   it('includes a ne(kind, HOME) condition in the WHERE clause', async () => {
@@ -92,6 +98,7 @@ describe('trashDrive — Home kind guard', () => {
 
     const result = await trashDrive('home-drive-id');
     expect(result).toBeNull();
+    expect(disableTriggersOfTrashedDrive).not.toHaveBeenCalled();
   });
 });
 

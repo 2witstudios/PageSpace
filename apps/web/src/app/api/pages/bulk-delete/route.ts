@@ -14,6 +14,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { authenticateRequestWithOptions, isAuthError, getAllowedDriveIds, isMCPAuthResult, canPrincipalDeletePage, canPrincipalEditPage, canPrincipalViewPage, getPrincipalBatchPagePermissions } from '@/lib/auth';
 import { getActorInfo, logPageActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { createChangeGroupId } from '@pagespace/lib/monitoring/change-group';
+import { disableTriggersOfTrashedTasks } from '@pagespace/lib/services/trashed-task-triggers';
 import { syncTaskItemOnMove } from '@/services/api/task-sync-service';
 import { DescendantDeleteForbiddenError, approveTrashTree, approvedTrashTree } from '@/services/api/page-trash-tree';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
@@ -123,11 +124,10 @@ export async function DELETE(request: Request) {
     await db.transaction(async (tx) => {
       const now = new Date();
 
-      if (approval) {
-        const below = await approvedTrashTree(tx, rootIds, approval);
-        if (below.length > 0) {
-          await tx.update(pages).set({ isTrashed: true, trashedAt: now, updatedAt: now }).where(inArray(pages.id, below));
-        }
+      const below = approval ? await approvedTrashTree(tx, rootIds, approval) : [];
+      await disableTriggersOfTrashedTasks(tx, [...rootIds, ...below]);
+      if (below.length > 0) {
+        await tx.update(pages).set({ isTrashed: true, trashedAt: now, updatedAt: now }).where(inArray(pages.id, below));
       }
 
       for (const page of deepestFirst) {

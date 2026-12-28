@@ -10,6 +10,7 @@ import { eq, and } from '@pagespace/db/operators';
 import { drives, type OrgDriveVisibility } from '@pagespace/db/schema/core';
 import { loadDriveLeadAuthority, type DriveLeadAction } from '../permissions/drive-relationship-loader';
 import type { AccessActor } from '../permissions/access-actor';
+import { disableTriggersOfTrashedDrive } from '../services/trashed-task-triggers';
 
 // Types for repository operations
 export interface DriveRecord {
@@ -72,17 +73,20 @@ export const driveRepository = {
   },
 
   /**
-   * Trash a drive (soft delete)
+   * Trash a drive (soft delete), and switch off the triggers of the tasks in it
    */
   trash: async (driveId: string): Promise<void> => {
-    await db
-      .update(drives)
-      .set({
-        isTrashed: true,
-        trashedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(drives.id, driveId));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(drives)
+        .set({
+          isTrashed: true,
+          trashedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(drives.id, driveId));
+      await disableTriggersOfTrashedDrive(tx, driveId);
+    });
   },
 
   /**

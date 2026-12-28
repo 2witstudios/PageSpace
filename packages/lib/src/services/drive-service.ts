@@ -22,6 +22,7 @@ import { checkActorDriveAuthentication, filterDrivesForActor } from '../permissi
 import { isDriveLead } from '../permissions/drive-relationship';
 import type { OpenRoleFloor } from '../organizations/policies-core';
 import { homeDriveActionError, isHomeDrive } from './drive-guards';
+import { disableTriggersOfTrashedDrive } from './trashed-task-triggers';
 import { isAvatarPath, type MarkColor } from '../avatars/avatar-core';
 
 // ============================================================================
@@ -646,20 +647,24 @@ export async function isValidDriveNotFoundPage(driveId: string, pageId: string):
 }
 
 /**
- * Soft-delete (trash) a drive
+ * Soft-delete (trash) a drive, and switch off the triggers of the tasks in it
  */
 export async function trashDrive(driveId: string): Promise<typeof drives.$inferSelect | null> {
-  const [updated] = await db
-    .update(drives)
-    .set({
-      isTrashed: true,
-      trashedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(and(eq(drives.id, driveId), ne(drives.kind, 'HOME')))
-    .returning();
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(drives)
+      .set({
+        isTrashed: true,
+        trashedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(drives.id, driveId), ne(drives.kind, 'HOME')))
+      .returning();
+    if (!updated) return null;
 
-  return updated || null;
+    await disableTriggersOfTrashedDrive(tx, driveId);
+    return updated;
+  });
 }
 
 /**

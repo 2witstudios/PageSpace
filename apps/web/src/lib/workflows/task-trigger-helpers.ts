@@ -11,6 +11,7 @@ import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload,
 import { editTakesOver, lockWorkflowForEdit } from './run-definition';
 import { DEFAULT_TRIGGER_PROMPT } from './core/run-definition';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { findTaskTrashedReason } from '@pagespace/lib/services/trashed-task-triggers';
 
 export interface AgentTriggerInput extends AgentTriggerPayload {
   triggerType: 'due_date' | 'completion';
@@ -40,11 +41,6 @@ export interface TaskTriggerWorkflowResult {
 }
 
 const logger = loggers.api.child({ module: 'task-trigger-helpers' });
-
-type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-/** Why a trigger is off after its task went to the trash with the page above it. Listed in run-error-text.ts. */
-const TASK_TRASHED_TRIGGER_REASON = 'Task moved to trash';
 
 /**
  * Recompute taskItems.metadata.triggerTypes / hasTrigger from the live taskTriggers table.
@@ -272,6 +268,17 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
 
     if (!completionTrigger || completionTrigger.lastFiredAt !== null) return;
 
+    // Trashing switches a trigger off, so this is one trashed before it did. Asked before the claim: a trash that
+    // commits after this read has switched the trigger off, and the claim then matches nothing.
+    const trashedReason = await findTaskTrashedReason(taskId);
+    if (trashedReason) {
+      await db.update(taskTriggers).set({
+        isEnabled: false,
+        lastFireError: trashedReason,
+      }).where(and(eq(taskTriggers.id, completionTrigger.id), isNull(taskTriggers.lastFiredAt)));
+      return;
+    }
+
     // Atomic claim: lastFiredAt IS NULL guard prevents double-fire under
     // concurrent callers. Both might pass the SELECT above (both see
     // lastFiredAt=null) but only the first UPDATE will match — the second
@@ -410,26 +417,4 @@ export async function deleteTaskTriggers(database: Pick<typeof db, 'select' | 'd
   if (triggerRows.length === 0) return;
 
   await database.delete(workflows).where(inArray(workflows.id, triggerRows.map(r => r.workflowId)));
-}
-
-/**
- * Switch off the triggers of the tasks on these pages, which are going to the trash. The rows and their workflows
- * stay, so a restored task still shows what was set up and it can be saved again to re-arm it. Throws on failure, so
- * the caller's transaction rolls back.
- */
-export async function disableTriggersOfTrashedTasks(database: DbTransaction, pageIds: string[]): Promise<void> {
-  const armed = await database
-    .selectDistinct({ taskId: taskItems.id, metadata: taskItems.metadata })
-    .from(taskTriggers)
-    .innerJoin(taskItems, eq(taskItems.id, taskTriggers.taskItemId))
-    .where(and(inArray(taskItems.pageId, pageIds), eq(taskTriggers.isEnabled, true)));
-  if (armed.length === 0) return;
-
-  await database
-    .update(taskTriggers)
-    .set({ isEnabled: false, lastFireError: TASK_TRASHED_TRIGGER_REASON })
-    .where(and(inArray(taskTriggers.taskItemId, armed.map((task) => task.taskId)), eq(taskTriggers.isEnabled, true)));
-  for (const { taskId, metadata } of armed) {
-    await recomputeTaskTriggerMetadata(database, taskId, metadata as Record<string, unknown> | null);
-  }
 }

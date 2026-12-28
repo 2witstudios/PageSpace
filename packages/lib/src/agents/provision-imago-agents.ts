@@ -66,6 +66,7 @@ import { checkDriveMayLoosen } from '../permissions/org-lapse-guard';
 import { removeOthersAccess } from '../permissions/others-access';
 import { getUserAccessLevel } from '../permissions/permissions';
 import { computePageStateHash } from '../services/page-version-service';
+import { disableTriggersOfTrashedTasks } from '../services/trashed-task-triggers';
 import { hashWithPrefix } from '../utils/hash-utils';
 import { PageType } from '../utils/enums';
 import { retryOnDeadlock } from '../utils/pg-errors';
@@ -691,6 +692,7 @@ class PageCreator {
           AND child."id" IS DISTINCT FROM ${keepId ?? null}
       )
       SELECT id, depth FROM subtree ORDER BY depth DESC`);
+    await disableTriggersOfTrashedTasks(this.tx, rows.map((row) => row.id));
     const trashed: string[] = [];
     for (const { id } of rows) {
       const [page] = await this.tx.select().from(pages).where(eq(pages.id, id)).limit(1);

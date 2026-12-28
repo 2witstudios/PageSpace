@@ -6,7 +6,10 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { organizations, orgMembers, orgSubscriptions } from '@pagespace/db/schema/organizations';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
+import { taskTriggers } from '@pagespace/db/schema/task-triggers';
+import { taskItems } from '@pagespace/db/schema/tasks';
 import { wallets, walletFundingLegs } from '@pagespace/db/schema/wallets';
+import { workflows } from '@pagespace/db/schema/workflows';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { deleteDrives } from '@pagespace/db/test/cleanup';
@@ -67,12 +70,20 @@ async function funded(w: Awaited<ReturnType<typeof world>>, isTrashed = false) {
   return { drive, page, wallet, legs, ledger };
   });
 }
+async function dueTrigger(driveId: string, userId: string) {
+  const page = await factories.createPage(driveId, { type: 'TASK_LIST' });
+  const [task] = await db.insert(taskItems).values({ userId, pageId: page.id }).returning();
+  const [workflow] = await db.insert(workflows).values({ driveId, createdBy: userId, name: 'Run', prompt: 'Go' }).returning();
+  const [trigger] = await db.insert(taskTriggers).values({ taskItemId: task.id, workflowId: workflow.id, triggerType: 'due_date', nextRunAt: new Date('2040-01-01') }).returning();
+  return trigger.id;
+}
 const walletRow = async (id: string) => (await db.select().from(wallets).where(eq(wallets.id, id)))[0];
 describe('organization closure preserves surviving drive wallets (real Postgres)', () => {
   it.each(['transfer', 'trash', 'already-trash'] as const)('Given a funded %s drive, should retain its wallet and immutable accounting history under the final owner', async action => {
     const w = await world(); const f = await funded(w, action === 'already-trash');
     const newOwner = action === 'transfer' ? w.recipient.id : w.owner.id;
     expect(await db.select().from(creditHolds).where(eq(creditHolds.walletId, f.wallet.id))).toEqual([]);
+    const triggerId = await dueTrigger(f.drive.id, w.recipient.id);
     const choices: DriveDeletionChoice[] = action === 'already-trash' ? [] : action === 'transfer' ? [{ driveId: f.drive.id, action, toUserId: newOwner }] : [{ driveId: f.drive.id, action }];
     expect((await deleteOrganization({ actorId: w.owner.id, orgId: w.org.id, choices, now: new Date() }, w.deps)).ok).toBe(true);
     expect(await walletRow(f.wallet.id)).toBeDefined();
@@ -84,6 +95,9 @@ describe('organization closure preserves surviving drive wallets (real Postgres)
     expect(await db.select().from(creditLedger).where(and(eq(creditLedger.walletId, f.wallet.id), eq(creditLedger.entryType, 'debt_forgiven')))).toMatchObject([{ amountCents: 20, userId: w.owner.id }]);
     expect(await db.select().from(pages).where(eq(pages.id, f.page.id))).toHaveLength(1);
     expect((await db.select().from(drives).where(eq(drives.id, f.drive.id)))[0]).toMatchObject({ ownerId: newOwner, orgId: null, isTrashed: action !== 'transfer' });
+    // A drive trashed on the way out takes its tasks' triggers off with it; one that moves on keeps them.
+    const [trigger] = await db.select().from(taskTriggers).where(eq(taskTriggers.id, triggerId));
+    expect(trigger).toMatchObject(action === 'trash' ? { isEnabled: false, lastFireError: 'Drive moved to trash' } : { isEnabled: true, lastFireError: null });
     expect(w.deps.endSubscription).toHaveBeenCalledTimes(1);
   });
   it('Given a later drive wallet with a live hold, should refuse the whole closure and preserve settlement anchors and earlier wallet transitions', async () => {

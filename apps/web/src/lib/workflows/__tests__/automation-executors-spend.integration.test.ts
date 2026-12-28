@@ -247,6 +247,29 @@ describe('SPEND-6 automations, triggers and scheduled workflows spend the drive 
     else process.env.DEPLOYMENT_MODE = originalMode;
   });
 
+  // This is the only file that may run the task-trigger cron on the shared test database: it claims every due row.
+  describe.each([
+    ['page', 'Task moved to trash', (w: World) => db.update(pages).set({ isTrashed: true, trashedAt: new Date() }).where(inArray(pages.id, db.select({ id: taskItems.pageId }).from(taskItems).innerJoin(taskTriggers, eq(taskTriggers.taskItemId, taskItems.id)).where(eq(taskTriggers.id, w.taskTriggerId))))],
+    ['drive', 'Drive moved to trash', (w: World) => db.update(drives).set({ isTrashed: true, trashedAt: new Date() }).where(eq(drives.id, w.productId))],
+  ] as const)('the task-trigger cron, with the task\'s %s in the trash', (_name, reason, putInTrash) => {
+    it.each(['due_date', 'completion'] as const)('refuses a %s trigger left on, switches it off and says why', async (triggerType) => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await db.update(taskTriggers).set({ triggerType }).where(eq(taskTriggers.id, w.taskTriggerId));
+      if (triggerType === 'completion') {
+        await db.update(taskItems).set({ completedAt: new Date() }).where(eq(taskItems.userId, w.marcusId));
+      }
+      await putInTrash(w);
+
+      expect(await (await cronTaskTriggers(cronRequest())).json()).toMatchObject({ executed: 0 });
+
+      expect(generateTextMock).not.toHaveBeenCalled();
+      expect(await lastRun(w.taskWorkflowId)).toBeNull();
+      expect((await db.select().from(taskTriggers).where(eq(taskTriggers.id, w.taskTriggerId)))[0]).toMatchObject({ isEnabled: false, lastFireError: reason });
+      expect(await usageRows(w)).toEqual([]);
+    });
+  });
+
   it('every executor — the workflows cron, the task-trigger cron, a page webhook, a calendar trigger — reserves and settles on the drive wallet as the creator, never a person\'s own credits or seat', async () => {
     if (!dbAvailable) return;
     const w = (world = await build());

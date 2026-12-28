@@ -3,6 +3,8 @@ import { planPageRestoreOps } from '../restore-pages-service';
 import type { RestoreDiff } from '../restore-diff-service';
 import type { BackupPageRow } from '../restore-diff-service';
 
+// Its effect on the rows is proven against Postgres in lib/tasks/__tests__/trashed-page-triggers.integration.test.ts
+vi.mock('@pagespace/lib/services/trashed-task-triggers', () => ({ disableTriggersOfTrashedTasks: vi.fn(async () => undefined) }));
 vi.mock('@pagespace/lib/services/page-content-store', () => ({
   readPageContent: vi.fn(),
 }));

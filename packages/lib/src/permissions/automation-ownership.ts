@@ -58,6 +58,10 @@ export const AGENT_LEFT_DRIVE_ERROR = 'Agent page and workflow are in different 
 /** The sentence people read for it, and the answer to whoever switches such a workflow on. */
 export const AGENT_LEFT_DRIVE_TEXT = 'Its agent and its workflow are no longer in the same drive.';
 
+/** What a task's trigger stores, and people read, when it was switched off because the task's page or its drive went to the trash. */
+export const TASK_TRASHED_TRIGGER_REASON = 'Task moved to trash';
+export const DRIVE_TRASHED_TRIGGER_REASON = 'Drive moved to trash';
+
 export type AutomationSkipCode = typeof AUTOMATION_OWNER_LEFT_CODE | 'owner_changed' | 'wallet_unreserved';
 
 /** The internal texts a skipped run stores that people need worded. A new one belongs here, so that whoever shows it must word it. */

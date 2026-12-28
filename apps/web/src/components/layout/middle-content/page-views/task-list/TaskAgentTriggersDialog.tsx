@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AGENT_LEFT_DRIVE_TEXT } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_LEFT_DRIVE_TEXT, DRIVE_TRASHED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { AlertCircle, Bot, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { AutomationSkipNote, isSpendSkip } from '@/components/wallets/AutomationSpendState';
@@ -42,6 +42,9 @@ interface TriggerRow {
   contextPageIds: string[] | null;
   runsAsSomeoneElse?: boolean;
 }
+
+/** Why a trigger is off without anyone switching it off. Shown until it is saved again. */
+const SWITCHED_OFF_REASONS: ReadonlySet<string> = new Set([AGENT_LEFT_DRIVE_TEXT, TASK_TRASHED_TRIGGER_REASON, DRIVE_TRASHED_TRIGGER_REASON]);
 
 type LastRunStatus = 'never_run' | 'success' | 'error';
 
@@ -295,7 +298,7 @@ export function TaskAgentTriggersDialog({
                   </div>
 
                   <p className="text-xs text-muted-foreground">{help}</p>
-                  {existing?.lastFireError === AGENT_LEFT_DRIVE_TEXT && (
+                  {existing?.lastFireError && SWITCHED_OFF_REASONS.has(existing.lastFireError) && (
                     <p className="text-xs text-destructive">{existing.lastFireError}</p>
                   )}
 

@@ -1,6 +1,6 @@
 import { runRefusedReason } from '@pagespace/lib/billing/automation-run-record';
 import { AGENTS_AUTONOMOUS_REFUSED, MODEL_REFUSED, PROVIDER_REFUSED } from '@pagespace/lib/organizations/org-action-decisions';
-import { AGENT_LEFT_DRIVE_ERROR, AGENT_LEFT_DRIVE_TEXT, AUTOMATION_SKIP_ERRORS, type AutomationSkipCode } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_LEFT_DRIVE_ERROR, AGENT_LEFT_DRIVE_TEXT, AUTOMATION_SKIP_ERRORS, DRIVE_TRASHED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON, type AutomationSkipCode } from '@pagespace/lib/permissions/automation-ownership';
 import { webhookFireErrorText } from '@pagespace/lib/services/page-webhook-core';
 import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
 import { BYOK_REFUSALS } from '@/lib/ai/core/plane-inference-fetch';
@@ -61,6 +61,8 @@ const KNOWN: ReadonlyMap<string, string> = new Map([
     'Calendar event not found',
     'Calendar event was trashed',
     // Why a task's trigger was turned off or didn't run.
+    TASK_TRASHED_TRIGGER_REASON,
+    DRIVE_TRASHED_TRIGGER_REASON,
     'Disabled by user',
     'Disabled by agent',
     'Due date cleared',
@@ -68,7 +70,6 @@ const KNOWN: ReadonlyMap<string, string> = new Map([
     'Task completed before due date',
     'Task deleted',
     'Task due date cleared or postponed',
-    'Task moved to trash',
     'Task no longer completed',
     'Task not found',
     'Workflow already running',

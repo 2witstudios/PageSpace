@@ -21,8 +21,11 @@ vi.mock('@pagespace/db/db', () => ({
     },
     select: vi.fn(),
     update: vi.fn(),
+    transaction: vi.fn(),
   },
 }));
+// Its effect on the rows is proven against Postgres in apps/web's trashed-page-triggers.integration.test.ts
+vi.mock('../../services/trashed-task-triggers', () => ({ disableTriggersOfTrashedDrive: vi.fn(async () => undefined) }));
 vi.mock('@pagespace/db/schema/core', () => ({
   drives: { id: 'id', name: 'name', slug: 'slug', ownerId: 'ownerId', isTrashed: 'isTrashed', trashedAt: 'trashedAt', updatedAt: 'updatedAt' },
 }));
@@ -38,6 +41,7 @@ vi.mock('@pagespace/db/operators', () => ({
 import { driveRepository } from '../drive-repository';
 import { loadDriveLeadAuthority } from '../../permissions/drive-relationship-loader';
 import { db } from '@pagespace/db/db';
+import { disableTriggersOfTrashedDrive } from '../../services/trashed-task-triggers';
 import { credentialActor } from '../../permissions/access-actor';
 
 // ---------------------------------------------------------------------------
@@ -148,8 +152,11 @@ describe('driveRepository.trash', () => {
   it('sets isTrashed to true and trashedAt to a Date', async () => {
     const setFn = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
     vi.mocked(db.update).mockReturnValue({ set: setFn } as unknown as ReturnType<typeof db.update>);
+    vi.mocked(db.transaction).mockImplementation(async (run) => run(db as unknown as Parameters<typeof run>[0]));
 
     await driveRepository.trash('drive-1');
+
+    expect(disableTriggersOfTrashedDrive).toHaveBeenCalledWith(db, 'drive-1');
 
     expect(setFn).toHaveBeenCalledWith(expect.objectContaining({ isTrashed: true }));
     const payload = setFn.mock.calls[0][0] as { trashedAt: Date };
