@@ -41,7 +41,7 @@ AI in PageSpace isn't bolted on — it's a behaviour the whole product shares. A
 - [Agent Sessions & Sandbox](/docs/features/agent-sessions) — give an agent a real cloud machine to run code and a terminal in.
 - [AI Chat](/docs/page-types/ai-chat) — the page type the agent lives in, and its per-page configuration.
 - [Channels](/docs/page-types/channel) — where @-mentioning an agent pulls it into a live thread.
-- [Task Lists](/docs/page-types/task-list) — assigning work to an agent so it picks it up.
+- [Task Lists](/docs/page-types/task-list) — assigning tasks to agents, and adding a trigger to run an agent when a task is marked done.
 - [Sharing & Permissions](/docs/features/sharing) — the rules an agent inherits when it acts.
 - [Search](/docs/features/search) — what the agent's search tools can reach.
 - [MCP Integration](/docs/integrations/mcp) — connecting external AI clients like Claude Desktop and Cursor.

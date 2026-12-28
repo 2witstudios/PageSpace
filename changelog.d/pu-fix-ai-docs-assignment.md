@@ -1,0 +1,1 @@
+- **Docs: assigning a task to an agent does not start it.** The AI, AI Chat and Task List docs said an assigned agent picks up the work by itself. They now say how to start it: ask it in chat, @mention it, or attach a trigger.
