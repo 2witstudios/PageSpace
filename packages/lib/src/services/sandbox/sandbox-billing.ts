@@ -14,8 +14,8 @@ import {
   MACHINE_MARKUP_BPS,
 } from '../../billing/credit-pricing';
 import { resolveSessionPayer, lookupDriveBillingFacts } from '../../billing/sandbox-payer';
-import { computeChargeFor, computeSpendKind } from '../../billing/compute-charge';
-import { computeSettleWalletId, gateComputeCharge, UNSETTLED_COMPUTE } from '../../billing/compute-gate';
+import { computeChargeFor, computeRefusalOf, computeSpendKind } from '../../billing/compute-charge';
+import { computeSettleWalletId, gateComputeCharge, hasSpendableComputeBalance, UNSETTLED_COMPUTE } from '../../billing/compute-gate';
 import { AIMonitoring } from '../../monitoring/ai-monitoring';
 import { calculateMachineCostDollars } from '../../monitoring/machine-pricing';
 import { getCodeExecutionConcurrencyLimit } from './quota';
@@ -51,9 +51,16 @@ export const defaultSandboxBillingDeps: SandboxBillingDeps = {
       estCostCents: MACHINE_HOLD_ESTIMATE_CENTS,
       maxInFlight: (tier) => Math.max(MACHINE_MAX_INFLIGHT, getCodeExecutionConcurrencyLimit(tier)),
     });
-    return result.allowed
-      ? { allowed: true, holdId: result.holdId }
-      : { allowed: false, reason: result.reason, orgRefusal: result.orgRefusal };
+    if (result.allowed) return { allowed: true, holdId: result.holdId };
+    // The gate counts what is running before it reads the balance, so "too many" can hide a payer
+    // with nothing left. An open terminal carries on after "too many" and ends when credits are
+    // gone, so the two must not be confused. A read that fails keeps the gate's own answer.
+    if (computeRefusalOf(result) === 'concurrency_limit' && !(await hasSpendableComputeBalance(charge).catch(() => true))) {
+      return charge.kind === 'org'
+        ? { allowed: false, reason: 'org_wallet_empty', orgRefusal: 'org_wallet_empty' }
+        : { allowed: false, reason: 'out_of_credits' };
+    }
+    return { allowed: false, reason: result.reason, orgRefusal: result.orgRefusal };
   },
 
   async trackUsage({ charge, holdId, activeSeconds, pageId, driveId, workspaceId }) {

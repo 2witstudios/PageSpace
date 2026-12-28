@@ -146,7 +146,7 @@ export interface ShellIoDeps {
    * behalf the web tier sends (shell-handler `claimBillingWindow`): gated against their own cap,
    * and refused — nothing written — when they are at it. Absent -> unmetered deployment.
    */
-  claimBillingWindow?: (session: TerminalSession, userId: string) => Promise<boolean>;
+  claimBillingWindow?: (session: TerminalSession, userId: string) => Promise<{ ok: boolean; message?: string }>;
   /**
    * Review #2761 (P3-1): re-gate a billing window this send just restarted on a quiesced shell
    * (shell-handler `regateResumedWindow`) — a payer that cannot pay now is torn down, never left
@@ -321,8 +321,9 @@ export async function handleShellSendRequest(
   // in a drive-mate's session by typing into it.
   if (deps.claimBillingWindow && payload.userId !== undefined && payload.userId !== session.actorId) {
     const authorized = started ? true : await reauthorizeSafely(deps, payload.shellId, payload.userId, payload.authentication);
-    if (!authorized || !(await deps.claimBillingWindow(session, payload.userId))) {
-      return { status: 200, body: { success: true, live: true, delivered: false, reason: 'insolvent' } };
+    const claim = authorized ? await deps.claimBillingWindow(session, payload.userId) : { ok: false };
+    if (!claim.ok) {
+      return { status: 200, body: { success: true, live: true, delivered: false, reason: claim.message ?? 'insolvent' } };
     }
   }
 

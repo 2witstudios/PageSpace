@@ -1262,6 +1262,15 @@ describe('ExecutableSandbox.runCommand', () => {
     expect(destroyed).toBe(false);
   });
 
+  it.each([true, false])('given a time-out with the connection opened: %s, should say whether the command had started', async (opened) => {
+    const { sdk } = makeSdk({ getSprite: async () => fakeSprite({ spawn: () => fakeCommand({ hang: true, opened }) }) });
+    const handle = await createSpritesSandboxClient({ sdk }).get({ sandboxId: 'k' });
+    await expect(handle!.runCommand({ cmd: 'sleep', args: ['999'], timeoutMs: 20 })).rejects.toMatchObject({
+      name: 'SandboxCommandTimeoutError',
+      started: opened,
+    });
+  });
+
   it('given output exceeding the byte cap, should SIGKILL the command and reject with an output-limit error', async () => {
     const command = fakeCommand({ stdout: ['x'.repeat(50)], hang: true });
     const { sdk } = makeSdk({

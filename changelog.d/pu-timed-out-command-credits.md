@@ -1,0 +1,2 @@
+- **Commands that are cut off count as machine time.** A command or git tool stopped at its time limit, or for too much output, now uses credits for the time it ran, like one that finishes. One that never started still costs nothing.
+- **Refusals name the real reason.** When a command, git tool, browser or terminal is refused because too many things are running at once, it now says so instead of "Insufficient credits", and an open terminal stays open when that happens. It ends only when the credits are used up or paused.

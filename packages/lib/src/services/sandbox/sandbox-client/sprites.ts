@@ -729,7 +729,7 @@ export function runSpawned(
           // Best-effort; if SIGKILL is dropped, the Sprite's own idle
           // hibernation is the eventual backstop — there is no separate reaper.
         }
-        fail(new SandboxCommandTimeoutError(timeoutMs));
+        fail(new SandboxCommandTimeoutError(timeoutMs, opened));
       }, timeoutMs);
     }
   });
@@ -759,6 +759,7 @@ export function openSpawnedDuplex(
   let current: SpriteCommandLike;
   let attempt = 0;
   let killed = false;
+  let everOpened = false;
 
   const start = () => {
     attempt += 1;
@@ -768,6 +769,7 @@ export function openSpawnedDuplex(
     const live = () => current === command;
     command.on('spawn', () => {
       opened = true;
+      everOpened = true;
     });
     command.stdout.on('data', (chunk) => {
       opened = true;
@@ -808,6 +810,7 @@ export function openSpawnedDuplex(
     onStderr: (listener) => void listeners.stderr.push(listener),
     onExit: (listener) => void listeners.exit.push(listener),
     onError: (listener) => void listeners.error.push(listener),
+    started: () => everOpened,
     kill() {
       killed = true;
       try {

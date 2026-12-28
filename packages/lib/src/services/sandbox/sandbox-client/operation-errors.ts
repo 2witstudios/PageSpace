@@ -1,6 +1,7 @@
 /** Thrown when a command exceeds the policy's per-run wall-clock cap. */
 export class SandboxCommandTimeoutError extends Error {
-  constructor(public readonly timeoutMs: number) {
+  /** `started` is false when the time ran out before the connection opened, so nothing had run by then. */
+  constructor(public readonly timeoutMs: number, public readonly started: boolean = true) {
     super(`Sandbox command timed out after ${timeoutMs}ms`);
     this.name = 'SandboxCommandTimeoutError';
   }
