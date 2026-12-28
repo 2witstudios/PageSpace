@@ -10,11 +10,13 @@ import { decryptUsersByIdOnce } from '@pagespace/lib/auth/user-repository';
 import { usersShareDrive } from '@pagespace/lib/permissions/permissions';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { toISOTimestamp } from '@/lib/utils/timestamp';
+import { cursorOf, parseConversationCursor, pastCursor, type ConversationSort } from '@/lib/messages/conversation-cursor';
 import type { ConversationRow } from '@/types/messaging';
-import { CONVERSATION_CURSOR, parseConversationCursor, pastCursor } from './conversation-cursor';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
+
+const SORT: ConversationSort = { time: sql`c."lastMessageAt"`, id: sql`c.id` };
 
 // GET /api/messages/conversations - Get user's DM conversations with pagination
 export async function GET(request: Request) {
@@ -48,7 +50,7 @@ export async function GET(request: Request) {
           c."participant1LastRead",
           c."participant2LastRead",
           c."createdAt",
-          ${CONVERSATION_CURSOR} as cursor,
+          ${cursorOf(SORT)} as cursor,
           CASE
             WHEN c."participant1Id" = ${userId} THEN c."participant2Id"
             ELSE c."participant1Id"
@@ -59,7 +61,7 @@ export async function GET(request: Request) {
           END as last_read
         FROM dm_conversations c
         WHERE (c."participant1Id" = ${userId} OR c."participant2Id" = ${userId})
-        ${cursor ? sql`AND ${pastCursor(cursor, direction)}` : sql``}
+        ${cursor ? sql`AND ${pastCursor(SORT, cursor, direction)}` : sql``}
         ORDER BY c."lastMessageAt" DESC NULLS LAST, c.id DESC
         LIMIT ${limit + 1}
       ),

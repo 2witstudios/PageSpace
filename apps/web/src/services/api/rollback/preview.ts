@@ -773,7 +773,7 @@ export async function previewFromActivity(
   } else if (activity.resourceType === 'message') {
     const metadata = activity.metadata as Record<string, unknown> | null;
     const conversationType = metadata?.conversationType as string | undefined;
-    const { table } = pickConversationTable({ conversationType, hasPageId: !!activity.pageId });
+    const { table, isChannel } = pickConversationTable({ conversationType, hasPageId: !!activity.pageId });
 
     const currentMessage = await deps.db
       .select()
@@ -790,6 +790,8 @@ export async function previewFromActivity(
     currentValues = {
       content: currentMessage[0].content,
       isActive: currentMessage[0].isActive,
+      // The entry of the undo keeps it for a redo.
+      ...(isChannel && { editedAt: currentMessage[0].editedAt?.toISOString() ?? null }),
     };
 
     // Check for conflicts and distinguish internal vs external

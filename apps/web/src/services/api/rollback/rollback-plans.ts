@@ -350,17 +350,16 @@ export function planRoleRollback(activity: ActivityLogForRollback, now: Date): R
 
 // ─── Message ───────────────────────────────────────────────────────────────
 
+/** What an undo or redo writes to a message, in a channel or in an AI chat. */
+export type MessageChange = { content: string; editedAt: Date | null } | { isActive: boolean };
+
 export interface MessageRollbackPlan {
-  set: Values;
+  set: MessageChange;
   returnValue: Values;
 }
 
-/**
- * Plan a message rollback. `isChannel` (from pickConversationTable) decides
- * whether editedAt is cleared: channelMessages has no editedAt column, so a
- * channel edit restores content only, while the return value is uniform.
- */
-export function planMessageRollback(activity: ActivityLogForRollback, isChannel: boolean): MessageRollbackPlan {
+/** Plan a message rollback. */
+export function planMessageRollback(activity: ActivityLogForRollback): MessageRollbackPlan {
   const previousValues = activity.previousValues || {};
 
   switch (activity.operation) {
@@ -373,7 +372,7 @@ export function planMessageRollback(activity: ActivityLogForRollback, isChannel:
         throw new Error('No previous content found for message rollback');
       }
       return {
-        set: isChannel ? { content: previousContent } : { content: previousContent, editedAt: null },
+        set: { content: previousContent, editedAt: null },
         returnValue: { content: previousContent, editedAt: null },
       };
     }

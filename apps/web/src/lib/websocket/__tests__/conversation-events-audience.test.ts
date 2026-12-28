@@ -431,9 +431,9 @@ describe('broadcast emit-site registry (repo-wide source scan)', () => {
     ],
     'apps/web/src/lib/ai/tools/channel-tools.ts': ['message_deleted', 'new_message'],
     'apps/web/src/lib/channels/agent-mention-responder.ts': ['new_message'],
-    // Undo and redo, to the channel's own room. Ids only, never the text: a listener may have lost access since
+    // Undo and redo, to the channel's own room. Ids and reply counts only, never the text: a listener may have lost access since
     // joining, and reads the restored message through a route that checks.
-    'apps/web/src/lib/channels/announce-undone-messages.ts': ['message_deleted', 'message_restored'],
+    'apps/web/src/lib/channels/announce-undone-messages.ts': ['message_deleted', 'message_restored', 'thread_reply_count_updated'],
     'packages/lib/src/billing/credit-emit.ts': ['credits:updated'],
     'packages/lib/src/notifications/notifications.ts': ['notification:new'],
     // Org membership sync (D-OW-6): `user:<id>:drives`, the AFFECTED user's own

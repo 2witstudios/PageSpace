@@ -7,6 +7,7 @@
  */
 import { recordedDate } from '@pagespace/lib/permissions/page-grant-end';
 import { restoreFields, restoreGrantFields } from './page-mutation-plan';
+import type { MessageChange } from './rollback-plans';
 import type { ActivityLogForRollback } from './types';
 import type { ActivityOperation } from '@pagespace/lib/monitoring/activity-logger';
 import type {
@@ -304,41 +305,31 @@ export function planRoleRedo(
 // ─── Message ───────────────────────────────────────────────────────────────
 
 /**
- * Plan the update-data for a message redo. `isChannel` decides whether editedAt
- * is stamped (channelMessages has no editedAt column). `now` is the edit time.
+ * Plan the update-data for a message redo. An edit gets back the time it was marked with when the undo recorded one
+ * (none, when what the undo replaced was not edited), else `now`.
  */
 export function planMessageRedo(
   targetValues: Values | null,
   sourceOperation: ActivityOperation,
-  isChannel: boolean,
   now: Date
-): Values {
-  const updateData: Values = {};
-
+): MessageChange {
   switch (sourceOperation) {
     case 'message_update': {
       const content = targetValues?.content as string | undefined;
       if (!content) {
         throw new Error('No message content to apply');
       }
-      updateData.content = content;
-      if (!isChannel) {
-        updateData.editedAt = now;
-      }
-      break;
+      const editedAt = targetValues?.editedAt as string | null | undefined;
+      return { content, editedAt: editedAt === undefined ? now : editedAt === null ? null : new Date(editedAt) };
     }
 
     case 'message_delete':
-      updateData.isActive = false;
-      break;
+      return { isActive: false };
 
     case 'create':
-      updateData.isActive = true;
-      break;
+      return { isActive: true };
 
     default:
       throw new Error(`Unsupported message operation: ${sourceOperation}`);
   }
-
-  return updateData;
 }

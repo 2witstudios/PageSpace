@@ -8,12 +8,12 @@
 import { eq, and } from '@pagespace/db/operators';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
-import { changeSummarisedMessage } from '@/lib/ai/core/compaction/change-message';
 import { applyPageUpdateWithRevision } from './page-mutation';
 import { findMovedUpChildren, moveBackUnder } from './moved-up-children';
 import { updatePageAndItsTask } from './page-move';
 import { applyDriveOwnerChange } from './drive-owner';
 import { pickConversationTable } from './page-mutation-plan';
+import { writeMessage } from './message-write';
 import { isRoleChangeRecordedAsDrive, ROLE_CHANGE_AS_DRIVE_MESSAGE } from './preview-eligibility';
 import {
   planPageRollback,
@@ -309,15 +309,14 @@ export async function rollbackMessageChange(
   const metadata = activity.metadata as Record<string, unknown> | null;
   const conversationType = metadata?.conversationType as string | undefined;
 
-  const { table, isChannel, label: tableLabel } = pickConversationTable({
+  const { isChannel, label: tableLabel } = pickConversationTable({
     conversationType,
     hasPageId: !!activity.pageId,
   });
 
-  const plan = planMessageRollback(activity, isChannel);
+  const plan = planMessageRollback(activity);
 
-  const write = () => deps.db.update(table).set(plan.set).where(eq(table.id, messageId));
-  await (isChannel ? write() : changeSummarisedMessage(deps.db, messageId, write));
+  await writeMessage(deps, isChannel, messageId, plan.set);
 
   deps.logger.info(`[RollbackService] Applied message rollback (${tableLabel})`, {
     messageId,

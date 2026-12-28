@@ -137,7 +137,8 @@ export interface InboxEventPayload {
 export interface ThreadReplyCountUpdatedPayload {
   rootId: string;
   replyCount: number;
-  lastReplyAt: string;
+  /** null when no reply is left. */
+  lastReplyAt: string | null;
 }
 
 // Presence types - re-export from shared lib

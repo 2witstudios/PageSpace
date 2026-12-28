@@ -610,6 +610,8 @@ describe('channelMessageRepository.softDeleteChannelMessage', () => {
       { id: 'parent-1', pageId: 'page-1', isActive: true, parentId: null, replyCount: 3 },
       { id: 'sibling-parent', pageId: 'page-1', isActive: true, parentId: null, replyCount: 5 },
       { id: 'reply-1', pageId: 'page-1', isActive: true, parentId: 'parent-1', replyCount: 0 },
+      { id: 'reply-2', pageId: 'page-1', isActive: true, parentId: 'parent-1', replyCount: 0 },
+      { id: 'reply-3', pageId: 'page-1', isActive: true, parentId: 'parent-1', replyCount: 0 },
     ]);
 
     await channelMessageRepository.softDeleteChannelMessage('reply-1');
@@ -661,10 +663,11 @@ describe('channelMessageRepository.restoreChannelMessage', () => {
     });
   });
 
-  it('increments the parent replyCount when the restored row is a thread reply AND the parent is still active', async () => {
+  it('increments the parent replyCount when the restored row is a thread reply', async () => {
     testDbState.seed('channelMessages', [
       { id: 'parent-1', pageId: 'page-1', isActive: true, parentId: null, replyCount: 1 },
       { id: 'reply-1', pageId: 'page-1', isActive: false, parentId: 'parent-1', replyCount: 0 },
+      { id: 'reply-2', pageId: 'page-1', isActive: true, parentId: 'parent-1', replyCount: 0 },
     ]);
 
     const count = await channelMessageRepository.restoreChannelMessage('reply-1');
@@ -682,9 +685,9 @@ describe('channelMessageRepository.restoreChannelMessage', () => {
     });
   });
 
-  it('does NOT increment the parent counter when the parent has been soft-deleted in the meantime, but still returns 1 row restored', async () => {
+  it('counts the reply on a parent that has been soft-deleted in the meantime, for when that is restored too', async () => {
     testDbState.seed('channelMessages', [
-      { id: 'parent-1', pageId: 'page-1', isActive: false, parentId: null, replyCount: 5 },
+      { id: 'parent-1', pageId: 'page-1', isActive: false, parentId: null, replyCount: 0 },
       { id: 'reply-1', pageId: 'page-1', isActive: false, parentId: 'parent-1', replyCount: 0 },
     ]);
 
@@ -693,13 +696,13 @@ describe('channelMessageRepository.restoreChannelMessage', () => {
     const rows = testDbState.rows('channelMessages');
     assert({
       given: 'a restore of a thread reply whose parent is itself soft-deleted',
-      should: 'restore the reply but leave the tombstoned parent counter untouched (so a future parent restore does not over-count)',
+      should: 'restore the reply and count it, since restoring the parent later does not',
       actual: {
         count,
         replyActive: rows.find((r) => r.id === 'reply-1')?.isActive,
         parentReplyCount: rows.find((r) => r.id === 'parent-1')?.replyCount,
       },
-      expected: { count: 1, replyActive: true, parentReplyCount: 5 },
+      expected: { count: 1, replyActive: true, parentReplyCount: 1 },
     });
   });
 
@@ -712,10 +715,10 @@ describe('channelMessageRepository.restoreChannelMessage', () => {
     await channelMessageRepository.restoreChannelMessage('reply-1');
 
     assert({
-      given: 'a restore of a thread reply whose parent must be re-validated under lock',
-      should: 'invoke .for("update") against channelMessages twice — once for the parent re-validation before the replyCount bump, once more inside recomputeThreadLastReply (#2153) before it re-derives lastReplyAt — both against the same parent row, so the second is a safe reentrant re-lock, not a new race window',
+      given: 'a restore of a thread reply',
+      should: 'invoke .for("update") against the parent before the replies are counted',
       actual: testDbState.selectsForUpdate('channelMessages').length,
-      expected: 2,
+      expected: 1,
     });
   });
 });
@@ -1063,6 +1066,8 @@ describe('channelMessageRepository.insertChannelThreadReply', () => {
     seedActiveParent({ replyCount: 3 });
     testDbState.seed('channelMessages', [
       { id: 'reply-1', pageId: 'page-1', userId: 'user-replier', parentId: 'parent-1', isActive: true, replyCount: 0 },
+      { id: 'reply-2', pageId: 'page-1', userId: 'user-replier', parentId: 'parent-1', isActive: true, replyCount: 0 },
+      { id: 'reply-3', pageId: 'page-1', userId: 'user-replier', parentId: 'parent-1', isActive: true, replyCount: 0 },
     ]);
 
     await channelMessageRepository.softDeleteChannelMessage('reply-1');
@@ -1075,38 +1080,6 @@ describe('channelMessageRepository.insertChannelThreadReply', () => {
       should: 'decrement parent.replyCount to 2 on delete, then increment back to 3 on restore (parent stays active)',
       actual: { afterDelete, afterRestore },
       expected: { afterDelete: 2, afterRestore: 3 },
-    });
-  });
-
-  it('restoring a reply when the parent itself has been soft-deleted in the meantime does NOT bump the tombstoned parent counter', async () => {
-    // Parent active with 3 replies. Soft-delete a reply (parent → 2). Then
-    // soft-delete the parent (parent stays at 2 internally, but tombstoned).
-    // Restoring the reply should NOT bump the tombstoned parent's counter
-    // back to 3 — see channel-message-repository.ts:213-247 for the FOR UPDATE
-    // rationale.
-    testDbState.seed('channelMessages', [
-      { id: 'parent-1', pageId: 'page-1', userId: 'user-parent', parentId: null, isActive: true, replyCount: 2 },
-      { id: 'reply-1', pageId: 'page-1', userId: 'user-replier', parentId: 'parent-1', isActive: false, replyCount: 0 },
-    ]);
-    // Now soft-delete the parent so it is itself tombstoned.
-    await channelMessageRepository.softDeleteChannelMessage('parent-1');
-    const parentBeforeRestore = testDbState.rows('channelMessages').find((r) => r.id === 'parent-1');
-    expect(parentBeforeRestore?.isActive).toBe(false);
-
-    await channelMessageRepository.restoreChannelMessage('reply-1');
-
-    const rows = testDbState.rows('channelMessages');
-    const parent = rows.find((r) => r.id === 'parent-1');
-    const reply = rows.find((r) => r.id === 'reply-1');
-    assert({
-      given: 'a restore of a reply whose parent has been soft-deleted in the meantime',
-      should: 'restore the reply (isActive=true) but leave the tombstoned parent.replyCount exactly where it was',
-      actual: {
-        replyActive: reply?.isActive,
-        parentActive: parent?.isActive,
-        parentReplyCount: parent?.replyCount,
-      },
-      expected: { replyActive: true, parentActive: false, parentReplyCount: 2 },
     });
   });
 });
@@ -1487,7 +1460,7 @@ describe('channel thread lastReplyAt recompute (#2153)', () => {
     });
   });
 
-  it('locks the parent row before recomputing lastReplyAt on soft-delete — a path with no pre-existing parent lock to piggyback on', async () => {
+  it('locks the parent row before recomputing lastReplyAt on soft-delete ', async () => {
     testDbState.seed('channelMessages', [
       { id: 'parent-1', pageId: 'page-1', userId: 'u-1', content: 'root', isActive: true, parentId: null, replyCount: 1, lastReplyAt: T1, createdAt: new Date('2026-07-01T09:00:00Z') },
       { id: 'reply-1', pageId: 'page-1', userId: 'u-2', content: 'only', isActive: true, parentId: 'parent-1', createdAt: T1 },
@@ -1496,8 +1469,8 @@ describe('channel thread lastReplyAt recompute (#2153)', () => {
     await channelMessageRepository.softDeleteChannelMessage('reply-1');
 
     assert({
-      given: 'a reply soft-delete — softDeleteChannelMessage never pre-locks the parent the way restoreChannelMessage does',
-      should: 'invoke .for("update") against the parent row exactly once via recomputeThreadLastReply (#2153), closing the same concurrent-delete race window restore already had covered',
+      given: 'a reply soft-delete',
+      should: 'invoke .for("update") against the parent row exactly once (#2153), so that of two concurrent deletes the later one sees the other',
       actual: testDbState.selectsForUpdate('channelMessages').length,
       expected: 1,
     });
